@@ -99,7 +99,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const areas = useMemo(() => buildAreas(meta.objects, can), [meta.objects, can]);
   const adminGroups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
   const admin = isAdmin(can);
-  const where = locate(location.pathname, areas, adminGroups);
+  const where = locate(location.pathname, areas, adminGroups, admin);
   const [quickFind, setQuickFind] = useState('');
   useEffect(() => { setDrawer(false); }, [location.pathname]);
 
@@ -121,11 +121,12 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
         items={[
           { key: 'back', icon: <ArrowLeftOutlined />, label: <Link to="/">Back to {meta.agency.branding.appName || 'SupportSync'}</Link> },
           { key: 'admin-home', icon: <ControlOutlined />, label: <Link to="/admin">Admin home</Link> },
-          ...adminGroups.map((g) => ({ g, pages: g.pages.filter((p) => !find || p.label.toLowerCase().includes(find) || g.label.toLowerCase().includes(find)) }))
+          ...adminGroups.map((g) => ({ g, pages: g.pages.filter((p) => !find || `${p.label} ${g.label} ${p.keywords ?? ''}`.toLowerCase().includes(find)) }))
             .filter(({ pages }) => pages.length > 0)
             .map(({ g, pages }) => ({ type: 'group' as const, key: g.key, label: g.label, children: pages.map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) })),
         ]}
       />
+      {find && !adminGroups.some((g) => g.pages.some((p) => `${p.label} ${g.label} ${p.keywords ?? ''}`.toLowerCase().includes(find))) && <p className="ss-nav-empty" role="status">No admin pages match “{quickFind.trim()}”.</p>}
     </>
   );
   const settingsMenu = (
@@ -143,7 +144,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   // An area's other screens, as tabs across the top of the page.
   const areaTabs = where.kind === 'app' && where.area && where.area.pages.length > 1 ? (
     <nav className="ss-area-tabs" aria-label={where.area.label}>
-      <Tabs activeKey={where.page?.key ?? ''} onChange={(key) => navigate(key)} items={where.area.pages.map((p) => ({ key: p.key, label: p.label }))} />
+      <Tabs activeKey={where.page?.key ?? ''} onChange={(key) => navigate(key)} items={where.area.pages.map((p) => ({ key: p.key, label: <Link to={p.path} className="ss-area-tab-link" onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) e.preventDefault(); else e.stopPropagation(); }}>{p.label}</Link> }))} />
     </nav>
   ) : where.kind === 'admin' && where.group ? (
     <nav className="ss-admin-crumb" aria-label="Breadcrumb"><Link to="/admin">Admin</Link><span aria-hidden>/</span><span>{where.group.label}</span>{where.page && <><span aria-hidden>/</span><span aria-current="page">{where.page.label}</span></>}</nav>

@@ -34,7 +34,7 @@ export function ListsSetup() {
 
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Dropdown lists</Typography.Title><Typography.Text type="secondary">Change the choices your staff see in dropdowns: rename, recolor, reorder, add or retire options.</Typography.Text></div></header>
+      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Picklists</Typography.Title><Typography.Text type="secondary">Values for every dropdown: rename, recolor, reorder, add or deactivate.</Typography.Text></div></header>
       <div className="ss-setup">
         <Card size="small" className="ss-setup-nav">
           <Input allowClear placeholder="Find a list" value={search} onChange={(e) => setSearch(e.target.value)} className="ss-gap-bottom" />

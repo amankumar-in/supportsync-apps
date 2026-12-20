@@ -133,7 +133,7 @@ export function ApprovalsInbox() {
           <Typography.Text type="secondary">Pending approvals for records, scheduling requests and report releases.</Typography.Text>
         </div>
         <Space>
-          {admin && <Link to="/setup/approvals"><Button>Approval rules</Button></Link>}
+          {admin && <Link to="/setup/approvals"><Button>Approval processes</Button></Link>}
           <Tooltip title="Reload"><Button icon={<ReloadOutlined />} aria-label="Reload" onClick={refresh} /></Tooltip>
         </Space>
       </header>

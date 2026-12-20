@@ -341,7 +341,7 @@ export function AutomationSetup() {
     <div className="ss-page au-page">
       <header className="ss-page-head">
         <div>
-          <Typography.Title level={3} className="ss-page-title">Automation</Typography.Title>
+          <Typography.Title level={3} className="ss-page-title">Automation rules</Typography.Title>
           <Typography.Text type="secondary">Rules that do routine work for you: “when this happens, and these conditions are true, do that”.</Typography.Text>
         </div>
       </header>

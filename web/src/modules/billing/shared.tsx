@@ -4,7 +4,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { Alert, Button, Empty, Form, Grid, Input, Modal, Result, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState, type ReactNode } from 'react';
-import { Link, NavLink } from 'react-router';
+import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatDate, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -153,26 +153,11 @@ export function usePhone() {
 }
 
 // ----- Page frame -----
-const SECTIONS: Array<{ to: string; label: string; permission?: string; end?: boolean }> = [
-  { to: paths.home, label: 'Home', end: true },
-  { to: paths.charges, label: 'Charges', permission: 'service_line.view' },
-  { to: paths.claims, label: 'Claims', permission: 'claim.view' },
-  { to: paths.batches, label: 'Batches and payer files', permission: 'claim.view' },
-  { to: paths.remittances, label: 'Remittances', permission: 'remittance.view' },
-  { to: paths.followUp, label: 'Denials and follow-up', permission: 'work_item.view' },
-  { to: paths.reports, label: 'Reports', permission: 'reports.view' },
-  { to: paths.setup, label: 'Setup', permission: 'payer_contract.view' },
-];
-/** The frame of every billing screen: title, what the screen is for, buttons, and links to the other billing screens. */
+/** The frame of every billing screen: title, what the screen is for and buttons. */
 export function BillingPage({ title, about, actions, children, tag, wide }: { title: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode; tag?: ReactNode; wide?: boolean }) {
-  const { can } = useMeta();
   return (
     <div className={`ss-page bl-page${wide ? ' bl-page-wide' : ''}`}>
-      <nav className="bl-subnav" aria-label="Billing screens">
-        {SECTIONS.filter((s) => !s.permission || can(s.permission)).map((s) => (
-          <NavLink key={s.to} to={s.to} end={s.end} className={({ isActive }) => `bl-subnav-link${isActive ? ' bl-subnav-active' : ''}`}>{s.label}</NavLink>
-        ))}
-      </nav>
+      {/* The other billing screens are the Billing area tabs above the page. */}
       <header className="ss-page-head">
         <div className="bl-head-text">
           <Typography.Title level={3} className="ss-page-title">{title} {tag}</Typography.Title>

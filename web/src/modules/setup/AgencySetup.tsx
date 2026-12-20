@@ -28,7 +28,7 @@ export function AgencySetup() {
   };
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Agency</Typography.Title><Typography.Text type="secondary">Your organization’s details, time zone and how the application looks for your staff.</Typography.Text></div></header>
+      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Agency profile</Typography.Title><Typography.Text type="secondary">Legal details, NPI and tax ID, time zone and branding.</Typography.Text></div></header>
       <Form layout="vertical" onFinish={submit} initialValues={{ name: a.name, legalName: a.legal_name, npi: a.npi, taxId: a.tax_id, timezone: a.timezone, phone: a.phone, ...(a.address ?? {}), primaryColor: a.branding.primaryColor ?? DEFAULT_BRAND, appName: a.branding.appName, logoUrl: a.branding.logoUrl }}>
         <Row gutter={[16, 16]}>
           <Col xs={24} xl={14}>

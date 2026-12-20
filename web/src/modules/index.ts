@@ -10,3 +10,4 @@ import './clinical';
 import './calendar';
 import './messaging';
 import './reports';
+import './exchange';

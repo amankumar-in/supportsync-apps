@@ -21,7 +21,7 @@ export const GROUPS: Array<{ key: string; label: string; icon: ReactNode }> = [
 ];
 
 /** One screen inside an area. `object` makes it the record type's list (its own screen when it has one) and checks view permission. */
-interface PageDef { label: string; path?: string; object?: string; permission?: string; also?: string[] }
+interface PageDef { label: string; path?: string; object?: string; permission?: string; also?: string[]; keywords?: string }
 interface AreaDef { key: string; label: string; icon: ReactNode; pages: PageDef[] }
 interface AdminGroupDef { key: string; label: string; icon: ReactNode; description: string; pages: PageDef[] }
 
@@ -36,7 +36,7 @@ const AREAS: AreaDef[] = [
     { label: 'Calendar', path: '/calendar', permission: 'calendar_event.view' }, { label: 'Day sheet', path: '/calendar/day-sheet' }, { label: 'Waitlist', path: '/calendar/waitlist' },
     { label: 'Recall list', object: 'recall' }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' },
   ] },
-  { key: 'members', label: 'Members', icon: <Icons.TeamOutlined />, pages: [{ label: 'Members', object: 'member' }, { label: 'Episodes', object: 'episode' }, { label: 'Authorizations', object: 'authorization' }] },
+  { key: 'members', label: 'Members', icon: <Icons.TeamOutlined />, pages: [{ label: 'Members', object: 'member' }, { label: 'Episodes', object: 'episode' }, { label: 'Authorizations', object: 'authorization' }, { label: 'Health plan files', path: '/exchange', object: 'exchange_file' }] },
   { key: 'referrals', label: 'Referrals', icon: <Icons.ShareAltOutlined />, pages: [
     { label: 'Incoming', object: 'referral' }, { label: 'Outgoing', path: '/referrals-out', object: 'referral_out' }, { label: 'Leads', object: 'lead' }, { label: 'Lead capture forms', path: '/crm/lead-forms' },
   ] },
@@ -47,7 +47,7 @@ const AREAS: AreaDef[] = [
   ] },
   { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, pages: [
     { label: 'Work queue', path: '/billing' }, { label: 'Charges', path: '/billing/charges' }, { label: 'Claims', path: '/billing/claims' }, { label: 'Batches', path: '/billing/batches' },
-    { label: 'Remittances', path: '/billing/remittances' }, { label: 'Denials', path: '/billing/follow-up' }, { label: 'Eligibility', path: '/eligibility' }, { label: 'Overpayments', object: 'overpayment_case' },
+    { label: 'Remittances', path: '/billing/remittances' }, { label: 'Denials', path: '/billing/follow-up' }, { label: 'Eligibility', path: '/eligibility' }, { label: 'Overpayments', object: 'overpayment_case' }, { label: 'Payers', object: 'payer' }, { label: 'Service codes', object: 'service_code' }, { label: 'Grants', object: 'grant' },
     { label: 'Billing reports', path: '/billing/reports' },
   ] },
   { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, pages: [{ label: 'Library', object: 'document' }, { label: 'Signature requests', object: 'signature_request' }, { label: 'Sent', object: 'document_send' }] },
@@ -62,27 +62,27 @@ const AREAS: AreaDef[] = [
 /** Admin: the organization's configuration, for administrators only, with its own menu (like Salesforce Setup or Google Admin). */
 const ADMIN: AdminGroupDef[] = [
   { key: 'organization', label: 'Organization', icon: <Icons.BankOutlined />, description: 'Agency profile, programs, sites, users, teams and roles.', pages: [
-    { label: 'Agency profile', path: '/setup/agency' }, { label: 'Programs', object: 'program' }, { label: 'Sites', object: 'site' }, { label: 'Users and teams', path: '/setup/users' }, { label: 'Roles and permissions', path: '/setup/roles' },
+    { label: 'Agency profile', path: '/setup/agency', keywords: 'NPI tax ID EIN address logo branding name time zone' }, { label: 'Programs', object: 'program', keywords: 'ECM Community Supports service lines queues' }, { label: 'Sites', object: 'site', keywords: 'locations offices addresses' }, { label: 'Users and teams', path: '/setup/users', keywords: 'staff employees invite accounts deactivate password reset teams' }, { label: 'Roles and permissions', path: '/setup/roles', keywords: 'access security profiles permission sets RBAC' },
   ] },
   { key: 'scheduling', label: 'Scheduling', icon: <Icons.CalendarOutlined />, description: 'Scheduling rules, appointment types, rooms, holidays and shared calendars.', pages: [
-    { label: 'Scheduling rules', path: '/admin/scheduling' }, { label: 'Appointment types', object: 'appointment_type' }, { label: 'Rooms and resources', object: 'schedule_resource' }, { label: 'Holidays', object: 'agency_holiday' }, { label: 'Calendars', path: '/o/calendar', object: 'calendar' },
+    { label: 'Scheduling rules', path: '/admin/scheduling', keywords: 'reminders cancellation policy booking rules no-show late cancel' }, { label: 'Appointment types', object: 'appointment_type', keywords: 'visit types services durations' }, { label: 'Rooms and resources', object: 'schedule_resource', keywords: 'equipment vehicles locations' }, { label: 'Holidays', object: 'agency_holiday', keywords: 'closures days off federal holidays' }, { label: 'Calendars', path: '/o/calendar', object: 'calendar', keywords: 'shared calendars team calendars' },
   ] },
   { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined />, description: 'Form and note templates, the goal and action library.', pages: [
-    { label: 'Forms and note templates', path: '/setup/forms' }, { label: 'Goal and action library', path: '/care-plans/library', object: 'care_plan_template' },
+    { label: 'Forms and note templates', path: '/setup/forms', keywords: 'assessment builder progress notes questionnaires screening' }, { label: 'Goal and action library', path: '/care-plans/library', object: 'care_plan_template', keywords: 'care plan templates interventions goals' },
   ] },
-  { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, description: 'Payers, contracts, service codes and billing rules.', pages: [
-    { label: 'Billing rules', path: '/billing/setup' }, { label: 'Payers', object: 'payer' }, { label: 'Payer contracts', object: 'payer_contract' }, { label: 'Service codes', object: 'service_code' },
+  { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, description: 'Billing setup and payer contracts. Payers and service codes are under Billing.', pages: [
+    { label: 'Billing setup', path: '/billing/setup', keywords: 'claim scrubber clearinghouse billing rules EDI 837 submitter' }, { label: 'Payer contracts', object: 'payer_contract', keywords: 'rates fee schedule contracts reimbursement' },
   ] },
-  { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, description: 'Document templates and required documents.', pages: [{ label: 'Document templates', object: 'document_template' }, { label: 'Required documents', object: 'document_requirement' }] },
-  { key: 'communication', label: 'Communication', icon: <Icons.MessageOutlined />, description: 'Message templates, texting and email providers.', pages: [{ label: 'Message templates', path: '/messages/templates' }, { label: 'Texting and email', path: '/setup/messaging' }] },
+  { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, description: 'Document templates and required documents.', pages: [{ label: 'Document templates', object: 'document_template', keywords: 'letters forms consent templates' }, { label: 'Required documents', object: 'document_requirement', keywords: 'checklist compliance documents' }] },
+  { key: 'communication', label: 'Communication', icon: <Icons.MessageOutlined />, description: 'Message templates, texting and email providers.', pages: [{ label: 'Message templates', path: '/messages/templates', keywords: 'SMS text email templates' }, { label: 'Texting and email', path: '/setup/messaging', keywords: 'twilio SMTP sender phone numbers email provider' }] },
   { key: 'automation', label: 'Automation', icon: <Icons.ApartmentOutlined />, description: 'Workflows, automation rules and approval processes.', pages: [
-    { label: 'Workflows', path: '/setup/workflows' }, { label: 'Automation rules', path: '/setup/automation' }, { label: 'Approval processes', path: '/setup/approvals' },
+    { label: 'Workflows', path: '/setup/workflows', keywords: 'processes pathways steps lifecycle' }, { label: 'Automation rules', path: '/setup/automation', keywords: 'rules triggers actions' }, { label: 'Approval processes', path: '/setup/approvals', keywords: 'co-sign sign-off supervisor approval' },
   ] },
-  { key: 'data', label: 'Data', icon: <Icons.DatabaseOutlined />, description: 'Record types and fields, picklists, health plan data files.', pages: [
-    { label: 'Record types and fields', path: '/setup/objects' }, { label: 'Picklists', path: '/setup/lists' }, { label: 'Health plan data files', path: '/exchange', object: 'exchange_file' },
+  { key: 'data', label: 'Data', icon: <Icons.DatabaseOutlined />, description: 'Record types and fields, picklists, health plan file setup.', pages: [
+    { label: 'Record types and fields', path: '/setup/objects', keywords: 'objects custom fields layouts' }, { label: 'Picklists', path: '/setup/lists', keywords: 'dropdown lists values options' }, { label: 'Health plan file setup', path: '/exchange?tab=setup', object: 'exchange_profile', keywords: 'MIF 834 member file return file RTF exchange layouts CenCal' },
   ] },
-  { key: 'security', label: 'Security and compliance', icon: <Icons.SafetyOutlined />, description: 'Audit trail, disclosure log and grants.', pages: [
-    { label: 'Audit trail', path: '/setup/audit' }, { label: 'Disclosure log', object: 'disclosure' }, { label: 'Grants', object: 'grant' },
+  { key: 'security', label: 'Security and compliance', icon: <Icons.SafetyOutlined />, description: 'Audit trail and disclosure log.', pages: [
+    { label: 'Audit trail', path: '/setup/audit', keywords: 'logs history HIPAA access log' }, { label: 'Disclosure log', object: 'disclosure', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures' },
   ] },
 ];
 
@@ -98,7 +98,7 @@ export const SETTINGS_SECTIONS: Array<{ key: string; label: string; icon: ReactN
   { key: 'accounts', label: 'Connected accounts', icon: <Icons.ApiOutlined /> },
 ];
 
-export interface NavPage { key: string; label: string; path: string }
+export interface NavPage { key: string; label: string; path: string; keywords?: string }
 export interface NavArea { key: string; label: string; icon: ReactNode; path: string; pages: NavPage[]; prefixes: string[] }
 export interface AdminGroup { key: string; label: string; icon: ReactNode; description: string; pages: NavPage[]; prefixes: string[] }
 
@@ -112,19 +112,19 @@ function resolve(page: PageDef, objects: ObjectDef[], can: (permission: string) 
   if (def && !can(`${def.key}.view`)) return null;
   if (page.permission && !can(page.permission)) return null;
   let path = page.path;
-  if (path && path !== '/' && !path.startsWith('/o/') && !routed(path)) path = undefined;
+  if (path && path !== '/' && !path.startsWith('/o/') && !routed(path.split('?')[0]!)) path = undefined;
   if (!path && def) path = def.route && routed(def.route) ? def.route : `/o/${def.key}`;
   if (!path) return null;
   const registered = moduleNav().find((n) => n.path === path);
   if (registered?.permission && !can(registered.permission)) return null;
-  return { key: path, label: page.label, path };
+  return { key: path, label: page.label, path, keywords: page.keywords };
 }
 
 const prefixesOf = (pages: NavPage[], defs: PageDef[], objects: ObjectDef[]) => [
-  ...pages.map((p) => p.path),
+  ...pages.filter((p) => !p.path.includes('?')).map((p) => p.path),
   ...defs.flatMap((d) => d.also ?? []),
   ...defs.filter((d) => d.object).map((d) => `/o/${d.object}`),
-  ...defs.map((d) => objects.find((o) => o.key === d.object)?.route).filter((r): r is string => Boolean(r)),
+  ...defs.filter((d) => !d.path?.includes('?')).map((d) => objects.find((o) => o.key === d.object)?.route).filter((r): r is string => Boolean(r)),
 ];
 
 export function buildAreas(objects: ObjectDef[], can: (permission: string) => boolean): NavArea[] {
@@ -148,9 +148,9 @@ export const isAdmin = (can: (permission: string) => boolean) => ['setup.customi
 const matches = (pathname: string, prefix: string) => (prefix === '/' ? pathname === '/' : pathname === prefix || pathname.startsWith(`${prefix}/`));
 
 /** The longest prefix wins, so /calendar/waitlist belongs to the Waitlist tab, not Calendar. */
-export function locate(pathname: string, areas: NavArea[], admin: AdminGroup[]): { kind: 'app' | 'admin' | 'settings'; area?: NavArea; group?: AdminGroup; page?: NavPage } {
+export function locate(pathname: string, areas: NavArea[], admin: AdminGroup[], adminAllowed = true): { kind: 'app' | 'admin' | 'settings'; area?: NavArea; group?: AdminGroup; page?: NavPage } {
   if (pathname === '/settings' || pathname.startsWith('/settings/') || pathname === '/account') return { kind: 'settings' };
-  if (pathname === '/admin') return { kind: 'admin' };
+  if (pathname === '/admin') return { kind: adminAllowed ? 'admin' : 'app' };
   let best: { len: number; kind: 'app' | 'admin'; area?: NavArea; group?: AdminGroup } | null = null;
   for (const g of admin) for (const p of g.prefixes) if (matches(pathname, p) && (!best || p.length > best.len)) best = { len: p.length, kind: 'admin', group: g };
   for (const a of areas) for (const p of a.prefixes) if (matches(pathname, p) && (!best || p.length > best.len)) best = { len: p.length, kind: 'app', area: a };

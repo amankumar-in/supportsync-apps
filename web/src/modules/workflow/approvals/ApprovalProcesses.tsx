@@ -204,7 +204,7 @@ export function ApprovalProcesses() {
     <div className="ss-page">
       <header className="ss-page-head">
         <div>
-          <Typography.Title level={3} className="ss-page-title">Approval rules</Typography.Title>
+          <Typography.Title level={3} className="ss-page-title">Approval processes</Typography.Title>
           <Typography.Text type="secondary">Decide which records need a second person to agree, who is asked, and what stays locked while a request waits.</Typography.Text>
         </div>
         <Space wrap>
