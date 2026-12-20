@@ -1,0 +1,150 @@
+// Tables the scheduling module owns besides its record types. Created on first use, additive only.
+import { query } from '../../db/client.js';
+
+let ready: Promise<void> | null = null;
+
+export function ensureSchedulingTables(): Promise<void> {
+  ready ??= create().catch((error) => { ready = null; throw error; });
+  return ready;
+}
+
+async function create(): Promise<void> {
+  // Messages waiting to be sent by the messaging module. Scheduling only ever adds rows with status "queued".
+  await query(`create table if not exists outbox_message (
+    id uuid primary key default gen_random_uuid(),
+    agency_id uuid not null references agency(id) on delete cascade,
+    channel text not null,
+    "to" text not null,
+    subject text,
+    body text not null,
+    status text not null default 'queued',
+    related_event_id uuid,
+    related_object text,
+    related_id uuid,
+    member_id uuid,
+    user_id text,
+    kind text,
+    attachments jsonb not null default '[]',
+    meta jsonb not null default '{}',
+    send_after timestamptz,
+    created_at timestamptz not null default now(),
+    sent_at timestamptz,
+    error text
+  )`);
+  for (const column of ['subject text', 'related_event_id uuid', 'related_object text', 'related_id uuid', 'member_id uuid', 'user_id text', 'kind text', `attachments jsonb not null default '[]'`, `meta jsonb not null default '{}'`, 'send_after timestamptz', 'sent_at timestamptz', 'error text']) {
+    await query(`alter table outbox_message add column if not exists ${column}`);
+  }
+  await query(`create index if not exists outbox_message_status_idx on outbox_message (status, created_at)`);
+  await query(`create index if not exists outbox_message_event_idx on outbox_message (agency_id, related_event_id)`);
+
+  // One row per reminder already handled, so a reminder is never sent twice (also across server restarts).
+  await query(`create table if not exists calendar_reminder_log (
+    agency_id uuid not null references agency(id) on delete cascade,
+    event_id uuid not null,
+    occurrence text not null,
+    reminder text not null,
+    recipient text not null,
+    outcome text not null,
+    created_at timestamptz not null default now(),
+    primary key (event_id, occurrence, reminder, recipient)
+  )`);
+
+  // What an action changed, kept for a day so the person who did it can undo it.
+  await query(`create table if not exists calendar_undo (
+    id uuid primary key default gen_random_uuid(),
+    agency_id uuid not null references agency(id) on delete cascade,
+    user_id text not null,
+    summary text not null,
+    ops jsonb not null,
+    created_at timestamptz not null default now(),
+    used_at timestamptz
+  )`);
+
+  // Connections to Google Calendar and Microsoft 365. Tokens are stored encrypted (see crypto.ts).
+  await query(`create table if not exists calendar_connection (
+    id uuid primary key default gen_random_uuid(),
+    agency_id uuid not null references agency(id) on delete cascade,
+    user_id text not null,
+    provider text not null,
+    account_email text,
+    tokens_enc text not null,
+    calendar_id uuid,
+    external_calendar_id text,
+    direction text not null default 'two_way',
+    push_details boolean not null default false,
+    sync_cursor text,
+    status text not null default 'active',
+    last_synced_at timestamptz,
+    last_error text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  )`);
+  await query(`create index if not exists calendar_connection_user_idx on calendar_connection (agency_id, user_id)`);
+  await query(`create table if not exists calendar_oauth_state (
+    state text primary key,
+    agency_id uuid not null references agency(id) on delete cascade,
+    user_id text not null,
+    provider text not null,
+    redirect_uri text not null,
+    created_at timestamptz not null default now()
+  )`);
+
+  // Open-slot offers sent to people on the waitlist, and single-use booking links.
+  await query(`create table if not exists calendar_slot_offer (
+    id uuid primary key default gen_random_uuid(),
+    agency_id uuid not null references agency(id) on delete cascade,
+    token text not null unique,
+    waitlist_entry_id uuid not null,
+    member_id uuid not null,
+    slot_key text not null,
+    start_at timestamptz not null,
+    end_at timestamptz not null,
+    staff_id text,
+    appointment_type_id uuid,
+    calendar_id uuid,
+    details jsonb not null default '{}',
+    status text not null default 'offered',
+    event_id uuid,
+    created_by text,
+    created_at timestamptz not null default now(),
+    answered_at timestamptz
+  )`);
+  await query(`create index if not exists calendar_slot_offer_slot_idx on calendar_slot_offer (agency_id, slot_key)`);
+  await query(`create table if not exists calendar_booking_link (
+    token text primary key,
+    agency_id uuid not null references agency(id) on delete cascade,
+    booking_page_id uuid not null,
+    member_id uuid,
+    preset jsonb not null default '{}',
+    expires_at timestamptz,
+    used_at timestamptz,
+    created_by text,
+    created_at timestamptz not null default now()
+  )`);
+
+  // Indexes for range queries on the events table. The table itself is created by the record engine.
+  const [exists] = await query(`select to_regclass('o_calendar_event') as t`);
+  if (exists?.t) {
+    await query(`create index if not exists o_calendar_event_range_idx on o_calendar_event (agency_id, calendar_id, start_at, end_at) where deleted_at is null`);
+    await query(`create index if not exists o_calendar_event_staff_idx on o_calendar_event (agency_id, staff_id, start_at) where deleted_at is null`);
+    await query(`create index if not exists o_calendar_event_member_idx on o_calendar_event (agency_id, member_id, start_at) where deleted_at is null`);
+    await query(`create index if not exists o_calendar_event_external_idx on o_calendar_event (agency_id, calendar_id, external_id) where external_id is not null`);
+  } else ready = null;
+}
+
+export interface OutboxInput {
+  agencyId: string; channel: 'sms' | 'email'; to: string; subject?: string | null; body: string;
+  eventId?: string | null; memberId?: string | null; userId?: string | null; kind: string;
+  attachments?: Array<{ filename: string; content_type: string; content: string }>; meta?: Record<string, unknown>; sendAfter?: Date | null; at: Date;
+}
+
+/** Queues a text message or email. Sending is the messaging module's job. */
+export async function queueOutbox(input: OutboxInput, q: typeof query = query): Promise<string> {
+  const rows = await q<{ id: string }>(
+    `insert into outbox_message (agency_id, channel, "to", subject, body, status, related_event_id, related_object, related_id, member_id, user_id, kind, attachments, meta, send_after, created_at)
+     values ($1,$2,$3,$4,$5,'queued',$6,$7,$6,$8,$9,$10,$11,$12,$13,$14) returning id`,
+    [input.agencyId, input.channel, input.to, input.subject ?? null, input.body, input.eventId ?? null, input.eventId ? 'calendar_event' : null, input.memberId ?? null, input.userId ?? null, input.kind,
+      JSON.stringify(input.attachments ?? []), JSON.stringify(input.meta ?? {}), input.sendAfter ?? null, input.at],
+  );
+  return rows[0]!.id;
+}

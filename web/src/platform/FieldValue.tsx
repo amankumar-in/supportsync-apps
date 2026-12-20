@@ -1,0 +1,54 @@
+import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-design/icons';
+import { Avatar, Tag, Tooltip, Typography } from 'antd';
+import { Link } from 'react-router';
+import { formatDate, formatDateTime, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
+import { useMeta } from '../lib/meta';
+import type { FieldDef, RecordRow } from '../lib/types';
+
+export const recordPath = (object: string, id: string) => `/o/${object}/${id}`;
+
+/** Shows one field of a record the way a person would read it. `compact` is for table cells. */
+export function FieldValue({ field, record, compact }: { field: FieldDef; record: RecordRow; compact?: boolean }) {
+  const { option, personName } = useMeta();
+  const value = record[field.key];
+  if (record._masked?.includes(field.key)) {
+    return <Tooltip title="Hidden. Your role cannot see this information."><span className="ss-masked"><LockOutlined /> {String(value)}</span></Tooltip>;
+  }
+  if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) return <span className="ss-empty">—</span>;
+
+  switch (field.type) {
+    case 'picklist': {
+      const opt = option(field.picklist, value);
+      return <Tag color={opt?.color && opt.color !== 'default' ? opt.color : undefined} variant="filled">{opt?.label ?? String(value)}</Tag>;
+    }
+    case 'multipicklist':
+      return <span className="ss-tags">{(value as string[]).map((v) => <Tag key={v} variant="filled">{option(field.picklist, v)?.label ?? v}</Tag>)}</span>;
+    case 'tags':
+      return <span className="ss-tags">{(value as string[]).map((v) => <Tag key={v}>{v}</Tag>)}</span>;
+    case 'lookup': {
+      const label = record._labels?.[field.key] ?? 'Open record';
+      return field.ref ? <Link to={recordPath(field.ref, String(value))} onClick={(e) => e.stopPropagation()}>{label}</Link> : <>{label}</>;
+    }
+    case 'user': {
+      const name = record._labels?.[field.key] ?? personName(value);
+      return <span className="ss-person"><Avatar size={compact ? 20 : 24} className="ss-avatar">{initials(name)}</Avatar><span>{name}</span></span>;
+    }
+    case 'date': return <>{formatDate(value)}</>;
+    case 'datetime': return <>{formatDateTime(value)}</>;
+    case 'time': return <>{formatTime(value)}</>;
+    case 'currency': return <span className="ss-num">{formatMoney(value)}</span>;
+    case 'number': return <span className="ss-num">{formatNumber(value)}</span>;
+    case 'percent': return <span className="ss-num">{formatNumber(value)}%</span>;
+    case 'boolean': return value ? <span className="ss-yes"><CheckCircleFilled /> Yes</span> : <span className="ss-no"><MinusCircleOutlined /> No</span>;
+    case 'email': return <a href={`mailto:${String(value)}`} onClick={(e) => e.stopPropagation()}>{String(value)}</a>;
+    case 'phone': return <a href={`tel:${String(value)}`} onClick={(e) => e.stopPropagation()}>{formatPhone(value)}</a>;
+    case 'url': return <a href={String(value)} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>{String(value).replace(/^https?:\/\//, '')}</a>;
+    case 'textarea':
+    case 'richtext':
+      return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <div className="ss-longtext">{String(value)}</div>;
+    case 'json':
+      return compact ? <span className="ss-empty">…</span> : <pre className="ss-json">{JSON.stringify(value, null, 2)}</pre>;
+    default:
+      return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <>{String(value)}</>;
+  }
+}

@@ -1,0 +1,57 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import { api } from './api';
+import type { FieldDef, Meta, ObjectDef, Picklist, PicklistOption } from './types';
+
+interface MetaContextValue {
+  meta: Meta;
+  object: (key: string) => ObjectDef | undefined;
+  field: (object: string, key: string) => FieldDef | undefined;
+  picklist: (key: string | undefined) => Picklist | undefined;
+  option: (picklist: string | undefined, value: unknown) => PicklistOption | undefined;
+  can: (permission: string) => boolean;
+  personName: (id: unknown) => string;
+  refresh: () => Promise<void>;
+}
+
+const MetaContext = createContext<MetaContextValue | null>(null);
+
+export const SYSTEM_FIELDS: Record<string, FieldDef> = {
+  owner_id: { key: 'owner_id', label: 'Owner', type: 'user' },
+  created_at: { key: 'created_at', label: 'Created', type: 'datetime', readOnly: true },
+  updated_at: { key: 'updated_at', label: 'Last changed', type: 'datetime', readOnly: true },
+  created_by: { key: 'created_by', label: 'Created by', type: 'user', readOnly: true },
+  updated_by: { key: 'updated_by', label: 'Last changed by', type: 'user', readOnly: true },
+};
+
+export function useMetaQuery() {
+  return useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('/api/meta'), staleTime: 5 * 60_000, retry: false });
+}
+
+export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNode }) {
+  const client = useQueryClient();
+  const refresh = useCallback(async () => { await client.invalidateQueries({ queryKey: ['meta'] }); }, [client]);
+  const value = useMemo<MetaContextValue>(() => {
+    const objects = new Map(meta.objects.map((o) => [o.key, o]));
+    const picklists = new Map(meta.picklists.map((p) => [p.key, p]));
+    const people = new Map(meta.people.map((p) => [p.id, p.name]));
+    const permissions = new Set(meta.permissions);
+    return {
+      meta,
+      object: (key) => objects.get(key),
+      field: (object, key) => objects.get(object)?.fields.find((f) => f.key === key) ?? SYSTEM_FIELDS[key],
+      picklist: (key) => (key ? picklists.get(key) : undefined),
+      option: (key, value) => (key ? picklists.get(key)?.options.find((o) => o.value === value) : undefined),
+      can: (permission) => permissions.has(permission),
+      personName: (id) => (typeof id === 'string' ? people.get(id) ?? 'Unknown person' : ''),
+      refresh,
+    };
+  }, [meta, refresh]);
+  return <MetaContext.Provider value={value}>{children}</MetaContext.Provider>;
+}
+
+export function useMeta(): MetaContextValue {
+  const value = useContext(MetaContext);
+  if (!value) throw new Error('useMeta outside MetaProvider');
+  return value;
+}

@@ -1,0 +1,142 @@
+import { DatePicker, Input, InputNumber, Select, Switch, TimePicker } from 'antd';
+import { useQuery } from '@tanstack/react-query';
+import dayjs from 'dayjs';
+import { useState } from 'react';
+import { api } from '../lib/api';
+import { useMeta } from '../lib/meta';
+import type { FieldDef, Filter } from '../lib/types';
+
+interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean }
+
+export function DateInput({ value, onChange, id, disabled, showTime }: InputProps<string> & { showTime?: boolean }) {
+  return (
+    <DatePicker
+      id={id}
+      disabled={disabled}
+      className="ss-full"
+      showTime={showTime ? { format: 'h:mm A', minuteStep: 5, use12Hours: true } : false}
+      format={showTime ? 'MMM D, YYYY h:mm A' : { format: 'MM/DD/YYYY', type: 'mask' }}
+      value={value ? dayjs(value) : null}
+      onChange={(date) => onChange?.(date ? (showTime ? date.toISOString() : date.format('YYYY-MM-DD')) : null)}
+    />
+  );
+}
+
+export function TimeInput({ value, onChange, id, disabled }: InputProps<string>) {
+  return <TimePicker id={id} disabled={disabled} className="ss-full" use12Hours format="h:mm A" minuteStep={5} needConfirm={false} value={value ? dayjs(value, 'HH:mm') : null} onChange={(time) => onChange?.(time ? time.format('HH:mm') : null)} />;
+}
+
+export function LookupInput({ value, onChange, id, disabled, object, initialLabel, filters, placeholder }: InputProps<string> & { object: string; initialLabel?: string; filters?: Filter[]; placeholder?: string }) {
+  const { object: getObject } = useMeta();
+  const [search, setSearch] = useState('');
+  const [picked, setPicked] = useState<{ id: string; name: string } | null>(value && initialLabel ? { id: value, name: initialLabel } : null);
+  const query = useQuery({
+    queryKey: ['lookup', object, search, filters],
+    queryFn: () => api<{ options: Array<{ id: string; name: string }> }>(`/api/o/${object}/lookup?q=${encodeURIComponent(search)}${filters?.length ? `&filters=${encodeURIComponent(JSON.stringify(filters))}` : ''}`),
+    staleTime: 10_000,
+  });
+  const options = [...(query.data?.options ?? [])];
+  if (value && picked?.id === value && !options.some((o) => o.id === value)) options.unshift(picked);
+  if (value && !options.some((o) => o.id === value)) options.unshift({ id: value, name: initialLabel ?? 'Selected record' });
+  return (
+    <Select
+      id={id}
+      disabled={disabled}
+      showSearch={{ filterOption: false, onSearch: setSearch }}
+      allowClear
+      className="ss-full"
+      placeholder={placeholder ?? `Search ${getObject(object)?.plural.toLowerCase() ?? 'records'}`}
+      loading={query.isFetching}
+      value={value ?? undefined}
+      onChange={(next) => { setPicked(options.find((o) => o.id === next) ?? null); onChange?.(next ?? null); }}
+      options={options.map((o) => ({ value: o.id, label: o.name }))}
+      notFoundContent={query.isFetching ? 'Searching…' : 'No matches'}
+    />
+  );
+}
+
+export function UserInput({ value, onChange, id, disabled, multiple }: InputProps<string | string[]> & { multiple?: boolean }) {
+  const { meta } = useMeta();
+  const people = meta.people.filter((p) => p.status === 'active' || p.id === value);
+  return (
+    <Select
+      id={id}
+      disabled={disabled}
+      mode={multiple ? 'multiple' : undefined}
+      showSearch={{ optionFilterProp: 'label' }}
+      allowClear
+      className="ss-full"
+      placeholder="Choose a person"
+      value={value ?? undefined}
+      onChange={(next) => onChange?.(next ?? null)}
+      options={people.map((p) => ({ value: p.id, label: p.id === meta.user.id ? `${p.name} (me)` : p.name }))}
+    />
+  );
+}
+
+export function PicklistInput({ value, onChange, id, disabled, picklist, multiple }: InputProps<string | string[]> & { picklist: string; multiple?: boolean }) {
+  const { picklist: getPicklist } = useMeta();
+  const current = new Set(Array.isArray(value) ? value : value ? [value] : []);
+  const options = (getPicklist(picklist)?.options ?? []).filter((o) => o.active !== false || current.has(o.value));
+  return (
+    <Select
+      id={id}
+      disabled={disabled}
+      mode={multiple ? 'multiple' : undefined}
+      showSearch={{ optionFilterProp: 'label' }}
+      allowClear
+      className="ss-full"
+      placeholder={multiple ? 'Choose one or more' : 'Choose'}
+      value={value ?? undefined}
+      onChange={(next) => onChange?.(next ?? null)}
+      options={options.map((o) => ({ value: o.value, label: o.label }))}
+    />
+  );
+}
+
+function BooleanInput({ value, onChange, id, disabled }: InputProps<boolean>) {
+  return <Switch id={id} disabled={disabled} checked={Boolean(value)} onChange={(checked) => onChange?.(checked)} checkedChildren="Yes" unCheckedChildren="No" />;
+}
+
+/** The right input for a field. Works as the child of an Ant Design Form.Item. */
+export function FieldInput({ field, initialLabel, ...props }: InputProps & { field: FieldDef; initialLabel?: string }) {
+  const p = props as InputProps<never>;
+  switch (field.type) {
+    case 'textarea':
+    case 'richtext':
+      return <Input.TextArea {...(p as object)} autoSize={{ minRows: 3, maxRows: 14 }} maxLength={field.maxLength ?? 100000} placeholder={field.placeholder} onChange={(e) => props.onChange?.(e.target.value)} value={props.value as string} />;
+    case 'number':
+      return <InputNumber {...(p as object)} className="ss-full" min={field.min} max={field.max} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
+    case 'currency':
+      return <InputNumber {...(p as object)} className="ss-full" prefix="$" min={field.min} max={field.max} precision={2} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
+    case 'percent':
+      return <InputNumber {...(p as object)} className="ss-full" suffix="%" min={field.min ?? 0} max={field.max} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
+    case 'date': return <DateInput {...(props as InputProps<string>)} />;
+    case 'datetime': return <DateInput {...(props as InputProps<string>)} showTime />;
+    case 'time': return <TimeInput {...(props as InputProps<string>)} />;
+    case 'boolean': return <BooleanInput {...(props as InputProps<boolean>)} />;
+    case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} />;
+    case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} multiple />;
+    case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Type and press Enter" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
+    case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} initialLabel={initialLabel} />;
+    case 'user': return <UserInput {...(props as InputProps<string | string[]>)} />;
+    case 'email': return <Input {...(p as object)} type="email" inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
+    case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder="(805) 555-0100" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
+    case 'url': return <Input {...(p as object)} inputMode="url" placeholder="https://" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
+    default:
+      return <Input {...(p as object)} maxLength={field.maxLength ?? 255} placeholder={field.placeholder ?? formatHint(field.format)} autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
+  }
+}
+
+function formatHint(format: string | undefined): string | undefined {
+  switch (format) {
+    case 'cin': return '8 digits and a letter, e.g. 91234567A';
+    case 'npi': return '10 digits';
+    case 'ssn': return '9 digits';
+    case 'zip': return '5 digits';
+    case 'icd10': return 'e.g. Z59.00';
+    case 'hcpcs': return 'e.g. G9008';
+    case 'ein': return '9 digits';
+    default: return undefined;
+  }
+}

@@ -1,0 +1,348 @@
+// The professional claim file (ASC X12N 837, version 005010X222A1) and the one claim model every
+// output is drawn from: the 837P here, the CMS-1500 data sheet, the portal worksheet and the invoice.
+//
+// Layout written (one transaction set per claim so a 999 can accept or reject each claim on its own):
+//   ISA, GS
+//     ST, BHT
+//       1000A submitter (NM1*41, PER)      1000B receiver (NM1*40)
+//       2000A billing provider level (HL*1**20*1, PRV*BI)   2010AA billing provider (NM1*85, N3, N4, REF*EI)
+//       2010AB pay-to address (NM1*87) when different
+//       2000B subscriber level (HL*2*1*22*0, SBR)           2010BA subscriber (NM1*IL, N3, N4, DMG)
+//       2010BB payer (NM1*PR)
+//       2300 claim (CLM, REF*G1 authorization, REF*F8 original claim number, NTE, HI diagnoses)
+//         2310B rendering provider when every line has the same one
+//         2320/2330A/2330B other payer and what it paid (secondary claims)
+//         2400 service line (LX, SV1, DTP*472, REF*G1, REF*6R line number)
+//           2420A rendering provider for the line   2430 the other payer's decision on the line (SVD, CAS, DTP*573)
+//     SE
+//   GE, IEA
+import { amount, clean, composite, controlNumber, digits, pad, parseX12, seg, ymd, num, comp, type Segment } from './x12.js';
+
+export interface Adjustment { group: string; reason: string; amount: number; quantity?: number | null }
+
+export interface RenderingProvider { lastName: string; firstName?: string | null; npi: string; taxonomy?: string | null }
+
+export interface ClaimLineDoc {
+  lineNumber: number;
+  /** Sent as the line item control number (REF*6R) and returned on the remittance. */
+  controlNumber: string;
+  serviceLineId?: string | null;
+  serviceDate: string;
+  serviceDateTo?: string | null;
+  code: string;
+  modifiers: string[];
+  description?: string | null;
+  charge: number;
+  units: number;
+  minutes?: number | null;
+  placeOfService?: string | null;
+  /** Positions (1 to 12) in the claim's diagnosis list. */
+  pointers: number[];
+  authorizationNumber?: string | null;
+  rendering?: RenderingProvider | null;
+  note?: string | null;
+  /** What an earlier payer decided on this line (secondary claims). */
+  adjudication?: Array<{ payerId: string; paid: number; paidDate: string | null; units?: number | null; adjustments: Adjustment[] }>;
+}
+
+export interface OtherPayerDoc {
+  responsibility: 'P' | 'S' | 'T';
+  name: string;
+  payerId: string;
+  filingIndicator: string;
+  memberId: string;
+  subscriberLastName: string;
+  subscriberFirstName?: string | null;
+  groupNumber?: string | null;
+  paidAmount: number;
+  paidDate: string | null;
+  adjustments: Adjustment[];
+}
+
+export interface ClaimDoc {
+  claimId?: string;
+  claimNumber: string;
+  frequency: '1' | '7' | '8';
+  originalPayerClaimNumber?: string | null;
+  billingProvider: {
+    name: string; npi: string; taxId: string | null; taxonomy?: string | null;
+    street: string | null; unit?: string | null; city: string | null; state: string | null; zip: string | null;
+    phone?: string | null; contactName?: string | null;
+    payTo?: { street: string | null; unit?: string | null; city: string | null; state: string | null; zip: string | null } | null;
+  };
+  subscriber: {
+    memberId: string; lastName: string; firstName: string; middleName?: string | null; dob: string | null; sex: 'F' | 'M' | 'U';
+    street: string | null; unit?: string | null; city: string | null; state: string | null; zip: string | null; groupNumber?: string | null; phone?: string | null;
+  };
+  payer: { name: string; payerId: string; filingIndicator: string; responsibility: 'P' | 'S' | 'T'; address?: string | null };
+  placeOfService: string;
+  diagnoses: string[];
+  authorizationNumber?: string | null;
+  totalCharge: number;
+  serviceFrom: string;
+  serviceTo: string;
+  delayReason?: string | null;
+  note?: string | null;
+  rendering?: RenderingProvider | null;
+  otherPayers?: OtherPayerDoc[];
+  lines: ClaimLineDoc[];
+}
+
+export interface InterchangeOptions {
+  senderId: string;
+  senderQualifier?: string;
+  receiverId: string;
+  receiverQualifier?: string;
+  /** GS02 / GS03; default to the interchange ids. */
+  applicationSender?: string;
+  applicationReceiver?: string;
+  submitterName: string;
+  submitterId: string;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  receiverName: string;
+  interchangeControl: number;
+  groupControl: number;
+  /** Control number of the first transaction set; the rest count up from it. */
+  firstSetControl: number;
+  /** T marks the file as a test, P as production. */
+  usage: 'T' | 'P';
+  /** YYYY-MM-DD and HHMM in the agency's time zone. */
+  date: string;
+  time: string;
+  batchReference: string;
+}
+
+export interface Built837 { text: string; interchangeControl: string; groupControl: string; sets: Array<{ claimNumber: string; setControl: string; segmentCount: number }> }
+
+const noDot = (code: string) => clean(code).replace(/\./g, '');
+const zip = (value: string | null | undefined) => digits(value).slice(0, 9);
+
+function casSegments(adjustments: Adjustment[]): string[] {
+  // One CAS per group code, up to six reason/amount/quantity triplets each.
+  const out: string[] = [];
+  const groups = new Map<string, Adjustment[]>();
+  for (const a of adjustments) { if (!groups.has(a.group)) groups.set(a.group, []); groups.get(a.group)!.push(a); }
+  for (const [group, list] of groups) {
+    for (let i = 0; i < list.length; i += 6) {
+      const parts: Array<string | number> = [];
+      for (const a of list.slice(i, i + 6)) parts.push(clean(a.reason), amount(a.amount), a.quantity ? amount(a.quantity) : '');
+      out.push(seg('CAS', clean(group), ...parts));
+    }
+  }
+  return out;
+}
+
+function renderingSegments(r: RenderingProvider): string[] {
+  const out = [seg('NM1', '82', '1', clean(r.lastName, 60), clean(r.firstName, 35), '', '', '', 'XX', digits(r.npi))];
+  if (r.taxonomy) out.push(seg('PRV', 'PE', 'PXC', clean(r.taxonomy)));
+  return out;
+}
+
+/** The segments of one claim's transaction set, from ST to SE. */
+export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setControl: string): string[] {
+  const s: string[] = [];
+  const bp = doc.billingProvider;
+  const sub = doc.subscriber;
+  s.push(seg('ST', '837', setControl, '005010X222A1'));
+  s.push(seg('BHT', '0019', '00', clean(options.batchReference, 50), ymd(options.date), options.time, 'CH'));
+  // 1000A submitter, 1000B receiver
+  s.push(seg('NM1', '41', '2', clean(options.submitterName, 60), '', '', '', '', '46', clean(options.submitterId)));
+  const phone = digits(options.contactPhone ?? bp.phone).slice(-10);
+  s.push(phone
+    ? seg('PER', 'IC', clean(options.contactName ?? bp.contactName ?? options.submitterName, 60), 'TE', phone, options.contactEmail ? 'EM' : '', options.contactEmail ? String(options.contactEmail).trim() : '')
+    : seg('PER', 'IC', clean(options.contactName ?? bp.contactName ?? options.submitterName, 60), 'EM', String(options.contactEmail ?? '').trim()));
+  s.push(seg('NM1', '40', '2', clean(options.receiverName, 60), '', '', '', '', '46', clean(options.receiverId)));
+  // 2000A billing provider
+  s.push(seg('HL', '1', '', '20', '1'));
+  if (bp.taxonomy) s.push(seg('PRV', 'BI', 'PXC', clean(bp.taxonomy)));
+  s.push(seg('NM1', '85', '2', clean(bp.name, 60), '', '', '', '', 'XX', digits(bp.npi)));
+  s.push(seg('N3', clean(bp.street, 55), clean(bp.unit, 55)));
+  s.push(seg('N4', clean(bp.city, 30), clean(bp.state, 2), zip(bp.zip)));
+  s.push(seg('REF', 'EI', digits(bp.taxId)));
+  if (bp.payTo?.street && (clean(bp.payTo.street) !== clean(bp.street) || zip(bp.payTo.zip) !== zip(bp.zip))) {
+    s.push(seg('NM1', '87', '2'));
+    s.push(seg('N3', clean(bp.payTo.street, 55), clean(bp.payTo.unit, 55)));
+    s.push(seg('N4', clean(bp.payTo.city, 30), clean(bp.payTo.state, 2), zip(bp.payTo.zip)));
+  }
+  // 2000B subscriber (the member is always the subscriber for Medi-Cal and Medicare)
+  s.push(seg('HL', '2', '1', '22', '0'));
+  s.push(seg('SBR', doc.payer.responsibility, '18', clean(sub.groupNumber, 50), '', '', '', '', '', clean(doc.payer.filingIndicator, 2)));
+  s.push(seg('NM1', 'IL', '1', clean(sub.lastName, 60), clean(sub.firstName, 35), clean(sub.middleName, 25), '', '', 'MI', clean(sub.memberId, 80)));
+  s.push(seg('N3', clean(sub.street, 55), clean(sub.unit, 55)));
+  s.push(seg('N4', clean(sub.city, 30), clean(sub.state, 2), zip(sub.zip)));
+  s.push(seg('DMG', 'D8', sub.dob ? ymd(sub.dob) : '', sub.sex));
+  s.push(seg('NM1', 'PR', '2', clean(doc.payer.name, 60), '', '', '', '', 'PI', clean(doc.payer.payerId, 80)));
+  // 2300 claim
+  s.push(seg('CLM', clean(doc.claimNumber, 38), amount(doc.totalCharge), '', '', composite(clean(doc.placeOfService, 2), 'B', doc.frequency), 'Y', 'A', 'Y', 'Y', '', '', '', '', '', '', '', '', '', '', clean(doc.delayReason, 2)));
+  if (doc.authorizationNumber) s.push(seg('REF', 'G1', clean(doc.authorizationNumber, 50)));
+  if (doc.frequency !== '1' && doc.originalPayerClaimNumber) s.push(seg('REF', 'F8', clean(doc.originalPayerClaimNumber, 50)));
+  if (doc.note) s.push(seg('NTE', 'ADD', clean(doc.note, 80)));
+  s.push(seg('HI', ...doc.diagnoses.slice(0, 12).map((code, i) => composite(i === 0 ? 'ABK' : 'ABF', noDot(code)))));
+  if (doc.rendering?.npi) s.push(...renderingSegments(doc.rendering));
+  const lineLevelCob = doc.lines.some((l) => l.adjudication?.length);
+  for (const other of doc.otherPayers ?? []) {
+    s.push(seg('SBR', other.responsibility, '18', clean(other.groupNumber, 50), '', '', '', '', '', clean(other.filingIndicator, 2)));
+    s.push(...casSegments(other.adjustments));
+    s.push(seg('AMT', 'D', amount(other.paidAmount)));
+    s.push(seg('OI', '', '', 'Y', '', '', 'Y'));
+    s.push(seg('NM1', 'IL', '1', clean(other.subscriberLastName, 60), clean(other.subscriberFirstName, 35), '', '', '', 'MI', clean(other.memberId, 80)));
+    s.push(seg('NM1', 'PR', '2', clean(other.name, 60), '', '', '', '', 'PI', clean(other.payerId, 80)));
+    if (!lineLevelCob && other.paidDate) s.push(seg('DTP', '573', 'D8', ymd(other.paidDate)));
+  }
+  // 2400 service lines
+  doc.lines.forEach((line, i) => {
+    s.push(seg('LX', i + 1));
+    const pos = line.placeOfService && line.placeOfService !== doc.placeOfService ? clean(line.placeOfService, 2) : '';
+    s.push(seg('SV1', composite('HC', clean(line.code, 5), ...line.modifiers.slice(0, 4).map((m) => clean(m, 2))), amount(line.charge), 'UN', amount(line.units), pos, '', composite(...line.pointers.slice(0, 4).map(String))));
+    s.push(line.serviceDateTo && line.serviceDateTo !== line.serviceDate ? seg('DTP', '472', 'RD8', `${ymd(line.serviceDate)}-${ymd(line.serviceDateTo)}`) : seg('DTP', '472', 'D8', ymd(line.serviceDate)));
+    if (line.authorizationNumber && line.authorizationNumber !== doc.authorizationNumber) s.push(seg('REF', 'G1', clean(line.authorizationNumber, 50)));
+    s.push(seg('REF', '6R', clean(line.controlNumber, 50)));
+    if (line.note) s.push(seg('NTE', 'ADD', clean(line.note, 80)));
+    if (line.rendering?.npi && !doc.rendering?.npi) s.push(...renderingSegments(line.rendering));
+    for (const adj of line.adjudication ?? []) {
+      s.push(seg('SVD', clean(adj.payerId, 80), amount(adj.paid), composite('HC', clean(line.code, 5), ...line.modifiers.slice(0, 4).map((m) => clean(m, 2))), '', amount(adj.units ?? line.units)));
+      s.push(...casSegments(adj.adjustments));
+      if (adj.paidDate) s.push(seg('DTP', '573', 'D8', ymd(adj.paidDate)));
+    }
+  });
+  s.push(seg('SE', s.length + 1, setControl));
+  return s;
+}
+
+/** Builds one interchange holding the given claims. */
+export function build837P(docs: ClaimDoc[], options: InterchangeOptions): Built837 {
+  if (!docs.length) throw new Error('No claims to put in the file.');
+  const isaControl = controlNumber(options.interchangeControl, 9);
+  const gsControl = String(options.groupControl);
+  const out: string[] = [];
+  out.push([
+    'ISA', '00', pad('', 10), '00', pad('', 10), pad(options.senderQualifier ?? 'ZZ', 2), pad(clean(options.senderId, 15), 15), pad(options.receiverQualifier ?? 'ZZ', 2), pad(clean(options.receiverId, 15), 15),
+    ymd(options.date).slice(2), options.time, '^', '00501', isaControl, '0', options.usage, ':',
+  ].join('*'));
+  out.push(seg('GS', 'HC', clean(options.applicationSender ?? options.senderId, 15), clean(options.applicationReceiver ?? options.receiverId, 15), ymd(options.date), options.time, gsControl, 'X', '005010X222A1'));
+  const sets: Built837['sets'] = [];
+  docs.forEach((doc, i) => {
+    const setControl = controlNumber(options.firstSetControl + i, 9).replace(/^0+(?=\d{4})/, '');
+    const segments = claimSegments(doc, options, setControl);
+    out.push(...segments);
+    sets.push({ claimNumber: doc.claimNumber, setControl, segmentCount: segments.length });
+  });
+  out.push(seg('GE', docs.length, gsControl));
+  out.push(seg('IEA', 1, isaControl));
+  return { text: out.map((line) => `${line}~`).join('\n'), interchangeControl: isaControl, groupControl: gsControl, sets };
+}
+
+// ---------- Checking a file before it is stored or sent ----------
+
+export interface Validation837 { ok: boolean; errors: string[]; claims: Array<{ claimNumber: string; setControl: string; total: number; lines: number; firstSegment: number; lastSegment: number }> }
+
+/** Structure check of an 837P: envelope, control numbers, counts, required loops and balanced totals. */
+export function validate837P(text: string): Validation837 {
+  const errors: string[] = [];
+  const claims: Validation837['claims'] = [];
+  let parsed;
+  try { parsed = parseX12(text); } catch (error) { return { ok: false, errors: [(error as Error).message], claims }; }
+  const { segments, sets, delimiters } = parsed;
+  const first = text.replace(/^\uFEFF/, '').trimStart();
+  const isa = segments[0];
+  if (!isa || isa.id !== 'ISA') errors.push('The file must start with an ISA segment.');
+  else {
+    if (isa.el.length !== 17) errors.push(`ISA must have 16 elements; found ${isa.el.length - 1}.`);
+    if (first.indexOf(delimiters.segment) !== 105) errors.push('ISA must be exactly 106 characters long.');
+    if (!/^\d{9}$/.test(isa.el[13] ?? '')) errors.push('ISA13 (interchange control number) must be 9 digits.');
+    if (!['T', 'P'].includes(isa.el[15] ?? '')) errors.push('ISA15 must be T (test) or P (production).');
+    if (isa.el[12] !== '00501') errors.push('ISA12 must be 00501.');
+  }
+  const iea = segments[segments.length - 1];
+  if (!iea || iea.id !== 'IEA') errors.push('The file must end with an IEA segment.');
+  else {
+    if (iea.el[2] !== isa?.el[13]) errors.push('IEA02 does not match ISA13.');
+    if (num(iea.el[1]) !== parsed.gs.length) errors.push('IEA01 does not match the number of functional groups.');
+  }
+  const gs = segments.find((x) => x.id === 'GS');
+  const ge = segments.find((x) => x.id === 'GE');
+  if (!gs) errors.push('GS segment is missing.');
+  if (!ge) errors.push('GE segment is missing.');
+  if (gs && ge) {
+    if (gs.el[1] !== 'HC') errors.push('GS01 must be HC for claims.');
+    if (gs.el[8] !== '005010X222A1') errors.push('GS08 must be 005010X222A1.');
+    if (gs.el[6] !== ge.el[2]) errors.push('GE02 does not match GS06.');
+    if (num(ge.el[1]) !== sets.length) errors.push(`GE01 says ${ge.el[1]} transaction sets; the file has ${sets.length}.`);
+  }
+  const controls = new Set<string>();
+  for (const set of sets) {
+    const st = set.segments[0]!;
+    const se = set.segments[set.segments.length - 1]!;
+    const label = `Transaction ${set.control}`;
+    if (st.el[1] !== '837' || st.el[3] !== '005010X222A1') errors.push(`${label}: ST must be 837 with version 005010X222A1.`);
+    if (controls.has(set.control)) errors.push(`${label}: control number is used twice.`);
+    controls.add(set.control);
+    if (se.id !== 'SE') { errors.push(`${label}: SE segment is missing.`); continue; }
+    if (se.el[2] !== set.control) errors.push(`${label}: SE02 does not match ST02.`);
+    if (num(se.el[1]) !== set.segments.length) errors.push(`${label}: SE01 says ${se.el[1]} segments; counted ${set.segments.length}.`);
+    const ids = set.segments;
+    const has = (test: (x: Segment) => boolean) => ids.some(test);
+    const need = (ok: boolean, what: string) => { if (!ok) errors.push(`${label}: ${what} is missing.`); };
+    need(ids[1]?.id === 'BHT' && ids[1].el[1] === '0019', 'BHT (start of the claim transaction)');
+    need(has((x) => x.id === 'NM1' && x.el[1] === '41'), 'Loop 1000A submitter (NM1*41)');
+    need(has((x) => x.id === 'PER' && x.el[1] === 'IC' && Boolean(x.el[4])), 'Submitter contact (PER*IC with a phone number or email)');
+    need(has((x) => x.id === 'NM1' && x.el[1] === '40'), 'Loop 1000B receiver (NM1*40)');
+    need(has((x) => x.id === 'HL' && x.el[3] === '20'), 'Loop 2000A billing provider level (HL with 20)');
+    const billing = ids.find((x) => x.id === 'NM1' && x.el[1] === '85');
+    need(Boolean(billing), 'Loop 2010AA billing provider (NM1*85)');
+    if (billing && (billing.el[8] !== 'XX' || !/^\d{10}$/.test(billing.el[9] ?? ''))) errors.push(`${label}: the billing provider needs a 10-digit NPI.`);
+    need(has((x) => x.id === 'REF' && x.el[1] === 'EI' && /^\d{9}$/.test(x.el[2] ?? '')), 'Billing provider tax ID (REF*EI, 9 digits)');
+    need(has((x) => x.id === 'HL' && x.el[3] === '22'), 'Loop 2000B subscriber level (HL with 22)');
+    need(has((x) => x.id === 'SBR' && ['P', 'S', 'T'].includes(x.el[1] ?? '')), 'SBR (who pays first)');
+    const il = ids.find((x) => x.id === 'NM1' && x.el[1] === 'IL');
+    need(Boolean(il), 'Loop 2010BA subscriber (NM1*IL)');
+    if (il && (!il.el[3] || !il.el[9])) errors.push(`${label}: the subscriber needs a last name and a member ID.`);
+    need(has((x) => x.id === 'DMG' && /^\d{8}$/.test(x.el[2] ?? '')), 'Subscriber date of birth (DMG)');
+    const pr = ids.find((x) => x.id === 'NM1' && x.el[1] === 'PR');
+    need(Boolean(pr), 'Loop 2010BB payer (NM1*PR)');
+    if (pr && !pr.el[9]) errors.push(`${label}: the payer needs a payer ID.`);
+    // Billing provider and subscriber addresses: an N3 and N4 must follow each name.
+    for (const code of ['85', 'IL']) {
+      const at = ids.findIndex((x) => x.id === 'NM1' && x.el[1] === code);
+      if (at >= 0 && (ids[at + 1]?.id !== 'N3' || !ids[at + 1]?.el[1] || ids[at + 2]?.id !== 'N4' || !ids[at + 2]?.el[1])) errors.push(`${label}: ${code === '85' ? 'the billing provider' : 'the subscriber'} needs a street address and city.`);
+    }
+    const clms = ids.filter((x) => x.id === 'CLM');
+    if (clms.length !== 1) { errors.push(`${label}: expected one claim (CLM), found ${clms.length}.`); continue; }
+    const clm = clms[0]!;
+    const clm05 = comp(clm.el[5], delimiters);
+    if (!clm.el[1]) errors.push(`${label}: CLM01 (claim number) is empty.`);
+    if (!clm05[0] || clm05[1] !== 'B' || !['1', '7', '8'].includes(clm05[2] ?? '')) errors.push(`${label}: CLM05 must hold the place of service, B and a claim frequency of 1, 7 or 8.`);
+    const after = ids.slice(ids.indexOf(clm));
+    if (['7', '8'].includes(clm05[2] ?? '') && !after.some((x) => x.id === 'REF' && x.el[1] === 'F8' && x.el[2])) errors.push(`${label}: a replacement or void needs the payer’s original claim number (REF*F8).`);
+    const hi = after.find((x) => x.id === 'HI');
+    if (!hi || comp(hi.el[1], delimiters)[0] !== 'ABK' || !comp(hi.el[1], delimiters)[1]) errors.push(`${label}: HI with a principal diagnosis (ABK) is missing.`);
+    const diagnosisCount = hi ? hi.el.length - 1 : 0;
+    if (hi && hi.el.slice(1).some((e) => e.includes('.'))) errors.push(`${label}: diagnosis codes must not contain a decimal point.`);
+    const lx = after.filter((x) => x.id === 'LX');
+    if (!lx.length) errors.push(`${label}: at least one service line (LX) is needed.`);
+    if (lx.length > 50) errors.push(`${label}: a professional claim holds at most 50 service lines; this one has ${lx.length}.`);
+    let total = 0;
+    lx.forEach((l, i) => {
+      if (num(l.el[1]) !== i + 1) errors.push(`${label}: service lines must be numbered 1, 2, 3 in order.`);
+      const at = ids.indexOf(l);
+      const sv1 = ids[at + 1];
+      if (!sv1 || sv1.id !== 'SV1') { errors.push(`${label} line ${i + 1}: SV1 must follow LX.`); return; }
+      const proc = comp(sv1.el[1], delimiters);
+      if (proc[0] !== 'HC' || !/^[A-Z0-9]{5}$/.test(proc[1] ?? '')) errors.push(`${label} line ${i + 1}: SV101 must be HC and a 5-character procedure code.`);
+      if (proc.slice(2).some((m) => !/^[A-Z0-9]{2}$/.test(m))) errors.push(`${label} line ${i + 1}: each modifier must be 2 characters.`);
+      if (sv1.el[3] !== 'UN' && sv1.el[3] !== 'MJ') errors.push(`${label} line ${i + 1}: SV103 must be UN (units) or MJ (minutes).`);
+      if (!(num(sv1.el[4]) > 0)) errors.push(`${label} line ${i + 1}: units must be more than zero.`);
+      const pointers = comp(sv1.el[7], delimiters).filter(Boolean);
+      if (!pointers.length || pointers.some((p) => num(p) < 1 || num(p) > diagnosisCount)) errors.push(`${label} line ${i + 1}: each line must point to a diagnosis on the claim.`);
+      const next = lx[i + 1] ? ids.indexOf(lx[i + 1]!) : ids.length - 1;
+      const body = ids.slice(at + 2, next);
+      if (!body.some((x) => x.id === 'DTP' && x.el[1] === '472' && x.el[3])) errors.push(`${label} line ${i + 1}: the date of service (DTP*472) is missing.`);
+      total += num(sv1.el[2]);
+    });
+    if (Math.abs(total - num(clm.el[2])) > 0.005) errors.push(`${label}: the claim total (${clm.el[2]}) does not equal the sum of its lines (${amount(total)}).`);
+    claims.push({ claimNumber: clm.el[1] ?? '', setControl: set.control, total: num(clm.el[2]), lines: lx.length, firstSegment: st.index, lastSegment: se.index });
+  }
+  return { ok: errors.length === 0, errors, claims };
+}

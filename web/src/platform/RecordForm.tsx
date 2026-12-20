@@ -1,0 +1,152 @@
+import { App, Button, Col, Collapse, Drawer, Form, Row, Space, Typography } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
+import { ApiError } from '../lib/api';
+import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
+import { useSaveRecord } from '../lib/records';
+import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
+import { FieldInput } from './FieldInput';
+
+interface Props {
+  object: string;
+  open: boolean;
+  onClose: () => void;
+  /** Existing record to change. Leave out to create. */
+  record?: RecordRow | null;
+  /** Values filled in for a new record (for example the member when adding from a member's page). */
+  defaults?: Record<string, unknown>;
+  defaultLabels?: Record<string, string>;
+  onSaved?: (record: RecordRow) => void;
+  title?: string;
+}
+
+const span = (columns: number | undefined) => ({ xs: 24, md: columns === 1 ? 24 : 12, xl: columns === 1 ? 24 : columns === 4 ? 6 : columns === 3 ? 8 : 12 });
+
+function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
+  const map = new Map<string, FieldDef>();
+  for (const field of def.fields) {
+    if (field.type === 'autonumber' || field.type === 'json' || field.readOnly) continue;
+    map.set(field.key, field);
+  }
+  map.set('owner_id', SYSTEM_FIELDS.owner_id!);
+  void creating;
+  return map;
+}
+
+export function RecordForm({ object, open, onClose, record, defaults, defaultLabels, onSaved, title }: Props) {
+  const { object: getObject } = useMeta();
+  const def = getObject(object)!;
+  const { message, modal } = App.useApp();
+  const [form] = Form.useForm();
+  const save = useSaveRecord(object);
+  const [dirty, setDirty] = useState(false);
+  const creating = !record;
+  const fields = useMemo(() => editableFields(def, creating), [def, creating]);
+  const values = Form.useWatch([], form) as Record<string, unknown> | undefined;
+
+  useEffect(() => {
+    if (!open) return;
+    form.resetFields();
+    const initial: Record<string, unknown> = {};
+    if (record) {
+      for (const key of fields.keys()) if (!record._masked?.includes(key)) initial[key] = record[key] ?? undefined;
+    } else {
+      for (const field of fields.values()) {
+        if (field.default !== undefined && typeof field.default !== 'string') initial[field.key] = field.default;
+        else if (typeof field.default === 'string' && !field.default.startsWith('$')) initial[field.key] = field.default;
+      }
+      Object.assign(initial, defaults);
+    }
+    form.setFieldsValue(initial);
+    setDirty(false);
+  }, [open, record, defaults, fields, form]);
+
+  const close = () => {
+    if (!dirty) return onClose();
+    modal.confirm({ title: 'Leave without saving?', content: 'What you typed will be lost.', okText: 'Leave', cancelText: 'Keep editing', onOk: onClose });
+  };
+
+  const submit = async () => {
+    let input: Record<string, unknown>;
+    try {
+      input = await form.validateFields();
+    } catch (error) {
+      const first = (error as { errorFields?: Array<{ name: Array<string | number> }> }).errorFields?.[0];
+      if (first) form.scrollToField(first.name, { behavior: 'smooth', block: 'center' });
+      return;
+    }
+    const payload: Record<string, unknown> = {};
+    for (const key of fields.keys()) {
+      if (!(key in input)) continue;
+      const next = input[key] === undefined ? null : input[key];
+      if (record) {
+        if (record._masked?.includes(key) && (next === null || next === '')) continue;
+        if (JSON.stringify(record[key] ?? null) === JSON.stringify(next)) continue;
+      } else if (next === null || next === '') continue;
+      payload[key] = next;
+    }
+    if (record) payload._version = record.updated_at;
+    try {
+      const saved = await save.mutateAsync({ id: record?.id, values: payload });
+      message.success(record ? `${def.label} saved` : `${def.label} created`);
+      setDirty(false);
+      onSaved?.(saved);
+      onClose();
+    } catch (error) {
+      if (error instanceof ApiError && error.fields.length) {
+        const known = error.fields.filter((f) => fields.has(f.path));
+        form.setFields(known.map((f) => ({ name: f.path, errors: [f.message.replace(/^[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase())] })));
+        if (known[0]) form.scrollToField(known[0].path, { behavior: 'smooth', block: 'center' });
+        if (known.length !== error.fields.length || !known.length) message.error(error.message);
+      } else message.error(error instanceof Error ? error.message : 'Could not save.');
+    }
+  };
+
+  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(values?.[field.visibleWhen.field]);
+  const sections = def.sections
+    .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f)) }))
+    .filter((section) => section.fields.length);
+
+  const renderSection = (section: (typeof sections)[number]) => (
+    <Row gutter={16}>
+      {section.fields.filter(visible).map((field) => (
+        <Col key={field.key} {...span(field.type === 'textarea' || field.type === 'richtext' ? 1 : section.columns)}>
+          <Form.Item
+            name={field.key}
+            label={field.label}
+            tooltip={field.help}
+            valuePropName={field.type === 'boolean' ? 'value' : 'value'}
+            rules={field.required ? [{ required: true, message: `${field.label} is required.` }] : undefined}
+            extra={record?._masked?.includes(field.key) ? 'Hidden from your role. Leave empty to keep the current value.' : undefined}
+          >
+            <FieldInput field={field} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
+          </Form.Item>
+        </Col>
+      ))}
+    </Row>
+  );
+
+  return (
+    <Drawer
+      title={title ?? (record ? `Edit ${def.label.toLowerCase()}` : `New ${def.label.toLowerCase()}`)}
+      open={open}
+      onClose={close}
+      size="large"
+      className="ss-form-drawer"
+      destroyOnHidden
+      maskClosable={!dirty}
+      extra={<Space><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => void submit()}>Save</Button></Space>}
+      footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => void submit()}>Save</Button></div>}
+    >
+      <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} scrollToFirstError requiredMark="optional" onFinish={() => void submit()}>
+        {sections.length > 1 ? (
+          <Collapse
+            ghost
+            defaultActiveKey={sections.filter((s) => !s.collapsed || !creating).map((s) => s.key)}
+            items={sections.map((section) => ({ key: section.key, label: <Typography.Text strong>{section.label}</Typography.Text>, children: renderSection(section), forceRender: true }))}
+          />
+        ) : sections[0] ? renderSection(sections[0]) : null}
+        <button type="submit" hidden aria-hidden />
+      </Form>
+    </Drawer>
+  );
+}

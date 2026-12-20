@@ -1,0 +1,113 @@
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { Button, Input, InputNumber, Segmented, Select, Space, Typography } from 'antd';
+import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
+import type { FieldDef, Filter, FilterOp, ObjectDef } from '../lib/types';
+import { DateInput, LookupInput, PicklistInput, UserInput } from './FieldInput';
+
+const OPS: Record<string, Array<{ value: FilterOp; label: string }>> = {
+  text: [{ value: 'contains', label: 'contains' }, { value: 'not_contains', label: 'does not contain' }, { value: 'eq', label: 'is exactly' }, { value: 'ne', label: 'is not' }, { value: 'starts_with', label: 'starts with' }, { value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is filled in' }],
+  number: [{ value: 'eq', label: 'equals' }, { value: 'ne', label: 'does not equal' }, { value: 'gt', label: 'is more than' }, { value: 'gte', label: 'is at least' }, { value: 'lt', label: 'is less than' }, { value: 'lte', label: 'is at most' }, { value: 'between', label: 'is between' }, { value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is filled in' }],
+  date: [{ value: 'relative', label: 'is in' }, { value: 'eq', label: 'is on' }, { value: 'lt', label: 'is before' }, { value: 'gt', label: 'is after' }, { value: 'between', label: 'is between' }, { value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is filled in' }],
+  choice: [{ value: 'in', label: 'is any of' }, { value: 'not_in', label: 'is none of' }, { value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is filled in' }],
+  boolean: [{ value: 'eq', label: 'is' }],
+};
+
+export const RELATIVE_DATES = [
+  ['today', 'Today'], ['yesterday', 'Yesterday'], ['tomorrow', 'Tomorrow'], ['this_week', 'This week'], ['last_week', 'Last week'], ['next_week', 'Next week'],
+  ['this_month', 'This month'], ['last_month', 'Last month'], ['next_month', 'Next month'], ['this_quarter', 'This quarter'], ['this_year', 'This year'], ['last_year', 'Last year'],
+  ['last_7_days', 'Last 7 days'], ['last_30_days', 'Last 30 days'], ['last_90_days', 'Last 90 days'], ['next_7_days', 'Next 7 days'], ['next_30_days', 'Next 30 days'], ['next_90_days', 'Next 90 days'],
+  ['past', 'The past (before today)'], ['future', 'The future (after today)'],
+] as const;
+
+export function opKind(field: FieldDef): keyof typeof OPS {
+  if (['number', 'currency', 'percent'].includes(field.type)) return 'number';
+  if (field.type === 'date' || field.type === 'datetime') return 'date';
+  if (['picklist', 'multipicklist', 'lookup', 'user', 'tags'].includes(field.type)) return 'choice';
+  if (field.type === 'boolean') return 'boolean';
+  return 'text';
+}
+
+export function filterableFields(def: ObjectDef): FieldDef[] {
+  return [...def.fields.filter((f) => f.type !== 'json' && !f.sensitive), SYSTEM_FIELDS.owner_id!, SYSTEM_FIELDS.created_at!, SYSTEM_FIELDS.updated_at!, SYSTEM_FIELDS.created_by!];
+}
+
+function ValueInput({ field, filter, onChange }: { field: FieldDef; filter: Filter; onChange: (value: unknown) => void }) {
+  if (filter.op === 'is_empty' || filter.op === 'is_not_empty') return null;
+  const kind = opKind(field);
+  if (kind === 'boolean') return <Select className="ss-filter-value" value={filter.value as boolean} onChange={onChange} options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} />;
+  if (kind === 'date') {
+    if (filter.op === 'relative') return <Select className="ss-filter-value" showSearch={{ optionFilterProp: 'label' }} value={filter.value as string} onChange={onChange} options={RELATIVE_DATES.map(([value, label]) => ({ value, label }))} placeholder="Choose a period" />;
+    if (filter.op === 'between') {
+      const [from, to] = (filter.value as [string?, string?]) ?? [];
+      return <Space.Compact className="ss-filter-value"><DateInput value={from} onChange={(v) => onChange([v, to])} /><DateInput value={to} onChange={(v) => onChange([from, v])} /></Space.Compact>;
+    }
+    return <span className="ss-filter-value"><DateInput value={filter.value as string} onChange={onChange} /></span>;
+  }
+  if (kind === 'number') {
+    if (filter.op === 'between') {
+      const [from, to] = (filter.value as [number?, number?]) ?? [];
+      return <Space.Compact className="ss-filter-value"><InputNumber placeholder="From" value={from} onChange={(v) => onChange([v, to])} /><InputNumber placeholder="To" value={to} onChange={(v) => onChange([from, v])} /></Space.Compact>;
+    }
+    return <InputNumber className="ss-filter-value" value={filter.value as number} onChange={onChange} />;
+  }
+  if (kind === 'choice') {
+    if (field.type === 'user') return <span className="ss-filter-value"><UserInput multiple value={(filter.value as string[]) ?? []} onChange={onChange} /></span>;
+    if (field.type === 'lookup') return <span className="ss-filter-value"><LookupInput object={field.ref!} value={((filter.value as string[]) ?? [])[0]} onChange={(v) => onChange(v ? [v] : [])} /></span>;
+    if (field.type === 'tags') return <Select className="ss-filter-value" mode="tags" value={(filter.value as string[]) ?? []} onChange={onChange} placeholder="Type a tag" />;
+    return <span className="ss-filter-value"><PicklistInput picklist={field.picklist!} multiple value={(filter.value as string[]) ?? []} onChange={onChange} /></span>;
+  }
+  return <Input className="ss-filter-value" value={(filter.value as string) ?? ''} onChange={(e) => onChange(e.target.value)} placeholder="Value" allowClear />;
+}
+
+export function filterIsComplete(filter: Filter): boolean {
+  if (filter.op === 'is_empty' || filter.op === 'is_not_empty') return true;
+  if (Array.isArray(filter.value)) return filter.value.some((v) => v !== undefined && v !== null && v !== '');
+  return filter.value !== undefined && filter.value !== null && filter.value !== '';
+}
+
+export function FilterBuilder({ object, filters, match, onChange }: { object: string; filters: Filter[]; match: 'and' | 'or'; onChange: (filters: Filter[], match: 'and' | 'or') => void }) {
+  const { object: getObject } = useMeta();
+  const def = getObject(object)!;
+  const fields = filterableFields(def);
+  const byKey = new Map(fields.map((f) => [f.key, f]));
+  const update = (index: number, patch: Partial<Filter>) => onChange(filters.map((f, i) => (i === index ? { ...f, ...patch } : f)), match);
+  const add = () => {
+    const first = fields[0]!;
+    onChange([...filters, { field: first.key, op: OPS[opKind(first)]![0]!.value }], match);
+  };
+
+  return (
+    <div className="ss-filter-builder">
+      {filters.length > 1 && (
+        <div className="ss-filter-match">
+          <Typography.Text type="secondary">Show records that match</Typography.Text>
+          <Segmented size="small" value={match} onChange={(value) => onChange(filters, value as 'and' | 'or')} options={[{ value: 'and', label: 'all filters' }, { value: 'or', label: 'any filter' }]} />
+        </div>
+      )}
+      {filters.length === 0 && <Typography.Text type="secondary">No filters yet. Add one to narrow the list.</Typography.Text>}
+      {filters.map((filter, index) => {
+        const field = byKey.get(filter.field) ?? fields[0]!;
+        const ops = OPS[opKind(field)]!;
+        return (
+          <div className="ss-filter-row" key={index}>
+            <Select
+              className="ss-filter-field"
+              showSearch={{ optionFilterProp: 'label' }}
+              value={field.key}
+              onChange={(key) => { const next = byKey.get(key)!; update(index, { field: key, op: OPS[opKind(next)]![0]!.value, value: undefined }); }}
+              options={fields.map((f) => ({ value: f.key, label: f.label }))}
+              aria-label="Field"
+            />
+            <Select className="ss-filter-op" value={filter.op} onChange={(op) => update(index, { op, value: undefined })} options={ops} aria-label="Condition" />
+            <ValueInput field={field} filter={filter} onChange={(value) => update(index, { value })} />
+            <Button type="text" icon={<DeleteOutlined />} aria-label="Remove filter" onClick={() => onChange(filters.filter((_, i) => i !== index), match)} />
+          </div>
+        );
+      })}
+      <div className="ss-filter-actions">
+        <Button icon={<PlusOutlined />} onClick={add}>Add filter</Button>
+        {filters.length > 0 && <Button type="link" onClick={() => onChange([], 'and')}>Clear all</Button>}
+      </div>
+    </div>
+  );
+}

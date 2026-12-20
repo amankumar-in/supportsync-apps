@@ -1,0 +1,388 @@
+import {
+  AppstoreOutlined, ColumnHeightOutlined, DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined, FilterOutlined, PlusOutlined, ReloadOutlined,
+  SaveOutlined, SearchOutlined, SettingOutlined, TableOutlined, UploadOutlined, UserSwitchOutlined,
+} from '@ant-design/icons';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { App, Badge, Button, Checkbox, Dropdown, Empty, Form, Grid, Input, Modal, Popover, Segmented, Select, Space, Table, Tabs, Tooltip, Typography } from 'antd';
+import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
+import type { SorterResult } from 'antd/es/table/interface';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { api, download } from '../lib/api';
+import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
+import { useInvalidateRecords, useRecords } from '../lib/records';
+import type { FieldDef, Filter, ObjectDef, RecordRow, SavedView, Sort, ViewConfig } from '../lib/types';
+import { BoardView } from './BoardView';
+import { FieldInput, UserInput } from './FieldInput';
+import { FieldValue, recordPath } from './FieldValue';
+import { FilterBuilder, filterIsComplete } from './FilterBuilder';
+import { ImportWizard } from './ImportWizard';
+import { RecordForm } from './RecordForm';
+
+const fieldOf = (def: ObjectDef, key: string): FieldDef | undefined => def.fields.find((f) => f.key === key) ?? SYSTEM_FIELDS[key];
+
+/** Built-in views every list has, before any saved ones. */
+function standardViews(def: ObjectDef): Array<{ id: string; name: string; config: ViewConfig }> {
+  const views: Array<{ id: string; name: string; config: ViewConfig }> = [{ id: 'all', name: `All ${def.plural.toLowerCase()}`, config: {} }];
+  views.push({ id: 'mine', name: `My ${def.plural.toLowerCase()}`, config: { filters: [{ field: 'owner_id', op: 'in', value: ['me'] }] } });
+  views.push({ id: 'recent', name: 'Added this week', config: { filters: [{ field: 'created_at', op: 'relative', value: 'last_7_days' }] } });
+  return views;
+}
+
+function ColumnChooser({ def, columns, onChange }: { def: ObjectDef; columns: string[]; onChange: (columns: string[]) => void }) {
+  const all = [...def.fields.filter((f) => f.type !== 'json'), SYSTEM_FIELDS.owner_id!, SYSTEM_FIELDS.created_at!, SYSTEM_FIELDS.updated_at!, SYSTEM_FIELDS.created_by!];
+  const [search, setSearch] = useState('');
+  const shown = all.filter((f) => f.label.toLowerCase().includes(search.toLowerCase()));
+  const toggle = (key: string, on: boolean) => onChange(on ? [...columns, key] : columns.filter((k) => k !== key));
+  const move = (key: string, delta: number) => {
+    const index = columns.indexOf(key);
+    const next = [...columns];
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target]!, next[index]!];
+    onChange(next);
+  };
+  return (
+    <div className="ss-column-chooser">
+      <Input allowClear prefix={<SearchOutlined />} placeholder="Find a column" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <div className="ss-column-list">
+        {shown.map((field) => {
+          const on = columns.includes(field.key);
+          return (
+            <div className="ss-column-item" key={field.key}>
+              <Checkbox checked={on} onChange={(e) => toggle(field.key, e.target.checked)} disabled={on && columns.length === 1}>{field.label}</Checkbox>
+              {on && !search && (
+                <span className="ss-column-move">
+                  <Button size="small" type="text" aria-label={`Move ${field.label} left`} onClick={() => move(field.key, -1)}>↑</Button>
+                  <Button size="small" type="text" aria-label={`Move ${field.label} right`} onClick={() => move(field.key, 1)}>↓</Button>
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <Button type="link" onClick={() => onChange(def.listColumns)}>Reset to standard columns</Button>
+    </div>
+  );
+}
+
+function BulkEdit({ def, open, ids, onClose }: { def: ObjectDef; open: boolean; ids: string[]; onClose: (changed: boolean) => void }) {
+  const { message } = App.useApp();
+  const [fieldKey, setFieldKey] = useState<string>();
+  const [value, setValue] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const fields = def.fields.filter((f) => !f.readOnly && !f.sensitive && !f.unique && !['autonumber', 'json'].includes(f.type));
+  const field = fields.find((f) => f.key === fieldKey);
+  const apply = async () => {
+    if (!field) return;
+    setBusy(true);
+    try {
+      const { results } = await api<{ results: Array<{ ok: boolean; message?: string }> }>(`/api/o/${def.key}/bulk`, { json: { ids, action: 'update', patch: { [field.key]: value } } });
+      const failed = results.filter((r) => !r.ok);
+      if (failed.length) message.warning(`${results.length - failed.length} changed, ${failed.length} could not be changed: ${failed[0]!.message}`);
+      else message.success(`${results.length} ${results.length === 1 ? def.label.toLowerCase() : def.plural.toLowerCase()} changed`);
+      onClose(true);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Could not change the records.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={`Change ${ids.length} ${ids.length === 1 ? def.label.toLowerCase() : def.plural.toLowerCase()}`} open={open} onCancel={() => onClose(false)} onOk={() => void apply()} okText="Apply change" okButtonProps={{ disabled: !field, loading: busy }} destroyOnHidden>
+      <Form layout="vertical">
+        <Form.Item label="Field to change">
+          <Select showSearch={{ optionFilterProp: 'label' }} value={fieldKey} onChange={(key) => { setFieldKey(key); setValue(null); }} options={fields.map((f) => ({ value: f.key, label: f.label }))} placeholder="Choose a field" />
+        </Form.Item>
+        {field && <Form.Item label="New value" extra="Leave empty to clear the field on every selected record."><FieldInput field={field} value={value} onChange={setValue} /></Form.Item>}
+      </Form>
+    </Modal>
+  );
+}
+
+export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title }: { object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
+  const { object: getObject, can, meta } = useMeta();
+  const def = getObject(object)!;
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const invalidate = useInvalidateRecords();
+  const { message, modal } = App.useApp();
+  const [urlParams, setUrlParams] = useSearchParams();
+  const urlState = !embedded;
+  const wide = Boolean(Grid.useBreakpoint().md);
+
+  const viewsQuery = useQuery({ queryKey: ['views', object], queryFn: () => api<{ views: SavedView[] }>(`/api/o/${object}/views`), enabled: urlState });
+  const allViews = useMemo(() => [...standardViews(def).map((v) => ({ ...v, shared: true, position: 0, standard: true })), ...(viewsQuery.data?.views ?? []).map((v) => ({ ...v, standard: false }))], [def, viewsQuery.data]);
+  const [viewId, setViewId] = useState<string>((urlState && urlParams.get('view')) || 'all');
+  const activeView = allViews.find((v) => v.id === viewId) ?? allViews[0]!;
+
+  const [q, setQ] = useState((urlState && urlParams.get('q')) || '');
+  const [searchText, setSearchText] = useState(q);
+  const [filters, setFilters] = useState<Filter[]>(activeView.config.filters ?? []);
+  const [match, setMatch] = useState<'and' | 'or'>(activeView.config.match ?? 'and');
+  const [sort, setSort] = useState<Sort[]>(activeView.config.sort ?? []);
+  const [columns, setColumns] = useState<string[]>(activeView.config.columns ?? def.listColumns);
+  const [layout, setLayout] = useState<'table' | 'board'>(activeView.config.layout === 'board' && def.stageField ? 'board' : 'table');
+  const [page, setPage] = useState(Number((urlState && urlParams.get('page')) || 1));
+  const [pageSize, setPageSize] = useState(activeView.config.pageSize ?? (embedded ? 10 : 25));
+  const [selected, setSelected] = useState<string[]>([]);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<RecordRow | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [saveViewOpen, setSaveViewOpen] = useState(false);
+  const [ownerOpen, setOwnerOpen] = useState(false);
+  const [newOwner, setNewOwner] = useState<string | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+
+  // Switching view (or record type) loads that view's settings.
+  useEffect(() => {
+    const view = allViews.find((v) => v.id === viewId) ?? allViews[0]!;
+    setFilters(view.config.filters ?? []);
+    setMatch(view.config.match ?? 'and');
+    setSort(view.config.sort ?? []);
+    setColumns(view.config.columns ?? def.listColumns);
+    setLayout(view.config.layout === 'board' && def.stageField ? 'board' : 'table');
+    setPageSize(view.config.pageSize ?? (embedded ? 10 : 25));
+    setSelected([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewId, object, viewsQuery.data]);
+
+  useEffect(() => {
+    if (!urlState) return;
+    const next = new URLSearchParams();
+    if (viewId !== 'all') next.set('view', viewId);
+    if (q) next.set('q', q);
+    if (page > 1) next.set('page', String(page));
+    setUrlParams(next, { replace: true });
+  }, [viewId, q, page, urlState, setUrlParams]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { if (searchText !== q) { setQ(searchText); setPage(1); } }, 300);
+    return () => clearTimeout(timer);
+  }, [searchText, q]);
+
+  const completeFilters = filters.filter(filterIsComplete);
+  const params = { q: q || undefined, filters: [...(fixedFilters ?? []), ...completeFilters], match, sort, page, pageSize };
+  const { data, isFetching, isLoading, error, refetch } = useRecords(object, params, layout === 'table');
+
+  const dirty = JSON.stringify({ f: completeFilters, m: match, s: sort, c: columns, l: layout }) !== JSON.stringify({ f: activeView.config.filters ?? [], m: activeView.config.match ?? 'and', s: activeView.config.sort ?? [], c: activeView.config.columns ?? def.listColumns, l: activeView.config.layout === 'board' && def.stageField ? 'board' : 'table' });
+  const currentConfig = (): ViewConfig => ({ filters: completeFilters, match, sort, columns, layout, pageSize });
+
+  const tableColumns: ColumnsType<RecordRow> = columns.map((key, index) => {
+    const field = fieldOf(def, key);
+    if (!field) return null;
+    const sorted = sort.find((s) => s.field === key);
+    return {
+      key,
+      dataIndex: key,
+      title: field.label,
+      sorter: field.type !== 'json' && field.type !== 'multipicklist' && field.type !== 'tags' ? { multiple: index + 1 } : undefined,
+      sortOrder: sorted ? (sorted.dir === 'asc' ? 'ascend' : 'descend') : null,
+      align: ['number', 'currency', 'percent'].includes(field.type) ? 'right' : undefined,
+      ellipsis: ['text', 'textarea', 'richtext'].includes(field.type),
+      width: index === 0 && wide ? 220 : undefined,
+      fixed: index === 0 && wide ? 'left' : undefined,
+      render: (_: unknown, record: RecordRow) =>
+        index === 0 && field.type !== 'lookup'
+          ? <Link to={recordPath(object, record.id)} className="ss-row-link">{record[key] === null || record[key] === undefined || record[key] === '' ? (record._name || 'Open') : <FieldValue field={field} record={record} compact />}</Link>
+          : <FieldValue field={field} record={record} compact />,
+    };
+  }).filter(Boolean) as ColumnsType<RecordRow>;
+
+  const canEdit = can(`${object}.edit`);
+  const canDelete = can(`${object}.delete`);
+  tableColumns.push({
+    key: '__actions', title: <span className="ss-sr-only">Actions</span>, width: 48, fixed: wide ? 'right' : undefined,
+    render: (_: unknown, record: RecordRow) => (
+      <Dropdown
+        trigger={['click']}
+        menu={{
+          items: [
+            { key: 'open', label: 'Open', onClick: () => navigate(recordPath(object, record.id)) },
+            ...(canEdit ? [{ key: 'edit', label: 'Edit', icon: <EditOutlined />, onClick: () => { setEditing(record); setFormOpen(true); } }] : []),
+            ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, icon: <DeleteOutlined />, onClick: () => confirmDelete([record.id]) }] : []),
+          ],
+        }}
+      >
+        <Button type="text" size="small" aria-label={`Actions for ${record._name ?? 'record'}`} onClick={(e) => e.stopPropagation()}>⋯</Button>
+      </Dropdown>
+    ),
+  });
+
+  const onTableChange = (pagination: TablePaginationConfig, _filters: unknown, sorter: SorterResult<RecordRow> | SorterResult<RecordRow>[]) => {
+    const sorters = (Array.isArray(sorter) ? sorter : [sorter]).filter((s) => s.order && s.columnKey);
+    setSort(sorters.map((s) => ({ field: String(s.columnKey), dir: s.order === 'ascend' ? 'asc' : 'desc' })));
+    setPage(pagination.current ?? 1);
+    if (pagination.pageSize && pagination.pageSize !== pageSize) { setPageSize(pagination.pageSize); setPage(1); }
+  };
+
+  const runBulk = async (action: 'delete' | 'update', patch?: Record<string, unknown>) => {
+    const { results } = await api<{ results: Array<{ ok: boolean; message?: string }> }>(`/api/o/${object}/bulk`, { json: { ids: selected, action, patch } });
+    const failed = results.filter((r) => !r.ok);
+    if (failed.length) message.warning(`${results.length - failed.length} done, ${failed.length} could not be done: ${failed[0]!.message}`);
+    else message.success(`${results.length} ${results.length === 1 ? def.label.toLowerCase() : def.plural.toLowerCase()} ${action === 'delete' ? 'deleted' : 'changed'}`);
+    setSelected([]);
+    invalidate(object);
+  };
+
+  function confirmDelete(ids: string[]) {
+    modal.confirm({
+      title: ids.length === 1 ? `Delete this ${def.label.toLowerCase()}?` : `Delete ${ids.length} ${def.plural.toLowerCase()}?`,
+      content: 'Deleted records are kept for the audit trail and can be restored by an administrator.',
+      okText: 'Delete', okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          if (ids.length === 1) { await api(`/api/o/${object}/${ids[0]}`, { method: 'DELETE' }); message.success(`${def.label} deleted`); invalidate(object); }
+          else await runBulk('delete');
+        } catch (e) { message.error(e instanceof Error ? e.message : 'Could not delete.'); }
+      },
+    });
+  }
+
+  const saveView = async (values: { name: string; shared?: boolean }, existing?: boolean) => {
+    try {
+      if (existing && !('standard' in activeView && activeView.standard)) {
+        await api(`/api/views/${activeView.id}`, { method: 'PATCH', json: { config: currentConfig() } });
+        message.success('View saved');
+      } else {
+        const created = await api<SavedView>(`/api/o/${object}/views`, { json: { name: values.name, shared: values.shared, config: currentConfig() } });
+        setViewId(created.id);
+        message.success('View created');
+      }
+      await client.invalidateQueries({ queryKey: ['views', object] });
+      setSaveViewOpen(false);
+    } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save the view.'); }
+  };
+
+  const deleteView = () => modal.confirm({
+    title: `Delete the view "${activeView.name}"?`, okText: 'Delete', okButtonProps: { danger: true },
+    onOk: async () => { await api(`/api/views/${activeView.id}`, { method: 'DELETE' }); setViewId('all'); await client.invalidateQueries({ queryKey: ['views', object] }); },
+  });
+
+  const exportCsv = async () => {
+    try {
+      const selectedFilter: Filter[] = selected.length ? [] : completeFilters;
+      await download(`/api/o/${object}/export`, { q: q || undefined, filters: [...(fixedFilters ?? []), ...selectedFilter], match, sort, columns });
+    } catch (e) { message.error(e instanceof Error ? e.message : 'Could not export.'); }
+  };
+
+  const isStandard = 'standard' in activeView && activeView.standard;
+  const filterCount = completeFilters.length;
+
+  const toolbar = (
+    <div className="ss-list-toolbar">
+      <Input className="ss-list-search" allowClear prefix={<SearchOutlined />} placeholder={`Search ${def.plural.toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
+      <Popover
+        trigger="click" placement="bottomLeft" open={filterOpen} onOpenChange={setFilterOpen} title="Filters"
+        content={<FilterBuilder object={object} filters={filters} match={match} onChange={(f, m) => { setFilters(f); setMatch(m); setPage(1); }} />}
+      >
+        <Badge count={filterCount} size="small"><Button icon={<FilterOutlined />}>Filter</Button></Badge>
+      </Popover>
+      <Popover trigger="click" placement="bottomLeft" title="Columns" content={<ColumnChooser def={def} columns={columns} onChange={setColumns} />}>
+        <Tooltip title="Choose columns"><Button icon={<SettingOutlined />} aria-label="Choose columns" /></Tooltip>
+      </Popover>
+      {def.stageField && !embedded && (
+        <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', icon: <TableOutlined />, label: 'Table' }, { value: 'board', icon: <AppstoreOutlined />, label: 'Board' }]} />
+      )}
+      <span className="ss-toolbar-spacer" />
+      {dirty && urlState && (
+        <Space.Compact>
+          {!isStandard && <Button icon={<SaveOutlined />} onClick={() => void saveView({ name: activeView.name }, true)}>Save view</Button>}
+          <Button icon={isStandard ? <SaveOutlined /> : undefined} onClick={() => setSaveViewOpen(true)}>{isStandard ? 'Save as view' : 'Save as new'}</Button>
+        </Space.Compact>
+      )}
+      <Tooltip title="Reload"><Button icon={<ReloadOutlined spin={isFetching} />} aria-label="Reload" onClick={() => void refetch()} /></Tooltip>
+      <Dropdown
+        trigger={['click']}
+        menu={{
+          items: [
+            ...(can('data.export') ? [{ key: 'export', icon: <DownloadOutlined />, label: 'Export to spreadsheet (CSV)', onClick: () => void exportCsv() }] : []),
+            ...(can('data.import') && can(`${object}.create`) && !embedded ? [{ key: 'import', icon: <UploadOutlined />, label: 'Import from a file', onClick: () => setImportOpen(true) }] : []),
+            ...(!isStandard && urlState ? [{ type: 'divider' as const }, { key: 'delview', icon: <DeleteOutlined />, danger: true, label: 'Delete this view', onClick: deleteView }] : []),
+            ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <ColumnHeightOutlined />, label: `Customise ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
+          ],
+        }}
+      >
+        <Button>More <DownOutlined /></Button>
+      </Dropdown>
+      {can(`${object}.create`) && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>}
+    </div>
+  );
+
+  const bulkBar = selected.length > 0 && (
+    <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records">
+      <Typography.Text strong>{selected.length} selected</Typography.Text>
+      {can('data.bulk_edit') && canEdit && <Button size="small" icon={<UserSwitchOutlined />} onClick={() => setOwnerOpen(true)}>Change owner</Button>}
+      {can('data.bulk_edit') && canEdit && <Button size="small" icon={<EditOutlined />} onClick={() => setBulkOpen(true)}>Change a field</Button>}
+      {can('data.bulk_edit') && canDelete && <Button size="small" danger icon={<DeleteOutlined />} onClick={() => confirmDelete(selected)}>Delete</Button>}
+      <Button size="small" type="link" onClick={() => setSelected([])}>Clear selection</Button>
+    </div>
+  );
+
+  return (
+    <div className={embedded ? 'ss-list ss-list-embedded' : 'ss-page ss-list'}>
+      {!embedded && (
+        <header className="ss-page-head">
+          <div>
+            <Typography.Title level={3} className="ss-page-title">{title ?? def.plural}</Typography.Title>
+            {def.description && <Typography.Text type="secondary">{def.description}</Typography.Text>}
+          </div>
+        </header>
+      )}
+      {urlState && (
+        <Tabs
+          className="ss-view-tabs"
+          activeKey={activeView.id}
+          onChange={(key) => { setViewId(key); setPage(1); }}
+          items={allViews.map((v) => ({ key: v.id, label: v.name }))}
+        />
+      )}
+      {toolbar}
+      {bulkBar}
+      {error ? (
+        <Empty description={error instanceof Error ? error.message : 'Could not load the list.'}><Button onClick={() => void refetch()}>Try again</Button></Empty>
+      ) : layout === 'board' && def.stageField ? (
+        <BoardView def={def} params={params} boardField={def.stageField} />
+      ) : (
+        <Table<RecordRow>
+          rowKey="id"
+          size={embedded ? 'small' : 'middle'}
+          loading={isLoading || (isFetching && !data)}
+          dataSource={data?.records ?? []}
+          columns={tableColumns}
+          onChange={onTableChange}
+          scroll={{ x: 'max-content' }}
+          rowSelection={embedded || !can('data.bulk_edit') ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true }}
+          pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${total.toLocaleString('en-US')}`, hideOnSinglePage: embedded }}
+          onRow={(record) => ({ onDoubleClick: () => navigate(recordPath(object, record.id)) })}
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={q || filterCount ? `No ${def.plural.toLowerCase()} match your search or filters.` : `No ${def.plural.toLowerCase()} yet.`}
+              >
+                {q || filterCount ? <Button onClick={() => { setSearchText(''); setQ(''); setFilters([]); }}>Clear search and filters</Button> : can(`${object}.create`) ? <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setFormOpen(true); }}>Add the first {def.label.toLowerCase()}</Button> : null}
+              </Empty>
+            ),
+          }}
+        />
+      )}
+
+      <RecordForm object={object} open={formOpen} record={editing} defaults={defaults} defaultLabels={defaultLabels} onClose={() => setFormOpen(false)} onSaved={(saved) => { if (!editing && !embedded) navigate(recordPath(object, saved.id)); }} />
+      <BulkEdit def={def} open={bulkOpen} ids={selected} onClose={(changed) => { setBulkOpen(false); if (changed) { setSelected([]); invalidate(object); } }} />
+      <ImportWizard object={object} open={importOpen} onClose={() => { setImportOpen(false); invalidate(object); }} />
+      <Modal title="Change owner" open={ownerOpen} onCancel={() => setOwnerOpen(false)} okText="Change owner" okButtonProps={{ disabled: !newOwner }} onOk={async () => { await runBulk('update', { owner_id: newOwner }); setOwnerOpen(false); setNewOwner(null); }} destroyOnHidden>
+        <Typography.Paragraph>Choose who will own the {selected.length} selected {selected.length === 1 ? def.label.toLowerCase() : def.plural.toLowerCase()}.</Typography.Paragraph>
+        <UserInput value={newOwner ?? undefined} onChange={(v) => setNewOwner(v as string | null)} />
+      </Modal>
+      <Modal title="Save this view" open={saveViewOpen} onCancel={() => setSaveViewOpen(false)} footer={null} destroyOnHidden>
+        <Form layout="vertical" onFinish={(values) => void saveView(values)} initialValues={{ name: '', shared: false }}>
+          <Form.Item name="name" label="View name" rules={[{ required: true, message: 'Give the view a name.' }, { max: 80 }]}><Input autoFocus placeholder="For example: Referrals waiting on me" /></Form.Item>
+          {can('setup.customize') && <Form.Item name="shared" valuePropName="checked"><Checkbox>Share with everyone at {meta.agency.name}</Checkbox></Form.Item>}
+          <div className="ss-modal-actions"><Button onClick={() => setSaveViewOpen(false)}>Cancel</Button><Button type="primary" htmlType="submit">Save view</Button></div>
+        </Form>
+      </Modal>
+    </div>
+  );
+}

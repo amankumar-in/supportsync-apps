@@ -1,0 +1,476 @@
+// The shape of a workflow definition, an automation rule and an approval process. Everything here is
+// data an agency can change in the visual builder; nothing about a particular plan or program is
+// written into the engine.
+import { z } from 'zod';
+
+// ---------- Conditions (shared by workflows, automation and approvals) ----------
+
+export const conditionOps = ['eq', 'ne', 'contains', 'not_contains', 'starts_with', 'in', 'not_in', 'gt', 'gte', 'lt', 'lte', 'between', 'is_empty', 'is_not_empty', 'relative', 'changed', 'changed_to', 'changed_from'] as const;
+export type ConditionOp = (typeof conditionOps)[number];
+
+export interface Condition { field: string; op: ConditionOp; value?: unknown }
+export interface ConditionGroup { match: 'all' | 'any'; conditions: Array<Condition | ConditionGroup> }
+
+const conditionSchema: z.ZodType<Condition> = z.object({ field: z.string().min(1).max(120), op: z.enum(conditionOps), value: z.unknown().optional() });
+export const conditionGroupSchema: z.ZodType<ConditionGroup> = z.lazy(() =>
+  z.object({ match: z.enum(['all', 'any']), conditions: z.array(z.union([conditionSchema, conditionGroupSchema])).max(50) }),
+);
+
+// ---------- Sources and clocks ----------
+
+/** LAW, PLAN, SS and TV come from the research dataset; AGENCY marks a value the agency set itself. */
+export const sourceLabels = ['LAW', 'PLAN', 'SS', 'TV', 'AGENCY'] as const;
+export type SourceLabel = (typeof sourceLabels)[number];
+
+export const labelDefinitions: Record<SourceLabel, string> = {
+  LAW: 'A statute, regulation, All Plan Letter or DHCS policy document is the source. Counsel should review.',
+  PLAN: 'A health plan public document is the source. To be confirmed against the agency’s executed contract.',
+  SS: 'A SupportSync design choice.',
+  TV: 'To verify: not confirmed. The software does not present it as a rule.',
+  AGENCY: 'Set by the agency.',
+};
+
+export const clockUnits = ['calendar_days', 'business_days', 'working_days', 'hours', 'weeks', 'months', 'attempts'] as const;
+export type ClockUnit = (typeof clockUnits)[number];
+
+export type Anchor =
+  | { type: 'workflow_started' }
+  | { type: 'step_available' }
+  | { type: 'previous_step_done' }
+  | { type: 'step_done'; step: string }
+  /** A named moment the definition maps to a date field: referral_received, assignment, enrollment, authorization_decision. */
+  | { type: 'named'; name: string }
+  /** A date or date-time field, e.g. "authorization.end_date" or "subject.enrolled_on". */
+  | { type: 'date_field'; path: string }
+  | { type: 'clock'; clock: string };
+
+const anchorSchema: z.ZodType<Anchor> = z.union([
+  z.object({ type: z.literal('workflow_started') }), z.object({ type: z.literal('step_available') }), z.object({ type: z.literal('previous_step_done') }),
+  z.object({ type: z.literal('step_done'), step: z.string() }), z.object({ type: z.literal('named'), name: z.string() }),
+  z.object({ type: z.literal('date_field'), path: z.string() }), z.object({ type: z.literal('clock'), clock: z.string() }),
+]);
+
+/** A named deadline. Lengths that are not confirmed are kept as data and shown as "not confirmed"; they never drive an overdue flag. */
+export interface ClockDef {
+  key: string;
+  name: string;
+  /** Null when the source gives no usable length (the text is still shown). */
+  amount: number | null;
+  unit: ClockUnit;
+  direction: 'after' | 'before';
+  anchor: Anchor | null;
+  label: SourceLabel;
+  /** The source's own words. */
+  text: string;
+  sources?: string[];
+  confirmed: boolean;
+  /** Where the agency recorded the confirmation (contract clause, email reference). */
+  confirmationNote?: string;
+  /** Who the deadline binds: the agency, the plan or the state. */
+  party?: 'agency' | 'plan' | 'state';
+  /** Step this clock was read from. */
+  step?: string;
+  /** Extra reminder lead times in days that belong to this clock (for example 30, 14 and 7). */
+  leadTimes?: number[];
+  roll?: 'none' | 'next_business_day' | 'previous_business_day';
+}
+
+export const clockSchema = z.object({
+  key: z.string().regex(/^[a-z][a-z0-9_]*$/), name: z.string().min(1).max(160), amount: z.number().min(0).max(10000).nullable(), unit: z.enum(clockUnits),
+  direction: z.enum(['after', 'before']), anchor: anchorSchema.nullable(), label: z.enum(sourceLabels), text: z.string().max(2000), sources: z.array(z.string()).optional(),
+  confirmed: z.boolean(), confirmationNote: z.string().max(500).optional(), party: z.enum(['agency', 'plan', 'state']).optional(), step: z.string().optional(),
+  leadTimes: z.array(z.number().int().min(0).max(365)).max(10).optional(), roll: z.enum(['none', 'next_business_day', 'previous_business_day']).optional(),
+});
+
+export interface DeadlineRule {
+  /** Use a named clock from the definition… */
+  clock?: string;
+  /** …or give the rule here. */
+  amount?: number;
+  unit?: ClockUnit;
+  direction?: 'after' | 'before';
+  anchor?: Anchor;
+  label?: SourceLabel;
+  text?: string;
+  confirmed?: boolean;
+  /** A different clock when a condition holds, e.g. expedited requests. First match wins. */
+  variants?: Array<{ when: ConditionGroup; clock: string }>;
+}
+
+const deadlineSchema = z.object({
+  clock: z.string().optional(), amount: z.number().min(0).max(10000).optional(), unit: z.enum(clockUnits).optional(), direction: z.enum(['after', 'before']).optional(),
+  anchor: anchorSchema.optional(), label: z.enum(sourceLabels).optional(), text: z.string().max(1000).optional(), confirmed: z.boolean().optional(),
+  variants: z.array(z.object({ when: conditionGroupSchema, clock: z.string() })).max(10).optional(),
+});
+
+// ---------- Who does the work ----------
+
+/** How a responsibility on a step ("Lead Care Manager") becomes a person. Tried in order until one gives a person. */
+export type Resolver =
+  | { type: 'field'; path: string }
+  | { type: 'agency_role'; roleKey: string; pick?: 'least_loaded' | 'round_robin' | 'first' }
+  | { type: 'team'; teamId: string; pick?: 'least_loaded' | 'round_robin' | 'first' }
+  | { type: 'users'; userIds: string[]; pick?: 'least_loaded' | 'round_robin' | 'first' }
+  | { type: 'supervisor_of'; role: string }
+  | { type: 'responsibility'; role: string }
+  | { type: 'team_lead_of'; role: string };
+
+const pickSchema = z.enum(['least_loaded', 'round_robin', 'first']).optional();
+const resolverSchema: z.ZodType<Resolver> = z.union([
+  z.object({ type: z.literal('field'), path: z.string() }), z.object({ type: z.literal('agency_role'), roleKey: z.string(), pick: pickSchema }),
+  z.object({ type: z.literal('team'), teamId: z.string(), pick: pickSchema }), z.object({ type: z.literal('users'), userIds: z.array(z.string()).max(200), pick: pickSchema }),
+  z.object({ type: z.literal('supervisor_of'), role: z.string() }), z.object({ type: z.literal('responsibility'), role: z.string() }), z.object({ type: z.literal('team_lead_of'), role: z.string() }),
+]);
+
+export interface ResponsibilityDef {
+  key: string;
+  label: string;
+  description?: string;
+  resolve: Resolver[];
+  /** True while the agency has not yet said who holds this responsibility (work falls to the fallback and says so). */
+  needsSetup?: boolean;
+}
+
+export interface LaneDef { key: string; name: string; description?: string; type: 'agency' | 'system' | 'payer' | 'regulator' | 'member' | 'partner' }
+
+// ---------- Actions (shared with automation rules) ----------
+
+export type AssigneeRule =
+  | { type: 'user'; userId: string }
+  | { type: 'record_owner' }
+  | { type: 'record_field'; field: string }
+  | { type: 'responsibility'; role: string }
+  | { type: 'triggering_user' }
+  | { type: 'supervisor_of'; of: AssigneeRule }
+  | { type: 'round_robin'; pool: Pool }
+  | { type: 'least_loaded'; pool: Pool }
+  /** Picks the person in the pool whose languages or territory match the record; falls back when nobody matches. */
+  | { type: 'match'; pool: Pool; on: 'language' | 'county' | 'territory'; recordField: string; then?: 'round_robin' | 'least_loaded'; fallback?: AssigneeRule };
+
+export interface Pool { teamId?: string; roleKey?: string; userIds?: string[] }
+
+const poolSchema = z.object({ teamId: z.string().optional(), roleKey: z.string().optional(), userIds: z.array(z.string()).max(200).optional() });
+export const assigneeRuleSchema: z.ZodType<AssigneeRule> = z.lazy(() => z.union([
+  z.object({ type: z.literal('user'), userId: z.string() }), z.object({ type: z.literal('record_owner') }), z.object({ type: z.literal('record_field'), field: z.string() }),
+  z.object({ type: z.literal('responsibility'), role: z.string() }), z.object({ type: z.literal('triggering_user') }), z.object({ type: z.literal('supervisor_of'), of: assigneeRuleSchema }),
+  z.object({ type: z.literal('round_robin'), pool: poolSchema }), z.object({ type: z.literal('least_loaded'), pool: poolSchema }),
+  z.object({ type: z.literal('match'), pool: poolSchema, on: z.enum(['language', 'county', 'territory']), recordField: z.string(), then: z.enum(['round_robin', 'least_loaded']).optional(), fallback: assigneeRuleSchema.optional() }),
+]));
+
+export interface Duration { amount: number; unit: 'minutes' | 'hours' | 'calendar_days' | 'business_days' | 'weeks' }
+const durationSchema = z.object({ amount: z.number().min(0).max(100000), unit: z.enum(['minutes', 'hours', 'calendar_days', 'business_days', 'weeks']) });
+
+export type Action =
+  | { type: 'create_task'; subject: string; description?: string; assignTo?: AssigneeRule; dueIn?: Duration; priority?: string; taskType?: string; onlyIf?: ConditionGroup }
+  | { type: 'update_fields'; target?: string; values: Record<string, unknown>; onlyIf?: ConditionGroup }
+  | { type: 'change_stage'; stage: string; target?: string; onlyIf?: ConditionGroup }
+  | { type: 'assign_owner'; field?: string; rule: AssigneeRule; onlyIf?: ConditionGroup }
+  | { type: 'notify'; to: AssigneeRule; title: string; body?: string; onlyIf?: ConditionGroup }
+  | { type: 'queue_message'; channel: 'email' | 'sms'; to: string; templateKey?: string; subject?: string; body?: string; onlyIf?: ConditionGroup }
+  | { type: 'create_record'; object: string; values: Record<string, unknown>; onlyIf?: ConditionGroup }
+  | { type: 'start_workflow'; definitionKey: string; onlyIf?: ConditionGroup }
+  | { type: 'generate_document'; templateKey: string; title?: string; onlyIf?: ConditionGroup }
+  | { type: 'webhook'; url: string; event?: string; onlyIf?: ConditionGroup }
+  | { type: 'wait'; duration: Duration };
+
+const onlyIf = { onlyIf: conditionGroupSchema.optional() };
+const text = (max: number) => z.string().min(1).max(max);
+export const actionSchema: z.ZodType<Action> = z.union([
+  z.object({ type: z.literal('create_task'), subject: text(255), description: z.string().max(5000).optional(), assignTo: assigneeRuleSchema.optional(), dueIn: durationSchema.optional(), priority: z.string().max(40).optional(), taskType: z.string().max(40).optional(), ...onlyIf }),
+  z.object({ type: z.literal('update_fields'), target: z.string().max(60).optional(), values: z.record(z.string(), z.unknown()), ...onlyIf }),
+  z.object({ type: z.literal('change_stage'), stage: text(80), target: z.string().max(60).optional(), ...onlyIf }),
+  z.object({ type: z.literal('assign_owner'), field: z.string().max(60).optional(), rule: assigneeRuleSchema, ...onlyIf }),
+  z.object({ type: z.literal('notify'), to: assigneeRuleSchema, title: text(200), body: z.string().max(2000).optional(), ...onlyIf }),
+  z.object({ type: z.literal('queue_message'), channel: z.enum(['email', 'sms']), to: text(200), templateKey: z.string().max(80).optional(), subject: z.string().max(300).optional(), body: z.string().max(10000).optional(), ...onlyIf }),
+  z.object({ type: z.literal('create_record'), object: text(60), values: z.record(z.string(), z.unknown()), ...onlyIf }),
+  z.object({ type: z.literal('start_workflow'), definitionKey: text(120), ...onlyIf }),
+  z.object({ type: z.literal('generate_document'), templateKey: text(120), title: z.string().max(200).optional(), ...onlyIf }),
+  z.object({ type: z.literal('webhook'), url: z.string().url().max(500), event: z.string().max(80).optional(), ...onlyIf }),
+  z.object({ type: z.literal('wait'), duration: durationSchema }),
+]);
+
+// ---------- Workflow definition ----------
+
+export const stepKinds = ['action', 'decision', 'document', 'timer', 'milestone'] as const;
+export type StepKind = (typeof stepKinds)[number];
+export const stepStatuses = ['not_started', 'available', 'in_progress', 'done', 'skipped', 'blocked'] as const;
+export type StepStatus = (typeof stepStatuses)[number];
+
+export interface EventMatch {
+  object: string;
+  on: 'created' | 'updated' | 'any';
+  /** How the record is tied to the workflow's subject: a lookup field on it (default "<subject>_id"), or "member" for the same member. */
+  link?: string;
+  conditions?: ConditionGroup;
+}
+const eventMatchSchema = z.object({ object: text(60), on: z.enum(['created', 'updated', 'any']), link: z.string().max(60).optional(), conditions: conditionGroupSchema.optional() });
+
+export interface Completion {
+  mode: 'manual' | 'auto' | 'record_event' | 'field_value' | 'form_signed' | 'timer';
+  /** A person may also check the step off by hand (default true for manual, false for auto). */
+  allowManual?: boolean;
+  event?: EventMatch;
+  field?: ConditionGroup;
+  /** Key of the form that must be signed. */
+  form?: string;
+}
+
+export interface EvidenceDef { key: string; label: string; type: 'text' | 'date' | 'attachment' | 'record' | 'checkbox'; required: boolean }
+
+export interface Branch {
+  to: string;
+  label?: string;
+  /** flow: normal path. loop_back: returns to an earlier step and runs it again. reference: shown in the chart, never followed. */
+  kind: 'flow' | 'loop_back' | 'reference';
+  when?: ConditionGroup;
+  default?: boolean;
+}
+
+export interface Citation { label: SourceLabel; by?: string; text: string }
+
+export interface StepSource {
+  labels: SourceLabel[];
+  /** False when the method on this step is still to be verified. The step is then guidance, not a rule. */
+  confirmed: boolean;
+  citations: Citation[];
+  /** Codes of the official sources in the definition's source list. */
+  sources: string[];
+  /** A best-practice default shown as the main path until the plan confirms the method. */
+  bestPractice?: string;
+  humanSignature?: boolean;
+  openItems?: string[];
+}
+
+export interface StepDef {
+  key: string;
+  phase: string;
+  title: string;
+  description: string;
+  kind: StepKind;
+  lane: string;
+  /** Responsibility that owns the step (key in the definition's responsibilities). */
+  role?: string;
+  alsoInvolves?: string[];
+  /** The role as the source wrote it. */
+  roleLabel?: string;
+  /** Shown in the chart for context; never becomes work (standards, side inputs). */
+  informational?: boolean;
+  /** Part of a standing routine in an ongoing phase: listed, not ticked off. */
+  routine?: boolean;
+  entryConditions?: ConditionGroup;
+  completion: Completion;
+  evidence?: EvidenceDef[];
+  deadline?: DeadlineRule;
+  /** Days before the due date to remind the owner. */
+  reminders?: number[];
+  escalation?: { afterDays: number; to: string };
+  source: StepSource;
+  next: Branch[];
+  onEnter?: Action[];
+  onComplete?: Action[];
+  task?: { create: boolean; subject?: string; taskType?: string; priority?: string };
+  /** Outcomes exclude each other even though the step is not drawn as a decision (a hold that is resolved or not). */
+  exclusive?: boolean;
+  /** Completing this step ends the whole workflow or just its phase. */
+  ends?: 'instance' | 'phase';
+  /** Clock this step shows (timer steps). */
+  clock?: string;
+  /** Everything else the source says about the step, kept word for word. */
+  guidance?: Record<string, unknown>;
+  layout?: { col?: number; row?: number };
+}
+
+export interface PhaseStartTrigger {
+  type: 'record_event' | 'date_field';
+  event?: EventMatch;
+  /** date_field: start the phase when this date is within the clock's lead time. */
+  path?: string;
+  clock?: string;
+  offsetDays?: number;
+  conditions?: ConditionGroup;
+}
+
+export interface PhaseDef {
+  key: string;
+  n: number;
+  title: string;
+  summary?: string;
+  /** once: runs through one time. ongoing: a standing routine with no end. repeatable: can be started again (reauthorization, transitions). */
+  mode: 'once' | 'ongoing' | 'repeatable';
+  entry: string[];
+  /** Ongoing phases that start together with this one. */
+  startsWith?: string;
+  startTriggers?: PhaseStartTrigger[];
+  lifecycleItems?: string[];
+  leadsTo?: string[];
+}
+
+export interface ContextAlias {
+  alias: string;
+  object: string;
+  /** Lookup on that record type pointing at the subject (default "<subject>_id"). */
+  linkField?: string;
+  sort?: { field: string; dir: 'asc' | 'desc' };
+  filters?: Condition[];
+}
+
+export interface StartRule { when?: ConditionGroup; step?: string; skip?: boolean; note?: string }
+
+export interface WorkflowBody {
+  lanes: LaneDef[];
+  responsibilities: ResponsibilityDef[];
+  phases: PhaseDef[];
+  steps: StepDef[];
+  clocks: ClockDef[];
+  /** Named anchors → date field paths. */
+  anchors: Record<string, string>;
+  /** Related records conditions and merge fields can read ("authorization.status"). */
+  context: ContextAlias[];
+  /** Where to begin, checked in order (lets a workflow start in the middle for a case that is already under way). */
+  start: StartRule[];
+  sources?: Record<string, { publisher: string; title: string; url: string; checked?: string }>;
+  labelDefinitions?: Record<string, string>;
+  notes?: string[];
+  meta?: Record<string, unknown>;
+}
+
+const sourceLabelSchema = z.enum(sourceLabels);
+const branchSchema = z.object({ to: z.string(), label: z.string().max(120).optional(), kind: z.enum(['flow', 'loop_back', 'reference']), when: conditionGroupSchema.optional(), default: z.boolean().optional() });
+const completionSchema = z.object({ mode: z.enum(['manual', 'auto', 'record_event', 'field_value', 'form_signed', 'timer']), allowManual: z.boolean().optional(), event: eventMatchSchema.optional(), field: conditionGroupSchema.optional(), form: z.string().max(120).optional() });
+const keySchema = z.string().regex(/^[a-z][a-z0-9_]*$/, 'Use lowercase letters, numbers and underscores.').max(80);
+
+export const stepSchema = z.object({
+  key: keySchema, phase: z.string(), title: text(300), description: z.string().max(5000).default(''), kind: z.enum(stepKinds), lane: z.string(),
+  role: z.string().optional(), alsoInvolves: z.array(z.string()).optional(), roleLabel: z.string().max(200).optional(), informational: z.boolean().optional(), routine: z.boolean().optional(),
+  entryConditions: conditionGroupSchema.optional(), completion: completionSchema,
+  evidence: z.array(z.object({ key: keySchema, label: text(200), type: z.enum(['text', 'date', 'attachment', 'record', 'checkbox']), required: z.boolean() })).max(20).optional(),
+  deadline: deadlineSchema.optional(), reminders: z.array(z.number().int().min(0).max(365)).max(10).optional(), escalation: z.object({ afterDays: z.number().min(0).max(365), to: z.string() }).optional(),
+  source: z.object({ labels: z.array(sourceLabelSchema), confirmed: z.boolean(), citations: z.array(z.object({ label: sourceLabelSchema, by: z.string().optional(), text: z.string() })), sources: z.array(z.string()), bestPractice: z.string().optional(), humanSignature: z.boolean().optional(), openItems: z.array(z.string()).optional() }),
+  next: z.array(branchSchema).max(20), onEnter: z.array(actionSchema).max(20).optional(), onComplete: z.array(actionSchema).max(20).optional(),
+  task: z.object({ create: z.boolean(), subject: z.string().max(255).optional(), taskType: z.string().max(40).optional(), priority: z.string().max(40).optional() }).optional(),
+  exclusive: z.boolean().optional(), ends: z.enum(['instance', 'phase']).optional(), clock: z.string().optional(), guidance: z.record(z.string(), z.unknown()).optional(), layout: z.object({ col: z.number().optional(), row: z.number().optional() }).optional(),
+});
+
+export const workflowBodySchema = z.object({
+  lanes: z.array(z.object({ key: keySchema, name: text(120), description: z.string().max(500).optional(), type: z.enum(['agency', 'system', 'payer', 'regulator', 'member', 'partner']) })).min(1).max(30),
+  responsibilities: z.array(z.object({ key: keySchema, label: text(120), description: z.string().max(1000).optional(), resolve: z.array(resolverSchema).max(10), needsSetup: z.boolean().optional() })).max(60),
+  phases: z.array(z.object({
+    key: keySchema, n: z.number().int().min(1), title: text(200), summary: z.string().max(3000).optional(), mode: z.enum(['once', 'ongoing', 'repeatable']), entry: z.array(z.string()).max(10), startsWith: z.string().optional(),
+    startTriggers: z.array(z.object({ type: z.enum(['record_event', 'date_field']), event: eventMatchSchema.optional(), path: z.string().optional(), clock: z.string().optional(), offsetDays: z.number().optional(), conditions: conditionGroupSchema.optional() })).max(10).optional(),
+    lifecycleItems: z.array(z.string()).optional(), leadsTo: z.array(z.string()).optional(),
+  })).min(1).max(60),
+  steps: z.array(stepSchema).min(1).max(1000),
+  clocks: z.array(clockSchema).max(300),
+  anchors: z.record(z.string(), z.string()),
+  context: z.array(z.object({ alias: keySchema, object: z.string(), linkField: z.string().optional(), sort: z.object({ field: z.string(), dir: z.enum(['asc', 'desc']) }).optional(), filters: z.array(conditionSchema).optional() })).max(30),
+  start: z.array(z.object({ when: conditionGroupSchema.optional(), step: z.string().optional(), skip: z.boolean().optional(), note: z.string().optional() })).max(30),
+  sources: z.record(z.string(), z.object({ publisher: z.string(), title: z.string(), url: z.string(), checked: z.string().optional() })).optional(),
+  labelDefinitions: z.record(z.string(), z.string()).optional(), notes: z.array(z.string()).optional(), meta: z.record(z.string(), z.unknown()).optional(),
+});
+
+export interface WorkflowTemplate {
+  key: string;
+  name: string;
+  description: string;
+  /** Record type the workflow runs on. */
+  subject: string;
+  /** Program type it is meant for (matched against the program's type when installing). */
+  programType?: string;
+  /** Payer the template was written for, by name, if any. */
+  payerName?: string;
+  version: string;
+  status: 'full' | 'skeleton';
+  body: WorkflowBody;
+}
+
+/** Checks that every reference inside a definition points at something that exists. Returns plain-language problems. */
+export function validateBody(body: WorkflowBody): string[] {
+  const problems: string[] = [];
+  const phases = new Set(body.phases.map((p) => p.key));
+  const steps = new Map(body.steps.map((s) => [s.key, s]));
+  const clocks = new Set(body.clocks.map((c) => c.key));
+  const roles = new Set(body.responsibilities.map((r) => r.key));
+  const lanes = new Set(body.lanes.map((l) => l.key));
+  if (steps.size !== body.steps.length) problems.push('Two steps share the same key.');
+  if (phases.size !== body.phases.length) problems.push('Two phases share the same key.');
+  for (const phase of body.phases) {
+    for (const entry of phase.entry) if (steps.get(entry)?.phase !== phase.key) problems.push(`Phase "${phase.title}" starts at a step that is not in it (${entry}).`);
+    if (phase.startsWith && !phases.has(phase.startsWith)) problems.push(`Phase "${phase.title}" starts with a phase that does not exist.`);
+  }
+  for (const step of body.steps) {
+    const name = `Step "${step.title}"`;
+    if (!phases.has(step.phase)) problems.push(`${name} is in a phase that does not exist.`);
+    if (!lanes.has(step.lane)) problems.push(`${name} is in a lane that does not exist.`);
+    if (step.role && !roles.has(step.role)) problems.push(`${name} names a responsibility that does not exist (${step.role}).`);
+    for (const branch of step.next) if (!steps.has(branch.to)) problems.push(`${name} leads to a step that does not exist (${branch.to}).`);
+    const clock = step.deadline?.clock ?? step.clock;
+    if (clock && !clocks.has(clock)) problems.push(`${name} uses a deadline that does not exist (${clock}).`);
+    for (const variant of step.deadline?.variants ?? []) if (!clocks.has(variant.clock)) problems.push(`${name} uses a deadline that does not exist (${variant.clock}).`);
+    if ((step.kind === 'decision' || step.exclusive) && !step.informational && step.next.filter((b) => b.kind !== 'reference').length < 2) problems.push(`${name} is a decision with fewer than two outcomes.`);
+    if (step.completion.mode === 'record_event' && !step.completion.event) problems.push(`${name} waits for a record event but none is chosen.`);
+    if (step.completion.mode === 'field_value' && !step.completion.field) problems.push(`${name} waits for a field value but none is chosen.`);
+    if (step.completion.mode === 'form_signed' && !step.completion.form) problems.push(`${name} waits for a signed form but none is chosen.`);
+    if (step.escalation && !roles.has(step.escalation.to)) problems.push(`${name} escalates to a responsibility that does not exist.`);
+  }
+  for (const rule of body.start) if (rule.step && !steps.has(rule.step)) problems.push(`A starting point names a step that does not exist (${rule.step}).`);
+  if (!body.start.some((r) => !r.when)) problems.push('Add a default starting point (one with no condition).');
+  return problems;
+}
+
+// ---------- Automation rules ----------
+
+export type Trigger =
+  | { type: 'record_created' }
+  | { type: 'record_updated' }
+  | { type: 'field_changed'; field: string; to?: unknown; from?: unknown }
+  | { type: 'stage_changed'; to?: string; from?: string }
+  | { type: 'date_reached'; field: string; offset?: { amount: number; unit: 'calendar_days' | 'business_days' | 'hours'; direction: 'before' | 'after' } }
+  | { type: 'schedule'; frequency: 'daily' | 'weekly'; time: string; weekday?: number }
+  | { type: 'inactivity'; days: number };
+
+export const triggerSchema: z.ZodType<Trigger> = z.union([
+  z.object({ type: z.literal('record_created') }), z.object({ type: z.literal('record_updated') }),
+  z.object({ type: z.literal('field_changed'), field: text(80), to: z.unknown().optional(), from: z.unknown().optional() }),
+  z.object({ type: z.literal('stage_changed'), to: z.string().optional(), from: z.string().optional() }),
+  z.object({ type: z.literal('date_reached'), field: text(80), offset: z.object({ amount: z.number().min(0).max(3650), unit: z.enum(['calendar_days', 'business_days', 'hours']), direction: z.enum(['before', 'after']) }).optional() }),
+  z.object({ type: z.literal('schedule'), frequency: z.enum(['daily', 'weekly']), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a time such as 08:00.'), weekday: z.number().int().min(0).max(6).optional() }),
+  z.object({ type: z.literal('inactivity'), days: z.number().int().min(1).max(3650) }),
+]);
+
+export interface RuleBody { trigger: Trigger; conditions?: ConditionGroup; actions: Action[] }
+export const ruleBodySchema = z.object({ trigger: triggerSchema, conditions: conditionGroupSchema.optional(), actions: z.array(actionSchema).min(1).max(30) });
+
+// ---------- Approval processes ----------
+
+export type ApproverRule =
+  | { type: 'agency_role'; roleKey: string }
+  | { type: 'user'; userId: string }
+  | { type: 'supervisor_of_submitter' }
+  | { type: 'supervisor_of_owner' }
+  | { type: 'record_field'; field: string }
+  | { type: 'team_lead' };
+
+export interface ApprovalStep { label: string; approver: ApproverRule; /** Anyone eligible can decide (default) or everyone must. */ require?: 'any' | 'all' }
+
+export interface ApprovalBody {
+  /** Which records can be submitted. */
+  entry?: ConditionGroup;
+  steps: ApprovalStep[];
+  /** Fields nobody can change while a request is pending; ["*"] locks the whole record. */
+  lockFields: string[];
+  onSubmit?: Action[];
+  onApprove?: Action[];
+  onReject?: Action[];
+  /** The submitter may not approve their own request. */
+  noSelfApproval?: boolean;
+}
+
+const approverSchema: z.ZodType<ApproverRule> = z.union([
+  z.object({ type: z.literal('agency_role'), roleKey: z.string() }), z.object({ type: z.literal('user'), userId: z.string() }), z.object({ type: z.literal('supervisor_of_submitter') }),
+  z.object({ type: z.literal('supervisor_of_owner') }), z.object({ type: z.literal('record_field'), field: z.string() }), z.object({ type: z.literal('team_lead') }),
+]);
+export const approvalBodySchema = z.object({
+  entry: conditionGroupSchema.optional(), steps: z.array(z.object({ label: text(120), approver: approverSchema, require: z.enum(['any', 'all']).optional() })).min(1).max(10),
+  lockFields: z.array(z.string().max(80)).max(200), onSubmit: z.array(actionSchema).max(20).optional(), onApprove: z.array(actionSchema).max(20).optional(), onReject: z.array(actionSchema).max(20).optional(),
+  noSelfApproval: z.boolean().optional(),
+});

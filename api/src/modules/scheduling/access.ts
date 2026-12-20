@@ -1,0 +1,153 @@
+// Who can see and change what on a calendar. A person always sees their own calendar. Everyone
+// else goes through the calendar's sharing, and private events show only as "Busy" unless the
+// viewer is part of the event or may make changes on that calendar.
+import { query } from '../../db/client.js';
+import type { Ctx } from '../../lib/context.js';
+import { forbidden, notFound } from '../../lib/errors.js';
+import { createRecord } from '../../platform/engine.js';
+import { specialPermissions } from '../../platform/permissions.js';
+import type { Reminder } from './event-rules.js';
+
+export type Level = 'none' | 'free_busy' | 'details' | 'edit' | 'manage';
+const RANK: Record<Level, number> = { none: 0, free_busy: 1, details: 2, edit: 3, manage: 4 };
+export const atLeast = (level: Level, wanted: Level) => RANK[level] >= RANK[wanted];
+const higher = (a: Level, b: Level): Level => (RANK[a] >= RANK[b] ? a : b);
+const asLevel = (value: unknown): Level => (typeof value === 'string' && value in RANK ? (value as Level) : 'none');
+
+export interface CalendarRow {
+  id: string; agency_id: string; name: string; type: string; color: string | null; description: string | null; time_zone: string | null;
+  staff_id: string | null; resource_id: string | null; program_id: string | null; site_id: string | null; team_id: string | null;
+  agency_access: string | null; shares: Array<{ user_id?: string; team_id?: string; level: string }> | null;
+  default_reminders: Reminder[] | null; default_all_day_reminders: Reminder[] | null;
+  feed_token: string | null; feed_include_details: boolean | null; external_url: string | null; external_synced_at: Date | null; external_error: string | null;
+  is_primary: boolean | null; status: string | null; position: number | null; owner_id: string | null; created_by: string | null; updated_at: Date;
+}
+
+export async function loadCalendars(agencyId: string, ids?: string[]): Promise<CalendarRow[]> {
+  return query<CalendarRow>(
+    `select * from o_calendar where agency_id = $1 and deleted_at is null ${ids ? 'and id = any($2::uuid[])' : ''} order by position nulls last, name`,
+    ids ? [agencyId, ids] : [agencyId],
+  );
+}
+
+/** What the signed-in person may do on a calendar. */
+export function calendarLevel(ctx: Ctx, calendar: CalendarRow): Level {
+  if (calendar.type === 'personal') { if (calendar.staff_id === ctx.user.id) return 'manage'; }
+  else if (calendar.owner_id === ctx.user.id || (ctx.role.record_access === 'all' && ctx.can('calendar.delete'))) return 'manage';
+  let level: Level = 'none';
+  for (const share of calendar.shares ?? []) {
+    if (share.user_id === ctx.user.id || (share.team_id && share.team_id === ctx.membership.team_id)) level = higher(level, asLevel(share.level));
+  }
+  // The agency-wide setting applies to people whose role includes the calendar at all.
+  if (ctx.can('calendar_event.view')) level = higher(level, calendar.type === 'holiday' ? 'details' : asLevel(calendar.agency_access ?? 'details'));
+  if (calendar.type === 'team' && calendar.team_id && calendar.team_id === ctx.membership.team_id) level = higher(level, 'edit');
+  return level;
+}
+
+export interface EventLike {
+  calendar_id: string; organizer_id?: string | null; staff_id?: string | null; created_by?: string | null; visibility?: string | null;
+  attendees?: Array<{ user_id?: string; rsvp?: string | null }> | null; guest_permissions?: { modify?: boolean; invite?: boolean; see_guests?: boolean } | null;
+}
+
+export interface EventAccess { see: 'details' | 'busy' | 'none'; edit: boolean; involved: boolean }
+
+export function eventAccess(ctx: Ctx, level: Level, event: EventLike): EventAccess {
+  const me = ctx.user.id;
+  const isGuest = (event.attendees ?? []).some((a) => a.user_id === me);
+  const runs = event.organizer_id === me || event.staff_id === me || event.created_by === me;
+  const involved = runs || isGuest;
+  const mayEditRole = ctx.can('calendar_event.edit');
+  if (involved) return { see: 'details', edit: mayEditRole && (runs || atLeast(level, 'edit') || event.guest_permissions?.modify === true), involved };
+  if (atLeast(level, 'edit')) return { see: 'details', edit: mayEditRole, involved };
+  if (level === 'details') return { see: event.visibility === 'private' ? 'busy' : 'details', edit: false, involved };
+  if (level === 'free_busy') return { see: event.visibility === 'public' ? 'details' : 'busy', edit: false, involved };
+  return { see: 'none', edit: false, involved };
+}
+
+export async function calendarsWithLevels(ctx: Ctx): Promise<Array<CalendarRow & { level: Level }>> {
+  const all = await loadCalendars(ctx.agency.id);
+  return all.map((c) => ({ ...c, level: calendarLevel(ctx, c) })).filter((c) => c.level !== 'none');
+}
+
+export async function requireCalendar(ctx: Ctx, id: string, wanted: Level): Promise<CalendarRow & { level: Level }> {
+  const [calendar] = await loadCalendars(ctx.agency.id, [id]);
+  if (!calendar) throw notFound('Calendar');
+  const level = calendarLevel(ctx, calendar);
+  if (level === 'none') throw notFound('Calendar');
+  if (!atLeast(level, wanted)) {
+    throw forbidden(wanted === 'manage' ? 'Only people who manage this calendar can change its settings or sharing.' : wanted === 'edit' ? 'This calendar is shared with you to look at, not to change.' : 'This calendar is not shared with you.');
+  }
+  return { ...calendar, level };
+}
+
+const COLORS = ['#1677ff', '#13c2c2', '#52c41a', '#fa8c16', '#eb2f96', '#722ed1', '#2f54eb', '#a0d911', '#fa541c', '#faad14'];
+
+/** Everyone has one personal calendar; it is made the first time it is needed. */
+export async function ensurePersonalCalendar(ctx: Ctx, userId: string = ctx.user.id): Promise<CalendarRow> {
+  const find = () => query<CalendarRow>(`select * from o_calendar where agency_id = $1 and deleted_at is null and type = 'personal' and staff_id = $2 order by created_at limit 1`, [ctx.agency.id, userId]);
+  const [existing] = await find();
+  if (existing) return existing;
+  const [person] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, userId]);
+  if (!person) throw notFound('Person');
+  const [{ count } = { count: 0 }] = await query<{ count: number }>(`select count(*)::int as count from o_calendar where agency_id = $1 and type = 'personal'`, [ctx.agency.id]);
+  await createRecord(ctx, 'calendar', { name: person.name, type: 'personal', staff_id: userId, owner_id: userId, color: COLORS[count % COLORS.length], agency_access: 'details', is_primary: true, time_zone: ctx.agency.timezone }, { system: true });
+  return (await find())[0]!;
+}
+
+/** Personal calendar ids of several people (only those that exist). */
+export async function personalCalendarIds(agencyId: string, userIds: string[]): Promise<Map<string, string>> {
+  if (!userIds.length) return new Map();
+  const rows = await query<{ id: string; staff_id: string }>(`select id, staff_id from o_calendar where agency_id = $1 and deleted_at is null and type = 'personal' and staff_id = any($2::text[])`, [agencyId, userIds]);
+  return new Map(rows.map((r) => [r.id, r.staff_id]));
+}
+
+/**
+ * Scheduling over a warning is open to anyone who may edit the calendar until the platform's
+ * permission list includes "scheduling.override_conflicts"; from then on that permission decides.
+ */
+export function canOverrideConflicts(ctx: Ctx): boolean {
+  const registered = (specialPermissions as ReadonlyArray<{ key: string }>).some((p) => p.key === 'scheduling.override_conflicts');
+  return registered ? ctx.can('scheduling.override_conflicts') : true;
+}
+
+// ----- Agency-wide scheduling settings (stored in agency.settings.scheduling) -----
+
+export interface SchedulingSettings {
+  /** A cancellation this close to the start counts as late. Proposed default, not confirmed by the agency. */
+  late_cancel_hours: number;
+  time_off_needs_approval: boolean;
+  follow_up_task_on_no_show: boolean;
+  follow_up_task_on_late_cancel: boolean;
+  /** Completed appointments without a signed note after this many days are listed as missing documentation. */
+  missing_note_days: number;
+  notify_member: { created: boolean; changed: boolean; cancelled: boolean };
+  /** Reminders every member appointment gets unless the appointment says otherwise. */
+  member_reminders: Reminder[];
+  /** Wording by language code; "en" is the fallback. Merge fields: {first_name} {date} {time} {staff} {location} {agency} {link}. */
+  reminder_templates: Record<string, { sms?: string; email_subject?: string; email_body?: string; confirm_sms?: string }>;
+  /** Settings still on SupportSync's proposed default (shown as "not confirmed" in Setup). */
+  not_confirmed: string[];
+}
+
+export const DEFAULT_TEMPLATES = {
+  sms: '{agency}: reminder of your appointment on {date} at {time}. To confirm or cancel: {link}',
+  email_subject: 'Appointment reminder from {agency}',
+  email_body: 'Hello {first_name},\n\nThis is a reminder of your appointment with {agency} on {date} at {time}.\n\nTo confirm or cancel, open this link: {link}\n\nThank you.',
+  confirm_sms: '{agency}: please confirm your appointment on {date} at {time}: {link}',
+};
+
+export function schedulingSettings(agency: { settings: Record<string, unknown> }): SchedulingSettings {
+  const saved = ((agency.settings ?? {}).scheduling ?? {}) as Partial<SchedulingSettings>;
+  const defaults = { late_cancel_hours: 24, time_off_needs_approval: false, follow_up_task_on_no_show: true, follow_up_task_on_late_cancel: false, missing_note_days: 3 };
+  const notify = (saved.notify_member ?? {}) as Partial<SchedulingSettings['notify_member']>;
+  return {
+    ...defaults,
+    ...Object.fromEntries(Object.entries(saved).filter(([k, v]) => k in defaults && v !== null && v !== undefined)),
+    notify_member: { created: notify.created === true, changed: notify.changed === true, cancelled: notify.cancelled === true },
+    member_reminders: Array.isArray(saved.member_reminders) ? saved.member_reminders : [],
+    reminder_templates: { ...(saved.reminder_templates ?? {}), en: { ...DEFAULT_TEMPLATES, ...(saved.reminder_templates?.en ?? {}) } },
+    not_confirmed: ['late_cancel_hours', 'missing_note_days'].filter((k) => (saved as Record<string, unknown>)[k] === undefined || (saved as Record<string, unknown>)[k] === null),
+  };
+}
+
+export const publicBaseUrl = () => (process.env.PUBLIC_WEB_URL || process.env.WEB_ORIGINS?.split(',')[0]?.trim() || 'http://localhost:5183').replace(/\/$/, '');

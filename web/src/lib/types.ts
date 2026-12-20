@@ -1,0 +1,39 @@
+export type FieldType =
+  | 'text' | 'textarea' | 'richtext' | 'number' | 'currency' | 'percent' | 'date' | 'datetime' | 'time' | 'boolean'
+  | 'picklist' | 'multipicklist' | 'tags' | 'lookup' | 'user' | 'email' | 'phone' | 'url' | 'json' | 'autonumber';
+
+export interface FieldDef {
+  key: string; label: string; type: FieldType; required?: boolean; picklist?: string; ref?: string; help?: string; placeholder?: string;
+  sensitive?: boolean; readOnly?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
+  visibleWhen?: { field: string; in: unknown[] }; custom?: boolean; searchable?: boolean; unique?: boolean;
+}
+export interface SectionDef { key: string; label: string; columns?: 1 | 2 | 3 | 4; fields: string[]; collapsed?: boolean }
+export interface RelatedDef { object: string; field: string; label?: string; columns?: string[] }
+export interface ObjectDef {
+  key: string; label: string; plural: string; description?: string; group: string; icon?: string; nameField?: string; nameTemplate?: string;
+  fields: FieldDef[]; sections: SectionDef[]; listColumns: string[]; related?: RelatedDef[]; stageField?: string; dateField?: string;
+  numberPrefix?: string; phi?: boolean; hidden?: boolean; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
+}
+export interface PicklistOption { value: string; label: string; color?: string; active?: boolean; closed?: boolean }
+export interface Picklist { key: string; label: string; locked: boolean; options: PicklistOption[] }
+export interface Person { id: string; name: string; email: string; image: string | null; title: string | null; credentials: string | null; status: string; team_id: string | null; role: string }
+export interface Meta {
+  user: { id: string; name: string; email: string };
+  agency: { id: string; name: string; slug: string; timezone: string; legal_name: string | null; npi: string | null; tax_id: string | null; phone: string | null; address: Record<string, string> | null; branding: { primaryColor?: string; logoUrl?: string; appName?: string }; settings: Record<string, unknown> };
+  agencies: Array<{ id: string; name: string; slug: string }>;
+  membership: { id: string; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
+  role: { id: string; key: string; name: string; record_access: string };
+  permissions: string[];
+  objects: ObjectDef[];
+  picklists: Picklist[];
+  people: Person[];
+  teams: Array<{ id: string; name: string; lead_user_id: string | null }>;
+  serverTime: string;
+}
+export interface RecordRow { id: string; _name?: string | null; _labels?: Record<string, string>; _masked?: string[]; owner_id?: string | null; created_at: string; updated_at: string; [key: string]: unknown }
+export type FilterOp = 'eq' | 'ne' | 'contains' | 'not_contains' | 'starts_with' | 'in' | 'not_in' | 'gt' | 'gte' | 'lt' | 'lte' | 'between' | 'is_empty' | 'is_not_empty' | 'relative';
+export interface Filter { field: string; op: FilterOp; value?: unknown }
+export interface Sort { field: string; dir: 'asc' | 'desc' }
+export interface ListResult { records: RecordRow[]; total: number; page: number; pageSize: number }
+export interface ViewConfig { filters?: Filter[]; match?: 'and' | 'or'; sort?: Sort[]; columns?: string[]; layout?: 'table' | 'board' | 'split'; boardField?: string; pageSize?: number; density?: 'middle' | 'small' }
+export interface SavedView { id: string; name: string; config: ViewConfig; shared: boolean; position: number }
