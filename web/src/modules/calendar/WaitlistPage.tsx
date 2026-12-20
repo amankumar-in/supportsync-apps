@@ -37,7 +37,8 @@ function Waitlist() {
   });
   const rows = (list.data?.records ?? []) as unknown as Entry[];
   const hhmm = (t: string) => clock(Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)), format);
-  const days = (iso: string) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000));
+  const [loadedAt] = useState(() => Date.now());
+  const days = (iso: string) => Math.max(0, Math.floor((loadedAt - new Date(iso).getTime()) / 86_400_000));
   const statusOptions = (picklist('waitlist_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
   return (
     <CalPage
@@ -76,6 +77,7 @@ function Waitlist() {
 /** Open times that fit one waiting member, with Book and Offer. */
 function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => void; onDone: () => void }) {
   const { tz, format, staffById } = useCalContext();
+  const { option } = useMeta();
   const actions = useCalActions();
   const refresh = useRefreshCalendar();
   const { message, modal } = App.useApp();
@@ -89,8 +91,11 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
   if (entry.site_id) params.set('site_id', entry.site_id);
   if (entry.modality) params.set('modality', entry.modality);
   if (entry.earliest_date) params.set('from', entry.earliest_date);
+  const member = useRecord('member', entry.member_id ?? undefined);
+  const language = typeof member.data?.spoken_language === 'string' && member.data.spoken_language !== 'english' ? member.data.spoken_language : null;
+  if (language) params.set('language', language);
   params.set('days', '45'); params.set('per_staff', '6');
-  const slots = useQuery({ queryKey: ['cal', 'waitlist', 'next-available', entry.id], queryFn: () => cal<{ duration_minutes: number; staff: Array<{ staff_id: string; staff_name: string; slots: Array<{ start_at: string; end_at: string }> }> }>(`/api/calendar/next-available?${params}`) });
+  const slots = useQuery({ queryKey: ['cal', 'waitlist', 'next-available', entry.id, language], enabled: !entry.member_id || !member.isPending, queryFn: () => cal<{ language?: string | null; language_matched?: boolean; duration_minutes: number; staff: Array<{ staff_id: string; staff_name: string; slots: Array<{ start_at: string; end_at: string }> }> }>(`/api/calendar/next-available?${params}`) });
   const book = async (staffId: string, slot: { start_at: string; end_at: string }) => {
     const result = await actions.run({ request: (extra) => cal(`/api/calendar/waitlist/${entry.id}/book`, { json: { event: { start_at: slot.start_at, end_at: slot.end_at, staff_id: staffId, appointment_type_id: entry.appointment_type_id, site_id: entry.site_id, kind: 'appointment' }, override_reason: extra.override_reason ?? null, notify: true } }), done: 'Booked from the waitlist' });
     if (result) onDone();
@@ -116,6 +121,7 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
     <Drawer open onClose={onClose} title={`Open times for ${entry._labels?.member_id ?? 'this member'}`} size={560} destroyOnHidden extra={<Select placeholder="Offer by" allowClear value={channel} onChange={setChannel} options={[{ value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} aria-label="Send offers by" className="calf-channel" />}>
       <MemberContact memberId={entry.member_id} />
       <Typography.Paragraph type="secondary">Times inside each person's working hours that fit the member's preferences. Book it now, or send an offer the member can accept from their phone.</Typography.Paragraph>
+      {slots.data?.language && <Alert className="ss-gap-bottom" type={slots.data.language_matched ? 'info' : 'warning'} showIcon title={slots.data.language_matched ? `Showing staff who speak ${option('language', slots.data.language)?.label ?? slots.data.language}.` : `No staff list ${option('language', slots.data.language)?.label ?? slots.data.language} in their profile, so everyone is shown. Arrange an interpreter.`} />}
       {slots.error ? <Alert type="error" showIcon title={errorText(slots.error)} /> : slots.isPending ? <Skeleton active /> : slots.data!.staff.every((s) => !s.slots.length) ? <Empty description="No open time fits in the next 45 days. Loosen the preferences or check working hours." /> : (
         slots.data!.staff.filter((s) => s.slots.length).map((s) => (
           <div key={s.staff_id} className="calf-match">

@@ -404,7 +404,9 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const profile = ((ctx.membership.preferences ?? {}) as { profile?: Record<string, unknown> }).profile ?? {};
     return { name: ctx.user.name, email: ctx.user.email, title: ctx.membership.title, credentials: ctx.membership.credentials, role: ctx.role.name, agency: ctx.agency.name,
-      preferred_name: profile.preferred_name ?? null, pronouns: profile.pronouns ?? null, phone: profile.phone ?? null, extension: profile.extension ?? null, languages_spoken: profile.languages_spoken ?? [] };
+      preferred_name: profile.preferred_name ?? null, pronouns: profile.pronouns ?? null, phone: profile.phone ?? null, extension: profile.extension ?? null,
+      // The same languages the scheduler matches when a member needs a language (membership.languages).
+      languages_spoken: (await query<{ languages: string[] | null }>(`select languages from membership where id = $1`, [ctx.membership.id]))[0]?.languages ?? [] };
   });
   app.patch('/api/me/profile', async (request) => {
     const ctx = await requireMember(request);
@@ -418,8 +420,9 @@ export async function setupRoutes(app: FastifyInstance) {
       await query(`update "user" set name = $2, updated_at = $3 where id = $1`, [ctx.user.id, body.name, now()]);
       await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: body.name, action: 'update', summary: `Changed own name from ${ctx.user.name} to ${body.name}`, ip: ctx.ip });
     }
-    const { name: _name, ...rest } = body;
+    const { name: _name, languages_spoken, ...rest } = body;
     void _name;
+    if (languages_spoken) await query(`update membership set languages = $2::text[], updated_at = $3 where id = $1`, [ctx.membership.id, languages_spoken, now()]);
     if (Object.keys(rest).length) {
       const current = ((ctx.membership.preferences ?? {}) as { profile?: Record<string, unknown> }).profile ?? {};
       await query(`update membership set preferences = preferences || jsonb_build_object('profile', $2::jsonb), updated_at = $3 where id = $1`, [ctx.membership.id, JSON.stringify({ ...current, ...rest }), now()]);

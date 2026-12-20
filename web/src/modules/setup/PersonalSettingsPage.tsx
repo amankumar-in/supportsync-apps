@@ -64,7 +64,7 @@ interface ProfileData { name: string; email: string; title: string | null; crede
 
 function Profile() {
   const { message } = App.useApp();
-  const { refresh } = useMeta();
+  const { refresh, picklist } = useMeta();
   const { data, isPending, error, refetch } = useQuery({ queryKey: ['me', 'profile'], queryFn: () => api<ProfileData>('/api/me/profile') });
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
@@ -89,7 +89,7 @@ function Profile() {
             <Form.Item name="phone" label="Work phone"><Input maxLength={25} autoComplete="tel" inputMode="tel" /></Form.Item>
             <Form.Item name="extension" label="Extension"><Input maxLength={10} className="ss-input-short" /></Form.Item>
           </Space>
-          <Form.Item name="languages_spoken" label="Languages you speak with members" extra="Used to match interpreter needs and language-concordant scheduling."><Select mode="tags" maxCount={10} placeholder="English, Spanish…" options={['English', 'Spanish', 'Mixteco', 'Vietnamese', 'Tagalog', 'American Sign Language'].map((v) => ({ value: v, label: v }))} /></Form.Item>
+          <Form.Item name="languages_spoken" label="Languages you speak with members" extra="Used by Find a time to match members who need a language."><Select mode="multiple" maxCount={10} placeholder="Choose languages" showSearch={{ optionFilterProp: 'label' }} options={(picklist('language')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
           <Button type="primary" htmlType="submit" loading={saving}>Save</Button>
         </Form>
       </Card>
