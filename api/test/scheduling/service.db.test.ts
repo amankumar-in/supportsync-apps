@@ -256,8 +256,9 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(Number(row!.units_used)).toBe(2);
     const base = { kind: 'appointment', title: 'Authorized visit', member_id: memberId, authorization_id: auth.id, start_at: at(15, 8), end_at: at(15, 9) };
     // Two of three used: one more one-unit visit fits.
-    const error = await actions.createEvent(admin, base).then((r) => { void actions.deleteEvent(admin, String(r.event!.id)); return null; }, (e) => e);
-    expect(((error?.warnings ?? []) as any[]).filter((w) => w.code === 'authorization')).toHaveLength(0);
+    const made = await actions.createEvent(admin, base).then((r) => ({ id: String(r.event!.id), error: null }), (e) => ({ id: null, error: e }));
+    expect(((made.error?.warnings ?? []) as any[]).filter((w: any) => w.code === 'authorization')).toHaveLength(0);
+    if (made.id) await actions.deleteEvent(admin, made.id);
   });
 
   it('counts booked visits against an authorization, so it cannot be overbooked, including repeating ones', async () => {

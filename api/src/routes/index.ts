@@ -22,4 +22,5 @@ export async function moduleRoutes(app: FastifyInstance) {
   await app.register((await import('./portal.js')).portalRoutes);
   await app.register((await import('./compliance.js')).complianceRoutes); await app.register((await import('./workforce.js')).workforceRoutes);
   await app.register((await import('./exchange.js')).exchangeRoutes);
+  await app.register((await import('./tasks.js')).taskRoutes);
 }

@@ -828,7 +828,8 @@ async function syncFromTask(event: WorkflowEvent): Promise<void> {
   if (!instanceId || !stepKey || !isUuid(instanceId)) return;
   const status = event.changes.status;
   const assignee = event.changes.assignee_id;
-  if (!status && !assignee) return;
+  const due = event.changes.due_date;
+  if (!status && !assignee && !due) return;
   const inside = als.getStore()?.active.has(instanceId);
   // Changes the workflow itself made to its task come back here; they need no further handling.
   if (inside) return;
@@ -841,6 +842,17 @@ async function syncFromTask(event: WorkflowEvent): Promise<void> {
       row.owner_id = assignee.to; row.owner_note = 'manual';
       await query(`update wf_step set owner_id = $2, owner_note = 'manual', updated_at = $3 where id = $1`, [row.id, assignee.to, now()]);
       await run.log('step_reassigned', stepKey, { from: previous, to: assignee.to, via: 'task' });
+    }
+    // A new due date on the task is the step's working due date. The rule's deadline stays on record, and moving past it is logged.
+    if (due && isOpen(row)) {
+      const next = typeof due.to === 'string' && /^\d{4}-\d{2}-\d{2}/.test(due.to) ? due.to.slice(0, 10) : null;
+      if (next !== row.due_date) {
+        const previous = row.due_date;
+        row.due_date = next;
+        await query(`update wf_step set due_date = $2, updated_at = $3 where id = $1`, [row.id, next, now()]);
+        const late = Boolean(next && row.deadline?.confirmed && row.deadline.date && next > row.deadline.date);
+        await run.log('step_due_changed', stepKey, { from: previous, to: next, via: 'task', ...(late ? { message: `Moved past the deadline of ${row.deadline!.date} (${row.deadline!.text}).` } : {}) });
+      }
     }
     if (!status || !isOpen(row) || row.status === 'blocked') {
       if (status && status.from === 'done' && row.status === 'done') await run.log('task_reopened', stepKey, { message: 'The task was reopened after the step was finished. The step stays finished; a supervisor can reopen it.' });

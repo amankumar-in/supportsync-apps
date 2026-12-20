@@ -5,8 +5,9 @@ import { now } from '../lib/clock.js';
 import { badRequest } from '../lib/errors.js';
 import { defineObject } from '../platform/registry.js';
 import { lateEntry, resolveClinicalSettings, signDueAt, toDay } from '../modules/clinical/rules.js';
+import { parseRule } from '../modules/tasks/recurrence.js';
 import type { HookContext, RecordRow } from '../platform/types.js';
-import { address, addressKeys, area, bool, date, datetime, email, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
+import { address, addressKeys, area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
 defineObject({
   key: 'program', label: 'Program', plural: 'Programs', group: 'setup', icon: 'apartment',
@@ -435,7 +436,7 @@ defineObject({
     area('description', 'Details'), { key: 'checklist', label: 'Checklist', type: 'json' }, tags('labels', 'Labels'),
     text('recurrence', 'Repeats', { help: 'How often this task repeats.' }), num('estimate_minutes', 'Estimated minutes'),
     datetime('completed_at', 'Completed', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Created by', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }),
-    num('position', 'Order', { readOnly: true }),
+    num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Followers'), num('occurrence', 'Occurrence', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Task', columns: 2, fields: ['subject', 'type', 'status', 'priority', 'assignee_id', 'backup_assignee_id', 'due_date', 'due_time', 'start_date', 'remind_at', 'recurrence', 'estimate_minutes'] },
@@ -451,6 +452,12 @@ defineObject({
       const closing = next.status && ['done'].includes(String(next.status)) && existing?.status !== 'done';
       if (closing) { next.completed_at = now().toISOString(); next.completed_by = ctx.userId; }
       if (next.status && next.status !== 'done' && existing?.status === 'done') { next.completed_at = null; next.completed_by = null; }
+      // The person a task is assigned to owns it, so record access (own or team) always lets them see it.
+      if (typeof next.assignee_id === 'string' && next.assignee_id) next.owner_id = next.assignee_id;
+      // A new reminder time is sent again.
+      if (next.remind_at !== undefined && next.remind_at !== existing?.remind_at) next.reminded_at = null;
+      if (next.recurrence !== undefined && next.recurrence !== null && next.recurrence !== '' && !parseRule(String(next.recurrence))) throw badRequest('Choose how often the task repeats.');
+      if (next.watcher_ids !== undefined && next.watcher_ids !== null && (!Array.isArray(next.watcher_ids) || (next.watcher_ids as unknown[]).some((v) => typeof v !== 'string') || (next.watcher_ids as unknown[]).length > 50)) throw badRequest('Followers must be people in the agency.');
     },
   },
 });

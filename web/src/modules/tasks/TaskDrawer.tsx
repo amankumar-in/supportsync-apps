@@ -26,9 +26,9 @@ export function TaskDrawer({ taskId, onClose, onChanged }: { taskId: string | nu
   const t = task.data;
   const subtasks = useQuery({ queryKey: ['records', 'task', 'subtasks', taskId], queryFn: () => listRecords('task', { filters: [{ field: 'parent_task_id', op: 'eq', value: taskId }], sort: [{ field: 'created_at', dir: 'asc' }], pageSize: 100 }), enabled: Boolean(taskId) });
   const activity = useQuery({ queryKey: ['activity', 'task', taskId], queryFn: () => api<{ entries: ActivityEntry[] }>(`/api/o/task/${taskId}/activity`), enabled: Boolean(taskId) });
-  const step = useQuery({ queryKey: ['workflow', 'step-by-task', taskId], queryFn: () => api<{ stepId: string | null; subject?: { object: string; id: string } }>(`/api/workflow/steps/by-task/${taskId}`), enabled: Boolean(taskId && t?.source === 'workflow') });
+  const step = useQuery({ queryKey: ['workflow', 'step-by-task', taskId], queryFn: () => api<{ stepId: string | null; subject?: { object: string; id: string }; canOverride?: boolean }>(`/api/workflow/steps/by-task/${taskId}`), enabled: Boolean(taskId && t?.source === 'workflow') });
   const [stepOpen, setStepOpen] = useState(false);
-  const stepActions = useStepActions(false);
+  const stepActions = useStepActions(step.data?.canOverride === true);
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [newItem, setNewItem] = useState('');
@@ -121,6 +121,8 @@ export function TaskDrawer({ taskId, onClose, onChanged }: { taskId: string | nu
       {stepOpen && step.data?.stepId && (
         <StepDrawer stepId={step.data.stepId} onClose={() => { setStepOpen(false); void task.refetch(); onChanged(); }} actions={stepActions} canEdit={step.data.subject ? can(`${step.data.subject.object}.edit`) : false} recordLink={step.data.subject ? { to: recordPath(step.data.subject.object, step.data.subject.id), label: 'Open the case' } : undefined} />
       )}
+      {/* The step's Complete, Skip and Hand over dialogs. */}
+      {stepActions.element}
     </Drawer>
   );
 }

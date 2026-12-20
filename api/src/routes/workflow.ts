@@ -381,7 +381,8 @@ export async function workflowRoutes(app: FastifyInstance) {
     const [row] = await query<{ id: string; instance_id: string; subject_object: string; subject_id: string }>(
       `select s.id, s.instance_id, i.subject_object, i.subject_id from wf_step s join wf_instance i on i.id = s.instance_id where i.agency_id = $1 and s.task_id = $2 order by s.iteration desc limit 1`, [ctx.agency.id, request.params.taskId]);
     if (!row) return { stepId: null };
-    return { stepId: row.id, instanceId: row.instance_id, subject: { object: row.subject_object, id: row.subject_id } };
+    const canOverride = await withInstance(row.instance_id, actorOf(ctx), (run: Run) => run.canOverride(ctx));
+    return { stepId: row.id, instanceId: row.instance_id, subject: { object: row.subject_object, id: row.subject_id }, canOverride };
   });
 
   app.get<{ Params: { id: string } }>('/api/workflow/steps/:id', async (request) => {
