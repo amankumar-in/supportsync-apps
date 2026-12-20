@@ -70,7 +70,7 @@ function Wizard({ open, onClose, onStarted }: { open: boolean; onClose: () => vo
           <Form layout="vertical">
             <Form.Item label="Send to"><Segmented value={audience} onChange={(v) => { setAudience(v as typeof audience); setFilters([]); }} options={audiences.map((a) => ({ value: a, label: AUDIENCE[a] }))} /></Form.Item>
             <Form.Item label="By"><Radio.Group value={channel} onChange={(e) => { setChannel(e.target.value); setTemplateId(undefined); }} options={[{ value: 'sms', label: 'Text message' }, { value: 'email', label: 'Email' }]} /></Form.Item>
-            <Form.Item label="Only people who match" extra="Leave empty to include everyone you can see. People who have not agreed to this channel are skipped for you.">
+            <Form.Item label="Audience filter" extra="Leave empty to include everyone you can see. People who have not agreed to this channel are skipped for you.">
               <FilterBuilder object={audience} filters={filters} match={match} onChange={(f, m) => { setFilters(f); setMatch(m); }} />
             </Form.Item>
             <Form.Item label="Search words (optional)"><Input value={q} onChange={(e) => setQ(e.target.value)} allowClear placeholder="For example a city or a last name" /></Form.Item>

@@ -328,7 +328,7 @@ defineObject({
 
 defineObject({
   key: 'care_plan_intervention', label: 'Action', plural: 'Actions', group: 'clinical', icon: 'check-circle', hidden: true, phi: true, stageField: 'status', dateField: 'due_date',
-  description: 'Something a named person will do toward a goal, how often and by when.',
+  description: 'An intervention toward a goal, with its owner, frequency and target date.',
   nameField: 'description',
   fields: [
     ref('care_plan_id', 'Care plan', 'care_plan', { required: true }), ref('goal_id', 'Goal', 'care_plan_goal', { required: true }), ref('member_id', 'Member', 'member', { required: true }),
@@ -470,7 +470,7 @@ defineObject({
 
 defineObject({
   key: 'medication_reconciliation', label: 'Medication review', plural: 'Medication reviews', group: 'clinical', icon: 'reconciliation', phi: true, hidden: true, dateField: 'performed_on',
-  description: 'A check of the whole medication list against what the member is really taking, done after a hospital stay or another change.',
+  description: 'Medication reconciliation after a hospital stay or other transition.',
   nameTemplate: 'Medication review {performed_on}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('transition_event_id', 'After this event', 'transition_event'), date('performed_on', 'Date', { required: true, default: '$today' }), user('performed_by', 'Done by', { default: '$me' }),
@@ -485,7 +485,7 @@ defineObject({
 
 defineObject({
   key: 'allergy', label: 'Allergy', plural: 'Allergies', group: 'clinical', icon: 'alert', phi: true, hidden: true,
-  description: 'Allergies and bad reactions.',
+  description: 'Allergies and adverse reactions.',
   nameField: 'allergen',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('allergen', 'Allergic to', { required: true, searchable: true }), pick('type', 'Type', 'allergy_type'), text('reaction', 'Reaction'),
@@ -499,7 +499,7 @@ defineObject({
 
 defineObject({
   key: 'vital_sign', label: 'Vital signs', plural: 'Vital signs', group: 'clinical', icon: 'heart', phi: true, hidden: true, dateField: 'taken_at',
-  description: 'Height, weight, blood pressure and other measurements. Body mass index is worked out from height and weight.',
+  description: 'Vital signs and measurements. BMI is calculated from height and weight.',
   nameTemplate: 'Vitals {taken_at}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), datetime('taken_at', 'Taken', { required: true, default: '$now' }), user('taken_by', 'Taken by', { default: '$me' }), pick('source', 'Source of information', 'med_source'),
@@ -537,7 +537,7 @@ defineObject({
 
 defineObject({
   key: 'transition_event', label: 'Hospital stay or transition', plural: 'Transitions of care', group: 'clinical', icon: 'swap', numberPrefix: 'TR', phi: true, dateField: 'admit_date', route: '/clinical/hospital-follow-ups',
-  description: 'Emergency visits, hospital stays, releases from custody and other moves between settings, with the follow-up after each.',
+  description: 'Transitions of care: ED visits, admissions, discharges and releases from custody, with post-transition follow-up.',
   nameTemplate: '{number} {facility}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), pick('type', 'Event type', 'transition_type', { required: true }),
@@ -731,7 +731,7 @@ defineObject({
 // ----- Referrals out -----
 defineObject({
   key: 'referral_out', label: 'Outgoing referral', plural: 'Outgoing referrals', group: 'clinical', icon: 'send', numberPrefix: 'RO', phi: true, stageField: 'loop_status', dateField: 'follow_up_date', route: '/referrals-out',
-  description: 'A referral the agency made to another service, tracked until the outcome is known.',
+  description: 'Referrals to outside providers and community resources, tracked to closed loop.',
   nameTemplate: '{number} {service}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), pick('service', 'Service', 'referral_out_service', { required: true }), text('service_detail', 'Service details', { searchable: true }),
@@ -777,7 +777,7 @@ defineObject({
 // ----- Supervision -----
 defineObject({
   key: 'review_item', label: 'Review item', plural: 'Review queue', group: 'clinical', icon: 'audit', numberPrefix: 'RV', phi: true, stageField: 'status', dateField: 'requested_at', route: '/supervision',
-  description: 'Something waiting for a supervisor: a note to co-sign, an assessment or care plan to approve, a closure request.',
+  description: 'Items pending supervisor review: note co-signatures, assessment and care plan approvals, closure requests.',
   nameTemplate: '{number} {summary}',
   fields: [
     pick('type', 'Review type', 'review_item_type', { required: true }), text('object', 'Record type', { readOnly: true }), text('record_id', 'Record', { readOnly: true }), text('summary', 'What needs review', { searchable: true }),

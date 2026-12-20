@@ -201,7 +201,7 @@ export function ReceiveTab({ options, fileId, go, initialKind, initialPayer }: {
           <div className="exch-tile"><Statistic title="Problems" value={f.error_count ?? 0} className={f.error_count ? 'exch-tile-bad' : undefined} /><span className="exch-tile-hint">{plural(f.warning_count ?? 0, 'warning')} as well</span></div>
           <div className="exch-tile"><Statistic title="Existing members" value={s.matched ?? 0} /><span className="exch-tile-hint">matched by Medi-Cal ID</span></div>
           <div className="exch-tile"><Statistic title="New people" value={s.new ?? 0} /><span className="exch-tile-hint">no one like them on file</span></div>
-          <div className="exch-tile"><Statistic title="Need a person" value={s.waitingForReview ?? s.review ?? 0} className={(s.waitingForReview ?? s.review) ? 'exch-tile-warn' : undefined} /><span className="exch-tile-hint">might be an existing member</span></div>
+          <div className="exch-tile"><Statistic title="Manual review" value={s.waitingForReview ?? s.review ?? 0} className={(s.waitingForReview ?? s.review) ? 'exch-tile-warn' : undefined} /><span className="exch-tile-hint">might be an existing member</span></div>
           <div className="exch-tile"><Statistic title="Cannot be used" value={s.notUsable ?? s.invalid ?? 0} className={(s.notUsable ?? s.invalid) ? 'exch-tile-bad' : undefined} /><span className="exch-tile-hint">ID, name or birth date unreadable</span></div>
         </div>
         {f.changes && (

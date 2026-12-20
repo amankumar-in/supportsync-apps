@@ -108,7 +108,7 @@ export function UsersSetup() {
         ]} />
       </Card>
 
-      <Modal title="Invite a person" open={inviteOpen} onCancel={() => setInviteOpen(false)} footer={null} destroyOnHidden>
+      <Modal title="Invite user" open={inviteOpen} onCancel={() => setInviteOpen(false)} footer={null} destroyOnHidden>
         <Form layout="vertical" onFinish={(v) => void invite(v)}>
           <Form.Item name="name" label="Full name" rules={[{ required: true, message: 'Enter their name.' }]}><Input maxLength={120} autoFocus /></Form.Item>
           <Form.Item name="email" label="Work email" rules={[{ required: true, message: 'Enter their email.' }, { type: 'email', message: 'Enter a valid email address.' }]}><Input inputMode="email" /></Form.Item>

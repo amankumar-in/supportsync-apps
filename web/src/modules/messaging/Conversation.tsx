@@ -26,7 +26,7 @@ function AssignMenu({ detail, boot, onPatch, open, onOpenChange }: { detail: Thr
   const content = (
     <div className="msg-assign">
       <Typography.Text type="secondary">Person</Typography.Text>
-      <Select autoFocus showSearch={{ optionFilterProp: 'label' }} allowClear placeholder="Nobody" className="ss-full" value={t.assignee_id ?? undefined} aria-label="Assign to a person"
+      <Select autoFocus showSearch={{ optionFilterProp: 'label' }} allowClear placeholder="Nobody" className="ss-full" value={t.assignee_id ?? undefined} aria-label="Assign to user"
         options={[{ value: meta.user.id, label: `${meta.user.name} (me)` }, ...people.filter((p) => p.id !== meta.user.id).map((p) => ({ value: p.id, label: p.name }))]}
         onChange={(v) => { onOpenChange(false); void onPatch({ assigneeId: v ?? null }, v ? 'Assigned' : 'Assignee removed'); }} />
       <Typography.Text type="secondary">Team inbox</Typography.Text>
@@ -202,7 +202,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         </Space>
       </header>
       {detail.person?.safetyHold && <Alert type="error" banner showIcon icon={<WarningOutlined />} title="Safety hold. Do not contact helpers. Texts and email may only say “Please call us”." />}
-      {!detail.person && t.external_address && <Alert type="warning" banner showIcon title="This phone number or email is not matched to a person." description="Find out who it is, then link the conversation to their record. Replies by text or email stay off until then." action={canEdit ? <Button size="small" onClick={() => setDialog('link')}>Link to a record</Button> : undefined} />}
+      {!detail.person && t.external_address && <Alert type="warning" banner showIcon title="This phone number or email is not linked to a record." description="Find out who it is, then link the conversation to their record. Replies by text or email stay off until then." action={canEdit ? <Button size="small" onClick={() => setDialog('link')}>Link to a record</Button> : undefined} />}
       {(replying.length > 0 || viewing.length > 0) && (
         <div className={`msg-collision ${replying.length ? 'msg-collision-replying' : ''}`} role="status">
           <ExclamationCircleOutlined /> {replying.length ? `${replying.map((o) => o.user_name ?? 'Someone').join(', ')} ${replying.length === 1 ? 'is' : 'are'} writing a reply. Check with them before you send.` : `${viewing.map((o) => o.user_name ?? 'Someone').join(', ')} ${viewing.length === 1 ? 'is' : 'are'} also looking at this.`}
@@ -233,7 +233,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         <Alert type="info" showIcon className="ss-gap-bottom" title="For testing only. Adds a fictional reply as if the person had written back. Try STOP, START or HELP as a text." />
         <Space orientation="vertical" className="ss-full">
           <Select value={simChannel} onChange={setSimChannel} className="ss-full" aria-label="Channel" options={[{ value: 'sms', label: 'Text message' }, { value: 'email', label: 'Email' }, { value: 'secure', label: 'Secure message' }]} />
-          <Input.TextArea value={simText} onChange={(e) => setSimText(e.target.value)} autoSize={{ minRows: 3 }} placeholder="What the person writes" aria-label="Reply text" />
+          <Input.TextArea value={simText} onChange={(e) => setSimText(e.target.value)} autoSize={{ minRows: 3 }} placeholder="Inbound message text" aria-label="Reply text" />
         </Space>
       </Modal>
     </section>

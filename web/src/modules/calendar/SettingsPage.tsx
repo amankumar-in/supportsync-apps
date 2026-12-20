@@ -231,7 +231,7 @@ function CalendarSettings({ id, onBack }: { id: string; onBack: () => void }) {
         <Section title="Who can see it" description="Sharing never shows member details to someone whose role cannot see them: those appointments appear as Busy.">
           <Row label="Everyone at the agency" htmlFor="cal-access"><Select id="cal-access" className="cal-set-select" value={c.agency_access ?? 'details'} onChange={(agency_access) => void patch({ agency_access })} options={AGENCY_ACCESS_OPTIONS} /></Row>
           <div className="cals-share-add">
-            <StaffSelect value={shareWho} onChange={(v: never) => setShareWho(v)} placeholder="Share with a person" exclude={shares.map((s) => s.user_id!).filter(Boolean)} />
+            <StaffSelect value={shareWho} onChange={(v: never) => setShareWho(v)} placeholder="Add people or groups" exclude={shares.map((s) => s.user_id!).filter(Boolean)} />
             <Select value={shareLevel} onChange={setShareLevel} options={(Object.keys(LEVEL_LABELS) as Level[]).map((l) => ({ value: l, label: LEVEL_LABELS[l] }))} aria-label="Permission" />
             <Button icon={<PlusOutlined />} disabled={!shareWho} onClick={() => { if (shareWho) { void patch({ shares: [...shares, { user_id: shareWho, level: shareLevel }] }); setShareWho(null); } }}>Share</Button>
           </div>

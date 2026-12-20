@@ -365,7 +365,7 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
             ))}
           </ul>
           {timeline.responsibilities.some((r) => r.needsSetup) && (
-            <Alert type="warning" showIcon className="ss-gap-bottom" title="Some roles have nobody named yet" description={`Until people are named, this work goes to the supervisor: ${timeline.responsibilities.filter((r) => r.needsSetup).map((r) => r.label).join(', ')}.`} />
+            <Alert type="warning" showIcon className="ss-gap-bottom" title="Some roles are unassigned" description={`Until people are named, this work goes to the supervisor: ${timeline.responsibilities.filter((r) => r.needsSetup).map((r) => r.label).join(', ')}.`} />
           )}
           {timeline.notes.length > 0 && (
             <>

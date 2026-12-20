@@ -84,7 +84,7 @@ export function GoalDrawer({ open, onClose, onSaved, plan, goal, defaults }: Dra
                   <div className="clp-list-card-head"><Typography.Text strong>Objective {index + 1}</Typography.Text><Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={() => remove(field.name)}>Remove</Button></div>
                   <Form.Item name={[field.name, 'text']} label="What will happen" rules={[{ required: true, whitespace: true, message: 'Describe the objective, or remove it.' }]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 5 }} /></Form.Item>
                   <div className="clp-form-grid">
-                    <Form.Item name={[field.name, 'baseline']} label="Where things are now"><Input /></Form.Item>
+                    <Form.Item name={[field.name, 'baseline']} label="Current status"><Input /></Form.Item>
                     <Form.Item name={[field.name, 'target']} label="Target"><Input /></Form.Item>
                     <Form.Item name={[field.name, 'measure']} label="How it is measured"><Input /></Form.Item>
                     <Form.Item name={[field.name, 'target_date']} label="By when"><DateInput /></Form.Item>

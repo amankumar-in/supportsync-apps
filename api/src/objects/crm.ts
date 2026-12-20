@@ -72,7 +72,7 @@ defineObject({
 
 defineObject({
   key: 'lead', label: 'Lead', plural: 'Leads', group: 'crm', icon: 'user-add', numberPrefix: 'LD', phi: true,
-  description: 'People or organizations asking about services, before they become a referral or a partner.',
+  description: 'Prospective members and partners before conversion to a referral or partner.',
   nameTemplate: '{first_name} {last_name}', stageField: 'status',
   fields: [
     text('first_name', 'First name', { required: true, searchable: true }), text('last_name', 'Last name', { searchable: true }),

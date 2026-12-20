@@ -134,8 +134,8 @@ export function TemplatesPage() {
           <Form.Item name="active" label="In use" valuePropName="checked"><Switch /></Form.Item>
         </Form>
         {editingRow && (
-          <Card size="small" title="Preview for a person" className="ss-gap-top">
-            <Space.Compact className="ss-full"><PersonPicker value={previewFor} onChange={setPreviewFor} placeholder="Choose a person (optional)" /><Button onClick={() => void runPreview()}>Preview</Button></Space.Compact>
+          <Card size="small" title="Preview as recipient" className="ss-gap-top">
+            <Space.Compact className="ss-full"><PersonPicker value={previewFor} onChange={setPreviewFor} placeholder="Choose a recipient (optional)" /><Button onClick={() => void runPreview()}>Preview</Button></Space.Compact>
             {preview && (
               <div className="ss-gap-top">
                 {preview.usedFallback && <Tag color="warning">No version in their language. Using {languageLabel(preview.language)}.</Tag>}

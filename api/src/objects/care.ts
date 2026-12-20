@@ -43,7 +43,7 @@ defineObject({
 
 defineObject({
   key: 'payer', label: 'Payer', plural: 'Payers', group: 'billing', icon: 'safety-certificate',
-  description: 'Health plans and other funders that pay for services, with how eligibility and claims reach them.',
+  description: 'Health plans and other payers, with eligibility and claims routing.',
   nameField: 'name',
   fields: [
     text('name', 'Payer name', { required: true, searchable: true }), text('short_name', 'Short name'),
@@ -74,7 +74,7 @@ defineObject({
 
 defineObject({
   key: 'member', label: 'Member', plural: 'Members', group: 'care', icon: 'team', numberPrefix: 'M', phi: true,
-  description: 'People the agency serves. One record per person, however many programs they are in.',
+  description: 'People the agency serves: one record per person across all programs.',
   nameTemplate: '{last_name}, {first_name}',
   fields: [
     text('first_name', 'First name', { required: true, searchable: true }), text('middle_name', 'Middle name'), text('last_name', 'Last name', { required: true, searchable: true }),
@@ -127,7 +127,7 @@ defineObject({
 
 defineObject({
   key: 'member_contact', label: 'Family or helper', plural: 'Family and helpers', group: 'care', icon: 'usergroup-add', hidden: true, phi: true,
-  description: 'Emergency contacts, guardians and people allowed to help a member, with exactly what each may do.',
+  description: 'Emergency contacts, guardians and authorized representatives, with the scope of each one’s authority.',
   nameTemplate: '{first_name} {last_name}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('first_name', 'First name', { required: true }), text('last_name', 'Last name', { required: true }),
@@ -208,7 +208,7 @@ defineObject({
 
 defineObject({
   key: 'referral', label: 'Incoming referral', plural: 'Incoming referrals', group: 'care', icon: 'inbox', numberPrefix: 'REF', phi: true, stageField: 'status', dateField: 'received_at',
-  description: 'A request for services, kept exactly as received, from the day it arrives to the day the loop is closed.',
+  description: 'Inbound referrals as received, tracked from receipt to loop closure.',
   nameTemplate: '{number} {person_last_name} {person_first_name}',
   fields: [
     pick('direction', 'Direction', 'referral_direction', { default: 'in', required: true }), pick('status', 'Status', 'referral_status', { default: 'new', required: true }),
@@ -280,7 +280,7 @@ defineObject({
 
 defineObject({
   key: 'outreach_attempt', label: 'Outreach attempt', plural: 'Outreach attempts', group: 'care', icon: 'phone', phi: true, hidden: true, dateField: 'attempted_at',
-  description: 'Every try to reach a member, successful or not. Corrections are added, not overwritten.',
+  description: 'All outreach attempts, successful or unsuccessful. Corrections are appended, never overwritten.',
   nameTemplate: '{method} {outcome}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'),
@@ -431,7 +431,7 @@ defineObject({
 
 defineObject({
   key: 'task', label: 'Task', plural: 'Tasks', group: 'work', icon: 'check-square', stageField: 'status', dateField: 'due_date', route: '/tasks',
-  description: 'Things to do, with an owner and a due date. Deadlines from workflows show up here.',
+  description: 'Tasks with an owner and due date, including workflow steps.',
   nameField: 'subject',
   fields: [
     text('subject', 'Task', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),

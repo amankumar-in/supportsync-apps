@@ -208,7 +208,7 @@ function Builder({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
         <div className="ss-sig-side">
           <Card title="Who signs" size="small" extra={<Dropdown menu={{ items: addMenu }} trigger={['click']}><Button size="small" icon={<PlusOutlined />}>Add signer</Button></Dropdown>}>
             {suggestions.data?.safetyHold && <Alert type="warning" showIcon title="This member has a safety hold. Only the member may sign." className="ss-gap-bottom" />}
-            {!signers.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nobody yet. Add the people who sign." />}
+            {!signers.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No signers yet. Add signers." />}
             {signers.map((s) => (
               <div key={s.local} className="ss-sig-signer">
                 <Tooltip title="Order. People with the same number sign in any order."><InputNumber min={1} max={20} value={s.position} aria-label={`Order for ${s.name || 'this signer'}`} onChange={(v) => patchSigner(s.local, { position: v ?? 1 })} className="ss-full" /></Tooltip>

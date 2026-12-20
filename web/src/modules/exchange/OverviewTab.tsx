@@ -15,9 +15,9 @@ const STATE: Record<CalendarItem['state'], { label: string; color: string }> = {
 function Tiles({ counts, go }: { counts: Record<string, number>; go: Go }) {
   const tiles: Array<{ key: string; title: string; hint: string; tone?: string; to: Record<string, string | null> }> = [
     { key: 'overdue', title: 'Overdue', hint: 'expected files past their date', tone: counts.overdue ? 'bad' : undefined, to: { tab: 'overview' } },
-    { key: 'to_apply', title: 'Received, not applied', hint: 'files from a plan waiting to be applied', tone: counts.to_apply ? 'warn' : undefined, to: { tab: 'log', status: 'checked' } },
-    { key: 'review', title: 'Need a person to match', hint: 'rows that might be an existing member', tone: counts.review ? 'warn' : undefined, to: { tab: 'review' } },
-    { key: 'drafts', title: 'Being prepared', hint: 'files for a plan not yet sent for approval', to: { tab: 'send' } },
+    { key: 'to_apply', title: 'Received, not applied', hint: 'inbound files pending apply', tone: counts.to_apply ? 'warn' : undefined, to: { tab: 'log', status: 'checked' } },
+    { key: 'review', title: 'Manual match review', hint: 'rows that may match an existing member', tone: counts.review ? 'warn' : undefined, to: { tab: 'review' } },
+    { key: 'drafts', title: 'Drafts', hint: 'outbound files not yet submitted for approval', to: { tab: 'send' } },
     { key: 'awaiting_approval', title: 'Waiting for approval', hint: 'files a second person must approve', tone: counts.awaiting_approval ? 'warn' : undefined, to: { tab: 'send' } },
     { key: 'to_send', title: 'Approved, not sent', hint: 'files ready to make or send', tone: counts.to_send ? 'warn' : undefined, to: { tab: 'send' } },
     { key: 'awaiting_plan', title: 'Sent, not confirmed', hint: 'files the plan has not confirmed receiving', to: { tab: 'log', status: 'sent' } },

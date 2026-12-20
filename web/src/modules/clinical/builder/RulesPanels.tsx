@@ -242,7 +242,7 @@ export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefin
             <RuleCard key={rule.key} disabled={disabled} title={text(rule.message) || 'New stop rule'} onRemove={() => mutate((draft) => { draft.stops = draft.stops!.filter((s) => s.key !== rule.key); if (!draft.stops.length) delete draft.stops; })}>
               <div className="clb-props">
                 <Row label="Stop when"><ConditionEditor def={def} value={rule.when} disabled={disabled} emptyText="Add a condition." onChange={(when) => set((r) => { r.when = when ?? { all: [] }; })} /></Row>
-                <TextField id={`clb-st-${rule.key}-m`} label="What the person sees" value={rule.message} spanish={spanish} multiline disabled={disabled} onChange={(v) => set((r) => { r.message = v ?? ''; })} />
+                <TextField id={`clb-st-${rule.key}-m`} label="Display text" value={rule.message} spanish={spanish} multiline disabled={disabled} onChange={(v) => set((r) => { r.message = v ?? ''; })} />
                 <div className="clb-grid2">
                   <Row label="Result recorded" help="A short code, for example crisis or already_in_care." htmlFor={`clb-st-${rule.key}-o`}><Input id={`clb-st-${rule.key}-o`} disabled={disabled} className="clb-mono" value={rule.outcome} onChange={(e) => set((r) => { r.outcome = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'); })} /></Row>
                   <Row label="How serious" htmlFor={`clb-st-${rule.key}-s`}><Select id={`clb-st-${rule.key}-s`} disabled={disabled} value={rule.severity ?? 'high'} options={SEVERITIES} onChange={(severity) => set((r) => { r.severity = severity; })} /></Row>

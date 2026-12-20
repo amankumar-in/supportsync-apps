@@ -244,7 +244,7 @@ export function AssigneeRuleEditor({ object, value, onChange, options, context, 
     <div className={depth ? 'au-assignee au-assignee-nested' : 'au-assignee'}>
       <Select className="ss-full" aria-label={label ?? 'Who'} value={rule.type} onChange={change} options={kinds.map((k) => ({ value: k.key, label: k.label }))} />
       {rule.type === 'user' && <UserInput value={rule.userId || undefined} onChange={(userId) => onChange({ type: 'user', userId: (userId as string | null) ?? '' })} />}
-      {rule.type === 'record_field' && <Select className="ss-full" aria-label="Field that names the person" placeholder="Choose the field that names the person" value={rule.field || undefined} onChange={(field) => onChange({ type: 'record_field', field })} options={userFields} showSearch={{ optionFilterProp: 'label' }} />}
+      {rule.type === 'record_field' && <Select className="ss-full" aria-label="User field" placeholder="Choose a user field" value={rule.field || undefined} onChange={(field) => onChange({ type: 'record_field', field })} options={userFields} showSearch={{ optionFilterProp: 'label' }} />}
       {rule.type === 'responsibility' && <Select className="ss-full" aria-label="Responsibility" placeholder="Choose a responsibility" value={rule.role || undefined} onChange={(role) => onChange({ type: 'responsibility', role })} options={(responsibilities ?? []).map((r) => ({ value: r.key, label: r.label }))} showSearch={{ optionFilterProp: 'label' }} />}
       {(rule.type === 'round_robin' || rule.type === 'least_loaded') && <PoolEditor value={rule.pool ?? {}} options={options} onChange={(pool) => onChange({ ...rule, pool })} />}
       {rule.type === 'match' && (
@@ -270,7 +270,7 @@ export function AssigneeRuleEditor({ object, value, onChange, options, context, 
       )}
       {(rule.type === 'match' || rule.type === 'supervisor_of') && depth < 2 && (
         <div className="au-sub">
-          <div className="au-inline"><Switch size="small" checked={Boolean(rule.fallback)} onChange={(on) => onChange({ ...rule, fallback: on ? { type: 'least_loaded', pool: { roleKey: 'supervisor' } } : undefined })} aria-label="Use someone else when nobody fits" /><Typography.Text type="secondary">If nobody fits, use someone else</Typography.Text></div>
+          <div className="au-inline"><Switch size="small" checked={Boolean(rule.fallback)} onChange={(on) => onChange({ ...rule, fallback: on ? { type: 'least_loaded', pool: { roleKey: 'supervisor' } } : undefined })} aria-label="Fallback assignee" /><Typography.Text type="secondary">If nobody fits, use someone else</Typography.Text></div>
           {rule.fallback && <AssigneeRuleEditor object={object} value={rule.fallback} onChange={(fallback) => onChange({ ...rule, fallback })} options={options} context={context} responsibilities={responsibilities} depth={depth + 1} label="Fallback" />}
         </div>
       )}
