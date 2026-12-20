@@ -33,7 +33,7 @@ export function SignInPage() {
   return (
     <div className="ss-auth">
       <main className="ss-auth-main">
-        <BrandLogo tone="default" className="ss-auth-logo" />
+        <BrandLogo tone="auto" className="ss-auth-logo" />
         <div className="ss-auth-form-wrap">
           <h1 className="ss-auth-title">Sign in</h1>
           <p className="ss-auth-lede">Use the work email your agency set up for you.</p>
@@ -50,8 +50,8 @@ export function SignInPage() {
             </div>
             {help && (
               <div id="ss-reset-help" className="ss-auth-help" role="region" aria-label="Password help">
-                <strong>Your agency administrator resets passwords.</strong>
-                <span>Ask them to send you a reset link. For your security, SupportSync staff can’t reset a password without your administrator.</span>
+                <strong>Contact your agency’s SupportSync administrator.</strong>
+                <span>They manage your account and can help you get back in. For your security, SupportSync staff can’t change your sign-in without your administrator.</span>
               </div>
             )}
             <Button type="primary" htmlType="submit" block size="large" loading={busy}>Sign in</Button>
@@ -73,7 +73,7 @@ export function SignInPage() {
           <p className="ss-auth-headline">One record for every member you&nbsp;serve.</p>
           <p className="ss-auth-sub">Referrals, care plans, visits, eligibility checks and claims, kept together for agencies working with Medi&#8209;Cal health plans.</p>
         </div>
-        <p className="ss-auth-caption">Central Coast, California. Elevation data from USGS 3DEP and SRTM, via Mapzen Terrain Tiles.</p>
+        <p className="ss-auth-caption">Central Coast, California. Land elevation from USGS 3DEP and SRTM, ocean depth from NOAA ETOPO1, via Mapzen Terrain Tiles.</p>
       </aside>
     </div>
   );

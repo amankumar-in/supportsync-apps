@@ -6,7 +6,7 @@ export function SecurityPage() {
   return (
     <div className="ss-doc">
       <header className="ss-doc-head">
-        <Link to="/sign-in" aria-label="SupportSync sign in"><BrandLogo tone="default" className="ss-doc-logo" /></Link>
+        <Link to="/sign-in" aria-label="SupportSync sign in"><BrandLogo tone="auto" className="ss-doc-logo" /></Link>
         <Link to="/sign-in">Sign in</Link>
       </header>
       <main className="ss-doc-body">
@@ -23,7 +23,7 @@ export function SecurityPage() {
         <p>When someone opens a record that holds health information, SupportSync records who opened it, when, and from where. Changes to records are logged with the old and new values.</p>
 
         <h2>Sign-in</h2>
-        <p>Passwords must be at least 12 characters. A session ends after 12 hours, and signing in again is required. Accounts are created by invitation from your agency’s administrator, who also resets passwords.</p>
+        <p>Passwords must be at least 12 characters. Accounts are created only by invitation from your agency’s administrator, who manages who can sign in.</p>
 
         <h2>Report a concern</h2>
         <p>If you think someone has seen information they shouldn’t have, tell your agency’s administrator or privacy officer straight away.</p>

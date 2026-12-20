@@ -25,7 +25,9 @@ function mix(hex: string, base: string, weight: number): string {
 export function buildTheme(primaryColor: string | undefined, dark: boolean, compact: boolean): ThemeConfig {
   const algorithms = [dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm];
   if (compact) algorithms.push(antdTheme.compactAlgorithm);
-  const brand = /^#[0-9a-fA-F]{6}$/.test(primaryColor ?? '') ? primaryColor! : DEFAULT_BRAND;
+  const chosen = /^#[0-9a-fA-F]{6}$/.test(primaryColor ?? '') ? primaryColor! : DEFAULT_BRAND;
+  // Deep brand colors vanish on a near-black page, so dark mode lifts the brand until controls meet 3:1 and white button text still meets 4.5:1.
+  const brand = dark ? mix(chosen, '#ffffff', 0.86) : chosen;
   const surface = dark ? '#121821' : '#ffffff';
   // Ant Design derives muddy tints from deep brand colors, so the light tints are mixed here instead.
   const tints = {
@@ -117,11 +119,12 @@ export function buildTheme(primaryColor: string | undefined, dark: boolean, comp
       Table: { headerBg: surface, headerColor: dark ? 'rgba(255,255,255,0.64)' : '#4a5566', headerSplitColor: 'transparent', headerSortActiveBg: surface, headerSortHoverBg: dark ? '#18202b' : '#f6f8fa', cellPaddingBlockMD: 9, cellPaddingBlock: 11, cellFontSizeMD: 13, rowHoverBg: dark ? '#18202b' : '#f6f8fa', rowSelectedBg: tints.colorPrimaryBg, rowSelectedHoverBg: tints.colorPrimaryBgHover, borderColor: dark ? '#232c38' : '#eceef2', footerBg: surface },
       Card: { headerFontSize: 14, headerHeight: 46, headerPadding: 16, bodyPadding: 16, extraColor: dark ? 'rgba(255,255,255,0.64)' : '#4a5566' },
       Button: { primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none', fontWeight: 500 },
-      Tabs: { horizontalItemPadding: '10px 0', titleFontSize: 14 },
+      Tabs: { horizontalItemPadding: '10px 0', titleFontSize: 14, itemSelectedColor: tints.colorPrimaryText, itemHoverColor: tints.colorPrimaryText, itemActiveColor: tints.colorPrimaryText, inkBarColor: dark ? tints.colorPrimaryText : brand, lineWidthBold: 3 },
+      Pagination: { itemActiveColor: tints.colorPrimaryText, itemActiveColorHover: tints.colorPrimaryText, itemActiveBg: tints.colorPrimaryBg },
       Tag: { defaultBg: dark ? '#1a212c' : '#f0f2f5', defaultColor: dark ? 'rgba(255,255,255,0.8)' : '#2d3848' },
       Badge: { dotSize: 7 },
       Empty: { colorTextDescription: dark ? 'rgba(255,255,255,0.56)' : '#5f6977' },
-      Statistic: { titleFontSize: 13, contentFontSize: 26 },
+      Statistic: { titleFontSize: 12, contentFontSize: 28 },
       Breadcrumb: { linkColor: dark ? 'rgba(255,255,255,0.56)' : '#5f6977', separatorColor: dark ? 'rgba(255,255,255,0.4)' : '#8a93a0' },
       Input: { activeShadow: `0 0 0 3px ${mix(brand, surface, 0.16)}` },
       Select: { activeOutlineColor: mix(brand, surface, 0.16) },
