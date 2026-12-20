@@ -568,3 +568,20 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ant-picker-dropdown .ant-picker-footer-extra + .ant-picker-ranges, .ant-picker-dropdown .ant-picker-footer > a { display: block; }
 .ant-picker-dropdown .ant-picker-today-btn { display: block; margin: 8px 12px; padding: 6px 0; border-radius: 6px; background: var(--ss-surface-sunken); color: var(--ant-color-text); text-align: center; font-weight: 600; }
 .ant-picker-dropdown .ant-picker-today-btn:hover { background: var(--ant-color-fill-secondary); color: var(--ant-color-text); }
+
+/* Date picker navigation: month steps as plain arrows; year jumps happen by clicking the year in the heading. */
+.ant-picker-dropdown .ant-picker-header > :is(.ant-picker-header-super-prev-btn, .ant-picker-header-super-next-btn) { display: none; }
+.ant-picker-dropdown .ant-picker-header :is(.ant-picker-prev-icon, .ant-picker-next-icon) { display: none; }
+.ant-picker-dropdown .ant-picker-header :is(.ant-picker-header-prev-btn, .ant-picker-header-next-btn)::after { font-size: 16px; line-height: 1; }
+.ant-picker-dropdown .ant-picker-header .ant-picker-header-prev-btn::after { content: '←'; }
+.ant-picker-dropdown .ant-picker-header .ant-picker-header-next-btn::after { content: '→'; }
+
+/* Phones: date pickers open as a sheet from the bottom of the screen, always fully visible. */
+@media (max-width: 600px) {
+  .ant-picker-dropdown { position: fixed !important; inset: auto 0 0 0 !important; width: 100% !important; padding: 0 !important; z-index: 1100 !important; }
+  .ant-picker-dropdown .ant-picker-panel-container { width: 100%; border-radius: 14px 14px 0 0; box-shadow: 0 -8px 32px rgba(11, 31, 58, 0.18); padding-bottom: env(safe-area-inset-bottom); }
+  .ant-picker-dropdown .ant-picker-panel-layout, .ant-picker-dropdown .ant-picker-panel, .ant-picker-dropdown .ant-picker-date-panel { width: 100%; }
+  .ant-picker-dropdown .ant-picker-date-panel .ant-picker-content { width: 100%; }
+  .ant-picker-dropdown .ant-picker-date-panel .ant-picker-cell .ant-picker-cell-inner { min-width: 40px; height: 40px; line-height: 40px; }
+  .ant-picker-dropdown .ant-picker-range-arrow, .ant-picker-dropdown .ant-picker-panel-container::before { display: none; }
+}

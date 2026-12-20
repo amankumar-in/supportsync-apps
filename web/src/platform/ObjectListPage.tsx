@@ -170,7 +170,9 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const currentConfig = (): ViewConfig => ({ filters: completeFilters, match, sort, columns, layout, pageSize });
 
   // When the first column is not the record's name (a member number, say), phone cards add the name as their title.
-  const cardTitled = Boolean(columns[0] && def.nameField !== columns[0]);
+  const cardTitled = Boolean(columns[0] && def.nameField !== columns[0] && columns[0] !== 'member_id');
+  // Records that belong to a member (notes, episodes, authorizations…) are titled with the member's name; others with their own name.
+  const cardTitle = (record: RecordRow) => record._labels?.member_id || record._name;
   const tableColumns: ColumnsType<RecordRow> = columns.map((key, index) => {
     const field = fieldOf(def, key);
     if (!field) return null;
@@ -191,7 +193,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
         index === 0 && field.type !== 'lookup'
           ? <>
               {/* On phones each row is a card titled with the record's name (a person's name, not their number). */}
-              {cardTitled && record._name ? <span className="ss-card-title" aria-hidden="true">{record._name}</span> : null}
+              {cardTitled && cardTitle(record) ? <span className="ss-card-title" aria-hidden="true">{cardTitle(record)}</span> : null}
               <Link to={recordPath(object, record.id)} className="ss-row-link">{record[key] === null || record[key] === undefined || record[key] === '' ? (record._name || 'Open') : <FieldValue field={field} record={record} compact />}</Link>
             </>
           : <FieldValue field={field} record={record} compact />,
