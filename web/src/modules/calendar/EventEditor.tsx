@@ -12,6 +12,7 @@ import { calendarApi, errorText, fetchEvent, useCalContext, useFreeBusy } from '
 import { cv, cx } from './dyncss';
 import type { EditorTarget } from './host';
 import { buildRule, describe, parseRule, presets, BYDAY, type Rule } from './recurrence';
+import { caseDefaults } from './caseDefaults';
 import { confirmPast, whenLabel } from './past';
 import { ColorSwatches, DayPicker, RecordSelect, RemindersEditor, StaffAvatar, StaffSelect, TimeSelect, ZoneSelect } from './shared';
 import { addDays, clock, dayOf, instantAt, longDate, minuteOf, shortDate, timeRange, today as todayIn, weekday, zoneLabel, type Day } from './time';
@@ -271,7 +272,11 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
           <Field icon={<UserOutlined />} label="Member">
             {canSeeMembers ? (
               <>
-                <RecordSelect object="member" value={v.member_id} label={v.member_id ? labels[v.member_id] : null} placeholder="Search by name or record number" onChange={(id: never) => patch({ member_id: id, authorization_id: null, episode_id: null })} onLabel={(id, name) => setLabels((l) => ({ ...l, [id]: name }))} />
+                <RecordSelect object="member" value={v.member_id} label={v.member_id ? labels[v.member_id] : null} placeholder="Search by name or record number" onChange={(id: never) => {
+                  patch({ member_id: id, authorization_id: null, episode_id: null });
+                  // Start from the member's case: episode, program, authorization for the date and the lead care manager.
+                  if (id) void caseDefaults(id as string, v.start_day).then((d) => patch({ episode_id: d.episodeId, ...(d.programId && !v.program_id ? { program_id: d.programId } : {}), authorization_id: d.authorizationId, ...(d.careManagerId && v.staff_id === boot?.me.id && boot?.staff.some((p) => p.id === d.careManagerId) ? { staff_id: d.careManagerId } : {}) })).catch(() => undefined);
+                }} onLabel={(id, name) => setLabels((l) => ({ ...l, [id]: name }))} />
                 {v.member_id && <MemberContext memberId={v.member_id} eventId={event?.id} day={v.start_day} />}
                 {(v.member_ids.length > 0 || v.member_id) && (
                   <Collapse ghost size="small" className="cal-editor-collapse" defaultActiveKey={v.member_ids.length ? ['others'] : []} items={[{ key: 'others', label: 'Family or couple session: other members', children: <RecordSelect object="member" multiple value={v.member_ids} labels={{ ...labels, ...(event?._labels?.members ?? {}) as Record<string, string> }} placeholder="Add other members" onChange={(ids: never) => set('member_ids', ids)} onLabel={(id, name) => setLabels((l) => ({ ...l, [id]: name }))} /> }]} />

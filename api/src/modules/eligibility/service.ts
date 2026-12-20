@@ -485,12 +485,12 @@ async function chooseMembers(ctx: Ctx, input: BatchInput, settings: EligibilityS
     criteria = { ...criteria, days };
   } else {
     const days = input.kind === 'monthly' ? null : Math.min(Math.max(1, Math.floor(input.days ?? settings.recheckDays)), 365);
-    const params: unknown[] = [ctx.agency.id];
+    const params: unknown[] = [ctx.agency.id, addDays(today, -31)];
     let where = '';
     if (days !== null) { params.push(addDays(today, -days)); where += ` and (c.last_verified_on is null or c.last_verified_on < $${params.length}::date)`; }
     if (input.payerId) { params.push(input.payerId); where += ` and c.payer_id = $${params.length}`; }
     const rows = await query<{ id: string }>(
-      `select distinct m.id from o_member m join o_coverage c on c.member_id = m.id and c.agency_id = m.agency_id and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and (c.end_date is null or c.end_date >= current_date - 31)
+      `select distinct m.id from o_member m join o_coverage c on c.member_id = m.id and c.agency_id = m.agency_id and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and (c.end_date is null or c.end_date >= $2::date)
         where m.agency_id = $1 and m.deleted_at is null and m.status = 'active' ${where}`,
       params,
     );

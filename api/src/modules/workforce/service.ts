@@ -820,14 +820,14 @@ export async function departureWarnings(ctx: Ctx, userId: string): Promise<strin
   const out: string[] = [];
   const count = async (sql: string, params: unknown[]) => Number((await query<{ n: number }>(sql, params))[0]?.n ?? 0);
   const a = ctx.agency.id;
-  const sup = await count(`select count(*)::int as n from o_supervision_assignment where agency_id = $1 and supervisor_id = $2 and deleted_at is null and (end_date is null or end_date >= current_date)`, [a, userId]);
+  const sup = await count(`select count(*)::int as n from o_supervision_assignment where agency_id = $1 and supervisor_id = $2 and deleted_at is null and (end_date is null or end_date >= $3::date)`, [a, userId, todayIn(ctx.agency.timezone)]);
   if (sup) out.push(`Supervisor of record for ${sup} ${sup === 1 ? 'person' : 'people'}. Name a new supervisor.`);
   const reports = await count(`select count(*)::int as n from membership where agency_id = $1 and supervisor_user_id = $2 and status = 'active'`, [a, userId]);
   if (reports) out.push(`${reports} ${reports === 1 ? 'person reports' : 'people report'} to them.`);
   if (getObject('task')) { const n = await count(`select count(*)::int as n from o_task where agency_id = $1 and assignee_id = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [a, userId]); if (n) out.push(`${n} open ${n === 1 ? 'task' : 'tasks'} to reassign.`); }
   if (getObject('member')) { const n = await count(`select count(*)::int as n from o_member where agency_id = $1 and care_manager_id = $2 and deleted_at is null and status = 'active'`, [a, userId]); if (n) out.push(`Lead care manager for ${n} active ${n === 1 ? 'member' : 'members'}.`); }
   if (getObject('note')) { const n = await count(`select count(*)::int as n from o_note where agency_id = $1 and author_id = $2 and deleted_at is null and status in ('draft', 'pending_cosign')`, [a, userId]); if (n) out.push(`${n} unsigned ${n === 1 ? 'note' : 'notes'}.`); }
-  const enr = await count(`select count(*)::int as n from o_payer_enrollment where agency_id = $1 and user_id = $2 and deleted_at is null and status = 'approved' and (end_date is null or end_date >= current_date)`, [a, userId]);
+  const enr = await count(`select count(*)::int as n from o_payer_enrollment where agency_id = $1 and user_id = $2 and deleted_at is null and status = 'approved' and (end_date is null or end_date >= $3::date)`, [a, userId, todayIn(ctx.agency.timezone)]);
   if (enr) out.push(`${enr} active payer ${enr === 1 ? 'enrollment' : 'enrollments'} to end.`);
   return out;
 }

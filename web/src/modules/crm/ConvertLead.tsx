@@ -1,15 +1,15 @@
 import { SwapOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Form, Input, Modal, Radio, Segmented, Space, Typography } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
-import { useInvalidateRecords } from '../../lib/records';
+import { listRecords, useInvalidateRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
 
-interface Candidate { id: string; name: string; reasons: string[] }
+interface Candidate { id: string; name: string; reasons: string[]; score?: number }
 
 /** Turns a lead into a member with a referral, or into a partner organization with a contact and an opportunity. */
 export function ConvertLeadButton({ lead }: { lead: RecordRow }) {
@@ -35,6 +35,29 @@ export function ConvertLeadButton({ lead }: { lead: RecordRow }) {
     queryKey: ['convert-org', lead.id, orgName], enabled: open && mode === 'partner' && Boolean(orgName ?? lead.company),
     queryFn: () => api<{ candidates: Candidate[] }>('/api/duplicates/check', { json: { object: 'organization', values: { name: orgName ?? lead.company, phone: lead.phone, email: lead.email } } }),
   });
+
+  // Carry forward what the lead already says: the program from "Interested in", the plan from "Health plan",
+  // and an existing member when the Medi-Cal ID or another exact identifier matches.
+  const references = useQuery({
+    queryKey: ['convert-refs'], enabled: open && mode === 'member', staleTime: 60_000,
+    queryFn: async () => ({ programs: (await listRecords('program', { pageSize: 100 })).records, payers: (await listRecords('payer', { pageSize: 200 })).records }),
+  });
+  const touched = useRef(false);
+  useEffect(() => {
+    if (!open || mode !== 'member' || !references.data) return;
+    const interests = (Array.isArray(lead.interests) ? lead.interests : []) as string[];
+    const typeFor: Record<string, string> = { enhanced_care_management: 'ecm', community_supports: 'cs', community_health_worker: 'chw', doula: 'doula', housing_help: 'cs' };
+    const wanted = interests.map((i) => typeFor[i]).filter(Boolean);
+    const program = references.data.programs.find((p) => wanted.includes(String(p.type)) && p.status !== 'inactive');
+    if (program && !form.getFieldValue('programId')) form.setFieldValue('programId', program.id);
+    const plan = String(lead.health_plan ?? '').trim().toLowerCase();
+    const payer = plan ? references.data.payers.find((p) => { const n = String(p.name ?? '').toLowerCase(); return n.includes(plan) || plan.includes(n); }) : undefined;
+    if (payer && !form.getFieldValue('payerId')) form.setFieldValue('payerId', payer.id);
+  }, [open, mode, references.data, lead.interests, lead.health_plan, form]);
+  useEffect(() => {
+    const exact = memberMatches.data?.candidates.find((c) => (c.score ?? 0) >= 90);
+    if (exact && !touched.current && memberChoice === 'new') setMemberChoice(exact.id);
+  }, [memberMatches.data, memberChoice]);
 
   if (lead.status === 'converted' || !can('lead.edit')) return null;
   const canMember = can('member.create') && can('referral.create');
@@ -72,7 +95,7 @@ export function ConvertLeadButton({ lead }: { lead: RecordRow }) {
               <Form.Item name="dateOfBirth" label="Date of birth" rules={[{ required: memberChoice === 'new', message: 'Enter the date of birth.' }]}><DateInput /></Form.Item>
               {memberMatches.data?.candidates.length ? (
                 <Form.Item label="This person may already be a member">
-                  <Radio.Group value={memberChoice} onChange={(e) => setMemberChoice(e.target.value)}>
+                  <Radio.Group value={memberChoice} onChange={(e) => { touched.current = true; setMemberChoice(e.target.value); }}>
                     <Space orientation="vertical">
                       {memberMatches.data.candidates.map((c) => <Radio key={c.id} value={c.id}>Use existing member <strong>{c.name}</strong> <Typography.Text type="secondary">({c.reasons.join(', ')})</Typography.Text></Radio>)}
                       <Radio value="new">None of these. Create a new member.</Radio>

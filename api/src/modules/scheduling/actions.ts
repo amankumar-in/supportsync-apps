@@ -244,6 +244,18 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   if (data.staff_id === undefined) data.staff_id = calendar.type === 'personal' ? calendar.staff_id : kind === 'appointment' ? ctx.user.id : null;
   if (calendar.resource_id && !data.room_id) data.room_id = calendar.resource_id;
   if (calendar.program_id && data.program_id === undefined) data.program_id = calendar.program_id;
+  // A visit with a member carries the member's open episode, its program and its current approved authorization.
+  if (kind === 'appointment' && typeof data.member_id === 'string') {
+    if (!data.episode_id) {
+      const open = await query<{ id: string; program_id: string | null }>(`select id, program_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, 'referral') in ('referral','outreach','enrolled','closing') limit 2`, [ctx.agency.id, data.member_id]);
+      if (open.length === 1) { data.episode_id = open[0]!.id; if (!data.program_id && open[0]!.program_id) data.program_id = open[0]!.program_id; }
+    }
+    if (!data.authorization_id && typeof data.episode_id === 'string' && typeof data.start_at === 'string') {
+      const [auth] = await query<{ id: string }>(`select id from o_authorization where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('approved','partial') and (start_date is null or start_date <= $3::date) and (end_date is null or end_date >= $3::date) order by start_date desc nulls last limit 1`,
+        [ctx.agency.id, data.episode_id, localDate(new Date(data.start_at), ctx.agency.timezone)]);
+      if (auth) data.authorization_id = auth.id;
+    }
+  }
   if (calendar.site_id && data.site_id === undefined) data.site_id = calendar.site_id;
   if (!data.time_zone) data.time_zone = calendar.time_zone || (ctx.membership.preferences.calendar as { time_zone?: string } | undefined)?.time_zone || ctx.agency.timezone;
   if (kind === 'out_of_office') {
@@ -708,7 +720,8 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   // Visits are often written up later, and button presses then would give a wrong date of service.
   const started = row.started_at instanceof Date ? row.started_at : null;
   const completed = row.completed_at instanceof Date ? row.completed_at : null;
-  const actual = Boolean(started && completed && completed.getTime() > started.getTime() && localDate(started, tz) === localDate(row.start_at, tz) && completed.getTime() - started.getTime() <= 16 * 3_600_000);
+  // Start/Complete presses count only when they look like a real visit (at least 5 minutes, same day, under 16 hours); pressed back to back they would record 0 minutes.
+  const actual = Boolean(started && completed && completed.getTime() - started.getTime() >= 5 * 60_000 && localDate(started, tz) === localDate(row.start_at, tz) && completed.getTime() - started.getTime() <= 16 * 3_600_000);
   const startInstant = actual ? started! : row.start_at;
   const endInstant = actual ? completed! : row.end_at;
   const start = toLocal(startInstant, tz);
@@ -716,7 +729,8 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   // CMS place-of-service codes for where the visit happened, when the visit or its type does not say.
   const POS_BY_LOCATION: Record<string, string> = { site: '11', member_home: '12', telehealth: '10', phone: '10', community: '99', address: '99' };
   const placeOfService = row.place_of_service ?? type?.place_of_service ?? POS_BY_LOCATION[row.location_type ?? ''] ?? null;
-  const staffNames = (await query<{ name: string }>(`select name from "user" where id = any($1::text[])`, [[row.staff_id, ...(row.attendees ?? []).filter((a) => a.user_id && a.rsvp !== 'no').map((a) => a.user_id)].filter(Boolean)])).map((u) => u.name);
+  // "Who else took part": other staff on the visit, not the person writing the note.
+  const staffNames = (await query<{ name: string }>(`select name from "user" where id = any($1::text[])`, [(row.attendees ?? []).filter((a) => a.user_id && a.rsvp !== 'no' && a.user_id !== row.staff_id && a.user_id !== ctx.user.id).map((a) => a.user_id)])).map((u) => u.name);
   // Created as the signed-in person, so their own permission to write notes applies.
   const note = await createRecord(ctx, 'note', {
     member_id: memberId, episode_id: row.episode_id, program_id: row.program_id, type: type?.note_type ?? (row.is_group ? 'group_session' : row.location_type === 'member_home' ? 'home_visit' : row.location_type === 'phone' ? 'phone_contact' : 'care_coordination'),

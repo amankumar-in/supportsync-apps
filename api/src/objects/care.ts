@@ -6,6 +6,7 @@ import { badRequest } from '../lib/errors.js';
 import { defineObject } from '../platform/registry.js';
 import { lateEntry, resolveClinicalSettings, signDueAt, toDay } from '../modules/clinical/rules.js';
 import { parseRule } from '../modules/tasks/recurrence.js';
+import { fillAuthorization, fillCoverage, fillEpisode, fillNote } from '../modules/casework/defaults.js';
 import type { HookContext, RecordRow } from '../platform/types.js';
 import { address, addressKeys, area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
@@ -151,7 +152,7 @@ defineObject({
     ref('member_id', 'Member', 'member', { required: true }), ref('payer_id', 'Payer', 'payer', { required: true }),
     text('plan_name', 'Plan or product name'), text('member_number_text', 'Member ID with this payer', { searchable: true }), text('group_number', 'Group number'),
     num('rank', 'Order billed', { default: 1, min: 1, max: 5, help: '1 is primary, 2 is secondary.' }),
-    date('effective_date', 'Starts', { required: true }), date('end_date', 'Ends'),
+    date('effective_date', 'Starts', { help: 'Leave blank if not known: the next eligibility answer fills it in.' }), date('end_date', 'Ends'),
     text('aid_code', 'Medi-Cal aid code'), pick('county', 'County of responsibility', 'county_ca'), money('share_of_cost', 'Share of cost'),
     bool('other_health_coverage', 'Has other health coverage'), bool('medicare_dual', 'Also has Medicare'),
     text('subscriber_name', 'Subscriber (if not the member)', { help: 'First name then last name, as on the insurance card.' }), pick('subscriber_relationship', 'Relationship to subscriber', 'relationship'), date('subscriber_date_of_birth', 'Subscriber date of birth'),
@@ -166,7 +167,8 @@ defineObject({
   ],
   listColumns: ['member_id', 'payer_id', 'member_number_text', 'rank', 'effective_date', 'end_date', 'last_verified_on', 'last_verified_result', 'status'],
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      await fillCoverage(ctx, next, existing);
       const start = (next.effective_date ?? existing?.effective_date) as string | undefined;
       const end = (next.end_date === undefined ? existing?.end_date : next.end_date) as string | null | undefined;
       if (start && end && end < start) throw badRequest('Coverage cannot end before it starts.');
@@ -265,7 +267,8 @@ defineObject({
     { object: 'outreach_attempt', field: 'episode_id', label: 'Outreach' }, { object: 'authorization', field: 'episode_id' }, { object: 'note', field: 'episode_id' }, { object: 'task', field: 'episode_id' },
   ],
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      if (!existing || next.member_id !== undefined) await fillEpisode(ctx, next, existing);
       const stage = (next.stage ?? existing?.stage) as string;
       const reason = next.closure_reason === undefined ? existing?.closure_reason : next.closure_reason;
       if (stage === 'closed' && !reason) throw badRequest('Choose the reason services ended before closing the episode.');
@@ -321,7 +324,8 @@ defineObject({
   ],
   listColumns: ['number', 'member_id', 'payer_id', 'type', 'status', 'plan_reference', 'start_date', 'end_date', 'units_authorized', 'units_used', 'renewal_due'],
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      await fillAuthorization(ctx, next, existing);
       const start = (next.start_date ?? existing?.start_date) as string | undefined;
       const end = (next.end_date ?? existing?.end_date) as string | undefined;
       if (start && end && end < start) throw badRequest('The authorization cannot end before it starts.');
@@ -404,6 +408,8 @@ defineObject({
       if (['signed', 'amended', 'pending_cosign'].includes(String(existing.status))) throw badRequest('Signed notes are part of the legal record and cannot be deleted. Add an amendment instead.');
     },
     beforeSave: async (ctx, next, existing) => {
+      // Episode, program, authorization and codes come from what the case already holds (drafts only).
+      if (!existing || String(existing.status ?? 'draft') === 'draft') await fillNote(ctx, next, existing);
       // Saves made by the note workflow (sign, co-sign, amend) carry a symbol that a request body cannot contain.
       const system = (next as Record<symbol, unknown>)[Symbol.for('supportsync.system_write')] === true;
       if (existing && ['pending_cosign', 'signed', 'amended'].includes(String(existing.status)) && !system) {

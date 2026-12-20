@@ -85,4 +85,23 @@ describe.skipIf(!url)('case engine', () => {
     expect((await get('episode', episodeId)).closed_on).toBe('2027-03-01');
     expect((await get('member', member.id)).status).toBe('inactive');
   });
+
+  it('carries what the case already holds into new records', async () => {
+    const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM 2', type: 'ecm' }, { system: true });
+    const payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Medi-Cal Plan', payer_id: 'ZZ8', type: 'medi_cal_mcp' }, { system: true });
+    const member = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Carry', date_of_birth: '1975-05-05', cin: '91234567A' }, { system: true });
+    // Coverage takes the Medi-Cal ID as the member ID, and no start date is needed.
+    const coverage = await engine.createRecord(admin, 'coverage', { member_id: member.id, payer_id: payer.id, status: 'active' });
+    expect(coverage.member_number_text).toBe('91234567A');
+    // A new episode takes program, payer and referral from the member's referral.
+    const referral = await engine.createRecord(admin, 'referral', { member_id: member.id, program_id: program.id, payer_id: payer.id, status: 'in_review', direction: 'in', received_at: '2027-03-01T17:00:00Z' }, { system: true });
+    const episode = await engine.createRecord(admin, 'episode', { member_id: member.id });
+    expect(episode).toMatchObject({ program_id: program.id, payer_id: payer.id, referral_id: referral.id });
+    // An authorization started from the member finds the episode and takes member, payer and program from it.
+    const auth = await engine.createRecord(admin, 'authorization', { member_id: member.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-08-31', service_code: 'G9008', modifiers: 'U1', diagnosis_code: 'Z59.00' });
+    expect(auth).toMatchObject({ episode_id: episode.id, payer_id: payer.id, program_id: program.id });
+    // A note takes the episode, program, authorization and codes.
+    const note = await engine.createRecord(admin, 'note', { member_id: member.id, type: 'care_coordination', service_date: '2027-03-10', status: 'draft' }, { system: true });
+    expect(note).toMatchObject({ episode_id: episode.id, program_id: program.id, authorization_id: auth.id, service_code: 'G9008', modifiers: 'U1', diagnosis_code: 'Z59.00' });
+  });
 });

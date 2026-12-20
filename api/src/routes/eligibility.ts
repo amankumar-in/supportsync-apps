@@ -1,5 +1,6 @@
 // Insurance eligibility: run a check for one member, run many as a batch, record a check made by
 // hand, and read the history. The contract for screens is in docs/api/eligibility.md.
+import { now } from '../lib/clock.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -77,16 +78,16 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     const [row] = await query<Record<string, number>>(
       `with cov as (
          select c.* from o_coverage c join o_member m on m.id = c.member_id and m.deleted_at is null and m.status = 'active'
-          where c.agency_id = $1 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and (c.end_date is null or c.end_date >= current_date)
+          where c.agency_id = $1 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and (c.end_date is null or c.end_date >= $3::date)
        )
        select (select count(*)::int from cov) as coverages,
               (select count(*)::int from cov where last_verified_on >= $2::date) as verified,
               (select count(*)::int from cov where last_verified_on is null or last_verified_on < $2::date) as not_verified,
               (select count(*)::int from cov where last_verified_on is null) as never_checked,
               (select count(*)::int from cov where last_verified_result is not null and last_verified_result not ilike 'Active%') as problems,
-              (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and has_changes and run_at >= now() - interval '30 days') as changes_30_days,
-              (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and status in ('payer_unavailable', 'error', 'rejected') and run_at >= now() - interval '7 days') as unanswered_7_days`,
-      [ctx.agency.id, new Date(new Date(`${todayIn(ctx.agency.timezone)}T00:00:00Z`).getTime() - settings.recheckDays * 86_400_000).toISOString().slice(0, 10)],
+              (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and has_changes and run_at >= $4::timestamptz - interval '30 days') as changes_30_days,
+              (select count(*)::int from o_eligibility_check where agency_id = $1 and deleted_at is null and status in ('payer_unavailable', 'error', 'rejected') and run_at >= $4::timestamptz - interval '7 days') as unanswered_7_days`,
+      [ctx.agency.id, new Date(new Date(`${todayIn(ctx.agency.timezone)}T00:00:00Z`).getTime() - settings.recheckDays * 86_400_000).toISOString().slice(0, 10), todayIn(ctx.agency.timezone), now().toISOString()],
     );
     return { recheckDays: settings.recheckDays, ...row };
   });

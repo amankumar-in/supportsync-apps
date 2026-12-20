@@ -240,9 +240,15 @@ export async function crmRoutes(app: FastifyInstance) {
         memberId = member.id;
       }
       const member = await getRecord(ctx, 'member', memberId);
+      // Coverage with the chosen plan, so eligibility can be checked straight away (the answer fills in the dates).
+      if (body.payerId && getObject('coverage')) {
+        const [has] = await query<{ id: string }>(`select id from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null limit 1`, [ctx.agency.id, memberId, body.payerId]);
+        if (!has) await createRecord(ctx, 'coverage', { member_id: memberId, payer_id: body.payerId, status: 'active', rank: 1 }, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
+      }
+      const address = [member.street, member.unit, member.city, member.state, member.zip].filter((v) => typeof v === 'string' && v.trim()).join(', ');
       const referral = await createRecord(ctx, 'referral', {
         program_id: body.programId, payer_id: body.payerId, member_id: memberId, status: 'new', origin: 'self_or_family', person_first_name: member.first_name, person_last_name: member.last_name,
-        person_dob: member.date_of_birth, person_cin: opt((member._masked as string[] | undefined)?.includes('cin') ? undefined : member.cin), person_phone: opt(member.phone), source_organization_id: opt(lead.referred_by_org_id), source_contact_id: opt(lead.referred_by_contact_id),
+        person_dob: member.date_of_birth, person_cin: opt((member._masked as string[] | undefined)?.includes('cin') ? undefined : member.cin), person_phone: opt(member.phone), person_address: address || undefined, person_language: opt(member.spoken_language), source_organization_id: opt(lead.referred_by_org_id), source_contact_id: opt(lead.referred_by_contact_id),
         reason: opt(lead.need), notes: `Created from lead ${String(lead.number ?? '')}.`, owner_id: opt(lead.owner_id),
       });
       await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_member_id: memberId, converted_referral_id: referral.id, converted_on: today }, { system: true });

@@ -10,6 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { useInvalidateRecords } from '../../lib/records';
 import { useCalActions } from './actions';
 import { calendarApi, errorText, useCalContext } from './api';
+import { caseDefaults } from './caseDefaults';
 import { confirmPast, whenLabel } from './past';
 import { DayPicker, RecordSelect, StaffSelect, TimeSelect } from './shared';
 import { addDays, dayOf, instantAt, minuteOf, shortDate, type Day } from './time';
@@ -135,7 +136,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
         {kind === 'appointment' && (
           <>
             <div className={memberMissing && !memberId ? 'cal-field-error' : undefined}>
-              <RecordSelect object="member" value={memberId} label={memberName} placeholder="Member (name or record number)" ariaLabel="Member" onChange={(v: never) => { setMemberId(v as string | null); setMemberMissing(false); }} onLabel={(_, name) => setMemberName(name)} />
+              <RecordSelect object="member" value={memberId} label={memberName} placeholder="Member (name or record number)" ariaLabel="Member" onChange={(v: never) => { setMemberId(v as string | null); setMemberMissing(false); if (v && staffId === me?.id) void caseDefaults(v as string, day).then((d) => { if (d.careManagerId && boot?.staff.some((p) => p.id === d.careManagerId)) setStaffId(d.careManagerId); }).catch(() => undefined); }} onLabel={(_, name) => setMemberName(name)} />
               {memberMissing && !memberId && <Typography.Text type="danger" className="cal-note">Choose the member this appointment is for.</Typography.Text>}
             </div>
             <Select

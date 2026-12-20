@@ -1,5 +1,6 @@
 // Plan data files: the standard files a plan and an ECM or Community Supports provider trade.
 // The contract for screens is in docs/api/exchange.md.
+import { now } from '../lib/clock.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -195,7 +196,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
       warning: record.status === 'not_confirmed' ? NOT_CONFIRMED_WARNING : null,
       headers: Object.fromEntries(FILE_KINDS.map((kind) => [kind, headerSlots(profile, kind).map((s) => ({ header: s.header, columnId: s.columnId, extra: Boolean(s.extra) }))])),
       cadenceText: Object.fromEntries(FILE_KINDS.map((kind) => [kind, (packagingOf(profile, kind).cadences ?? []).map(cadenceText)])),
-      exampleNames: Object.fromEntries(FILE_KINDS.map((kind) => [kind, fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: todayIn(ctx.agency.timezone), producedAt: new Date(), timezone: ctx.agency.timezone })])),
+      exampleNames: Object.fromEntries(FILE_KINDS.map((kind) => [kind, fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: todayIn(ctx.agency.timezone), producedAt: now(), timezone: ctx.agency.timezone })])),
     };
   });
   app.post('/api/exchange/profiles', async (request, reply) => {
@@ -433,7 +434,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const result = await runImport(ctx, mapping, await readForMapping(data, fileName, mapping.options));
     const file = await createRecord(ctx, 'exchange_file', {
       kind: 'CUSTOM', direction: 'inbound', status: 'applied', mapping_id: record.id, payer_id: record.payer_id ?? null, file_name: fileName.slice(0, 240), sha256: kept.sha256, size_bytes: kept.size, source: 'upload',
-      row_count: result.created + result.failed + result.skipped, error_count: result.failed + result.skipped, warning_count: 0, counts: { created: result.created, failed: result.failed, skipped: result.skipped, object: mapping.object }, received_by: ctx.user.id, applied_by: ctx.user.id, applied_at: new Date().toISOString(), version: 1,
+      row_count: result.created + result.failed + result.skipped, error_count: result.failed + result.skipped, warning_count: 0, counts: { created: result.created, failed: result.failed, skipped: result.skipped, object: mapping.object }, received_by: ctx.user.id, applied_by: ctx.user.id, applied_at: now().toISOString(), version: 1,
     }, { system: true });
     await logEvent(ctx, file.id, 'applied', `Brought in ${fileName} with the column map “${String(record.name)}”: ${result.created} created, ${result.skipped} left out with problems, ${result.failed} could not be saved.`, { issues: result.issues.slice(0, 100) });
     reply.code(201);
@@ -449,7 +450,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const fileName = `${String(record.name).replace(/[^A-Za-z0-9]+/g, '_')}_${todayIn(ctx.agency.timezone).replaceAll('-', '')}.${out.extension}`;
     const file = await createRecord(ctx, 'exchange_file', {
       kind: 'CUSTOM', direction: 'outbound', status: 'generated', mapping_id: record.id, payer_id: record.payer_id ?? null, file_name: fileName, sha256: kept.sha256, size_bytes: kept.size, content_type: out.contentType, source: 'download',
-      row_count: out.rows, error_count: 0, warning_count: 0, counts: { rows: out.rows, object: mapping.object }, prepared_by: ctx.user.id, generated_at: new Date().toISOString(), version: 1,
+      row_count: out.rows, error_count: 0, warning_count: 0, counts: { rows: out.rows, object: mapping.object }, prepared_by: ctx.user.id, generated_at: now().toISOString(), version: 1,
     }, { system: true });
     await logEvent(ctx, file.id, 'made', `Made ${fileName} with the column map “${String(record.name)}”: ${out.rows} row${out.rows === 1 ? '' : 's'}.`, { sha256: kept.sha256 });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: mapping.object, summary: `Exported ${out.rows} records with the column map ${String(record.name)}`, ip: ctx.ip, userAgent: ctx.userAgent });
