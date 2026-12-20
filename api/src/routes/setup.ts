@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { recheckWhere } from '../modules/billing/lines.js';
 import { endAllSessions, IDLE_MINUTES, liveSessions, MAX_HOURS, resetTwoStep } from '../auth/sessions.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
 import { randomBytes } from 'node:crypto';
@@ -162,6 +163,8 @@ export async function setupRoutes(app: FastifyInstance) {
         body.languages ?? target.languages, JSON.stringify(preferences), now()],
     );
     if (body.status === 'deactivated') await query(`delete from session where user_id = $1`, [target.user_id]);
+    // Charges held only because this person's staff type was missing are checked again now that it is known.
+    if (body.staffClassification !== undefined) await recheckWhere(ctx, "t.rendering_user_id = $2 and t.status = 'held'", [target.user_id]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: target.user_id, summary: `Changed a person’s access: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
     return { ok: true };
   });
