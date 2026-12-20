@@ -1,4 +1,4 @@
-// Converts the research dataset of the SOS × CenCal Health × ECM lifecycle (workflow_steps.json,
+// Converts the research dataset of the first agency × CenCal Health × ECM lifecycle (workflow_steps.json,
 // 14 phases, 186 steps, 225 arrows) into the "CenCal Health ECM" workflow template the product installs.
 //
 //   npx tsx src/scripts/build-ecm-workflow-template.ts [path/to/workflow_steps.json]
@@ -35,15 +35,42 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
 
 // ---------- Wording ----------
 
-/** The dataset names the first customer (SOS). A template any agency installs says "the agency". */
-const agencyWords = (text: string) =>
-  text
-    .replace(/\bSOS's\b/g, 'the agency’s').replace(/\bSOS\b/g, 'the agency').replace(/\bSupport Sync\b/g, 'SupportSync')
+/**
+ * The research dataset names the first customer and cites internal documents. A template any agency installs
+ * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
+ */
+// The customer's names come from the environment (SCRUB_NAMES="Short name,Legal name"), never from this file.
+const customerNames = (process.env.SCRUB_NAMES ?? '').split(',').map((n) => n.trim()).filter(Boolean);
+const esc = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const scrubText = (text: string) => {
+  let out = text.replace(/\s*\(dba [^)]+\)/gi, '').replace(/\bdba [A-Z][\w&' ]+?(?=[,.:;)]|$)/g, '');
+  for (const name of customerNames) {
+    out = out.replace(new RegExp(`\\b${esc(name)}['’]s workbook\\b`, 'g'), 'the agency’s own policy').replace(new RegExp(`\\(${esc(name)} workbook\\)`, 'g'), '(agency policy)')
+      .replace(new RegExp(`,?\\s*via ${esc(name)} workbook`, 'g'), '').replace(new RegExp(`\\b${esc(name)} workbook\\b`, 'g'), 'agency policy')
+      .replace(new RegExp(`[;,]?\\s*${esc(name)} Meeting Brief item [A-Z0-9-]+\\.?`, 'g'), '.')
+      .replace(new RegExp(`\\b${esc(name)}['’]s\\b`, 'g'), 'the agency’s').replace(new RegExp(`\\b${esc(name)}\\b`, 'g'), 'the agency');
+  }
+  return out
+    .replace(/\s*\(workbook item [A-Z0-9-]+\)/g, '').replace(/Open questions? [A-Z]+-?Q?\d+(?:\s+and\s+[A-Z]+-?\d+)*[;.]?\s*/g, '')
+    .replace(/\s*\((?:BL|OQ|A-Q)-?[A-Z0-9]+\)/g, '').replace(/\bFounder direction\b/g, 'Product decision').replace(/\bSupport Sync\b/g, 'SupportSync')
+    .replace(/\b(named|an?|authorized|each) the agency\b/g, '$1 agency').replace(/\bthe the agency\b/g, 'the agency').replace(/\s+:/g, ':')
+    .replace(/the agency x CenCal/gi, 'Agency x CenCal').replace(/\.\s*\./g, '.').replace(/[ \t]{2,}/g, ' ')
     .replace(/(^|[.!?]\s+)the agency/g, (_m, lead: string) => `${lead}The agency`);
+};
+const agencyWords = scrubText;
+/** Applies scrubText to every string in the template, so nothing the dataset says about the customer slips through. Authoring notes (which cite internal documents) are left out. */
+function scrubAll<T>(value: T): T {
+  if (typeof value === 'string') return scrubText(value) as T;
+  if (Array.isArray(value)) return value.map(scrubAll) as T;
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'note').map(([k, v]) => [k, k === 'datasetLane' && typeof v === 'string' && customerNames.some((n) => n.toLowerCase() === v.toLowerCase()) ? 'agency' : scrubAll(v)])) as T;
+  return value;
+}
 
 // ---------- Lanes and responsibilities ----------
 
-const laneKey: Record<string, string> = { dhcs: 'dhcs', cencal: 'plan', sos: 'agency', member: 'member', platform: 'system' };
+/** The dataset's lane id for the agency is the customer's short name (lowercase). */
+const AGENCY_LANE = (customerNames[0] ?? 'agency').toLowerCase();
+const laneKey: Record<string, string> = { dhcs: 'dhcs', cencal: 'plan', [AGENCY_LANE]: 'agency', member: 'member', platform: 'system' };
 
 const roleMap: Record<string, { role: string; also?: string[] }> = {
   'Lead Care Manager': { role: 'lead_care_manager' }, Supervisor: { role: 'supervisor' }, 'Billing Specialist': { role: 'biller' }, 'Named portal user': { role: 'portal_user' },
@@ -239,7 +266,7 @@ const kindOfShape: Record<string, StepDef['kind']> = { action: 'action', decisio
 
 function defaultCompletion(step: RawStep): Completion {
   if (step.shape === 'decision') return manual;
-  if (step.lane === 'sos') return step.shape === 'end' ? auto : manual;
+  if (step.lane === AGENCY_LANE) return step.shape === 'end' ? auto : manual;
   // Plan, state, member and software steps pass straight through unless a person has to record something (set in the overrides).
   return auto;
 }
@@ -278,7 +305,7 @@ for (const step of raw.steps) {
     ...(override.exclusive ? { exclusive: true } : {}), ...(override.ends ? { ends: override.ends } : step.shape === 'end' ? { ends: 'phase' as const } : {}), ...(override.clock ? { clock: override.clock } : {}),
     guidance: {
       datasetId: step.id, shape: step.shape, datasetLane: step.lane, who: step.who ?? '', originalTitle: step.title, platformDoes: step.platform ?? [], personDoes: step.human ?? [], inputs: step.inputs ?? [], outputs: step.outputs ?? [],
-      timing: step.timing ?? [], electronicOptions: step.electronic ?? [], build: step.tech ?? {}, ...(conversionNotes.length ? { conversionNote: conversionNotes.join(' ') } : {}),
+      timing: step.timing ?? [], electronicOptions: step.electronic ?? [], ...(conversionNotes.length ? { conversionNote: conversionNotes.join(' ') } : {}),
     },
     layout: { col: step.col, row: step.sub },
   };
@@ -303,7 +330,7 @@ const body: WorkflowBody = {
   lanes: [
     { key: 'dhcs', name: 'DHCS', description: raw.lanes.find((l) => l.id === 'dhcs')?.sub, type: 'regulator' },
     { key: 'plan', name: 'CenCal Health', description: raw.lanes.find((l) => l.id === 'cencal')?.sub, type: 'payer' },
-    { key: 'agency', name: 'Agency staff', description: agencyWords(raw.lanes.find((l) => l.id === 'sos')?.sub ?? ''), type: 'agency' },
+    { key: 'agency', name: 'Agency staff', description: agencyWords(raw.lanes.find((l) => l.id === AGENCY_LANE)?.sub ?? ''), type: 'agency' },
     { key: 'member', name: 'Member', description: raw.lanes.find((l) => l.id === 'member')?.sub, type: 'member' },
     { key: 'system', name: 'SupportSync', description: agencyWords(raw.lanes.find((l) => l.id === 'platform')?.sub ?? ''), type: 'system' },
   ],
@@ -339,6 +366,6 @@ const template: WorkflowTemplate = {
   description: 'The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.',
   body,
 };
-writeFileSync(output, `${JSON.stringify(template, null, 1)}\n`);
+writeFileSync(output, `${JSON.stringify(scrubAll(template), null, 1)}\n`);
 const count = (predicate: (s: StepDef) => boolean) => steps.filter(predicate).length;
 console.log(`Wrote ${path.relative(process.cwd(), output)}: ${phases.length} phases, ${steps.length} steps, ${edges.length} arrows (${edges.filter((e) => e.kind === 'loop_back').length} loop-backs, ${edges.filter((e) => e.kind === 'reference').length} reference), ${clocks.length} clocks (${clocks.filter((c) => !c.confirmed).length} not confirmed), ${count((s) => Boolean(s.informational))} informational, ${count((s) => Boolean(s.routine))} routine, ${count((s) => s.completion.mode === 'manual')} ticked off by a person.`);
