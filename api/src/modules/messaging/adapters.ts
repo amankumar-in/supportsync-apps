@@ -1,0 +1,163 @@
+// One interface for everything that carries a message out of SupportSync. Texts go through Twilio,
+// email through Resend. Without keys the simulator stands in: nothing leaves this computer, the
+// message is marked "simulated", and the screens say plainly that the channel is not connected.
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { env } from '../../env.js';
+
+export interface OutboundMessage {
+  id: string; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; from?: string | null;
+  attachments?: Array<{ filename: string; content_type?: string; content: string }>; statusCallbackUrl?: string | null; headers?: Record<string, string>;
+}
+export interface DeliveryResult { ok: boolean; providerId: string | null; status: 'sent' | 'delivered' | 'failed'; error: string | null; retry: boolean; simulated: boolean }
+export interface DeliveryAdapter {
+  key: 'twilio' | 'resend' | 'simulator';
+  label: string;
+  channel: 'sms' | 'email';
+  /** True only when real messages can leave. */
+  live: boolean;
+  from: string | null;
+  send(message: OutboundMessage, fetchImpl?: typeof fetch): Promise<DeliveryResult>;
+}
+
+const twilio = () => ({ sid: process.env.TWILIO_ACCOUNT_SID?.trim() || null, token: process.env.TWILIO_AUTH_TOKEN?.trim() || null, from: process.env.TWILIO_FROM?.trim() || null });
+export const twilioConfigured = () => { const t = twilio(); return Boolean(t.sid && t.token && t.from); };
+export const resendConfigured = () => Boolean(env.RESEND_API_KEY && env.MAIL_FROM);
+
+const failure = (error: string, retry: boolean): DeliveryResult => ({ ok: false, providerId: null, status: 'failed', error, retry, simulated: false });
+
+/** Plain-language reason for the Twilio error codes staff are most likely to meet. */
+export function twilioErrorText(code: number | string | null | undefined, fallback?: string | null): string {
+  switch (Number(code)) {
+    case 21211: case 21614: return 'This is not a mobile number that can get texts.';
+    case 21610: return 'This number opted out of texts with the carrier (replied STOP).';
+    case 21408: return 'Texting to this region is not turned on for the agency’s number.';
+    case 30003: return 'The phone is switched off or out of reach.';
+    case 30004: return 'The phone blocked the message.';
+    case 30005: return 'The number is no longer in service.';
+    case 30006: return 'This is a landline or cannot be reached by text.';
+    case 30007: return 'The carrier filtered the message.';
+    case 30034: return 'The agency’s texting number is not registered with carriers yet.';
+    default: return fallback?.trim() || 'The text could not be delivered.';
+  }
+}
+
+export const twilioAdapter: DeliveryAdapter = {
+  key: 'twilio', label: 'Twilio', channel: 'sms', live: true,
+  get from() { return twilio().from; },
+  async send(message, fetchImpl = fetch) {
+    const t = twilio();
+    if (!t.sid || !t.token || !t.from) return failure('Texting is not connected yet.', false);
+    const form = new URLSearchParams({ To: message.to, Body: message.body });
+    if (t.from.startsWith('MG')) form.set('MessagingServiceSid', t.from); else form.set('From', message.from || t.from);
+    if (message.statusCallbackUrl) form.set('StatusCallback', message.statusCallbackUrl);
+    let response: Response;
+    try {
+      response = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(t.sid)}/Messages.json`, {
+        method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${t.sid}:${t.token}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString(), signal: AbortSignal.timeout(20_000),
+      });
+    } catch { return failure('The texting service could not be reached.', true); }
+    const data = (await response.json().catch(() => ({}))) as { sid?: string; status?: string; code?: number; message?: string };
+    if (!response.ok) return failure(twilioErrorText(data.code, response.status === 401 ? 'The texting account’s keys were refused.' : data.message), response.status >= 500 || response.status === 429);
+    return { ok: true, providerId: data.sid ?? null, status: 'sent', error: null, retry: false, simulated: false };
+  },
+};
+
+export const resendAdapter: DeliveryAdapter = {
+  key: 'resend', label: 'Resend', channel: 'email', live: true,
+  get from() { return env.MAIL_FROM ?? null; },
+  async send(message, fetchImpl = fetch) {
+    if (!env.RESEND_API_KEY || !env.MAIL_FROM) return failure('Email is not connected yet.', false);
+    let response: Response;
+    try {
+      response = await fetchImpl('https://api.resend.com/emails', {
+        method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': message.id },
+        body: JSON.stringify({
+          from: message.from || env.MAIL_FROM, to: [message.to], subject: message.subject ?? '', text: message.body, ...(message.headers ? { headers: message.headers } : {}),
+          ...(message.attachments?.length ? { attachments: message.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content, 'utf8').toString('base64'), ...(a.content_type ? { content_type: a.content_type } : {}) })) } : {}),
+        }),
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch { return failure('The email service could not be reached.', true); }
+    const data = (await response.json().catch(() => ({}))) as { id?: string; message?: string };
+    if (!response.ok) return failure(response.status === 401 || response.status === 403 ? 'The email account’s key was refused.' : data.message?.trim() || 'The email could not be sent.', response.status >= 500 || response.status === 429);
+    return { ok: true, providerId: data.id ?? null, status: 'sent', error: null, retry: false, simulated: false };
+  },
+};
+
+let simulatorSerial = 0;
+const simulator = (channel: 'sms' | 'email'): DeliveryAdapter => ({
+  key: 'simulator', label: 'Simulator', channel, live: false, from: channel === 'sms' ? '+15555550100' : 'simulator@example.test',
+  async send(message) {
+    // A fictional address ending in 0000 (or "fail@") lets a developer see what a failed delivery looks like.
+    if (/0000$/.test(message.to) || /^fail@/i.test(message.to)) return failure('Simulated failure: the number is no longer in service.', false);
+    simulatorSerial += 1;
+    return { ok: true, providerId: `SIM-${Date.now().toString(36)}-${simulatorSerial}`, status: 'delivered', error: null, retry: false, simulated: true };
+  },
+});
+const simulators = { sms: simulator('sms'), email: simulator('email') };
+
+/** The carrier for a channel. Real sending needs keys; in production without keys nothing is sent at all. */
+export function adapterFor(channel: 'sms' | 'email'): DeliveryAdapter | null {
+  if (channel === 'sms' && twilioConfigured()) return twilioAdapter;
+  if (channel === 'email' && resendConfigured()) return resendAdapter;
+  return env.NODE_ENV === 'production' ? null : simulators[channel];
+}
+
+export interface ChannelStatus { channel: 'sms' | 'email'; connected: boolean; mode: 'live' | 'simulator' | 'off'; provider: string | null; from: string | null; message: string; missing: string[] }
+export function channelStatus(channel: 'sms' | 'email'): ChannelStatus {
+  const adapter = adapterFor(channel);
+  const missing = channel === 'sms'
+    ? (['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM'] as const).filter((k) => !process.env[k]?.trim())
+    : [...(env.RESEND_API_KEY ? [] : ['RESEND_API_KEY']), ...(env.MAIL_FROM ? [] : ['MAIL_FROM'])];
+  const word = channel === 'sms' ? 'Texting' : 'Email';
+  if (adapter?.live) return { channel, connected: true, mode: 'live', provider: adapter.label, from: adapter.from, message: `${word} is connected.`, missing: [] };
+  if (adapter) return { channel, connected: false, mode: 'simulator', provider: null, from: adapter.from, message: `${word} is not connected yet. Messages are simulated on this computer and do not reach anyone.`, missing };
+  return { channel, connected: false, mode: 'off', provider: null, from: null, message: `${word} is not connected yet. Nothing can be sent until it is.`, missing };
+}
+
+// ---------- Checking that a webhook really came from the carrier ----------
+
+const safeEqual = (a: string, b: string) => { const x = Buffer.from(a); const y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+
+/** Twilio signs the full URL followed by every posted field (sorted by name, name then value) with the account's auth token. */
+export function twilioSignature(authToken: string, url: string, params: Record<string, string>): string {
+  const data = Object.keys(params).sort().reduce((acc, key) => acc + key + params[key], url);
+  return createHmac('sha1', authToken).update(Buffer.from(data, 'utf8')).digest('base64');
+}
+export function validTwilioSignature(authToken: string | null | undefined, signature: string | null | undefined, url: string, params: Record<string, string>): boolean {
+  if (!authToken || !signature) return false;
+  return safeEqual(twilioSignature(authToken, url, params), signature);
+}
+
+/** Resend signs webhooks the Svix way: HMAC-SHA256 of "id.timestamp.body" with the base64 secret after "whsec_". */
+export function svixSignature(secret: string, id: string, timestamp: string, body: string): string {
+  const key = Buffer.from(secret.replace(/^whsec_/, ''), 'base64');
+  return createHmac('sha256', key).update(`${id}.${timestamp}.${body}`).digest('base64');
+}
+export function validSvixSignature(secret: string | null | undefined, headers: { id?: string; timestamp?: string; signature?: string }, body: string, nowMs: number, toleranceSeconds = 300): boolean {
+  if (!secret || !headers.id || !headers.timestamp || !headers.signature) return false;
+  const ts = Number(headers.timestamp);
+  if (!Number.isFinite(ts) || Math.abs(nowMs / 1000 - ts) > toleranceSeconds) return false;
+  const expected = svixSignature(secret, headers.id, headers.timestamp, body);
+  return headers.signature.split(' ').some((part) => { const [version, value] = part.split(','); return version === 'v1' && Boolean(value) && safeEqual(value!, expected); });
+}
+
+/** Reads the text of an email Resend received (the webhook carries only its details). */
+export async function fetchReceivedEmail(emailId: string, fetchImpl: typeof fetch = fetch): Promise<{ text: string; html: string | null } | null> {
+  if (!env.RESEND_API_KEY) return null;
+  try {
+    const response = await fetchImpl(`https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}`, { headers: { authorization: `Bearer ${env.RESEND_API_KEY}` }, signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { text?: string | null; html?: string | null };
+    const text = data.text?.trim() || (data.html ?? '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim();
+    return { text, html: data.html ?? null };
+  } catch { return null; }
+}
+
+/** Removes the quoted earlier messages from an email reply so the thread shows only what is new. */
+export function stripQuotedReply(text: string): string {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const cut = lines.findIndex((line) => /^On .{5,200} wrote:\s*$/.test(line.trim()) || /^-{2,}\s*Original Message\s*-{2,}/i.test(line.trim()) || /^From: .+/.test(line.trim()) && lines.indexOf(line) > 0 && /^(Sent|Date): /m.test(lines.slice(lines.indexOf(line), lines.indexOf(line) + 4).join('\n')));
+  const kept = (cut > 0 ? lines.slice(0, cut) : lines).filter((line, i, arr) => !(line.trim().startsWith('>') && arr.slice(i).every((l) => l.trim().startsWith('>') || !l.trim())));
+  return kept.join('\n').trim();
+}

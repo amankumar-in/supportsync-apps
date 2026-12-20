@@ -4,6 +4,8 @@
 import { now } from '../lib/clock.js';
 import { badRequest } from '../lib/errors.js';
 import { defineObject } from '../platform/registry.js';
+import { lateEntry, resolveClinicalSettings, signDueAt, toDay } from '../modules/clinical/rules.js';
+import type { HookContext, RecordRow } from '../platform/types.js';
 import { address, addressKeys, area, bool, date, datetime, email, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
 defineObject({
@@ -326,6 +328,28 @@ defineObject({
   },
 });
 
+/** Sets when a note was entered, whether that makes it a late entry, and when it should be signed (agency settings). */
+async function stampNoteTiming(ctx: HookContext, next: Record<string, unknown>, existing: RecordRow | null) {
+  const touchesTiming = !existing || ['service_date', 'start_time', 'end_time'].some((k) => next[k] !== undefined);
+  if (!touchesTiming) return;
+  const serviceDate = toDay(next.service_date ?? existing?.service_date);
+  if (!serviceDate) return;
+  const rows = await ctx.query<{ timezone: string; settings: Record<string, unknown> }>(`select timezone, settings from agency where id = $1`, [ctx.agencyId]);
+  const timezone = rows[0]?.timezone ?? 'America/Los_Angeles';
+  const settings = resolveClinicalSettings(rows[0]?.settings);
+  const timing = { service_date: serviceDate, start_time: (next.start_time ?? existing?.start_time ?? null) as string | null, end_time: (next.end_time ?? existing?.end_time ?? null) as string | null };
+  const enteredAt = existing?.entered_at ? new Date(existing.entered_at as string) : existing ? new Date(existing.created_at) : now();
+  if (!existing) {
+    next.entered_at = enteredAt.toISOString();
+    const who = await ctx.query<{ key: string; classification: string | null }>(`select r.key, m.preferences->>'staff_classification' as classification from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agencyId, ctx.userId]);
+    if (who[0]) { next.author_role = who[0].key; next.author_classification = who[0].classification; }
+  }
+  const late = lateEntry(timing, enteredAt, timezone, settings.noteLateEntryHours);
+  next.late_entry = late.late;
+  next.entered_late_at = late.late ? enteredAt.toISOString() : null;
+  next.sign_due_at = signDueAt(timing, timezone, settings.noteSignDueHours).toISOString();
+}
+
 defineObject({
   key: 'note', label: 'Note', plural: 'Notes', group: 'care', icon: 'file-text', numberPrefix: 'N', phi: true, stageField: 'status', dateField: 'service_date', route: '/notes',
   description: 'The record of a contact or service. Signed notes are locked; changes are added as amendments.',
@@ -343,22 +367,40 @@ defineObject({
     user('cosigner_id', 'Co-signer'), datetime('cosigned_at', 'Co-signed', { readOnly: true }), datetime('entered_late_at', 'Entered late', { readOnly: true }),
     { key: 'amendments', label: 'Amendments', type: 'json', readOnly: true },
     ref('service_line_id', 'Charge', 'service_line', { readOnly: true }),
+    // Clinical documentation workflow (modules/clinical/notes.ts).
+    pick('encounter_status', 'Did the contact happen?', 'encounter_status', { default: 'completed' }),
+    ref('template_form_id', 'Template', 'form_definition'), num('template_version', 'Template version', { readOnly: true }), { key: 'content', label: 'Template answers', type: 'json' },
+    area('shared_section', 'Group part (same on every group member’s note)'), ref('group_session_id', 'Group session', 'group_session', { readOnly: true }),
+    ref('copied_from_note_id', 'Copied forward from', 'note', { readOnly: true }), { key: 'copied_fields', label: 'What was copied forward', type: 'json', readOnly: true },
+    { key: 'goal_links', label: 'Care plan goals addressed', type: 'json', help: 'Goals and actions this contact worked on, with progress.' },
+    text('signer_name', 'Signer name', { readOnly: true }), text('content_hash', 'Signature checksum', { readOnly: true }),
+    bool('cosign_requested', 'Ask for a co-signature'), bool('cosign_required', 'Needs a co-signature', { readOnly: true }), text('cosign_reason', 'Why a co-signature is needed', { readOnly: true }),
+    text('cosigner_name', 'Co-signer name', { readOnly: true }), text('cosigner_credentials', 'Co-signer credentials', { readOnly: true }), area('cosign_comment', 'Co-signer comment', { readOnly: true }),
+    datetime('returned_at', 'Returned for changes', { readOnly: true }), area('return_comment', 'Changes asked for', { readOnly: true }),
+    datetime('entered_at', 'Entered', { readOnly: true }), bool('late_entry', 'Late entry', { readOnly: true }), text('late_entry_reason', 'Why it was entered late'), datetime('sign_due_at', 'Sign by', { readOnly: true }),
+    pick('restriction_reason', 'Why the note is restricted', 'note_restriction_reason'),
+    text('author_role', 'Author’s role when written', { readOnly: true }), text('author_classification', 'Author’s staff classification when written', { readOnly: true }),
+    datetime('autosaved_at', 'Draft saved', { readOnly: true }), num('draft_version', 'Draft version', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Note', columns: 3, fields: ['number', 'member_id', 'episode_id', 'program_id', 'type', 'status', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services'] },
     { key: 'body', label: 'Documentation', columns: 1, fields: ['narrative', 'member_response', 'plan'] },
     { key: 'billing', label: 'Billing', columns: 3, fields: ['billable', 'service_code', 'modifiers', 'units', 'diagnosis_code', 'authorization_id', 'service_line_id'] },
     { key: 'sign', label: 'Signatures', columns: 3, fields: ['author_id', 'signed_by', 'signed_at', 'signature_credentials', 'cosigner_id', 'cosigned_at', 'entered_late_at', 'sensitive'] },
+    { key: 'workflow', label: 'Documentation details', columns: 3, fields: ['encounter_status', 'template_form_id', 'group_session_id', 'copied_from_note_id', 'entered_at', 'late_entry', 'late_entry_reason', 'sign_due_at', 'cosign_requested', 'cosign_required', 'cosign_reason', 'cosigner_name', 'cosign_comment', 'returned_at', 'return_comment', 'restriction_reason', 'author_role'] },
   ],
   listColumns: ['number', 'service_date', 'member_id', 'type', 'status', 'duration_minutes', 'author_id', 'billable', 'service_code'],
   defaultSort: { field: 'service_date', dir: 'desc' },
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
-      if (existing && ['signed', 'amended'].includes(String(existing.status)) && !('__system' in next)) {
+    beforeSave: async (ctx, next, existing) => {
+      // Saves made by the note workflow (sign, co-sign, amend) carry a symbol that a request body cannot contain.
+      const system = (next as Record<symbol, unknown>)[Symbol.for('supportsync.system_write')] === true;
+      if (existing && ['pending_cosign', 'signed', 'amended'].includes(String(existing.status)) && !system) {
         const allowed = new Set(['status', 'amendments', 'cosigned_at', 'service_line_id', 'cosigner_id']);
         const touched = Object.keys(next).filter((k) => !allowed.has(k) && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null));
-        if (touched.length) throw badRequest('This note is signed and locked. Add an amendment instead of changing it.');
+        if (touched.length) throw badRequest(existing.status === 'pending_cosign' ? 'This note is waiting for a co-signature and is locked.' : 'This note is signed and locked. Add an amendment instead of changing it.');
       }
+      if (!system && (!existing || existing.status === 'draft')) await stampNoteTiming(ctx, next, existing);
       const start = (next.start_time ?? existing?.start_time) as string | undefined;
       const end = (next.end_time ?? existing?.end_time) as string | undefined;
       if (start && end) {

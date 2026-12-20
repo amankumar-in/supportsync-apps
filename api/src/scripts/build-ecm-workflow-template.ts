@@ -1,0 +1,344 @@
+// Converts the research dataset of the SOS × CenCal Health × ECM lifecycle (workflow_steps.json,
+// 14 phases, 186 steps, 225 arrows) into the "CenCal Health ECM" workflow template the product installs.
+//
+//   npx tsx src/scripts/build-ecm-workflow-template.ts [path/to/workflow_steps.json]
+//
+// The dataset is read only. Its words are kept as written (in each step's guidance); the only wording
+// changed is the first customer's name in titles and descriptions, which becomes "the agency".
+// Everything this script decides beyond the dataset is listed in CONVERSION_NOTES and in each step's
+// guidance.conversionNote, so nobody mistakes a SupportSync choice for a rule.
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Action, Branch, ClockDef, Completion, ConditionGroup, DeadlineRule, EvidenceDef, PhaseDef, SourceLabel, StepDef, WorkflowBody, WorkflowTemplate } from '../modules/workflow/types.js';
+import { validateBody, workflowBodySchema } from '../modules/workflow/types.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const input = process.argv[2] ?? path.resolve(here, '../../../../research/SupportSync_Workflow_Visual/workflow_steps.json');
+const output = path.resolve(here, '../modules/workflow/templates/cencal-ecm.json');
+
+interface RawStep {
+  id: string; phase: string; lane: string; sub: number; col: number; shape: string; title: string; goto?: string; role?: string | null; human_signature?: boolean; to_verify?: boolean;
+  labels?: string[]; who?: string; what?: string; required?: Array<{ by: string; label: string; text: string }>; platform?: string[]; human?: string[]; inputs?: string[]; outputs?: string[];
+  timing?: Array<{ label: string; text: string }>; to_verify_items?: string[]; links?: string[]; best_practice?: string; electronic?: unknown[]; tech?: Record<string, unknown>;
+}
+interface RawEdge { from: string; to: string; label?: string; kind?: string; mode?: string }
+interface Raw {
+  meta: Record<string, string>; label_definitions: Record<string, string>; electronic_status: Record<string, string>; lanes: Array<{ id: string; name: string; sub: string }>;
+  phases: Array<{ id: string; n: number; title: string; summary: string; lifecycle_items: string[] }>; steps: RawStep[]; edges: RawEdge[];
+  sources: Record<string, { publisher: string; title: string; url: string; checked?: string }>; phase_links: Array<[string, string]>;
+}
+
+const raw = JSON.parse(readFileSync(input, 'utf8')) as Raw;
+const rawById = new Map(raw.steps.map((s) => [s.id, s]));
+const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
+
+// ---------- Wording ----------
+
+/** The dataset names the first customer (SOS). A template any agency installs says "the agency". */
+const agencyWords = (text: string) =>
+  text
+    .replace(/\bSOS's\b/g, 'the agency’s').replace(/\bSOS\b/g, 'the agency').replace(/\bSupport Sync\b/g, 'SupportSync')
+    .replace(/(^|[.!?]\s+)the agency/g, (_m, lead: string) => `${lead}The agency`);
+
+// ---------- Lanes and responsibilities ----------
+
+const laneKey: Record<string, string> = { dhcs: 'dhcs', cencal: 'plan', sos: 'agency', member: 'member', platform: 'system' };
+
+const roleMap: Record<string, { role: string; also?: string[] }> = {
+  'Lead Care Manager': { role: 'lead_care_manager' }, Supervisor: { role: 'supervisor' }, 'Billing Specialist': { role: 'biller' }, 'Named portal user': { role: 'portal_user' },
+  'Intake Coordinator': { role: 'intake' }, 'Named user': { role: 'named_user' }, 'Qualified reviewer': { role: 'qualified_reviewer' },
+  'Intake Coordinator or Lead Care Manager': { role: 'intake', also: ['lead_care_manager'] }, 'Signer (credentialed staff)': { role: 'signer' },
+  'Billing Specialist or Supervisor': { role: 'biller', also: ['supervisor'] }, 'Lead Care Manager and Clinician': { role: 'lead_care_manager', also: ['clinician'] },
+  'Designated staff or Clinician': { role: 'clinician' }, 'Supervisor or Clinician': { role: 'supervisor', also: ['clinician'] }, 'Clinician or Supervisor': { role: 'clinician', also: ['supervisor'] },
+  'Lead Care Manager (Clinician for clinical work)': { role: 'lead_care_manager', also: ['clinician'] }, 'Lead Care Manager, Clinician or Trainee': { role: 'lead_care_manager', also: ['clinician'] },
+  'Note author': { role: 'lead_care_manager' }, 'Hold owner (for example Lead Care Manager)': { role: 'lead_care_manager' }, 'Lead Care Manager (with Clinician)': { role: 'lead_care_manager', also: ['clinician'] },
+  'Lead Care Manager and Supervisor': { role: 'lead_care_manager', also: ['supervisor'] },
+};
+
+const responsibilities: WorkflowBody['responsibilities'] = [
+  { key: 'lead_care_manager', label: 'Lead Care Manager', description: 'The one dedicated care manager on the episode.', resolve: [{ type: 'field', path: 'subject.care_manager_id' }, { type: 'field', path: 'subject.owner_id' }] },
+  { key: 'supervisor', label: 'Supervisor', description: 'Assigns, reviews and approves; receives escalations.', resolve: [{ type: 'field', path: 'subject.supervisor_id' }, { type: 'supervisor_of', role: 'lead_care_manager' }, { type: 'agency_role', roleKey: 'supervisor', pick: 'least_loaded' }] },
+  { key: 'intake', label: 'Intake Coordinator', description: 'Receives referrals, checks identity and eligibility.', resolve: [{ type: 'agency_role', roleKey: 'intake_coordinator', pick: 'least_loaded' }, { type: 'field', path: 'referral.owner_id' }, { type: 'responsibility', role: 'supervisor' }] },
+  { key: 'clinician', label: 'Clinician', description: 'Clinical parts of assessment, screening and care plan review.', resolve: [{ type: 'agency_role', roleKey: 'clinician', pick: 'least_loaded' }, { type: 'responsibility', role: 'supervisor' }] },
+  { key: 'biller', label: 'Billing Specialist', description: 'Builds, checks and sends claims; posts payments.', resolve: [{ type: 'agency_role', roleKey: 'billing_specialist', pick: 'least_loaded' }, { type: 'responsibility', role: 'supervisor' }] },
+  { key: 'portal_user', label: 'Named portal user', description: 'The individual with their own health plan portal account who sends forms and records the confirmation. No shared logins.', needsSetup: true, resolve: [{ type: 'users', userIds: [] }, { type: 'responsibility', role: 'supervisor' }] },
+  { key: 'named_user', label: 'Named user', description: 'Records the plan’s decisions from the plan’s own record, with the evidence.', needsSetup: true, resolve: [{ type: 'users', userIds: [] }, { type: 'responsibility', role: 'supervisor' }] },
+  { key: 'qualified_reviewer', label: 'Qualified reviewer', description: 'Personally attests Population of Focus items. Who qualifies is not defined in the sources; the agency names them.', needsSetup: true, resolve: [{ type: 'users', userIds: [] }, { type: 'responsibility', role: 'supervisor' }] },
+  { key: 'signer', label: 'Signer (credentialed staff)', description: 'Signs plan forms in the way the plan accepts. Who must sign is to be confirmed with the plan.', needsSetup: true, resolve: [{ type: 'users', userIds: [] }, { type: 'responsibility', role: 'supervisor' }] },
+];
+
+// ---------- Phases ----------
+
+type Mode = PhaseDef['mode'];
+const phaseSetup: Record<string, { mode: Mode; entry: string[]; startsWith?: string; startTriggers?: PhaseDef['startTriggers'] }> = {
+  p1: { mode: 'once', entry: ['a_inbox'] }, p2: { mode: 'once', entry: ['b_ident'] }, p3: { mode: 'once', entry: ['c_plan'] }, p4: { mode: 'once', entry: ['d_panel'] },
+  p5: { mode: 'once', entry: ['e_packet'] }, p6: { mode: 'once', entry: ['f_task'] }, p7: { mode: 'once', entry: ['g_timer'] },
+  p8: { mode: 'ongoing', entry: ['h_work'] },
+  p9: { mode: 'repeatable', entry: ['i_need'], startTriggers: [{ type: 'record_event', event: { object: 'referral_out', on: 'created' } }] },
+  p10: { mode: 'ongoing', entry: ['j_line'], startsWith: 'p8' }, p11: { mode: 'ongoing', entry: ['k_start'], startsWith: 'p8' },
+  p12: { mode: 'repeatable', entry: ['l_start'], startTriggers: [{ type: 'date_field', path: 'authorization.end_date', clock: 'authorization_expiry_alert', conditions: { match: 'all', conditions: [{ field: 'authorization.status', op: 'in', value: ['approved', 'partial'] }] } }] },
+  p13: { mode: 'repeatable', entry: ['m_start'], startTriggers: [{ type: 'record_event', event: { object: 'transition_event', on: 'created' } }] }, p14: { mode: 'repeatable', entry: ['n_rev'] },
+};
+
+// ---------- Edges ----------
+
+const connectors = new Map(raw.steps.filter((s) => s.shape === 'connector').map((s) => [s.id, s]));
+const realIds = new Set(raw.steps.filter((s) => s.shape !== 'connector').map((s) => s.id));
+interface Edge { from: string; to: string; label?: string; kind: Branch['kind']; added?: boolean }
+const edges: Edge[] = [];
+const addEdge = (edge: Edge) => { if (!edges.some((e) => e.from === edge.from && e.to === edge.to)) edges.push(edge); };
+const kindOf = (from: string, to: string, e: RawEdge): Branch['kind'] => {
+  if (e.kind === 'governs') return 'reference';
+  if (e.mode === 'back') return 'loop_back';
+  return phaseN.get(rawById.get(to)!.phase)! < phaseN.get(rawById.get(from)!.phase)! ? 'loop_back' : 'flow';
+};
+// Arrows between real steps, and arrows into a "to phase N" connector (which become an arrow to the step the connector names).
+for (const e of raw.edges) {
+  if (!realIds.has(e.from)) continue;
+  const target = realIds.has(e.to) ? e.to : connectors.get(e.to)?.goto;
+  if (!target || !realIds.has(target)) throw new Error(`Arrow ${e.from} → ${e.to} leads nowhere`);
+  addEdge({ from: e.from, to: target, label: e.label, kind: kindOf(e.from, target, e) });
+}
+// "From phase N" connectors repeat an arrow that already exists, except where the step they lead to has no other way in.
+for (const e of raw.edges) {
+  const connector = connectors.get(e.from);
+  if (!connector?.goto || !realIds.has(e.to)) continue;
+  const reachable = edges.some((x) => x.to === e.to && x.kind !== 'reference');
+  if (!reachable) addEdge({ from: connector.goto, to: e.to, label: e.label, kind: kindOf(connector.goto, e.to, e) });
+}
+// A returning member gets a new episode, which starts its own workflow: the arrow is shown, not followed.
+for (const e of edges) if (e.from === 'n_end' && e.to === 'a_inbox') e.kind = 'reference';
+// Not in the dataset: a hold that is resolved goes back to the check that raised it (the dataset draws only the unresolved path).
+addEdge({ from: 'b_hold', to: 'b_elig', label: 'Resolved: check again', kind: 'loop_back', added: true });
+
+const entrySteps = new Set(Object.values(phaseSetup).flatMap((p) => p.entry));
+const hasWayIn = (id: string) => edges.some((e) => e.to === id && e.kind !== 'reference');
+const informational = new Set(raw.steps.filter((s) => realIds.has(s.id) && s.shape !== 'start' && !entrySteps.has(s.id) && !hasWayIn(s.id)).map((s) => s.id));
+for (const e of edges) if (informational.has(e.from) && e.kind !== 'reference') e.kind = 'reference';
+
+// ---------- Clocks ----------
+
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+const unconfirmed = (label: string, text: string) => label === 'TV' || /proposed/i.test(text);
+
+/** Lengths read from the timing text where it states exactly one. Everything else stays text-only (amount null). */
+const parsed: Record<string, Partial<ClockDef> & { key: string; name: string }> = {
+  'a_std:0': { key: 'member_file_after_authorization', name: 'Plan sends member file tables 1 and 4 after authorization', amount: 10, unit: 'business_days', anchor: { type: 'named', name: 'authorization_decision' }, party: 'plan' },
+  'c_clock:0': { key: 'outreach_period', name: 'Outreach period', amount: 6, unit: 'weeks', anchor: { type: 'named', name: 'assignment' } },
+  'c_clock:1': { key: 'outreach_attempts', name: 'Outreach attempts before “unable to reach”', amount: 4, unit: 'attempts', anchor: null },
+  'd_timer:0': { key: 'consent_expiry', name: 'Consent expires', amount: 12, unit: 'months', anchor: { type: 'step_done', step: 'd_sign' } },
+  'd_timer:1': { key: 'consent_expiry_reminder', name: 'Reminder before consent expires', amount: 30, unit: 'calendar_days', direction: 'before', anchor: { type: 'clock', clock: 'consent_expiry' } },
+  'e_timer:0': { key: 'authorization_decision_due', name: 'Plan decision due (routine request)', amount: 5, unit: 'working_days', anchor: { type: 'step_done', step: 'e_req' }, party: 'plan' },
+  'e_period:0': { key: 'authorization_period_initial', name: 'Initial authorization period', amount: 12, unit: 'months', anchor: { type: 'date_field', path: 'authorization.start_date' }, party: 'plan' },
+  'e_period:1': { key: 'outreach_authorization_period', name: 'Outreach authorization period', amount: 6, unit: 'weeks', anchor: { type: 'date_field', path: 'authorization.start_date' }, party: 'plan' },
+  'e_period:2': { key: 'authorization_expiry_alert', name: 'Alert before the authorization ends', amount: 30, unit: 'calendar_days', direction: 'before', anchor: { type: 'date_field', path: 'authorization.end_date' }, leadTimes: [30, 14, 7] },
+  'f_task:0': { key: 'assessment_due', name: 'Assessment (Form C) due', amount: 30, unit: 'calendar_days', anchor: { type: 'named', name: 'authorization_decision' } },
+  'f_task:1': { key: 'assessment_form_h_due', name: 'Assessment (Form H) timing', amount: null, unit: 'calendar_days', anchor: null },
+  'g_timer:0': { key: 'care_plan_due', name: 'Care plan (Form D) due', amount: 60, unit: 'calendar_days', anchor: { type: 'named', name: 'authorization_decision' } },
+  'i_timer:0': { key: 'referral_loop_stale', name: 'Referral loop is stale', amount: 31, unit: 'calendar_days', anchor: { type: 'step_available' } },
+  'j_over:0': { key: 'overpayment_return', name: 'Return an overpayment', amount: 60, unit: 'calendar_days', anchor: { type: 'step_available' } },
+  'l_start:0': { key: 'reauthorization_alert', name: 'Alert before the authorization ends (renewal)', amount: 30, unit: 'calendar_days', direction: 'before', anchor: { type: 'date_field', path: 'authorization.end_date' }, leadTimes: [30, 14, 7] },
+  'l_start:1': { key: 'reauthorization_lead', name: 'Submit the renewal before expiration', amount: 10, unit: 'calendar_days', direction: 'before', anchor: { type: 'date_field', path: 'authorization.end_date' } },
+  'm_ack:0': { key: 'transition_acknowledgment', name: 'Acknowledge a transition alert', amount: null, unit: 'hours', anchor: { type: 'step_available' } },
+  'n_notice:0': { key: 'closure_notice', name: 'Send the discontinuation request before services end', amount: 10, unit: 'calendar_days', direction: 'before', anchor: { type: 'date_field', path: 'subject.closed_on' } },
+};
+
+const clocks: ClockDef[] = [];
+for (const step of raw.steps) {
+  (step.timing ?? []).forEach((timing, index) => {
+    const known = parsed[`${step.id}:${index}`];
+    const label = timing.label as SourceLabel;
+    clocks.push({
+      key: known?.key ?? `${step.id}_timing_${index + 1}`, name: known?.name ?? agencyWords(step.title), amount: known?.amount ?? null, unit: known?.unit ?? 'calendar_days', direction: known?.direction ?? 'after',
+      anchor: known?.anchor ?? null, label, text: timing.text, sources: step.links ?? [], confirmed: !unconfirmed(label, timing.text), party: known?.party ?? (step.lane === 'cencal' || step.lane === 'dhcs' ? 'plan' : 'agency'),
+      step: step.id, ...(known?.leadTimes ? { leadTimes: known.leadTimes } : {}),
+    });
+  });
+}
+// The expedited half of "5 working days routine; 72 hours expedited" is its own clock so a step can switch to it.
+clocks.push({ key: 'authorization_decision_due_expedited', name: 'Plan decision due (expedited request)', amount: 72, unit: 'hours', direction: 'after', anchor: { type: 'step_done', step: 'e_req' }, label: 'LAW', text: '5 working days routine; 72 hours expedited.', sources: rawById.get('e_timer')?.links ?? [], confirmed: true, party: 'plan', step: 'e_timer' });
+clocks.push({ key: 'authorization_period_renewal', name: 'Renewal authorization period', amount: 6, unit: 'months', direction: 'after', anchor: { type: 'date_field', path: 'authorization.start_date' }, label: 'LAW', text: '12 months initial; 6 months renewal (DHCS).', sources: rawById.get('e_period')?.links ?? [], confirmed: true, party: 'plan', step: 'e_period' });
+
+// ---------- What completes each step ----------
+
+const all = (...conditions: ConditionGroup['conditions']): ConditionGroup => ({ match: 'all', conditions });
+const manual: Completion = { mode: 'manual', allowManual: true };
+const auto: Completion = { mode: 'auto' };
+const confirmation: EvidenceDef[] = [{ key: 'confirmation', label: 'Confirmation reference, or a note of how it was sent', type: 'text', required: true }];
+const signedCopy: EvidenceDef[] = [{ key: 'signed_copy', label: 'Where the signed copy is kept', type: 'text', required: true }];
+
+interface Override {
+  role?: string; completion?: Completion; evidence?: EvidenceDef[]; deadline?: DeadlineRule; onEnter?: Action[]; onComplete?: Action[]; exclusive?: boolean; clock?: string;
+  branchWhen?: Record<string, ConditionGroup>; defaultBranch?: string; task?: StepDef['task']; note?: string; ends?: StepDef['ends'];
+}
+
+const overrides: Record<string, Override> = {
+  b_dup: { role: 'intake' },
+  b_eligdec: { role: 'intake' },
+  b_hold: { role: 'intake', completion: manual, exclusive: true, note: 'Made a step a person answers (resolved or unresolved). The dataset draws only the unresolved path; the "resolved" path back to the eligibility check was added by SupportSync.' },
+  b_endx: { ends: 'instance' },
+  b_assign: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.care_manager_id', op: 'is_not_empty' }) }, onComplete: [{ type: 'update_fields', values: { assigned_on: '{{today}}' }, onlyIf: all({ field: 'subject.assigned_on', op: 'is_empty' }) }], note: 'Completes when the episode has a Lead Care Manager. The assignment date is filled in if it is empty.' },
+  b_src: {
+    role: 'intake',
+    branchWhen: { Yes: all({ field: 'referral.origin', op: 'eq', value: 'plan_assignment_file' }), No: all({ field: 'referral.origin', op: 'in', value: ['hospital', 'provider', 'community_partner', 'county', 'self_or_family', 'staff_identified'] }) },
+    note: 'Answered from where the referral came from when that is clear; otherwise a person answers.',
+  },
+  b_refsend: { evidence: confirmation },
+  c_plan: { onEnter: [{ type: 'change_stage', stage: 'outreach', onlyIf: all({ field: 'subject.stage', op: 'eq', value: 'referral' }) }], note: 'Moves the episode to the Outreach stage (scope stage model: a case leaves Referral when eligibility is recorded and a Lead Care Manager is assigned).' },
+  c_attempt: { completion: { mode: 'record_event', allowManual: false, event: { object: 'outreach_attempt', on: 'created' } }, note: 'Completes when an outreach attempt is logged for the episode.' },
+  c_member: { completion: auto },
+  c_log: { completion: auto, task: { create: false }, note: 'Logging the attempt is what completes "Attempt contact", so this step passes straight through.' },
+  c_clock: { clock: 'outreach_period' },
+  c_d1: { branchWhen: { Yes: all({ field: 'last_outreach.outcome', op: 'in', value: ['reached', 'reached_helper', 'booked'] }), No: all({ field: 'last_outreach.outcome', op: 'not_in', value: ['reached', 'reached_helper', 'booked'] }, { field: 'last_outreach.outcome', op: 'is_not_empty' }) }, note: 'Answered from the outcome of the latest outreach attempt.' },
+  c_decl: { role: 'lead_care_manager', completion: manual },
+  d_choice: { role: 'intake' },
+  d_sign: { role: 'intake', completion: { mode: 'form_signed', allowManual: true, form: 'ascmi' }, evidence: signedCopy, note: 'The member signs; staff record that it happened. The software never signs.' },
+  d_timer: { clock: 'consent_expiry' },
+  d_first: { completion: { mode: 'record_event', allowManual: true, event: { object: 'note', on: 'any', conditions: all({ field: 'status', op: 'in', value: ['signed', 'amended'] }, { field: 'billable', op: 'eq', value: true }) } }, note: 'Completes when a signed, billable note is on the episode.' },
+  d_enroll: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.stage', op: 'eq', value: 'enrolled' }) }, onComplete: [{ type: 'change_stage', stage: 'enrolled', onlyIf: all({ field: 'subject.stage', op: 'in', value: ['referral', 'outreach'] }) }] },
+  e_req: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'authorization.status', op: 'in', value: ['submitted', 'pended', 'approved', 'partial', 'denied'] }) }, evidence: confirmation, note: 'Completes when an authorization for the episode is recorded as sent, or when checked off with the confirmation.' },
+  e_timer: { clock: 'authorization_decision_due' },
+  e_d1: { role: 'named_user' },
+  e_d2: {
+    role: 'named_user', deadline: { clock: 'authorization_decision_due', variants: [{ when: all({ field: 'referral.urgency', op: 'eq', value: 'expedited' }), clock: 'authorization_decision_due_expedited' }] },
+    branchWhen: { Yes: all({ field: 'authorization.status', op: 'in', value: ['approved', 'partial'] }), No: all({ field: 'authorization.status', op: 'eq', value: 'denied' }) },
+    note: 'Answered from the status of the authorization record (entered by a named person from the plan’s record). The date shown is the plan’s own deadline to decide.',
+  },
+  e_denrec: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'authorization.status', op: 'eq', value: 'denied' }) } },
+  e_rec: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'authorization.status', op: 'in', value: ['approved', 'partial'] }, { field: 'authorization.decision_on', op: 'is_not_empty' }) }, note: 'Completes when the authorization record shows the approval and its decision date.' },
+  e_clocks: { onEnter: [{ type: 'update_fields', values: { assessment_due: '{{vars.clock.assessment_due}}', care_plan_due: '{{vars.clock.care_plan_due}}' } }], note: 'Writes the assessment and care plan due dates onto the episode when their clocks give a date.' },
+  e_period: { clock: 'authorization_period_initial' },
+  f_task: { clock: 'assessment_due' },
+  f_form: { role: 'lead_care_manager', branchWhen: { Yes: all({ field: 'member.date_of_birth', op: 'is_not_empty' }) }, defaultBranch: 'No', note: 'Treated as verified when a date of birth is on the member record. Change this if the agency verifies age another way.' },
+  f_hold: { role: 'lead_care_manager', completion: manual },
+  f_sign: { evidence: signedCopy, completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.assessment_done', op: 'is_not_empty' }) }, onComplete: [{ type: 'update_fields', values: { assessment_done: '{{today}}' }, onlyIf: all({ field: 'subject.assessment_done', op: 'is_empty' }) }] },
+  f_up: { evidence: confirmation, deadline: { clock: 'assessment_due' } },
+  g_timer: { clock: 'care_plan_due' },
+  g_sign: { evidence: signedCopy, completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.care_plan_done', op: 'is_not_empty' }) }, onComplete: [{ type: 'update_fields', values: { care_plan_done: '{{today}}' }, onlyIf: all({ field: 'subject.care_plan_done', op: 'is_empty' }) }] },
+  g_up: { evidence: confirmation, deadline: { clock: 'care_plan_due' } },
+  i_ask: { role: 'lead_care_manager', completion: manual },
+  i_timer: { clock: 'referral_loop_stale' },
+  i_end: { ends: 'phase' },
+  j_over: { deadline: { clock: 'overpayment_return' } },
+  j_end: { ends: 'phase' }, j_endo: { ends: 'phase' }, k_end: { ends: 'phase' },
+  l_start: { clock: 'reauthorization_alert' },
+  l_submit: { evidence: confirmation, deadline: { clock: 'reauthorization_lead' } },
+  l_dec: { role: 'named_user' },
+  l_lapse: { completion: { mode: 'timer' }, deadline: { amount: 1, unit: 'calendar_days', direction: 'after', anchor: { type: 'date_field', path: 'authorization.end_date' }, label: 'SS', text: 'The day after the authorization’s end date.', confirmed: true }, note: 'Waits until the day after the authorization ends. It is dropped if the renewal is recorded first.' },
+  m_dec: { role: 'lead_care_manager', note: 'The Lead Care Manager answers “Yes” to acknowledge the alert. An unanswered alert is escalated like any overdue step.' },
+  n_reason: { onEnter: [{ type: 'change_stage', stage: 'closing', onlyIf: all({ field: 'subject.stage', op: 'not_in', value: ['closing', 'closed'] }) }, { type: 'update_fields', values: { closing_started_on: '{{today}}' }, onlyIf: all({ field: 'subject.closing_started_on', op: 'is_empty' }) }] },
+  n_sup: { completion: { mode: 'manual', allowManual: true, approval: 'episode_closure' }, note: 'Also answered when a “Closing an episode” approval request for the episode is approved or rejected.' },
+  n_notice: { clock: 'closure_notice' },
+  n_send: { evidence: confirmation, deadline: { clock: 'closure_notice' } },
+  n_close: { role: 'lead_care_manager', completion: { mode: 'field_value', allowManual: false, field: all({ field: 'subject.stage', op: 'eq', value: 'closed' }) }, task: { create: true, subject: 'Close the episode: choose the reason services ended' }, note: 'Completes when a person closes the episode (the episode needs its reason services ended).' },
+  n_end: { ends: 'instance' },
+};
+
+const kindOfShape: Record<string, StepDef['kind']> = { action: 'action', decision: 'decision', doc: 'document', timer: 'timer', start: 'milestone', end: 'milestone' };
+
+function defaultCompletion(step: RawStep): Completion {
+  if (step.shape === 'decision') return manual;
+  if (step.lane === 'sos') return step.shape === 'end' ? auto : manual;
+  // Plan, state, member and software steps pass straight through unless a person has to record something (set in the overrides).
+  return auto;
+}
+
+/** Decisions that no agency lane owns still need someone to answer them. */
+const decisionOwnerByPhase: Record<string, string> = { p1: 'intake', p2: 'intake', p3: 'lead_care_manager', p4: 'intake', p5: 'named_user', p6: 'lead_care_manager', p7: 'lead_care_manager', p8: 'lead_care_manager', p9: 'lead_care_manager', p10: 'biller', p11: 'supervisor', p12: 'named_user', p13: 'lead_care_manager', p14: 'lead_care_manager' };
+
+const steps: StepDef[] = [];
+for (const step of raw.steps) {
+  if (step.shape === 'connector') continue;
+  const phase = phaseSetup[step.phase]!;
+  const override = overrides[step.id] ?? {};
+  const mapped = step.role ? roleMap[step.role] : undefined;
+  if (step.role && !mapped) throw new Error(`No responsibility for role "${step.role}"`);
+  const isInfo = informational.has(step.id);
+  const role = override.role ?? mapped?.role ?? (step.shape === 'decision' && !isInfo ? decisionOwnerByPhase[step.phase] : undefined);
+  const next: Branch[] = edges.filter((e) => e.from === step.id).map((e) => ({
+    to: e.to, ...(e.label ? { label: e.label } : {}), kind: e.kind,
+    ...(e.label && override.branchWhen?.[e.label] ? { when: override.branchWhen[e.label] } : {}), ...(e.label && override.defaultBranch === e.label ? { default: true } : {}),
+  }));
+  const labels = (step.labels ?? []) as SourceLabel[];
+  const routine = phase.mode === 'ongoing' && !isInfo;
+  const conversionNotes = [override.note, edges.some((e) => e.from === step.id && e.added) ? 'One outcome on this step was added by SupportSync and is not in the research dataset.' : undefined].filter(Boolean);
+  const def: StepDef = {
+    key: step.id, phase: step.phase, title: agencyWords(step.title), description: agencyWords(step.what ?? ''), kind: kindOfShape[step.shape]!, lane: laneKey[step.lane]!,
+    ...(role ? { role } : {}), ...(mapped?.also ? { alsoInvolves: mapped.also } : {}), ...(step.role ? { roleLabel: step.role } : {}),
+    ...(isInfo ? { informational: true } : {}), ...(routine ? { routine: true } : {}),
+    completion: isInfo ? auto : override.completion ?? defaultCompletion(step),
+    ...(override.evidence ? { evidence: override.evidence } : {}), ...(override.deadline ? { deadline: override.deadline } : {}),
+    source: {
+      labels, confirmed: !step.to_verify, citations: (step.required ?? []).map((r) => ({ label: r.label as SourceLabel, by: r.by, text: r.text })), sources: step.links ?? [],
+      ...(step.best_practice ? { bestPractice: step.best_practice } : {}), ...(step.human_signature ? { humanSignature: true } : {}), ...(step.to_verify_items?.length ? { openItems: step.to_verify_items } : {}),
+    },
+    next,
+    ...(override.onEnter ? { onEnter: override.onEnter } : {}), ...(override.onComplete ? { onComplete: override.onComplete } : {}), ...(override.task ? { task: override.task } : {}),
+    ...(override.exclusive ? { exclusive: true } : {}), ...(override.ends ? { ends: override.ends } : step.shape === 'end' ? { ends: 'phase' as const } : {}), ...(override.clock ? { clock: override.clock } : {}),
+    guidance: {
+      datasetId: step.id, shape: step.shape, datasetLane: step.lane, who: step.who ?? '', originalTitle: step.title, platformDoes: step.platform ?? [], personDoes: step.human ?? [], inputs: step.inputs ?? [], outputs: step.outputs ?? [],
+      timing: step.timing ?? [], electronicOptions: step.electronic ?? [], build: step.tech ?? {}, ...(conversionNotes.length ? { conversionNote: conversionNotes.join(' ') } : {}),
+    },
+    layout: { col: step.col, row: step.sub },
+  };
+  steps.push(def);
+}
+
+const phases: PhaseDef[] = raw.phases.map((p) => ({
+  key: p.id, n: p.n, title: agencyWords(p.title), summary: agencyWords(p.summary), mode: phaseSetup[p.id]!.mode, entry: phaseSetup[p.id]!.entry,
+  ...(phaseSetup[p.id]!.startsWith ? { startsWith: phaseSetup[p.id]!.startsWith } : {}), ...(phaseSetup[p.id]!.startTriggers ? { startTriggers: phaseSetup[p.id]!.startTriggers } : {}),
+  lifecycleItems: p.lifecycle_items, leadsTo: raw.phase_links.filter(([from]) => from === p.id).map(([, to]) => to),
+}));
+
+const CONVERSION_NOTES = [
+  raw.meta.note ?? '',
+  'The workflow is illustrative. It is not confirmed by CenCal Health. Nothing here implies a contract, acceptance, endorsement, connection, enrollment or approval.',
+  'Steps and deadlines marked “to verify” are not confirmed. The software shows them as guidance and never presents them as rules.',
+  'SupportSync choices made when turning the chart into a running workflow: which steps a person ticks off and which complete from a record; who answers a decision that the chart gives to the plan, the member or the software; phases 8, 10 and 11 run as standing routines; phases 9, 12, 13 and 14 can be started more than once. Each such choice is noted on the step.',
+  'People are named for “Named portal user”, “Named user”, “Qualified reviewer” and “Signer” by the agency. Until then that work goes to the supervisor and says so.',
+];
+
+const body: WorkflowBody = {
+  lanes: [
+    { key: 'dhcs', name: 'DHCS', description: raw.lanes.find((l) => l.id === 'dhcs')?.sub, type: 'regulator' },
+    { key: 'plan', name: 'CenCal Health', description: raw.lanes.find((l) => l.id === 'cencal')?.sub, type: 'payer' },
+    { key: 'agency', name: 'Agency staff', description: agencyWords(raw.lanes.find((l) => l.id === 'sos')?.sub ?? ''), type: 'agency' },
+    { key: 'member', name: 'Member', description: raw.lanes.find((l) => l.id === 'member')?.sub, type: 'member' },
+    { key: 'system', name: 'SupportSync', description: agencyWords(raw.lanes.find((l) => l.id === 'platform')?.sub ?? ''), type: 'system' },
+  ],
+  responsibilities, phases, steps, clocks,
+  anchors: { referral_received: 'referral.received_at', assignment: 'subject.assigned_on', enrollment: 'subject.enrolled_on', authorization_decision: 'authorization.decision_on' },
+  context: [
+    { alias: 'authorization', object: 'authorization', linkField: 'episode_id', sort: { field: 'created_at', dir: 'desc' } },
+    { alias: 'last_outreach', object: 'outreach_attempt', linkField: 'episode_id', sort: { field: 'attempted_at', dir: 'desc' } },
+  ],
+  start: [
+    { when: all({ field: 'subject.stage', op: 'eq', value: 'closed' }), skip: true, note: 'The episode is already closed.' },
+    { when: all({ field: 'subject.stage', op: 'eq', value: 'closing' }), step: 'n_reason' },
+    { when: all({ field: 'subject.stage', op: 'eq', value: 'enrolled' }, { field: 'subject.care_plan_done', op: 'is_not_empty' }), step: 'h_work' },
+    { when: all({ field: 'subject.stage', op: 'eq', value: 'enrolled' }, { field: 'subject.assessment_done', op: 'is_not_empty' }), step: 'g_timer' },
+    { when: all({ field: 'subject.stage', op: 'eq', value: 'enrolled' }, { field: 'authorization.status', op: 'in', value: ['approved', 'partial'] }), step: 'f_task' },
+    { when: all({ field: 'subject.stage', op: 'eq', value: 'enrolled' }), step: 'e_packet' },
+    { when: all({ field: 'subject.stage', op: 'eq', value: 'outreach' }), step: 'c_plan' },
+    { step: 'a_inbox' },
+  ],
+  sources: raw.sources,
+  labelDefinitions: { ...raw.label_definitions, AGENCY: 'Set by the agency.' },
+  notes: CONVERSION_NOTES.filter(Boolean),
+  meta: { dataset: raw.meta, electronicStatus: raw.electronic_status, counts: { phases: phases.length, steps: steps.length, arrows: edges.length, clocks: clocks.length, informationalSteps: informational.size } },
+};
+
+workflowBodySchema.parse(body);
+const problems = validateBody(body);
+if (problems.length) throw new Error(`The converted workflow has problems:\n${problems.join('\n')}`);
+if (steps.length !== 186 || phases.length !== 14) throw new Error(`Expected 14 phases and 186 steps, got ${phases.length} and ${steps.length}`);
+
+const template: WorkflowTemplate = {
+  key: 'cencal_ecm', name: 'CenCal Health ECM', subject: 'episode', programType: 'ecm', payerName: 'CenCal Health', version: `${raw.meta.dataset_version ?? '1.0'} (${raw.meta.date ?? ''})`, status: 'full',
+  description: 'The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.',
+  body,
+};
+writeFileSync(output, `${JSON.stringify(template, null, 1)}\n`);
+const count = (predicate: (s: StepDef) => boolean) => steps.filter(predicate).length;
+console.log(`Wrote ${path.relative(process.cwd(), output)}: ${phases.length} phases, ${steps.length} steps, ${edges.length} arrows (${edges.filter((e) => e.kind === 'loop_back').length} loop-backs, ${edges.filter((e) => e.kind === 'reference').length} reference), ${clocks.length} clocks (${clocks.filter((c) => !c.confirmed).length} not confirmed), ${count((s) => Boolean(s.informational))} informational, ${count((s) => Boolean(s.routine))} routine, ${count((s) => s.completion.mode === 'manual')} ticked off by a person.`);

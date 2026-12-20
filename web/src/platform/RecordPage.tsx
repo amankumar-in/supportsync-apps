@@ -1,13 +1,14 @@
 import { ArrowLeftOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutlined, HistoryOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Badge, Breadcrumb, Button, Card, Col, Collapse, Descriptions, Dropdown, Empty, Result, Row, Skeleton, Steps, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { useDeleteRecord, useRecord, useSaveRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
+import { extrasFor } from '../modules/registry';
 import { ActivityTimeline } from './ActivityTimeline';
 import { FieldValue } from './FieldValue';
 import { ObjectListPage } from './ObjectListPage';
@@ -157,7 +158,12 @@ export function RecordPage({ object: objectProp, extras }: { object?: string; ex
 
   const canEdit = can(`${object}.edit`);
   const canDelete = can(`${object}.delete`);
-  const extra = extras?.(record, def) ?? {};
+  const parts = [...extrasFor(object).map((fn) => fn(record, def)), ...(extras ? [extras(record, def)] : [])];
+  const extra: RecordPageExtras = {
+    actions: parts.some((p) => p.actions) ? parts.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>) : undefined,
+    banner: parts.some((p) => p.banner) ? parts.map((p, i) => <Fragment key={i}>{p.banner}</Fragment>) : undefined,
+    tabs: parts.flatMap((p) => p.tabs ?? []),
+  };
   const highlightFields = def.listColumns.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && f!.key !== def.nameField && !(def.nameTemplate ?? '').includes(`{${f!.key}}`) && f!.key !== def.stageField).slice(0, 5);
   const cloneDefaults = Object.fromEntries(def.fields.filter((f) => !f.readOnly && !f.unique && f.type !== 'autonumber' && !record._masked?.includes(f.key)).map((f) => [f.key, record[f.key]]).filter(([, v]) => v !== null && v !== undefined));
 

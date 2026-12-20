@@ -7,6 +7,7 @@ import { buildTheme } from './theme';
 
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
+const PublicLeadFormPage = lazy(() => import('./pages/PublicLeadFormPage').then((m) => ({ default: m.PublicLeadFormPage })));
 const AcceptInvitePage = lazy(() => import('./pages/AcceptInvitePage').then((m) => ({ default: m.AcceptInvitePage })));
 
 export type Appearance = 'light' | 'dark' | 'system';
@@ -69,6 +70,7 @@ export function App() {
           <Routes>
             <Route path="/sign-in" element={<SignInPage />} />
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
+            <Route path="/f/:token" element={<PublicLeadFormPage />} />
             <Route path="/*" element={<SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} />} />
           </Routes>
         </Suspense>

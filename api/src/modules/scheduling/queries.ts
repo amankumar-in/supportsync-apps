@@ -1,0 +1,304 @@
+// What the calendar screens ask for: a range of events for many calendars at once, the day agenda,
+// search, a member's appointments, free/busy, find-a-time, next available, trash and work lists.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, notFound } from '../../lib/errors.js';
+import { calendarLevel, calendarsWithLevels, eventAccess, loadCalendars, schedulingSettings } from './access.js';
+import { blockAllows, findTimes, merge, type Interval, type Party, type SuggestedTime } from './availability.js';
+import { busyByParty, busyFor, expandRows, findOccurrence, holidaysBetween, loadEventRow, loadRows, presentAll, TABLE, workingFor, type EventRow, type Instance } from './events.js';
+import { describeRRule } from './rrule.js';
+import { fromLocal, localDate, parseDate, parseTime, startOfDay, toLocal, WEEKDAYS, weekdayOf } from './tz.js';
+
+const MAX_RANGE_DAYS = 400;
+
+export function parseRange(from: unknown, to: unknown, maxDays = MAX_RANGE_DAYS): { from: Date; to: Date } {
+  const a = new Date(String(from)); const b = new Date(String(to));
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || b <= a) throw badRequest('Choose a start and an end for the date range.');
+  if (b.getTime() - a.getTime() > maxDays * 86_400_000) throw badRequest(`Choose a range of ${maxDays} days or less.`);
+  return { from: a, to: b };
+}
+
+export const csvList = (value: unknown): string[] | undefined => {
+  if (Array.isArray(value)) return value.map(String).filter(Boolean);
+  if (typeof value === 'string' && value.trim()) return value.split(',').map((s) => s.trim()).filter(Boolean);
+  return undefined;
+};
+
+export interface EventQuery {
+  from: Date; to: Date;
+  calendarIds?: string[]; staffIds?: string[]; resourceIds?: string[]; memberIds?: string[]; siteIds?: string[]; statuses?: string[]; kinds?: string[]; typeIds?: string[];
+  include?: string[];
+  /** Leave out events the viewer declined (their "show declined events" setting). */
+  hideDeclined?: boolean;
+}
+
+/** Tasks with a due date in the range, for the people shown (or the viewer). Read from the task record type. */
+async function tasksInRange(ctx: Ctx, fromDate: string, toDate: string, staffIds?: string[]): Promise<Array<Record<string, unknown>>> {
+  const assignees = ctx.can('task.view') ? (staffIds?.length ? staffIds : [ctx.user.id]) : [ctx.user.id];
+  const rows = await query<{ id: string; subject: string; status: string; priority: string | null; due_date: string; due_time: string | null; assignee_id: string | null; member_id: string | null; type: string | null }>(
+    `select id, subject, status, priority, due_date, due_time, assignee_id, member_id, type from o_task where agency_id = $1 and deleted_at is null and due_date >= $2::date and due_date <= $3::date and assignee_id = any($4::text[]) order by due_date, due_time nulls first limit 2000`,
+    [ctx.agency.id, fromDate, toDate, assignees]);
+  const tz = ctx.agency.timezone;
+  return rows.map((t) => {
+    const time = t.due_time ? parseTime(t.due_time) : null;
+    const start = time ? fromLocal({ ...parseDate(t.due_date), h: time.h, mi: time.mi, s: 0 }, tz) : null;
+    return { id: `task_${t.id}`, task_id: t.id, kind: 'task', title: t.subject, status: t.status, priority: t.priority, all_day: !time, start_date: t.due_date, end_date: t.due_date,
+      start_at: (start ?? startOfDay(t.due_date, tz)).toISOString(), end_at: (start ? new Date(start.getTime() + 30 * 60000) : new Date(startOfDay(t.due_date, tz).getTime() + 86_400_000)).toISOString(), staff_id: t.assignee_id, member_id: ctx.can('member.view') ? t.member_id : null, done: ['done', 'cancelled'].includes(t.status) };
+  });
+}
+
+export async function listEvents(ctx: Ctx, q: EventQuery) {
+  const calendars = await calendarsWithLevels(ctx);
+  const visible = new Map(calendars.map((c) => [c.id, c]));
+  const wanted = q.calendarIds ? q.calendarIds.filter((id) => visible.has(id)) : [...visible.keys()];
+  const filters: string[] = []; const params: unknown[] = [];
+  const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
+  if (q.siteIds?.length) filters.push(`t.site_id = any(${p(q.siteIds)}::uuid[])`);
+  if (q.statuses?.length) filters.push(`t.status = any(${p(q.statuses)}::text[])`);
+  if (q.kinds?.length) filters.push(`t.kind = any(${p(q.kinds)}::text[])`);
+  if (q.typeIds?.length) filters.push(`t.appointment_type_id = any(${p(q.typeIds)}::uuid[])`);
+  const rows = wanted.length ? await loadRows(ctx.agency.id, q.from, q.to, { calendarIds: wanted, staffIds: q.staffIds, resourceIds: q.resourceIds, memberIds: q.memberIds, where: filters.length ? filters.join(' and ') : undefined, params }) : [];
+  const expanded = await expandRows(ctx.agency.id, rows, q.from, q.to, ctx.agency.timezone);
+  let instances = expanded.instances;
+  if (q.hideDeclined) instances = instances.filter((i) => !(i.row.attendees ?? []).some((a) => a.user_id === ctx.user.id && a.rsvp === 'no'));
+  const events = await presentAll(ctx, instances);
+  const tz = ctx.agency.timezone;
+  const out: Record<string, unknown> = { events, skipped_holidays: expanded.skippedHolidays, range: { from: q.from.toISOString(), to: q.to.toISOString() } };
+  const include = new Set(q.include ?? ['holidays']);
+  const fromDate = localDate(q.from, tz); const toDate = localDate(q.to.getTime() - 1, tz);
+  if (include.has('holidays')) out.holidays = (await holidaysBetween(ctx.agency.id, fromDate, toDate)).map((h) => ({ id: `holiday_${h.id}_${h.date}`, holiday_id: h.id, kind: 'holiday', title: h.name, all_day: true, start_date: h.date, end_date: h.date, closed: h.closed, site_id: h.site_id }));
+  if (include.has('tasks')) out.tasks = await tasksInRange(ctx, fromDate, toDate, q.staffIds);
+  if (include.has('working_hours') && q.staffIds?.length) {
+    const working = await workingFor(ctx.agency.id, q.staffIds, q.from, q.to, tz);
+    out.working_hours = Object.fromEntries(Object.entries(working).map(([id, blocks]) => [id, blocks ? blocks.map((b) => ({ start: new Date(b.start).toISOString(), end: new Date(b.end).toISOString(), location: b.block.location ?? null, site_id: b.block.site_id ?? null })) : null]));
+  }
+  return out;
+}
+
+/** One event with everything the editor needs: the series it belongs to and a plain description of how it repeats. */
+export async function getEvent(ctx: Ctx, id: string, occurrence?: string | null) {
+  const row = await loadEventRow(ctx.agency.id, id);
+  if (!row) throw notFound('Calendar entry');
+  let instance: Instance = { row, start: row.start_at, end: row.end_at, key: null, seriesId: row.rrule ? row.id : row.series_id && row.original_start ? row.series_id : null, exception: Boolean(row.series_id && row.original_start) };
+  if (row.rrule && occurrence) {
+    const one = findOccurrence(row, occurrence, ctx.agency.timezone);
+    if (!one || (row.exdates ?? []).includes(occurrence)) throw notFound('That occurrence of the repeating entry');
+    instance = { row, start: one.start, end: one.end, key: occurrence, seriesId: row.id, exception: false };
+  }
+  const [event] = await presentAll(ctx, [instance]);
+  if (!event) throw notFound('Calendar entry');
+  const master = row.rrule ? row : row.series_id ? await loadEventRow(ctx.agency.id, row.series_id) : null;
+  const series = master?.rrule ? { id: master.id, rrule: master.rrule, description: describeRRule(master.rrule, toLocal(master.start_at, master.time_zone || ctx.agency.timezone)), start_at: master.start_at.toISOString(), end_at: master.end_at.toISOString(), exdates: master.exdates ?? [], version: master.updated_at.toISOString() } : null;
+  return { event, series };
+}
+
+export async function agenda(ctx: Ctx, date: string, days: number, staffIds: string[] | undefined, calendarIds?: string[]) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw badRequest('Choose a date.');
+  const tz = (ctx.membership.preferences.calendar as { time_zone?: string } | undefined)?.time_zone || ctx.agency.timezone;
+  const from = startOfDay(date, tz);
+  const span = Math.min(Math.max(1, days), 62);
+  const lastDay = new Date(Date.parse(`${date}T00:00:00Z`) + span * 86_400_000).toISOString().slice(0, 10);
+  const to = startOfDay(lastDay, tz);
+  const data = await listEvents(ctx, { from, to, staffIds: staffIds ?? (calendarIds ? undefined : [ctx.user.id]), calendarIds, include: ['holidays', 'tasks'] });
+  const byDay = new Map<string, { date: string; events: unknown[]; tasks: unknown[]; holidays: unknown[] }>();
+  for (let i = 0; i < span; i++) { const d = new Date(Date.parse(`${date}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10); byDay.set(d, { date: d, events: [], tasks: [], holidays: [] }); }
+  for (const e of data.events as Array<Record<string, unknown>>) {
+    const first = localDate(new Date(Math.max(new Date(String(e.start_at)).getTime(), from.getTime())), tz);
+    const last = localDate(new Date(String(e.end_at)).getTime() - 1, tz);
+    for (const [d, bucket] of byDay) if (d >= first && d <= last) bucket.events.push(e);
+  }
+  for (const t of (data.tasks ?? []) as Array<Record<string, unknown>>) byDay.get(String(t.start_date))?.tasks.push(t);
+  for (const h of (data.holidays ?? []) as Array<Record<string, unknown>>) byDay.get(String(h.start_date))?.holidays.push(h);
+  return { time_zone: tz, days: [...byDay.values()] };
+}
+
+/** A printable list for one day: CSV text with one row per entry. */
+export function daySheetCsv(days: Array<{ date: string; events: unknown[] }>, tz: string): string {
+  const cell = (v: unknown) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const time = (iso: unknown) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(String(iso)));
+  const lines = [['Date', 'Start', 'End', 'Title', 'Member', 'Staff', 'Type', 'Status', 'Where', 'Room'].join(',')];
+  for (const day of days) {
+    for (const e of day.events as Array<Record<string, unknown>>) {
+      const labels = (e._labels ?? {}) as Record<string, unknown>;
+      lines.push([day.date, e.all_day ? 'All day' : time(e.start_at), e.all_day ? '' : time(e.end_at), e.title, labels.member_id, labels.staff_id, labels.appointment_type_id, String(e.status ?? '').replace(/_/g, ' '), labels.site_id ?? String(e.location_type ?? '').replace(/_/g, ' '), labels.room_id].map(cell).join(','));
+    }
+  }
+  return lines.join('\r\n') + '\r\n';
+}
+
+export interface SearchInput { q?: string; member_id?: string; staff_id?: string; appointment_type_id?: string; status?: string[]; kind?: string[]; site_id?: string; from?: string; to?: string; limit?: number }
+
+export async function searchEvents(ctx: Ctx, input: SearchInput) {
+  const at = now();
+  const from = input.from ? new Date(input.from) : new Date(at.getTime() - 365 * 86_400_000);
+  const to = input.to ? new Date(input.to) : new Date(at.getTime() + 365 * 86_400_000);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) throw badRequest('Choose a valid date range.');
+  if (to.getTime() - from.getTime() > 3 * 366 * 86_400_000) throw badRequest('Search three years or less at a time.');
+  const calendars = await calendarsWithLevels(ctx);
+  const filters: string[] = []; const params: unknown[] = [];
+  const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
+  const text = input.q?.trim();
+  if (text) {
+    const like = p(`%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    const parts = [`t.title ilike ${like}`, `t.description ilike ${like}`, `t.address ilike ${like}`, `t.location_notes ilike ${like}`,
+      `exists (select 1 from "user" u where u.id = t.staff_id and u.name ilike ${like})`, `exists (select 1 from o_site s where s.id = t.site_id and s.name ilike ${like})`,
+      `exists (select 1 from o_appointment_type y where y.id = t.appointment_type_id and y.name ilike ${like})`];
+    if (ctx.can('member.view')) parts.push(`exists (select 1 from o_member m where m.id = t.member_id and (m.first_name || ' ' || m.last_name ilike ${like} or m.last_name || ', ' || m.first_name ilike ${like} or m.preferred_name ilike ${like} or m.number ilike ${like}))`);
+    filters.push(`(${parts.join(' or ')})`);
+  }
+  if (input.appointment_type_id) filters.push(`t.appointment_type_id = ${p(input.appointment_type_id)}::uuid`);
+  if (input.site_id) filters.push(`t.site_id = ${p(input.site_id)}::uuid`);
+  if (input.status?.length) filters.push(`t.status = any(${p(input.status)}::text[])`);
+  if (input.kind?.length) filters.push(`t.kind = any(${p(input.kind)}::text[])`);
+  const rows = await loadRows(ctx.agency.id, from, to, { calendarIds: calendars.map((c) => c.id), staffIds: input.staff_id ? [input.staff_id] : undefined, memberIds: input.member_id ? [input.member_id] : undefined, where: filters.length ? filters.join(' and ') : undefined, params });
+  const limit = Math.min(Math.max(1, input.limit ?? 100), 500);
+  const { instances } = await expandRows(ctx.agency.id, rows, from, to, ctx.agency.timezone, { perSeriesLimit: 200 });
+  // Private events the viewer only sees as "Busy" never match a text search.
+  const presented = (await presentAll(ctx, instances)).filter((e) => !text || e.access === 'details');
+  // Closest to today first: upcoming in order, then the past going backwards.
+  const upcoming = presented.filter((e) => new Date(String(e.end_at)) >= at);
+  const past = presented.filter((e) => new Date(String(e.end_at)) < at).reverse();
+  return { total: presented.length, events: [...upcoming, ...past].slice(0, limit) };
+}
+
+export async function memberAppointments(ctx: Ctx, memberId: string, limit = 25) {
+  const at = now();
+  const from = new Date(at.getTime() - 2 * 365 * 86_400_000); const to = new Date(at.getTime() + 365 * 86_400_000);
+  const rows = await loadRows(ctx.agency.id, from, to, { memberIds: [memberId], where: `t.kind = 'appointment'` });
+  const { instances } = await expandRows(ctx.agency.id, rows, from, to, ctx.agency.timezone, { perSeriesLimit: 200 });
+  const shown = await presentAll(ctx, instances);
+  const live = (e: Record<string, unknown>) => !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'cancelled'].includes(String(e.status));
+  const upcoming = shown.filter((e) => new Date(String(e.start_at)) >= at);
+  const past = shown.filter((e) => new Date(String(e.start_at)) < at).reverse();
+  const count = (status: string) => shown.filter((e) => e.status === status).length;
+  return { next: upcoming.find(live) ?? null, previous: past.find((e) => live(e) && e.status !== 'no_show') ?? null, upcoming: upcoming.slice(0, limit), past: past.slice(0, limit),
+    counts: { completed: count('completed'), no_show: count('no_show'), cancelled: count('cancelled_by_member') + count('cancelled_by_agency'), late_cancel: shown.filter((e) => e.late_cancel === true).length } };
+}
+
+const isoIntervals = (list: Interval[]) => list.map((i) => ({ start: new Date(i.start).toISOString(), end: new Date(i.end).toISOString() }));
+
+/** When each person and room is busy. Only times are returned, never what the events are. */
+export async function freeBusy(ctx: Ctx, input: { from: Date; to: Date; staffIds: string[]; resourceIds: string[] }) {
+  const busy = await busyFor(ctx.agency.id, ctx.agency.timezone, { staffIds: input.staffIds, resourceIds: input.resourceIds }, input.from, input.to);
+  const clip = (list: Interval[]) => merge(list.map((i) => ({ start: Math.max(i.start, input.from.getTime()), end: Math.min(i.end, input.to.getTime()) })));
+  const staff = busyByParty(busy.filter((b) => b.kind !== 'out_of_office'), input.staffIds, (e) => e.staff_ids);
+  const away = busyByParty(busy.filter((b) => b.kind === 'out_of_office'), input.staffIds, (e) => e.staff_ids);
+  const rooms = busyByParty(busy, input.resourceIds, (e) => e.resource_ids);
+  const working = await workingFor(ctx.agency.id, input.staffIds, input.from, input.to, ctx.agency.timezone);
+  return {
+    staff: Object.fromEntries(input.staffIds.map((id) => [id, { busy: isoIntervals(clip(staff[id] ?? [])), out_of_office: isoIntervals(clip(away[id] ?? [])), working_hours: working[id] ? isoIntervals(merge(working[id]!)) : null }])),
+    resources: Object.fromEntries(input.resourceIds.map((id) => [id, { busy: isoIntervals(clip(rooms[id] ?? [])) }])),
+  };
+}
+
+export interface FindTimeInput {
+  from: Date; to: Date; duration_minutes: number; required_staff_ids: string[]; optional_staff_ids?: string[];
+  /** Any one of these rooms must be free… */
+  resource_ids?: string[];
+  /** …or: any active room matching this description. */
+  room?: { site_id?: string | null; min_capacity?: number | null; features?: string[] } | null;
+  appointment_type_id?: string | null; program_id?: string | null; site_id?: string | null; modality?: string | null;
+  step_minutes?: number; limit?: number; weekdays?: string[]; time_from?: string | null; time_to?: string | null; ignore_event_id?: string | null; ignore_working_hours?: boolean; spread?: boolean;
+}
+
+export async function findTime(ctx: Ctx, input: FindTimeInput): Promise<{ suggestions: Array<SuggestedTime & { start_at: string; end_at: string }>; rooms: Record<string, string> }> {
+  if (!input.required_staff_ids.length && !input.resource_ids?.length) throw badRequest('Choose at least one person or room.');
+  if (!(input.duration_minutes >= 5 && input.duration_minutes <= 1440)) throw badRequest('The length must be between 5 minutes and 24 hours.');
+  const tz = ctx.agency.timezone;
+  let roomIds = input.resource_ids ?? [];
+  const roomNames: Record<string, string> = {};
+  if (input.room) {
+    const rooms = await query<{ id: string; name: string }>(
+      `select id, name from o_schedule_resource where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' and type = 'room' and ($2::uuid is null or site_id = $2::uuid) and ($3::numeric is null or capacity >= $3::numeric) and ($4::text[] is null or features @> $4::text[]) order by capacity nulls last, name`,
+      [ctx.agency.id, input.room.site_id ?? null, input.room.min_capacity ?? null, input.room.features?.length ? input.room.features : null]);
+    roomIds = rooms.map((r) => r.id);
+    if (!roomIds.length) return { suggestions: [], rooms: {} };
+  }
+  if (roomIds.length) for (const r of await query<{ id: string; name: string }>(`select id, name from o_schedule_resource where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, roomIds])) roomNames[r.id] = r.name;
+  const everyone = [...new Set([...input.required_staff_ids, ...(input.optional_staff_ids ?? [])])];
+  const busy = await busyFor(ctx.agency.id, tz, { staffIds: everyone, resourceIds: roomIds }, new Date(input.from.getTime() - 6 * 3_600_000), new Date(input.to.getTime() + 6 * 3_600_000), { excludeIds: input.ignore_event_id ? [input.ignore_event_id] : [] });
+  const working = input.ignore_working_hours ? {} : await workingFor(ctx.agency.id, everyone, input.from, input.to, tz);
+  const [type] = input.appointment_type_id ? await query<{ buffer_before: number | null; buffer_after: number | null }>(`select buffer_before, buffer_after from o_appointment_type where agency_id = $1 and id = $2`, [ctx.agency.id, input.appointment_type_id]) : [];
+  const want = { appointment_type_id: input.appointment_type_id, program_id: input.program_id, site_id: input.site_id, modality: input.modality };
+  // Closed holidays, and any day-of-week / time-of-day limits, are taken out for everyone.
+  const blocked: Interval[] = [];
+  for (const h of await holidaysBetween(ctx.agency.id, localDate(input.from, tz), localDate(input.to, tz))) if (h.closed) blocked.push({ start: startOfDay(h.date, tz).getTime(), end: startOfDay(h.date, tz).getTime() + 25 * 3_600_000 });
+  let allowed: Interval[] | null = null;
+  if (input.weekdays?.length || input.time_from || input.time_to) {
+    allowed = [];
+    const s = parseTime(input.time_from ?? '00:00'); const e = input.time_to ? parseTime(input.time_to) : { h: 24, mi: 0 };
+    for (let day = startOfDay(localDate(input.from, tz), tz).getTime(); day < input.to.getTime(); ) {
+      const date = localDate(day + 12 * 3_600_000, tz); const d = parseDate(date);
+      if (!input.weekdays?.length || input.weekdays.includes(WEEKDAYS[weekdayOf(d.y, d.m, d.d)]!)) {
+        allowed.push({ start: fromLocal({ ...d, h: s.h, mi: s.mi, s: 0 }, tz).getTime(), end: e.h === 24 ? startOfDay(date, tz).getTime() + 86_400_000 : fromLocal({ ...d, h: e.h, mi: e.mi, s: 0 }, tz).getTime() });
+      }
+      day = startOfDay(new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10), tz).getTime();
+    }
+  }
+  const party = (id: string): Party => {
+    const blocks = working[id];
+    let hours: Interval[] | null = blocks ? blocks.filter((b) => blockAllows(b.block, want)).map((b) => ({ start: b.start, end: b.end })) : null;
+    if (allowed) hours = hours ? hours.flatMap((h) => allowed!.map((a) => ({ start: Math.max(h.start, a.start), end: Math.min(h.end, a.end) })).filter((x) => x.end > x.start)) : allowed;
+    return { id, working: hours, busy: [...busy.filter((b) => b.staff_ids.includes(id)).map((b) => ({ start: b.start, end: b.end })), ...blocked] };
+  };
+  const required = input.required_staff_ids.length ? input.required_staff_ids.map(party) : [{ id: 'anyone', busy: blocked, working: allowed }];
+  const suggestions = findTimes({
+    from: input.from.getTime(), to: input.to.getTime(), durationMin: input.duration_minutes, stepMin: input.step_minutes ?? 15, required, optional: (input.optional_staff_ids ?? []).map(party),
+    rooms: roomIds.length ? roomIds.map((id) => ({ id, busy: busy.filter((b) => b.resource_ids.includes(id)).map((b) => ({ start: b.start, end: b.end })) })) : undefined,
+    limit: Math.min(input.limit ?? 10, 100), notBefore: now().getTime(), bufferBeforeMin: Number(type?.buffer_before ?? 0), bufferAfterMin: Number(type?.buffer_after ?? 0), spreadTz: input.spread === false ? undefined : tz,
+  });
+  return { suggestions: suggestions.map((s) => ({ ...s, start_at: new Date(s.start).toISOString(), end_at: new Date(s.end).toISOString() })), rooms: roomNames };
+}
+
+/** The next open times for an appointment type, staff member by staff member. */
+export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: string | null; staff_ids?: string[]; site_id?: string | null; modality?: string | null; language?: string | null; weekdays?: string[]; time_from?: string | null; time_to?: string | null; from?: string; days?: number; duration_minutes?: number; per_staff?: number }) {
+  const [type] = input.appointment_type_id ? await query<{ default_duration: number; allowed_staff: string[] | null }>(`select default_duration, allowed_staff from o_appointment_type where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, input.appointment_type_id]) : [];
+  let staffIds = input.staff_ids?.length ? input.staff_ids : type?.allowed_staff?.length ? type.allowed_staff : [];
+  const people = await query<{ user_id: string; name: string; languages: string[] }>(
+    `select m.user_id, u.name, m.languages from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' ${staffIds.length ? 'and m.user_id = any($2::text[])' : `and exists (select 1 from o_staff_availability a where a.agency_id = m.agency_id and a.staff_id = m.user_id and a.deleted_at is null)`} order by u.name`,
+    staffIds.length ? [ctx.agency.id, staffIds] : [ctx.agency.id]);
+  const language = input.language?.toLowerCase();
+  const matching = language ? people.filter((p) => (p.languages ?? []).some((l) => l.toLowerCase() === language)) : people;
+  staffIds = matching.map((p) => p.user_id).slice(0, 40);
+  const from = input.from ? new Date(input.from) : now();
+  const to = new Date(from.getTime() + Math.min(Math.max(1, input.days ?? 30), 120) * 86_400_000);
+  const duration = input.duration_minutes ?? Number(type?.default_duration ?? 60);
+  const results = [];
+  for (const staff of staffIds) {
+    const found = await findTime(ctx, { from, to, duration_minutes: duration, required_staff_ids: [staff], appointment_type_id: input.appointment_type_id, site_id: input.site_id, modality: input.modality, weekdays: input.weekdays, time_from: input.time_from, time_to: input.time_to, limit: input.per_staff ?? 5, step_minutes: 15 });
+    results.push({ staff_id: staff, staff_name: matching.find((p) => p.user_id === staff)?.name ?? null, slots: found.suggestions.map((s) => ({ start_at: s.start_at, end_at: s.end_at })) });
+  }
+  results.sort((a, b) => (a.slots[0]?.start_at ?? '9').localeCompare(b.slots[0]?.start_at ?? '9'));
+  return { duration_minutes: duration, staff: results };
+}
+
+/** Deleted entries from the last 30 days that the viewer could change. */
+export async function trash(ctx: Ctx): Promise<Array<Record<string, unknown>>> {
+  const rows = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is not null and deleted_at > $2 order by deleted_at desc limit 500`, [ctx.agency.id, new Date(now().getTime() - 30 * 86_400_000)]);
+  const calendars = new Map((await loadCalendars(ctx.agency.id)).map((c) => [c.id, c]));
+  const mine = rows.filter((r) => { const c = calendars.get(r.calendar_id); return c && eventAccess(ctx, calendarLevel(ctx, c), r).edit; });
+  const shown = await presentAll(ctx, mine.map((row) => ({ row, start: row.start_at, end: row.end_at, key: null, seriesId: row.series_id, exception: Boolean(row.original_start) })));
+  return shown.map((e): Record<string, unknown> => ({ ...e, deleted_at: mine.find((r) => r.id === e.id)?.deleted_at ?? null }));
+}
+
+/** Completed appointments with a member that still have no signed note after the agency's number of days. */
+export async function missingNotes(ctx: Ctx, staffId?: string | null) {
+  const settings = schedulingSettings(ctx.agency);
+  const cutoff = new Date(now().getTime() - settings.missing_note_days * 86_400_000);
+  const rows = await query<EventRow>(
+    `select t.* from ${TABLE} t left join o_note n on n.id = t.note_id and n.deleted_at is null
+      where t.agency_id = $1 and t.deleted_at is null and t.kind = 'appointment' and t.status = 'completed' and t.member_id is not null and t.rrule is null and t.end_at < $2 and t.end_at > $3
+        and (n.id is null or n.status not in ('signed', 'amended')) ${staffId ? 'and t.staff_id = $4' : ''} order by t.end_at limit 500`,
+    staffId ? [ctx.agency.id, cutoff, new Date(now().getTime() - 365 * 86_400_000), staffId] : [ctx.agency.id, cutoff, new Date(now().getTime() - 365 * 86_400_000)]);
+  const events = (await presentAll(ctx, rows.map((row) => ({ row, start: row.start_at, end: row.end_at, key: null, seriesId: row.series_id, exception: Boolean(row.original_start) })))).filter((e) => e.access === 'details');
+  return { after_days: settings.missing_note_days, not_confirmed: settings.not_confirmed.includes('missing_note_days'), events: events.map((e) => ({ ...e, days_since: Math.floor((now().getTime() - new Date(String(e.end_at)).getTime()) / 86_400_000) })) };
+}
+
+/** Things waiting for a decision: online booking requests, and time off to approve. */
+export async function pendingRequests(ctx: Ctx) {
+  const at = now();
+  const rows = await loadRows(ctx.agency.id, at, new Date(at.getTime() + 365 * 86_400_000), { where: `(t.status = 'requested' or (t.kind = 'out_of_office' and t.approval_status = 'pending'))` });
+  const shown = await presentAll(ctx, rows.map((row) => ({ row, start: row.start_at, end: row.end_at, key: null, seriesId: row.rrule ? row.id : null, exception: false })));
+  return { booking_requests: shown.filter((e) => e.status === 'requested' && e.can_edit), time_off: shown.filter((e) => e.kind === 'out_of_office' && e.approval_status === 'pending') };
+}

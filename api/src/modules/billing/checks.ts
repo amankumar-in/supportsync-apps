@@ -1,0 +1,194 @@
+// The rules a charge must pass before it can go on a claim, and how a code is chosen for a note.
+// Everything here is plain calculation on facts handed in, so each rule can be tested on its own.
+// A charge that fails is held with a reason a person can act on; nothing is guessed or defaulted.
+import type { FilingStatus } from './deadlines.js';
+
+export type Verdict = 'accepted' | 'warn' | 'review' | 'refused';
+export type FindingLevel = 'refuse' | 'hold' | 'warning' | 'info';
+
+export interface Finding {
+  /** Stable key for the rule, used for overrides and reports. */
+  code: string;
+  level: FindingLevel;
+  /** Value of the "Hold reason" dropdown list this maps to. */
+  reason: string;
+  message: string;
+  /** Who usually fixes it. */
+  owner: string;
+  /** A person with billing rights may accept this and release the charge. */
+  overridable?: boolean;
+  overridden?: boolean;
+}
+
+export interface RateFacts {
+  id: string; service_code: string; modifiers: string[]; staff_classification: string | null; telehealth: boolean; outreach: boolean;
+  amount: number | null; charge_amount: number | null; payment_basis: string; max_units_per_day: number | null; max_units_per_month: number | null;
+  effective_from: string; effective_to: string | null;
+}
+
+export interface CodeRow { code: string; modifiers: string[]; staff_classification: string | null; telehealth: boolean; outreach: boolean; auto_select: boolean; unit_rule: string | null; program_type: string | null; active: boolean }
+
+export interface CodingFacts { date: string; classification: string | null; telehealth: boolean; outreach: boolean; code?: string | null; modifiers?: string[] | null; programType?: string | null }
+
+const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join(',') === [...b].sort().join(',');
+const inForce = (r: { effective_from: string; effective_to: string | null }, date: string) => r.effective_from <= date && (!r.effective_to || r.effective_to >= date);
+
+/**
+ * Picks the contract rate for a service. When the note names a code, only that code's rates are
+ * considered. Otherwise the staff classification, contact method and phase choose the row.
+ */
+export function selectRate(rates: RateFacts[], f: CodingFacts): { rate: RateFacts | null; why: string } {
+  const current = rates.filter((r) => inForce(r, f.date));
+  if (f.code) {
+    const forCode = current.filter((r) => r.service_code === f.code);
+    if (!forCode.length) return { rate: null, why: `The contract has no rate for ${f.code} on ${f.date}.` };
+    if (f.modifiers?.length) {
+      const exact = forCode.find((r) => sameSet(r.modifiers, f.modifiers!));
+      return exact ? { rate: exact, why: 'Code and modifiers from the note.' } : { rate: null, why: `The contract has no rate for ${f.code} with modifiers ${f.modifiers.join(', ')}.` };
+    }
+    const match = forCode.filter((r) => r.telehealth === f.telehealth && r.outreach === f.outreach && (!r.staff_classification || r.staff_classification === f.classification));
+    if (match.length) return { rate: match.sort((a, b) => Number(Boolean(b.staff_classification)) - Number(Boolean(a.staff_classification)))[0]!, why: 'Code from the note; modifiers from the contact method and phase.' };
+    return forCode.length === 1 ? { rate: forCode[0]!, why: 'Code from the note.' } : { rate: null, why: `The contract has more than one rate for ${f.code} and none fits this contact.` };
+  }
+  if (!f.classification) return { rate: null, why: 'The staff member has no classification (clinical or non-clinical), so a code cannot be chosen.' };
+  const match = current.filter((r) => r.staff_classification === f.classification && r.telehealth === f.telehealth && r.outreach === f.outreach);
+  if (match.length === 1) return { rate: match[0]!, why: describeChoice(f) };
+  if (!match.length) return { rate: null, why: `The contract has no rate for ${describeChoice(f).toLowerCase()}` };
+  return { rate: null, why: `The contract has ${match.length} rates that fit ${describeChoice(f).toLowerCase()} Put the code on the note.` };
+}
+
+/** When the contract has no rate, the code library can still say how the service is reported. */
+export function selectCode(codes: CodeRow[], f: CodingFacts): CodeRow | null {
+  const active = codes.filter((c) => c.active);
+  if (f.code) {
+    const forCode = active.filter((c) => c.code === f.code);
+    if (f.modifiers?.length) return forCode.find((c) => sameSet(c.modifiers, f.modifiers!)) ?? null;
+    return forCode.find((c) => c.telehealth === f.telehealth && c.outreach === f.outreach && (!c.staff_classification || c.staff_classification === f.classification)) ?? (forCode.length === 1 ? forCode[0]! : null);
+  }
+  if (!f.classification) return null;
+  const match = active.filter((c) => c.auto_select && (!f.programType || c.program_type === f.programType) && c.staff_classification === f.classification && c.telehealth === f.telehealth && c.outreach === f.outreach);
+  return match.length === 1 ? match[0]! : null;
+}
+
+const describeChoice = (f: CodingFacts) => `${f.classification === 'clinical' ? 'Clinical' : 'Non-clinical'} staff, ${f.telehealth ? 'by phone or telehealth' : 'in person'}, ${f.outreach ? 'outreach attempt' : 'enrolled service'}.`;
+
+/** Is this code and modifier combination in the agency's code library? */
+export function codeStatus(codes: CodeRow[], code: string, modifiers: string[]): 'known' | 'unknown_code' | 'unlisted_modifiers' {
+  const forCode = codes.filter((c) => c.active && c.code === code);
+  if (!forCode.length) return 'unknown_code';
+  return forCode.some((c) => sameSet(c.modifiers, modifiers)) ? 'known' : 'unlisted_modifiers';
+}
+
+export interface LineFacts {
+  line: {
+    number?: string | null; service_date: string; service_code: string | null; modifiers: string[]; units: number; minutes: number | null;
+    diagnoses: string[]; staff_classification: string | null; start_time: string | null; end_time: string | null; overrides: string[];
+    is_outreach: boolean; has_note: boolean;
+  };
+  code: 'known' | 'unknown_code' | 'unlisted_modifiers';
+  noteStatus: string | null;
+  payerFound: boolean;
+  contract: { found: boolean; auth_required: boolean; auth_exempt_outreach: boolean; terms_confirmed: boolean; unit_rule: string | null } ;
+  rate: { found: boolean; amountSet: boolean; max_units_per_day: number | null; max_units_per_month: number | null };
+  units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean };
+  coverage: { found: boolean; activeOnDate: boolean; verified: boolean; verifiedActive: boolean | null; otherCoverage: boolean; detail: string };
+  authorization: { found: boolean; inDates: boolean; number: string | null; authorized: number | null; usedByOthers: number; window: string | null };
+  duplicates: string[];
+  overlaps: string[];
+  otherUnitsSameDay: number;
+  otherUnitsSameMonth: number;
+  filing: FilingStatus;
+}
+
+export interface LineCheckResult {
+  verdict: Verdict;
+  /** ready or held. Callers turn "ready" into "encounter only" where the charge is report-only. */
+  status: 'ready' | 'held' | 'non_billable';
+  holdReason: string | null;
+  holdReasons: string[];
+  holdDetail: string | null;
+  findings: Finding[];
+  /** The charge's units count against the authorization. */
+  authCounted: boolean;
+}
+
+export const overridableCodes = ['possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum'];
+
+export function checkLine(f: LineFacts): LineCheckResult {
+  const out: Finding[] = [];
+  const add = (code: string, level: FindingLevel, reason: string, message: string, owner: string) => {
+    const overridable = overridableCodes.includes(code) || level === 'warning';
+    const overridden = overridable && level !== 'warning' && f.line.overrides.includes(code);
+    out.push({ code, level: overridden ? 'info' : level, reason, message, owner, overridable, overridden });
+  };
+  const L = f.line;
+  let authCounted = false;
+
+  if (!L.service_code) add('no_code', 'hold', 'other', 'No procedure code could be chosen for this service. Put the code on the charge or add a matching rate to the contract.', 'Billing specialist');
+  else if (f.code === 'unknown_code') add('unknown_code', 'refuse', 'other', `Procedure code ${L.service_code} is not in the agency’s code library. Add it under Service codes if it is a real code for this program.`, 'Billing specialist');
+  else if (f.code === 'unlisted_modifiers') add('unlisted_modifiers', 'refuse', 'other', `${L.service_code} with ${L.modifiers.length ? `modifiers ${L.modifiers.join(', ')}` : 'no modifier'} is not a listed combination in the code library.`, 'Billing specialist');
+
+  if (L.has_note && !['signed', 'amended'].includes(f.noteStatus ?? '')) add('note_not_signed', 'hold', 'note_not_signed', 'The note for this service is not signed yet.', 'Staff member who wrote the note');
+  if (!L.staff_classification) add('missing_staff_classification', 'hold', 'missing_staff_classification', 'The staff member has no classification (clinical or non-clinical). Set it on their user record.', 'Supervisor');
+  if (!L.diagnoses.length) add('missing_diagnosis', 'hold', 'missing_diagnosis', 'No diagnosis code is on this charge.', 'Billing specialist');
+
+  if (!f.payerFound) add('no_payer', 'hold', 'coverage_not_verified', 'No payer was found for this member on the date of service. Add their coverage.', 'Intake coordinator');
+  else {
+    if (!f.coverage.found || !f.coverage.activeOnDate) add('coverage_inactive', 'hold', 'coverage_inactive_on_date_of_service', f.coverage.detail || `The member has no active coverage with this payer on ${L.service_date}.`, 'Intake coordinator');
+    else if (f.coverage.verified && f.coverage.verifiedActive === false) add('coverage_inactive', 'hold', 'coverage_inactive_on_date_of_service', f.coverage.detail || `The latest eligibility check says coverage was not active on ${L.service_date}.`, 'Intake coordinator');
+    else if (!f.coverage.verified) add('coverage_not_verified', 'hold', 'coverage_not_verified', f.coverage.detail || `Coverage has not been verified for ${L.service_date}. Run an eligibility check.`, 'Intake coordinator');
+    if (f.coverage.otherCoverage) add('other_coverage', 'warning', 'other', 'The member has other health coverage. Check whether it must be billed first.', 'Billing specialist');
+  }
+
+  if (!f.contract.found) add('no_contract', 'hold', 'rate_not_set', 'No contract with this payer covers this program on the date of service.', 'Agency administrator');
+  else {
+    if (!f.rate.found || !f.rate.amountSet) add('rate_not_set', 'hold', 'rate_not_set', f.rate.found ? 'The contract rate for this service is empty or zero. Enter the rate from the signed contract.' : 'The contract has no rate for this code and modifiers on the date of service.', 'Agency administrator');
+    if (!f.units.ruleKnown) add('unit_rule_missing', 'hold', 'other', 'The contract does not say how minutes become units. Set the unit rule on the contract.', 'Agency administrator');
+    if (!f.contract.terms_confirmed) add('terms_not_confirmed', 'warning', 'other', 'The contract terms have not been confirmed against the signed contract.', 'Agency administrator');
+
+    const needsAuth = f.contract.auth_required && !(L.is_outreach && f.contract.auth_exempt_outreach);
+    if (needsAuth) {
+      if (!f.authorization.found) add('no_authorization', 'hold', 'no_authorization', 'No approved authorization covers this service.', 'Lead care manager');
+      else if (!f.authorization.inDates) add('outside_authorization_dates', 'hold', 'outside_authorization_dates', `The date of service is outside the authorization’s dates${f.authorization.window ? ` (${f.authorization.window})` : ''}.`, 'Lead care manager');
+      else if (f.authorization.authorized !== null && f.authorization.usedByOthers + L.units > f.authorization.authorized) {
+        const left = Math.max(0, f.authorization.authorized - f.authorization.usedByOthers);
+        add('authorization_units_used_up', 'hold', 'authorization_units_used_up', `Authorization ${f.authorization.number ?? ''} has ${left} of ${f.authorization.authorized} units left and this charge needs ${L.units}.`.replace('  ', ' '), 'Lead care manager');
+      } else authCounted = true;
+    } else if (f.authorization.found && f.authorization.inDates && (f.authorization.authorized === null || f.authorization.usedByOthers + L.units <= f.authorization.authorized)) authCounted = true;
+  }
+
+  if (f.units.needsMinutes) add('minutes_missing', 'hold', 'other', 'This contract counts units from minutes, and the note has no minutes.', 'Staff member who wrote the note');
+  if (f.duplicates.length) add('possible_duplicate', 'hold', 'possible_duplicate', `Same member, date, code and modifiers as ${f.duplicates.join(', ')}. If these were separate contacts, confirm and release.`, 'Billing specialist');
+  if (f.overlaps.length) add('possible_overlap', 'hold', 'possible_overlap_with_another_program', `The time overlaps a service in another program (${f.overlaps.join(', ')}).`, 'Supervisor');
+  if (f.rate.max_units_per_day !== null && f.otherUnitsSameDay + L.units > f.rate.max_units_per_day) add('daily_maximum', 'hold', 'other', `This brings the day to ${f.otherUnitsSameDay + L.units} units; the contract allows ${f.rate.max_units_per_day} a day for this code.`, 'Billing specialist');
+  if (f.rate.max_units_per_month !== null && f.otherUnitsSameMonth + L.units > f.rate.max_units_per_month) add('monthly_maximum', 'hold', 'other', `This brings the month to ${f.otherUnitsSameMonth + L.units} units; the contract allows ${f.rate.max_units_per_month} a month for this code.`, 'Billing specialist');
+
+  if (f.filing.state === 'past') add('past_timely_filing', 'hold', 'past_timely_filing', f.filing.message, 'Billing specialist');
+  else if (f.filing.state === 'reduced') add('late_filing_reduction', 'warning', 'past_timely_filing', f.filing.message, 'Billing specialist');
+  else if (f.filing.state === 'due_soon') add('filing_due_soon', 'warning', 'other', f.filing.message, 'Billing specialist');
+  else if (f.filing.state === 'no_rule') add('no_filing_rule', 'warning', 'other', f.filing.message, 'Agency administrator');
+
+  if (f.units.notReportable && !f.units.needsMinutes) {
+    return { verdict: 'refused', status: 'non_billable', holdReason: null, holdReasons: [], holdDetail: 'The time is too short to report under the contract’s unit rule.', findings: out, authCounted: false };
+  }
+  const refusals = out.filter((x) => x.level === 'refuse');
+  const holds = out.filter((x) => x.level === 'hold');
+  const blocking = [...refusals, ...holds];
+  const verdict: Verdict = refusals.length ? 'refused' : holds.length ? 'review' : out.some((x) => x.level === 'warning') ? 'warn' : 'accepted';
+  return {
+    verdict,
+    status: blocking.length ? 'held' : 'ready',
+    holdReason: blocking[0]?.reason ?? null,
+    holdReasons: [...new Set(blocking.map((x) => x.reason))],
+    holdDetail: blocking.length ? blocking.map((x) => x.message).join(' ') : null,
+    findings: out,
+    authCounted: authCounted && !blocking.some((x) => x.code === 'unknown_code' || x.code === 'unlisted_modifiers'),
+  };
+}
+
+/** Do two same-day services overlap in time? Times are "HH:MM"; a service without both times cannot be judged. */
+export function timesOverlap(aStart: string | null, aEnd: string | null, bStart: string | null, bEnd: string | null): boolean {
+  if (!aStart || !aEnd || !bStart || !bEnd) return false;
+  const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  return m(aStart) < m(bEnd) && m(bStart) < m(aEnd);
+}

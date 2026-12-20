@@ -1,0 +1,103 @@
+// Tables the communications module owns besides its record types (conversation, message_queue,
+// message_template, broadcast). Created at start-up, additive only.
+import { registerDdl } from '../../platform/ddl.js';
+
+registerDdl(
+  // ----- Delivery queue (shared with other modules; scheduling may have created it first with its own column names) -----
+  `create table if not exists outbox_message (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, channel text not null,
+     "to" text, to_address text, subject text, body text not null, status text not null default 'queued', error text, provider_id text,
+     related_object text, related_id uuid, related_event_id uuid, member_id uuid, user_id text, kind text,
+     attachments jsonb not null default '[]', meta jsonb not null default '{}', send_after timestamptz, scheduled_at timestamptz,
+     sent_at timestamptz, delivered_at timestamptz, created_by text, created_at timestamptz not null default now(),
+     attempts integer not null default 0, next_attempt_at timestamptz)`,
+  ...['to_address text', 'subject text', 'error text', 'provider_id text', 'related_object text', 'related_id uuid', 'member_id uuid', 'user_id text', 'kind text',
+    `attachments jsonb not null default '[]'`, `meta jsonb not null default '{}'`, 'send_after timestamptz', 'scheduled_at timestamptz', 'sent_at timestamptz', 'delivered_at timestamptz',
+    'created_by text', 'attempts integer not null default 0', 'next_attempt_at timestamptz'].map((column) => `alter table outbox_message add column if not exists ${column}`),
+  `alter table outbox_message alter column "to" drop not null`,
+  `create index if not exists outbox_message_due_idx on outbox_message (status, next_attempt_at) where status = 'queued'`,
+  `create index if not exists outbox_message_provider_idx on outbox_message (provider_id) where provider_id is not null`,
+  `create index if not exists outbox_message_address_idx on outbox_message (agency_id, channel, to_address, created_at)`,
+
+  // ----- Conversations -----
+  `create table if not exists msg_message (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, thread_id uuid not null,
+     direction text not null, channel text not null, author_kind text not null default 'staff', author_user_id text, author_ref_id uuid, author_name text, on_behalf_of text,
+     recipient_participant_id uuid, to_address text, from_address text, subject text, body text not null default '', outside_body text,
+     status text not null default 'sent', purpose text, urgent_reason text, reasons jsonb not null default '[]', outbox_id uuid, template_id uuid,
+     attachments jsonb not null default '[]', mentions text[] not null default '{}', meta jsonb not null default '{}',
+     scheduled_at timestamptz, sent_at timestamptz, delivered_at timestamptz, created_at timestamptz not null, deleted_at timestamptz)`,
+  `create index if not exists msg_message_thread_idx on msg_message (thread_id, created_at)`,
+  `create index if not exists msg_message_search_idx on msg_message using gin (to_tsvector('simple', coalesce(subject, '') || ' ' || body))`,
+  `create index if not exists msg_message_outbox_idx on msg_message (outbox_id) where outbox_id is not null`,
+  `create table if not exists msg_participant (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, thread_id uuid not null,
+     kind text not null, user_id text, ref_object text, ref_id uuid, name text not null, phone text, email text, about_member_id uuid,
+     is_primary boolean not null default false, follower boolean not null default true, last_read_at timestamptz, mentioned_at timestamptz, created_at timestamptz not null)`,
+  `create index if not exists msg_participant_thread_idx on msg_participant (thread_id)`,
+  `create index if not exists msg_participant_user_idx on msg_participant (agency_id, user_id) where user_id is not null`,
+  `create index if not exists msg_participant_ref_idx on msg_participant (agency_id, ref_object, ref_id)`,
+  `create table if not exists msg_thread_link (
+     agency_id uuid not null, thread_id uuid not null, object text not null, record_id uuid not null, name text, created_by text, created_at timestamptz not null,
+     primary key (thread_id, object, record_id))`,
+  `create index if not exists msg_thread_link_record_idx on msg_thread_link (agency_id, object, record_id)`,
+  `create table if not exists msg_presence (
+     agency_id uuid not null, thread_id uuid not null, user_id text not null, user_name text, state text not null, at timestamptz not null, primary key (thread_id, user_id))`,
+
+  // ----- Permission, ownership and opt-out -----
+  `create table if not exists msg_address (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, channel text not null, address text not null,
+     person_object text not null, person_id uuid not null, verified_at timestamptz, verified_by text, verified_how text, created_at timestamptz not null,
+     unique (agency_id, channel, address, person_object, person_id))`,
+  `create table if not exists msg_optout (
+     agency_id uuid not null references agency(id) on delete cascade, channel text not null, address text not null, opted_out_at timestamptz not null,
+     keyword text, source text, primary key (agency_id, channel, address))`,
+  `create table if not exists msg_consent_log (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null, channel text not null, address text not null, action text not null, keyword text,
+     people jsonb not null default '[]', honor_by date, applied_at timestamptz, source text, created_by text, created_at timestamptz not null)`,
+  `create index if not exists msg_consent_log_idx on msg_consent_log (agency_id, created_at desc)`,
+  `create table if not exists msg_block_log (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null, channel text not null, to_address text, person_object text, person_id uuid, member_id uuid,
+     thread_id uuid, message_id uuid, broadcast_id uuid, purpose text, outcome text not null, reasons jsonb not null default '[]', checks jsonb not null default '[]',
+     created_by text, created_at timestamptz not null)`,
+  `create index if not exists msg_block_log_idx on msg_block_log (agency_id, created_at desc)`,
+  `create index if not exists msg_block_log_member_idx on msg_block_log (agency_id, member_id)`,
+
+  // ----- Rules, personal settings -----
+  `create table if not exists msg_rule (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, name text not null, position integer not null default 0,
+     active boolean not null default true, "when" jsonb not null default '{}', "then" jsonb not null default '{}', matched_count integer not null default 0, last_matched_at timestamptz,
+     created_by text, created_at timestamptz not null)`,
+  `create table if not exists msg_user_setting (
+     agency_id uuid not null references agency(id) on delete cascade, user_id text not null, signature text, out_of_office jsonb not null default '{}',
+     notify jsonb not null default '{}', digest_sent_at timestamptz, push_subscriptions jsonb not null default '[]', updated_at timestamptz, primary key (agency_id, user_id))`,
+
+  // ----- Broadcast results -----
+  `create table if not exists msg_broadcast_recipient (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null, broadcast_id uuid not null, person_object text not null, person_id uuid not null, name text,
+     address text, language text, status text not null default 'pending', reasons jsonb not null default '[]', body text, outbox_id uuid, send_at timestamptz, sent_at timestamptz,
+     unique (broadcast_id, person_object, person_id))`,
+  `create index if not exists msg_broadcast_recipient_idx on msg_broadcast_recipient (broadcast_id, status)`,
+
+  // ----- Staff chat -----
+  `create table if not exists chat_channel (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, kind text not null, name text, topic text,
+     team_id uuid, program_id uuid, is_private boolean not null default false, dm_key text, archived_at timestamptz, created_by text, created_at timestamptz not null, last_message_at timestamptz)`,
+  `create unique index if not exists chat_channel_dm_idx on chat_channel (agency_id, dm_key) where dm_key is not null`,
+  `create table if not exists chat_member (
+     channel_id uuid not null references chat_channel(id) on delete cascade, agency_id uuid not null, user_id text not null, last_read_at timestamptz, muted boolean not null default false,
+     joined_at timestamptz not null, primary key (channel_id, user_id))`,
+  `create index if not exists chat_member_user_idx on chat_member (agency_id, user_id)`,
+  `create table if not exists chat_message (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null, channel_id uuid not null references chat_channel(id) on delete cascade, parent_id uuid, user_id text not null,
+     body text not null, attachments jsonb not null default '[]', mentions text[] not null default '{}', reactions jsonb not null default '{}', reply_count integer not null default 0,
+     edited_at timestamptz, deleted_at timestamptz, created_at timestamptz not null)`,
+  `create index if not exists chat_message_channel_idx on chat_message (channel_id, created_at)`,
+  `create index if not exists chat_message_search_idx on chat_message using gin (to_tsvector('simple', body))`,
+
+  // ----- Notification centre (extends the platform's notification table) -----
+  `alter table notification add column if not exists event text`,
+  `alter table notification add column if not exists snoozed_until timestamptz`,
+  `alter table notification add column if not exists archived_at timestamptz`,
+  `alter table notification add column if not exists emailed_at timestamptz`,
+);

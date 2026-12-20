@@ -1,0 +1,389 @@
+// Remittances: recording what a payer paid and decided, matching it to claims and charges, posting
+// it to the ledger, and opening follow-up for denials, underpayments and money taken back.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, conflict, forbidden } from '../../lib/errors.js';
+import { agencyPicklists } from '../../platform/engine.js';
+import type { RecordRow } from '../../platform/types.js';
+import { createSecondaryClaim, loadClaimLines, recomputeClaim } from './claims.js';
+import { addDays } from './deadlines.js';
+import type { Remit835, RemitClaim } from './edi835.js';
+import type { Adjustment } from './edi837.js';
+import { allocate, planLine, type PostingPlan } from './posting-rules.js';
+import { CLP_STATUS, PLB_REASON, carcText } from './reference.js';
+import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, sha256, today, update, type Row } from './store.js';
+
+export async function safePick(ctx: Ctx, list: string, value: string | null, fallback: string | null = null): Promise<string | null> {
+  if (!value) return null;
+  const options = (await agencyPicklists(ctx.agency.id)).find((p) => p.key === list)?.options ?? [];
+  const ok = (v: string | null) => Boolean(v) && options.some((o) => o.value === v && o.active !== false);
+  return ok(value) ? value : ok(fallback) ? fallback : null;
+}
+
+/** Postings cannot be dated inside a month that has been closed. */
+export async function assertPeriodOpen(ctx: Ctx, date: string): Promise<void> {
+  const closed = await rows(ctx, 'billing_period', `t.period = $2 and t.status = 'closed'`, [date.slice(0, 7)], 'limit 1');
+  if (closed[0]) throw badRequest(`${date.slice(0, 7)} is closed. Use a posting date in an open month, or ask an administrator to reopen the month.`);
+}
+
+/** Brings a charge's paid, adjusted and balance amounts up to date from the ledger. */
+export async function recomputeLine(ctx: Ctx, lineId: string, result?: string | null): Promise<RecordRow> {
+  const line = await get(ctx, 'service_line', lineId);
+  const tx = await query<{ type: string; total: number }>(`select type, coalesce(sum(amount), 0)::float as total from o_billing_transaction where agency_id = $1 and deleted_at is null and service_line_id = $2 and status = 'posted' group by type`, [ctx.agency.id, lineId]);
+  const sum = (...types: string[]) => round2(tx.filter((t) => types.includes(t.type)).reduce((s, t) => s + t.total, 0));
+  const paid = sum('payment', 'recoupment', 'patient_payment', 'refund');
+  const adjusted = sum('adjustment', 'other_adjustment');
+  const writtenOff = sum('write_off');
+  const balance = round2(n(line.charge) - paid - adjusted - writtenOff);
+  const outcome = result === undefined ? (line.result as string | null) : result;
+  const patch: Row = { paid, adjusted, written_off: writtenOff, patient_responsibility: sum('patient_responsibility'), balance, result: outcome ?? null };
+  if (!['non_billable', 'ready', 'held', 'encounter_only'].includes(String(line.status)) || line.claim_id) {
+    if (line.voided_at) patch.status = 'non_billable';
+    else if (writtenOff > 0 && balance <= 0.005) patch.status = 'written_off';
+    else if (outcome === 'denied' && paid === 0) patch.status = 'denied';
+    else if (balance <= 0.005 && (tx.length > 0 || outcome === 'zero_pay_encounter')) patch.status = 'paid';
+    else patch.status = 'on_claim';
+  }
+  return update(ctx, 'service_line', lineId, patch);
+}
+
+async function postEntry(ctx: Ctx, data: Row): Promise<RecordRow> {
+  return create(ctx, 'billing_transaction', { status: 'posted', ...data });
+}
+
+async function openWorkItem(ctx: Ctx, input: { type: string; claim: Row; lineId: string | null; remittanceLineId: string | null; submissionId?: string | null; codes: string; text: string; rootCause: string | null; suggestion: string; amount: number; receivedOn: string; deadlineDays: number | null }): Promise<RecordRow> {
+  const existing = await rows(ctx, 'work_item', `t.claim_id = $2 and t.type = $3 and coalesce(t.service_line_id::text, '') = $4 and t.status not in ('resolved', 'written_off')`, [input.claim.id, input.type, input.lineId ?? ''], 'limit 1');
+  const data: Row = {
+    payer_reason_codes: input.codes.slice(0, 250) || null, payer_reason_text: input.text.slice(0, 250) || null, root_cause: await safePick(ctx, 'denial_root_cause', input.rootCause, 'other'), suggestion: input.suggestion,
+    amount: input.amount, received_on: input.receivedOn, deadline: input.deadlineDays ? addDays(input.receivedOn, input.deadlineDays) : null, remittance_line_id: input.remittanceLineId, submission_id: input.submissionId ?? null,
+  };
+  if (existing[0]) return update(ctx, 'work_item', existing[0].id, data);
+  return create(ctx, 'work_item', { type: input.type, status: 'open', priority: input.amount >= 500 ? 'high' : 'normal', claim_id: input.claim.id, service_line_id: input.lineId, member_id: input.claim.member_id, payer_id: input.claim.payer_id, ...data, owner_id: null });
+}
+export { openWorkItem };
+
+function summary(adjustments: Adjustment[]): string {
+  return adjustments.map((a) => `${a.group}-${a.reason} ${round2(a.amount).toFixed(2)}`).join('; ').slice(0, 250);
+}
+
+// ---------- Posting ----------
+
+/** Posts one remittance line to the ledger. Does nothing if it is already posted. */
+async function postLine(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): Promise<PostingPlan | null> {
+  if (lineRow.posted) return null;
+  if (!lineRow.claim_id || !lineRow.service_line_id) throw badRequest('This remittance line is not matched to a claim and charge yet.');
+  const settings = billingSettings(ctx);
+  const line = await get(ctx, 'service_line', lineRow.service_line_id);
+  const claim = await get(ctx, 'claim', lineRow.claim_id);
+  const adjustments = (lineRow.adjustments ?? []) as Adjustment[];
+  const plan = planLine(
+    { claimStatus: lineRow.is_reversal ? '22' : String(lineRow.claim_status_code ?? '1'), billed: n(lineRow.billed), paid: n(lineRow.paid), adjustments, remarks: String(lineRow.remark_codes ?? '').split(/[\s,]+/).filter(Boolean) },
+    { charge: n(line.charge), expected: claim.primary_claim_id ? null : line.expected === null ? null : n(line.expected), encounterOnly: Boolean(line.encounter_only) },
+    settings,
+  );
+  for (const e of plan.entries) {
+    await postEntry(ctx, { type: e.type, amount: e.amount, posted_on: postedOn, claim_id: claim.id, service_line_id: line.id, member_id: claim.member_id, payer_id: remit.payer_id, remittance_id: remit.id, remittance_line_id: lineRow.id, group_code: e.group, reason_code: e.reason, reason_text: e.text?.slice(0, 250) ?? null, reference: remit.payment_reference ?? null });
+  }
+  if (n(lineRow.interest)) await postEntry(ctx, { type: 'interest', amount: n(lineRow.interest), posted_on: postedOn, claim_id: claim.id, member_id: claim.member_id, payer_id: remit.payer_id, remittance_id: remit.id, remittance_line_id: lineRow.id, reference: remit.payment_reference ?? null });
+  await update(ctx, 'remittance_line', lineRow.id, { posted: true, posted_at: now().toISOString(), posted_by: ctx.user.id, result: plan.result, is_denial: plan.isDenial, expected: line.expected ?? null, patient_responsibility: plan.patientResponsibility });
+  await recomputeLine(ctx, line.id, plan.result);
+  if (n(lineRow.allowed)) await update(ctx, 'service_line', line.id, { allowed: n(lineRow.allowed) });
+
+  if (plan.workItem) {
+    const contract = await find(ctx, 'payer_contract', claim.contract_id);
+    await openWorkItem(ctx, {
+      type: plan.workItem.type, claim, lineId: line.id, remittanceLineId: lineRow.id, codes: [plan.workItem.codes, String(lineRow.remark_codes ?? '')].filter(Boolean).join(' | '), text: plan.workItem.text,
+      rootCause: plan.workItem.rootCause, suggestion: plan.workItem.suggestion, amount: plan.workItem.amount, receivedOn: isoDate(remit.payment_date) ?? postedOn, deadlineDays: n(contract?.dispute_days) || null,
+    });
+  }
+  if (plan.result === 'reversed') {
+    // Money the payer took back settles an open overpayment on the claim, if there is one.
+    const open = await rows(ctx, 'overpayment_case', `t.claim_id = $2 and t.status in ('open', 'confirmed', 'notice_sent')`, [claim.id], 'limit 1');
+    if (open[0]) await update(ctx, 'overpayment_case', open[0].id, { status: 'recouped', recouped: round2(n(open[0].recouped) + Math.abs(n(lineRow.paid))), returned_on: postedOn, return_method: 'Taken back by the payer on a later remittance', remittance_id: remit.id });
+  }
+  return plan;
+}
+
+async function refreshRemittance(ctx: Ctx, remittanceId: string): Promise<RecordRow> {
+  const remit = await get(ctx, 'remittance', remittanceId);
+  const sums = await query<{ posted: number; total: number; open: number }>(
+    `select coalesce(sum(paid) filter (where posted and not coalesce(reversed, false)), 0)::float as posted, coalesce(sum(paid), 0)::float as total, count(*) filter (where not posted)::int as open from o_remittance_line where agency_id = $1 and deleted_at is null and remittance_id = $2`,
+    [ctx.agency.id, remittanceId],
+  );
+  const posted = round2(sums[0]!.posted);
+  const unposted = round2(n(remit.total_paid) + n(remit.provider_adjustment_total) - posted);
+  let status: string = posted === 0 && sums[0]!.open > 0 ? 'new' : 'posting';
+  if (remit.deposit_amount !== null && remit.deposit_amount !== undefined) status = Math.abs(n(remit.deposit_amount) - n(remit.total_paid)) < 0.005 && Math.abs(unposted) < 0.005 ? 'reconciled' : 'variance';
+  return update(ctx, 'remittance', remittanceId, { posted, unposted, status });
+}
+
+async function afterClaimPosted(ctx: Ctx, claimId: string, remit: Row, payerClaimNumber: string | null): Promise<void> {
+  const claim = await get(ctx, 'claim', claimId);
+  const patch: Row = {};
+  if (['submitted', 'accepted', 'approved', 'rejected'].includes(String(claim.status))) patch.status = 'adjudicated';
+  if (!claim.adjudicated_at) patch.adjudicated_at = now().toISOString();
+  if (payerClaimNumber && !claim.payer_claim_number) patch.payer_claim_number = payerClaimNumber;
+  patch.paid_on = isoDate(remit.payment_date);
+  await update(ctx, 'claim', claimId, patch);
+  const saved = await recomputeClaim(ctx, claimId);
+  if (billingSettings(ctx).autoSecondary && !saved.primary_claim_id && n(saved.balance) > 0.005) {
+    try { await createSecondaryClaim(ctx, claimId); } catch (error) { console.error('Billing: could not build the claim to the next payer', error); }
+  }
+}
+
+/** Posts every matched, unposted line of a remittance. */
+export async function postRemittance(ctx: Ctx, remittanceId: string, options: { postingDate?: string; lineIds?: string[] } = {}): Promise<{ remittance: RecordRow; posted: number; unmatched: number; denials: number; underpayments: number }> {
+  const remit = await get(ctx, 'remittance', remittanceId);
+  const postedOn = options.postingDate ?? today(ctx);
+  await assertPeriodOpen(ctx, postedOn);
+  const lines = await rows(ctx, 'remittance_line', 't.remittance_id = $2 and not coalesce(t.posted, false)', [remittanceId], 'order by coalesce(t.is_reversal, false) desc, t.created_at asc');
+  let posted = 0; let unmatched = 0; let denials = 0; let underpayments = 0;
+  const claims = new Map<string, string | null>();
+  for (const l of lines) {
+    if (options.lineIds && !options.lineIds.includes(l.id)) continue;
+    if (!l.claim_id || !l.service_line_id) { unmatched++; continue; }
+    const plan = await postLine(ctx, remit, l, postedOn);
+    if (!plan) continue;
+    posted++;
+    if (plan.isDenial) denials++;
+    if (plan.result === 'underpaid') underpayments++;
+    claims.set(l.claim_id, l.payer_claim_number ?? claims.get(l.claim_id) ?? null);
+  }
+  for (const [claimId, payerNumber] of claims) await afterClaimPosted(ctx, claimId, remit, payerNumber);
+  const saved = await refreshRemittance(ctx, remittanceId);
+  await logBilling(ctx, `Posted ${posted} remittance ${posted === 1 ? 'line' : 'lines'} from ${remit.number}`, 'remittance', remittanceId);
+  return { remittance: saved, posted, unmatched, denials, underpayments };
+}
+
+/** Undoes a posted remittance line with opposite ledger entries. The original entries stay in the ledger. */
+export async function reverseRemittanceLine(ctx: Ctx, remittanceLineId: string, reason: string): Promise<RecordRow> {
+  const lineRow = await get(ctx, 'remittance_line', remittanceLineId);
+  if (!lineRow.posted || lineRow.reversed) throw badRequest('Only a posted line that has not been reversed can be reversed.');
+  const postedOn = today(ctx);
+  await assertPeriodOpen(ctx, postedOn);
+  const entries = await rows(ctx, 'billing_transaction', `t.remittance_line_id = $2 and t.status = 'posted' and t.reverses_id is null`, [remittanceLineId]);
+  for (const e of entries) {
+    await postEntry(ctx, { type: e.type, amount: round2(-n(e.amount)), posted_on: postedOn, claim_id: e.claim_id, service_line_id: e.service_line_id, member_id: e.member_id, payer_id: e.payer_id, remittance_id: e.remittance_id, remittance_line_id: e.remittance_line_id, group_code: e.group_code, reason_code: e.reason_code, reason_text: `Reversal: ${reason}`.slice(0, 250), reverses_id: e.id });
+  }
+  const saved = await update(ctx, 'remittance_line', remittanceLineId, { reversed: true, match_note: `Posting reversed: ${reason}`.slice(0, 250) }, reason);
+  if (lineRow.service_line_id) await recomputeLine(ctx, String(lineRow.service_line_id), null);
+  if (lineRow.claim_id) await recomputeClaim(ctx, String(lineRow.claim_id));
+  await refreshRemittance(ctx, String(lineRow.remittance_id));
+  return saved;
+}
+
+export async function matchRemittanceLine(ctx: Ctx, remittanceLineId: string, claimId: string, serviceLineId: string): Promise<RecordRow> {
+  const lineRow = await get(ctx, 'remittance_line', remittanceLineId);
+  if (lineRow.posted) throw badRequest('This line is already posted.');
+  const claim = await get(ctx, 'claim', claimId);
+  const lines = await loadClaimLines(ctx, claim);
+  if (!lines.some((l) => l.id === serviceLineId)) throw badRequest('That charge is not on that claim.');
+  return update(ctx, 'remittance_line', remittanceLineId, { claim_id: claimId, service_line_id: serviceLineId, member_id: claim.member_id, match_note: `Matched by ${ctx.user.name}` });
+}
+
+export async function recordDeposit(ctx: Ctx, remittanceId: string, input: { date: string; amount: number; reference?: string | null }): Promise<RecordRow> {
+  await update(ctx, 'remittance', remittanceId, { deposit_date: input.date, deposit_amount: input.amount, deposit_reference: input.reference ?? null });
+  return refreshRemittance(ctx, remittanceId);
+}
+
+// ---------- Recording a remittance ----------
+
+export interface ManualRemittance {
+  payerId: string; paymentDate: string; paymentReference?: string | null; paymentMethod?: string | null; totalPaid: number; notes?: string | null; post?: boolean;
+  lines: Array<{ claimId: string; serviceLineId?: string | null; paid: number; allowed?: number | null; adjustments?: Adjustment[]; remarkCodes?: string[]; payerClaimNumber?: string | null; denied?: boolean; reversal?: boolean }>;
+}
+
+/** A remittance typed in from a paper or portal explanation of payment. */
+export async function createManualRemittance(ctx: Ctx, input: ManualRemittance) {
+  const remit = await create(ctx, 'remittance', { payer_id: input.payerId, source: 'manual', status: 'new', payment_date: input.paymentDate, payment_reference: input.paymentReference ?? null, payment_method: await safePick(ctx, 'payment_method', input.paymentMethod ?? null), total_paid: input.totalPaid, notes: input.notes ?? null, posted: 0, unposted: input.totalPaid, balanced: true, provider_adjustment_total: 0 });
+  const problems: string[] = [];
+  for (const [i, entry] of input.lines.entries()) {
+    const claim = await get(ctx, 'claim', entry.claimId);
+    const claimLines = await loadClaimLines(ctx, claim);
+    const adjustments = (entry.adjustments ?? []).map((a) => ({ group: String(a.group).toUpperCase(), reason: String(a.reason).toUpperCase(), amount: Number(a.amount) }));
+    const targets = entry.serviceLineId ? claimLines.filter((l) => l.id === entry.serviceLineId) : claimLines;
+    if (!targets.length) throw badRequest(`Line ${i + 1}: that charge is not on claim ${claim.number}.`);
+    // One amount for a whole claim is split across its charges by their size.
+    const weights = targets.map((l) => n(l.charge));
+    const paidShares = allocate(entry.paid, weights);
+    const adjustmentShares = adjustments.map((a) => allocate(a.amount, weights));
+    for (const [t, line] of targets.entries()) {
+      const mine = adjustments.map((a, k) => ({ ...a, amount: adjustmentShares[k]![t]! })).filter((a) => a.amount !== 0);
+      const adjusted = round2(mine.reduce((s, a) => s + a.amount, 0));
+      if (Math.abs(n(line.charge) - adjusted - paidShares[t]!) > 0.005 && !entry.reversal) problems.push(`${claim.number} charge ${line.number}: billed ${n(line.charge).toFixed(2)} less adjustments ${adjusted.toFixed(2)} is not the paid amount ${paidShares[t]!.toFixed(2)}. The difference stays on the charge’s balance.`);
+      await create(ctx, 'remittance_line', {
+        remittance_id: remit.id, claim_id: claim.id, service_line_id: line.id, member_id: claim.member_id, payer_claim_number: entry.payerClaimNumber ?? claim.payer_claim_number ?? null, claim_status_code: entry.denied ? '4' : entry.reversal ? '22' : '1',
+        service_date: line.service_date, service_code: line.service_code, modifiers: modifiersOf(line).join(' '), billed: n(line.charge), allowed: entry.allowed ?? null, paid: paidShares[t], adjustments: mine, adjustment_summary: summary(mine),
+        remark_codes: (entry.remarkCodes ?? []).join(' ') || null, posted: false, is_reversal: Boolean(entry.reversal), claim_number_on_file: claim.number,
+      });
+    }
+  }
+  if (problems.length) await update(ctx, 'remittance', remit.id, { issues: problems, balanced: false });
+  const result = input.post === false ? null : await postRemittance(ctx, remit.id);
+  return { remittance: result?.remittance ?? (await refreshRemittance(ctx, remit.id)), problems, posting: result };
+}
+
+async function findPayer(ctx: Ctx, remit: Remit835, fallback?: string | null): Promise<Row | null> {
+  if (fallback) return find(ctx, 'payer', fallback);
+  const ids = [remit.payer.id, remit.payer.ein].filter(Boolean);
+  const byId = ids.length ? await rows(ctx, 'payer', 't.payer_id = any($2::text[]) or t.edi_receiver_id = any($2::text[])', [ids], 'limit 1') : [];
+  if (byId[0]) return byId[0];
+  const byName = remit.payer.name ? await rows(ctx, 'payer', 'lower(t.name) = lower($2) or lower(t.short_name) = lower($2)', [remit.payer.name], 'limit 1') : [];
+  return byName[0] ?? null;
+}
+
+async function matchClaim(ctx: Ctx, c: RemitClaim): Promise<Row | null> {
+  const byNumber = c.patientControlNumber ? await rows(ctx, 'claim', 't.number = $2', [c.patientControlNumber], 'limit 1') : [];
+  if (byNumber[0]) return byNumber[0];
+  const byPayerNumber = c.payerClaimNumber ? await rows(ctx, 'claim', `t.payer_claim_number = $2 and t.status not in ('voided')`, [c.payerClaimNumber], 'order by t.created_at desc limit 1') : [];
+  return byPayerNumber[0] ?? null;
+}
+
+/** Stores an 835 as a remittance with its lines matched to claims and charges, then posts it if the file adds up. */
+export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, options: { payerId?: string | null; post?: boolean } = {}) {
+  const settings = billingSettings(ctx);
+  const payer = (await findPayer(ctx, remit, options.payerId)) ?? null;
+  const matched: Array<{ source: RemitClaim; claim: Row | null }> = [];
+  for (const c of remit.claims) matched.push({ source: c, claim: await matchClaim(ctx, c) });
+  const payerId = payer?.id ?? matched.find((m) => m.claim)?.claim?.payer_id ?? null;
+  if (!payerId) throw badRequest(`The payer on this file (${remit.payer.name || 'no name'}) does not match a payer on record, and none of its claims were found. Choose the payer and import again.`);
+  if (remit.payment.trace) {
+    const same = await rows(ctx, 'remittance', `t.payer_id = $2 and t.payment_reference = $3 and t.source = '835'`, [payerId, remit.payment.trace], 'limit 1');
+    if (same[0]) throw conflict(`This payment (${remit.payment.trace}) was already imported as ${same[0].number}.`);
+  }
+  const method = remit.payment.method === 'ACH' ? 'electronic_funds_transfer' : remit.payment.method === 'CHK' ? 'check' : remit.payment.method === 'NON' ? null : 'other';
+  const interest = round2(remit.claims.reduce((s, c) => s + c.interest, 0));
+  const record = await create(ctx, 'remittance', {
+    payer_id: payerId, source: '835', status: 'new', payment_date: remit.payment.date ?? remit.productionDate ?? today(ctx), payment_reference: remit.payment.trace || null, payment_method: await safePick(ctx, 'payment_method', method, 'other'),
+    total_paid: remit.payment.amount, posted: 0, unposted: remit.payment.amount, raw_835: rawText, file_sha256: sha256(rawText), claims_paid: remit.totals.claimsPaid, provider_adjustment_total: remit.totals.providerAdjustments, interest,
+    provider_adjustments: remit.providerAdjustments.map((a) => ({ ...a, meaning: PLB_REASON[a.reason] ?? a.reason })), balanced: remit.balanced, issues: remit.issues, payer_name_on_file: remit.payer.name || null, payee_npi: remit.payee.npi || null,
+  });
+
+  let unmatched = 0;
+  for (const { source: c, claim } of matched) {
+    const isReversal = c.status === '22';
+    const claimLines = claim ? await loadClaimLines(ctx, claim) : [];
+    const patientName = [c.patient.lastName, c.patient.firstName].filter(Boolean).join(', ') || null;
+    const base: Row = {
+      remittance_id: record.id, claim_id: claim?.id ?? null, member_id: claim?.member_id ?? null, payer_claim_number: c.payerClaimNumber || null, claim_status_code: c.status, is_reversal: isReversal, claim_number_on_file: c.patientControlNumber || null, patient_name: patientName, posted: false,
+    };
+    // Services the payer listed, or one entry per charge when it gave only a claim total.
+    const used = new Set<string>();
+    let services = c.services.map((x) => ({ ...x }));
+    let note: string | null = null;
+    if (!services.length && claimLines.length) {
+      const weights = claimLines.map((l) => n(l.charge));
+      const paid = allocate(c.paid, weights);
+      const shares = c.adjustments.map((a) => allocate(a.amount, weights));
+      services = claimLines.map((l, i) => ({ code: String(l.service_code), modifiers: modifiersOf(l), charge: n(l.charge), paid: paid[i]!, unitsPaid: null, unitsBilled: null, serviceDate: String(l.service_date), serviceDateTo: null, adjustments: c.adjustments.map((a, k) => ({ ...a, amount: shares[k]![i]! })).filter((a) => a.amount !== 0), lineControl: String(l.number), allowed: null, remarks: [...c.remarks] }));
+      note = claimLines.length > 1 ? 'The payer gave one amount for the whole claim; it was split across the charges by their size.' : null;
+    } else if (services.length && c.adjustments.length) {
+      services[0]!.adjustments = [...services[0]!.adjustments, ...c.adjustments];
+      note = 'Claim-level adjustments were placed on the first line.';
+    }
+    if (!services.length) services = [{ code: '', modifiers: [], charge: c.charge, paid: c.paid, unitsPaid: null, unitsBilled: null, serviceDate: c.serviceFrom, serviceDateTo: null, adjustments: c.adjustments, lineControl: null, allowed: null, remarks: [...c.remarks] }];
+    for (const [i, s] of services.entries()) {
+      const free = claimLines.filter((l) => !used.has(l.id));
+      const sameMods = (l: Row) => modifiersOf(l).sort().join(',') === [...s.modifiers].sort().join(',');
+      const line = (s.lineControl ? claimLines.find((l) => String(l.number) === s.lineControl) : null)
+        ?? free.find((l) => l.service_code === s.code && String(l.service_date) === s.serviceDate && sameMods(l))
+        ?? free.find((l) => l.service_code === s.code && String(l.service_date) === s.serviceDate)
+        ?? (free.filter((l) => l.service_code === s.code).length === 1 ? free.find((l) => l.service_code === s.code)! : null)
+        ?? (services.length === 1 && claimLines.length === 1 ? claimLines[0]! : null);
+      if (line) used.add(line.id); else unmatched++;
+      const why = !claim ? `No claim on record matches claim number ${c.patientControlNumber || '(none)'}${c.payerClaimNumber ? ` or payer claim number ${c.payerClaimNumber}` : ''}.` : !line ? `Claim ${claim.number} was found, but none of its charges match ${s.code} on ${s.serviceDate ?? 'this date'}.` : note;
+      await create(ctx, 'remittance_line', {
+        ...base, service_line_id: line?.id ?? null, service_date: s.serviceDate ?? c.serviceFrom, service_code: s.code || null, modifiers: s.modifiers.join(' ') || null, units_paid: s.unitsPaid, billed: s.charge, allowed: s.allowed, paid: s.paid,
+        patient_responsibility: round2(s.adjustments.filter((a) => a.group === 'PR').reduce((sum, a) => sum + a.amount, 0)), adjustments: s.adjustments.map((a) => ({ ...a, meaning: carcText(a.reason) })), adjustment_summary: summary(s.adjustments),
+        remark_codes: [...new Set([...s.remarks, ...c.remarks])].join(' ') || null, line_control: s.lineControl, interest: i === 0 ? c.interest || null : null, match_note: why?.slice(0, 250) ?? null,
+      });
+    }
+  }
+
+  // Provider-level adjustments: money added to or taken from the payment that belongs to no single claim line.
+  const postedOn = today(ctx);
+  for (const a of remit.providerAdjustments) {
+    const meaning = PLB_REASON[a.reason] ?? `Adjustment ${a.reason}`;
+    await postEntry(ctx, { type: a.reason === 'L6' ? 'interest' : a.reason === 'WO' ? 'recoupment' : 'provider_adjustment', amount: round2(-a.amount), posted_on: postedOn, payer_id: payerId, remittance_id: record.id, group_code: null, reason_code: a.reason.slice(0, 5), reason_text: `${meaning}${a.reference ? ` (reference ${a.reference})` : ''}`.slice(0, 250), reference: remit.payment.trace || null });
+    if (a.reason === 'WO' && a.amount > 0) {
+      const claim = a.reference ? (await rows(ctx, 'claim', 't.payer_claim_number = $2 or t.number = $2', [a.reference], 'limit 1'))[0] : null;
+      const open = claim ? (await rows(ctx, 'overpayment_case', `t.claim_id = $2 and t.status in ('open', 'confirmed', 'notice_sent')`, [claim.id], 'limit 1'))[0] : null;
+      if (open) await update(ctx, 'overpayment_case', open.id, { status: 'recouped', recouped: round2(n(open.recouped) + a.amount), returned_on: postedOn, return_method: 'Taken back by the payer on a later remittance', remittance_id: record.id });
+      else await create(ctx, 'overpayment_case', { status: 'recouped', cause: await safePick(ctx, 'overpayment_cause', 'payer_reversal', 'other'), amount: a.amount, recouped: a.amount, claim_id: claim?.id ?? null, member_id: claim?.member_id ?? null, payer_id: payerId, remittance_id: record.id, identified_on: postedOn, returned_on: postedOn, return_method: 'Taken back by the payer', notes: `The payer withheld ${a.amount.toFixed(2)} from payment ${remit.payment.trace || ''} to recover an overpayment${a.reference ? ` (reference ${a.reference})` : ''}. Check that this is correct.` });
+    }
+  }
+
+  const shouldPost = (options.post ?? settings.autoPost) && remit.balanced;
+  const posting = shouldPost ? await postRemittance(ctx, record.id) : null;
+  const saved = posting?.remittance ?? (await refreshRemittance(ctx, record.id));
+  return {
+    remittance: saved, payment: remit.payment, claims: remit.claims.length, unmatched, posting, balanced: remit.balanced, issues: remit.issues,
+    statusMeanings: Object.fromEntries([...new Set(remit.claims.map((c) => c.status))].map((s) => [s, CLP_STATUS[s] ?? s])),
+    message: !remit.balanced ? 'The file does not add up, so nothing was posted. Review it and post by hand.' : unmatched ? `${unmatched} ${unmatched === 1 ? 'line' : 'lines'} could not be matched and are waiting in the unmatched list.` : 'Every line was matched.',
+  };
+}
+
+// ---------- Write-offs ----------
+
+export async function requestWriteOff(ctx: Ctx, input: { claimId?: string; serviceLineId?: string; amount?: number; reason: string; notes?: string | null }): Promise<RecordRow[]> {
+  let lines: Row[] = [];
+  let claimId = input.claimId ?? null;
+  if (input.serviceLineId) { const l = await get(ctx, 'service_line', input.serviceLineId); lines = [l]; claimId = (l.claim_id as string) ?? claimId; }
+  else if (claimId) lines = (await loadClaimLines(ctx, await get(ctx, 'claim', claimId))).filter((l) => n(l.balance) > 0.005);
+  if (!lines.length) throw badRequest('There is no balance to write off.');
+  const balance = round2(lines.reduce((s, l) => s + n(l.balance), 0));
+  const amount = input.amount ?? balance;
+  if (!(amount > 0) || amount > balance + 0.005) throw badRequest(`The write-off must be more than zero and no more than the balance (${balance.toFixed(2)}).`);
+  const shares = allocate(amount, lines.map((l) => n(l.balance)));
+  const reason = await safePick(ctx, 'write_off_reason', input.reason, 'other');
+  const out: RecordRow[] = [];
+  for (const [i, l] of lines.entries()) {
+    if (!shares[i]) continue;
+    out.push(await create(ctx, 'billing_transaction', { type: 'write_off', status: 'pending_approval', amount: shares[i], posted_on: today(ctx), claim_id: claimId, service_line_id: l.id, member_id: l.member_id, payer_id: l.payer_id, write_off_reason: reason, reason_text: input.reason.slice(0, 250), notes: input.notes ?? null, requested_by: ctx.user.id }));
+  }
+  return out;
+}
+
+export async function decideWriteOff(ctx: Ctx, transactionId: string, approve: boolean, note?: string | null): Promise<RecordRow> {
+  const tx = await get(ctx, 'billing_transaction', transactionId);
+  if (tx.type !== 'write_off' || tx.status !== 'pending_approval') throw badRequest('This write-off is not waiting for approval.');
+  if (billingSettings(ctx).writeOffSecondPerson && tx.requested_by === ctx.user.id) throw forbidden('You asked for this write-off, so someone else must approve it.');
+  const postedOn = today(ctx);
+  if (approve) await assertPeriodOpen(ctx, postedOn);
+  const saved = await update(ctx, 'billing_transaction', transactionId, { status: approve ? 'posted' : 'rejected', approved_by: ctx.user.id, approved_at: now().toISOString(), posted_on: postedOn, ...(note ? { notes: [tx.notes, note].filter(Boolean).join(' | ') } : {}) }, approve ? 'Write-off approved' : 'Write-off not approved');
+  if (approve) {
+    if (tx.service_line_id) await recomputeLine(ctx, String(tx.service_line_id));
+    if (tx.claim_id) await recomputeClaim(ctx, String(tx.claim_id));
+    if (tx.service_line_id) {
+      const line = await get(ctx, 'service_line', String(tx.service_line_id));
+      if (n(line.balance) <= 0.005) for (const w of await rows(ctx, 'work_item', `t.service_line_id = $2 and t.status not in ('resolved', 'written_off')`, [line.id])) await update(ctx, 'work_item', w.id, { status: 'written_off', outcome: 'Written off with approval' });
+    }
+  }
+  return saved;
+}
+
+/** What a member owes after their payers have decided, and the lines behind it. */
+export async function memberStatement(ctx: Ctx, memberId: string) {
+  const member = await get(ctx, 'member', memberId);
+  const lines = await rows(ctx, 'service_line', 't.member_id = $2 and coalesce(t.patient_responsibility, 0) <> 0', [memberId], 'order by t.service_date asc');
+  const payments = await rows(ctx, 'billing_transaction', `t.member_id = $2 and t.type in ('patient_payment', 'refund') and t.status = 'posted'`, [memberId], 'order by t.posted_on asc');
+  const owed = round2(lines.reduce((s, l) => s + n(l.patient_responsibility), 0));
+  const paid = round2(payments.reduce((s, p) => s + n(p.amount), 0));
+  const address = member.confidential_address ? null : { street: member.mailing_street ?? member.street ?? null, unit: member.mailing_unit ?? member.unit ?? null, city: member.mailing_city ?? member.city ?? null, state: member.mailing_state ?? member.state ?? null, zip: member.mailing_zip ?? member.zip ?? null };
+  return {
+    member: { id: member.id, number: member.number, name: `${member.first_name} ${member.last_name}`, address, mailAllowed: Boolean(member.ok_mail) && !member.confidential_address },
+    statementDate: today(ctx), balance: round2(owed - paid), owed, paid,
+    lines: lines.map((l) => ({ chargeId: l.id, number: l.number, serviceDate: l.service_date, code: l.service_code, charge: n(l.charge), payerPaid: n(l.paid), adjusted: n(l.adjusted), memberOwes: n(l.patient_responsibility) })),
+    payments: payments.map((p) => ({ id: p.id, date: p.posted_on, type: p.type, amount: n(p.amount), reference: p.reference ?? null })),
+    notice: 'Members with Medi-Cal cannot be billed for covered services. Check the member’s coverage before sending any statement.',
+  };
+}
+
+export async function postMemberPayment(ctx: Ctx, input: { memberId: string; amount: number; date: string; reference?: string | null; serviceLineId?: string | null; refund?: boolean }): Promise<RecordRow> {
+  await assertPeriodOpen(ctx, input.date);
+  const line = input.serviceLineId ? await get(ctx, 'service_line', input.serviceLineId) : null;
+  const tx = await postEntry(ctx, { type: input.refund ? 'refund' : 'patient_payment', amount: input.refund ? -Math.abs(input.amount) : input.amount, posted_on: input.date, member_id: input.memberId, service_line_id: line?.id ?? null, claim_id: line?.claim_id ?? null, reference: input.reference ?? null });
+  if (line) { await recomputeLine(ctx, line.id); if (line.claim_id) await recomputeClaim(ctx, String(line.claim_id)); }
+  return tx;
+}

@@ -74,7 +74,11 @@ const validNpi = (npi: string): boolean => {
   }
   return sum % 10 === 0;
 };
-const isDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(`${value}T00:00:00Z`).getTime());
+const isDate = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+};
 
 /** Everything that would make a payer reject the question before it looks anyone up. */
 export function validate270(input: Build270Input): string[] {

@@ -28,6 +28,11 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-auth-card { width: 100%; max-width: 420px; box-shadow: var(--ant-box-shadow-tertiary); }
 .ss-auth-note.ant-typography { margin: 16px 0 0; font-size: 13px; }
 
+/* Public forms */
+.ss-public-card { width: 100%; max-width: 560px; box-shadow: var(--ant-box-shadow-tertiary); }
+.ss-honeypot { position: absolute; left: -9999px; height: 0; overflow: hidden; }
+.ss-check-column.ant-checkbox-group { display: grid; gap: 6px; }
+
 /* Shell */
 .ss-shell { min-height: 100vh; }
 .ss-sider { border-inline-end: 1px solid var(--ant-color-border-secondary); position: sticky; top: 0; height: 100vh; overflow: hidden; }

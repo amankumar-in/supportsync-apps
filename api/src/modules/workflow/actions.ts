@@ -44,7 +44,7 @@ export function poolMembers(people: Person[], pool: Pool): Person[] {
 
 const poolKey = (pool: Pool) => `pool:${pool.teamId ?? ''}:${pool.roleKey ?? ''}:${[...(pool.userIds ?? [])].sort().join(',')}`;
 
-async function pickFrom(agencyId: string, candidates: string[], how: 'round_robin' | 'least_loaded' | 'first', rotationKey: string, dryRun?: boolean): Promise<string | null> {
+export async function pickFrom(agencyId: string, candidates: string[], how: 'round_robin' | 'least_loaded' | 'first', rotationKey: string, dryRun?: boolean): Promise<string | null> {
   if (!candidates.length) return null;
   if (how === 'first') return [...candidates].sort()[0]!;
   const load = how === 'least_loaded' ? await openTaskLoad(agencyId, candidates) : {};
@@ -69,8 +69,10 @@ export async function resolveAssignee(rule: AssigneeRule | undefined, env: Pick<
     case 'responsibility': return env.resolveResponsibility ? env.resolveResponsibility(rule.role) : { userId: null, note: `"${rule.role}" only means something inside a workflow.` };
     case 'supervisor_of': {
       const inner = await resolveAssignee(rule.of, env, rotationKey);
-      if (!inner.userId) return { userId: null, note: 'There is no person to find the supervisor of.' };
-      return { userId: await supervisorOf(agencyId, inner.userId), note: undefined };
+      const supervisor = inner.userId ? await supervisorOf(agencyId, inner.userId) : null;
+      if (supervisor) return { userId: supervisor };
+      if (rule.fallback) return resolveAssignee(rule.fallback, env, rotationKey);
+      return { userId: null, note: inner.userId ? 'That person has no supervisor on their profile.' : 'There is no person to find the supervisor of.' };
     }
     case 'round_robin':
     case 'least_loaded': {

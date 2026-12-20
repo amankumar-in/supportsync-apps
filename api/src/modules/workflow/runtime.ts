@@ -1,0 +1,1112 @@
+// Running workflows: one instance per record (usually an episode), a row per step, and the rules
+// that move work forward: a step becomes available, gets an owner, a due date and a task, is
+// completed by a person, a record or the clock, and hands on to the next steps.
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { isUuid } from '../../lib/context.js';
+import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { tableOf } from '../../platform/ddl.js';
+import { createRecord, getRecord, listRecords, nameExpr, relativeRange, updateRecord } from '../../platform/engine.js';
+import { getObject } from '../../platform/registry.js';
+import type { Filter, RecordRow } from '../../platform/types.js';
+import { executeActions, pickFrom, supervisorOf, taskLinks, type ActionEnv } from './actions.js';
+import { addCalendarDays, calendarDaysBetween, dateInZone } from './calendar.js';
+import { chooseBranches, evaluate, explain, readPath, type EvalOptions, type Scope } from './conditions.js';
+import { computeDeadline, resolveClock, startOfDayInZone } from './deadlines.js';
+import { agencyPeople, agencySetup, isSystem, notify, SYSTEM_USER_ID, SYSTEM_USER_NAME, systemCtx, type AgencySetup, type Person } from './store.js';
+import type { Action, Anchor, Branch, EventMatch, PhaseDef, StepDef, StepStatus, WorkflowBody } from './types.js';
+
+// ---------- Rows ----------
+
+export interface Actor { id: string; name: string; ctx?: Ctx }
+export const systemActor: Actor = { id: SYSTEM_USER_ID, name: SYSTEM_USER_NAME };
+export const actorOf = (ctx: Ctx): Actor => (isSystem(ctx) ? systemActor : { id: ctx.user.id, name: ctx.user.name, ctx });
+
+interface PhaseState { status: 'not_started' | 'active' | 'done'; run: number; startedAt?: string; completedAt?: string }
+interface InstanceData { phases?: Record<string, PhaseState>; triggers?: Record<string, string>; startedAtStep?: string; startNote?: string }
+
+export interface InstanceRow {
+  id: string; agency_id: string; definition_id: string; version_id: string; version: number; subject_object: string; subject_id: string; member_id: string | null;
+  status: 'active' | 'completed' | 'cancelled'; data: InstanceData; started_at: Date; started_by: string | null; completed_at: Date | null; cancelled_reason: string | null;
+}
+
+export interface StoredDeadline {
+  clock: string | null; name: string | null; label: string; text: string; confirmed: boolean; amount: number | null; unit: string; direction: string; party: string;
+  /** The date the rule gives. For an unconfirmed deadline this is a suggestion only. */
+  date: string | null; at: string | null; from?: string | null; reminders: number[]; escalateAfterDays: number; escalateTo: string | null; weekendsOnly?: boolean;
+  overridden?: { by: string; byName: string; at: string; reason: string; previous: string | null };
+}
+
+export interface StepRow {
+  id: string; agency_id: string; instance_id: string; step_key: string; phase_key: string; title: string; kind: string; role_key: string | null; wait_mode: string; routine: boolean;
+  status: StepStatus; iteration: number; outcome: string | null; owner_id: string | null; owner_note: string | null; due_date: string | null; due_at: Date | null; deadline: StoredDeadline | null;
+  task_id: string | null; available_at: Date | null; started_at: Date | null; completed_at: Date | null; completed_by: string | null; completed_via: string | null; skip_reason: string | null;
+  blocked_reason: string | null; evidence: Record<string, unknown> | null; note: string | null; reminders_sent: number[]; escalated_at: Date | null;
+}
+
+const OPEN: StepStatus[] = ['available', 'in_progress', 'blocked'];
+const isOpen = (row: StepRow) => OPEN.includes(row.status);
+
+// ---------- Definition versions (published versions never change, so they are cached) ----------
+
+interface LoadedVersion { id: string; version: number; status: string; body: WorkflowBody; steps: Map<string, StepDef>; phases: Map<string, PhaseDef>; aliases: Set<string>; dateTriggers: boolean }
+const versionCache = new Map<string, LoadedVersion>();
+
+export async function loadVersion(versionId: string): Promise<LoadedVersion> {
+  const hit = versionCache.get(versionId);
+  if (hit) return hit;
+  const [row] = await query<{ id: string; version: number; status: string; body: WorkflowBody }>(`select id, version, status, body from wf_definition_version where id = $1`, [versionId]);
+  if (!row) throw notFound('Workflow version');
+  const text = JSON.stringify(row.body);
+  // Which related records the definition actually reads ("authorization.status"), so only those are loaded.
+  const aliases = new Set([...text.matchAll(/"(?:\{\{\s*)?([a-z][a-z0-9_]*)\.[a-z0-9_.]+(?:\s*\}\})?"/g)].map((m) => m[1]!));
+  for (const m of text.matchAll(/\{\{\s*([a-z][a-z0-9_]*)\./g)) aliases.add(m[1]!);
+  const loaded: LoadedVersion = {
+    id: row.id, version: row.version, status: row.status, body: row.body, steps: new Map(row.body.steps.map((s) => [s.key, s])), phases: new Map(row.body.phases.map((p) => [p.key, p])), aliases,
+    dateTriggers: row.body.phases.some((p) => p.startTriggers?.some((t) => t.type === 'date_field')),
+  };
+  if (row.status !== 'draft') versionCache.set(versionId, loaded);
+  return loaded;
+}
+
+// ---------- Serialising work on one instance ----------
+
+const als = new AsyncLocalStorage<{ active: Map<string, { pending: boolean }> }>();
+const queues = new Map<string, Promise<unknown>>();
+const deferred = new Set<Promise<unknown>>();
+
+/** Waits for work that was put off to avoid two workflows waiting on each other. Tests and the scheduler use it. */
+export async function idle(): Promise<void> {
+  while (deferred.size || queues.size) await Promise.allSettled([...deferred, ...queues.values()]);
+}
+
+function defer(work: () => Promise<unknown>): void {
+  als.exit(() => {
+    const promise: Promise<unknown> = new Promise<void>((resolve) => setImmediate(resolve)).then(work).catch((error) => console.error('Workflow follow-up failed', error)).finally(() => deferred.delete(promise));
+    deferred.add(promise);
+  });
+}
+
+export async function withInstance<T>(instanceId: string, actor: Actor, fn: (run: Run) => Promise<T>): Promise<T> {
+  const outer = als.getStore();
+  if (outer?.active.has(instanceId)) throw new Error('This workflow is already being worked on in the same chain of changes.');
+  const previous = queues.get(instanceId) ?? Promise.resolve();
+  const work = previous.catch(() => undefined).then(() => {
+    const flag = { pending: false };
+    const active = new Map(outer?.active ?? []);
+    active.set(instanceId, flag);
+    return als.run({ active }, async () => {
+      const run = await Run.load(instanceId, actor);
+      const result = await fn(run);
+      let loops = 0;
+      while (flag.pending && loops++ < 5 && run.inst.status === 'active') { flag.pending = false; run.invalidate(); await run.reevaluate(null); }
+      return result;
+    });
+  });
+  queues.set(instanceId, work);
+  void work.catch(() => undefined).finally(() => { if (queues.get(instanceId) === work) queues.delete(instanceId); });
+  return work;
+}
+
+// ---------- One instance in memory ----------
+
+interface Loaded { scope: Scope; options: EvalOptions; relatedObjects: Record<string, { object: string; id: string } | undefined>; subject: RecordRow | null }
+
+export class Run {
+  rows = new Map<string, StepRow>();
+  private loaded: Loaded | null = null;
+  private peopleCache: Person[] | null = null;
+  private activations = 0;
+
+  private constructor(public inst: InstanceRow, public def: LoadedVersion, public ctx: Ctx, public setup: AgencySetup, public actor: Actor) {}
+
+  get body() { return this.def.body; }
+
+  static async load(instanceId: string, actor: Actor): Promise<Run> {
+    const [inst] = await query<InstanceRow>(`select * from wf_instance where id = $1`, [instanceId]);
+    if (!inst) throw notFound('Workflow');
+    const [def, ctx, setup] = await Promise.all([loadVersion(inst.version_id), systemCtx(inst.agency_id), agencySetup(inst.agency_id)]);
+    const run = new Run(inst, def, ctx, setup, actor);
+    for (const row of await query<StepRow>(`select * from wf_step where instance_id = $1`, [instanceId])) run.rows.set(row.step_key, row);
+    return run;
+  }
+
+  invalidate() { this.loaded = null; }
+
+  private async people(): Promise<Person[]> { return (this.peopleCache ??= await agencyPeople(this.inst.agency_id)); }
+
+  // ----- Reading the records the workflow is about -----
+
+  async context(): Promise<Loaded> {
+    if (this.loaded) return this.loaded;
+    const { inst, ctx } = this;
+    const timezone = ctx.agency.timezone;
+    const options: EvalOptions = { today: dateInZone(now(), timezone), relativeRange: (token) => relativeRange(token, timezone), me: this.actor.id };
+    const subject = await getRecord(ctx, inst.subject_object, inst.subject_id, { system: true }).catch(() => null);
+    const related: Record<string, Record<string, unknown> | null> = { subject };
+    const relatedObjects: Loaded['relatedObjects'] = { subject: { object: inst.subject_object, id: inst.subject_id } };
+    if (subject) {
+      const object = getObject(inst.subject_object);
+      for (const field of object?.fields ?? []) {
+        if (field.type !== 'lookup' || !field.ref || !field.key.endsWith('_id')) continue;
+        const alias = field.key.slice(0, -3);
+        if (!this.def.aliases.has(alias)) continue;
+        const value = subject[field.key];
+        related[alias] = isUuid(value) ? await getRecord(ctx, field.ref, value, { system: true }).catch(() => null) : null;
+        if (related[alias]) relatedObjects[alias] = { object: field.ref, id: value as string };
+      }
+      for (const alias of this.body.context) {
+        if (!getObject(alias.object)) { related[alias.alias] = null; continue; }
+        const filters = [{ field: alias.linkField ?? `${inst.subject_object}_id`, op: 'eq' as const, value: subject.id }, ...((alias.filters ?? []) as unknown as Filter[])];
+        const found = await listRecords(ctx, alias.object, { filters, sort: alias.sort ? [alias.sort] : undefined, pageSize: 1, system: true }).catch(() => null);
+        related[alias.alias] = found?.records[0] ?? null;
+        if (found?.records[0]) relatedObjects[alias.alias] = { object: alias.object, id: found.records[0].id };
+      }
+    }
+    const scope: Scope = { record: subject ?? {}, related, vars: { clock: {} } };
+    this.loaded = { scope, options, relatedObjects, subject };
+    // Dates of confirmed clocks, for merge fields such as {{vars.clock.assessment_due}}. Unconfirmed clocks are left out on purpose.
+    const clockDates: Record<string, string> = {};
+    for (const clock of this.body.clocks) {
+      if (!clock.confirmed || clock.amount === null || !clock.anchor || ['step_available', 'previous_step_done'].includes(clock.anchor.type)) continue;
+      const due = computeDeadline({ amount: clock.amount, unit: clock.unit, direction: clock.direction, roll: clock.roll ?? 'none' }, this.anchorValue(clock.anchor, null, scope), this.setup.calendar, timezone);
+      if (due) clockDates[clock.key] = due.date;
+    }
+    scope.vars = { clock: clockDates };
+    return this.loaded;
+  }
+
+  private anchorValue(anchor: Anchor | null, row: StepRow | null, scope: Scope, depth = 0): string | Date | null {
+    if (!anchor) return null;
+    const asDate = (value: unknown): string | Date | null => (value instanceof Date ? value : typeof value === 'string' && value ? value : null);
+    switch (anchor.type) {
+      case 'workflow_started': return new Date(this.inst.started_at);
+      case 'step_available': return row?.available_at ? new Date(row.available_at) : null;
+      case 'previous_step_done': {
+        const from = row?.deadline?.from ? this.rows.get(row.deadline.from) : null;
+        return from?.completed_at ? new Date(from.completed_at) : row?.available_at ? new Date(row.available_at) : null;
+      }
+      case 'step_done': { const done = this.rows.get(anchor.step); return done?.status === 'done' && done.completed_at ? new Date(done.completed_at) : null; }
+      case 'named': { const path = this.body.anchors[anchor.name]; return path ? asDate(readPath(scope, path)) : null; }
+      case 'date_field': return asDate(readPath(scope, anchor.path));
+      case 'clock': {
+        const clock = this.body.clocks.find((c) => c.key === anchor.clock);
+        if (!clock || depth > 3 || clock.amount === null) return null;
+        const due = computeDeadline({ amount: clock.amount, unit: clock.unit, direction: clock.direction, roll: clock.roll ?? 'none' }, this.anchorValue(clock.anchor, row, scope, depth + 1), this.setup.calendar, this.ctx.agency.timezone);
+        return due ? due.at ?? due.date : null;
+      }
+    }
+  }
+
+  private async applyDeadline(row: StepRow, def: StepDef, fromKey?: string | null): Promise<boolean> {
+    if (!def.deadline) return false;
+    const { scope, options } = await this.context();
+    const clock = resolveClock(def.deadline, this.body.clocks, scope, options);
+    if (!clock) return false;
+    const previous = row.deadline;
+    const from = fromKey ?? previous?.from ?? null;
+    const shell = { ...row, deadline: { ...(previous ?? {}), from } as StoredDeadline };
+    const due = computeDeadline(clock, this.anchorValue(clock.anchor, shell, scope), this.setup.calendar, this.ctx.agency.timezone);
+    const settings = this.setup.settings;
+    const escalateTo = def.escalation?.to ?? (this.body.responsibilities.some((r) => r.key === 'supervisor') ? 'supervisor' : null);
+    const next: StoredDeadline = {
+      clock: clock.clockKey, name: clock.name, label: clock.label, text: clock.text, confirmed: clock.confirmed, amount: clock.amount, unit: clock.unit, direction: clock.direction, party: clock.party,
+      date: due?.date ?? null, at: due?.at ? due.at.toISOString() : null, from, reminders: def.reminders ?? (clock.leadTimes.length ? clock.leadTimes : settings.defaultReminderDays),
+      escalateAfterDays: def.escalation?.afterDays ?? settings.escalateAfterDays, escalateTo,
+      ...(['business_days', 'working_days'].includes(clock.unit) && !this.setup.hasHolidayList ? { weekendsOnly: true } : {}), ...(previous?.overridden ? { overridden: previous.overridden } : {}),
+    };
+    const changed = previous?.date !== next.date || previous?.confirmed !== next.confirmed || previous?.clock !== next.clock;
+    row.deadline = next;
+    if (!next.overridden) {
+      // Only a confirmed deadline becomes a due date. An unconfirmed one stays a suggestion on the step.
+      row.due_date = next.confirmed ? next.date : null;
+      row.due_at = next.confirmed && due?.at ? due.at : null;
+    }
+    return changed;
+  }
+
+  // ----- People -----
+
+  async resolveRole(roleKey: string, seen = new Set<string>()): Promise<{ userId: string | null; note?: string; via?: string }> {
+    const role = this.body.responsibilities.find((r) => r.key === roleKey);
+    if (!role || seen.has(roleKey)) return { userId: null, note: `Nobody could be found for "${role?.label ?? roleKey}".` };
+    seen.add(roleKey);
+    const { scope } = await this.context();
+    const people = await this.people();
+    const active = new Set(people.map((p) => p.user_id));
+    const agencyId = this.inst.agency_id;
+    const rotation = `wf:${this.inst.definition_id}:${roleKey}`;
+    for (const resolver of role.resolve) {
+      switch (resolver.type) {
+        case 'field': {
+          const value = readPath(scope, resolver.path);
+          if (typeof value === 'string' && active.has(value)) return { userId: value, via: 'field' };
+          break;
+        }
+        case 'agency_role':
+        case 'team':
+        case 'users': {
+          const pool = people.filter((p) => (resolver.type === 'agency_role' ? p.role_key === resolver.roleKey : resolver.type === 'team' ? p.team_id === resolver.teamId : resolver.userIds.includes(p.user_id))).map((p) => p.user_id);
+          const picked = await pickFrom(agencyId, pool, resolver.pick ?? 'least_loaded', rotation);
+          if (picked) return { userId: picked, via: resolver.type };
+          break;
+        }
+        case 'supervisor_of':
+        case 'team_lead_of': {
+          const inner = await this.resolveRole(resolver.role, new Set(seen));
+          if (!inner.userId) break;
+          const person = people.find((p) => p.user_id === inner.userId);
+          let found: string | null = null;
+          if (resolver.type === 'supervisor_of') found = await supervisorOf(agencyId, inner.userId);
+          else if (person?.team_id) found = (await query<{ lead_user_id: string | null }>(`select lead_user_id from team where id = $1 and agency_id = $2`, [person.team_id, agencyId]))[0]?.lead_user_id ?? null;
+          if (found && active.has(found)) return { userId: found, via: resolver.type };
+          break;
+        }
+        case 'responsibility': {
+          const inner = await this.resolveRole(resolver.role, seen);
+          const other = this.body.responsibilities.find((r) => r.key === resolver.role)?.label ?? resolver.role;
+          if (inner.userId) return { userId: inner.userId, via: 'fallback', note: `Nobody is named as ${role.label} yet, so this went to the ${other.toLowerCase()}.` };
+          break;
+        }
+      }
+    }
+    return { userId: null, note: `Nobody could be found for ${role.label}.` };
+  }
+
+  // ----- Persistence -----
+
+  private async save(row: StepRow): Promise<void> {
+    await query(
+      `update wf_step set status=$2, iteration=$3, outcome=$4, owner_id=$5, owner_note=$6, due_date=$7, due_at=$8, deadline=$9, task_id=$10, available_at=$11, started_at=$12, completed_at=$13, completed_by=$14,
+              completed_via=$15, skip_reason=$16, blocked_reason=$17, evidence=$18, note=$19, reminders_sent=$20, escalated_at=$21, updated_at=$22 where id=$1`,
+      [row.id, row.status, row.iteration, row.outcome, row.owner_id, row.owner_note, row.due_date, row.due_at, row.deadline ? JSON.stringify(row.deadline) : null, row.task_id, row.available_at, row.started_at, row.completed_at,
+        row.completed_by, row.completed_via, row.skip_reason, row.blocked_reason, row.evidence ? JSON.stringify(row.evidence) : null, row.note, JSON.stringify(row.reminders_sent ?? []), row.escalated_at, now()],
+    );
+  }
+
+  private async saveInstance(): Promise<void> {
+    await query(`update wf_instance set status=$2, data=$3, completed_at=$4, cancelled_reason=$5, version_id=$6, version=$7, updated_at=$8 where id=$1`, [this.inst.id, this.inst.status, JSON.stringify(this.inst.data), this.inst.completed_at, this.inst.cancelled_reason, this.inst.version_id, this.inst.version, now()]);
+  }
+
+  async log(type: string, stepKey: string | null, detail: Record<string, unknown> = {}, actor: Actor = this.actor): Promise<void> {
+    await query(`insert into wf_event (agency_id, instance_id, step_key, type, actor_id, actor_name, at, detail) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [this.inst.agency_id, this.inst.id, stepKey, type, actor.id, actor.name, now(), JSON.stringify(detail)]);
+  }
+
+  // ----- Phases -----
+
+  phaseState(key: string): PhaseState {
+    const phases = (this.inst.data.phases ??= {});
+    return (phases[key] ??= { status: 'not_started', run: 0 });
+  }
+
+  private async activatePhase(phase: PhaseDef): Promise<void> {
+    const state = this.phaseState(phase.key);
+    if (state.status === 'active') return;
+    state.status = 'active'; state.run += 1; state.startedAt = now().toISOString(); delete state.completedAt;
+    await this.saveInstance();
+    await this.log('phase_started', null, { phase: phase.key, title: phase.title, run: state.run });
+    if (phase.mode !== 'ongoing') return;
+    // A standing routine: its steps are listed as what happens from now on. Nothing is ticked off and no tasks are made.
+    for (const def of this.body.steps) {
+      if (def.phase !== phase.key || def.informational) continue;
+      const row = this.rows.get(def.key);
+      if (!row || row.status !== 'not_started') continue;
+      row.status = 'available'; row.iteration = 1; row.available_at = now();
+      await this.save(row);
+    }
+    for (const other of this.body.phases) if (other.startsWith === phase.key) await this.activatePhase(other);
+  }
+
+  private async closePhaseIfIdle(phaseKey: string, force = false): Promise<void> {
+    const phase = this.def.phases.get(phaseKey);
+    const state = this.phaseState(phaseKey);
+    if (!phase || phase.mode === 'ongoing' || state.status !== 'active') return;
+    const rows = [...this.rows.values()].filter((r) => r.phase_key === phaseKey);
+    const waiting = rows.filter((r) => isOpen(r) && r.wait_mode !== 'timer');
+    if (waiting.length && !force) return;
+    if (!rows.some((r) => r.status === 'done')) return;
+    for (const row of rows) {
+      if (row.status === 'not_started') { row.status = 'skipped'; row.skip_reason = 'Not on the path taken'; await this.save(row); }
+      else if (isOpen(row)) { await this.closeTask(row, 'cancelled'); row.status = 'skipped'; row.skip_reason = 'No longer needed'; row.completed_at = now(); await this.save(row); }
+    }
+    state.status = 'done'; state.completedAt = now().toISOString();
+    await this.saveInstance();
+    await this.log('phase_completed', null, { phase: phaseKey, title: phase.title, run: state.run });
+  }
+
+  /** Starts a phase again from its entry steps (a new reauthorization, another transition). */
+  async startPhase(phaseKey: string, reason: string): Promise<void> {
+    const phase = this.def.phases.get(phaseKey);
+    if (!phase) throw notFound('Phase');
+    if (this.inst.status !== 'active') throw badRequest('This workflow has ended.');
+    if (phase.mode === 'ongoing') { await this.activatePhase(phase); return; }
+    const state = this.phaseState(phaseKey);
+    const rows = [...this.rows.values()].filter((r) => r.phase_key === phaseKey);
+    if (state.status === 'active' && rows.some(isOpen)) throw badRequest(`"${phase.title}" is already under way.`);
+    if (phase.mode === 'once' && state.status === 'done') throw badRequest(`"${phase.title}" is finished and runs once. A supervisor can reopen a step in it.`);
+    const iteration = Math.max(0, ...rows.map((r) => r.iteration)) + 1;
+    for (const row of rows) {
+      if (row.status === 'not_started') continue;
+      Object.assign(row, { status: 'not_started', outcome: null, completed_at: null, completed_by: null, completed_via: null, skip_reason: null, blocked_reason: null, evidence: null, task_id: null, due_date: null, due_at: null, deadline: null, reminders_sent: [], escalated_at: null, available_at: null, started_at: null } satisfies Partial<StepRow>);
+      await this.save(row);
+    }
+    await this.log('phase_requested', null, { phase: phaseKey, reason });
+    for (const entry of phase.entry) await this.activate(entry, { key: null, iteration, edge: 'start' });
+  }
+
+  // ----- Moving through steps -----
+
+  async activate(stepKey: string, from: { key: string | null; iteration: number; edge: Branch['kind'] | 'start' }): Promise<void> {
+    const def = this.def.steps.get(stepKey);
+    const row = this.rows.get(stepKey);
+    if (!def || !row || def.informational || this.inst.status !== 'active') return;
+    const phase = this.def.phases.get(def.phase)!;
+    if (phase.mode === 'ongoing') { await this.activatePhase(phase); return; }
+    if (isOpen(row)) return;
+    let iteration = Math.max(1, from.iteration);
+    if (row.status === 'done' || row.status === 'skipped') {
+      // A loop-back runs the step again. A normal arrow reopens a finished step only when it arrives from a later pass round a loop.
+      if (from.edge === 'loop_back') iteration = Math.max(row.iteration, from.iteration) + 1;
+      else if (from.edge === 'start') iteration = Math.max(row.iteration + 1, from.iteration);
+      else if (row.iteration < from.iteration) iteration = from.iteration;
+      else return;
+    }
+    if (++this.activations > 600) { await this.log('stopped_runaway', stepKey, { message: 'Too many steps opened in one go; stopped to avoid a loop.' }); return; }
+    Object.assign(row, { iteration, outcome: null, completed_at: null, completed_by: null, completed_via: null, skip_reason: null, blocked_reason: null, evidence: null, note: null, task_id: null, due_date: null, due_at: null, reminders_sent: [], escalated_at: null, started_at: null, owner_note: null } satisfies Partial<StepRow>);
+    row.deadline = from.key ? ({ from: from.key } as StoredDeadline) : null;
+    await this.activatePhase(phase);
+    const { scope, options } = await this.context();
+    if (def.entryConditions && !evaluate(def.entryConditions, scope, options)) {
+      row.status = 'blocked';
+      row.blocked_reason = 'Waiting for a condition on the record to be met.';
+      await this.save(row);
+      await this.log('step_blocked', stepKey, { conditions: explain(def.entryConditions, scope, options).filter((c) => !c.passed) });
+      return;
+    }
+    await this.open(row, def, from.key);
+  }
+
+  private async open(row: StepRow, def: StepDef, fromKey: string | null): Promise<void> {
+    row.status = 'available'; row.available_at = now(); row.blocked_reason = null;
+    await this.save(row);
+    if (def.onEnter?.length) await this.runActions(def.onEnter, def, 'enter');
+    await this.applyDeadline(row, def, fromKey);
+    if (def.role) { const who = await this.resolveRole(def.role); row.owner_id = who.userId; row.owner_note = who.note ?? null; }
+    await this.save(row);
+    await this.log('step_available', def.key, { title: def.title, owner: row.owner_id, due: row.due_date, iteration: row.iteration });
+    if (this.needsTask(def)) await this.createTask(row, def);
+    await this.tryComplete(row, def, null);
+  }
+
+  private needsTask(def: StepDef): boolean {
+    return !def.informational && !def.routine && Boolean(def.role) && !['auto', 'timer'].includes(def.completion.mode) && def.task?.create !== false;
+  }
+
+  private async createTask(row: StepRow, def: StepDef): Promise<void> {
+    const { subject } = await this.context();
+    if (!subject) return;
+    const deadline = row.deadline;
+    const lines = [def.description];
+    if (def.kind === 'decision' || def.exclusive) lines.push(`Answer on the workflow: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(' / ')}.`);
+    if (deadline?.date && deadline.confirmed) lines.push(`Due ${deadline.date}. Source: ${deadline.text}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
+    else if (deadline && !deadline.confirmed) lines.push(`Deadline not confirmed. ${deadline.text}${deadline.date ? ` A reminder is set for ${deadline.date}.` : ''}`);
+    if (!def.source.confirmed) lines.push('How this step is done is not yet confirmed with the plan.');
+    if (row.owner_note) lines.push(row.owner_note);
+    if (def.evidence?.some((e) => e.required)) lines.push(`Needed to finish: ${def.evidence.filter((e) => e.required).map((e) => e.label).join('; ')}.`);
+    const type = def.task?.taskType ?? (def.source.humanSignature ? 'signature_needed' : def.kind === 'decision' ? 'review' : def.kind === 'document' ? 'document_needed' : deadline?.confirmed && deadline.date ? 'deadline' : 'to_do');
+    const remindAt = deadline && !deadline.confirmed && deadline.date ? new Date(startOfDayInZone(deadline.date, this.ctx.agency.timezone).getTime() + 9 * 3600_000).toISOString() : null;
+    try {
+      const task = await createRecord(this.ctx, 'task', {
+        subject: (def.task?.subject ?? (def.kind === 'decision' ? `Decide: ${def.title}` : def.title)).slice(0, 255), description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
+        status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, due_date: row.due_date, remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, ...taskLinks(this.inst.subject_object, subject),
+      }, { system: true });
+      row.task_id = task.id;
+      await this.save(row);
+    } catch (error) {
+      await this.log('task_failed', def.key, { message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  private async closeTask(row: StepRow, status: 'done' | 'cancelled', actor: Actor = this.actor): Promise<void> {
+    if (!row.task_id) return;
+    try {
+      const task = await getRecord(this.ctx, 'task', row.task_id, { system: true });
+      if (['done', 'cancelled'].includes(String(task.status))) return;
+      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled' }, { system: true });
+      else if (actor.ctx) await updateRecord(actor.ctx, 'task', row.task_id, { status: 'done' }, { system: true });
+      // The software itself finished the step: the task closes with no person named as having done it.
+      else await updateRecord(this.ctx, 'task', row.task_id, { status: 'done', completed_at: now().toISOString() }, { system: true, skipHooks: true });
+    } catch (error) {
+      await this.log('task_failed', row.step_key, { message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  private async syncTask(row: StepRow, patch: Record<string, unknown>): Promise<void> {
+    if (!row.task_id) return;
+    await updateRecord(this.ctx, 'task', row.task_id, patch, { system: true }).catch(async (error: unknown) => this.log('task_failed', row.step_key, { message: error instanceof Error ? error.message : String(error) }));
+  }
+
+  private async runActions(actions: Action[], def: StepDef, when: 'enter' | 'complete'): Promise<void> {
+    const { scope, options, relatedObjects, subject } = await this.context();
+    if (!subject) return;
+    const env: ActionEnv = {
+      ctx: this.ctx, object: this.inst.subject_object, record: subject, scope, options, calendar: this.setup.calendar, timezone: this.ctx.agency.timezone,
+      source: { kind: 'workflow', key: `wf:${this.inst.id}:${def.key}:${when}`, label: `Workflow step “${def.title}”` }, triggeringUserId: this.actor.id === SYSTEM_USER_ID ? null : this.actor.id, relatedObjects,
+      resolveResponsibility: (role) => this.resolveRole(role),
+    };
+    // A wait inside a step's actions is not supported; the rest of the actions run straight away.
+    const outcome = await executeActions(actions.filter((a) => a.type !== 'wait'), env);
+    this.invalidate();
+    await this.log('actions_run', def.key, { when, results: outcome.results.map((r) => ({ type: r.type, status: r.status, detail: r.detail, error: r.error })) });
+  }
+
+  /** Completes a step by itself when its definition says a record, a field or the clock completes it. */
+  async tryComplete(row: StepRow, def: StepDef, event: WorkflowEvent | null): Promise<boolean> {
+    if (!isOpen(row) || row.status === 'blocked' || def.routine || this.inst.status !== 'active') return false;
+    const { scope, options } = await this.context();
+    const completion = def.completion;
+    let met = false;
+    if (completion.mode === 'auto') met = true;
+    else if (completion.mode === 'field_value') met = Boolean(completion.field?.conditions.length) && evaluate(completion.field, scope, options);
+    else if (completion.mode === 'record_event') met = Boolean(event && completion.event && this.matchesEvent(completion.event, event));
+    else if (completion.mode === 'form_signed') met = Boolean(event && completion.form && this.isSignedForm(completion.form, event));
+    else if (completion.mode === 'timer') { const due = row.due_at ?? (row.deadline?.at ? new Date(row.deadline.at) : null); const date = row.due_date ?? row.deadline?.date ?? null; met = due ? due.getTime() <= now().getTime() : Boolean(date && date <= options.today!); }
+
+    const choosing = def.kind === 'decision' || def.exclusive;
+    if (choosing) {
+      // A decision completes by itself only when its outcome can be read from the records.
+      const choice = chooseBranches(def, scope, null, options);
+      if (choice.waiting) return false;
+      if (completion.mode !== 'auto' && completion.mode !== 'manual' && !met) return false;
+      await this.complete(row, def, { via: 'record', outcome: choice.followed[0]?.label ?? null, actor: event?.actor ?? systemActor });
+      return true;
+    }
+    if (!met) return false;
+    await this.complete(row, def, { via: completion.mode === 'auto' ? 'auto' : completion.mode === 'timer' ? 'timer' : 'record', actor: completion.mode === 'auto' || completion.mode === 'timer' ? systemActor : event?.actor ?? systemActor });
+    return true;
+  }
+
+  private matchesEvent(match: EventMatch, event: WorkflowEvent): boolean {
+    if (match.object !== event.object) return false;
+    if (match.on !== 'any' && match.on !== event.type) return false;
+    if (event.type !== 'created' && event.type !== 'updated') return false;
+    if (!this.linked(match.link, event)) return false;
+    return evaluate(match.conditions, { record: event.record, previous: event.previous, changes: event.changes }, { today: dateInZone(now(), this.ctx.agency.timezone) });
+  }
+
+  private linked(link: string | undefined, event: WorkflowEvent): boolean {
+    if (link === 'member') return Boolean(this.inst.member_id) && (event.record.member_id === this.inst.member_id || (event.object === 'member' && event.record.id === this.inst.member_id));
+    if (link === 'subject') return event.object === this.inst.subject_object && event.record.id === this.inst.subject_id;
+    return event.record[link ?? `${this.inst.subject_object}_id`] === this.inst.subject_id;
+  }
+
+  private isSignedForm(form: string, event: WorkflowEvent): boolean {
+    const norm = (v: unknown) => String(v ?? '').toLowerCase();
+    return this.setup.settings.formObjects.some((config) => {
+      if (config.object !== event.object) return false;
+      if (!this.linked(config.link, event) && !this.linked(undefined, event)) return false;
+      const key = norm(event.record[config.formField]);
+      return (key === norm(form) || key.startsWith(`${norm(form)}_`)) && config.signedValues.includes(norm(event.record[config.statusField]));
+    });
+  }
+
+  async complete(row: StepRow, def: StepDef, input: { via: string; outcome?: string | null; evidence?: Record<string, unknown> | null; note?: string | null; actor: Actor; skip?: string }): Promise<void> {
+    const { scope, options } = await this.context();
+    const choosing = def.kind === 'decision' || def.exclusive;
+    let followed: Branch[] | null = null;
+    let outcome: string | null = null;
+    if (choosing) {
+      const choice = chooseBranches(def, scope, input.outcome ?? null, options);
+      if (choice.waiting) throw badRequest(input.outcome ? choice.reason ?? 'Choose one of the outcomes.' : `Choose an outcome: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(', ')}.`);
+      followed = choice.followed;
+      outcome = followed[0]?.label ?? null;
+    }
+    row.status = input.skip ? 'skipped' : 'done';
+    row.skip_reason = input.skip ?? null;
+    row.outcome = outcome; row.completed_at = now(); row.completed_by = input.actor.id; row.completed_via = input.via;
+    row.evidence = input.evidence ?? null; row.note = input.note ?? null; row.blocked_reason = null;
+    if (!row.started_at) row.started_at = row.completed_at;
+    await this.save(row);
+    await this.closeTask(row, input.skip ? 'cancelled' : 'done', input.actor);
+    await this.log(input.skip ? 'step_skipped' : 'step_completed', def.key, { title: def.title, via: input.via, outcome, reason: input.skip, note: input.note ?? undefined, evidence: input.evidence ? Object.keys(input.evidence) : undefined, iteration: row.iteration }, input.actor);
+    if (!input.skip && def.onComplete?.length) await this.runActions(def.onComplete, def, 'complete');
+    if (def.ends === 'instance' && !input.skip) { await this.finish('completed', null); return; }
+    if (!followed) { const fresh = await this.context(); followed = chooseBranches(def, fresh.scope, null, fresh.options).followed; }
+    for (const branch of followed) await this.activate(branch.to, { key: def.key, iteration: row.iteration, edge: branch.kind });
+    await this.closePhaseIfIdle(def.phase, def.ends === 'phase');
+  }
+
+  async finish(status: 'completed' | 'cancelled', reason: string | null): Promise<void> {
+    if (this.inst.status !== 'active') return;
+    for (const row of this.rows.values()) {
+      if (isOpen(row)) {
+        await this.closeTask(row, 'cancelled');
+        const routine = row.routine && status === 'completed';
+        row.status = routine ? 'done' : 'skipped'; row.skip_reason = routine ? null : status === 'completed' ? 'The workflow ended' : 'The workflow was cancelled'; row.completed_at = now(); row.completed_via = 'end';
+        await this.save(row);
+      }
+    }
+    for (const [key, state] of Object.entries(this.inst.data.phases ?? {})) if (state.status === 'active') { state.status = 'done'; state.completedAt = now().toISOString(); void key; }
+    this.inst.status = status; this.inst.completed_at = now(); this.inst.cancelled_reason = reason;
+    await this.saveInstance();
+    await this.log(status === 'completed' ? 'workflow_completed' : 'workflow_cancelled', null, reason ? { reason } : {});
+  }
+
+  /** Decides where a new instance begins and opens the first step. Returns a reason when the definition says not to start. */
+  async begin(options: { atStep?: string; note?: string } = {}): Promise<{ started: boolean; reason?: string }> {
+    const { scope, options: evalOptions, subject } = await this.context();
+    if (!subject) return { started: false, reason: 'The record no longer exists.' };
+    let entry = options.atStep;
+    if (!entry) {
+      const rule = this.body.start.find((r) => !r.when || evaluate(r.when, scope, evalOptions));
+      if (!rule || rule.skip || !rule.step) return { started: false, reason: rule?.note ?? 'This workflow does not apply to this record.' };
+      entry = rule.step;
+    }
+    const def = this.def.steps.get(entry);
+    if (!def) return { started: false, reason: 'The starting step no longer exists.' };
+    const entryPhase = this.def.phases.get(def.phase)!;
+    // A case that is already under way starts in the middle: earlier one-time phases are marked as passed, standing routines are switched on.
+    for (const phase of this.body.phases) {
+      if (phase.n >= entryPhase.n) continue;
+      if (phase.mode === 'once') {
+        for (const row of this.rows.values()) if (row.phase_key === phase.key && row.status === 'not_started' && !this.def.steps.get(row.step_key)?.informational) { row.status = 'skipped'; row.skip_reason = 'Already past this point when the workflow started'; await this.save(row); }
+        Object.assign(this.phaseState(phase.key), { status: 'done', run: 1, completedAt: now().toISOString() });
+      } else if (phase.mode === 'ongoing') await this.activatePhase(phase);
+    }
+    this.inst.data.startedAtStep = entry;
+    if (options.note) this.inst.data.startNote = options.note;
+    await this.saveInstance();
+    await this.log('workflow_started', null, { at: entry, version: this.inst.version, note: options.note });
+    await this.activate(entry, { key: null, iteration: 1, edge: 'start' });
+    return { started: true };
+  }
+
+  /** Looks again at everything that is waiting: blocked steps, steps a record completes, owners and due dates, phases a record starts. */
+  async reevaluate(event: WorkflowEvent | null): Promise<void> {
+    if (this.inst.status !== 'active') return;
+    this.invalidate();
+    const { scope, options, subject } = await this.context();
+    if (!subject) { await this.finish('cancelled', 'The record this workflow was about no longer exists.'); return; }
+    if (event) await this.checkPhaseTriggers(event);
+    const peopleChanged = Boolean(event && event.object === this.inst.subject_object && event.record.id === this.inst.subject_id && Object.keys(event.changes).some((k) => k === 'owner_id' || getObject(event.object)?.fields.find((f) => f.key === k)?.type === 'user'));
+    for (const row of [...this.rows.values()]) {
+      if (!isOpen(row)) continue;
+      const def = this.def.steps.get(row.step_key);
+      if (!def || def.routine) continue;
+      if (row.status === 'blocked') {
+        if (!def.entryConditions || evaluate(def.entryConditions, scope, options)) await this.open(row, def, row.deadline?.from ?? null);
+        continue;
+      }
+      let dirty = false;
+      if (def.deadline && (await this.applyDeadline(row, def))) { dirty = true; await this.syncTask(row, { due_date: row.due_date }); }
+      if (def.role && row.owner_note !== 'manual' && (peopleChanged || !row.owner_id)) {
+        const who = await this.resolveRole(def.role);
+        if (who.userId && who.userId !== row.owner_id && (who.via === 'field' || !row.owner_id)) {
+          row.owner_id = who.userId; row.owner_note = who.note ?? null; dirty = true;
+          if (row.task_id) await this.syncTask(row, { assignee_id: who.userId, owner_id: who.userId });
+          else if (this.needsTask(def)) await this.createTask(row, def);
+        }
+      }
+      if (dirty) await this.save(row);
+      await this.tryComplete(row, def, event);
+    }
+  }
+
+  private async checkPhaseTriggers(event: WorkflowEvent): Promise<void> {
+    for (const phase of this.body.phases) {
+      for (const trigger of phase.startTriggers ?? []) {
+        if (trigger.type !== 'record_event' || !trigger.event || !this.matchesEvent(trigger.event, event)) continue;
+        const state = this.phaseState(phase.key);
+        const busy = state.status === 'active' && [...this.rows.values()].some((r) => r.phase_key === phase.key && isOpen(r));
+        if (busy || (phase.mode === 'once' && state.status === 'done')) continue;
+        await this.startPhase(phase.key, `A ${getObject(event.object)?.label.toLowerCase() ?? 'record'} was added.`).catch(() => undefined);
+      }
+    }
+  }
+
+  /** Starts phases that depend on a date coming close (the authorization is about to end). Each date starts its phase once. */
+  async checkDateTriggers(): Promise<void> {
+    if (this.inst.status !== 'active') return;
+    const { scope, options } = await this.context();
+    const today = options.today!;
+    for (const phase of this.body.phases) {
+      for (const trigger of phase.startTriggers ?? []) {
+        if (trigger.type !== 'date_field' || !trigger.path) continue;
+        const raw = readPath(scope, trigger.path);
+        const date = raw instanceof Date ? dateInZone(raw, this.ctx.agency.timezone) : typeof raw === 'string' ? raw.slice(0, 10) : null;
+        if (!date || !evaluate(trigger.conditions, scope, options)) continue;
+        const clock = trigger.clock ? this.body.clocks.find((c) => c.key === trigger.clock) : null;
+        const lead = clock?.amount ?? Math.abs(trigger.offsetDays ?? 0);
+        // Fires from the lead time before the date until the date itself; a date long past does not start anything.
+        if (today < addCalendarDays(date, -lead) || today > date) continue;
+        const key = `${phase.key}:${trigger.path}`;
+        const triggers = (this.inst.data.triggers ??= {});
+        if (triggers[key] === date) continue;
+        const state = this.phaseState(phase.key);
+        if (state.status === 'active' && [...this.rows.values()].some((r) => r.phase_key === phase.key && isOpen(r))) continue;
+        triggers[key] = date;
+        await this.saveInstance();
+        await this.startPhase(phase.key, `${clock?.name ?? 'A date'}: ${date}${clock && !clock.confirmed ? ' (lead time not confirmed; used as a reminder)' : ''}.`).catch(() => undefined);
+      }
+    }
+  }
+
+  // ----- What people do -----
+
+  step(stepKey: string): { row: StepRow; def: StepDef } {
+    const row = this.rows.get(stepKey);
+    const def = this.def.steps.get(stepKey);
+    if (!row || !def) throw notFound('Step');
+    return { row, def };
+  }
+
+  async canOverride(ctx: Ctx): Promise<boolean> {
+    if (ctx.can('setup.customize') || this.setup.settings.overrideRoles.includes(ctx.role.key)) return true;
+    if (!this.body.responsibilities.some((r) => r.key === 'supervisor')) return false;
+    return (await this.resolveRole('supervisor')).userId === ctx.user.id;
+  }
+
+  async completeByPerson(ctx: Ctx, stepKey: string, input: { outcome?: string; evidence?: Record<string, unknown>; note?: string; override?: boolean; reason?: string }): Promise<void> {
+    const { row, def } = this.step(stepKey);
+    if (this.inst.status !== 'active') throw badRequest('This workflow has ended.');
+    if (def.routine || def.informational) throw badRequest('This step is part of a standing routine and is not ticked off.');
+    const override = Boolean(input.override);
+    if (override && !(await this.canOverride(ctx))) throw forbidden('Only a supervisor can override a workflow step.');
+    if (override && !input.reason?.trim()) throw badRequest('Give a reason for the override.');
+    if (row.status === 'done' || row.status === 'skipped') throw badRequest('This step is already finished.');
+    if (row.status === 'not_started' && !override) throw badRequest('This step is not ready yet. Earlier steps come first.');
+    if (row.status === 'blocked' && !override) throw badRequest(row.blocked_reason ?? 'This step is blocked.');
+    const manualAllowed = def.completion.allowManual ?? def.completion.mode === 'manual';
+    if (!manualAllowed && !override) throw badRequest(def.completion.mode === 'timer' ? 'This step completes by itself when its date arrives.' : 'This step completes by itself when the record shows it. A supervisor can override.');
+    const missing = (def.evidence ?? []).filter((e) => e.required && (input.evidence?.[e.key] === undefined || input.evidence[e.key] === null || input.evidence[e.key] === '' || input.evidence[e.key] === false));
+    if (missing.length && !override) throw badRequest(`Add what is needed to finish: ${missing.map((e) => e.label).join('; ')}.`);
+    if (row.status === 'not_started') { row.iteration = Math.max(1, row.iteration); row.available_at = now(); await this.activatePhase(this.def.phases.get(def.phase)!); }
+    await this.complete(row, def, { via: override ? 'override' : 'manual', outcome: input.outcome ?? null, evidence: input.evidence ?? null, note: override ? `Override: ${input.reason}${input.note ? `. ${input.note}` : ''}` : input.note ?? null, actor: actorOf(ctx) });
+  }
+
+  async markInProgress(ctx: Ctx, stepKey: string): Promise<void> {
+    const { row } = this.step(stepKey);
+    if (row.status !== 'available') throw badRequest('Only a step that is ready can be started.');
+    row.status = 'in_progress'; row.started_at = now();
+    await this.save(row);
+    await this.syncTask(row, { status: 'in_progress' });
+    await this.log('step_started', stepKey, {}, actorOf(ctx));
+  }
+
+  async skipByPerson(ctx: Ctx, stepKey: string, reason: string, outcome?: string): Promise<void> {
+    const { row, def } = this.step(stepKey);
+    if (!(await this.canOverride(ctx))) throw forbidden('Only a supervisor can skip a workflow step.');
+    if (!reason.trim()) throw badRequest('Give a reason for skipping this step.');
+    if (def.routine || def.informational) throw badRequest('This step is part of a standing routine and cannot be skipped.');
+    if (row.status === 'done' || row.status === 'skipped') throw badRequest('This step is already finished.');
+    if (row.status === 'not_started') {
+      // Skipping a step that has not been reached yet just marks it; nothing downstream is opened.
+      row.status = 'skipped'; row.skip_reason = reason; row.completed_at = now(); row.completed_by = ctx.user.id; row.completed_via = 'override';
+      await this.save(row);
+      await this.log('step_skipped', stepKey, { reason, title: def.title }, actorOf(ctx));
+      return;
+    }
+    await this.complete(row, def, { via: 'override', outcome: outcome ?? null, actor: actorOf(ctx), skip: reason });
+  }
+
+  async reopen(ctx: Ctx, stepKey: string, reason: string): Promise<void> {
+    const { row, def } = this.step(stepKey);
+    if (!(await this.canOverride(ctx))) throw forbidden('Only a supervisor can reopen a workflow step.');
+    if (!reason.trim()) throw badRequest('Give a reason for reopening this step.');
+    if (this.inst.status !== 'active') throw badRequest('This workflow has ended.');
+    if (isOpen(row)) throw badRequest('This step is already open.');
+    if (def.routine || def.informational) throw badRequest('This step is part of a standing routine.');
+    await this.log('step_reopened', stepKey, { reason, title: def.title, was: row.status }, actorOf(ctx));
+    await this.activate(stepKey, { key: null, iteration: row.iteration, edge: 'loop_back' });
+  }
+
+  async reassign(ctx: Ctx, stepKey: string, userId: string, reason?: string): Promise<void> {
+    const { row, def } = this.step(stepKey);
+    if (!isOpen(row)) throw badRequest('Only an open step can be given to someone else.');
+    if (row.owner_id !== ctx.user.id && !(await this.canOverride(ctx))) throw forbidden('Only the owner of the step or a supervisor can give it to someone else.');
+    if (!(await agencyPeople(this.inst.agency_id)).some((p) => p.user_id === userId)) throw badRequest('Choose a person in this agency.');
+    const previous = row.owner_id;
+    row.owner_id = userId; row.owner_note = 'manual';
+    await this.save(row);
+    if (row.task_id) await this.syncTask(row, { assignee_id: userId, owner_id: userId });
+    else if (this.needsTask(def)) await this.createTask(row, def);
+    await this.log('step_reassigned', stepKey, { from: previous, to: userId, reason }, actorOf(ctx));
+    if (userId !== ctx.user.id) await notify(this.inst.agency_id, userId, { title: `A workflow step was given to you: ${def.title}`, link: `/o/${this.inst.subject_object}/${this.inst.subject_id}`, kind: 'workflow' });
+  }
+
+  async changeDueDate(ctx: Ctx, stepKey: string, dueDate: string | null, reason: string): Promise<void> {
+    const { row } = this.step(stepKey);
+    if (!(await this.canOverride(ctx))) throw forbidden('Only a supervisor can change a workflow due date.');
+    if (!reason.trim()) throw badRequest('Give a reason for changing the due date.');
+    if (!isOpen(row)) throw badRequest('Only an open step has a due date to change.');
+    const previous = row.due_date;
+    const base = row.deadline ?? ({ clock: null, name: null, label: 'AGENCY', text: 'Set by a supervisor.', confirmed: true, amount: null, unit: 'calendar_days', direction: 'after', party: 'agency', date: dueDate, at: null, reminders: this.setup.settings.defaultReminderDays, escalateAfterDays: this.setup.settings.escalateAfterDays, escalateTo: this.body.responsibilities.some((r) => r.key === 'supervisor') ? 'supervisor' : null } satisfies StoredDeadline);
+    row.deadline = { ...base, overridden: { by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), reason, previous } };
+    row.due_date = dueDate; row.due_at = null; row.reminders_sent = []; row.escalated_at = null;
+    await this.save(row);
+    await this.syncTask(row, { due_date: dueDate });
+    await this.log('due_date_changed', stepKey, { from: previous, to: dueDate, reason }, actorOf(ctx));
+  }
+
+  /** Moves a running instance onto another version of its definition. Open steps that no longer exist are closed; the rest carry on. */
+  async migrate(target: LoadedVersion, actor: Actor, dryRun: boolean): Promise<{ removedOpen: string[]; added: string[]; retitled: string[] }> {
+    const removedOpen: string[] = []; const added: string[] = []; const retitled: string[] = [];
+    for (const [key, row] of this.rows) {
+      const next = target.steps.get(key);
+      if (!next) { if (isOpen(row)) removedOpen.push(key); continue; }
+      if (next.title !== row.title) retitled.push(key);
+    }
+    for (const key of target.steps.keys()) if (!this.rows.has(key)) added.push(key);
+    if (dryRun) return { removedOpen, added, retitled };
+    for (const key of removedOpen) {
+      const row = this.rows.get(key)!;
+      await this.closeTask(row, 'cancelled');
+      row.status = 'skipped'; row.skip_reason = `Removed in version ${target.version}`; row.completed_at = now(); row.completed_via = 'migration';
+      await this.save(row);
+    }
+    const from = this.inst.version;
+    this.inst.version_id = target.id; this.inst.version = target.version;
+    await this.saveInstance();
+    await insertStepRows(this.inst, target.body.steps.filter((s) => added.includes(s.key)));
+    for (const def of target.body.steps) {
+      await query(`update wf_step set title = $3, kind = $4, role_key = $5, wait_mode = $6, routine = $7, phase_key = $8 where instance_id = $1 and step_key = $2`, [this.inst.id, def.key, def.title, def.kind, def.role ?? null, def.completion.mode, Boolean(def.routine), def.phase]);
+    }
+    await this.log('version_changed', null, { from, to: target.version, removedOpen, added: added.length, retitled: retitled.length }, actor);
+    return { removedOpen, added, retitled };
+  }
+}
+
+// ---------- Events from the record engine ----------
+
+export interface WorkflowEvent {
+  type: 'created' | 'updated' | 'deleted' | 'restored';
+  object: string;
+  record: Record<string, unknown>;
+  previous: Record<string, unknown> | null;
+  changes: Record<string, { from: unknown; to: unknown }>;
+  actor: Actor;
+  agencyId: string;
+}
+
+const agencyHasWorkflows = new Map<string, { value: boolean; at: number }>();
+export const forgetAgencyWorkflows = (agencyId: string) => agencyHasWorkflows.delete(agencyId);
+
+async function hasWorkflows(agencyId: string): Promise<boolean> {
+  const hit = agencyHasWorkflows.get(agencyId);
+  if (hit && Date.now() - hit.at < 15_000) return hit.value;
+  const rows = await query(`select 1 from wf_definition where agency_id = $1 and status = 'active' limit 1`, [agencyId]);
+  agencyHasWorkflows.set(agencyId, { value: rows.length > 0, at: Date.now() });
+  return rows.length > 0;
+}
+
+export async function handleRecordEvent(event: WorkflowEvent): Promise<void> {
+  if (!(await hasWorkflows(event.agencyId))) return;
+  if (event.object === 'task' && event.record.source === 'workflow' && typeof event.record.source_key === 'string' && event.record.source_key.startsWith('wf:')) await syncFromTask(event);
+  if (event.type === 'created') await autoStart(event);
+  const lookups = Object.entries(event.record).filter(([key, value]) => key.endsWith('_id') && isUuid(value)).map(([, value]) => value as string);
+  const memberId = event.object === 'member' ? event.record.id : event.record.member_id;
+  const instances = await query<{ id: string }>(
+    `select id from wf_instance where agency_id = $1 and status = 'active' and (subject_id = $2 or subject_id = any($3::uuid[]) or ($4::uuid is not null and member_id = $4::uuid))`,
+    [event.agencyId, event.record.id, lookups, isUuid(memberId) ? memberId : null],
+  );
+  const store = als.getStore();
+  for (const { id } of instances) {
+    const inside = store?.active.get(id);
+    if (inside) { inside.pending = true; continue; }
+    // Inside another workflow's work, wait until it is finished, so two workflows never wait on each other.
+    if (store) { defer(() => withInstance(id, event.actor, (run) => run.reevaluate(event))); continue; }
+    await withInstance(id, event.actor, (run) => run.reevaluate(event));
+  }
+}
+
+async function syncFromTask(event: WorkflowEvent): Promise<void> {
+  const [, instanceId, stepKey] = String(event.record.source_key).split(':');
+  if (!instanceId || !stepKey || !isUuid(instanceId)) return;
+  const status = event.changes.status;
+  const assignee = event.changes.assignee_id;
+  if (!status && !assignee) return;
+  const inside = als.getStore()?.active.has(instanceId);
+  // Changes the workflow itself made to its task come back here; they need no further handling.
+  if (inside) return;
+  const work = () => withInstance(instanceId, event.actor, async (run) => {
+    const row = run.rows.get(stepKey);
+    const def = run.def.steps.get(stepKey);
+    if (!row || !def || row.task_id !== event.record.id) return;
+    if (assignee && typeof assignee.to === 'string' && assignee.to !== row.owner_id && isOpen(row)) {
+      const previous = row.owner_id;
+      row.owner_id = assignee.to; row.owner_note = 'manual';
+      await query(`update wf_step set owner_id = $2, owner_note = 'manual', updated_at = $3 where id = $1`, [row.id, assignee.to, now()]);
+      await run.log('step_reassigned', stepKey, { from: previous, to: assignee.to, via: 'task' });
+    }
+    if (!status || !isOpen(row) || row.status === 'blocked') {
+      if (status && status.from === 'done' && row.status === 'done') await run.log('task_reopened', stepKey, { message: 'The task was reopened after the step was finished. The step stays finished; a supervisor can reopen it.' });
+      return;
+    }
+    if (status.to === 'in_progress' && row.status === 'available') {
+      row.status = 'in_progress'; row.started_at = now();
+      await query(`update wf_step set status = 'in_progress', started_at = $2, updated_at = $2 where id = $1`, [row.id, now()]);
+      await run.log('step_started', stepKey, { via: 'task' });
+    } else if (status.to === 'done') {
+      const choosing = def.kind === 'decision' || def.exclusive;
+      const missing = (def.evidence ?? []).filter((e) => e.required);
+      const { scope, options } = await run.context();
+      if (choosing && chooseBranches(def, scope, null, options).waiting) {
+        row.status = 'in_progress';
+        await query(`update wf_step set status = 'in_progress', task_id = null, updated_at = $2 where id = $1`, [row.id, now()]);
+        row.task_id = null;
+        await run.log('awaiting_outcome', stepKey, { message: 'The task was marked done but the decision still needs an answer on the workflow.' });
+      } else if (missing.length) {
+        row.status = 'in_progress';
+        await query(`update wf_step set status = 'in_progress', task_id = null, updated_at = $2 where id = $1`, [row.id, now()]);
+        row.task_id = null;
+        await run.log('awaiting_evidence', stepKey, { message: `The task was marked done but the step still needs: ${missing.map((e) => e.label).join('; ')}.` });
+      } else await run.complete(row, def, { via: 'task', actor: event.actor });
+    } else if (status.to === 'cancelled') {
+      const choosing = def.kind === 'decision' || def.exclusive;
+      if (choosing) {
+        row.task_id = null;
+        await query(`update wf_step set task_id = null, updated_at = $2 where id = $1`, [row.id, now()]);
+        await run.log('task_cancelled', stepKey, { message: 'The task was cancelled. The decision still needs an answer.' });
+      } else await run.complete(row, def, { via: 'task', actor: event.actor, skip: `Task cancelled by ${event.actor.name}` });
+    }
+  });
+  if (als.getStore()) defer(work); else await work();
+}
+
+// ---------- Starting ----------
+
+export interface DefinitionRow {
+  id: string; agency_id: string; key: string; name: string; description: string | null; subject_object: string; program_id: string | null; payer_id: string | null; template_key: string | null;
+  template_version: string | null; status: string; auto_start: boolean; published_version: number | null; created_at: Date; updated_at: Date;
+}
+
+async function insertStepRows(inst: Pick<InstanceRow, 'id' | 'agency_id'>, steps: StepDef[]): Promise<void> {
+  if (!steps.length) return;
+  await query(
+    `insert into wf_step (agency_id, instance_id, step_key, phase_key, title, kind, role_key, wait_mode, routine)
+     select $1, $2, * from unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::boolean[]) on conflict (instance_id, step_key) do nothing`,
+    [inst.agency_id, inst.id, steps.map((s) => s.key), steps.map((s) => s.phase), steps.map((s) => s.title), steps.map((s) => s.kind), steps.map((s) => s.role ?? null), steps.map((s) => s.completion.mode), steps.map((s) => Boolean(s.routine))],
+  );
+}
+
+export async function startInstance(definition: DefinitionRow, subjectId: string, actor: Actor, options: { atStep?: string; note?: string } = {}): Promise<{ started: boolean; instanceId?: string; reason?: string }> {
+  if (!definition.published_version) return { started: false, reason: 'This workflow has no published version yet.' };
+  if (definition.status !== 'active') return { started: false, reason: 'This workflow is turned off.' };
+  const [version] = await query<{ id: string; version: number }>(`select id, version from wf_definition_version where definition_id = $1 and version = $2`, [definition.id, definition.published_version]);
+  if (!version) return { started: false, reason: 'The published version is missing.' };
+  const ctx = await systemCtx(definition.agency_id);
+  const subject = await getRecord(ctx, definition.subject_object, subjectId, { system: true }).catch(() => null);
+  if (!subject) return { started: false, reason: 'The record was not found.' };
+  const memberId = definition.subject_object === 'member' ? subject.id : isUuid(subject.member_id) ? subject.member_id : null;
+  const inserted = await query<InstanceRow>(
+    `insert into wf_instance (agency_id, definition_id, version_id, version, subject_object, subject_id, member_id, started_at, started_by, data) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'{}')
+     on conflict (definition_id, subject_id) where status = 'active' do nothing returning *`,
+    [definition.agency_id, definition.id, version.id, version.version, definition.subject_object, subjectId, memberId, now(), actor.id],
+  );
+  const inst = inserted[0];
+  if (!inst) return { started: false, reason: 'This workflow is already running for this record.' };
+  const loaded = await loadVersion(version.id);
+  await insertStepRows(inst, loaded.body.steps);
+  forgetAgencyWorkflows(definition.agency_id);
+  const result = await withInstance(inst.id, actor, (run) => run.begin(options));
+  if (!result.started) { await query(`delete from wf_instance where id = $1`, [inst.id]); return result; }
+  return { started: true, instanceId: inst.id };
+}
+
+export async function startByKey(agencyId: string, definitionKey: string, object: string, recordId: string, by: { actorId: string; actorName: string }): Promise<{ started: boolean; instanceId?: string; reason?: string }> {
+  const [definition] = await query<DefinitionRow>(`select * from wf_definition where agency_id = $1 and key = $2`, [agencyId, definitionKey]);
+  if (!definition) return { started: false, reason: `There is no workflow "${definitionKey}".` };
+  if (definition.subject_object !== object) return { started: false, reason: `That workflow runs on ${getObject(definition.subject_object)?.plural.toLowerCase() ?? definition.subject_object}.` };
+  const start = () => startInstance(definition, recordId, { id: by.actorId, name: by.actorName });
+  return start();
+}
+
+/** Published, switched-on definitions that apply to a record; the most specific (program and payer) win. */
+export async function matchingDefinitions(agencyId: string, object: string, record: Record<string, unknown>): Promise<DefinitionRow[]> {
+  const definitions = await query<DefinitionRow>(`select * from wf_definition where agency_id = $1 and subject_object = $2 and status = 'active' and auto_start and published_version is not null`, [agencyId, object]);
+  const matches = definitions.filter((d) => (!d.program_id || d.program_id === record.program_id) && (!d.payer_id || d.payer_id === record.payer_id));
+  const rank = (d: DefinitionRow) => (d.program_id ? 2 : 0) + (d.payer_id ? 1 : 0);
+  const best = Math.max(-1, ...matches.map(rank));
+  return matches.filter((d) => rank(d) === best);
+}
+
+async function autoStart(event: WorkflowEvent): Promise<void> {
+  const definitions = await matchingDefinitions(event.agencyId, event.object, event.record);
+  for (const definition of definitions) {
+    const start = () => startInstance(definition, String(event.record.id), event.actor).then(() => undefined);
+    if (als.getStore()) defer(start); else await start().catch((error) => console.error('Workflow could not start', definition.key, error));
+  }
+}
+
+// ---------- Views ----------
+
+const waitingFor = (def: StepDef): string | null => {
+  const c = def.completion;
+  if (c.mode === 'record_event' && c.event) return `Completes when ${c.event.on === 'created' ? 'a' : 'the'} ${getObject(c.event.object)?.label.toLowerCase() ?? 'record'} is ${c.event.on === 'created' ? 'added' : 'saved'}.`;
+  if (c.mode === 'field_value') return 'Completes when the record shows it.';
+  if (c.mode === 'form_signed') return 'Completes when the form is signed.';
+  if (c.mode === 'timer') return 'Completes when its date arrives.';
+  if (c.mode === 'auto') return null;
+  return null;
+};
+
+export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string, string>, today: string, full = false) {
+  const lane = run.body.lanes.find((l) => l.key === def.lane);
+  const role = run.body.responsibilities.find((r) => r.key === def.role);
+  const deadline = row.deadline && (row.deadline.date || row.deadline.clock) ? row.deadline : null;
+  const person = (id: string | null) => (id ? { id, name: names.get(id) ?? (id === SYSTEM_USER_ID ? SYSTEM_USER_NAME : 'Someone') } : null);
+  return {
+    id: row.id, key: def.key, phase: def.phase, title: def.title, kind: def.kind, lane: def.lane, laneName: lane?.name ?? def.lane, laneType: lane?.type ?? 'agency',
+    role: def.role ?? null, roleLabel: def.roleLabel ?? role?.label ?? null, status: row.status, iteration: row.iteration, outcome: row.outcome,
+    outcomes: def.kind === 'decision' || def.exclusive ? def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label!) : [],
+    owner: person(row.owner_id), ownerNote: row.owner_note === 'manual' ? null : row.owner_note, dueDate: row.due_date, dueAt: row.due_at,
+    overdue: Boolean(row.due_date && isOpen(row) && row.due_date < today), daysLeft: row.due_date && isOpen(row) ? calendarDaysBetween(today, row.due_date) : null,
+    deadline: deadline ? { clock: deadline.clock, name: deadline.name, date: deadline.date, confirmed: deadline.confirmed, label: deadline.label, text: deadline.text, party: deadline.party, weekendsOnly: Boolean(deadline.weekendsOnly), overridden: deadline.overridden ?? null, display: deadline.confirmed ? 'due' : 'not_confirmed' } : null,
+    taskId: row.task_id, routine: Boolean(def.routine), informational: Boolean(def.informational), labels: def.source.labels, confirmed: def.source.confirmed, humanSignature: Boolean(def.source.humanSignature),
+    bestPractice: def.source.bestPractice ?? null, evidence: def.evidence ?? [], evidenceGiven: row.evidence, allowManual: def.completion.allowManual ?? def.completion.mode === 'manual', completionMode: def.completion.mode, waitingFor: waitingFor(def),
+    availableAt: row.available_at, startedAt: row.started_at, completedAt: row.completed_at, completedBy: person(row.completed_by), completedVia: row.completed_via, skipReason: row.skip_reason, blockedReason: row.blocked_reason, note: row.note,
+    next: def.next.map((b) => ({ to: b.to, label: b.label ?? null, kind: b.kind })), layout: def.layout ?? null,
+    ...(full ? { description: def.description, source: def.source, guidance: def.guidance ?? null, alsoInvolves: def.alsoInvolves ?? [], entryConditions: def.entryConditions ?? null, completion: def.completion, deadlineRule: def.deadline ?? null, onEnter: def.onEnter ?? [], onComplete: def.onComplete ?? [], clock: def.clock ?? null } : {}),
+  };
+}
+
+export async function userNames(ids: Array<string | null | undefined>): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+  if (!unique.length) return new Map();
+  const rows = await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [unique]);
+  return new Map(rows.map((r) => [r.id, r.name]));
+}
+
+/** The timeline for a record's page: phases with how far along each is, what is open now, and the dates coming up. */
+export async function progress(run: Run, definition: { name: string; published_version: number | null }) {
+  const { scope, options } = await run.context();
+  const today = options.today!;
+  const rows = [...run.rows.values()];
+  const names = await userNames(rows.flatMap((r) => [r.owner_id, r.completed_by]));
+  const views = new Map(rows.map((row) => { const def = run.def.steps.get(row.step_key); return [row.step_key, def ? stepView(run, row, def, names, today) : null] as const; }));
+  const phases = run.body.phases.map((phase) => {
+    const steps = run.body.steps.filter((s) => s.phase === phase.key).map((s) => views.get(s.key)).filter((v): v is NonNullable<typeof v> => Boolean(v));
+    const counted = steps.filter((s) => !s.informational);
+    const finished = counted.filter((s) => s.status === 'done' || s.status === 'skipped').length;
+    const state = run.phaseState(phase.key);
+    const open = counted.filter((s) => OPEN.includes(s.status));
+    return {
+      key: phase.key, n: phase.n, title: phase.title, summary: phase.summary ?? null, mode: phase.mode, status: state.status, run: state.run, startedAt: state.startedAt ?? null, completedAt: state.completedAt ?? null,
+      // A standing routine has no "percent done".
+      percent: phase.mode === 'ongoing' ? null : state.status === 'done' ? 100 : counted.length ? Math.round((finished / counted.length) * 100) : 0,
+      counts: { total: counted.length, done: counted.filter((s) => s.status === 'done').length, skipped: counted.filter((s) => s.status === 'skipped').length, open: open.length, overdue: open.filter((s) => s.overdue).length },
+      canStart: run.inst.status === 'active' && phase.mode === 'repeatable' && !(state.status === 'active' && open.length > 0), leadsTo: phase.leadsTo ?? [], steps,
+    };
+  });
+  const all = phases.flatMap((p) => p.steps);
+  const current = all.filter((s) => OPEN.includes(s.status) && !s.routine);
+  const dated = current.filter((s) => s.deadline?.date).map((s) => ({ stepId: s.id, stepKey: s.key, title: s.title, date: s.deadline!.date!, confirmed: s.deadline!.confirmed, label: s.deadline!.label, text: s.deadline!.text, party: s.deadline!.party, overdue: s.overdue, daysLeft: calendarDaysBetween(today, s.deadline!.date!), owner: s.owner })).sort((a, b) => a.date.localeCompare(b.date));
+  const clockDates = (scope.vars?.clock ?? {}) as Record<string, string>;
+  const done = all.filter((s) => !s.informational && !s.routine && (s.status === 'done' || s.status === 'skipped')).length;
+  const countable = all.filter((s) => !s.informational && !s.routine).length;
+  return {
+    instance: {
+      id: run.inst.id, status: run.inst.status, definitionId: run.inst.definition_id, definitionName: definition.name, version: run.inst.version, latestVersion: definition.published_version,
+      newerVersionAvailable: Boolean(definition.published_version && definition.published_version > run.inst.version), subject: { object: run.inst.subject_object, id: run.inst.subject_id }, memberId: run.inst.member_id,
+      startedAt: run.inst.started_at, completedAt: run.inst.completed_at, cancelledReason: run.inst.cancelled_reason, startedAtStep: run.inst.data.startedAtStep ?? null, percent: countable ? Math.round((done / countable) * 100) : 0,
+    },
+    phases, current, overdue: current.filter((s) => s.overdue), upcoming: dated.filter((d) => d.confirmed), notConfirmed: dated.filter((d) => !d.confirmed),
+    clocks: run.body.clocks.map((c) => ({ key: c.key, name: c.name, label: c.label, text: c.text, confirmed: c.confirmed, amount: c.amount, unit: c.unit, direction: c.direction, party: c.party ?? 'agency', step: c.step ?? null, date: c.confirmed ? clockDates[c.key] ?? null : null, display: c.confirmed ? 'rule' : 'not_confirmed' })),
+    lanes: run.body.lanes, responsibilities: run.body.responsibilities.map((r) => ({ key: r.key, label: r.label, needsSetup: Boolean(r.needsSetup && r.resolve.every((x) => x.type !== 'users' || !x.userIds.length)) })),
+    labelDefinitions: run.body.labelDefinitions ?? {}, notes: run.body.notes ?? [], holidayListSetUp: run.setup.hasHolidayList,
+  };
+}
+
+/** Display names of the records a list of instances is about. */
+export async function subjectLabels(agencyId: string, pairs: Array<{ object: string; id: string }>): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const byObject = new Map<string, string[]>();
+  for (const pair of pairs) byObject.set(pair.object, [...(byObject.get(pair.object) ?? []), pair.id]);
+  for (const [object, ids] of byObject) {
+    const def = getObject(object);
+    if (!def) continue;
+    const rows = await query<{ id: string; name: string | null }>(`select t.id, ${nameExpr(def)} as name from ${tableOf(def)} t where t.agency_id = $1 and t.id = any($2::uuid[])`, [agencyId, [...new Set(ids)]]);
+    for (const row of rows) out.set(row.id, row.name ?? def.label);
+  }
+  return out;
+}
+
+// ---------- The clock: timers, reminders, escalations, date-based phase starts ----------
+
+const lastDateCheck = new Map<string, number>();
+
+export async function tickWorkflows(agencyId?: string): Promise<{ timers: number; reminders: number; escalations: number; phaseChecks: number }> {
+  const result = { timers: 0, reminders: 0, escalations: 0, phaseChecks: 0 };
+  const scope = agencyId ? 'and s.agency_id = $1' : '';
+  const params = agencyId ? [agencyId] : [];
+  const open = await query<StepRow & { timezone: string; subject_object: string; subject_id: string }>(
+    `select s.*, a.timezone, i.subject_object, i.subject_id from wf_step s join wf_instance i on i.id = s.instance_id join agency a on a.id = s.agency_id
+      where i.status = 'active' and s.status in ('available', 'in_progress') and not s.routine and (s.due_date is not null or s.wait_mode = 'timer') ${scope}`,
+    params,
+  );
+  const labels = await Promise.all([...new Set(open.map((r) => r.agency_id))].map(async (id) => [id, await subjectLabels(id, open.filter((r) => r.agency_id === id).map((r) => ({ object: r.subject_object, id: r.subject_id })))] as const));
+  const labelsByAgency = new Map(labels);
+  const labelOf = (row: (typeof open)[number]) => labelsByAgency.get(row.agency_id)?.get(row.subject_id) ?? '';
+  for (const row of open) {
+    const today = dateInZone(now(), row.timezone);
+    try {
+      if (row.wait_mode === 'timer') {
+        const date = row.due_date ?? row.deadline?.date ?? null;
+        const at = row.due_at ?? (row.deadline?.at ? new Date(row.deadline.at) : null);
+        if (at ? new Date(at).getTime() <= now().getTime() : Boolean(date && date <= today)) {
+          await withInstance(row.instance_id, systemActor, async (run) => { const { row: fresh, def } = run.step(row.step_key); await run.tryComplete(fresh, def, null); });
+          result.timers += 1;
+        }
+        continue;
+      }
+      if (!row.due_date || !row.deadline) continue;
+      const link = `/o/${row.subject_object}/${row.subject_id}`;
+      // Notices name the step and the record number only: no member name and no health detail.
+      const about = labelOf(row) ? ` (${labelOf(row)})` : '';
+      const sent = new Set(row.reminders_sent ?? []);
+      const dueLeads = (row.deadline.reminders ?? []).filter((lead) => !sent.has(lead) && today >= addCalendarDays(row.due_date!, -lead) && today <= row.due_date!);
+      if (dueLeads.length) {
+        const daysLeft = calendarDaysBetween(today, row.due_date);
+        // Marking first makes a second run in the same minute a no-op.
+        const marked = await query(`update wf_step set reminders_sent = $2, updated_at = $3 where id = $1 and reminders_sent = $4::jsonb returning id`, [row.id, JSON.stringify([...sent, ...dueLeads]), now(), JSON.stringify(row.reminders_sent ?? [])]);
+        if (marked.length && row.owner_id) {
+          await notify(row.agency_id, row.owner_id, { title: `${daysLeft === 0 ? 'Due today' : daysLeft === 1 ? 'Due tomorrow' : `Due in ${daysLeft} days`}: ${row.title}${about}`, body: row.deadline.text || null, link, kind: 'reminder' });
+          await query(`insert into wf_event (agency_id, instance_id, step_key, type, actor_id, actor_name, at, detail) values ($1,$2,$3,'reminder_sent',$4,$5,$6,$7)`, [row.agency_id, row.instance_id, row.step_key, SYSTEM_USER_ID, SYSTEM_USER_NAME, now(), JSON.stringify({ to: row.owner_id, leads: dueLeads, due: row.due_date })]);
+          result.reminders += 1;
+        }
+      }
+      if (!row.escalated_at && today > addCalendarDays(row.due_date, row.deadline.escalateAfterDays ?? 0)) {
+        const marked = await query(`update wf_step set escalated_at = $2, updated_at = $2 where id = $1 and escalated_at is null returning id`, [row.id, now()]);
+        if (!marked.length) continue;
+        await withInstance(row.instance_id, systemActor, async (run) => {
+          const to = row.deadline?.escalateTo ? await run.resolveRole(row.deadline.escalateTo) : { userId: null };
+          const daysLate = calendarDaysBetween(row.due_date!, today);
+          const told: string[] = [];
+          if (to.userId && to.userId !== row.owner_id && (await notify(row.agency_id, to.userId, { title: `Overdue by ${daysLate} ${daysLate === 1 ? 'day' : 'days'}: ${row.title}${about}`, body: 'You can reassign it, change the due date with a reason, or complete it.', link, kind: 'escalation' }))) told.push(to.userId);
+          if (row.owner_id && (await notify(row.agency_id, row.owner_id, { title: `Overdue: ${row.title}${about}`, body: to.userId && to.userId !== row.owner_id ? 'Your supervisor has been told.' : null, link, kind: 'escalation' }))) told.push(row.owner_id);
+          await run.log('step_escalated', row.step_key, { due: row.due_date, daysLate, told });
+        });
+        result.escalations += 1;
+      }
+    } catch (error) {
+      console.error('Workflow clock failed for step', row.id, error);
+    }
+  }
+  // Phases that start when a date comes close. Checked once an hour per instance (and whenever a related record is saved).
+  const candidates = await query<{ id: string; version_id: string }>(`select i.id, i.version_id from wf_instance i where i.status = 'active' ${agencyId ? 'and i.agency_id = $1' : ''}`, params);
+  for (const candidate of candidates) {
+    const last = lastDateCheck.get(candidate.id) ?? 0;
+    if (Date.now() - last < 3600_000) continue;
+    const version = await loadVersion(candidate.version_id).catch(() => null);
+    if (!version?.dateTriggers) { lastDateCheck.set(candidate.id, Date.now() + 23 * 3600_000); continue; }
+    lastDateCheck.set(candidate.id, Date.now());
+    try { await withInstance(candidate.id, systemActor, (run) => run.checkDateTriggers()); result.phaseChecks += 1; } catch (error) { console.error('Workflow date check failed', candidate.id, error); }
+  }
+  await idle();
+  return result;
+}
+
+/** For tests: forget when instances were last checked for date-based phases. */
+export const resetDateChecks = () => lastDateCheck.clear();

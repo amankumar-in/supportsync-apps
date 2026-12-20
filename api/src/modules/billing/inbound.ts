@@ -1,0 +1,144 @@
+// Files that come back from a payer or clearinghouse: the 999 (file readable or not), the 277CA
+// (each claim accepted for processing or rejected) and the 835 (payment). Every file is kept as
+// received; the same file is never applied twice.
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, conflict } from '../../lib/errors.js';
+import type { RecordRow } from '../../platform/types.js';
+import { describe999Error, parse277CA, parse999, statusRejects, type Ack277, type Ack999 } from './edi-acks.js';
+import { parse835 } from './edi835.js';
+import { importRemit, openWorkItem } from './posting.js';
+import { create, find, get, logBilling, n, rows, sha256, today, update, type Row } from './store.js';
+import { parseX12 } from './x12.js';
+
+const SENT = ['submitted', 'accepted'];
+
+async function rejectClaim(ctx: Ctx, submission: Row, source: '999' | '277CA', codes: string, text: string): Promise<void> {
+  const claim = await get(ctx, 'claim', submission.claim_id);
+  // A claim the payer has already processed is not pushed back by a late or repeated acknowledgment.
+  if (['adjudicated', 'closed', 'voided', 'superseded'].includes(String(claim.status))) return;
+  await update(ctx, 'claim', claim.id, { status: 'rejected' }, `${source} rejection`);
+  const contract = await find(ctx, 'payer_contract', claim.contract_id);
+  await openWorkItem(ctx, {
+    type: 'rejection', claim, lineId: null, remittanceLineId: null, submissionId: submission.id, codes, text, rootCause: 'missing_information',
+    suggestion: 'The claim was rejected before the payer processed it, so it can be corrected and sent again as the same claim. Return it to draft, fix what the message names, approve it and put it in a new batch.',
+    amount: n(claim.total_charge), receivedOn: today(ctx), deadlineDays: n(contract?.correction_days) || null,
+  });
+}
+
+/** Finds which claim a segment position inside a transaction set belongs to, for a readable error. */
+function segmentContext(fileText: string | null, setControl: string, position: number): string {
+  if (!fileText || !position) return '';
+  try {
+    const set = parseX12(fileText).sets.find((s) => s.control === setControl);
+    const seg = set?.segments.find((s) => s.position === position);
+    return seg ? ` The segment reads “${seg.el.join('*').slice(0, 80)}”.` : '';
+  } catch { return ''; }
+}
+
+async function apply999(ctx: Ctx, acks: Ack999[]) {
+  const results: Row[] = []; const exceptions: string[] = [];
+  for (const ack of acks) {
+    const submissions = await rows(ctx, 'claim_submission', `t.group_control = $2 and t.route = 'edi_837p'`, [ack.groupControl]);
+    if (!submissions.length) { exceptions.push(`No file on record has group control number ${ack.groupControl}. Nothing was changed.`); continue; }
+    const touched = new Set<string>();
+    const answered = new Set<string>();
+    for (const set of ack.sets) {
+      const mine = submissions.filter((s) => String(s.set_control) === set.control || Number(s.set_control) === Number(set.control));
+      if (!mine.length) { exceptions.push(`Transaction ${set.control} in group ${ack.groupControl} does not match a claim on record.`); continue; }
+      for (const s of mine) {
+        answered.add(s.id);
+        const errors = set.errors.map((e) => `${describe999Error(e)}${segmentContext(s.file_content, set.control, e.position)}`);
+        const text = [set.statusText, ...set.reasons, ...errors].join(' ');
+        await update(ctx, 'claim_submission', s.id, { ack_999_at: now().toISOString(), ack_999_result: set.statusText.slice(0, 250), status: set.accepted ? (s.status === 'accepted' ? 'accepted' : 'received') : 'rejected', errors: set.accepted && !errors.length ? s.errors ?? null : text.slice(0, 5000) });
+        if (!set.accepted) await rejectClaim(ctx, s, '999', set.errors.map((e) => `${e.segmentId}:${e.code}`).join(', ') || set.status, text);
+        if (s.batch_record_id) touched.add(s.batch_record_id);
+        results.push({ claimId: s.claim_id, setControl: set.control, accepted: set.accepted, message: text });
+      }
+    }
+    // A group accepted as a whole answers for every transaction it did not list one by one.
+    if (ack.groupAccepted) {
+      for (const s of submissions.filter((x) => !answered.has(x.id) && x.status === 'transmitted')) {
+        await update(ctx, 'claim_submission', s.id, { ack_999_at: now().toISOString(), ack_999_result: ack.groupStatusText.slice(0, 250), status: 'received' });
+        if (s.batch_record_id) touched.add(s.batch_record_id);
+        results.push({ claimId: s.claim_id, setControl: s.set_control, accepted: true, message: ack.groupStatusText });
+      }
+    } else if (!ack.sets.length) {
+      for (const s of submissions.filter((x) => ['transmitted', 'drafted'].includes(x.status))) {
+        await update(ctx, 'claim_submission', s.id, { ack_999_at: now().toISOString(), ack_999_result: ack.groupStatusText.slice(0, 250), status: 'rejected', errors: ack.groupStatusText });
+        await rejectClaim(ctx, s, '999', ack.groupStatus, `The whole file was not accepted: ${ack.groupStatusText}.`);
+        if (s.batch_record_id) touched.add(s.batch_record_id);
+        results.push({ claimId: s.claim_id, setControl: s.set_control, accepted: false, message: ack.groupStatusText });
+      }
+    }
+    for (const batchId of touched) await update(ctx, 'billing_batch', batchId, { ack_999_result: `${ack.groupStatusText} (${ack.acceptedCount} of ${ack.received} accepted)`.slice(0, 250), status: ack.groupStatus === 'R' ? 'rejected' : 'acknowledged' });
+  }
+  return { results, exceptions };
+}
+
+async function apply277(ctx: Ctx, acks: Ack277[]) {
+  const results: Row[] = []; const exceptions: string[] = [];
+  for (const ack of acks) {
+    for (const s of [...ack.fileStatuses, ...ack.providerStatuses].filter(statusRejects)) exceptions.push(`The payer rejected at the file or provider level: ${s.categoryText} ${s.message}`);
+    for (const c of ack.claims) {
+      const claim = (await rows(ctx, 'claim', 't.number = $2', [c.claimNumber], 'limit 1'))[0];
+      if (!claim) { exceptions.push(`Claim number ${c.claimNumber || '(none)'} on this file does not match a claim on record. Nothing was changed for it.`); continue; }
+      const submission = (await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.status <> 'drafted'`, [claim.id], 'order by t.sent_at desc nulls last, t.created_at desc limit 1'))[0];
+      const all = [...c.statuses, ...c.lines.flatMap((l) => l.statuses)];
+      const codes = [...new Set(all.map((x) => `${x.category}:${x.status}${x.entity ? `:${x.entity}` : ''}`))].join(', ');
+      if (submission) await update(ctx, 'claim_submission', submission.id, { ack_277_at: now().toISOString(), ack_277_result: (c.accepted ? 'Accepted for processing' : 'Rejected').slice(0, 250), status: c.accepted ? 'accepted' : 'rejected', errors: c.accepted ? submission.errors ?? null : c.summary.slice(0, 5000) });
+      if (c.accepted) {
+        const patch: Row = {};
+        if (SENT.includes(String(claim.status)) || claim.status === 'approved') patch.status = 'accepted';
+        if (c.payerClaimNumber && !claim.payer_claim_number) patch.payer_claim_number = c.payerClaimNumber;
+        if (Object.keys(patch).length) await update(ctx, 'claim', claim.id, patch);
+      } else if (submission) await rejectClaim(ctx, submission, '277CA', codes, c.summary);
+      else exceptions.push(`Claim ${claim.number} was rejected by the payer, but no record shows it was sent. ${c.summary}`);
+      results.push({ claimId: claim.id, claimNumber: claim.number, accepted: c.accepted, payerClaimNumber: c.payerClaimNumber, codes, message: c.summary });
+    }
+  }
+  return { results, exceptions };
+}
+
+export type EdiKind = '999' | '277ca' | '835';
+export function detectKind(text: string): EdiKind {
+  const set = parseX12(text).sets[0]!;
+  if (set.id === '999') return '999';
+  if (set.id === '835') return '835';
+  if (set.id === '277') return '277ca';
+  throw badRequest(`This file is a ${set.id} transaction. Acknowledgments (999), claim acknowledgments (277CA) and remittances (835) can be imported here.`);
+}
+
+/** Imports a payer file: keeps it, reads it and applies what it says. */
+export async function importEdi(ctx: Ctx, content: string, options: { fileName?: string | null; payerId?: string | null; post?: boolean } = {}): Promise<{ file: RecordRow; kind: EdiKind; summary: Row }> {
+  const text = content.replace(/^\uFEFF/, '').trim();
+  if (!text) throw badRequest('The file is empty.');
+  let kind: EdiKind;
+  try { kind = detectKind(text); } catch (error) { throw badRequest((error as Error).message); }
+  const hash = sha256(text);
+  const dup = await rows(ctx, 'edi_file', 't.file_sha256 = $2', [hash], 'limit 1');
+  if (dup[0]) throw conflict(`This exact file was already imported as ${dup[0].number} on ${new Date(dup[0].received_at).toISOString().slice(0, 10)}. It was not applied again.`);
+  let summary: Row;
+  let exceptions = 0;
+  if (kind === '999') {
+    const applied = await apply999(ctx, parse999(text));
+    exceptions = applied.exceptions.length + applied.results.filter((r) => !r.accepted).length;
+    summary = { ...applied, accepted: applied.results.filter((r) => r.accepted).length, rejected: applied.results.filter((r) => !r.accepted).length };
+  } else if (kind === '277ca') {
+    const applied = await apply277(ctx, parse277CA(text));
+    exceptions = applied.exceptions.length + applied.results.filter((r) => !r.accepted).length;
+    summary = { ...applied, accepted: applied.results.filter((r) => r.accepted).length, rejected: applied.results.filter((r) => !r.accepted).length };
+  } else {
+    const remits = parse835(text);
+    const imported: Row[] = [];
+    for (const remit of remits) {
+      const r = await importRemit(ctx, remit, text, { payerId: options.payerId, post: options.post });
+      imported.push({ remittanceId: r.remittance.id, number: r.remittance.number, payment: r.payment, claims: r.claims, unmatched: r.unmatched, balanced: r.balanced, issues: r.issues, posted: r.posting?.posted ?? 0, denials: r.posting?.denials ?? 0, underpayments: r.posting?.underpayments ?? 0, message: r.message });
+      exceptions += r.unmatched + (r.posting?.denials ?? 0) + (r.posting?.underpayments ?? 0) + (r.balanced ? 0 : 1);
+    }
+    summary = { remittances: imported };
+  }
+  const file = await create(ctx, 'edi_file', { kind, file_name: options.fileName ?? null, file_sha256: hash, content: text, received_at: now().toISOString(), imported_by: ctx.user.id, summary, exception_count: exceptions, result: exceptions ? `${exceptions} ${exceptions === 1 ? 'item needs' : 'items need'} attention` : 'Applied with nothing to follow up' });
+  await logBilling(ctx, `Imported ${kind === '835' ? 'a remittance (835)' : kind === '999' ? 'a file acknowledgment (999)' : 'a claim acknowledgment (277CA)'}: ${file.result}`, 'edi_file', file.id);
+  return { file, kind, summary };
+}

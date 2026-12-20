@@ -141,7 +141,7 @@ export type AssigneeRule =
   | { type: 'record_field'; field: string }
   | { type: 'responsibility'; role: string }
   | { type: 'triggering_user' }
-  | { type: 'supervisor_of'; of: AssigneeRule }
+  | { type: 'supervisor_of'; of: AssigneeRule; fallback?: AssigneeRule }
   | { type: 'round_robin'; pool: Pool }
   | { type: 'least_loaded'; pool: Pool }
   /** Picks the person in the pool whose languages or territory match the record; falls back when nobody matches. */
@@ -152,7 +152,7 @@ export interface Pool { teamId?: string; roleKey?: string; userIds?: string[] }
 const poolSchema = z.object({ teamId: z.string().optional(), roleKey: z.string().optional(), userIds: z.array(z.string()).max(200).optional() });
 export const assigneeRuleSchema: z.ZodType<AssigneeRule> = z.lazy(() => z.union([
   z.object({ type: z.literal('user'), userId: z.string() }), z.object({ type: z.literal('record_owner') }), z.object({ type: z.literal('record_field'), field: z.string() }),
-  z.object({ type: z.literal('responsibility'), role: z.string() }), z.object({ type: z.literal('triggering_user') }), z.object({ type: z.literal('supervisor_of'), of: assigneeRuleSchema }),
+  z.object({ type: z.literal('responsibility'), role: z.string() }), z.object({ type: z.literal('triggering_user') }), z.object({ type: z.literal('supervisor_of'), of: assigneeRuleSchema, fallback: assigneeRuleSchema.optional() }),
   z.object({ type: z.literal('round_robin'), pool: poolSchema }), z.object({ type: z.literal('least_loaded'), pool: poolSchema }),
   z.object({ type: z.literal('match'), pool: poolSchema, on: z.enum(['language', 'county', 'territory']), recordField: z.string(), then: z.enum(['round_robin', 'least_loaded']).optional(), fallback: assigneeRuleSchema.optional() }),
 ]));
@@ -213,6 +213,8 @@ export interface Completion {
   field?: ConditionGroup;
   /** Key of the form that must be signed. */
   form?: string;
+  /** Key of an approval process: when a request for the record is decided, the step is answered with it. */
+  approval?: string;
 }
 
 export interface EvidenceDef { key: string; label: string; type: 'text' | 'date' | 'attachment' | 'record' | 'checkbox'; required: boolean }
@@ -336,7 +338,7 @@ export interface WorkflowBody {
 
 const sourceLabelSchema = z.enum(sourceLabels);
 const branchSchema = z.object({ to: z.string(), label: z.string().max(120).optional(), kind: z.enum(['flow', 'loop_back', 'reference']), when: conditionGroupSchema.optional(), default: z.boolean().optional() });
-const completionSchema = z.object({ mode: z.enum(['manual', 'auto', 'record_event', 'field_value', 'form_signed', 'timer']), allowManual: z.boolean().optional(), event: eventMatchSchema.optional(), field: conditionGroupSchema.optional(), form: z.string().max(120).optional() });
+const completionSchema = z.object({ mode: z.enum(['manual', 'auto', 'record_event', 'field_value', 'form_signed', 'timer']), allowManual: z.boolean().optional(), event: eventMatchSchema.optional(), field: conditionGroupSchema.optional(), form: z.string().max(120).optional(), approval: z.string().max(120).optional() });
 const keySchema = z.string().regex(/^[a-z][a-z0-9_]*$/, 'Use lowercase letters, numbers and underscores.').max(80);
 
 export const stepSchema = z.object({

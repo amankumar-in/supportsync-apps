@@ -1,0 +1,427 @@
+// Reading the calendar: events in a range with repeating entries expanded on the server,
+// what each viewer may see of them, who is busy when, working hours, and conflict checks.
+import { query } from '../../db/client.js';
+import type { Ctx } from '../../lib/context.js';
+import { atLeast, calendarLevel, eventAccess, loadCalendars, personalCalendarIds, type CalendarRow, type Level } from './access.js';
+import { detectConflicts, merge, workingBlocks, type BusyEvent, type ConflictWarning, type DayOverrides, type HoursBlock, type Interval, type Schedule, type WorkingBlock } from './availability.js';
+import type { Attendee, Reminder, RosterEntry } from './event-rules.js';
+import { expand } from './rrule.js';
+import { addDays, datesInRange, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, toLocal, weekdayOf } from './tz.js';
+
+export interface EventRow {
+  id: string; agency_id: string; owner_id: string | null; created_by: string | null; created_at: Date; updated_at: Date; deleted_at: Date | null; custom: Record<string, unknown>;
+  title: string; kind: string; calendar_id: string; appointment_type_id: string | null; status: string;
+  start_at: Date; end_at: Date; time_zone: string | null; all_day: boolean | null; start_date: string | null; end_date: string | null;
+  location_type: string | null; site_id: string | null; room_id: string | null; resource_ids: string[] | null; member_id: string | null; member_ids: string[] | null;
+  staff_id: string | null; organizer_id: string | null; attendees: Attendee[] | null; guest_permissions: { modify?: boolean; invite?: boolean; see_guests?: boolean } | null;
+  visibility: string | null; show_as: string | null; color: string | null; reminders: Reminder[] | null; use_default_reminders: boolean | null;
+  rrule: string | null; exdates: string[] | null; series_id: string | null; original_start: Date | null; series_until: Date | null; skip_holidays: boolean | null;
+  is_group: boolean | null; capacity: number | null; roster: RosterEntry[] | null; approval_status: string | null; auto_decline: boolean | null;
+  authorization_id: string | null; program_id: string | null; episode_id: string | null; note_id: string | null; confirm_token: string | null; ics_uid: string | null;
+  [field: string]: unknown;
+}
+
+export const INACTIVE_STATUSES = ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'];
+export const TABLE = 'o_calendar_event';
+export const tzOf = (row: Pick<EventRow, 'time_zone'>, fallback: string) => row.time_zone || fallback;
+
+export interface Instance {
+  row: EventRow;
+  start: Date; end: Date;
+  /** Occurrence key within its series ("YYYYMMDDTHHMMSS", original local start), or null for a one-off. */
+  key: string | null;
+  /** Id of the series this belongs to (the repeating entry), or null. */
+  seriesId: string | null;
+  /** True when this occurrence has its own stored row (it was changed on its own). */
+  exception: boolean;
+}
+
+export const instanceId = (i: Instance) => (i.key && !i.exception ? `${i.row.id}_${i.key}` : i.row.id);
+
+/** Splits "eventId_20270308T090000" into the stored id and the occurrence key. */
+export function parseInstanceId(value: string): { id: string; occurrence: string | null } {
+  const m = /^([0-9a-f-]{36})_(\d{8}T\d{6})$/i.exec(value);
+  return m ? { id: m[1]!, occurrence: m[2]! } : { id: value, occurrence: null };
+}
+
+export interface RowFilter {
+  calendarIds?: string[];
+  /** Rows that involve any of these people, rooms/resources or members. */
+  staffIds?: string[]; resourceIds?: string[]; memberIds?: string[];
+  ids?: string[];
+  where?: string; params?: unknown[];
+  includeDeleted?: boolean;
+}
+
+/** Stored rows that could show up between two instants: one-off entries that overlap, and every series that has started and not ended. */
+export async function loadRows(agencyId: string, from: Date, to: Date, filter: RowFilter = {}): Promise<EventRow[]> {
+  const params: unknown[] = [agencyId, from, to];
+  const p = (value: unknown) => { params.push(value); return `$${params.length}`; };
+  const where = ['t.agency_id = $1', `t.start_at < $3`, `((t.rrule is null and t.end_at > $2) or (t.rrule is not null and (t.series_until is null or t.series_until > $2)))`];
+  if (!filter.includeDeleted) where.push('t.deleted_at is null');
+  if (filter.calendarIds) where.push(`t.calendar_id = any(${p(filter.calendarIds)}::uuid[])`);
+  if (filter.ids) where.push(`t.id = any(${p(filter.ids)}::uuid[])`);
+  const parties: string[] = [];
+  if (filter.staffIds?.length) {
+    const staff = p(filter.staffIds);
+    const personal = [...(await personalCalendarIds(agencyId, filter.staffIds)).keys()];
+    parties.push(`t.staff_id = any(${staff}::text[])`, `exists (select 1 from jsonb_array_elements(case when jsonb_typeof(t.attendees) = 'array' then t.attendees else '[]'::jsonb end) a where a->>'user_id' = any(${staff}::text[]))`);
+    if (personal.length) parties.push(`(t.staff_id is null and t.calendar_id = any(${p(personal)}::uuid[]))`);
+  }
+  if (filter.resourceIds?.length) {
+    const r = p(filter.resourceIds);
+    parties.push(`t.room_id = any(${r}::uuid[])`, `(jsonb_typeof(t.resource_ids) = 'array' and t.resource_ids ?| ${r}::text[])`);
+  }
+  if (filter.memberIds?.length) {
+    const m = p(filter.memberIds);
+    parties.push(`t.member_id = any(${m}::uuid[])`, `(jsonb_typeof(t.member_ids) = 'array' and t.member_ids ?| ${m}::text[])`,
+      `exists (select 1 from jsonb_array_elements(case when jsonb_typeof(t.roster) = 'array' then t.roster else '[]'::jsonb end) r where r->>'member_id' = any(${m}::text[]) and r->>'status' = 'enrolled')`);
+  }
+  if (parties.length) where.push(`(${parties.join(' or ')})`);
+  if (filter.where) {
+    const offset = params.length;
+    where.push(`(${filter.where.replace(/\$(\d+)/g, (_m, n: string) => `$${Number(n) + offset}`)})`);
+    params.push(...(filter.params ?? []));
+  }
+  return query<EventRow>(`select t.* from ${TABLE} t where ${where.join(' and ')} order by t.start_at`, params);
+}
+
+export async function loadEventRow(agencyId: string, id: string, includeDeleted = false): Promise<EventRow | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const rows = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and id = $2 ${includeDeleted ? '' : 'and deleted_at is null'}`, [agencyId, id]);
+  return rows[0] ?? null;
+}
+
+export interface Holiday { id: string; name: string; date: string; closed: boolean; site_id: string | null }
+
+/** Agency holidays as dated entries between two dates (inclusive). Yearly ones repeat on the same month and day. */
+export async function holidaysBetween(agencyId: string, fromDate: string, toDate: string): Promise<Holiday[]> {
+  const rows = await query<{ id: string; name: string; date: string; repeats_yearly: boolean | null; closed: boolean | null; site_id: string | null }>(
+    `select id, name, date, repeats_yearly, closed, site_id from o_agency_holiday where agency_id = $1 and deleted_at is null and (repeats_yearly is true or (date >= $2::date and date <= $3::date))`, [agencyId, fromDate, toDate]);
+  const out: Holiday[] = [];
+  for (const row of rows) {
+    const base = { id: row.id, name: row.name, closed: row.closed !== false, site_id: row.site_id };
+    if (!row.repeats_yearly) { out.push({ ...base, date: row.date }); continue; }
+    for (let year = Number(fromDate.slice(0, 4)); year <= Number(toDate.slice(0, 4)); year++) {
+      const date = `${year}${row.date.slice(4)}`;
+      if (date >= row.date && date >= fromDate && date <= toDate && !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date) out.push({ ...base, date });
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** The key of the occurrence a stored exception replaces. */
+export const overrideKey = (row: Pick<EventRow, 'original_start'>, seriesTz: string) => (row.original_start ? localKey(toLocal(row.original_start, seriesTz)) : null);
+
+function occurrenceEnd(master: EventRow, start: Date, tz: string): Date {
+  if (master.all_day && master.start_date && master.end_date) {
+    const days = daysBetween(parseDate(master.start_date), parseDate(master.end_date)) + 1;
+    return fromLocal({ ...addDays(toLocal(start, tz), days), h: 0, mi: 0, s: 0 }, tz);
+  }
+  return new Date(start.getTime() + (master.end_at.getTime() - master.start_at.getTime()));
+}
+
+export interface ExpandResult { instances: Instance[]; skippedHolidays: Array<{ series_id: string; date: string; holiday: string }> }
+
+/**
+ * Turns stored rows into what actually happens between two instants. Each repeating entry is
+ * expanded in its own time zone; removed dates and occurrences that were changed on their own
+ * (stored as separate rows that point back to the series) replace the generated ones.
+ */
+export async function expandRows(agencyId: string, rows: EventRow[], from: Date, to: Date, agencyTz: string, options: { perSeriesLimit?: number } = {}): Promise<ExpandResult> {
+  const masters = rows.filter((r) => r.rrule);
+  const replaced = new Map<string, Set<string>>();
+  if (masters.length) {
+    const masterTz = new Map(masters.map((m) => [m.id, tzOf(m, agencyTz)]));
+    const overrides = await query<{ series_id: string; original_start: Date }>(
+      `select series_id, original_start from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = any($2::uuid[]) and original_start is not null`, [agencyId, masters.map((m) => m.id)]);
+    for (const o of overrides) {
+      const key = localKey(toLocal(o.original_start, masterTz.get(o.series_id)!));
+      if (!replaced.has(o.series_id)) replaced.set(o.series_id, new Set());
+      replaced.get(o.series_id)!.add(key);
+    }
+  }
+  const needHolidays = masters.some((m) => m.skip_holidays);
+  const closed = new Map<string, string>();
+  if (needHolidays) {
+    for (const h of await holidaysBetween(agencyId, localDate(from.getTime() - 86_400_000, agencyTz), localDate(to.getTime() + 86_400_000, agencyTz))) if (h.closed && !h.site_id) closed.set(h.date, h.name);
+  }
+  const instances: Instance[] = [];
+  const skippedHolidays: ExpandResult['skippedHolidays'] = [];
+  for (const row of rows) {
+    if (!row.rrule) {
+      if (row.end_at > from && row.start_at < to) instances.push(asInstance(row));
+      continue;
+    }
+    const tz = tzOf(row, agencyTz);
+    const duration = row.end_at.getTime() - row.start_at.getTime();
+    const excluded = new Set([...(row.exdates ?? []), ...(replaced.get(row.id) ?? [])]);
+    let occurrences;
+    try { occurrences = expand({ rrule: row.rrule, dtstart: toLocal(row.start_at, tz), tz, from: new Date(from.getTime() - duration - 86_400_000), to, exdates: excluded, limit: options.perSeriesLimit ?? 1500 }); } catch { continue; }
+    for (const occ of occurrences) {
+      const end = occurrenceEnd(row, occ.start, tz);
+      if (end <= from || occ.start >= to) continue;
+      if (row.skip_holidays) {
+        const date = localKey(occ.local).slice(0, 8).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+        if (closed.has(date)) { skippedHolidays.push({ series_id: row.id, date, holiday: closed.get(date)! }); continue; }
+      }
+      instances.push({ row, start: occ.start, end, key: occ.key, seriesId: row.id, exception: false });
+    }
+  }
+  instances.sort((a, b) => a.start.getTime() - b.start.getTime() || a.end.getTime() - b.end.getTime());
+  return { instances, skippedHolidays };
+}
+
+/** One occurrence of a series by its key, or null when the series has no occurrence there. */
+export function findOccurrence(master: EventRow, key: string, agencyTz: string): { start: Date; end: Date } | null {
+  if (!master.rrule) return null;
+  const tz = tzOf(master, agencyTz);
+  const start = fromLocal(parseLocalKey(key), tz);
+  const hit = expand({ rrule: master.rrule, dtstart: toLocal(master.start_at, tz), tz, from: start, to: new Date(start.getTime() + 1000), limit: 1 })[0];
+  return hit && hit.key === key ? { start: hit.start, end: occurrenceEnd(master, hit.start, tz) } : null;
+}
+
+// ---------- What a viewer gets ----------
+
+export interface Labels { users: Map<string, string>; members: Map<string, string>; types: Map<string, { name: string; color: string | null }>; sites: Map<string, string>; resources: Map<string, string>; programs: Map<string, string> }
+
+export async function loadLabels(agencyId: string, rows: EventRow[], extraUsers: string[] = []): Promise<Labels> {
+  const users = new Set<string>(extraUsers); const members = new Set<string>(); const types = new Set<string>(); const sites = new Set<string>(); const resources = new Set<string>(); const programs = new Set<string>();
+  for (const r of rows) {
+    for (const u of [r.staff_id, r.organizer_id, r.created_by]) if (u) users.add(u);
+    for (const a of r.attendees ?? []) { if (a.user_id) users.add(a.user_id); if (a.member_id) members.add(a.member_id); }
+    if (r.member_id) members.add(r.member_id);
+    for (const m of r.member_ids ?? []) members.add(m);
+    for (const e of r.roster ?? []) members.add(e.member_id);
+    if (r.appointment_type_id) types.add(r.appointment_type_id);
+    if (r.site_id) sites.add(r.site_id);
+    if (r.room_id) resources.add(r.room_id);
+    for (const x of r.resource_ids ?? []) resources.add(x);
+    if (r.program_id) programs.add(r.program_id);
+  }
+  const uuids = (set: Set<string>) => [...set].filter((v) => /^[0-9a-f-]{36}$/i.test(v));
+  const [u, m, t, s, r, p] = await Promise.all([
+    users.size ? query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...users]]) : [],
+    members.size ? query<{ id: string; name: string }>(`select id, coalesce(nullif(preferred_name, ''), first_name) || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(members)]) : [],
+    types.size ? query<{ id: string; name: string; color: string | null }>(`select id, name, color from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(types)]) : [],
+    sites.size ? query<{ id: string; name: string }>(`select id, name from o_site where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(sites)]) : [],
+    resources.size ? query<{ id: string; name: string }>(`select id, name from o_schedule_resource where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(resources)]) : [],
+    programs.size ? query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(programs)]) : [],
+  ]);
+  return {
+    users: new Map(u.map((x) => [x.id, x.name])), members: new Map(m.map((x) => [x.id, x.name])), types: new Map(t.map((x) => [x.id, { name: x.name, color: x.color }])),
+    sites: new Map(s.map((x) => [x.id, x.name])), resources: new Map(r.map((x) => [x.id, x.name])), programs: new Map(p.map((x) => [x.id, x.name])),
+  };
+}
+
+const HIDDEN_FIELDS = ['agency_id', 'custom', 'deleted_at', 'external_etag', 'series_until'];
+
+/** The JSON for one event as one viewer may see it. Returns null when they may not see it at all. */
+export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labels: Labels, calendar?: CalendarRow): Record<string, unknown> | null {
+  const { row } = instance;
+  const access = eventAccess(ctx, level, row);
+  if (access.see === 'none') return null;
+  const base = {
+    id: row.id, instance_id: instanceId(instance), series_id: instance.seriesId, occurrence: instance.exception ? null : instance.key,
+    is_recurring: Boolean(instance.seriesId), is_exception: instance.exception,
+    calendar_id: row.calendar_id, start_at: instance.start.toISOString(), end_at: instance.end.toISOString(), all_day: row.all_day === true,
+    start_date: row.all_day ? localDate(instance.start, row.time_zone ?? ctx.agency.timezone) : null,
+    end_date: row.all_day ? localDate(instance.end.getTime() - 1, row.time_zone ?? ctx.agency.timezone) : null,
+    time_zone: row.time_zone, show_as: row.show_as ?? 'busy', staff_id: row.staff_id,
+  };
+  if (access.see === 'busy') {
+    return { ...base, kind: row.kind === 'out_of_office' ? 'out_of_office' : 'busy', title: row.kind === 'out_of_office' ? 'Out of office' : 'Busy', status: INACTIVE_STATUSES.includes(row.status) ? 'cancelled' : 'scheduled', access: 'busy', can_edit: false,
+      _labels: { staff_id: row.staff_id ? labels.users.get(row.staff_id) ?? null : null } };
+  }
+  const out: Record<string, unknown> = { ...row, ...(row.custom ?? {}), ...base };
+  for (const key of HIDDEN_FIELDS) delete out[key];
+  if (!access.edit) delete out.confirm_token;
+  const seeMembers = ctx.can('member.view') || access.involved;
+  const seeGuests = access.edit || access.involved || row.guest_permissions?.see_guests !== false;
+  if (!seeGuests) out.attendees = (row.attendees ?? []).filter((a) => a.user_id === ctx.user.id);
+  const type = row.appointment_type_id ? labels.types.get(row.appointment_type_id) : undefined;
+  out.color = row.color ?? type?.color ?? null;
+  out.version = row.updated_at.toISOString();
+  out.access = 'details';
+  out.can_edit = access.edit;
+  out.calendar_color = calendar?.color ?? null;
+  const memberName = (id: string) => (seeMembers ? labels.members.get(id) ?? null : null);
+  out._labels = {
+    staff_id: row.staff_id ? labels.users.get(row.staff_id) ?? null : null, organizer_id: row.organizer_id ? labels.users.get(row.organizer_id) ?? null : null,
+    member_id: row.member_id ? memberName(row.member_id) : null, appointment_type_id: type?.name ?? null, site_id: row.site_id ? labels.sites.get(row.site_id) ?? null : null,
+    room_id: row.room_id ? labels.resources.get(row.room_id) ?? null : null, program_id: row.program_id ? labels.programs.get(row.program_id) ?? null : null, calendar_id: calendar?.name ?? null,
+    resources: Object.fromEntries((row.resource_ids ?? []).map((id) => [id, labels.resources.get(id) ?? null])),
+    members: Object.fromEntries([...(row.member_ids ?? []), ...(row.roster ?? []).map((e) => e.member_id)].map((id) => [id, memberName(id)])),
+    users: Object.fromEntries((row.attendees ?? []).filter((a) => a.user_id).map((a) => [a.user_id!, labels.users.get(a.user_id!) ?? null])),
+  };
+  return out;
+}
+
+/** Presents instances for a viewer, working out each calendar's sharing level once. */
+export async function presentAll(ctx: Ctx, instances: Instance[]): Promise<Array<Record<string, unknown>>> {
+  if (!instances.length) return [];
+  const rows = [...new Set(instances.map((i) => i.row))];
+  const calendars = new Map((await loadCalendars(ctx.agency.id, [...new Set(rows.map((r) => r.calendar_id))])).map((c) => [c.id, c]));
+  const labels = await loadLabels(ctx.agency.id, rows);
+  const out: Array<Record<string, unknown>> = [];
+  for (const instance of instances) {
+    const calendar = calendars.get(instance.row.calendar_id);
+    const presented = presentInstance(ctx, instance, calendar ? calendarLevel(ctx, calendar) : 'none', labels, calendar);
+    if (presented) out.push(presented);
+  }
+  return out;
+}
+
+/** A stored row as it stands (a one-off, a changed occurrence, or a series shown at its first date). */
+export function asInstance(row: EventRow): Instance {
+  const exception = Boolean(row.series_id && row.original_start);
+  return { row, start: row.start_at, end: row.end_at, key: null, seriesId: exception ? row.series_id : row.rrule ? row.id : null, exception };
+}
+
+// ---------- Busy time ----------
+
+const takesTime = (row: EventRow) =>
+  (row.show_as ?? 'busy') !== 'free' && !INACTIVE_STATUSES.includes(row.status) && !(row.kind === 'out_of_office' && (row.approval_status === 'pending' || row.approval_status === 'declined'));
+
+export interface Parties { staffIds?: string[]; resourceIds?: string[]; memberIds?: string[] }
+
+/** Everything that takes up the time of the given people, rooms or members between two instants. */
+export async function busyFor(agencyId: string, agencyTz: string, parties: Parties, from: Date, to: Date, options: { excludeIds?: string[]; excludeSeriesId?: string | null } = {}): Promise<BusyEvent[]> {
+  if (!parties.staffIds?.length && !parties.resourceIds?.length && !parties.memberIds?.length) return [];
+  const rows = (await loadRows(agencyId, from, to, parties)).filter((r) => takesTime(r) && !options.excludeIds?.includes(r.id) && !(options.excludeSeriesId && (r.id === options.excludeSeriesId || r.series_id === options.excludeSeriesId)));
+  const personal = await personalCalendarIds(agencyId, parties.staffIds ?? []);
+  const typeIds = [...new Set(rows.map((r) => r.appointment_type_id).filter((x): x is string => Boolean(x)))];
+  const buffers = new Map((typeIds.length ? await query<{ id: string; buffer_before: number | null; buffer_after: number | null }>(`select id, buffer_before, buffer_after from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [agencyId, typeIds]) : []).map((t) => [t.id, t]));
+  const { instances } = await expandRows(agencyId, rows, from, to, agencyTz);
+  return instances.map((i) => {
+    const r = i.row;
+    const staff = new Set<string>();
+    if (r.staff_id) staff.add(r.staff_id); else if (personal.has(r.calendar_id)) staff.add(personal.get(r.calendar_id)!);
+    for (const a of r.attendees ?? []) if (a.user_id && a.rsvp !== 'no') staff.add(a.user_id);
+    const buffer = r.appointment_type_id ? buffers.get(r.appointment_type_id) : undefined;
+    return {
+      id: i.exception || !i.key ? r.id : `${r.id}_${i.key}`, title: r.title, start: i.start.getTime() - Number(r.travel_minutes_before ?? 0) * 60000, end: i.end.getTime() + Number(r.travel_minutes_after ?? 0) * 60000,
+      staff_ids: [...staff], resource_ids: [...new Set([...(r.room_id ? [r.room_id] : []), ...(r.resource_ids ?? [])])],
+      member_ids: [...new Set([...(r.member_id ? [r.member_id] : []), ...(r.member_ids ?? []), ...(r.roster ?? []).filter((e) => e.status === 'enrolled').map((e) => e.member_id)])],
+      kind: r.kind, buffer_before_min: Number(buffer?.buffer_before ?? 0), buffer_after_min: Number(buffer?.buffer_after ?? 0),
+    };
+  });
+}
+
+// ---------- Working hours ----------
+
+export interface StaffSchedule { schedules: Array<Schedule & { max_per_day: number | null; max_per_week: number | null }>; overrides: DayOverrides }
+
+export async function loadSchedules(agencyId: string, staffIds: string[], agencyTz: string, fromDate?: string, toDate?: string): Promise<Map<string, StaffSchedule>> {
+  const out = new Map<string, StaffSchedule>(staffIds.map((id) => [id, { schedules: [], overrides: {} }]));
+  if (!staffIds.length) return out;
+  const rows = await query<{ staff_id: string; hours: Record<string, HoursBlock[]> | null; time_zone: string | null; effective_from: string | null; effective_to: string | null; max_per_day: number | null; max_per_week: number | null }>(
+    `select staff_id, hours, time_zone, effective_from, effective_to, max_per_day, max_per_week from o_staff_availability
+      where agency_id = $1 and deleted_at is null and coalesce(is_template, false) = false and coalesce(status, 'active') = 'active' and staff_id = any($2::text[]) order by created_at`, [agencyId, staffIds]);
+  for (const r of rows) out.get(r.staff_id)?.schedules.push({ hours: r.hours ?? {}, time_zone: r.time_zone || agencyTz, effective_from: r.effective_from, effective_to: r.effective_to, max_per_day: r.max_per_day, max_per_week: r.max_per_week });
+  const overrides = await query<{ staff_id: string; date: string; blocks: HoursBlock[] | null }>(
+    `select staff_id, date, blocks from o_availability_override where agency_id = $1 and deleted_at is null and staff_id = any($2::text[]) ${fromDate ? 'and date >= $3::date and date <= $4::date' : ''}`,
+    fromDate ? [agencyId, staffIds, fromDate, toDate] : [agencyId, staffIds]);
+  for (const o of overrides) { const s = out.get(o.staff_id); if (s) s.overrides[o.date] = o.blocks ?? []; }
+  return out;
+}
+
+/** Working time per person between two instants. Null means the person has no working hours set (treated as always available). */
+export async function workingFor(agencyId: string, staffIds: string[], from: Date, to: Date, agencyTz: string): Promise<Record<string, WorkingBlock[] | null>> {
+  const schedules = await loadSchedules(agencyId, staffIds, agencyTz, localDate(from.getTime() - 2 * 86_400_000, agencyTz), localDate(to.getTime() + 2 * 86_400_000, agencyTz));
+  const out: Record<string, WorkingBlock[] | null> = {};
+  for (const id of staffIds) {
+    const s = schedules.get(id)!;
+    out[id] = s.schedules.length || Object.keys(s.overrides).length ? workingBlocks(s.schedules, s.overrides, from.getTime(), to.getTime(), agencyTz) : null;
+  }
+  return out;
+}
+
+// ---------- Conflicts ----------
+
+export interface Candidate {
+  id?: string | null; seriesId?: string | null;
+  start: Date; end: Date; all_day?: boolean; kind: string; show_as?: string | null;
+  staff_ids: string[]; resource_ids: string[]; member_ids: string[];
+  appointment_type_id?: string | null; authorization_id?: string | null; occurrence?: string | null;
+}
+
+export function partiesOf(row: Pick<EventRow, 'staff_id' | 'attendees' | 'room_id' | 'resource_ids' | 'member_id' | 'member_ids' | 'roster'>): { staff_ids: string[]; resource_ids: string[]; member_ids: string[] } {
+  return {
+    staff_ids: [...new Set([...(row.staff_id ? [row.staff_id] : []), ...(row.attendees ?? []).filter((a) => a.user_id && !a.optional && a.rsvp !== 'no').map((a) => a.user_id!)])],
+    resource_ids: [...new Set([...(row.room_id ? [row.room_id] : []), ...(row.resource_ids ?? [])])],
+    member_ids: [...new Set([...(row.member_id ? [row.member_id] : []), ...(row.member_ids ?? []), ...(row.roster ?? []).filter((e) => e.status === 'enrolled').map((e) => e.member_id)])],
+  };
+}
+
+/** Warnings for putting something at a time: double bookings, outside working hours, time off, holidays, limits and authorization problems. */
+export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<ConflictWarning[]> {
+  const list = candidates.filter((c) => (c.kind === 'appointment' || c.kind === 'event') && (c.show_as ?? 'busy') !== 'free');
+  if (!list.length) return [];
+  const agencyId = ctx.agency.id;
+  const tz = ctx.agency.timezone;
+  const from = new Date(Math.min(...list.map((c) => c.start.getTime())) - 4 * 3_600_000);
+  const to = new Date(Math.max(...list.map((c) => c.end.getTime())) + 4 * 3_600_000);
+  const staffIds = [...new Set(list.flatMap((c) => c.staff_ids))];
+  const allResources = [...new Set(list.flatMap((c) => c.resource_ids))];
+  const memberIds = [...new Set(list.flatMap((c) => c.member_ids))];
+  const shareable = new Set((allResources.length ? await query<{ id: string }>(`select id from o_schedule_resource where agency_id = $1 and id = any($2::uuid[]) and allow_double_booking is true`, [agencyId, allResources]) : []).map((r) => r.id));
+  const resourceIds = allResources.filter((id) => !shareable.has(id));
+  const first = list[0]!;
+  const others = await busyFor(agencyId, tz, { staffIds, resourceIds, memberIds }, from, to, { excludeIds: first.id ? [first.id] : [], excludeSeriesId: first.seriesId ?? null });
+  const working = await workingFor(agencyId, staffIds, from, to, tz);
+  const holidays = (await holidaysBetween(agencyId, localDate(from, tz), localDate(to, tz))).filter((h) => h.closed);
+  const schedules = await loadSchedules(agencyId, staffIds, tz);
+  const names: Record<string, string> = {};
+  for (const [id, name] of (await loadLabels(agencyId, [], staffIds)).users) names[id] = name;
+  if (resourceIds.length) for (const r of await query<{ id: string; name: string }>(`select id, name from o_schedule_resource where agency_id = $1 and id = any($2::uuid[])`, [agencyId, resourceIds])) names[r.id] = r.name;
+  if (memberIds.length && ctx.can('member.view')) for (const m of await query<{ id: string; name: string }>(`select id, first_name || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [agencyId, memberIds])) names[m.id] = m.name;
+
+  const typeId = first.appointment_type_id ?? null;
+  const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null }>(
+    `select name, buffer_before, buffer_after, requires_authorization, allowed_staff from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
+  const [auth] = first.authorization_id ? await query<{ status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null }>(
+    `select status, start_date, end_date, units_authorized, units_used from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, first.authorization_id]) : [];
+
+  const appointments = others.filter((o) => o.kind === 'appointment');
+  const out: ConflictWarning[] = [];
+  for (const c of list) {
+    const limits: Record<string, { perDay?: number | null; perWeek?: number | null; dayCount: number; weekCount: number }> = {};
+    if (c.kind === 'appointment') {
+      const day = localDate(c.start, tz);
+      const d = parseDate(day);
+      const weekStart = fromLocal(addDays(d, -weekdayOf(d.y, d.m, d.d)), tz).getTime();
+      for (const staff of c.staff_ids) {
+        const s = schedules.get(staff)?.schedules.filter((x) => (!x.effective_from || x.effective_from <= day) && (!x.effective_to || x.effective_to >= day)).sort((a, b) => (b.effective_from ?? '').localeCompare(a.effective_from ?? ''))[0];
+        if (!s?.max_per_day && !s?.max_per_week) continue;
+        const mine = appointments.filter((o) => o.staff_ids.includes(staff));
+        limits[staff] = { perDay: s.max_per_day, perWeek: s.max_per_week, dayCount: mine.filter((o) => localDate(o.start, tz) === day).length, weekCount: mine.filter((o) => o.start >= weekStart && o.start < weekStart + 7 * 86_400_000).length };
+      }
+    }
+    const found = detectConflicts({
+      candidate: { id: c.id ?? null, start: c.start.getTime(), end: c.end.getTime(), staff_ids: c.staff_ids, resource_ids: c.resource_ids.filter((id) => !shareable.has(id)), member_ids: c.member_ids, all_day: c.all_day, buffer_before_min: Number(type?.buffer_before ?? 0), buffer_after_min: Number(type?.buffer_after ?? 0) },
+      others, working: Object.fromEntries(Object.entries(working).map(([id, blocks]) => [id, blocks as Interval[] | null])), holidays, tz, names, limits,
+    });
+    if (auth && c.kind === 'appointment') {
+      const day = localDate(c.start, tz);
+      if (!['approved', 'partial'].includes(auth.status ?? '')) found.push({ code: 'authorization', message: 'The authorization linked to this appointment is not approved.' });
+      else if ((auth.start_date && day < auth.start_date) || (auth.end_date && day > auth.end_date)) found.push({ code: 'authorization', message: `This date is outside the authorization (${auth.start_date ?? 'no start'} to ${auth.end_date ?? 'no end'}).` });
+      else if (auth.units_authorized !== null && Number(auth.units_used ?? 0) >= Number(auth.units_authorized)) found.push({ code: 'authorization', message: `The authorization has no units left (${auth.units_used ?? 0} of ${auth.units_authorized} used).` });
+    }
+    for (const w of found) out.push(c.occurrence ? { ...w, occurrence: c.occurrence } : w);
+  }
+  if (type && first.kind === 'appointment') {
+    if (type.requires_authorization && !first.authorization_id) out.push({ code: 'authorization', message: `"${type.name}" needs a service authorization, and none is linked.` });
+    if (Array.isArray(type.allowed_staff) && type.allowed_staff.length) {
+      for (const staff of first.staff_ids) if (!type.allowed_staff.includes(staff)) out.push({ code: 'type_not_allowed', message: `${names[staff] ?? 'This person'} is not set up to provide "${type.name}".`, subject_id: staff, subject_name: names[staff] });
+    }
+  }
+  return out;
+}
+
+/** Merged busy intervals per person or resource, for the free/busy view. */
+export function busyByParty(events: BusyEvent[], ids: string[], pick: (e: BusyEvent) => string[]): Record<string, Interval[]> {
+  return Object.fromEntries(ids.map((id) => [id, merge(events.filter((e) => pick(e).includes(id)).map((e) => ({ start: e.start, end: e.end })))]));
+}
+
+export { atLeast, datesInRange };

@@ -1,6 +1,8 @@
-import { App, Button, Col, Collapse, Drawer, Form, Row, Space, Typography } from 'antd';
+import { useQuery } from '@tanstack/react-query';
+import { Alert, App, Button, Col, Collapse, Drawer, Form, Row, Space, Typography } from 'antd';
+import { Link } from 'react-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ApiError } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { useSaveRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
@@ -101,6 +103,14 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
     }
   };
 
+  // While adding a person or organization, warn when a matching record already exists.
+  const DUP_KEYS = ['first_name', 'last_name', 'name', 'date_of_birth', 'cin', 'phone', 'email', 'npi', 'payer_id'];
+  const dupValues = Object.fromEntries(DUP_KEYS.filter((k) => values?.[k]).map((k) => [k, values![k]]));
+  const [dupKey, setDupKey] = useState('');
+  useEffect(() => { const t = setTimeout(() => setDupKey(JSON.stringify(dupValues)), 600); return () => clearTimeout(t); });
+  const dupEnabled = open && creating && ['member', 'lead', 'contact', 'organization', 'payer'].includes(object) && dupKey.length > 2;
+  const duplicates = useQuery({ queryKey: ['dup-check', object, dupKey], enabled: dupEnabled, queryFn: () => api<{ candidates: Array<{ id: string; name: string; reasons: string[] }> }>('/api/duplicates/check', { json: { object, values: JSON.parse(dupKey) } }) });
+
   const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(values?.[field.visibleWhen.field]);
   const sections = def.sections
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f)) }))
@@ -137,6 +147,12 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
       extra={<Space><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => void submit()}>Save</Button></Space>}
       footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => void submit()}>Save</Button></div>}
     >
+      {dupEnabled && duplicates.data?.candidates.length ? (
+        <Alert
+          type="warning" showIcon className="ss-gap-bottom" title={`This may already exist as ${duplicates.data.candidates.length === 1 ? 'another record' : `${duplicates.data.candidates.length} other records`}`}
+          description={<Space orientation="vertical" size={2}>{duplicates.data.candidates.slice(0, 4).map((c) => <span key={c.id}><Link to={`/o/${object}/${c.id}`} target="_blank">{c.name}</Link> <Typography.Text type="secondary">({c.reasons.join(', ')})</Typography.Text></span>)}<Typography.Text type="secondary">Open the existing record instead, or keep going if this is someone different.</Typography.Text></Space>}
+        />
+      ) : null}
       <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} scrollToFirstError requiredMark="optional" onFinish={() => void submit()}>
         {sections.length > 1 ? (
           <Collapse

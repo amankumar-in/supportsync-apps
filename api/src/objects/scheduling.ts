@@ -90,9 +90,9 @@ defineObject({
         const raw = next.shares === null ? [] : next.shares;
         if (!Array.isArray(raw)) throw badRequest('Sharing must be a list of people or teams.');
         const seen = new Set<string>();
-        next.shares = (raw as Array<Record<string, unknown>>).map((s) => {
+        next.shares = (raw as Array<Record<string, unknown>>).map((s): { user_id?: string; team_id?: string; level: string } => {
           if (!s || (!s.user_id && !s.team_id) || !levels.includes(String(s.level))) throw badRequest('Each share needs a person or team and a level.');
-          return { ...(s.user_id ? { user_id: String(s.user_id) } : { team_id: String(s.team_id) }), level: String(s.level) };
+          return s.user_id ? { user_id: String(s.user_id), level: String(s.level) } : { team_id: String(s.team_id), level: String(s.level) };
         }).filter((s) => { const k = s.user_id ?? s.team_id!; if (seen.has(k)) return false; seen.add(k); return true; });
       }
       const type = next.type ?? existing?.type;

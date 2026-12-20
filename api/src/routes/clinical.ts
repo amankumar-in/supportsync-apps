@@ -1,0 +1,235 @@
+// Clinical documentation routes. Plain create, read, update and list of the clinical record types
+// go through the generic record routes (/api/o/<type>); the routes here are the workflows on top:
+// forms and scoring, note signing, care plan approval, consents and the sharing check, referrals
+// out, the health record and supervision. Contract: docs/api/clinical.md.
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { query } from '../db/client.js';
+import { now } from '../lib/clock.js';
+import { assertCan, requireMember } from '../lib/context.js';
+import { audit } from '../platform/audit.js';
+import * as careplans from '../modules/clinical/careplans.js';
+import { settingsOf } from '../modules/clinical/common.js';
+import * as consents from '../modules/clinical/consents.js';
+import * as forms from '../modules/clinical/forms.js';
+import type { FormDefinition } from '../modules/clinical/forms-eval.js';
+import * as health from '../modules/clinical/health.js';
+import { dhcsOverride } from '../modules/clinical/instruments.js';
+import * as notes from '../modules/clinical/notes.js';
+import * as referrals from '../modules/clinical/referrals.js';
+import { ascmiForms, carePlanDomains, clinicalSettingInfo, defaultClinicalSettings, disclosureCategories, loopClosureReasons, type DisclosureCategory } from '../modules/clinical/rules.js';
+import * as supervision from '../modules/clinical/supervision.js';
+
+const id = z.object({ id: z.uuid() });
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD.');
+const answers = z.record(z.string(), z.unknown());
+const definition = z.object({ schema: z.literal(1), key: z.string(), pages: z.array(z.unknown()) }).passthrough();
+const category = z.enum(disclosureCategories);
+const decision = z.object({ decision: z.enum(['approved', 'returned']), comment: z.string().max(4000).nullish() });
+const bool = (value: unknown) => value === 'true' || value === '1' || value === true;
+
+export async function clinicalRoutes(app: FastifyInstance) {
+  // ----- Settings and reference lists -----
+  app.get('/api/clinical/settings', async (request) => {
+    const ctx = await requireMember(request);
+    const values = settingsOf(ctx);
+    return { settings: values, info: clinicalSettingInfo, defaults: defaultClinicalSettings };
+  });
+  app.patch('/api/clinical/settings', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    const body = z.object({
+      noteLateEntryHours: z.number().min(1).max(720), noteSignDueHours: z.number().min(1).max(2160), cosignRoles: z.array(z.string().max(60)).max(30), cosignNoteTypes: z.array(z.string().max(60)).max(60),
+      copyForwardFields: z.array(z.string().max(60)).max(40), draftVersionMinutes: z.number().min(1).max(120), carePlanReviewMonths: z.number().int().min(1).max(36), carePlanRequiresAssessment: z.boolean(),
+      consentReminderDays: z.number().int().min(1).max(180), verbalConsentAccepted: z.boolean(), housingConsentRequired: z.boolean(), transitionFollowUpDays: z.number().int().min(1).max(60),
+      referralStaleDays: z.number().int().min(1).max(365), referralFollowUpDays: z.number().int().min(1).max(180), screeningDesignated: z.boolean(), reassessmentMonths: z.number().int().min(1).max(36).nullable(),
+      consentChecklist: z.array(z.string().max(60)).max(30),
+    }).partial().strict().parse(request.body);
+    const next = { ...((ctx.agency.settings.clinical ?? {}) as Record<string, unknown>), ...body };
+    await query(`update agency set settings = jsonb_set(settings, '{clinical}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed clinical settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+    return { settings: { ...defaultClinicalSettings, ...next } };
+  });
+  app.get('/api/clinical/reference', async (request) => {
+    await requireMember(request);
+    return { ascmiForms, carePlanDomains: carePlanDomains.map(([key, label]) => ({ key, label })), disclosureCategories, loopClosureReasons, screeningOverride: dhcsOverride };
+  });
+  app.post('/api/clinical/upkeep', async (request) => supervision.dailyUpkeep(await requireMember(request), true));
+
+  // ----- Forms: definitions -----
+  app.get<{ Querystring: { category?: string; status?: string; noteType?: string; q?: string } }>('/api/clinical/forms', async (request) => forms.listForms(await requireMember(request), request.query));
+  app.post('/api/clinical/forms', async (request, reply) => {
+    const ctx = await requireMember(request);
+    const body = z.object({
+      key: z.string().regex(/^[a-z][a-z0-9_]{1,59}$/, 'Use lowercase letters, numbers and underscores for the short key.'), name: z.string().min(2).max(200), category: z.enum(['note_template', 'instrument', 'assessment', 'consent', 'intake', 'other']).optional(),
+      description: z.string().max(2000).nullish(), definition: definition.optional(), note_types: z.array(z.string()).optional(), program_id: z.uuid().nullish(), copyFromId: z.uuid().optional(),
+    }).parse(request.body);
+    return reply.code(201).send(await forms.createForm(ctx, { ...body, definition: body.definition as unknown as FormDefinition | undefined }));
+  });
+  app.post('/api/clinical/forms/seed-standard', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    return forms.seedStandardForms(ctx, true);
+  });
+  app.get<{ Params: { id: string } }>('/api/clinical/forms/:id', async (request) => forms.getForm(await requireMember(request), id.parse(request.params).id));
+  app.put<{ Params: { id: string } }>('/api/clinical/forms/:id/draft', async (request) => {
+    const ctx = await requireMember(request);
+    const body = z.object({ definition, version: z.string().optional() }).parse(request.body);
+    return forms.saveFormDraft(ctx, id.parse(request.params).id, body.definition as unknown as FormDefinition, body.version);
+  });
+  app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/publish', async (request) => forms.publishForm(await requireMember(request), id.parse(request.params).id, z.object({ changeNote: z.string().max(1000).nullish() }).parse(request.body ?? {}).changeNote));
+  app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/retire', async (request) => forms.retireForm(await requireMember(request), id.parse(request.params).id, z.object({ retire: z.boolean().default(true) }).parse(request.body ?? {}).retire));
+  app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/confirm-license', async (request) => forms.confirmLicense(await requireMember(request), id.parse(request.params).id, z.object({ reference: z.string().min(3).max(250) }).parse(request.body).reference));
+  app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/load-wording', async (request) => forms.loadWording(await requireMember(request), id.parse(request.params).id, z.object({ definition }).parse(request.body).definition as unknown as FormDefinition));
+  app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string } }>('/api/clinical/forms/:id/compare', async (request) => {
+    const q = z.object({ from: z.coerce.number().int().min(1), to: z.union([z.literal('draft'), z.coerce.number().int().min(1)]).default('draft') }).parse(request.query);
+    return forms.compareVersions(await requireMember(request), id.parse(request.params).id, q.from, q.to);
+  });
+  app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/preview', async (request) => {
+    const body = z.object({ answers: answers.default({}), useDraft: z.boolean().optional(), memberId: z.uuid().optional(), lang: z.enum(['en', 'es']).optional() }).parse(request.body ?? {});
+    return forms.previewForm(await requireMember(request), id.parse(request.params).id, body.answers, body);
+  });
+
+  // ----- Forms: responses (screenings, assessments, any completed form) -----
+  app.post('/api/clinical/responses', async (request, reply) => {
+    const body = z.object({
+      formId: z.uuid().optional(), formKey: z.string().max(60).optional(), memberId: z.uuid(), episodeId: z.uuid().nullish(), language: z.enum(['en', 'es']).optional(), fillSource: z.enum(['staff', 'member', 'staff_assisted']).optional(),
+      dueDate: day.nullish(), noteId: z.uuid().nullish(), sensitive: z.boolean().optional(),
+    }).refine((b) => b.formId || b.formKey, 'Choose the form.').parse(request.body);
+    return reply.code(201).send(await forms.startResponse(await requireMember(request), body));
+  });
+  app.get<{ Params: { id: string } }>('/api/clinical/responses/:id', async (request) => forms.getResponse(await requireMember(request), id.parse(request.params).id));
+  app.patch<{ Params: { id: string } }>('/api/clinical/responses/:id', async (request) => {
+    const body = z.object({ answers, merge: z.boolean().optional(), version: z.string().optional() }).parse(request.body);
+    return forms.saveResponse(await requireMember(request), id.parse(request.params).id, body.answers, body);
+  });
+  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/complete', async (request) => forms.completeResponse(await requireMember(request), id.parse(request.params).id, z.object({ answers: answers.optional() }).parse(request.body ?? {}).answers));
+  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/verify', async (request) => forms.verifyResponse(await requireMember(request), id.parse(request.params).id, z.object({ acceptFields: z.array(z.string()).default([]) }).parse(request.body ?? {}).acceptFields));
+  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/sign', async (request) => forms.signResponse(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/amend', async (request) => forms.amendResponse(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().min(3).max(500), text: z.string().min(1).max(20000) }).parse(request.body)));
+  app.get<{ Params: { id: string } }>('/api/clinical/responses/:id/signature', async (request) => forms.verifyResponseSignature(await requireMember(request), id.parse(request.params).id));
+  app.get<{ Params: { id: string } }>('/api/clinical/responses/:id/print', async (request) => forms.printResponse(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/member-link', async (request) => forms.createMemberLink(await requireMember(request), id.parse(request.params).id, z.object({ days: z.number().int().min(1).max(30).default(7) }).parse(request.body ?? {}).days));
+  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/submit-for-review', async (request) => forms.submitResponseForReview(await requireMember(request), id.parse(request.params).id, z.object({ reviewerId: z.string().nullish() }).parse(request.body ?? {}).reviewerId));
+  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/review', async (request) => { const body = decision.parse(request.body); return forms.reviewResponse(await requireMember(request), id.parse(request.params).id, body.decision, body.comment); });
+  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/reassess', async (request, reply) => reply.code(201).send(await forms.startReassessment(await requireMember(request), id.parse(request.params).id)));
+  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/override', async (request) => forms.overrideScreening(await requireMember(request), id.parse(request.params).id, z.object({ practitionerType: z.string(), reason: z.enum(['HIGHER', 'LOWER']), rationale: z.string().min(10).max(4000) }).parse(request.body)));
+  app.get<{ Querystring: { withinDays?: string; mine?: string } }>('/api/clinical/assessments/due', async (request) => forms.assessmentsDue(await requireMember(request), { withinDays: request.query.withinDays ? Number(request.query.withinDays) : undefined, mine: bool(request.query.mine) }));
+  app.get<{ Params: { memberId: string; formKey: string } }>('/api/clinical/members/:memberId/scores/:formKey', async (request) => forms.scoreHistory(await requireMember(request), z.uuid().parse(request.params.memberId), z.string().max(60).parse(request.params.formKey)));
+
+  // Member link: no sign-in. The token in the path is the only key; nothing from the member's record is returned.
+  app.get<{ Params: { token: string } }>('/api/public/forms/:token', async (request) => forms.publicForm(request.params.token));
+  app.post<{ Params: { token: string } }>('/api/public/forms/:token', async (request) => { const body = z.object({ answers, submit: z.boolean().default(false) }).parse(request.body); return forms.publicSave(request.params.token, body.answers, body.submit); });
+
+  // ----- Notes -----
+  app.get<{ Querystring: { noteType?: string } }>('/api/clinical/note-templates', async (request) => notes.noteTemplatesFor(await requireMember(request), request.query.noteType));
+  app.post('/api/clinical/notes', async (request, reply) => reply.code(201).send(await notes.createNote(await requireMember(request), z.record(z.string(), z.unknown()).parse(request.body))));
+  app.get<{ Querystring: { scope?: string; userId?: string } }>('/api/clinical/notes/unsigned', async (request) => {
+    const ctx = await requireMember(request);
+    await supervision.dailyUpkeep(ctx);
+    return notes.unsignedWorklist(ctx, { scope: z.enum(['mine', 'team', 'all']).default('mine').parse(request.query.scope), userId: request.query.userId });
+  });
+  app.post('/api/clinical/notes/copy-forward', async (request, reply) => reply.code(201).send(await notes.copyForwardNote(await requireMember(request), z.object({ memberId: z.uuid(), fromNoteId: z.uuid().optional(), serviceDate: day.optional() }).parse(request.body))));
+  app.get<{ Params: { id: string } }>('/api/clinical/notes/:id', async (request) => notes.getNote(await requireMember(request), id.parse(request.params).id));
+  app.patch<{ Params: { id: string } }>('/api/clinical/notes/:id/draft', async (request) => {
+    const body = z.object({ patch: z.record(z.string(), z.unknown()), version: z.string().optional(), keepVersion: z.boolean().optional() }).parse(request.body);
+    return notes.saveDraft(await requireMember(request), id.parse(request.params).id, body.patch, body);
+  });
+  app.get<{ Params: { id: string } }>('/api/clinical/notes/:id/versions', async (request) => notes.noteVersions(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/clinical/notes/:id/restore', async (request) => notes.restoreVersion(await requireMember(request), id.parse(request.params).id, z.object({ versionId: z.uuid() }).parse(request.body).versionId));
+  app.post<{ Params: { id: string } }>('/api/clinical/notes/:id/sign', async (request) => notes.signNote(await requireMember(request), id.parse(request.params).id, z.object({ cosignerId: z.string().nullish(), lateEntryReason: z.string().max(250).nullish() }).parse(request.body ?? {})));
+  app.post<{ Params: { id: string } }>('/api/clinical/notes/:id/cosign', async (request) => notes.cosignNote(await requireMember(request), id.parse(request.params).id, z.object({ comment: z.string().max(4000).nullish() }).parse(request.body ?? {})));
+  app.post<{ Params: { id: string } }>('/api/clinical/notes/:id/return', async (request) => notes.returnNote(await requireMember(request), id.parse(request.params).id, z.object({ comment: z.string().min(3).max(4000) }).parse(request.body).comment));
+  app.post<{ Params: { id: string } }>('/api/clinical/notes/:id/amend', async (request) => notes.amendNote(await requireMember(request), id.parse(request.params).id, z.object({ kind: z.enum(['amendment', 'addendum']).optional(), reason: z.string().min(3).max(500), text: z.string().min(1).max(50000) }).parse(request.body)));
+  app.get<{ Params: { id: string } }>('/api/clinical/notes/:id/signature', async (request) => notes.verifyNote(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/clinical/group-sessions/:id/create-notes', async (request) => notes.createGroupNotes(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/clinical/group-sessions/:id/sign-notes', async (request) => notes.signGroupNotes(await requireMember(request), id.parse(request.params).id));
+
+  // ----- Care plans -----
+  app.get<{ Params: { id: string } }>('/api/clinical/episodes/:id/care-plans', async (request) => careplans.plansForEpisode(await requireMember(request), id.parse(request.params).id));
+  app.post('/api/clinical/care-plans', async (request, reply) => reply.code(201).send(await careplans.createCarePlan(await requireMember(request), z.object({ episodeId: z.uuid(), assessmentId: z.uuid().nullish(), startDate: day.optional(), reviewCycleMonths: z.number().int().min(1).max(36).optional() }).parse(request.body))));
+  app.get<{ Querystring: { withinDays?: string; mine?: string } }>('/api/clinical/care-plans/reviews-due', async (request) => careplans.reviewsDue(await requireMember(request), { withinDays: request.query.withinDays ? Number(request.query.withinDays) : undefined, mine: bool(request.query.mine) }));
+  app.post('/api/clinical/care-plans/library/seed', async (request) => careplans.seedPlanLibrary(await requireMember(request)));
+  app.get<{ Params: { id: string } }>('/api/clinical/care-plans/:id', async (request) => careplans.getCarePlan(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/new-version', async (request, reply) => reply.code(201).send(await careplans.newVersion(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().min(3).max(500) }).parse(request.body).reason)));
+  app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/apply-template', async (request) => { const body = z.object({ templateId: z.uuid(), goalId: z.uuid().optional() }).parse(request.body); return careplans.applyTemplate(await requireMember(request), id.parse(request.params).id, body.templateId, body.goalId); });
+  app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/submit', async (request) => careplans.submitCarePlan(await requireMember(request), id.parse(request.params).id, z.object({ reviewerId: z.string().nullish() }).parse(request.body ?? {}).reviewerId));
+  app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/review', async (request) => {
+    const ctx = await requireMember(request); const body = decision.parse(request.body); const planId = id.parse(request.params).id;
+    return body.decision === 'approved' ? careplans.approveCarePlan(ctx, planId, body.comment) : careplans.returnCarePlan(ctx, planId, body.comment ?? '');
+  });
+  app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/member-signature', async (request) => careplans.recordMemberSignature(await requireMember(request), id.parse(request.params).id, z.object({ signerName: z.string().max(200).optional(), relationship: z.string().max(60).nullish(), method: z.enum(['written', 'electronic', 'verbal']).optional(), declined: z.boolean().optional(), note: z.string().max(500).nullish() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/summary-shared', async (request) => careplans.recordSummaryShared(await requireMember(request), id.parse(request.params).id, z.object({ how: z.string().min(2).max(200) }).parse(request.body).how));
+  app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/reviewed', async (request) => careplans.markReviewed(await requireMember(request), id.parse(request.params).id, z.object({ note: z.string().max(500).nullish() }).parse(request.body ?? {}).note));
+  app.get<{ Params: { id: string }; Querystring: { with?: string } }>('/api/clinical/care-plans/:id/compare', async (request) => careplans.compareCarePlans(await requireMember(request), id.parse(request.params).id, request.query.with ? z.uuid().parse(request.query.with) : undefined));
+  app.post<{ Params: { id: string } }>('/api/clinical/goals/:id/progress', async (request) => careplans.updateGoalProgress(await requireMember(request), id.parse(request.params).id, z.object({ progress_pct: z.number().min(0).max(100).nullish(), status: z.string().max(40).nullish(), note: z.string().max(4000).nullish(), noteId: z.uuid().nullish() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/clinical/interventions/:id/task', async (request, reply) => reply.code(201).send(await careplans.taskForAction(await requireMember(request), id.parse(request.params).id)));
+
+  // ----- Health record -----
+  app.get<{ Params: { id: string } }>('/api/clinical/members/:id/chart', async (request) => health.chartSummary(await requireMember(request), id.parse(request.params).id));
+  app.get('/api/clinical/icd10/status', async (request) => health.icd10Status(await requireMember(request)));
+  app.get<{ Querystring: { q?: string; limit?: string } }>('/api/clinical/icd10', async (request) => health.searchIcd10(await requireMember(request), String(request.query.q ?? ''), request.query.limit ? Number(request.query.limit) : 25));
+  app.get<{ Params: { code: string } }>('/api/clinical/icd10/:code', async (request) => health.checkIcd10(await requireMember(request), z.string().max(10).parse(request.params.code)));
+  app.post('/api/clinical/icd10/import', { bodyLimit: 30 * 1024 * 1024 }, async (request) => {
+    const body = z.object({ text: z.string().min(1000, 'Send the contents of the CMS ICD-10-CM order file.'), release: z.string().min(2).max(40) }).parse(request.body);
+    return health.importIcd10(await requireMember(request), body.text, body.release);
+  });
+  app.post('/api/clinical/medication-reconciliations', async (request, reply) => reply.code(201).send(await health.startReconciliation(await requireMember(request), z.object({ memberId: z.uuid(), transitionEventId: z.uuid().nullish() }).parse(request.body))));
+  app.post<{ Params: { id: string } }>('/api/clinical/medication-reconciliations/:id/complete', async (request) => {
+    const item = z.object({ medication_id: z.uuid().nullish(), name: z.string().max(250), dose: z.string().max(250).nullish(), route: z.string().max(60).nullish(), frequency: z.string().max(250).nullish(), prescriber: z.string().max(250).nullish(), action: z.enum(['continue', 'change', 'stop', 'new', 'clarify']), note: z.string().max(1000).nullish(), new_dose: z.string().max(250).nullish(), new_frequency: z.string().max(250).nullish() });
+    const body = z.object({ items: z.array(item).max(200), sources: z.array(z.string()).optional(), discrepancies: z.string().max(10000).nullish(), actions: z.string().max(10000).nullish(), prescriberNotified: z.boolean().optional(), memberHasList: z.boolean().optional() }).parse(request.body);
+    return health.completeReconciliation(await requireMember(request), id.parse(request.params).id, body);
+  });
+  app.get<{ Querystring: { mine?: string; days?: string } }>('/api/clinical/transitions/worklist', async (request) => health.transitionWorklist(await requireMember(request), { mine: bool(request.query.mine), days: request.query.days ? Number(request.query.days) : undefined }));
+  app.post<{ Params: { id: string } }>('/api/clinical/transitions/:id/acknowledge', async (request) => health.acknowledgeTransition(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/clinical/transitions/:id/follow-up', async (request) => health.recordTransitionFollowUp(await requireMember(request), id.parse(request.params).id, z.object({ doneOn: day.optional(), how: z.string().max(200).nullish(), noteId: z.uuid().nullish(), pcpVisitOn: day.nullish() }).parse(request.body ?? {})));
+  app.get('/api/clinical/erx/status', async (request) => health.erxStatus(await requireMember(request)));
+  app.post('/api/clinical/erx/prescriptions', async (request) => { await requireMember(request); return health.doseSpotAdapter.launchUrl(await requireMember(request), ''); });
+
+  // ----- Consents and disclosures -----
+  app.post('/api/clinical/consents/ascmi-form', async (request) => { await requireMember(request); return consents.ascmiChoice(z.object({ managed_care: z.boolean().optional(), bh_services: z.boolean().optional(), ji_prerelease: z.boolean().optional() }).parse(request.body)); });
+  app.get<{ Params: { id: string } }>('/api/clinical/members/:id/consents', async (request) => consents.consentPanel(await requireMember(request), id.parse(request.params).id));
+  app.post('/api/clinical/consents', async (request, reply) => reply.code(201).send(await consents.recordConsent(await requireMember(request), z.record(z.string(), z.unknown()).parse(request.body))));
+  app.post<{ Params: { id: string } }>('/api/clinical/consents/:id/revoke', async (request) => consents.revokeConsent(await requireMember(request), id.parse(request.params).id, z.object({ signedOn: day, receivedOn: day, method: z.enum(['written', 'electronic', 'verbal']), notes: z.string().max(2000).nullish() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/clinical/consents/:id/end', async (request) => consents.endConsent(await requireMember(request), id.parse(request.params).id, z.object({ endedOn: day, reason: z.string().min(3).max(250), guardianshipChanged: z.boolean().optional() }).parse(request.body)));
+  app.post('/api/clinical/disclosures/check', async (request) => {
+    const body = z.object({ memberId: z.uuid(), categories: z.array(category).min(1), recipientName: z.string().max(250).nullish(), recipientOrganizationId: z.uuid().nullish(), purpose: z.string().max(60).optional(), on: day.optional(), outOfState: z.boolean().optional() }).parse(request.body);
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'consent.view');
+    return consents.canDiscloseMany(ctx, { ...body, categories: body.categories as DisclosureCategory[] });
+  });
+  app.post('/api/clinical/disclosures', async (request, reply) => {
+    const body = z.object({
+      memberId: z.uuid(), episodeId: z.uuid().nullish(), recipientName: z.string().min(2).max(250), recipientOrganizationId: z.uuid().nullish(), careTeamMemberId: z.uuid().nullish(), outOfState: z.boolean().optional(),
+      purpose: z.string().max(60), purposeDetail: z.string().max(500).nullish(), categories: z.array(category).min(1), description: z.string().min(3).max(10000), route: z.string().max(60).nullish(), documentRef: z.string().max(250).nullish(),
+      referralOutId: z.uuid().nullish(), requiredByLaw: z.string().max(500).nullish(),
+    }).parse(request.body);
+    return reply.code(201).send(await consents.logDisclosure(await requireMember(request), { ...body, categories: body.categories as DisclosureCategory[] }));
+  });
+  app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string } }>('/api/clinical/members/:id/disclosures', async (request) => consents.disclosureAccounting(await requireMember(request), id.parse(request.params).id, request.query.from ? day.parse(request.query.from) : undefined, request.query.to ? day.parse(request.query.to) : undefined));
+
+  // ----- Referrals out -----
+  app.post('/api/clinical/referrals-out', async (request, reply) => {
+    const body = z.record(z.string(), z.unknown()).parse(request.body);
+    const shared = z.array(category).optional().parse(body.shared_categories);
+    return reply.code(201).send(await referrals.createReferralOut(await requireMember(request), { ...body, shared_categories: shared as DisclosureCategory[] | undefined }));
+  });
+  app.get<{ Querystring: { mine?: string; memberId?: string } }>('/api/clinical/referrals-out/worklist', async (request) => {
+    const ctx = await requireMember(request);
+    await supervision.dailyUpkeep(ctx);
+    return referrals.referralWorklist(ctx, { mine: bool(request.query.mine), memberId: request.query.memberId ? z.uuid().parse(request.query.memberId) : undefined });
+  });
+  app.post<{ Params: { id: string } }>('/api/clinical/referrals-out/:id/status', async (request) => referrals.addReferralStatus(await requireMember(request), id.parse(request.params).id, z.object({ status: z.string().max(40), on: day.optional(), closureReason: z.string().max(2).nullish(), note: z.string().max(2000).nullish() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/clinical/referrals-out/:id/outcome', async (request) => referrals.recordReferralOutcome(await requireMember(request), id.parse(request.params).id, z.object({ outcome: z.string().max(60), date: day.optional(), notes: z.string().max(4000).nullish() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/clinical/referrals-out/:id/follow-up', async (request) => referrals.recordReferralFollowUp(await requireMember(request), id.parse(request.params).id, z.object({ note: z.string().min(1).max(4000), nextDate: day.nullish() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/clinical/referrals-out/:id/re-refer', async (request, reply) => reply.code(201).send(await referrals.reReferral(await requireMember(request), id.parse(request.params).id)));
+
+  // ----- Supervision -----
+  app.get<{ Querystring: { scope?: string; type?: string; status?: string } }>('/api/clinical/review-queue', async (request) => supervision.reviewQueue(await requireMember(request), { scope: z.enum(['mine', 'all', 'sent']).default('mine').parse(request.query.scope), type: request.query.type, status: request.query.status }));
+  app.post<{ Params: { id: string } }>('/api/clinical/review-queue/:id/decide', async (request) => { const body = decision.parse(request.body); return supervision.decideReview(await requireMember(request), id.parse(request.params).id, body.decision, body.comment); });
+  app.post<{ Params: { id: string } }>('/api/clinical/review-queue/:id/reassign', async (request) => supervision.reassignReview(await requireMember(request), id.parse(request.params).id, z.object({ reviewerId: z.string().min(1) }).parse(request.body).reviewerId));
+  app.get<{ Querystring: { userId?: string; detail?: string } }>('/api/clinical/caseload', async (request) => supervision.caseloadSummary(await requireMember(request), { userId: request.query.userId, detail: bool(request.query.detail) }));
+  app.post<{ Params: { id: string } }>('/api/clinical/supervision-sessions/:id/sign', async (request) => supervision.signSupervision(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/clinical/supervision-sessions/:id/acknowledge', async (request) => supervision.acknowledgeSupervision(await requireMember(request), id.parse(request.params).id));
+  app.get<{ Params: { userId: string }; Querystring: { from?: string; to?: string } }>('/api/clinical/supervision-log/:userId', async (request) => supervision.supervisionLog(await requireMember(request), request.params.userId, request.query.from ? day.parse(request.query.from) : undefined, request.query.to ? day.parse(request.query.to) : undefined));
+}

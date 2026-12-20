@@ -1,0 +1,155 @@
+// Helpers shared by the clinical workflows: system saves, settings, tasks, notifications,
+// the review queue and the facts forms are prefilled from.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, forbidden } from '../../lib/errors.js';
+import { SYSTEM_WRITE } from '../../objects/clinical.js';
+import { audit } from '../../platform/audit.js';
+import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import type { RecordRow } from '../../platform/types.js';
+import { addDays, ageOn, dayIn, resolveClinicalSettings, toDay, type ClinicalSettings } from './rules.js';
+
+export const settingsOf = (ctx: Ctx): ClinicalSettings => resolveClinicalSettings(ctx.agency.settings);
+export const todayOf = (ctx: Ctx): string => dayIn(ctx.agency.timezone, now());
+
+/** A save made by a clinical workflow on the user's behalf, after the workflow has checked what the user may do. */
+export const sys = (input: Record<string, unknown>): Record<string, unknown> => ({ ...input, [SYSTEM_WRITE]: true });
+export const sysUpdate = (ctx: Ctx, object: string, id: string, patch: Record<string, unknown>, reason?: string) => updateRecord(ctx, object, id, sys(patch), { system: true, reason });
+export const sysCreate = (ctx: Ctx, object: string, input: Record<string, unknown>) => createRecord(ctx, object, sys(input), { system: true });
+
+export const signerOf = (ctx: Ctx) => ({ id: ctx.user.id, name: ctx.user.name, credentials: ctx.membership.credentials });
+
+/** Restricted records (42 CFR Part 2, minor consent, safety) open only for people with access to sensitive information. */
+export function assertMaySee(ctx: Ctx, record: Record<string, unknown>, what = 'record'): void {
+  if (record.sensitive === true && !ctx.can('phi.sensitive')) throw forbidden(`This ${what} is restricted. Ask a supervisor or the privacy officer if you need it.`);
+}
+export const visibleTo = <T extends Record<string, unknown>>(ctx: Ctx, records: T[]): T[] => (ctx.can('phi.sensitive') ? records : records.filter((r) => r.sensitive !== true));
+
+export async function logEvent(ctx: Ctx, object: string, record: { id: string; _name?: unknown }, action: string, summary: string, reason?: string) {
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action, object, recordId: record.id, recordLabel: String(record._name ?? ''), summary, reason, ip: ctx.ip, userAgent: ctx.userAgent });
+}
+
+export interface TaskInput {
+  subject: string; priority?: string; due_date?: string | null; assignee_id?: string | null; member_id?: string | null; episode_id?: string | null;
+  type?: string; description?: string | null; source: string; source_key?: string | null;
+}
+/** Creates a task. With a source key, an open task with the same key is reused instead of creating a second one. */
+export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow> {
+  if (input.source_key) {
+    const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [ctx.agency.id, input.source_key]);
+    if (open[0]) return getRecord(ctx, 'task', open[0].id, { system: true });
+  }
+  return createRecord(ctx, 'task', {
+    subject: input.subject.slice(0, 250), priority: input.priority ?? 'normal', due_date: input.due_date ?? todayOf(ctx), assignee_id: input.assignee_id ?? ctx.user.id,
+    member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', description: input.description ?? null,
+    source: input.source, source_key: input.source_key ?? null, status: 'open',
+  }, { system: true });
+}
+export async function closeTask(ctx: Ctx, sourceKey: string): Promise<void> {
+  const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled')`, [ctx.agency.id, sourceKey]);
+  for (const task of open) await updateRecord(ctx, 'task', task.id, { status: 'done' }, { system: true });
+}
+
+/** In-app notification. Text must be neutral: no member name and no health detail. */
+export async function notify(ctx: Ctx, userId: string | null | undefined, title: string, body: string, link?: string): Promise<void> {
+  if (!userId || userId === ctx.user.id) return;
+  const member = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, userId]);
+  if (!member.length) return;
+  await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, userId, title, body, link ?? null, now()]);
+}
+
+/** The person's supervisor: the one set on their staff record, else the supervisor of the episode. */
+export async function supervisorOf(ctx: Ctx, userId: string, episodeId?: string | null): Promise<string | null> {
+  const rows = await query<{ supervisor_user_id: string | null }>(`select supervisor_user_id from membership where agency_id = $1 and user_id = $2`, [ctx.agency.id, userId]);
+  if (rows[0]?.supervisor_user_id) return rows[0].supervisor_user_id;
+  if (episodeId) {
+    const episode = await query<{ supervisor_id: string | null }>(`select supervisor_id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, episodeId]);
+    if (episode[0]?.supervisor_id && episode[0].supervisor_id !== userId) return episode[0].supervisor_id;
+  }
+  return null;
+}
+export async function careManagerOf(ctx: Ctx, episodeId?: string | null): Promise<string | null> {
+  if (!episodeId) return null;
+  const rows = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, episodeId]);
+  return rows[0]?.care_manager_id ?? null;
+}
+export async function taskAssignee(ctx: Ctx, who: string | undefined, authorId: string, episodeId?: string | null): Promise<string> {
+  if (who === 'supervisor') return (await supervisorOf(ctx, authorId, episodeId)) ?? authorId;
+  if (who === 'care_manager') return (await careManagerOf(ctx, episodeId)) ?? authorId;
+  return authorId;
+}
+
+// ----- Review queue -----
+export interface ReviewInput { type: string; object: string; record_id: string; summary: string; member_id?: string | null; episode_id?: string | null; reviewer_id?: string | null; due_date?: string | null; checklist?: unknown }
+/** Puts something in a supervisor's queue. A returned item that is sent again reopens the same item with a new round. */
+export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRow> {
+  const reviewer = input.reviewer_id ?? (await supervisorOf(ctx, ctx.user.id, input.episode_id));
+  if (reviewer === ctx.user.id) throw badRequest('You cannot review your own work. Choose another reviewer.');
+  const earlier = await query<{ id: string; status: string; round: number; history: unknown[] | null }>(
+    `select id, status, round, history from o_review_item where agency_id = $1 and object = $2 and record_id = $3 and type = $4 and deleted_at is null order by created_at desc limit 1`,
+    [ctx.agency.id, input.object, input.record_id, input.type],
+  );
+  const at = now().toISOString();
+  const entry = { at, by: ctx.user.id, by_name: ctx.user.name, action: 'sent' };
+  let item: RecordRow;
+  if (earlier[0] && ['pending', 'returned'].includes(earlier[0].status)) {
+    item = await sysUpdate(ctx, 'review_item', earlier[0].id, {
+      status: 'pending', reviewer_id: reviewer, requested_by: ctx.user.id, requested_at: at, decided_at: null, decided_by: null, summary: input.summary,
+      round: earlier[0].status === 'returned' ? Number(earlier[0].round ?? 1) + 1 : Number(earlier[0].round ?? 1), history: [...(earlier[0].history ?? []), entry], checklist: input.checklist ?? null,
+    });
+  } else {
+    item = await sysCreate(ctx, 'review_item', {
+      type: input.type, object: input.object, record_id: input.record_id, summary: input.summary.slice(0, 250), member_id: input.member_id ?? null, episode_id: input.episode_id ?? null,
+      requested_by: ctx.user.id, requested_at: at, reviewer_id: reviewer, due_date: input.due_date ?? null, status: 'pending', history: [entry], round: 1, checklist: input.checklist ?? null, owner_id: reviewer ?? ctx.user.id,
+    });
+  }
+  await notify(ctx, reviewer, 'Something is waiting for your review', 'Open your review queue to see it.', '/supervision');
+  return item;
+}
+
+export async function findReview(ctx: Ctx, object: string, recordId: string, type: string): Promise<{ id: string; reviewer_id: string | null; status: string; requested_by: string | null; history: unknown[] | null } | null> {
+  const rows = await query<{ id: string; reviewer_id: string | null; status: string; requested_by: string | null; history: unknown[] | null }>(
+    `select id, reviewer_id, status, requested_by, history from o_review_item where agency_id = $1 and object = $2 and record_id = $3 and type = $4 and deleted_at is null order by created_at desc limit 1`,
+    [ctx.agency.id, object, recordId, type],
+  );
+  return rows[0] ?? null;
+}
+
+/** Records the reviewer's decision on the queue item. An approval is not a signature on a plan form and ticks no attestation. */
+export async function closeReview(ctx: Ctx, object: string, recordId: string, type: string, decision: 'approved' | 'returned' | 'cancelled', comment?: string | null): Promise<void> {
+  const item = await findReview(ctx, object, recordId, type);
+  if (!item || item.status !== 'pending') return;
+  const at = now().toISOString();
+  await sysUpdate(ctx, 'review_item', item.id, {
+    status: decision, decided_at: at, decided_by: ctx.user.id, comment: comment ?? null,
+    history: [...(item.history ?? []), { at, by: ctx.user.id, by_name: ctx.user.name, action: decision, comment: comment ?? null }],
+  });
+  if (decision !== 'cancelled') await notify(ctx, item.requested_by, decision === 'approved' ? 'Your work was approved' : 'Your work was returned for changes', 'Open your work list to see it.', '/tasks');
+}
+
+// ----- Facts for prefill and for conditions ("$ctx.member.age") -----
+export async function formContext(ctx: Ctx, memberId: string, episodeId?: string | null): Promise<{ facts: Record<string, unknown>; member: RecordRow; age: number | null }> {
+  const member = await getRecord(ctx, 'member', memberId);
+  const today = todayOf(ctx);
+  const dob = toDay(member.date_of_birth);
+  const age = dob ? ageOn(dob, today) : null;
+  let episode: Record<string, unknown> | null = null;
+  if (episodeId) {
+    const e = await getRecord(ctx, 'episode', episodeId);
+    episode = { ...e, program_name: e._labels && (e._labels as Record<string, string>).program_id, care_manager_name: e._labels && (e._labels as Record<string, string>).care_manager_id };
+  }
+  const safeMember: Record<string, unknown> = { ...member, age, full_name: [member.first_name, member.last_name].filter(Boolean).join(' ') };
+  delete safeMember.ssn; // never prefilled anywhere
+  return {
+    member, age,
+    facts: {
+      member: safeMember, episode: episode ?? {},
+      staff: { id: ctx.user.id, name: ctx.user.name, credentials: ctx.membership.credentials, title: ctx.membership.title, email: ctx.user.email },
+      agency: { name: ctx.agency.name, legal_name: ctx.agency.legal_name, npi: ctx.agency.npi, phone: ctx.agency.phone, tax_id: ctx.agency.tax_id },
+      today,
+    },
+  };
+}
+
+export { addDays };

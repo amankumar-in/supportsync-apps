@@ -1,0 +1,22 @@
+import { lazy } from 'react';
+import { registerModule, registerRecordExtras } from '../registry';
+import '../../styles/eligibility.css';
+import { CoverageBanner, MemberCoverageTab } from './MemberCoverage';
+import { PayerEligibilityTab, SendTestCheckButton } from './PayerEligibility';
+
+// Members: a warning when coverage is not verified this month or was not active, and a tab to check and review it.
+registerRecordExtras('member', (record) => ({
+  banner: <CoverageBanner member={record} />,
+  tabs: [{ key: 'eligibility', label: 'Coverage and eligibility', children: <MemberCoverageTab member={record} /> }],
+}));
+
+// Payers: how eligibility questions reach this payer, and a way to test it.
+registerRecordExtras('payer', (record) => ({
+  actions: <SendTestCheckButton payer={record} />,
+  tabs: [{ key: 'eligibility', label: 'Eligibility connection', children: <PayerEligibilityTab payer={record} /> }],
+}));
+
+registerModule({
+  routes: [{ path: 'eligibility', element: lazy(() => import('./EligibilityPage').then((m) => ({ default: m.EligibilityPage }))) }],
+  nav: [{ key: 'eligibility', label: 'Eligibility', path: '/eligibility', group: 'billing', permission: 'eligibility_check.view', order: 20 }],
+});

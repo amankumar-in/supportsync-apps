@@ -1,0 +1,118 @@
+// The shape of a saved report, a dashboard and their results. Everything a person builds on the
+// report screens is stored as one of these (JSON), so agencies can change any of it.
+import type { Grain } from './period.js';
+
+export type ValueFormat = 'number' | 'currency' | 'percent' | 'days' | 'text';
+export type MeasureFn = 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max' | 'median' | 'formula';
+export type ChartType = 'table' | 'pivot' | 'bar' | 'column' | 'stacked_bar' | 'stacked_column' | 'line' | 'area' | 'pie' | 'donut' | 'funnel' | 'scatter' | 'gauge' | 'metric' | 'heatmap';
+
+/**
+ * How a field is named inside a report:
+ *   "county"                      a field of the report's record type
+ *   "member_id.county"            a field of a linked record (one or two links deep)
+ *   "care_manager_id.team"        the team (or "name") of a person field
+ *   "calc:age"                    a calculated column defined in the report
+ *   "bucket:age_band"             a set of ranges defined in the report
+ */
+export type FieldRef = string;
+
+export interface ReportFilter { field: FieldRef; op: string; value?: unknown }
+export interface CalcSpec { id: string; label: string; formula: string; format?: ValueFormat; decimals?: number }
+export interface BucketRange { label: string; from?: number | null; to?: number | null; values?: string[] }
+export interface BucketSpec { id: string; label: string; source: FieldRef; ranges: BucketRange[]; other?: string }
+export interface GroupSpec { field: FieldRef; grain?: Grain; label?: string }
+export interface MeasureSpec {
+  id: string; fn: MeasureFn; field?: FieldRef; formula?: string; label?: string; format?: ValueFormat; decimals?: number;
+  /** Count or total only the records that also match these filters (for example "converted" out of all leads). */
+  filters?: ReportFilter[];
+  show?: 'value' | 'pct_row' | 'pct_col' | 'pct_total';
+}
+export interface ColumnSpec { field: FieldRef; label?: string }
+export interface Highlight { target: string; op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'between'; value: number; value2?: number; color: 'green' | 'gold' | 'red' | 'blue' }
+export interface ChartSpec { type: ChartType; measure?: string; measure2?: string; target?: number; showLabels?: boolean }
+export type DashboardDimension = 'date' | 'program' | 'payer' | 'careManager';
+
+export interface ReportDefinition {
+  object: string;
+  columns: ColumnSpec[];
+  filters: ReportFilter[];
+  match?: 'and' | 'or';
+  /** Optional filter logic by filter number, for example "1 AND (2 OR 3)". */
+  logic?: string;
+  rows: GroupSpec[];
+  cols: GroupSpec[];
+  measures: MeasureSpec[];
+  calcs: CalcSpec[];
+  buckets: BucketSpec[];
+  highlights: Highlight[];
+  sort?: { by: string; dir: 'asc' | 'desc' };
+  limit?: number | null;
+  detailSort?: Array<{ field: FieldRef; dir: 'asc' | 'desc' }>;
+  showDetails?: boolean;
+  showSubtotals?: boolean;
+  showTotals?: boolean;
+  chart: ChartSpec;
+  /** Which field each dashboard filter applies to. Left out, a sensible field is chosen. "none" switches one off. */
+  dashboardFields?: Partial<Record<DashboardDimension, FieldRef | 'none'>>;
+}
+
+export interface DashboardFilters {
+  /** A named period ("this_month") or explicit [from, to] dates. */
+  date?: string | [string | null, string | null] | null;
+  program?: string[];
+  payer?: string[];
+  careManager?: string[];
+  team?: string | null;
+}
+
+export interface GroupMeta { field: FieldRef; label: string; kind: 'date' | 'choice' | 'record' | 'person' | 'text' | 'number' | 'yesno' | 'bucket'; grain?: Grain }
+export interface MeasureMeta { id: string; label: string; format: ValueFormat; decimals: number }
+export interface GridCell { v: Array<number | string | null>; n: number | null; s?: true }
+export interface GridColumn { id: string; keys: Array<string | null>; labels: string[]; level: number; total: boolean }
+export interface GridRow { id: string; keys: Array<string | null>; labels: string[]; level: number; leaf: boolean; total: boolean; cells: Record<string, GridCell> }
+export interface DetailColumn { id: string; field: FieldRef; label: string; type: string; format?: ValueFormat; decimals?: number }
+export interface DetailRow { id: string; values: Array<string | number | boolean | null>; links: Record<string, { object: string; id: string }> }
+
+export interface ReportResult {
+  object: string;
+  objectLabel: string;
+  objectPlural: string;
+  asOf: string;
+  rowGroups: GroupMeta[];
+  colGroups: GroupMeta[];
+  measures: MeasureMeta[];
+  columns: GridColumn[];
+  rows: GridRow[];
+  /** How many top-level groups exist before any "top N" limit. */
+  groupCount: number;
+  recordCount: number | null;
+  details: { columns: DetailColumn[]; rows: DetailRow[]; total: number; page: number; pageSize: number } | null;
+  suppressed: boolean;
+  threshold: number | null;
+  fiscalStart: number;
+  /** Dashboard filters that could not be applied to this report's record type. */
+  notApplied: string[];
+  warnings: string[];
+  /** Set instead of data when the record type this report reads is not installed. */
+  missing?: { object: string; module: string; message: string };
+}
+
+export interface WidgetSpec {
+  id: string;
+  title?: string;
+  kind: 'report' | 'metric' | 'text' | 'tasks';
+  reportId?: string;
+  /** Ready-made report this widget shows; turned into reportId when the library is installed. */
+  libraryKey?: string;
+  definition?: ReportDefinition;
+  chart?: ChartType;
+  text?: string;
+  compare?: boolean;
+  x: number; y: number; w: number; h: number;
+}
+
+export interface DashboardDefinition {
+  widgets: WidgetSpec[];
+  filters?: DashboardFilters;
+  refreshSeconds?: number | null;
+}

@@ -21,6 +21,12 @@ const dateOnly = (value: unknown): string => (value instanceof Date ? value.toIS
 export const todayIn = (timezone: string, at: Date = now()): string => {
   try { return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at); } catch { return at.toISOString().slice(0, 10); }
 };
+/** A real calendar date written YYYY-MM-DD (31 February is not one). */
+export const isRealDate = (value: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+};
 const addDays = (date: string, days: number) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 
 // ---------- Settings ----------
@@ -121,7 +127,7 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   if (!member) throw notFound('Member');
   const settings = eligibilitySettings(ctx);
   const serviceDate = input.serviceDate ? dateOnly(input.serviceDate) : todayIn(ctx.agency.timezone);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(serviceDate) || Number.isNaN(new Date(`${serviceDate}T00:00:00Z`).getTime())) throw badRequest('Enter a valid date of service.');
+  if (!isRealDate(serviceDate)) throw badRequest('Enter a valid date of service.');
 
   let coverage: Row | null = null;
   if (input.coverageId) {
@@ -445,6 +451,8 @@ export interface BatchInput {
   serviceDate?: string | null;
   serviceTypes?: string[] | null;
   title?: string | null;
+  /** monthly only: the month (YYYY-MM) this run is for. Defaults to the current month. */
+  month?: string | null;
 }
 
 const MAX_BATCH = 5000;
@@ -487,7 +495,7 @@ async function chooseMembers(ctx: Ctx, input: BatchInput, settings: EligibilityS
       params,
     );
     ids = rows.map((r) => r.id);
-    criteria = { ...criteria, ...(days !== null ? { days } : { month: today.slice(0, 7) }) };
+    criteria = { ...criteria, ...(days !== null ? { days } : { month: input.month ?? today.slice(0, 7) }) };
   }
   if (ids.length > MAX_BATCH) throw badRequest(`That is ${ids.length} members. A batch can check up to ${MAX_BATCH} at a time; narrow it by payer.`);
   if (!ids.length) return { ids, criteria };
@@ -510,7 +518,7 @@ const running = new Set<string>();
 export async function createBatch(ctx: Ctx, input: BatchInput, options: { system?: boolean; start?: boolean } = {}, deps: ServiceDeps = {}): Promise<RecordRow> {
   const settings = eligibilitySettings(ctx);
   const serviceDate = input.serviceDate ? dateOnly(input.serviceDate) : todayIn(ctx.agency.timezone);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(serviceDate)) throw badRequest('Enter a valid date of service.');
+  if (!isRealDate(serviceDate)) throw badRequest('Enter a valid date of service.');
   if (input.payerId && !isUuid(input.payerId)) throw badRequest('Choose a payer.');
   const { ids, criteria } = await chooseMembers(ctx, input, settings, Boolean(options.system));
   if (!ids.length) throw badRequest(input.kind === 'unverified' ? 'Everyone has been checked recently. There is nothing to run.' : input.kind === 'appointments' ? 'No members have appointments in that period.' : 'No members to check.');
@@ -659,7 +667,7 @@ export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}
       if (exists.length) continue;
       const ctx = await systemContext(agency.id);
       if (!ctx || !eligibilitySettings(ctx).monthlyRecheck) continue;
-      const batch = await createBatch(ctx, { kind: 'monthly', serviceDate: today }, { system: true }, deps);
+      const batch = await createBatch(ctx, { kind: 'monthly', serviceDate: today, month }, { system: true }, deps);
       started.push(batch.id);
     } catch (error) {
       // "No members to check" is normal for a new agency.

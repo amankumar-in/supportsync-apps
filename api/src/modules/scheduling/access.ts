@@ -41,11 +41,26 @@ export function calendarLevel(ctx: Ctx, calendar: CalendarRow): Level {
   // The agency-wide setting applies to people whose role includes the calendar at all.
   if (ctx.can('calendar_event.view')) level = higher(level, calendar.type === 'holiday' ? 'details' : asLevel(calendar.agency_access ?? 'details'));
   if (calendar.type === 'team' && calendar.team_id && calendar.team_id === ctx.membership.team_id) level = higher(level, 'edit');
+  if (isScheduler(ctx) && calendar.type !== 'external') level = higher(level, 'details');
   return level;
 }
 
+/**
+ * People who schedule for others (front desk, supervisors): their role reaches all records and may
+ * change calendar entries. They can book and change appointments, time off and blocked time on
+ * anyone's calendar. A colleague's private meetings and focus time still show to them only as "Busy".
+ */
+export const isScheduler = (ctx: Ctx) => ctx.role.record_access === 'all' && ctx.can('calendar_event.edit');
+const SCHEDULER_KINDS = ['appointment', 'out_of_office', 'blocked'];
+
+/** Whether the person may add or change an entry of this kind on a calendar. */
+export function canWriteOn(ctx: Ctx, calendar: CalendarRow, level: Level, kind: string): boolean {
+  if (calendar.type === 'external') return false;
+  return atLeast(level, 'edit') || (isScheduler(ctx) && SCHEDULER_KINDS.includes(kind));
+}
+
 export interface EventLike {
-  calendar_id: string; organizer_id?: string | null; staff_id?: string | null; created_by?: string | null; visibility?: string | null;
+  calendar_id: string; kind?: string | null; organizer_id?: string | null; staff_id?: string | null; created_by?: string | null; visibility?: string | null;
   attendees?: Array<{ user_id?: string; rsvp?: string | null }> | null; guest_permissions?: { modify?: boolean; invite?: boolean; see_guests?: boolean } | null;
 }
 
@@ -59,6 +74,7 @@ export function eventAccess(ctx: Ctx, level: Level, event: EventLike): EventAcce
   const mayEditRole = ctx.can('calendar_event.edit');
   if (involved) return { see: 'details', edit: mayEditRole && (runs || atLeast(level, 'edit') || event.guest_permissions?.modify === true), involved };
   if (atLeast(level, 'edit')) return { see: 'details', edit: mayEditRole, involved };
+  if (level !== 'none' && isScheduler(ctx) && SCHEDULER_KINDS.includes(event.kind ?? 'appointment') && event.visibility !== 'private') return { see: 'details', edit: true, involved };
   if (level === 'details') return { see: event.visibility === 'private' ? 'busy' : 'details', edit: false, involved };
   if (level === 'free_busy') return { see: event.visibility === 'public' ? 'details' : 'busy', edit: false, involved };
   return { see: 'none', edit: false, involved };

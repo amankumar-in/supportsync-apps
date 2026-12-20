@@ -1,0 +1,77 @@
+// The agency's own communication settings (kept in agency.settings.messaging) and each person's settings.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { AgencyRow } from '../../lib/context.js';
+import type { OutOfOffice } from './rules.js';
+
+export interface MessagingSettings {
+  /** The name every text starts with. Never a service type. */
+  displayName: string;
+  /** Default quiet hours (the person's own quiet hours on their record win). Proposed default, not confirmed by counsel. */
+  quietStart: string | null; quietEnd: string | null;
+  /** Texts per phone number. Proposed from the research; marked not confirmed until the agency's counsel signs off. */
+  capPerDay: number | null; capPerWeek: number | null; capsConfirmed: boolean;
+  /** Let staff type their own texts. Off means texts use approved templates only. */
+  freeTextSms: boolean;
+  requireVerified: boolean;
+  maxSmsLength: number | null;
+  /** Default first-reply target in minutes when a team inbox has none. No value is assumed. */
+  responseTargetMinutes: number | null;
+  helpPhone: string | null;
+  /** Where "You have a new secure message" links to. Empty until the member app exists. */
+  secureLink: string | null;
+  smsNumber: string | null;
+  inboundEmail: string | null;
+  autoCloseDays: number | null;
+  defaultLanguage: string;
+}
+
+export const DEFAULT_SETTINGS: Omit<MessagingSettings, 'displayName'> = {
+  quietStart: '19:00', quietEnd: '09:00', capPerDay: 1, capPerWeek: 3, capsConfirmed: false, freeTextSms: false, requireVerified: true, maxSmsLength: 320,
+  responseTargetMinutes: null, helpPhone: null, secureLink: null, smsNumber: null, inboundEmail: null, autoCloseDays: null, defaultLanguage: 'english',
+};
+
+export function messagingSettings(agency: Pick<AgencyRow, 'name' | 'phone' | 'settings'>): MessagingSettings {
+  const saved = ((agency.settings ?? {}) as Record<string, unknown>).messaging as Partial<MessagingSettings> | undefined;
+  const merged = { ...DEFAULT_SETTINGS, displayName: agency.name, helpPhone: agency.phone ?? null, ...(saved ?? {}) };
+  return { ...merged, displayName: (merged.displayName || agency.name).trim() };
+}
+
+export async function saveMessagingSettings(agencyId: string, patch: Partial<MessagingSettings>): Promise<void> {
+  await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{messaging}', coalesce(settings->'messaging', '{}'::jsonb) || $2::jsonb), updated_at = $3 where id = $1`, [agencyId, JSON.stringify(patch), now()]);
+}
+
+export async function loadAgency(agencyId: string): Promise<AgencyRow | null> {
+  const rows = await query<AgencyRow>(`select * from agency where id = $1`, [agencyId]);
+  return rows[0] ?? null;
+}
+
+// ----- Per person -----
+
+export type EmailPref = 'off' | 'instant' | 'daily' | 'weekly';
+export interface EventPref { in_app: boolean; email: EmailPref; push: boolean }
+export interface NotifyPrefs { events: Record<string, Partial<EventPref>>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null }
+export interface UserSetting { signature: string | null; out_of_office: OutOfOffice; notify: NotifyPrefs; digest_sent_at: string | null; push_subscriptions: Array<{ endpoint: string; keys?: Record<string, string>; added_at?: string }> }
+
+const emptyNotify = (): NotifyPrefs => ({ events: {}, digestHour: 8, quietStart: null, quietEnd: null, pausedUntil: null });
+
+export async function userSetting(agencyId: string, userId: string): Promise<UserSetting> {
+  const rows = await query<{ signature: string | null; out_of_office: OutOfOffice; notify: Partial<NotifyPrefs>; digest_sent_at: string | null; push_subscriptions: UserSetting['push_subscriptions'] }>(
+    `select signature, out_of_office, notify, digest_sent_at, push_subscriptions from msg_user_setting where agency_id = $1 and user_id = $2`, [agencyId, userId]);
+  const row = rows[0];
+  return {
+    signature: row?.signature ?? null, out_of_office: { from: null, until: null, ...(row?.out_of_office ?? {}) }, notify: { ...emptyNotify(), ...(row?.notify ?? {}), events: { ...(row?.notify?.events ?? {}) } },
+    digest_sent_at: row?.digest_sent_at ?? null, push_subscriptions: row?.push_subscriptions ?? [],
+  };
+}
+
+export async function saveUserSetting(agencyId: string, userId: string, patch: Partial<Pick<UserSetting, 'signature' | 'out_of_office' | 'notify' | 'push_subscriptions'>>): Promise<UserSetting> {
+  const current = await userSetting(agencyId, userId);
+  const next = { ...current, ...patch };
+  await query(
+    `insert into msg_user_setting (agency_id, user_id, signature, out_of_office, notify, push_subscriptions, updated_at) values ($1,$2,$3,$4,$5,$6,$7)
+     on conflict (agency_id, user_id) do update set signature = excluded.signature, out_of_office = excluded.out_of_office, notify = excluded.notify, push_subscriptions = excluded.push_subscriptions, updated_at = excluded.updated_at`,
+    [agencyId, userId, next.signature, JSON.stringify(next.out_of_office ?? {}), JSON.stringify(next.notify), JSON.stringify(next.push_subscriptions ?? []), now()],
+  );
+  return next;
+}

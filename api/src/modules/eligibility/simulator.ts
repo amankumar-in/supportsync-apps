@@ -116,7 +116,7 @@ export function simulate271(request270: string, options: { attempt?: number; at?
       if (scenario === 'not_found') { w.add('AAA', 'N', '', hasDependent ? '67' : '75', 'C'); return; }
       if (scenario === 'dob_mismatch') { w.add('AAA', 'N', '', '71', 'C'); return; }
       w.add('N3', '100 ZZTEST STREET');
-      w.add('N4', 'SANTA MARIA', 'CA', '93454', '', '', 'CY', '42');
+      w.add('N4', 'SANTA MARIA', 'CA', '93454', '', 'CY', '42');
       if (patientDob) w.add('DMG', 'D8', compactDate(patientDob), (q.dependent ?? q.subscriber).gender);
       if (hasDependent) w.add('INS', 'N', '19');
 

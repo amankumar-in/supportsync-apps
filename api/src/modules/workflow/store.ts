@@ -145,13 +145,12 @@ export interface WorkflowSettings {
 export const defaultSettings = (): WorkflowSettings => ({
   overrideRoles: ['agency_admin', 'supervisor'], defaultReminderDays: [3, 1], escalateAfterDays: 1,
   formObjects: [
-    { object: 'form_response', formField: 'form_key', statusField: 'status', signedValues: ['signed', 'completed', 'final'] },
-    { object: 'assessment', formField: 'type', statusField: 'status', signedValues: ['signed', 'completed', 'final'] },
-    { object: 'consent', formField: 'type', statusField: 'status', signedValues: ['signed', 'active'], link: 'member' },
+    { object: 'form_response', formField: 'form_key', statusField: 'status', signedValues: ['signed', 'amended'] },
+    { object: 'consent', formField: 'type', statusField: 'status', signedValues: ['active', 'expiring'], link: 'member' },
   ],
 });
 
-export interface AgencySetup { calendar: BusinessCalendar; holidays: Array<{ date: string; name: string }>; workweek: number[]; settings: WorkflowSettings; hasHolidayList: boolean }
+export interface AgencySetup { calendar: BusinessCalendar; holidays: Array<{ date: string; name: string }>; ownHolidays: Array<{ date: string; name: string }>; workweek: number[]; settings: WorkflowSettings; hasHolidayList: boolean }
 
 const setupCache = new Map<string, { value: AgencySetup; at: number }>();
 export const invalidateWorkflowSetup = (agencyId: string) => setupCache.delete(agencyId);
@@ -160,11 +159,27 @@ export async function agencySetup(agencyId: string): Promise<AgencySetup> {
   const hit = setupCache.get(agencyId);
   if (hit && Date.now() - hit.at < 30_000) return hit.value;
   const [row] = await query<{ holidays: Array<{ date: string; name: string }>; workweek: number[]; settings: Partial<WorkflowSettings> }>(`select holidays, workweek, settings from wf_agency_settings where agency_id = $1`, [agencyId]);
-  const holidays = row?.holidays ?? [];
+  const holidays = [...(row?.holidays ?? []), ...(await sharedHolidays(agencyId))];
   const workweek = row?.workweek?.length ? row.workweek : [1, 2, 3, 4, 5];
-  const value: AgencySetup = { calendar: makeCalendar({ workweek, holidays }), holidays, workweek, settings: { ...defaultSettings(), ...(row?.settings ?? {}) }, hasHolidayList: holidays.length > 0 };
+  const value: AgencySetup = { calendar: makeCalendar({ workweek, holidays }), holidays, ownHolidays: row?.holidays ?? [], workweek, settings: { ...defaultSettings(), ...(row?.settings ?? {}) }, hasHolidayList: holidays.length > 0 };
   setupCache.set(agencyId, { value, at: Date.now() });
   return value;
+}
+
+/**
+ * Holidays kept in the scheduling module's Holidays list (record type agency_holiday), when that module is installed.
+ * Only days the whole agency is closed count. A holiday that repeats yearly is applied to last year through five years ahead.
+ */
+async function sharedHolidays(agencyId: string): Promise<Array<{ date: string; name: string }>> {
+  const { getObject } = await import('../../platform/registry.js');
+  if (!getObject('agency_holiday')) return [];
+  try {
+    const rows = await query<{ name: string; date: string; repeats_yearly: boolean | null }>(`select name, date, repeats_yearly from o_agency_holiday where agency_id = $1 and deleted_at is null and closed is not false and site_id is null and date is not null`, [agencyId]);
+    const year = now().getUTCFullYear();
+    return rows.flatMap((r) => (r.repeats_yearly ? Array.from({ length: 7 }, (_x, i) => ({ date: `${year - 1 + i}${r.date.slice(4)}`, name: r.name })) : [{ date: r.date, name: r.name }]));
+  } catch {
+    return [];
+  }
 }
 
 export async function saveAgencySetup(agencyId: string, userId: string, patch: { holidays?: Array<{ date: string; name: string }>; workweek?: number[]; settings?: Partial<WorkflowSettings> }): Promise<AgencySetup> {
@@ -173,7 +188,7 @@ export async function saveAgencySetup(agencyId: string, userId: string, patch: {
   await query(
     `insert into wf_agency_settings (agency_id, holidays, workweek, settings, updated_at, updated_by) values ($1,$2,$3,$4,$5,$6)
      on conflict (agency_id) do update set holidays = excluded.holidays, workweek = excluded.workweek, settings = excluded.settings, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-    [agencyId, JSON.stringify(patch.holidays ?? current.holidays), patch.workweek ?? current.workweek, JSON.stringify(settings), now(), userId],
+    [agencyId, JSON.stringify(patch.holidays ?? current.ownHolidays), patch.workweek ?? current.workweek, JSON.stringify(settings), now(), userId],
   );
   invalidateWorkflowSetup(agencyId);
   return agencySetup(agencyId);

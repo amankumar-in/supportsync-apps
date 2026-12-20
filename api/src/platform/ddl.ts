@@ -32,6 +32,12 @@ export function sqlType(field: FieldDef): string {
   }
 }
 
+const extraDdl: string[] = [];
+/** Modules that need a table of their own (not a record type) register its "create table if not exists" here. */
+export function registerDdl(...statements: string[]): void {
+  extraDdl.push(...statements);
+}
+
 export async function syncObjectTables(): Promise<void> {
   await query(`create extension if not exists pg_trgm`);
   await query(`create table if not exists counter (agency_id uuid not null, key text not null, value bigint not null default 0, primary key (agency_id, key))`);
@@ -56,4 +62,5 @@ export async function syncObjectTables(): Promise<void> {
     }
     await query(`create index if not exists ${table}_agency_idx on ${table} (agency_id, created_at desc)`);
   }
+  for (const statement of extraDdl) await query(statement);
 }

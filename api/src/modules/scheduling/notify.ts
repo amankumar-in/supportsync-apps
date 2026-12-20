@@ -1,0 +1,153 @@
+// Messages that scheduling sends: in-app notifications for staff, and queued email / text
+// messages (the outbox) for members and outside guests. Nothing is delivered here; another
+// module sends what is queued. Member messages respect each member's contact permissions and
+// quiet hours and carry the minimum necessary (no diagnosis, program or note content).
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { AgencyRow } from '../../lib/context.js';
+import { DEFAULT_TEMPLATES, publicBaseUrl, schedulingSettings } from './access.js';
+import type { EventRow } from './events.js';
+import { buildIcs, type IcsEvent } from './ics.js';
+import { queueOutbox } from './tables.js';
+import { addDays, fromLocal, localDate, parseTime, toLocal } from './tz.js';
+
+export async function notifyUsers(agencyId: string, userIds: Array<string | null | undefined>, n: { kind?: string; title: string; body?: string | null; link?: string | null }): Promise<void> {
+  const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
+  if (!ids.length) return;
+  await query(
+    `insert into notification (agency_id, user_id, kind, title, body, link, created_at)
+     select $1, m.user_id, $3, $4, $5, $6, $7 from membership m where m.agency_id = $1 and m.user_id = any($2::text[]) and m.status = 'active'`,
+    [agencyId, ids, n.kind ?? 'calendar', n.title, n.body ?? null, n.link ?? null, now()],
+  );
+}
+
+export function formatWhen(start: Date, tz: string, allDay = false): { date: string; time: string; text: string } {
+  const date = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric' }).format(start);
+  const time = allDay ? 'all day' : new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(start);
+  return { date, time, text: allDay ? date : `${date} at ${time}` };
+}
+
+export const renderTemplate = (template: string, fields: Record<string, string>) => template.replace(/\{(\w+)\}/g, (whole, key: string) => (key in fields ? fields[key]! : whole));
+
+export const eventLink = (row: Pick<EventRow, 'id' | 'start_at'>, tz: string) => `/calendar?date=${localDate(row.start_at, tz)}&event=${row.id}`;
+
+/** The calendar-file form of an event. `minimal` leaves out names and details (used for feeds and anything that leaves the agency). */
+export function toIcsEvent(row: EventRow, agencyTz: string, options: { minimal?: boolean; title?: string; start?: Date; end?: Date; recurrenceId?: Date | null; organizer?: { name?: string; email: string } | null; attendees?: IcsEvent['attendees'] } = {}): IcsEvent {
+  const tz = row.time_zone || agencyTz;
+  const start = options.start ?? row.start_at;
+  const end = options.end ?? row.end_at;
+  const cancelled = row.status.startsWith('cancelled') || row.status === 'rescheduled';
+  return {
+    uid: row.ics_uid ?? `${row.id}@supportsync`, title: options.title ?? (options.minimal ? 'Busy' : row.title),
+    description: options.minimal ? null : stripHtml(row.description as string | null), location: options.minimal ? null : locationText(row),
+    start, end, allDay: row.all_day ? { start: localDate(start, tz), endExclusive: localDate(end, tz) } : null, timeZone: tz,
+    rrule: options.recurrenceId || options.start ? null : row.rrule, exdates: options.recurrenceId || options.start ? [] : row.exdates ?? [],
+    recurrenceId: options.recurrenceId ?? null, status: cancelled ? 'CANCELLED' : row.status === 'requested' ? 'TENTATIVE' : 'CONFIRMED',
+    transparent: row.show_as === 'free', private: row.visibility === 'private', sequence: Number(row.sequence ?? 0), updatedAt: row.updated_at, createdAt: row.created_at,
+    url: options.minimal ? null : (row.telehealth_url as string | null) ?? null, organizer: options.organizer ?? null, attendees: options.attendees ?? [],
+  };
+}
+
+const stripHtml = (value: string | null | undefined) => (value ? value.replace(/<br\s*\/?>(?=.)/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim() || null : null);
+const locationText = (row: EventRow) => (row.location_type === 'telehealth' ? 'Video visit' : row.location_type === 'phone' ? 'Phone call' : (row.address as string | null) ?? null);
+
+/** Emails staff guests and outside guests an invitation, update or cancellation with a calendar file attached. */
+export async function emailGuests(agency: AgencyRow, actor: { id: string; name: string; email: string }, row: EventRow, what: 'invited' | 'updated' | 'cancelled', note?: string | null): Promise<number> {
+  const attendees = row.attendees ?? [];
+  const staffIds = attendees.filter((a) => a.user_id && a.user_id !== actor.id).map((a) => a.user_id!);
+  const staff = staffIds.length ? await query<{ id: string; name: string; email: string }>(`select u.id, u.name, u.email from "user" u join membership m on m.user_id = u.id where m.agency_id = $1 and u.id = any($2::text[])`, [agency.id, staffIds]) : [];
+  const people = [
+    ...staff.map((s) => ({ email: s.email, name: s.name, outside: false, a: attendees.find((x) => x.user_id === s.id)! })),
+    ...attendees.filter((a) => a.type === 'guest' && a.email).map((a) => ({ email: a.email!, name: a.name ?? a.email!, outside: true, a })),
+  ];
+  if (!people.length) return 0;
+  const tz = row.time_zone || agency.timezone;
+  const when = formatWhen(row.start_at, tz, row.all_day === true);
+  const subject = what === 'cancelled' ? `Cancelled: ${row.title} (${when.text})` : what === 'updated' ? `Updated: ${row.title} (${when.text})` : `Invitation: ${row.title} (${when.text})`;
+  const seeGuests = row.guest_permissions?.see_guests !== false;
+  let sent = 0;
+  for (const person of people) {
+    // Outside guests get the title and time only; member names and notes stay inside the agency.
+    const ics = buildIcs([toIcsEvent(row, agency.timezone, {
+      title: row.title, organizer: { name: actor.name, email: actor.email },
+      attendees: (seeGuests ? people : [person]).map((p) => ({ email: p.email, name: p.name, rsvp: p.a.rsvp, optional: p.a.optional })),
+    })], { method: what === 'cancelled' ? 'CANCEL' : 'REQUEST', now: now() });
+    const lines = [what === 'cancelled' ? `${actor.name} cancelled this event.` : what === 'updated' ? `${actor.name} changed this event.` : `${actor.name} invited you.`, '', row.title, when.text + (row.all_day ? '' : ` (${tz})`)];
+    if (!person.outside && locationText(row)) lines.push(locationText(row)!);
+    if (note) lines.push('', note);
+    if (!person.outside) lines.push('', `${publicBaseUrl()}${eventLink(row, tz)}`);
+    await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject, body: lines.join('\n'), eventId: row.id, userId: person.a.user_id ?? null, kind: `event_${what}`,
+      attachments: [{ filename: 'invite.ics', content_type: `text/calendar; method=${what === 'cancelled' ? 'CANCEL' : 'REQUEST'}`, content: ics }], at: now() });
+    sent++;
+  }
+  return sent;
+}
+
+export interface MemberContact { id: string; first_name: string; preferred_name: string | null; phone: string | null; email: string | null; ok_text: boolean | null; ok_email: boolean | null; written_language: string | null; quiet_start: string | null; quiet_end: string | null; safety_hold: boolean | null }
+
+export async function loadMemberContact(agencyId: string, memberId: string): Promise<MemberContact | null> {
+  const rows = await query<MemberContact>(`select id, first_name, preferred_name, phone, email, ok_text, ok_email, written_language, quiet_start, quiet_end, safety_hold from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, memberId]);
+  return rows[0] ?? null;
+}
+
+/** If `at` falls inside the member's quiet hours (agency time zone), the instant the quiet hours end; otherwise null. */
+export function quietUntil(member: Pick<MemberContact, 'quiet_start' | 'quiet_end'>, at: Date, tz: string): Date | null {
+  if (!member.quiet_start || !member.quiet_end || member.quiet_start === member.quiet_end) return null;
+  const s = parseTime(member.quiet_start); const e = parseTime(member.quiet_end);
+  const local = toLocal(at, tz);
+  const t = local.h * 60 + local.mi; const start = s.h * 60 + s.mi; const end = e.h * 60 + e.mi;
+  const inside = start < end ? t >= start && t < end : t >= start || t < end;
+  if (!inside) return null;
+  const endDay = start < end || t < end ? local : addDays(local, 1);
+  return fromLocal({ ...endDay, h: e.h, mi: e.mi, s: 0 }, tz);
+}
+
+export type MemberMessageResult = { queued: true; channel: 'sms' | 'email'; send_after: Date | null } | { queued: false; reason: 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' };
+
+/**
+ * Queues one message to a member about an appointment, if they allow it.
+ * `channel` limits it to text or email; without it, text is tried first, then email.
+ * `notAfter`: do not queue if quiet hours would push the message past this instant (for reminders).
+ */
+export async function messageMember(agency: AgencyRow, row: EventRow, memberId: string, purpose: 'reminder' | 'confirm' | 'created' | 'changed' | 'cancelled' | 'slot_offer' | 'slot_filled', options: { channel?: 'sms' | 'email'; start?: Date; link?: string; notAfter?: Date; staffName?: string | null } = {}): Promise<MemberMessageResult> {
+  const member = await loadMemberContact(agency.id, memberId);
+  if (!member) return { queued: false, reason: 'member_not_found' };
+  if (member.safety_hold) return { queued: false, reason: 'safety_hold' };
+  const canText = member.ok_text === true && Boolean(member.phone);
+  const canEmail = member.ok_email === true && Boolean(member.email);
+  const channel = options.channel ?? (canText ? 'sms' : 'email');
+  if (channel === 'sms' ? !canText : !canEmail) {
+    const allowed = channel === 'sms' ? member.ok_text === true : member.ok_email === true;
+    return { queued: false, reason: allowed ? 'no_contact_details' : 'no_permission' };
+  }
+  const at = now();
+  const sendAfter = quietUntil(member, at, agency.timezone);
+  if (sendAfter && options.notAfter && sendAfter >= options.notAfter) return { queued: false, reason: 'quiet_hours' };
+  const tz = agency.timezone;
+  const start = options.start ?? row.start_at;
+  const when = formatWhen(start, tz, row.all_day === true);
+  const settings = schedulingSettings(agency);
+  const language = (member.written_language ?? 'english').slice(0, 2).toLowerCase();
+  const templates = { ...DEFAULT_TEMPLATES, ...settings.reminder_templates.en, ...(settings.reminder_templates[language] ?? {}), ...(settings.reminder_templates[member.written_language ?? ''] ?? {}) };
+  const link = options.link ?? `${publicBaseUrl()}/appointment/${row.confirm_token}`;
+  const fields = { first_name: member.preferred_name || member.first_name, date: when.date, time: when.time, agency: agency.name, link, staff: options.staffName ?? '', location: locationText(row) ?? '' };
+  const lead = purpose === 'created' ? 'New appointment' : purpose === 'changed' ? 'Your appointment changed' : purpose === 'cancelled' ? 'Your appointment was cancelled' : purpose === 'slot_offer' ? 'An appointment time has opened' : purpose === 'slot_filled' ? 'The appointment time has been taken' : null;
+  let subject: string | null = null;
+  let body: string;
+  if (channel === 'sms') {
+    body = purpose === 'reminder' ? renderTemplate(templates.sms, fields) : purpose === 'confirm' ? renderTemplate(templates.confirm_sms, fields)
+      : purpose === 'cancelled' ? `${agency.name}: your appointment on ${when.date} at ${when.time} was cancelled. Please call us to rebook.`
+      : purpose === 'slot_offer' ? `${agency.name}: a time has opened on ${when.date} at ${when.time}. To take it: ${link}`
+      : purpose === 'slot_filled' ? `${agency.name}: the time on ${when.date} at ${when.time} has been taken. You are still on our waitlist.`
+      : `${agency.name}: ${lead!.toLowerCase()}: ${when.date} at ${when.time}. Details: ${link}`;
+  } else {
+    subject = purpose === 'reminder' || purpose === 'confirm' ? renderTemplate(templates.email_subject, fields) : `${lead} — ${agency.name}`;
+    body = purpose === 'reminder' || purpose === 'confirm' ? renderTemplate(templates.email_body, fields)
+      : purpose === 'cancelled' ? `Hello ${fields.first_name},\n\nYour appointment with ${agency.name} on ${when.date} at ${when.time} was cancelled. Please contact us to rebook.\n\nThank you.`
+      : purpose === 'slot_filled' ? `Hello ${fields.first_name},\n\nThe appointment time on ${when.date} at ${when.time} has been taken by someone else. You are still on our waitlist and we will contact you when another time opens.\n\nThank you.`
+      : purpose === 'slot_offer' ? `Hello ${fields.first_name},\n\nAn appointment time has opened with ${agency.name} on ${when.date} at ${when.time}. The first person to accept gets it.\n\nTo take it, open this link: ${link}\n\nThank you.`
+      : `Hello ${fields.first_name},\n\n${lead}: ${when.date} at ${when.time} with ${agency.name}.\n\nTo confirm or cancel, open this link: ${link}\n\nThank you.`;
+  }
+  await queueOutbox({ agencyId: agency.id, channel, to: channel === 'sms' ? member.phone! : member.email!, subject, body, eventId: row.id, memberId, kind: `member_${purpose}`, sendAfter, at });
+  return { queued: true, channel, send_after: sendAfter };
+}

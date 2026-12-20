@@ -31,6 +31,11 @@ function csvCell(value: unknown): string {
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
+type ActivityListener = (agencyId: string, object: string, recordId: string, type: string, occurredAt: Date | string) => Promise<void>;
+const activityListeners: ActivityListener[] = [];
+/** Modules react to timeline entries (for example to keep "last contact" current). */
+export const onActivityLogged = (listener: ActivityListener) => { activityListeners.push(listener); };
+
 export async function platformRoutes(app: FastifyInstance) {
   /** Everything the web app needs to draw itself for this person in this agency. */
   app.get('/api/meta', async (request) => {
@@ -241,6 +246,7 @@ export async function platformRoutes(app: FastifyInstance) {
       [ctx.agency.id, request.params.object, record.id, body.type, body.subject ?? null, body.body ?? null, JSON.stringify(body.meta ?? {}), body.pinned ?? false, body.occurredAt ?? at, ctx.user.id, at],
     );
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: request.params.object, recordId: record.id, recordLabel: String(record._name ?? ''), summary: `Logged a ${body.type}`, ip: ctx.ip, userAgent: ctx.userAgent });
+    for (const listener of activityListeners) await listener(ctx.agency.id, request.params.object, record.id, body.type, body.occurredAt ?? at);
     reply.code(201);
     return rows[0];
   });

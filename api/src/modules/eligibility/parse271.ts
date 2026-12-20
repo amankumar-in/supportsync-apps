@@ -391,7 +391,8 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
   const pcp = everyEntity.find((x) => x.entity.entityCode === 'P3')?.entity ?? benefits.find((b) => b.code === 'L')?.entities[0] ?? null;
   const managed = benefits.find((b) => b.code === 'MC');
   const managedEntity = managed?.entities.find((e) => ['Y2', 'PR', 'PRP', '1I', 'I3', 'X3'].includes(e.entityCode)) ?? everyEntity.find((x) => x.entity.entityCode === 'Y2')?.entity ?? null;
-  const managedCarePlan = managedEntity?.name || managed?.planDescription || (main && ['HM', 'HN'].includes(main.insuranceType) ? main.planDescription : '');
+  // Only what the payer names as the managed care plan; guessing from the plan line would raise false "plan changed" alerts.
+  const managedCarePlan = managedEntity?.name || managed?.planDescription || '';
 
   const serviceCodes = [...new Set(benefits.flatMap((b) => b.serviceTypeCodes))];
   const serviceTypesOut = serviceCodes.map((code) => {

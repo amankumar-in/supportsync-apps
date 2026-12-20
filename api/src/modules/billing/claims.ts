@@ -1,0 +1,548 @@
+// Claims: built from ready charges, checked, approved by a person, batched into a file and sent.
+// What was approved is frozen; a correction is always a new linked claim, never an edit of a sent one.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, conflict, forbidden } from '../../lib/errors.js';
+import type { RecordRow } from '../../platform/types.js';
+import { scrubClaim, validNpi, type ScrubResult } from './claim-scrub.js';
+import { filingStatus, filingTerms } from './deadlines.js';
+import { build837P, validate837P, type Adjustment, type ClaimDoc, type ClaimLineDoc, type InterchangeOptions, type OtherPayerDoc, type RenderingProvider } from './edi837.js';
+import { cms1500, invoicePayload, portalWorksheet } from './forms.js';
+import { recheckLine, recomputeAuthorization } from './lines.js';
+import { billingSettings, clockTime, create, find, get, isoDate, logBilling, modifiersOf, n, nextControl, round2, rows, sha256, staffFacts, today, update, type Row } from './store.js';
+import { transportFor } from './transports.js';
+
+const SENT = ['submitted', 'accepted', 'adjudicated', 'closed'];
+const filingIndicatorFor = (payerType: unknown) => ({ medi_cal_mcp: 'MC', medi_cal_ffs: 'MC', medicare_b: 'MB', medicare_advantage: '16', commercial: 'CI', county: 'ZZ', grant: 'ZZ', self_pay: 'ZZ' } as Record<string, string>)[String(payerType)] ?? 'ZZ';
+const normDx = (code: string) => code.toUpperCase().replace(/\./g, '');
+const raw = async (ctx: Ctx, object: string, id: unknown): Promise<Row | null> => (id ? (await query<Row>(`select * from o_${object} where id = $1 and agency_id = $2 and deleted_at is null`, [id, ctx.agency.id]))[0] ?? null : null);
+
+export async function loadClaimLines(ctx: Ctx, claim: Row): Promise<Row[]> {
+  if (claim.primary_claim_id) {
+    const ids = ((claim.prior_payments?.lines ?? []) as Row[]).map((l) => l.lineId);
+    return ids.length ? rows(ctx, 'service_line', 't.id = any($2::uuid[])', [ids], 'order by t.service_date asc, t.number asc') : [];
+  }
+  return rows(ctx, 'service_line', 't.claim_id = $2', [claim.id], 'order by t.service_date asc, t.number asc');
+}
+
+async function defaultProvider(ctx: Ctx, contract: Row | null): Promise<Row | null> {
+  if (contract?.billing_provider_id) return raw(ctx, 'billing_provider', contract.billing_provider_id);
+  const list = await rows(ctx, 'billing_provider', 'true', [], 'order by coalesce(t.is_default, false) desc, t.created_at asc limit 2');
+  return list[0] ?? null;
+}
+
+/** The claim as it would be sent. A claim that has been approved always returns its frozen copy. */
+export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
+  if (claim.snapshot && (claim.status !== 'draft' || claim.frequency === '8')) return claim.snapshot as ClaimDoc;
+  const [member, payer, coverage, contract, lines, original] = await Promise.all([
+    raw(ctx, 'member', claim.member_id), raw(ctx, 'payer', claim.payer_id), raw(ctx, 'coverage', claim.coverage_id), raw(ctx, 'payer_contract', claim.contract_id),
+    loadClaimLines(ctx, claim), raw(ctx, 'claim', claim.original_claim_id),
+  ]);
+  const provider = (await raw(ctx, 'billing_provider', claim.billing_provider_id)) ?? (await defaultProvider(ctx, contract));
+  const useProviderAddress = Boolean(member?.confidential_address) || (Boolean(member?.no_fixed_address) && !member?.street);
+  const addressOf = useProviderAddress ? provider : member;
+
+  const manual = typeof claim.diagnosis_codes === 'string' && claim.diagnosis_codes.trim() ? claim.diagnosis_codes.split(/[\s,;]+/).filter(Boolean).map((d: string) => d.toUpperCase()) : null;
+  const diagnoses: string[] = manual ? [...manual] : [];
+  if (!manual) for (const l of lines) for (const d of [l.diagnosis_1, l.diagnosis_2, l.diagnosis_3, l.diagnosis_4]) if (d && !diagnoses.some((x) => normDx(x) === normDx(d))) diagnoses.push(String(d).toUpperCase());
+
+  const authCache = new Map<string, string | null>();
+  const authNumber = async (id: string | null) => {
+    if (!id) return null;
+    if (!authCache.has(id)) { const a = await raw(ctx, 'authorization', id); authCache.set(id, (a?.plan_reference as string) ?? null); }
+    return authCache.get(id) ?? null;
+  };
+  const staffCache = new Map<string, RenderingProvider | null>();
+  const renderingOf = async (l: Row): Promise<RenderingProvider | null> => {
+    if (!l.rendering_npi || !validNpi(l.rendering_npi)) return null;
+    const key = `${l.rendering_user_id}|${l.rendering_npi}`;
+    if (!staffCache.has(key)) {
+      const staff = await staffFacts(ctx, l.rendering_user_id);
+      const parts = (staff?.name ?? '').trim().split(/\s+/);
+      staffCache.set(key, { lastName: parts.length > 1 ? parts[parts.length - 1]! : parts[0] ?? 'PROVIDER', firstName: parts.length > 1 ? parts.slice(0, -1).join(' ') : null, npi: l.rendering_npi, taxonomy: staff?.taxonomy ?? null });
+    }
+    return staffCache.get(key) ?? null;
+  };
+
+  const prior = (claim.prior_payments ?? null) as Row | null;
+  const lineDocs: ClaimLineDoc[] = [];
+  for (const [i, l] of lines.entries()) {
+    const own = [l.diagnosis_1, l.diagnosis_2, l.diagnosis_3, l.diagnosis_4].filter(Boolean).map((d: string) => diagnoses.findIndex((x) => normDx(x) === normDx(d)) + 1).filter((p: number) => p > 0);
+    const priorLine = ((prior?.lines ?? []) as Row[]).find((p) => p.lineId === l.id);
+    lineDocs.push({
+      lineNumber: i + 1, controlNumber: String(l.number), serviceLineId: l.id, serviceDate: String(l.service_date), code: String(l.service_code ?? ''), modifiers: modifiersOf(l), description: null,
+      charge: n(l.charge), units: n(l.units), minutes: l.minutes ?? null, placeOfService: l.place_of_service ?? null, pointers: own.length ? own.slice(0, 4) : diagnoses.length ? [1] : [],
+      authorizationNumber: await authNumber(l.authorization_id), rendering: await renderingOf(l),
+      ...(priorLine ? { adjudication: [{ payerId: String(prior!.payerId ?? ''), paid: n(priorLine.paid), paidDate: priorLine.paidDate ?? prior!.paidDate ?? null, units: priorLine.units ?? null, adjustments: (priorLine.adjustments ?? []) as Adjustment[] }] } : {}),
+    });
+  }
+  const auths = [...new Set(lineDocs.map((l) => l.authorizationNumber ?? ''))];
+  const claimAuth = (claim.authorization_number as string) || (auths.length === 1 && auths[0] ? auths[0] : null);
+  const renderings = [...new Set(lineDocs.map((l) => l.rendering?.npi ?? ''))];
+  const posCount = new Map<string, number>();
+  for (const l of lineDocs) if (l.placeOfService) posCount.set(l.placeOfService, (posCount.get(l.placeOfService) ?? 0) + 1);
+  const pos = (claim.place_of_service as string) || [...posCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  const dates = lineDocs.map((l) => l.serviceDate).sort();
+  const otherPayers: OtherPayerDoc[] = prior ? [{
+    responsibility: 'P', name: String(prior.payerName ?? ''), payerId: String(prior.payerId ?? ''), filingIndicator: String(prior.filingIndicator ?? 'ZZ'), memberId: String(prior.memberId ?? ''),
+    subscriberLastName: String(member?.last_name ?? ''), subscriberFirstName: (member?.first_name as string) ?? null, groupNumber: prior.groupNumber ?? null,
+    paidAmount: n(prior.paidAmount), paidDate: prior.paidDate ?? null, adjustments: (prior.adjustments ?? []) as Adjustment[],
+  }] : [];
+  const sex = member?.sex_at_birth === 'F' || member?.sex_at_birth === 'M' ? member.sex_at_birth : 'U';
+  return {
+    claimId: claim.id, claimNumber: String(claim.number), frequency: (['7', '8'].includes(claim.frequency) ? claim.frequency : '1') as ClaimDoc['frequency'], originalPayerClaimNumber: (original?.payer_claim_number as string) ?? null,
+    billingProvider: {
+      name: String(provider?.legal_name ?? ''), npi: String(provider?.npi ?? ''), taxId: (provider?.tax_id as string) ?? null, taxonomy: provider?.taxonomy ?? null, street: provider?.street ?? null, unit: provider?.unit ?? null,
+      city: provider?.city ?? null, state: provider?.state ?? null, zip: provider?.zip ?? null, phone: provider?.phone ?? null, contactName: provider?.contact_name ?? null,
+      payTo: provider?.pay_to_street ? { street: provider.pay_to_street, unit: provider.pay_to_unit ?? null, city: provider.pay_to_city ?? null, state: provider.pay_to_state ?? null, zip: provider.pay_to_zip ?? null } : null,
+    },
+    subscriber: {
+      memberId: String(coverage?.member_number_text ?? member?.cin ?? member?.plan_member_id ?? ''), lastName: String(member?.last_name ?? ''), firstName: String(member?.first_name ?? ''), middleName: member?.middle_name ?? null,
+      dob: isoDate(member?.date_of_birth), sex, street: addressOf?.street ?? null, unit: addressOf?.unit ?? null, city: addressOf?.city ?? null, state: addressOf?.state ?? null, zip: addressOf?.zip ?? null,
+      groupNumber: coverage?.group_number ?? null, phone: useProviderAddress ? null : member?.phone ?? null,
+    },
+    payer: { name: String(payer?.name ?? ''), payerId: String(payer?.payer_id ?? ''), filingIndicator: String(contract?.claim_filing_indicator || filingIndicatorFor(payer?.type)), responsibility: n(claim.payer_rank) >= 3 ? 'T' : n(claim.payer_rank) === 2 ? 'S' : 'P', address: payer?.claims_address ?? null },
+    placeOfService: pos, diagnoses, authorizationNumber: claimAuth, totalCharge: round2(lineDocs.reduce((sum, l) => sum + l.charge, 0)), serviceFrom: dates[0] ?? '', serviceTo: dates[dates.length - 1] ?? '',
+    delayReason: claim.delay_reason ?? null, note: null, rendering: renderings.length === 1 && renderings[0] ? lineDocs[0]!.rendering ?? null : null, otherPayers, lines: lineDocs,
+  };
+}
+
+/** Brings a claim's totals up to date from its charges and the ledger. */
+export async function recomputeClaim(ctx: Ctx, claimId: string): Promise<RecordRow> {
+  const claim = await get(ctx, 'claim', claimId);
+  if (claim.frequency === '8') return claim;
+  const lines = await loadClaimLines(ctx, claim);
+  const tx = await query<{ type: string; total: number }>(`select type, coalesce(sum(amount), 0)::float as total from o_billing_transaction where agency_id = $1 and deleted_at is null and claim_id = $2 and status = 'posted' group by type`, [ctx.agency.id, claimId]);
+  const sum = (...types: string[]) => round2(tx.filter((t) => types.includes(t.type)).reduce((s, t) => s + t.total, 0));
+  const dates = lines.map((l) => String(l.service_date)).sort();
+  const deadlines = lines.map((l) => l.filing_deadline as string | null).filter(Boolean).sort();
+  const patch: Row = {
+    total_charge: round2(lines.reduce((s, l) => s + n(l.charge), 0)), total_expected: round2(lines.reduce((s, l) => s + n(l.expected), 0)), line_count: lines.length,
+    total_paid: sum('payment', 'recoupment'), total_adjusted: sum('adjustment', 'other_adjustment'), written_off: sum('write_off'), patient_responsibility: sum('patient_responsibility'),
+    balance: round2(lines.reduce((s, l) => s + n(l.balance), 0)), service_from: dates[0] ?? null, service_to: dates[dates.length - 1] ?? null, filing_deadline: deadlines[0] ?? null,
+  };
+  if (['adjudicated', 'closed'].includes(String(claim.status))) patch.status = patch.balance <= 0.005 ? 'closed' : 'adjudicated';
+  return update(ctx, 'claim', claimId, patch);
+}
+
+// ---------- Building ----------
+
+export interface BuildOptions { lineIds?: string[]; payerId?: string; programId?: string; memberId?: string; through?: string }
+
+export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise<{ claims: RecordRow[]; skipped: Array<{ line: string; reason: string }> }> {
+  const settings = billingSettings(ctx);
+  const where = [`t.status in ('ready', 'encounter_only')`, 't.claim_id is null'];
+  const params: unknown[] = [];
+  const p = (value: unknown) => { params.push(value); return `$${params.length + 1}`; };
+  if (options.lineIds?.length) where.push(`t.id = any(${p(options.lineIds)}::uuid[])`);
+  if (options.payerId) where.push(`t.payer_id = ${p(options.payerId)}`);
+  if (options.programId) where.push(`t.program_id = ${p(options.programId)}`);
+  if (options.memberId) where.push(`t.member_id = ${p(options.memberId)}`);
+  if (options.through) where.push(`t.service_date <= ${p(options.through)}`);
+  const lines = await rows(ctx, 'service_line', where.join(' and '), params, 'order by t.service_date asc, t.number asc limit 5000');
+  const skipped: Array<{ line: string; reason: string }> = [];
+  if (options.lineIds?.length) {
+    const found = new Set(lines.map((l) => l.id));
+    for (const id of options.lineIds) if (!found.has(id)) skipped.push({ line: id, reason: 'This charge is not ready to bill or is already on a claim.' });
+  }
+
+  const contracts = new Map<string, Row | null>();
+  const groups = new Map<string, { lines: Row[]; contract: Row | null; providerId: string | null; period: string }>();
+  for (const line of lines) {
+    if (!line.payer_id) { skipped.push({ line: line.number, reason: 'The charge has no payer.' }); continue; }
+    if (!contracts.has(line.contract_id ?? '')) contracts.set(line.contract_id ?? '', await raw(ctx, 'payer_contract', line.contract_id));
+    const contract = contracts.get(line.contract_id ?? '') ?? null;
+    const grouping = contract?.claim_grouping ?? 'member_month';
+    const date = String(line.service_date);
+    const period = grouping === 'member_day' ? date : grouping === 'per_line' ? line.id : grouping === 'member_authorization' ? `${date.slice(0, 7)}|${line.authorization_id ?? ''}` : date.slice(0, 7);
+    const provider = await defaultProvider(ctx, contract);
+    const key = [line.member_id, line.payer_id, line.coverage_id ?? '', line.contract_id ?? '', provider?.id ?? '', period].join('|');
+    if (!groups.has(key)) groups.set(key, { lines: [], contract, providerId: provider?.id ?? null, period: date.slice(0, 7) });
+    groups.get(key)!.lines.push(line);
+  }
+
+  const claims: RecordRow[] = [];
+  for (const group of groups.values()) {
+    const max = Math.min(50, Math.max(1, n(group.contract?.max_lines_per_claim) || settings.maxLinesPerClaim));
+    for (let i = 0; i < group.lines.length; i += max) {
+      const chunk = group.lines.slice(i, i + max);
+      const first = chunk[0]!;
+      const claim = await create(ctx, 'claim', {
+        member_id: first.member_id, payer_id: first.payer_id, coverage_id: first.coverage_id ?? null, billing_provider_id: group.providerId, contract_id: first.contract_id ?? null,
+        form: group.contract?.claim_form ?? '837p', frequency: '1', status: 'draft', payer_rank: 1, prepared_by: ctx.user.id, claim_period: group.period, owner_id: ctx.user.id,
+      });
+      for (const line of chunk) await update(ctx, 'service_line', line.id, { claim_id: claim.id, status: 'on_claim', hold_reason: null, hold_detail: null });
+      await recomputeClaim(ctx, claim.id);
+      await scrub(ctx, claim.id);
+      claims.push(await get(ctx, 'claim', claim.id));
+    }
+  }
+  if (claims.length) await logBilling(ctx, `Built ${claims.length} ${claims.length === 1 ? 'claim' : 'claims'} from ${lines.length - skipped.length} charges`);
+  return { claims, skipped };
+}
+
+async function routeOf(ctx: Ctx, claim: Row): Promise<'edi_837p' | 'portal' | 'invoice' | 'paper'> {
+  if (claim.form === 'invoice') return 'invoice';
+  const payer = await raw(ctx, 'payer', claim.payer_id);
+  return (['edi_837p', 'portal', 'invoice', 'paper'].includes(payer?.claim_route) ? payer!.claim_route : 'edi_837p') as 'edi_837p';
+}
+
+/** Runs the claim checks and stores the result on the claim. */
+export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { claim: RecordRow }> {
+  const claim = await get(ctx, 'claim', claimId);
+  const doc = await buildClaimDoc(ctx, claim);
+  const [contract, payer, lines] = await Promise.all([raw(ctx, 'payer_contract', claim.contract_id), raw(ctx, 'payer', claim.payer_id), loadClaimLines(ctx, claim)]);
+  const settings = billingSettings(ctx);
+  const isVoid = claim.frequency === '8';
+  const lineWarnings: Array<{ line: string; message: string }> = [];
+  const heldLines: string[] = [];
+  if (!isVoid && !claim.primary_claim_id) {
+    for (const l of lines) {
+      const findings = ((l.check_results?.findings ?? []) as Row[]);
+      if (findings.some((x) => x.level === 'hold' || x.level === 'refuse')) heldLines.push(String(l.number));
+      for (const x of findings) if (x.level === 'warning' && !['terms_not_confirmed', 'filing_due_soon', 'late_filing_reduction', 'no_filing_rule'].includes(x.code)) lineWarnings.push({ line: String(l.number), message: String(x.message) });
+    }
+  }
+  const sent = SENT.includes(String(claim.status)) || isVoid || claim.frequency === '7';
+  const filing = doc.serviceFrom && !sent ? filingStatus(doc.serviceFrom, filingTerms(contract, payer), today(ctx), settings.filingWarnDays) : { state: 'on_time', message: '' };
+  const other = !isVoid && !claim.primary_claim_id && lines.length ? await query<{ number: string }>(
+    `select c.number from o_claim c where c.agency_id = $1 and c.deleted_at is null and c.id <> $2 and c.status not in ('voided', 'superseded') and c.primary_claim_id is null and coalesce(c.frequency, '1') <> '8'
+        and exists (select 1 from o_service_line l where l.claim_id = c.id and l.deleted_at is null and l.member_id = $3 and (l.service_date, l.service_code) in (select service_date, service_code from o_service_line where claim_id = $2 and deleted_at is null)
+                      and coalesce(l.modifier_1, '') || coalesce(l.modifier_2, '') in (select coalesce(modifier_1, '') || coalesce(modifier_2, '') from o_service_line x where x.claim_id = $2 and x.deleted_at is null and x.service_date = l.service_date and x.service_code = l.service_code)) limit 1`,
+    [ctx.agency.id, claimId, claim.member_id]) : [];
+  const result = scrubClaim(doc, {
+    route: await routeOf(ctx, claim), maxLines: 50, authorizationRequired: Boolean(contract?.auth_required) && !(Boolean(contract?.auth_exempt_outreach) && lines.every((l) => l.is_outreach)), termsConfirmed: contract ? Boolean(contract.terms_confirmed) : true,
+    heldLines, lineWarnings, filing, today: today(ctx), duplicateOf: other[0]?.number ?? null, payerActive: payer?.status !== 'inactive',
+  });
+  // Lines already accepted as separate contacts are not a duplicate claim.
+  if (result.errors.some((e) => e.code === 'duplicate_claim') && lines.every((l) => ((l.overrides ?? []) as Row[]).some((o) => o.code === 'possible_duplicate'))) {
+    result.errors = result.errors.filter((e) => e.code !== 'duplicate_claim'); result.passed = result.errors.length === 0;
+  }
+  result.checked_at = now().toISOString();
+  const saved = await update(ctx, 'claim', claimId, { scrub_results: result, scrub_passed: result.passed, ...(claim.status === 'draft' ? { diagnosis_codes: doc.diagnoses.join(', ') || null, authorization_number: doc.authorizationNumber ?? null, place_of_service: doc.placeOfService || null } : {}) });
+  return { ...result, claim: saved };
+}
+
+export async function approveClaim(ctx: Ctx, claimId: string, input: { acknowledgeWarnings?: boolean } = {}): Promise<RecordRow> {
+  const claim = await get(ctx, 'claim', claimId);
+  if (claim.status !== 'draft') throw badRequest('Only a draft claim can be approved.');
+  const settings = billingSettings(ctx);
+  if (settings.separationOfDuty && claim.prepared_by === ctx.user.id) throw forbidden('You prepared this claim, so someone else must approve it. (Your agency requires two people.)');
+  if (settings.documenterCannotApprove) {
+    const lines = await loadClaimLines(ctx, claim);
+    if (lines.some((l) => l.rendering_user_id === ctx.user.id)) throw forbidden('You documented a service on this claim, so someone else must approve it.');
+  }
+  const result = await scrub(ctx, claimId);
+  if (!result.passed) throw badRequest(`This claim cannot be approved yet. ${result.errors.map((e) => e.message).join(' ')}`);
+  if (result.warnings.length && !input.acknowledgeWarnings) throw badRequest(`Read and accept the warnings before approving. ${result.warnings.map((w) => w.message).join(' ')}`);
+  const doc = await buildClaimDoc(ctx, result.claim);
+  const at = now().toISOString();
+  return update(ctx, 'claim', claimId, {
+    status: 'approved', approved_by: ctx.user.id, approved_at: at, snapshot: doc, total_charge: doc.totalCharge,
+    warnings_acknowledged: result.warnings.length ? { by: ctx.user.id, by_name: ctx.user.name, at, warnings: result.warnings } : null,
+  }, 'Reviewed and approved for sending');
+}
+
+export async function returnToDraft(ctx: Ctx, claimId: string, reason: string): Promise<RecordRow> {
+  const claim = await get(ctx, 'claim', claimId);
+  if (!['approved', 'rejected'].includes(String(claim.status))) throw badRequest('Only an approved claim that has not been sent, or a rejected claim, can go back to draft.');
+  if (claim.frequency === '8') throw badRequest('A void cannot be edited. Discard it instead.');
+  const saved = await update(ctx, 'claim', claimId, { status: 'draft', approved_by: null, approved_at: null, snapshot: null, batch_id: null, scrub_passed: false }, reason);
+  await scrub(ctx, claimId);
+  return saved;
+}
+
+async function releaseLines(ctx: Ctx, lines: Row[]): Promise<void> {
+  for (const l of lines) {
+    await update(ctx, 'service_line', l.id, { claim_id: null, status: 'held', hold_detail: 'Being checked.' });
+    await recheckLine(ctx, l.id);
+  }
+}
+
+export async function removeLine(ctx: Ctx, claimId: string, lineId: string): Promise<RecordRow> {
+  const claim = await get(ctx, 'claim', claimId);
+  if (claim.status !== 'draft') throw badRequest('Charges can be taken off a draft claim only.');
+  const lines = (await loadClaimLines(ctx, claim)).filter((l) => l.id === lineId);
+  if (!lines.length || claim.primary_claim_id) throw badRequest('That charge is not on this claim.');
+  await releaseLines(ctx, lines);
+  await recomputeClaim(ctx, claimId);
+  return (await scrub(ctx, claimId)).claim;
+}
+
+/** Changes a charge on a draft claim (a correction before sending, or the edit inside a replacement). */
+export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: string): Promise<RecordRow> {
+  const line = await get(ctx, 'service_line', lineId);
+  const claim = line.claim_id ? await get(ctx, 'claim', String(line.claim_id)) : null;
+  if (claim && claim.status !== 'draft') throw badRequest('This charge is on a claim that has been approved or sent. Start a replacement claim to correct it.');
+  const allowed = ['service_date', 'service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'charge', 'place_of_service', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'authorization_id', 'rendering_npi'];
+  const clean: Row = {};
+  for (const key of allowed) if (patch[key] !== undefined) clean[key] = patch[key];
+  if (!Object.keys(clean).length) throw badRequest('Nothing to change.');
+  const charge = clean.charge !== undefined ? n(clean.charge) : n(line.charge);
+  clean.balance = round2(charge - n(line.paid) - n(line.adjusted) - n(line.written_off));
+  const saved = await update(ctx, 'service_line', lineId, clean, reason);
+  if (!claim) return recheckLine(ctx, lineId);
+  await recomputeClaim(ctx, claim.id);
+  await scrub(ctx, claim.id);
+  return saved;
+}
+
+// ---------- Sending ----------
+
+async function envelope(ctx: Ctx, payer: Row, provider: ClaimDoc['billingProvider'], providerRow: Row | null, batchReference: string, count: number): Promise<InterchangeOptions> {
+  const edi = billingSettings(ctx).edi;
+  const senderId = edi.senderId ?? (providerRow?.submitter_id as string) ?? null;
+  const receiverId = (payer.edi_receiver_id as string) ?? (payer.payer_id as string) ?? null;
+  if (!senderId) throw badRequest('Enter your sender ID (the one the payer or clearinghouse gave you) in billing settings before making an electronic file.');
+  if (!receiverId) throw badRequest(`${payer.name} has no receiver ID or payer ID for electronic claims.`);
+  const firstSet = await nextControl(ctx.agency.id, 'edi_set');
+  for (let i = 1; i < count; i++) await nextControl(ctx.agency.id, 'edi_set');
+  return {
+    senderId, senderQualifier: edi.senderQualifier, receiverId, receiverQualifier: 'ZZ', submitterName: edi.submitterName ?? provider.name, submitterId: edi.submitterId ?? senderId,
+    contactName: edi.contactName ?? provider.contactName ?? null, contactPhone: edi.contactPhone ?? provider.phone ?? null, contactEmail: edi.contactEmail, receiverName: String(payer.name),
+    interchangeControl: await nextControl(ctx.agency.id, 'edi_interchange'), groupControl: await nextControl(ctx.agency.id, 'edi_group'), firstSetControl: firstSet,
+    usage: edi.usageIndicator === 'P' ? 'P' : 'T', date: today(ctx), time: clockTime(ctx), batchReference,
+  };
+}
+
+/** A look at the 837P for one claim. Nothing is stored and the control numbers are placeholders. */
+export async function preview837(ctx: Ctx, claimId: string): Promise<{ text: string; valid: boolean; errors: string[] }> {
+  const claim = await get(ctx, 'claim', claimId);
+  const doc = await buildClaimDoc(ctx, claim);
+  const payer = await raw(ctx, 'payer', claim.payer_id);
+  const edi = billingSettings(ctx).edi;
+  const built = build837P([doc], {
+    senderId: edi.senderId ?? 'SENDERID', receiverId: String(payer?.edi_receiver_id ?? payer?.payer_id ?? 'RECEIVERID'), submitterName: edi.submitterName ?? doc.billingProvider.name, submitterId: edi.submitterId ?? edi.senderId ?? 'SENDERID',
+    contactName: edi.contactName ?? doc.billingProvider.contactName, contactPhone: edi.contactPhone ?? doc.billingProvider.phone, contactEmail: edi.contactEmail, receiverName: String(payer?.name ?? ''),
+    interchangeControl: 0, groupControl: 0, firstSetControl: 0, usage: 'T', date: today(ctx), time: clockTime(ctx), batchReference: 'PREVIEW',
+  });
+  const check = validate837P(built.text);
+  return { text: built.text, valid: check.ok, errors: check.errors };
+}
+
+export interface BatchInput { claimIds: string[]; transport?: 'download' | 'stedi' | 'sftp'; idempotencyKey?: string }
+
+export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRow> {
+  const settings = billingSettings(ctx);
+  const ids = [...new Set(input.claimIds)];
+  if (!ids.length) throw badRequest('Choose at least one claim.');
+  if (ids.length > settings.claimsPerBatch) throw badRequest(`A batch holds at most ${settings.claimsPerBatch} claims.`);
+  const claims: RecordRow[] = [];
+  for (const id of ids) claims.push(await get(ctx, 'claim', id));
+  const key = input.idempotencyKey?.trim() || sha256(claims.map((c) => `${c.id}:${new Date(c.approved_at as string).toISOString()}`).sort().join('|'));
+  const existing = await rows(ctx, 'billing_batch', `t.idempotency_key = $2 and t.status <> 'failed'`, [key], 'limit 1');
+  if (existing[0]) return get(ctx, 'billing_batch', existing[0].id);
+  for (const c of claims) {
+    if (c.status !== 'approved') throw badRequest(`Claim ${c.number} is not approved. Only approved claims that have not been sent can go in a batch.`);
+    if (c.form === 'invoice') throw badRequest(`Claim ${c.number} is an invoice, not an electronic claim.`);
+    const open = await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.status in ('drafted', 'transmitted', 'received', 'accepted')`, [c.id], 'limit 1');
+    if (open[0]) throw conflict(`Claim ${c.number} is already in batch ${open[0].batch_id ?? ''}. A claim is never sent twice.`);
+  }
+  if (new Set(claims.map((c) => c.payer_id)).size > 1) throw badRequest('Make one batch per payer: these claims go to different payers.');
+  const payer = (await raw(ctx, 'payer', claims[0]!.payer_id))!;
+  const transport = input.transport ?? settings.edi.transport;
+  const docs: ClaimDoc[] = [];
+  for (const c of claims) docs.push(await buildClaimDoc(ctx, c));
+  const providerRow = await raw(ctx, 'billing_provider', claims[0]!.billing_provider_id);
+
+  const batch = await create(ctx, 'billing_batch', { payer_id: payer.id, route: 'edi_837p', transport, status: 'prepared', claim_count: claims.length, total_charge: round2(docs.reduce((s, d) => s + d.totalCharge, 0)), idempotency_key: key, usage_indicator: settings.edi.usageIndicator === 'P' ? 'Production' : 'Test' });
+  // A clearinghouse API takes one claim per request; a file for upload carries them all.
+  const groups = transport === 'stedi' ? docs.map((d) => [d]) : [docs];
+  const files: Array<{ name: string; text: string; hash: string; interchange: string; group: string; sets: Array<{ claimNumber: string; setControl: string }> }> = [];
+  for (const [i, group] of groups.entries()) {
+    const built = build837P(group, await envelope(ctx, payer, group[0]!.billingProvider, providerRow, String(batch.number), group.length));
+    const check = validate837P(built.text);
+    if (!check.ok) {
+      await update(ctx, 'billing_batch', batch.id, { status: 'failed', error: check.errors.join(' ').slice(0, 5000) });
+      throw badRequest(`The claim file did not pass its structure check, so nothing was prepared. ${check.errors.slice(0, 5).join(' ')}`);
+    }
+    files.push({ name: `${batch.number}${groups.length > 1 ? `-${i + 1}` : ''}-837P.edi`, text: built.text, hash: sha256(built.text), interchange: built.interchangeControl, group: built.groupControl, sets: built.sets });
+  }
+  const whole = files.map((f) => f.text).join('\n');
+  await update(ctx, 'billing_batch', batch.id, { file_name: `${batch.number}-837P.edi`, file_content: whole, file_sha256: sha256(whole), interchange_control: files[0]!.interchange, group_control: files[0]!.group });
+  for (const c of claims) {
+    const file = files.find((f) => f.sets.some((s) => s.claimNumber === c.number))!;
+    await create(ctx, 'claim_submission', {
+      claim_id: c.id, payer_id: payer.id, route: 'edi_837p', transport, status: 'drafted', batch_id: batch.number, batch_record_id: batch.id, interchange_control: file.interchange, group_control: file.group,
+      set_control: file.sets.find((s) => s.claimNumber === c.number)!.setControl, file_name: file.name, file_sha256: file.hash, file_content: file.text, idempotency_key: file.hash,
+    });
+    await update(ctx, 'claim', c.id, { batch_id: batch.number });
+  }
+  return get(ctx, 'billing_batch', batch.id);
+}
+
+async function markSent(ctx: Ctx, submissions: Row[], extra: Row = {}): Promise<void> {
+  const at = now().toISOString();
+  for (const s of submissions) {
+    await update(ctx, 'claim_submission', s.id, { status: 'transmitted', sent_at: at, sent_by: ctx.user.id, ...extra });
+    await update(ctx, 'claim', s.claim_id, { status: 'submitted', submitted_at: at, submitted_by: ctx.user.id });
+  }
+}
+
+/** Sends a prepared batch, or records that a person uploaded it. The same file is never sent twice. */
+export async function transmitBatch(ctx: Ctx, batchId: string, input: { reference?: string } = {}): Promise<{ batch: RecordRow; results: Array<{ file: string; ok: boolean; message: string }> }> {
+  const batch = await get(ctx, 'billing_batch', batchId);
+  if (batch.status === 'transmitted' || batch.status === 'acknowledged') throw conflict(`Batch ${batch.number} was already sent. To send a claim again, correct it and make a new batch.`);
+  if (!['prepared', 'failed'].includes(String(batch.status)) || !batch.file_content) throw badRequest('This batch has no file to send.');
+  const same = await rows(ctx, 'billing_batch', `t.file_sha256 = $2 and t.id <> $3 and t.status in ('transmitted', 'acknowledged')`, [batch.file_sha256, batchId], 'limit 1');
+  if (same[0]) throw conflict(`This exact file was already sent as batch ${same[0].number}.`);
+  const submissions = await rows(ctx, 'claim_submission', 't.batch_record_id = $2', [batchId], 'order by t.number asc');
+  const transport = transportFor(String(batch.transport ?? 'download'));
+  const readiness = transport.ready();
+  if (!readiness.ok) throw badRequest(readiness.message);
+  const usage = batch.usage_indicator === 'Production' ? 'P' : 'T';
+  const results: Array<{ file: string; ok: boolean; message: string }> = [];
+  const byFile = new Map<string, Row[]>();
+  for (const s of submissions) { if (!byFile.has(s.file_sha256)) byFile.set(s.file_sha256, []); byFile.get(s.file_sha256)!.push(s); }
+  let failed = '';
+  let lastReference: string | null = input.reference ?? null;
+  for (const group of byFile.values()) {
+    const first = group[0]!;
+    if (first.status !== 'drafted') { results.push({ file: first.file_name, ok: true, message: 'Already sent earlier; not sent again.' }); continue; }
+    const claimNumbers: string[] = [];
+    for (const s of group) claimNumbers.push(String((await get(ctx, 'claim', s.claim_id)).number));
+    const result = await transport.send({ name: first.file_name, text: first.file_content, sha256: first.file_sha256, claimNumbers }, { usage });
+    results.push({ file: first.file_name, ok: result.ok, message: result.message });
+    if (result.ok) { await markSent(ctx, group, { transport_response: result.response ?? null, portal_confirmation: result.reference ?? input.reference ?? null }); lastReference = result.reference ?? lastReference; }
+    else { failed = result.message; for (const s of group) await update(ctx, 'claim_submission', s.id, { errors: result.message.slice(0, 5000), transport_response: result.response ?? null }); }
+  }
+  const anySent = results.some((r) => r.ok);
+  const saved = await update(ctx, 'billing_batch', batchId, {
+    status: failed ? (anySent ? 'transmitted' : 'failed') : 'transmitted', error: failed ? failed.slice(0, 5000) : null, transport_reference: lastReference,
+    ...(anySent ? { sent_at: now().toISOString(), sent_by: ctx.user.id } : {}),
+  });
+  await logBilling(ctx, `Batch ${batch.number}: ${results.filter((r) => r.ok).length} of ${results.length} files sent by ${transport.label}`, 'billing_batch', batchId);
+  return { batch: saved, results };
+}
+
+/** For claims that leave by portal, paper or invoice: stores what was entered or mailed and marks the claim sent. */
+export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
+  const claim = await get(ctx, 'claim', claimId);
+  if (claim.status !== 'approved') throw badRequest(SENT.includes(String(claim.status)) ? 'This claim was already sent. To send it again, start a replacement.' : 'Approve the claim before recording that it was sent.');
+  const doc = await buildClaimDoc(ctx, claim);
+  const invoice = input.route === 'invoice' ? { number: String(await nextControl(ctx.agency.id, 'invoice_number')).padStart(10, '0'), date: today(ctx) } : null;
+  const payload = input.route === 'portal' ? portalWorksheet(doc) : input.route === 'paper' ? cms1500(doc) : invoicePayload(doc, invoice!);
+  const text = JSON.stringify(payload);
+  const at = input.sentAt ? new Date(input.sentAt).toISOString() : now().toISOString();
+  const submission = await create(ctx, 'claim_submission', {
+    claim_id: claimId, payer_id: claim.payer_id, route: input.route, transport: 'manual', status: input.payerClaimNumber ? 'received' : 'transmitted', file_name: `${claim.number}-${input.route}.json`, file_content: text, file_sha256: sha256(text), idempotency_key: sha256(text),
+    sent_at: at, sent_by: ctx.user.id, portal_confirmation: input.confirmation ?? invoice?.number ?? null,
+  });
+  const saved = await update(ctx, 'claim', claimId, { status: 'submitted', submitted_at: at, submitted_by: ctx.user.id, ...(input.payerClaimNumber ? { payer_claim_number: input.payerClaimNumber } : {}) });
+  return { claim: saved, submission };
+}
+
+// ---------- Corrections ----------
+
+/** Starts a replacement (claim frequency 7). The original is kept as sent and marked replaced. */
+export async function replaceClaim(ctx: Ctx, claimId: string, reason: string): Promise<RecordRow> {
+  const original = await get(ctx, 'claim', claimId);
+  if (!SENT.includes(String(original.status))) throw badRequest(original.status === 'rejected' ? 'A rejected claim was never accepted by the payer. Return it to draft, correct it and send it again.' : 'Only a claim that was sent can be replaced.');
+  if (original.frequency === '8') throw badRequest('A void cannot be replaced.');
+  if (original.primary_claim_id) throw badRequest('Replace the claim to the first payer; the claim to the next payer is rebuilt from it.');
+  const lines = await loadClaimLines(ctx, original);
+  const replacement = await create(ctx, 'claim', {
+    member_id: original.member_id, payer_id: original.payer_id, coverage_id: original.coverage_id ?? null, billing_provider_id: original.billing_provider_id ?? null, contract_id: original.contract_id ?? null, form: original.form ?? '837p',
+    frequency: '7', original_claim_id: original.id, status: 'draft', payer_rank: original.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: original.claim_period ?? null, diagnosis_codes: original.diagnosis_codes ?? null,
+    authorization_number: original.authorization_number ?? null, place_of_service: original.place_of_service ?? null, notes: `Replaces ${original.number}: ${reason}`.slice(0, 2000), owner_id: ctx.user.id,
+  });
+  for (const l of lines) await update(ctx, 'service_line', l.id, { claim_id: replacement.id, status: 'on_claim' }, `Moved to replacement claim ${replacement.number}`);
+  await update(ctx, 'claim', original.id, { status: 'superseded' }, reason);
+  await recomputeClaim(ctx, replacement.id);
+  return (await scrub(ctx, replacement.id)).claim;
+}
+
+/** Cancels a claim. One that was never sent simply releases its charges; one that was sent gets a void claim (frequency 8) to send. */
+export async function voidClaim(ctx: Ctx, claimId: string, reason: string): Promise<{ claim: RecordRow; voidClaim: RecordRow | null; overpayment: RecordRow | null }> {
+  const claim = await get(ctx, 'claim', claimId);
+  if (['voided', 'superseded'].includes(String(claim.status))) throw badRequest('This claim is already voided or replaced.');
+  const lines = claim.primary_claim_id ? [] : await loadClaimLines(ctx, claim);
+  const at = now().toISOString();
+  if (!SENT.includes(String(claim.status))) {
+    if (claim.frequency === '7' && claim.original_claim_id) {
+      // Dropping an unsent replacement puts the charges back on the original claim.
+      for (const l of lines) await update(ctx, 'service_line', l.id, { claim_id: claim.original_claim_id });
+      const original = await get(ctx, 'claim', String(claim.original_claim_id));
+      await update(ctx, 'claim', original.id, { status: original.adjudicated_at ? 'adjudicated' : original.payer_claim_number ? 'accepted' : 'submitted' }, 'Replacement discarded');
+      await recomputeClaim(ctx, original.id);
+    } else if (claim.frequency !== '8') await releaseLines(ctx, lines);
+    if (claim.frequency === '8' && claim.original_claim_id) throw badRequest('This void is ready to send. If the original claim should stand after all, contact the payer; the original was already marked voided.');
+    const saved = await update(ctx, 'claim', claimId, { status: 'voided', voided_at: at, void_reason: reason.slice(0, 250), balance: 0 }, reason);
+    return { claim: saved, voidClaim: null, overpayment: null };
+  }
+  const doc = await buildClaimDoc(ctx, claim);
+  const voided = await create(ctx, 'claim', {
+    member_id: claim.member_id, payer_id: claim.payer_id, coverage_id: claim.coverage_id ?? null, billing_provider_id: claim.billing_provider_id ?? null, contract_id: claim.contract_id ?? null, form: claim.form ?? '837p',
+    frequency: '8', original_claim_id: claim.id, status: 'draft', payer_rank: claim.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: claim.claim_period ?? null, diagnosis_codes: claim.diagnosis_codes ?? null,
+    authorization_number: claim.authorization_number ?? null, place_of_service: claim.place_of_service ?? null, service_from: claim.service_from ?? null, service_to: claim.service_to ?? null,
+    total_charge: doc.totalCharge, line_count: doc.lines.length, notes: `Voids ${claim.number}: ${reason}`.slice(0, 2000), owner_id: ctx.user.id,
+    snapshot: { ...doc, claimId: undefined, frequency: '8', originalPayerClaimNumber: claim.payer_claim_number ?? null, claimNumber: '' },
+  });
+  await update(ctx, 'claim', voided.id, { snapshot: { ...doc, claimId: voided.id, claimNumber: String(voided.number), frequency: '8', originalPayerClaimNumber: claim.payer_claim_number ?? null } });
+  const auths = new Set<string>();
+  for (const l of lines) {
+    await update(ctx, 'service_line', l.id, { status: 'non_billable', voided_at: at, void_reason: reason.slice(0, 250), non_billable_reason: `Voided with claim ${claim.number}`, auth_counted: false, expected: 0, balance: 0 }, reason);
+    if (l.authorization_id) auths.add(l.authorization_id);
+  }
+  for (const id of auths) await recomputeAuthorization(ctx, id);
+  let overpayment: RecordRow | null = null;
+  if (n(claim.total_paid) > 0) {
+    overpayment = await create(ctx, 'overpayment_case', { status: 'open', cause: 'service_corrected_or_voided', amount: n(claim.total_paid), claim_id: claim.id, member_id: claim.member_id, payer_id: claim.payer_id, identified_on: today(ctx), notes: `Claim ${claim.number} was voided after the payer paid ${n(claim.total_paid).toFixed(2)}.` });
+  }
+  const saved = await update(ctx, 'claim', claimId, { status: 'voided', voided_at: at, void_reason: reason.slice(0, 250), balance: 0 }, reason);
+  await scrub(ctx, voided.id);
+  return { claim: saved, voidClaim: await get(ctx, 'claim', voided.id), overpayment };
+}
+
+/** After the first payer has decided, builds the claim to the member's next payer, carrying the first payer's decision. */
+export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string): Promise<RecordRow | null> {
+  const primary = await get(ctx, 'claim', primaryClaimId);
+  if (primary.primary_claim_id || primary.frequency === '8') return null;
+  if (!['adjudicated', 'closed'].includes(String(primary.status))) throw badRequest('The first payer has not decided this claim yet.');
+  const existing = await rows(ctx, 'claim', `t.primary_claim_id = $2 and t.status not in ('voided', 'superseded')`, [primaryClaimId], 'limit 1');
+  if (existing[0]) return get(ctx, 'claim', existing[0].id);
+  const date = String(primary.service_from ?? '');
+  const primaryCoverage = await raw(ctx, 'coverage', primary.coverage_id);
+  const next = (await rows(ctx, 'coverage', `t.member_id = $2 and coalesce(t.status, 'active') = 'active' and t.effective_date <= $3 and (t.end_date is null or t.end_date >= $3) and t.payer_id <> $4 and coalesce(t.rank, 1) > $5`, [primary.member_id, date, primary.payer_id, n(primaryCoverage?.rank) || 1], 'order by coalesce(t.rank, 1) asc limit 1'))[0];
+  if (!next) return null;
+  const lines = await loadClaimLines(ctx, primary);
+  const remitLines = await rows(ctx, 'remittance_line', 't.claim_id = $2 and t.posted and not coalesce(t.reversed, false) and not coalesce(t.is_reversal, false)', [primaryClaimId]);
+  const remits = new Map<string, Row | null>();
+  const priorLines: Row[] = [];
+  let paidDate: string | null = null;
+  for (const l of lines) {
+    const mine = remitLines.filter((r) => r.service_line_id === l.id);
+    for (const r of mine) { if (!remits.has(r.remittance_id)) remits.set(r.remittance_id, await raw(ctx, 'remittance', r.remittance_id)); paidDate = isoDate(remits.get(r.remittance_id)?.payment_date) ?? paidDate; }
+    priorLines.push({ lineId: l.id, paid: round2(mine.reduce((s, r) => s + n(r.paid), 0)), paidDate, units: mine[0]?.units_paid ?? l.units, adjustments: mine.flatMap((r) => (r.adjustments ?? []) as Adjustment[]) });
+  }
+  if (!priorLines.some((l) => l.adjustments.length || l.paid)) return null;
+  const primaryPayer = await raw(ctx, 'payer', primary.payer_id);
+  const primaryContract = await raw(ctx, 'payer_contract', primary.contract_id);
+  const contract = await rows(ctx, 'payer_contract', `t.payer_id = $2 and coalesce(t.status, 'active') = 'active' and t.effective_from <= $3 and (t.effective_to is null or t.effective_to >= $3)`, [next.payer_id, date], 'limit 1');
+  const claim = await create(ctx, 'claim', {
+    member_id: primary.member_id, payer_id: next.payer_id, coverage_id: next.id, billing_provider_id: primary.billing_provider_id ?? null, contract_id: contract[0]?.id ?? null, form: '837p', frequency: '1', status: 'draft',
+    payer_rank: n(next.rank) || 2, primary_claim_id: primary.id, prepared_by: ctx.user.id, claim_period: primary.claim_period ?? null, diagnosis_codes: primary.diagnosis_codes ?? null, place_of_service: primary.place_of_service ?? null,
+    prior_payments: { payerName: primaryPayer?.name ?? '', payerId: primaryPayer?.payer_id ?? '', filingIndicator: primaryContract?.claim_filing_indicator || filingIndicatorFor(primaryPayer?.type), memberId: primaryCoverage?.member_number_text ?? '', groupNumber: primaryCoverage?.group_number ?? null,
+      paidAmount: round2(priorLines.reduce((s, l) => s + n(l.paid), 0)), paidDate, adjustments: [], lines: priorLines },
+    notes: `Claim to the next payer after ${primary.number}.`, owner_id: ctx.user.id,
+  });
+  await recomputeClaim(ctx, claim.id);
+  return (await scrub(ctx, claim.id)).claim;
+}
+
+/** Everything a claim screen needs in one call. */
+export async function claimDetail(ctx: Ctx, claimId: string) {
+  const claim = await get(ctx, 'claim', claimId);
+  const [doc, lines, submissions, transactions, workItems, remittanceLines, related] = await Promise.all([
+    buildClaimDoc(ctx, claim), loadClaimLines(ctx, claim), rows(ctx, 'claim_submission', 't.claim_id = $2', [claimId], 'order by t.created_at desc'),
+    rows(ctx, 'billing_transaction', 't.claim_id = $2', [claimId], 'order by t.posted_on asc, t.created_at asc'), rows(ctx, 'work_item', 't.claim_id = $2', [claimId], 'order by t.created_at desc'),
+    rows(ctx, 'remittance_line', 't.claim_id = $2', [claimId], 'order by t.created_at asc'), rows(ctx, 'claim', '(t.original_claim_id = $2 or t.primary_claim_id = $2 or t.id = $3 or t.id = $4)', [claimId, claim.original_claim_id ?? null, claim.primary_claim_id ?? null]),
+  ]);
+  return {
+    claim, document: doc, lines, submissions: submissions.map(({ file_content: _file, ...s }) => s), ledger: transactions, workItems, remittanceLines,
+    related: related.map((c) => ({ id: c.id, number: c.number, status: c.status, frequency: c.frequency, relation: c.id === claim.original_claim_id ? 'original' : c.id === claim.primary_claim_id ? 'earlier_payer' : c.original_claim_id === claimId ? (c.frequency === '8' ? 'void' : 'replacement') : 'later_payer' })),
+  };
+}
+
+export { find as findRecord };

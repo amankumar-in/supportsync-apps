@@ -14,7 +14,8 @@ async function create(): Promise<void> {
     id uuid primary key default gen_random_uuid(),
     agency_id uuid not null references agency(id) on delete cascade,
     channel text not null,
-    "to" text not null,
+    "to" text,
+    to_address text,
     subject text,
     body text not null,
     status text not null default 'queued',
@@ -31,7 +32,7 @@ async function create(): Promise<void> {
     sent_at timestamptz,
     error text
   )`);
-  for (const column of ['subject text', 'related_event_id uuid', 'related_object text', 'related_id uuid', 'member_id uuid', 'user_id text', 'kind text', `attachments jsonb not null default '[]'`, `meta jsonb not null default '{}'`, 'send_after timestamptz', 'sent_at timestamptz', 'error text']) {
+  for (const column of ['to_address text', 'subject text', 'related_event_id uuid', 'related_object text', 'related_id uuid', 'member_id uuid', 'user_id text', 'kind text', `attachments jsonb not null default '[]'`, `meta jsonb not null default '{}'`, 'send_after timestamptz', 'sent_at timestamptz', 'error text']) {
     await query(`alter table outbox_message add column if not exists ${column}`);
   }
   await query(`create index if not exists outbox_message_status_idx on outbox_message (status, created_at)`);
@@ -141,8 +142,8 @@ export interface OutboxInput {
 /** Queues a text message or email. Sending is the messaging module's job. */
 export async function queueOutbox(input: OutboxInput, q: typeof query = query): Promise<string> {
   const rows = await q<{ id: string }>(
-    `insert into outbox_message (agency_id, channel, "to", subject, body, status, related_event_id, related_object, related_id, member_id, user_id, kind, attachments, meta, send_after, created_at)
-     values ($1,$2,$3,$4,$5,'queued',$6,$7,$6,$8,$9,$10,$11,$12,$13,$14) returning id`,
+    `insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_event_id, related_object, related_id, member_id, user_id, kind, attachments, meta, send_after, created_at)
+     values ($1,$2,$3,$3,$4,$5,'queued',$6,$7,$6,$8,$9,$10,$11,$12,$13,$14) returning id`,
     [input.agencyId, input.channel, input.to, input.subject ?? null, input.body, input.eventId ?? null, input.eventId ? 'calendar_event' : null, input.memberId ?? null, input.userId ?? null, input.kind,
       JSON.stringify(input.attachments ?? []), JSON.stringify(input.meta ?? {}), input.sendAfter ?? null, input.at],
   );

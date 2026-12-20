@@ -1,0 +1,890 @@
+// Everything that changes the calendar: create, move, edit one / following / all of a repeating
+// entry, duplicate, cancel, reschedule, check-in to completion, notes, RSVP, bulk reassignment, undo.
+// Saves go through the record engine so validation, the audit trail and record events all apply.
+import { randomBytes } from 'node:crypto';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { audit } from '../../platform/audit.js';
+import { createRecord, deleteRecord, updateRecord } from '../../platform/engine.js';
+import { getObject } from '../../platform/registry.js';
+import { calendarLevel, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
+import { matchWaitlist, type ConflictWarning, type WaitlistMatch } from './availability.js';
+import { normalizeAttendees, normalizeEvent, occurrenceKeyPattern, type Attendee, type RosterEntry } from './event-rules.js';
+import { asInstance, conflictsFor, expandRows, findOccurrence, loadEventRow, loadRows, overrideKey, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
+import { emailGuests, eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
+import { capRule, expand, RecurrenceError, splitRule } from './rrule.js';
+import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, timeOf, toLocal, WEEKDAYS, weekdayOf } from './tz.js';
+
+export class ScheduleConflict extends Error {
+  constructor(public warnings: ConflictWarning[]) { super('This time has scheduling warnings.'); }
+}
+
+export interface WriteOptions {
+  /** For a repeating entry: change only this occurrence, this and the following ones, or all of them. */
+  scope?: 'this' | 'following' | 'all';
+  /** Which occurrence the request is about ("YYYYMMDDTHHMMSS", from the event's `occurrence`). */
+  occurrence?: string | null;
+  /** The event's `version` when it was loaded; a mismatch means someone else changed it meanwhile. */
+  version?: string | null;
+  /** Reason for saving despite warnings. Without it, warnings stop the save. */
+  override_reason?: string | null;
+  /** For a new repeating entry: occurrences to leave out instead of overriding their warnings. */
+  skip_occurrences?: string[];
+  /** Tell guests (email with calendar file) and, when the agency has switched it on, the member. */
+  notify?: boolean;
+  notify_note?: string | null;
+  check_conflicts?: boolean;
+}
+
+// Fields only the server sets. Anything a client sends for them is ignored.
+const SERVER_FIELDS = ['series_until', 'split_from_id', 'confirm_token', 'ics_uid', 'sequence', 'external_source', 'external_id', 'external_etag', 'telehealth_room', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at',
+  'note_id', 'cancelled_by', 'cancelled_at', 'late_cancel', 'rescheduled_from_id', 'rescheduled_to_id', 'approved_by', 'booking_page_id', 'booked_online', 'conflict_override_by', 'conflict_override_reason',
+  'confirmation_requested_at', 'confirmed_at', 'confirmed_via', 'series_id', 'original_start', 'exdates', 'id', 'agency_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'deleted_at'];
+// Not carried over when an entry is copied (duplicate, reschedule, one changed occurrence, split series).
+const COPY_EXCLUDE = new Set(['rrule', 'exdates', 'series_id', 'original_start', 'series_until', 'split_from_id', 'ics_uid', 'confirm_token', 'sequence', 'external_source', 'external_id', 'external_etag',
+  'note_id', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at', 'cancel_reason', 'cancel_note', 'cancelled_by', 'cancelled_at', 'late_cancel', 'no_show_reason', 'rescheduled_from_id', 'rescheduled_to_id',
+  'reschedule_reason', 'rescheduled_by', 'confirmation_status', 'confirmation_requested_at', 'confirmed_at', 'confirmed_via', 'conflict_override_reason', 'conflict_override_by', 'number', 'booking_answers']);
+const TIME_FIELDS = ['start_at', 'end_at', 'all_day', 'start_date', 'end_date', 'time_zone', 'end_time_zone', 'rrule'];
+const CONFLICT_FIELDS = [...TIME_FIELDS, 'staff_id', 'room_id', 'resource_ids', 'member_id', 'member_ids', 'attendees', 'appointment_type_id', 'show_as', 'authorization_id', 'kind', 'roster'];
+
+const fieldDefs = () => getObject('calendar_event')!.fields;
+const plain = (value: unknown) => (value instanceof Date ? value.toISOString() : value);
+
+function copyFields(row: EventRow, extraExclude: string[] = []): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const field of fieldDefs()) {
+    if (COPY_EXCLUDE.has(field.key) || extraExclude.includes(field.key) || field.type === 'autonumber') continue;
+    const value = row[field.key];
+    if (value !== null && value !== undefined) out[field.key] = plain(value);
+  }
+  return out;
+}
+
+function clean(input: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...input };
+  for (const key of SERVER_FIELDS) delete out[key];
+  return out;
+}
+
+const save = (ctx: Ctx, id: string, patch: Record<string, unknown>, reason?: string, version?: string | null) =>
+  updateRecord(ctx, 'calendar_event', id, patch, { system: true, reason, ...(version ? { version } : {}) });
+
+// ---------- Undo ----------
+
+/** Collects what an action is about to change so that it can be put back. */
+export class UndoLog {
+  private before = new Map<string, Record<string, unknown> | null>();
+  constructor(private ctx: Ctx) {}
+  /** Call before changing a stored entry. */
+  async touch(id: string): Promise<void> {
+    if (this.before.has(id)) return;
+    const [row] = await query(`select * from ${TABLE} where agency_id = $1 and id = $2`, [this.ctx.agency.id, id]);
+    if (row) this.before.set(id, row);
+  }
+  /** Call after creating an entry (undo removes it). */
+  created(id: string): void { if (!this.before.has(id)) this.before.set(id, null); }
+  async save(summary: string): Promise<string | null> {
+    if (!this.before.size) return null;
+    const ops = [...this.before.entries()].map(([id, before]) => ({ id, before }));
+    const [row] = await query<{ id: string }>(`insert into calendar_undo (agency_id, user_id, summary, ops, created_at) values ($1,$2,$3,$4,$5) returning id`, [this.ctx.agency.id, this.ctx.user.id, summary, JSON.stringify(ops), now()]);
+    return row!.id;
+  }
+}
+
+/** Puts back what one action changed. Only the person who did it can undo it, once, within a day. */
+export async function undoAction(ctx: Ctx, undoId: string): Promise<{ summary: string; event_ids: string[] }> {
+  const [entry] = await query<{ id: string; summary: string; ops: Array<{ id: string; before: Record<string, unknown> | null }>; created_at: Date; used_at: Date | null }>(
+    `select * from calendar_undo where id = $1 and agency_id = $2 and user_id = $3`, [undoId, ctx.agency.id, ctx.user.id]);
+  if (!entry) throw notFound('Undo step');
+  if (entry.used_at) throw conflict('This change was already undone.');
+  if (now().getTime() - entry.created_at.getTime() > 86_400_000) throw badRequest('This change is too old to undo. Edit the entry instead.');
+  const at = now();
+  const fields = fieldDefs().filter((f) => f.type !== 'autonumber');
+  for (const op of [...entry.ops].reverse()) {
+    if (op.before === null) {
+      await query(`update ${TABLE} set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [op.id, ctx.agency.id, at, ctx.user.id]);
+      continue;
+    }
+    const params: unknown[] = [op.id, ctx.agency.id, at, ctx.user.id, op.before.deleted_at ?? null, op.before.owner_id ?? null];
+    const sets = fields.filter((f) => !f.custom).map((f) => {
+      const value = op.before![f.key] ?? null;
+      params.push(f.type === 'json' && value !== null ? JSON.stringify(value) : value);
+      return `"${f.key}" = $${params.length}`;
+    });
+    params.push(JSON.stringify(op.before.custom ?? {}));
+    await query(`update ${TABLE} set updated_at = $3, updated_by = $4, deleted_at = $5, owner_id = $6, custom = $${params.length}, ${sets.join(', ')} where id = $1 and agency_id = $2`, params);
+  }
+  await query(`update calendar_undo set used_at = $2 where id = $1`, [entry.id, at]);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'calendar_event', recordId: entry.ops[0]?.id ?? null, summary: `Undid: ${entry.summary}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  return { summary: entry.summary, event_ids: entry.ops.map((o) => o.id) };
+}
+
+// ---------- Shared pieces ----------
+
+async function calendarOf(ctx: Ctx, calendarId: string): Promise<{ calendar: CalendarRow; level: Level }> {
+  const [calendar] = await loadCalendars(ctx.agency.id, [calendarId]);
+  if (!calendar) throw notFound('Calendar');
+  return { calendar, level: calendarLevel(ctx, calendar) };
+}
+
+async function assertCanEdit(ctx: Ctx, row: EventRow): Promise<void> {
+  const { level } = await calendarOf(ctx, row.calendar_id);
+  const access = eventAccess(ctx, level, row);
+  if (access.see !== 'details') throw notFound('Calendar entry');
+  if (!access.edit) throw forbidden('You can see this entry but not change it.');
+  if (row.external_source === 'ical') throw badRequest('This entry comes from a subscribed outside calendar and can only be changed there.');
+}
+
+async function requireRow(ctx: Ctx, id: string): Promise<EventRow> {
+  const row = await loadEventRow(ctx.agency.id, id);
+  if (!row) throw notFound('Calendar entry');
+  return row;
+}
+
+function enforceWarnings(ctx: Ctx, warnings: ConflictWarning[], options: WriteOptions): void {
+  if (!warnings.length) return;
+  const reason = options.override_reason?.trim();
+  if (!reason) throw new ScheduleConflict(warnings);
+  if (!canOverrideConflicts(ctx)) throw forbidden('Your role does not allow scheduling over these warnings. Pick another time or ask a supervisor.');
+}
+
+/** The times a stored or proposed entry would take up, for the conflict check (a repeating entry gives its next occurrences). */
+function candidatesOf(ctx: Ctx, row: EventRow, options: { excludeId?: string | null; seriesId?: string | null; skip?: string[] } = {}): Candidate[] {
+  const base = { ...partiesOf(row), kind: row.kind, show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, id: options.excludeId ?? null, seriesId: options.seriesId ?? null };
+  if (!row.rrule) return [{ ...base, start: row.start_at, end: row.end_at }];
+  const tz = tzOf(row, ctx.agency.timezone);
+  const duration = row.end_at.getTime() - row.start_at.getTime();
+  const from = new Date(Math.max(row.start_at.getTime(), now().getTime() - 86_400_000));
+  const occurrences = expand({ rrule: row.rrule, dtstart: toLocal(row.start_at, tz), tz, from, to: new Date(from.getTime() + 370 * 86_400_000), exdates: [...(row.exdates ?? []), ...(options.skip ?? [])], limit: 60 });
+  return occurrences.map((o) => ({ ...base, start: o.start, end: new Date(o.start.getTime() + duration), occurrence: o.key }));
+}
+
+/** A row as it would be after a change, with times normalised the same way the save will do it. */
+function merged(ctx: Ctx, row: EventRow | null, patch: Record<string, unknown>): { next: Record<string, unknown>; row: EventRow } {
+  const next = { ...patch };
+  normalizeEvent(next, row, ctx.agency.timezone);
+  const out = { ...(row ?? {}), ...next } as EventRow;
+  for (const key of ['start_at', 'end_at', 'original_start', 'series_until'] as const) if (typeof out[key] === 'string') (out as Record<string, unknown>)[key] = new Date(out[key] as unknown as string);
+  return { next, row: out };
+}
+
+export interface ActionResult {
+  event: Record<string, unknown> | null;
+  /** Other entries the action created or changed (for example the new half of a split series). */
+  related: Array<Record<string, unknown>>;
+  /** Warnings that were overridden with a reason. */
+  warnings: ConflictWarning[];
+  /** Pass to POST /api/calendar/undo to put everything back. */
+  undo_id: string | null;
+  [extra: string]: unknown;
+}
+
+async function finish(ctx: Ctx, undo: UndoLog, summary: string, ids: string[], extra: Record<string, unknown> = {}): Promise<ActionResult> {
+  const rows = (await Promise.all([...new Set(ids)].map((id) => loadEventRow(ctx.agency.id, id)))).filter((r): r is EventRow => Boolean(r));
+  const presented = await presentAll(ctx, rows.map(asInstance));
+  return { event: presented.find((e) => e.id === ids[0]) ?? null, related: presented.filter((e) => e.id !== ids[0]), warnings: [], undo_id: await undo.save(summary), ...extra };
+}
+
+async function tellOthers(ctx: Ctx, row: EventRow, what: 'invited' | 'updated' | 'cancelled', options: WriteOptions, summary: string): Promise<void> {
+  const tz = ctx.agency.timezone;
+  const others = [row.staff_id, ...(row.attendees ?? []).map((a) => a.user_id)].filter((id) => id && id !== ctx.user.id);
+  await notifyUsers(ctx.agency.id, others, { title: summary, body: `${row.title} · ${formatWhen(row.start_at, tz, row.all_day === true).text}`, link: eventLink(row, tz) });
+  if (!options.notify) return;
+  await emailGuests(ctx.agency, ctx.user, row, what, options.notify_note);
+  const settings = schedulingSettings(ctx.agency).notify_member;
+  const purpose = what === 'invited' ? 'created' : what === 'updated' ? 'changed' : 'cancelled';
+  if (row.kind === 'appointment' && row.member_id && settings[purpose]) await messageMember(ctx.agency, row, row.member_id, purpose);
+}
+
+/** People who are out of the office (with "decline automatically" on) are marked as declined when invited. */
+async function applyAutoDecline(ctx: Ctx, attendees: Attendee[], start: Date, end: Date): Promise<Attendee[]> {
+  const pending = attendees.filter((a) => a.user_id && a.rsvp === null).map((a) => a.user_id!);
+  if (!pending.length) return attendees;
+  const away = (await loadRows(ctx.agency.id, start, end, { staffIds: pending, where: `t.kind = 'out_of_office' and t.auto_decline is true and coalesce(t.approval_status, 'not_needed') in ('not_needed', 'approved')` }));
+  if (!away.length) return attendees;
+  const { instances } = await expandRows(ctx.agency.id, away, start, end, ctx.agency.timezone);
+  const messages = new Map<string, string>();
+  for (const i of instances) if (i.row.staff_id) messages.set(i.row.staff_id, String(i.row.out_of_office_message ?? 'Out of the office.'));
+  return attendees.map((a) => (a.user_id && a.rsvp === null && messages.has(a.user_id) ? { ...a, rsvp: 'no' as const, rsvp_note: messages.get(a.user_id), responded_at: now().toISOString() } : a));
+}
+
+// ---------- Create ----------
+
+export async function createEvent(ctx: Ctx, input: Record<string, unknown>, options: WriteOptions = {}): Promise<ActionResult> {
+  if (!ctx.can('calendar_event.create')) throw forbidden('Your role does not allow you to add calendar entries.');
+  const data = clean(input);
+  const kind = String(data.kind ?? 'appointment');
+  data.kind = kind;
+
+  let calendar: CalendarRow;
+  if (data.calendar_id) calendar = (await calendarOf(ctx, String(data.calendar_id))).calendar;
+  else calendar = await ensurePersonalCalendar(ctx, typeof data.staff_id === 'string' && data.staff_id ? data.staff_id : ctx.user.id);
+  const level = calendarLevel(ctx, calendar);
+  if (level === 'none') throw notFound('Calendar');
+  if (!canWriteOn(ctx, calendar, level, kind)) throw forbidden(calendar.type === 'external' ? 'Entries cannot be added to a subscribed outside calendar.' : 'This calendar is shared with you to look at, not to change.');
+  data.calendar_id = calendar.id;
+
+  const [type] = data.appointment_type_id ? await query<Record<string, unknown>>(`select * from o_appointment_type where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, data.appointment_type_id]) : [];
+  if (data.appointment_type_id && !type) throw badRequest('Choose an appointment type from the list.');
+  if (type) {
+    if (!data.end_at && data.start_at && data.all_day !== true) data.end_at = new Date(new Date(String(data.start_at)).getTime() + Number(type.default_duration ?? 60) * 60000).toISOString();
+    for (const [from, to] of [['service_code', 'service_code'], ['place_of_service', 'place_of_service'], ['default_location_type', 'location_type']] as const) if (data[to] === undefined && type[from]) data[to] = type[from];
+    if (data.is_group === true) { if (!type.group_allowed) throw badRequest(`"${String(type.name)}" is not set up for group sessions.`); if (data.capacity === undefined && type.capacity) data.capacity = type.capacity; }
+    if (data.location_type === 'telehealth' && type.telehealth_allowed === false) throw badRequest(`"${String(type.name)}" is not set up for video visits.`);
+  }
+  if (!data.title) data.title = type?.name ?? { appointment: 'Appointment', event: '(No title)', out_of_office: 'Out of office', focus_time: 'Focus time', blocked: 'Blocked' }[kind] ?? 'Entry';
+  if (data.staff_id === undefined) data.staff_id = calendar.type === 'personal' ? calendar.staff_id : kind === 'appointment' ? ctx.user.id : null;
+  if (calendar.resource_id && !data.room_id) data.room_id = calendar.resource_id;
+  if (calendar.program_id && data.program_id === undefined) data.program_id = calendar.program_id;
+  if (calendar.site_id && data.site_id === undefined) data.site_id = calendar.site_id;
+  if (!data.time_zone) data.time_zone = calendar.time_zone || (ctx.membership.preferences.calendar as { time_zone?: string } | undefined)?.time_zone || ctx.agency.timezone;
+  if (kind === 'out_of_office') {
+    const settings = schedulingSettings(ctx.agency);
+    data.approval_status = settings.time_off_needs_approval && data.staff_id === ctx.user.id ? 'pending' : settings.time_off_needs_approval ? 'approved' : 'not_needed';
+    if (data.approval_status === 'approved') data.approved_by = ctx.user.id;
+    if (data.auto_decline === undefined) data.auto_decline = true;
+  }
+  if (kind !== 'appointment' && kind !== 'event' && data.show_as === undefined) data.show_as = 'busy';
+  if (data.location_type === 'telehealth' && !data.telehealth_url) data.telehealth_room = randomBytes(12).toString('base64url');
+  if (data.roster !== undefined) data.roster = normalizeRoster(data.roster, [], Number(data.capacity ?? 0) || null);
+  if (options.skip_occurrences?.length) {
+    if (options.skip_occurrences.some((k) => !occurrenceKeyPattern.test(k))) throw badRequest('The dates to skip could not be read.');
+    data.exdates = options.skip_occurrences;
+  }
+  if (data.rrule && input.cap_to_authorization === true && data.authorization_id) {
+    const [auth] = await query<{ end_date: string | null }>(`select end_date from o_authorization where agency_id = $1 and id = $2`, [ctx.agency.id, data.authorization_id]);
+    if (auth?.end_date) { try { data.rrule = capRule(String(data.rrule), auth.end_date); } catch (error) { if (error instanceof RecurrenceError) throw badRequest(error.message); throw error; } }
+  }
+  delete data.cap_to_authorization;
+
+  const probe = merged(ctx, null, data).row;
+  if (data.attendees !== undefined) data.attendees = await applyAutoDecline(ctx, normalizeAttendees(data.attendees), probe.start_at, probe.end_at);
+  const warnings = options.check_conflicts === false ? [] : await conflictsFor(ctx, candidatesOf(ctx, probe));
+  enforceWarnings(ctx, warnings, options);
+  if (warnings.length) Object.assign(data, { conflict_override_reason: options.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
+
+  const saved = await createRecord(ctx, 'calendar_event', data, { system: true, reason: warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${warnings.length} warnings`}: ${options.override_reason!.trim()}` : undefined });
+  const undo = new UndoLog(ctx);
+  undo.created(saved.id);
+  const row = (await loadEventRow(ctx.agency.id, saved.id))!;
+  await tellOthers(ctx, row, 'invited', options, `${ctx.user.name} added "${row.title}" to your calendar`);
+  const extra: Record<string, unknown> = { warnings };
+  if (row.kind === 'out_of_office') extra.affected = await affectedAppointments(ctx, row);
+  if (row.rrule && row.skip_holidays) extra.skipped_holidays = (await expandRows(ctx.agency.id, [row], row.start_at, new Date(row.start_at.getTime() + 370 * 86_400_000), ctx.agency.timezone)).skippedHolidays;
+  return finish(ctx, undo, `Added "${row.title}"`, [saved.id], extra);
+}
+
+/** Appointments a person already has during their time off, so they can be moved. */
+async function affectedAppointments(ctx: Ctx, timeOff: EventRow): Promise<Array<Record<string, unknown>>> {
+  if (!timeOff.staff_id) return [];
+  const to = timeOff.rrule ? new Date(timeOff.start_at.getTime() + 180 * 86_400_000) : timeOff.end_at;
+  const blocks = (await expandRows(ctx.agency.id, [timeOff], timeOff.start_at, to, ctx.agency.timezone)).instances;
+  const rows = await loadRows(ctx.agency.id, timeOff.start_at, to, { staffIds: [timeOff.staff_id], where: `t.kind = 'appointment' and t.status in ('requested', 'scheduled', 'confirmed')` });
+  const { instances } = await expandRows(ctx.agency.id, rows, timeOff.start_at, to, ctx.agency.timezone);
+  return presentAll(ctx, instances.filter((i) => blocks.some((b) => i.start < b.end && b.start < i.end)));
+}
+
+// ---------- Update, move, resize ----------
+
+async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknown>, options: WriteOptions, undo: UndoLog, conflictOptions: { seriesId?: string | null } = {}): Promise<{ row: EventRow; warnings: ConflictWarning[] }> {
+  const data = { ...patch };
+  if (data.calendar_id !== undefined && data.calendar_id !== row.calendar_id) {
+    const { calendar, level } = await calendarOf(ctx, String(data.calendar_id));
+    if (!canWriteOn(ctx, calendar, level, String(data.kind ?? row.kind))) throw forbidden('You cannot move entries to that calendar.');
+  }
+  if (data.roster !== undefined) data.roster = normalizeRoster(data.roster, row.roster ?? [], Number(data.capacity ?? row.capacity ?? 0) || null);
+  if (data.location_type === 'telehealth' && !row.telehealth_room && !(data.telehealth_url ?? row.telehealth_url)) data.telehealth_room = randomBytes(12).toString('base64url');
+  const after = merged(ctx, row, data).row;
+  if (data.attendees !== undefined) data.attendees = await applyAutoDecline(ctx, normalizeAttendees(data.attendees), after.start_at, after.end_at);
+  let warnings: ConflictWarning[] = [];
+  if (options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in data)) {
+    warnings = await conflictsFor(ctx, candidatesOf(ctx, after, { excludeId: row.id, seriesId: conflictOptions.seriesId ?? (row.rrule ? row.id : null) }));
+    enforceWarnings(ctx, warnings, options);
+    if (warnings.length) Object.assign(data, { conflict_override_reason: options.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
+  }
+  await undo.touch(row.id);
+  await save(ctx, row.id, data, warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${warnings.length} warnings`}: ${options.override_reason!.trim()}` : undefined, options.version);
+  return { row: (await loadEventRow(ctx.agency.id, row.id))!, warnings };
+}
+
+/** Gives one occurrence of a series its own stored row, so it can differ from the rest. */
+export async function materialize(ctx: Ctx, master: EventRow, key: string, undo: UndoLog): Promise<EventRow> {
+  if (!occurrenceKeyPattern.test(key)) throw badRequest('That occurrence could not be found.');
+  const occurrence = findOccurrence(master, key, ctx.agency.timezone);
+  if (!occurrence || (master.exdates ?? []).includes(key)) throw notFound('That occurrence of the repeating entry');
+  const [existing] = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start = $3`, [ctx.agency.id, master.id, occurrence.start]);
+  if (existing) return existing;
+  const tz = tzOf(master, ctx.agency.timezone);
+  const data = { ...copyFields(master), series_id: master.id, original_start: occurrence.start.toISOString(), start_at: occurrence.start.toISOString(), end_at: occurrence.end.toISOString(), ics_uid: master.ics_uid, confirmation_status: 'not_requested' } as Record<string, unknown>;
+  if (master.all_day) Object.assign(data, { start_date: localDate(occurrence.start, tz), end_date: localDate(occurrence.end.getTime() - 1, tz) });
+  const saved = await createRecord(ctx, 'calendar_event', data, { system: true });
+  undo.created(saved.id);
+  return (await loadEventRow(ctx.agency.id, saved.id))!;
+}
+
+interface Target { row: EventRow; master: EventRow | null; key: string | null }
+
+/** Works out which stored row a request is about: a one-off, a series (with the occurrence named), or a changed occurrence. */
+async function target(ctx: Ctx, id: string, occurrence?: string | null): Promise<Target> {
+  const row = await requireRow(ctx, id);
+  if (row.rrule) return { row, master: row, key: occurrence ?? null };
+  if (row.series_id && row.original_start) {
+    const master = await loadEventRow(ctx.agency.id, row.series_id);
+    return { row, master, key: master ? overrideKey(row, tzOf(master, ctx.agency.timezone)) : null };
+  }
+  return { row, master: null, key: null };
+}
+
+/** A single concrete entry to act on: the row itself, or one occurrence of a series given its own row. */
+async function single(ctx: Ctx, id: string, occurrence: string | null | undefined, undo: UndoLog): Promise<EventRow> {
+  const t = await target(ctx, id, occurrence);
+  if (!t.row.rrule) return t.row;
+  if (!t.key) throw badRequest('Say which occurrence of the repeating entry this is about.');
+  return materialize(ctx, t.row, t.key, undo);
+}
+
+/** Moves the start of a whole series by the same amount one of its occurrences was moved. */
+function shiftSeriesPatch(ctx: Ctx, master: EventRow, key: string | null, patch: Record<string, unknown>): Record<string, unknown> {
+  if (!key) return patch;
+  const tz = tzOf(master, ctx.agency.timezone);
+  const p = { ...patch };
+  const occurrence = findOccurrence(master, key, ctx.agency.timezone);
+  if (!occurrence) throw notFound('That occurrence of the repeating entry');
+  const allDay = p.all_day !== undefined ? p.all_day === true : master.all_day === true;
+  if (allDay && (p.start_date || p.end_date)) {
+    const occDate = localDate(occurrence.start, tz);
+    const newStart = String(p.start_date ?? occDate).slice(0, 10);
+    const days = daysBetween(parseDate(occDate), parseDate(newStart));
+    const length = p.end_date ? daysBetween(parseDate(newStart), parseDate(String(p.end_date).slice(0, 10))) : daysBetween(parseDate(master.start_date ?? occDate), parseDate(master.end_date ?? occDate));
+    const first = addDays(parseDate(master.start_date ?? localDate(master.start_at, tz)), days);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const iso = (d: { y: number; m: number; d: number }) => `${d.y}-${pad(d.m)}-${pad(d.d)}`;
+    p.start_date = iso(first); p.end_date = iso(addDays(first, Math.max(0, length)));
+    delete p.start_at; delete p.end_at;
+  } else if (!allDay && (p.start_at || p.end_at)) {
+    const newStart = p.start_at ? new Date(String(p.start_at)) : occurrence.start;
+    const newEnd = p.end_at ? new Date(String(p.end_at)) : new Date(newStart.getTime() + (occurrence.end.getTime() - occurrence.start.getTime()));
+    const zone = typeof p.time_zone === 'string' && p.time_zone ? p.time_zone : tz;
+    const occLocal = toLocal(occurrence.start, tz);
+    const newLocal = toLocal(newStart, zone);
+    const first = { ...addDays(toLocal(master.start_at, tz), daysBetween(occLocal, newLocal)), h: newLocal.h, mi: newLocal.mi, s: newLocal.s };
+    const start = fromLocal(first, zone);
+    p.start_at = start.toISOString();
+    p.end_at = new Date(start.getTime() + (newEnd.getTime() - newStart.getTime())).toISOString();
+  }
+  return p;
+}
+
+/** After a series changed its start or rule: keeps removed dates and changed occurrences that still line up, drops the rest. */
+async function reconcileExceptions(ctx: Ctx, before: EventRow, after: EventRow, undo: UndoLog, propagate: Record<string, unknown>): Promise<void> {
+  const overrides = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start is not null`, [ctx.agency.id, after.id]);
+  const tzBefore = tzOf(before, ctx.agency.timezone);
+  const tzAfter = tzOf(after, ctx.agency.timezone);
+  const unchanged = before.rrule === after.rrule && before.start_at.getTime() === after.start_at.getTime() && tzBefore === tzAfter;
+  if (unchanged) {
+    if (Object.keys(propagate).length) for (const o of overrides) { await undo.touch(o.id); await save(ctx, o.id, propagate); }
+    return;
+  }
+  const b = toLocal(before.start_at, tzBefore);
+  const a = toLocal(after.start_at, tzAfter);
+  const days = daysBetween(b, a);
+  const shift = (key: string) => localKey({ ...addDays(parseLocalKey(key), days), h: a.h, mi: a.mi, s: a.s });
+  const oldKeys = [...(before.exdates ?? []), ...overrides.map((o) => overrideKey(o, tzBefore)!)];
+  let valid = new Set<string>();
+  if (after.rrule && oldKeys.length) {
+    const shifted = oldKeys.map(shift).sort();
+    const from = fromLocal(parseLocalKey(shifted[0]!), tzAfter);
+    const to = new Date(fromLocal(parseLocalKey(shifted[shifted.length - 1]!), tzAfter).getTime() + 1000);
+    valid = new Set(expand({ rrule: after.rrule, dtstart: a, tz: tzAfter, from, to, limit: 20000 }).map((o) => o.key));
+  }
+  const exdates = (before.exdates ?? []).map(shift).filter((k) => valid.has(k));
+  if (JSON.stringify(exdates) !== JSON.stringify(after.exdates ?? [])) await save(ctx, after.id, { exdates });
+  for (const o of overrides) {
+    await undo.touch(o.id);
+    const key = shift(overrideKey(o, tzBefore)!);
+    if (valid.has(key)) await save(ctx, o.id, { ...propagate, original_start: fromLocal(parseLocalKey(key), tzAfter).toISOString() });
+    else await deleteRecord(ctx, 'calendar_event', o.id, { system: true, reason: 'The repeating entry changed and this changed occurrence no longer lines up with it.' });
+  }
+}
+
+async function updateSeries(ctx: Ctx, master: EventRow, key: string | null, patch: Record<string, unknown>, options: WriteOptions, undo: UndoLog, conflictSeriesId?: string): Promise<{ row: EventRow; warnings: ConflictWarning[] }> {
+  const shifted = shiftSeriesPatch(ctx, master, key, patch);
+  const result = await plainUpdate(ctx, master, shifted, options, undo, { seriesId: conflictSeriesId ?? master.id });
+  const propagate = Object.fromEntries(Object.entries(patch).filter(([k]) => !TIME_FIELDS.includes(k) && !['calendar_id', 'status', 'roster', 'attendees'].includes(k)));
+  if ('calendar_id' in patch) propagate.calendar_id = patch.calendar_id;
+  await reconcileExceptions(ctx, master, result.row, undo, propagate);
+  return result;
+}
+
+export async function updateEvent(ctx: Ctx, id: string, input: Record<string, unknown>, options: WriteOptions = {}): Promise<ActionResult> {
+  if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
+  const patch = clean(input);
+  delete patch.cap_to_authorization;
+  const t = await target(ctx, id, options.occurrence);
+  await assertCanEdit(ctx, t.row);
+  const undo = new UndoLog(ctx);
+  const scope = options.scope ?? (t.row.rrule ? (t.key ? 'this' : 'all') : 'this');
+  let result: { row: EventRow; warnings: ConflictWarning[] };
+  const related: string[] = [];
+
+  if (t.master && scope !== 'this' && t.row.id !== t.master.id) await assertCanEdit(ctx, t.master);
+  if (!t.master || (scope === 'this' && !t.row.rrule)) {
+    // A one-off entry, or one occurrence that already has its own row.
+    if ('rrule' in patch && patch.rrule && t.master) throw badRequest('To change how this repeats, choose "All events" or "This and following events".');
+    result = await plainUpdate(ctx, t.row, patch, options, undo, { seriesId: t.master?.id ?? null });
+  } else if (scope === 'this') {
+    if (!t.key) throw badRequest('Say which occurrence of the repeating entry to change.');
+    if ('rrule' in patch) throw badRequest('To change how this repeats, choose "All events" or "This and following events".');
+    if (options.version && new Date(options.version).getTime() !== t.master.updated_at.getTime()) throw conflict('Someone else changed this entry while you were editing. Reload to see their changes, then make yours again.');
+    const occurrence = await materialize(ctx, t.master, t.key, undo);
+    result = await plainUpdate(ctx, occurrence, patch, { ...options, version: null }, undo, { seriesId: t.master.id });
+    related.push(t.master.id);
+  } else if (scope === 'all') {
+    result = await updateSeries(ctx, t.master, t.key, patch, t.row.id === t.master.id ? options : { ...options, version: null }, undo);
+  } else {
+    if (!t.key) throw badRequest('Say from which occurrence the change applies.');
+    let split;
+    try { split = splitRule(t.master.rrule!, toLocal(t.master.start_at, tzOf(t.master, ctx.agency.timezone)), tzOf(t.master, ctx.agency.timezone), t.key); }
+    catch (error) { if (error instanceof RecurrenceError) throw badRequest(error.message); throw error; }
+    if (split.headCount === 0) result = await updateSeries(ctx, t.master, t.key, patch, t.row.id === t.master.id ? options : { ...options, version: null }, undo);
+    else {
+      const occurrence = findOccurrence(t.master, t.key, ctx.agency.timezone);
+      if (!occurrence) throw notFound('That occurrence of the repeating entry');
+      if (options.version && t.row.id === t.master.id && new Date(options.version).getTime() !== t.master.updated_at.getTime()) throw conflict('Someone else changed this entry while you were editing. Reload to see their changes, then make yours again.');
+      // Check the new half for warnings before anything is changed.
+      const tz = tzOf(t.master, ctx.agency.timezone);
+      const laterExdates = (t.master.exdates ?? []).filter((k) => k >= t.key!);
+      const tailData: Record<string, unknown> = { ...copyFields(t.master), rrule: split.tail, start_at: occurrence.start.toISOString(), end_at: occurrence.end.toISOString(), exdates: laterExdates, split_from_id: t.master.id };
+      if (t.master.all_day) Object.assign(tailData, { start_date: localDate(occurrence.start, tz), end_date: localDate(occurrence.end.getTime() - 1, tz) });
+      const virtualTail = merged(ctx, null, tailData).row;
+      virtualTail.id = t.master.id;
+      const preview = merged(ctx, virtualTail, shiftSeriesPatch(ctx, virtualTail, t.key, patch)).row;
+      if (options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in patch)) enforceWarnings(ctx, await conflictsFor(ctx, candidatesOf(ctx, preview, { seriesId: t.master.id })), options);
+
+      await undo.touch(t.master.id);
+      await save(ctx, t.master.id, { rrule: split.head, exdates: (t.master.exdates ?? []).filter((k) => k < t.key!) });
+      const tail = await createRecord(ctx, 'calendar_event', tailData, { system: true });
+      undo.created(tail.id);
+      const later = await query<{ id: string }>(`select id from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start >= $3`, [ctx.agency.id, t.master.id, occurrence.start]);
+      for (const o of later) { await undo.touch(o.id); await save(ctx, o.id, { series_id: tail.id }); }
+      const tailRow = (await loadEventRow(ctx.agency.id, tail.id))!;
+      result = Object.keys(patch).length ? await updateSeries(ctx, tailRow, t.key, patch, { ...options, version: null }, undo, t.master.id) : { row: tailRow, warnings: [] };
+      related.push(t.master.id);
+    }
+  }
+  const timeChanged = TIME_FIELDS.some((k) => k in patch);
+  await tellOthers(ctx, result.row, 'updated', options, timeChanged ? `${ctx.user.name} moved "${result.row.title}"` : `${ctx.user.name} changed "${result.row.title}"`);
+  return finish(ctx, undo, timeChanged ? `Moved "${result.row.title}"` : `Changed "${result.row.title}"`, [result.row.id, ...related], { warnings: result.warnings });
+}
+
+// ---------- Delete ----------
+
+export async function deleteEvent(ctx: Ctx, id: string, options: WriteOptions = {}): Promise<ActionResult> {
+  if (!ctx.can('calendar_event.delete')) throw forbidden('Your role does not allow you to delete calendar entries.');
+  const t = await target(ctx, id, options.occurrence);
+  await assertCanEdit(ctx, t.row);
+  const undo = new UndoLog(ctx);
+  const scope = options.scope ?? (t.row.rrule ? (t.key ? 'this' : 'all') : 'this');
+  const remove = async (rowId: string) => { await undo.touch(rowId); await deleteRecord(ctx, 'calendar_event', rowId, { system: true }); };
+  const overridesOf = (seriesId: string, from?: Date) => query<{ id: string }>(`select id from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start is not null ${from ? 'and original_start >= $3' : ''}`, from ? [ctx.agency.id, seriesId, from] : [ctx.agency.id, seriesId]);
+
+  if (!t.master) await remove(t.row.id);
+  else if (scope === 'this') {
+    if (!t.key) throw badRequest('Say which occurrence of the repeating entry to delete.');
+    await undo.touch(t.master.id);
+    await save(ctx, t.master.id, { exdates: [...new Set([...(t.master.exdates ?? []), t.key])] });
+    if (!t.row.rrule) await remove(t.row.id);
+  } else {
+    await assertCanEdit(ctx, t.master);
+    const tz = tzOf(t.master, ctx.agency.timezone);
+    const split = scope === 'following' && t.key ? splitRule(t.master.rrule!, toLocal(t.master.start_at, tz), tz, t.key) : null;
+    if (split && split.headCount > 0) {
+      const from = fromLocal(parseLocalKey(t.key!), tz);
+      await undo.touch(t.master.id);
+      await save(ctx, t.master.id, { rrule: split.head, exdates: (t.master.exdates ?? []).filter((k) => k < t.key!) });
+      for (const o of await overridesOf(t.master.id, from)) await remove(o.id);
+    } else {
+      for (const o of await overridesOf(t.master.id)) await remove(o.id);
+      await remove(t.master.id);
+    }
+  }
+  if (options.notify) await tellOthers(ctx, t.row, 'cancelled', options, `${ctx.user.name} deleted "${t.row.title}"`);
+  const result = await finish(ctx, undo, `Deleted "${t.row.title}"`, t.master && scope !== 'all' ? [t.master.id] : []);
+  return { ...result, deleted: true };
+}
+
+// ---------- Duplicate ----------
+
+export async function duplicateEvent(ctx: Ctx, id: string, input: { start_at?: string; end_at?: string; calendar_id?: string; occurrence?: string | null; keep_series?: boolean }, options: WriteOptions = {}): Promise<ActionResult> {
+  const t = await target(ctx, id, input.occurrence);
+  const { level } = await calendarOf(ctx, t.row.calendar_id);
+  if (eventAccess(ctx, level, t.row).see !== 'details') throw notFound('Calendar entry');
+  const occurrence = t.row.rrule && t.key ? findOccurrence(t.row, t.key, ctx.agency.timezone) : null;
+  const sourceStart = occurrence?.start ?? t.row.start_at;
+  const sourceEnd = occurrence?.end ?? t.row.end_at;
+  const data = copyFields(t.row, ['status', 'roster', 'lead_id', 'booking_page_id', 'booked_online', 'approval_status', 'approved_by', 'telehealth_room', 'organizer_id', 'start_date', 'end_date']);
+  const start = input.start_at ? new Date(input.start_at) : sourceStart;
+  data.start_at = start.toISOString();
+  data.end_at = (input.end_at ? new Date(input.end_at) : new Date(start.getTime() + (sourceEnd.getTime() - sourceStart.getTime()))).toISOString();
+  if (input.calendar_id) data.calendar_id = input.calendar_id;
+  if (input.keep_series && t.row.rrule && !occurrence) data.rrule = t.row.rrule;
+  data.attendees = (t.row.attendees ?? []).map((a) => ({ ...a, rsvp: null, rsvp_note: undefined, proposed_start: undefined, proposed_end: undefined, responded_at: undefined }));
+  if (t.row.roster?.length) data.roster = t.row.roster.filter((e) => e.status !== 'removed').map((e) => ({ member_id: e.member_id, status: e.status }));
+  return createEvent(ctx, data, options);
+}
+
+// ---------- Status: confirm, check in, start, complete, no-show, reopen ----------
+
+const FLOW: Record<string, { from: string[]; to: string; label: string }> = {
+  approve: { from: ['requested'], to: 'scheduled', label: 'Approved' },
+  confirm: { from: ['requested', 'scheduled'], to: 'confirmed', label: 'Confirmed' },
+  check_in: { from: ['scheduled', 'confirmed'], to: 'checked_in', label: 'Checked in' },
+  start: { from: ['scheduled', 'confirmed', 'checked_in'], to: 'in_session', label: 'Started' },
+  complete: { from: ['scheduled', 'confirmed', 'checked_in', 'in_session'], to: 'completed', label: 'Completed' },
+  no_show: { from: ['scheduled', 'confirmed'], to: 'no_show', label: 'Marked as no-show' },
+  reopen: { from: ['confirmed', 'checked_in', 'in_session', 'completed', 'no_show', 'cancelled_by_member', 'cancelled_by_agency'], to: 'scheduled', label: 'Reopened' },
+};
+export type StatusAction = keyof typeof FLOW;
+export const STATUS_ACTIONS = Object.keys(FLOW);
+
+async function followUpTask(ctx: Ctx, row: EventRow, subject: string): Promise<string | null> {
+  try {
+    const task = await createRecord(ctx, 'task', { subject, type: 'follow_up', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id, member_id: row.member_id, episode_id: row.episode_id,
+      due_date: localDate(now().getTime() + 86_400_000, ctx.agency.timezone), description: `${row.title} on ${formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text}.`, source: 'Calendar', source_key: `calendar_event:${row.id}` }, { system: true });
+    return task.id;
+  } catch (error) { console.error('Could not create the follow-up task', error); return null; }
+}
+
+export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null } = {}): Promise<ActionResult> {
+  if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
+  const step = FLOW[action];
+  if (!step) throw badRequest('Unknown status change.');
+  const undo = new UndoLog(ctx);
+  const row = await single(ctx, id, input.occurrence, undo);
+  await assertCanEdit(ctx, row);
+  if (row.kind !== 'appointment') throw badRequest('Only appointments have a status.');
+  if (!step.from.includes(row.status)) throw conflict(row.status === step.to ? 'This appointment already has that status.' : `An appointment that is "${row.status.replace(/_/g, ' ')}" cannot be ${step.label.toLowerCase()}.`);
+  const at = now().toISOString();
+  const patch: Record<string, unknown> = { status: step.to };
+  if (action === 'approve') patch.show_as = 'busy';
+  if (action === 'confirm') Object.assign(patch, { confirmation_status: 'confirmed', confirmed_at: at, confirmed_via: 'staff' });
+  if (action === 'check_in') Object.assign(patch, { checked_in_at: at, checked_in_by: ctx.user.id });
+  if (action === 'start') Object.assign(patch, { started_at: at, ...(row.checked_in_at ? {} : { checked_in_at: at, checked_in_by: ctx.user.id }) });
+  if (action === 'complete') Object.assign(patch, { completed_at: at, ...(row.started_at ? {} : { started_at: row.start_at.toISOString() }) });
+  if (action === 'no_show') patch.no_show_reason = input.reason ?? null;
+  if (action === 'reopen') Object.assign(patch, { checked_in_at: null, checked_in_by: null, started_at: null, completed_at: null, cancel_reason: null, cancel_note: null, cancelled_at: null, cancelled_by: null, late_cancel: false, no_show_reason: null });
+  await undo.touch(row.id);
+  await save(ctx, row.id, patch, input.note ?? undefined, input.version && row.id === id ? input.version : null);
+  const extra: Record<string, unknown> = {};
+  if (action === 'check_in' && row.staff_id && row.staff_id !== ctx.user.id) {
+    await notifyUsers(ctx.agency.id, [row.staff_id], { kind: 'arrival', title: 'Your appointment has arrived', body: `${row.title} · checked in at ${formatWhen(now(), ctx.agency.timezone).time}`, link: eventLink(row, ctx.agency.timezone) });
+  }
+  if (action === 'no_show') {
+    const [type] = row.appointment_type_id ? await query<{ follow_up_on_no_show: boolean | null }>(`select follow_up_on_no_show from o_appointment_type where agency_id = $1 and id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];
+    if (schedulingSettings(ctx.agency).follow_up_task_on_no_show && type?.follow_up_on_no_show !== false) extra.follow_up_task_id = await followUpTask(ctx, row, 'Follow up on a missed appointment');
+  }
+  return finish(ctx, undo, `${step.label} "${row.title}"`, [row.id], extra);
+}
+
+// ---------- Cancel ----------
+
+export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string | null; note?: string | null; cancelled_by?: 'member' | 'agency'; occurrence?: string | null; scope?: 'this' | 'following' | 'all'; notify?: boolean; version?: string | null }): Promise<ActionResult> {
+  if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
+  if (!input.reason) throw badRequest('Choose a reason for the cancellation.');
+  const undo = new UndoLog(ctx);
+  const t = await target(ctx, id, input.occurrence);
+  await assertCanEdit(ctx, t.row);
+  const scope = input.scope ?? 'this';
+  const at = now();
+  const patch = (row: EventRow, start: Date) => ({
+    status: input.cancelled_by === 'member' ? 'cancelled_by_member' : 'cancelled_by_agency', cancel_reason: input.reason, cancel_note: input.note ?? null, cancelled_by: ctx.user.id, cancelled_at: at.toISOString(),
+    late_cancel: row.kind === 'appointment' && input.cancelled_by === 'member' && start.getTime() - at.getTime() < schedulingSettings(ctx.agency).late_cancel_hours * 3_600_000 && start.getTime() > at.getTime() - 86_400_000,
+  });
+  let row: EventRow;
+  const related: string[] = [];
+  if (t.row.rrule && scope !== 'this') {
+    await assertCanEdit(ctx, t.row);
+    const tz = tzOf(t.row, ctx.agency.timezone);
+    const split = scope === 'following' && t.key ? splitRule(t.row.rrule, toLocal(t.row.start_at, tz), tz, t.key) : null;
+    if (split && split.headCount > 0) {
+      // The earlier part of the series stays as it was; the rest becomes its own cancelled series so the record of it is kept.
+      const occurrence = findOccurrence(t.row, t.key!, ctx.agency.timezone)!;
+      await undo.touch(t.row.id);
+      await save(ctx, t.row.id, { rrule: split.head, exdates: (t.row.exdates ?? []).filter((k) => k < t.key!) });
+      const tail = await createRecord(ctx, 'calendar_event', { ...copyFields(t.row), rrule: split.tail, start_at: occurrence.start.toISOString(), end_at: occurrence.end.toISOString(), exdates: (t.row.exdates ?? []).filter((k) => k >= t.key!), split_from_id: t.row.id, ...patch(t.row, occurrence.start) }, { system: true, reason: input.note ?? undefined });
+      undo.created(tail.id);
+      for (const o of await query<{ id: string }>(`select id from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start >= $3`, [ctx.agency.id, t.row.id, occurrence.start])) { await undo.touch(o.id); await save(ctx, o.id, { series_id: tail.id, ...patch(t.row, occurrence.start) }); }
+      row = (await loadEventRow(ctx.agency.id, tail.id))!;
+      related.push(t.row.id);
+    } else {
+      await undo.touch(t.row.id);
+      await save(ctx, t.row.id, patch(t.row, t.row.start_at), input.note ?? undefined, input.version);
+      for (const o of await query<{ id: string; status: string }>(`select id, status from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start >= $3 and status in ('requested', 'scheduled', 'confirmed')`, [ctx.agency.id, t.row.id, at])) { await undo.touch(o.id); await save(ctx, o.id, patch(t.row, t.row.start_at)); }
+      row = (await loadEventRow(ctx.agency.id, t.row.id))!;
+    }
+  } else {
+    const one = t.row.rrule ? await materialize(ctx, t.row, t.key ?? (() => { throw badRequest('Say which occurrence to cancel.'); })(), undo) : t.row;
+    if (['completed', 'cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(one.status)) throw conflict('This appointment is already closed.');
+    await undo.touch(one.id);
+    await save(ctx, one.id, patch(one, one.start_at), input.note ?? undefined, input.version && one.id === id ? input.version : null);
+    row = (await loadEventRow(ctx.agency.id, one.id))!;
+  }
+  await tellOthers(ctx, row, 'cancelled', { notify: input.notify }, `${ctx.user.name} cancelled "${row.title}"`);
+  const extra: Record<string, unknown> = {};
+  if (row.late_cancel && schedulingSettings(ctx.agency).follow_up_task_on_late_cancel) extra.follow_up_task_id = await followUpTask(ctx, row, 'Follow up on a late cancellation');
+  if (row.kind === 'appointment' && !row.rrule && row.start_at > at) extra.waitlist_suggestions = await waitlistMatches(ctx, { start: row.start_at, end: row.end_at, staff_id: row.staff_id, appointment_type_id: row.appointment_type_id, site_id: row.site_id });
+  return finish(ctx, undo, `Cancelled "${row.title}"`, [row.id, ...related], extra);
+}
+
+// ---------- Reschedule (keeps the old appointment as history) ----------
+
+export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: string; end_at?: string; staff_id?: string; room_id?: string | null; calendar_id?: string; reason?: string | null; rescheduled_by?: string | null; occurrence?: string | null; notify?: boolean; override_reason?: string | null; version?: string | null }): Promise<ActionResult> {
+  if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
+  const undo = new UndoLog(ctx);
+  const old = await single(ctx, id, input.occurrence, undo);
+  await assertCanEdit(ctx, old);
+  if (['checked_in', 'in_session', 'completed'].includes(old.status)) throw conflict('An appointment that has been checked in cannot be rescheduled. Book a new one instead.');
+  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(old.status)) throw conflict('This appointment is already closed.');
+  const start = new Date(input.start_at);
+  if (Number.isNaN(start.getTime())) throw badRequest('Choose the new time.');
+  const end = input.end_at ? new Date(input.end_at) : new Date(start.getTime() + (old.end_at.getTime() - old.start_at.getTime()));
+  const data: Record<string, unknown> = { ...copyFields(old, ['status', 'approval_status', 'approved_by', 'start_date', 'end_date', 'all_day']), start_at: start.toISOString(), end_at: end.toISOString(), status: 'scheduled', rescheduled_from_id: old.id, ics_uid: old.ics_uid, sequence: Number(old.sequence ?? 0) + 1 };
+  if (old.series_id) { data.series_id = null; data.original_start = null; }
+  if (input.staff_id) {
+    data.staff_id = input.staff_id;
+    const [oldCalendar] = await loadCalendars(ctx.agency.id, [old.calendar_id]);
+    if (oldCalendar?.type === 'personal' && oldCalendar.staff_id !== input.staff_id && !input.calendar_id) data.calendar_id = (await ensurePersonalCalendar(ctx, input.staff_id)).id;
+  }
+  if (input.room_id !== undefined) data.room_id = input.room_id;
+  if (input.calendar_id) data.calendar_id = input.calendar_id;
+  const probe = merged(ctx, null, data).row;
+  const warnings = await conflictsFor(ctx, candidatesOf(ctx, probe, { excludeId: old.id }));
+  enforceWarnings(ctx, warnings, { override_reason: input.override_reason });
+  if (warnings.length) Object.assign(data, { conflict_override_reason: input.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
+  const created = await createRecord(ctx, 'calendar_event', data, { system: true, reason: input.reason ? `Rescheduled: ${input.reason}` : 'Rescheduled' });
+  undo.created(created.id);
+  await undo.touch(old.id);
+  await save(ctx, old.id, { status: 'rescheduled', rescheduled_to_id: created.id, reschedule_reason: input.reason ?? null, rescheduled_by: input.rescheduled_by ?? null }, undefined, input.version && old.id === id ? input.version : null);
+  const row = (await loadEventRow(ctx.agency.id, created.id))!;
+  await tellOthers(ctx, row, 'updated', { notify: input.notify }, `${ctx.user.name} rescheduled "${row.title}"`);
+  return finish(ctx, undo, `Rescheduled "${row.title}"`, [created.id, old.id], { warnings, waitlist_suggestions: old.start_at > now() ? await waitlistMatches(ctx, { start: old.start_at, end: old.end_at, staff_id: old.staff_id, appointment_type_id: old.appointment_type_id, site_id: old.site_id }) : [] });
+}
+
+// ---------- Completed appointment to draft note ----------
+
+const NOTE_CONTACT: Record<string, string> = { telehealth: 'video', phone: 'phone', site: 'in_person', member_home: 'in_person', community: 'in_person', address: 'in_person' };
+
+export async function startNote(ctx: Ctx, id: string, input: { occurrence?: string | null; member_id?: string | null } = {}): Promise<{ note: Record<string, unknown>; created: boolean; event: Record<string, unknown> | null }> {
+  const undo = new UndoLog(ctx);
+  const row = await single(ctx, id, input.occurrence, undo);
+  const { level } = await calendarOf(ctx, row.calendar_id);
+  const access = eventAccess(ctx, level, row);
+  if (access.see !== 'details') throw notFound('Calendar entry');
+  if (row.kind !== 'appointment') throw badRequest('Only appointments can be turned into a note.');
+  if (row.status !== 'completed') throw badRequest('Mark the appointment as completed first, then start the note.');
+  const roster = row.roster ?? [];
+  const memberId = input.member_id ?? row.member_id;
+  if (!memberId) throw badRequest(row.is_group ? 'Choose which group member the note is for.' : 'This appointment has no member, so there is nobody to write a note about.');
+  const entry = roster.find((e) => e.member_id === memberId);
+  if (input.member_id && input.member_id !== row.member_id && !entry && !(row.member_ids ?? []).includes(input.member_id)) throw badRequest('That member is not part of this appointment.');
+  const existingId = entry?.note_id ?? (memberId === row.member_id ? row.note_id : null);
+  if (existingId) {
+    const [note] = await query(`select id, number, status, type, service_date from o_note where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, existingId]);
+    if (note) return { note, created: false, event: (await presentAll(ctx, [asInstance(row)]))[0] ?? null };
+  }
+  const tz = tzOf(row, ctx.agency.timezone);
+  const start = toLocal(row.started_at instanceof Date ? row.started_at : row.start_at, tz);
+  const endInstant = row.completed_at instanceof Date && row.started_at instanceof Date ? row.completed_at : row.end_at;
+  const startInstant = row.started_at instanceof Date ? row.started_at : row.start_at;
+  const [type] = row.appointment_type_id ? await query<{ note_type: string | null; service_code: string | null }>(`select note_type, service_code from o_appointment_type where agency_id = $1 and id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];
+  const staffNames = (await query<{ name: string }>(`select name from "user" where id = any($1::text[])`, [[row.staff_id, ...(row.attendees ?? []).filter((a) => a.user_id && a.rsvp !== 'no').map((a) => a.user_id)].filter(Boolean)])).map((u) => u.name);
+  // Created as the signed-in person, so their own permission to write notes applies.
+  const note = await createRecord(ctx, 'note', {
+    member_id: memberId, episode_id: row.episode_id, program_id: row.program_id, type: type?.note_type ?? (row.is_group ? 'group_session' : row.location_type === 'member_home' ? 'home_visit' : row.location_type === 'phone' ? 'phone_contact' : 'care_coordination'),
+    service_date: localDate(startInstant, tz), start_time: timeOf(start), end_time: timeOf(toLocal(endInstant, tz)), duration_minutes: Math.max(0, Math.round((endInstant.getTime() - startInstant.getTime()) / 60000)),
+    contact_method: NOTE_CONTACT[row.location_type ?? ''] ?? null, place_of_service: row.place_of_service ?? null, site_id: row.site_id, service_code: row.service_code ?? type?.service_code ?? null,
+    authorization_id: row.authorization_id, participants: staffNames.join(', ') || null,
+  });
+  await undo.touch(row.id);
+  if (entry) await save(ctx, row.id, { roster: roster.map((e) => (e.member_id === memberId ? { ...e, note_id: note.id } : e)), ...(memberId === row.member_id ? { note_id: note.id } : {}) });
+  else await save(ctx, row.id, { note_id: note.id });
+  const fresh = (await loadEventRow(ctx.agency.id, row.id))!;
+  return { note, created: true, event: (await presentAll(ctx, [asInstance(fresh)]))[0] ?? null };
+}
+
+// ---------- RSVP ----------
+
+export async function rsvp(ctx: Ctx, id: string, input: { response: 'yes' | 'no' | 'maybe'; note?: string | null; proposed_start?: string | null; proposed_end?: string | null; occurrence?: string | null; scope?: 'this' | 'all' }): Promise<ActionResult> {
+  const undo = new UndoLog(ctx);
+  const t = await target(ctx, id, input.occurrence);
+  const row = t.row.rrule && input.scope !== 'all' && t.key ? await materialize(ctx, t.row, t.key, undo) : t.row;
+  const attendees = row.attendees ?? [];
+  if (!attendees.some((a) => a.user_id === ctx.user.id)) throw forbidden('You are not a guest of this event.');
+  if (input.proposed_start && Number.isNaN(new Date(input.proposed_start).getTime())) throw badRequest('The proposed time could not be read.');
+  const next = attendees.map((a) => a.user_id !== ctx.user.id ? a : {
+    ...a, rsvp: input.response, rsvp_note: input.note?.trim() || undefined, responded_at: now().toISOString(),
+    proposed_start: input.proposed_start ? new Date(input.proposed_start).toISOString() : undefined,
+    proposed_end: input.proposed_start ? new Date(input.proposed_end ?? new Date(input.proposed_start).getTime() + (row.end_at.getTime() - row.start_at.getTime())).toISOString() : undefined,
+  });
+  await undo.touch(row.id);
+  await save(ctx, row.id, { attendees: next });
+  const answer = { yes: 'accepted', no: 'declined', maybe: 'might come to' }[input.response];
+  await notifyUsers(ctx.agency.id, [row.organizer_id !== ctx.user.id ? row.organizer_id : null], { title: `${ctx.user.name} ${answer} "${row.title}"${input.proposed_start ? ' and proposed a new time' : ''}`, body: input.note ?? null, link: eventLink(row, ctx.agency.timezone) });
+  return finish(ctx, undo, `Answered the invitation to "${row.title}"`, [row.id]);
+}
+
+/** The organizer accepts the time a guest proposed: the event moves there. */
+export async function acceptProposal(ctx: Ctx, id: string, input: { user_id: string; override_reason?: string | null; notify?: boolean }): Promise<ActionResult> {
+  const row = await requireRow(ctx, id);
+  const guest = (row.attendees ?? []).find((a) => a.user_id === input.user_id);
+  if (!guest?.proposed_start) throw badRequest('That guest has not proposed a new time.');
+  const attendees = (row.attendees ?? []).map((a) => ({ ...a, proposed_start: undefined, proposed_end: undefined, ...(a.user_id === input.user_id ? { rsvp: 'yes' as const } : {}) }));
+  return updateEvent(ctx, id, { start_at: guest.proposed_start, end_at: guest.proposed_end ?? new Date(new Date(guest.proposed_start).getTime() + (row.end_at.getTime() - row.start_at.getTime())).toISOString(), attendees }, { override_reason: input.override_reason, notify: input.notify });
+}
+
+// ---------- Time off approval ----------
+
+export async function decideTimeOff(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null }): Promise<ActionResult> {
+  const row = await requireRow(ctx, id);
+  if (row.kind !== 'out_of_office') throw badRequest('This entry is not time off.');
+  if (row.approval_status !== 'pending') throw conflict('This time off is not waiting for a decision.');
+  const [supervised] = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and supervisor_user_id = $3`, [ctx.agency.id, row.staff_id, ctx.user.id]);
+  if (row.staff_id === ctx.user.id || !(supervised || (ctx.role.record_access === 'all' && ctx.can('calendar_event.edit')))) throw forbidden('Time off is approved by the person’s supervisor.');
+  const undo = new UndoLog(ctx);
+  await undo.touch(row.id);
+  await save(ctx, row.id, { approval_status: input.approve ? 'approved' : 'declined', approved_by: ctx.user.id }, input.note ?? undefined);
+  await notifyUsers(ctx.agency.id, [row.staff_id], { title: input.approve ? 'Your time off was approved' : 'Your time off was not approved', body: [formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text, input.note].filter(Boolean).join(' · '), link: eventLink(row, ctx.agency.timezone) });
+  const fresh = (await loadEventRow(ctx.agency.id, row.id))!;
+  return finish(ctx, undo, input.approve ? 'Approved time off' : 'Declined time off', [row.id], { affected: input.approve ? await affectedAppointments(ctx, fresh) : [] });
+}
+
+// ---------- Group sessions ----------
+
+function normalizeRoster(raw: unknown, existing: RosterEntry[], capacity: number | null): RosterEntry[] {
+  if (raw === null) return [];
+  if (!Array.isArray(raw)) throw badRequest('The roster must be a list of members.');
+  const out: RosterEntry[] = [];
+  for (const item of raw as Array<Record<string, unknown>>) {
+    const memberId = String(item?.member_id ?? '');
+    if (!/^[0-9a-f-]{36}$/i.test(memberId)) throw badRequest('Choose a member for each roster line.');
+    if (out.some((e) => e.member_id === memberId)) continue;
+    const before = existing.find((e) => e.member_id === memberId);
+    const status = item.status === 'waitlisted' || item.status === 'removed' ? item.status : 'enrolled';
+    out.push({ member_id: memberId, status, attendance: typeof item.attendance === 'string' ? item.attendance : before?.attendance ?? null, attendance_note: typeof item.attendance_note === 'string' ? item.attendance_note.slice(0, 500) : before?.attendance_note,
+      note_id: before?.note_id, added_at: before?.added_at ?? now().toISOString() });
+  }
+  if (capacity && out.filter((e) => e.status === 'enrolled').length > capacity) throw badRequest(`This group holds ${capacity}. Put the others on its waitlist.`);
+  return out;
+}
+
+export async function changeRoster(ctx: Ctx, id: string, input: { occurrence?: string | null; add?: string[]; remove?: string[]; attendance?: Array<{ member_id: string; attendance: string | null; note?: string | null }>; scope?: 'this' | 'all' }): Promise<ActionResult> {
+  if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
+  const undo = new UndoLog(ctx);
+  const t = await target(ctx, id, input.occurrence);
+  // Attendance belongs to one session; adding or removing people can apply to the whole series.
+  const row = t.row.rrule && (input.scope !== 'all' || input.attendance?.length) ? await single(ctx, id, input.occurrence, undo) : t.row;
+  await assertCanEdit(ctx, row);
+  if (!row.is_group) throw badRequest('This is not a group session.');
+  let roster: RosterEntry[] = (row.roster ?? []).map((e) => ({ ...e }));
+  const capacity = row.capacity ? Number(row.capacity) : null;
+  const enrolled = () => roster.filter((e) => e.status === 'enrolled').length;
+  const waitlisted: string[] = [];
+  const promoted: string[] = [];
+  for (const memberId of input.add ?? []) {
+    const [member] = await query(`select 1 from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
+    if (!member) throw badRequest('Choose a member from the list.');
+    const existing = roster.find((e) => e.member_id === memberId);
+    const status = capacity && enrolled() >= capacity ? 'waitlisted' as const : 'enrolled' as const;
+    if (existing && existing.status !== 'removed') continue;
+    if (status === 'waitlisted') waitlisted.push(memberId);
+    if (existing) existing.status = status; else roster.push({ member_id: memberId, status, attendance: null, added_at: now().toISOString() });
+  }
+  for (const memberId of input.remove ?? []) {
+    const existing = roster.find((e) => e.member_id === memberId);
+    if (!existing) continue;
+    if (existing.note_id || existing.attendance) existing.status = 'removed'; else roster = roster.filter((e) => e !== existing);
+  }
+  // A freed place goes to whoever has waited longest.
+  for (const e of roster.filter((x) => x.status === 'waitlisted').sort((a, b) => a.added_at.localeCompare(b.added_at))) {
+    if (capacity && enrolled() >= capacity) break;
+    e.status = 'enrolled'; promoted.push(e.member_id);
+  }
+  for (const mark of input.attendance ?? []) {
+    const entry = roster.find((e) => e.member_id === mark.member_id && e.status === 'enrolled');
+    if (!entry) throw badRequest('Attendance can only be marked for members on the roster.');
+    entry.attendance = mark.attendance;
+    if (mark.note !== undefined) entry.attendance_note = mark.note?.slice(0, 500) || undefined;
+  }
+  await undo.touch(row.id);
+  await save(ctx, row.id, { roster });
+  return finish(ctx, undo, `Changed the roster of "${row.title}"`, [row.id], { waitlisted: waitlisted.filter((m) => roster.find((e) => e.member_id === m)?.status === 'waitlisted'), promoted: promoted.filter((m) => !(input.add ?? []).includes(m)) });
+}
+
+// ---------- Bulk reassignment when someone is out ----------
+
+export async function bulkReassign(ctx: Ctx, input: { from_staff_id: string; from: string; to: string; to_staff_id?: string | null; action: 'preview' | 'reassign' | 'cancel'; instance_ids?: string[]; reason?: string | null; override_reason?: string | null; notify?: boolean }): Promise<Record<string, unknown>> {
+  if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
+  const from = new Date(input.from); const to = new Date(input.to);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) throw badRequest('Choose the dates the person is out.');
+  if (to.getTime() - from.getTime() > 92 * 86_400_000) throw badRequest('Reassign up to three months at a time.');
+  const rows = await loadRows(ctx.agency.id, from, to, { where: `t.kind = 'appointment' and t.staff_id = $1 and t.status in ('requested', 'scheduled', 'confirmed')`, params: [input.from_staff_id] });
+  let { instances } = await expandRows(ctx.agency.id, rows, from, to, ctx.agency.timezone);
+  const idOf = (i: Instance) => (i.key && !i.exception ? `${i.row.id}_${i.key}` : i.row.id);
+  if (input.instance_ids) instances = instances.filter((i) => input.instance_ids!.includes(idOf(i)));
+  const presented = await presentAll(ctx, instances);
+  const editable = new Set(presented.filter((e) => e.can_edit).map((e) => String(e.instance_id)));
+  const targetCalendar = input.to_staff_id ? await ensurePersonalCalendar(ctx, input.to_staff_id) : null;
+  const results: Array<Record<string, unknown>> = [];
+  const undo = new UndoLog(ctx);
+  for (const instance of instances) {
+    const key = idOf(instance);
+    const shown = presented.find((e) => e.instance_id === key) ?? null;
+    if (!editable.has(key)) { results.push({ instance_id: key, event: shown, outcome: 'not_allowed', warnings: [] }); continue; }
+    const warnings = input.to_staff_id && input.action !== 'cancel'
+      ? await conflictsFor(ctx, [{ ...partiesOf({ ...instance.row, staff_id: input.to_staff_id }), id: instance.row.id, seriesId: instance.seriesId, start: instance.start, end: instance.end, kind: 'appointment', appointment_type_id: instance.row.appointment_type_id, authorization_id: instance.row.authorization_id }])
+      : [];
+    if (input.action === 'preview') { results.push({ instance_id: key, event: shown, outcome: warnings.length ? 'has_warnings' : 'ready', warnings }); continue; }
+    try {
+      if (input.action === 'cancel') {
+        const done = await cancelEvent(ctx, instance.row.id, { reason: input.reason ?? 'staff_is_out', cancelled_by: 'agency', occurrence: instance.exception ? null : instance.key, scope: 'this', notify: input.notify });
+        results.push({ instance_id: key, event: done.event, outcome: 'cancelled', warnings: [] });
+      } else {
+        if (!input.to_staff_id) throw badRequest('Choose who takes over the appointments.');
+        if (warnings.length && !input.override_reason?.trim()) { results.push({ instance_id: key, event: shown, outcome: 'skipped_warnings', warnings }); continue; }
+        const one = instance.row.rrule ? await materialize(ctx, instance.row, instance.key!, undo) : instance.row;
+        const [calendar] = await loadCalendars(ctx.agency.id, [one.calendar_id]);
+        await undo.touch(one.id);
+        await save(ctx, one.id, { staff_id: input.to_staff_id, ...(calendar?.type === 'personal' ? { calendar_id: targetCalendar!.id } : {}), ...(warnings.length ? { conflict_override_reason: input.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id } : {}) }, input.reason ? `Reassigned: ${input.reason}` : 'Reassigned while staff is out');
+        const fresh = (await loadEventRow(ctx.agency.id, one.id))!;
+        await tellOthers(ctx, fresh, 'updated', { notify: input.notify }, `${ctx.user.name} moved "${fresh.title}" to your calendar`);
+        results.push({ instance_id: key, event: (await presentAll(ctx, [asInstance(fresh)]))[0] ?? null, outcome: 'reassigned', warnings });
+      }
+    } catch (error) {
+      results.push({ instance_id: key, event: shown, outcome: 'failed', message: (error as Error).message, warnings });
+    }
+  }
+  const count = (outcome: string) => results.filter((r) => r.outcome === outcome).length;
+  return { results, summary: { total: results.length, ready: count('ready'), has_warnings: count('has_warnings'), reassigned: count('reassigned'), cancelled: count('cancelled'), skipped: count('skipped_warnings') + count('not_allowed'), failed: count('failed') }, undo_id: input.action === 'reassign' ? await undo.save('Reassigned appointments') : null };
+}
+
+// ---------- Waitlist suggestions ----------
+
+export async function waitlistMatches(ctx: Ctx, slot: { start: Date; end: Date; staff_id?: string | null; appointment_type_id?: string | null; site_id?: string | null; modality?: string | null }, limit = 10): Promise<Array<WaitlistMatch & { entry: Record<string, unknown> }>> {
+  if (!ctx.can('waitlist_entry.view')) return [];
+  const entries = await query<Record<string, unknown> & { id: string; created_at: Date }>(
+    `select w.*, m.first_name || ' ' || m.last_name as member_name from o_waitlist_entry w join o_member m on m.id = w.member_id and m.deleted_at is null where w.agency_id = $1 and w.deleted_at is null and w.status in ('waiting', 'offered')`, [ctx.agency.id]);
+  const matches = matchWaitlist(entries.map((e) => ({
+    id: e.id, appointment_type_id: e.appointment_type_id as string | null, preferred_staff: e.preferred_staff as string[] | null, preferred_days: e.preferred_days as string[] | null,
+    time_from: e.time_from as string | null, time_to: e.time_to as string | null, earliest_date: e.earliest_date as string | null, latest_date: e.latest_date as string | null,
+    site_id: e.site_id as string | null, modality: e.modality as string | null, urgency: e.urgency as string | null, added_at: e.created_at.getTime(),
+  })), { start: slot.start.getTime(), end: slot.end.getTime(), staff_id: slot.staff_id, appointment_type_id: slot.appointment_type_id, site_id: slot.site_id, modality: slot.modality, tz: ctx.agency.timezone }).slice(0, limit);
+  const seeMembers = ctx.can('member.view');
+  return matches.map((m) => {
+    const e = entries.find((x) => x.id === m.id)!;
+    return { ...m, entry: { id: e.id, member_id: e.member_id, member_name: seeMembers ? e.member_name : null, appointment_type_id: e.appointment_type_id, urgency: e.urgency, status: e.status, preferred_days: e.preferred_days, time_from: e.time_from, time_to: e.time_to, created_at: e.created_at, last_contact_at: e.last_contact_at, days_waiting: Math.max(0, Math.floor((now().getTime() - e.created_at.getTime()) / 86_400_000)) } };
+  });
+}
+
+export { WEEKDAYS, weekdayOf };

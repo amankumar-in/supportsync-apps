@@ -1,0 +1,429 @@
+// Public booking pages, the confirm / cancel link members get, and open-slot offers to the
+// waitlist. Everything here runs without a signed-in person, so each function gives back only
+// what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
+import { randomBytes } from 'node:crypto';
+import { query, transaction } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { AgencyRow, Ctx } from '../../lib/context.js';
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { createRecord, updateRecord } from '../../platform/engine.js';
+import { ensurePersonalCalendar, publicBaseUrl, schedulingSettings } from './access.js';
+import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interval, type WeeklyHours } from './availability.js';
+import { busyFor, holidaysBetween, loadEventRow, TABLE, workingFor, type EventRow } from './events.js';
+import { buildIcs } from './ics.js';
+import { formatWhen, eventLink, messageMember, notifyUsers, toIcsEvent } from './notify.js';
+import { ensureSchedulingTables, queueOutbox } from './tables.js';
+import { isValidTimeZone, localDate, startOfDay } from './tz.js';
+
+interface PageRow {
+  id: string; agency_id: string; name: string; slug: string; description: string | null; staff_ids: string[] | null; program_id: string | null; appointment_type_ids: string[] | null;
+  mode: string; assignment: string; client_rule: string | null; window_days: number | null; min_notice_minutes: number | null; max_per_day: number | null; buffer_before: number | null; buffer_after: number | null;
+  slot_increment: number | null; custom_hours: WeeklyHours | null; time_zone: string | null; questions: Array<{ key: string; label: string; type: string; required: boolean; options?: string[] }> | null; routing: unknown;
+  confirmation_message: string | null; cancel_cutoff_hours: number | null; allow_reschedule: boolean | null; allow_cancel: boolean | null; show_staff_names: boolean | null; languages: string[] | null;
+  branding: Record<string, unknown> | null; translations: unknown; location_type: string | null; site_id: string | null; calendar_id: string | null; active: boolean | null;
+}
+interface TypeRow { id: string; name: string; description: string | null; color: string | null; default_duration: number; modalities: string[] | null; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; max_advance_days: number | null; slot_increment: number | null; default_location_type: string | null; service_code: string | null; place_of_service: string | null; intake_form: string | null; default_reminders: unknown }
+
+/** A stand-in for "the system" when something happens without a signed-in person (an online booking, a member's click). */
+export function systemCtx(agency: AgencyRow, name: string, ip = ''): Ctx {
+  return { user: { id: 'system', name, email: '' }, agency, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} }, role: { id: '', key: 'system', name, record_access: 'all' }, permissions: new Set(), can: () => false, ip, userAgent: 'public' };
+}
+
+async function agencyBySlug(slug: string): Promise<AgencyRow> {
+  const [agency] = await query<AgencyRow>(`select * from agency where slug = $1 and status <> 'suspended'`, [slug]);
+  if (!agency) throw notFound('Booking page');
+  return agency;
+}
+
+async function loadPage(agencySlug: string, pageSlug: string): Promise<{ agency: AgencyRow; page: PageRow; types: TypeRow[] }> {
+  const agency = await agencyBySlug(agencySlug);
+  const [page] = await query<PageRow>(`select * from o_booking_page where agency_id = $1 and slug = $2 and deleted_at is null`, [agency.id, pageSlug.toLowerCase()]);
+  if (!page || page.active === false) throw notFound('Booking page');
+  const ids = page.appointment_type_ids ?? [];
+  const types = ids.length ? await query<TypeRow>(`select * from o_appointment_type where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null and coalesce(status, 'active') = 'active' order by position nulls last, name`, [agency.id, ids]) : [];
+  return { agency, page, types };
+}
+
+interface LinkRow { token: string; booking_page_id: string; member_id: string | null; preset: { appointment_type_id?: string; from?: string; to?: string }; expires_at: Date | null; used_at: Date | null }
+
+async function loadLink(agencyId: string, page: PageRow, token: string | undefined): Promise<LinkRow | null> {
+  if (!token) { if (page.client_rule === 'existing') throw forbidden('This page can only be opened with a personal booking link.'); return null; }
+  await ensureSchedulingTables();
+  const [link] = await query<LinkRow>(`select * from calendar_booking_link where token = $1 and agency_id = $2 and booking_page_id = $3`, [token, agencyId, page.id]);
+  if (!link) throw notFound('Booking link');
+  if (link.used_at) throw conflict('This booking link has already been used.');
+  if (link.expires_at && link.expires_at < now()) throw conflict('This booking link has expired. Ask the agency for a new one.');
+  return link;
+}
+
+/** What a visitor sees before choosing a time. */
+export async function publicPage(agencySlug: string, pageSlug: string, linkToken?: string) {
+  const { agency, page, types } = await loadPage(agencySlug, pageSlug);
+  const link = await loadLink(agency.id, page, linkToken);
+  const staff = page.show_staff_names && page.staff_ids?.length ? await query<{ name: string }>(`select u.name from "user" u where u.id = any($1::text[]) order by u.name`, [page.staff_ids]) : [];
+  return {
+    agency: { name: agency.name, branding: agency.branding ?? {} },
+    page: { title: page.name, description: page.description, mode: page.mode, time_zone: page.time_zone || agency.timezone, questions: page.questions ?? [], routing: page.routing ?? null, languages: page.languages ?? [],
+      branding: page.branding ?? {}, translations: page.translations ?? null, window_days: page.window_days ?? 60, allow_reschedule: page.allow_reschedule !== false, allow_cancel: page.allow_cancel !== false, cancel_cutoff_hours: page.cancel_cutoff_hours ?? 24,
+      location_type: page.location_type, staff: staff.map((s) => s.name), personal_link: Boolean(link) },
+    appointment_types: types.filter((t) => !link?.preset.appointment_type_id || t.id === link.preset.appointment_type_id)
+      .map((t) => ({ id: t.id, name: t.name, description: t.description, color: t.color, duration_minutes: Number(t.default_duration), modalities: t.modalities ?? [] })),
+  };
+}
+
+interface SlotPlan { starts: number[]; byStart: Map<number, string[]>; durationMin: number; type: TypeRow; tz: string }
+
+/** Open start times on a page for one appointment type, and which staff could take each. */
+async function planSlots(agency: AgencyRow, page: PageRow, type: TypeRow, from: Date, to: Date, ignoreEventId?: string): Promise<SlotPlan> {
+  const tz = page.time_zone || agency.timezone;
+  const at = now().getTime();
+  const windowEnd = at + Number(page.window_days ?? 60) * 86_400_000;
+  const start = new Date(Math.max(from.getTime(), at));
+  const end = new Date(Math.min(to.getTime(), windowEnd));
+  const durationMin = Number(type.default_duration);
+  const plan: SlotPlan = { starts: [], byStart: new Map(), durationMin, type, tz };
+  const staffIds = (page.staff_ids ?? []).filter(Boolean);
+  if (!staffIds.length || end <= start) return plan;
+  const pad = 6 * 3_600_000;
+  const working = page.custom_hours ? null : await workingFor(agency.id, staffIds, start, end, agency.timezone);
+  const busy = await busyFor(agency.id, agency.timezone, { staffIds }, new Date(start.getTime() - pad), new Date(end.getTime() + pad), { excludeIds: ignoreEventId ? [ignoreEventId] : [] });
+  const holidays = (await holidaysBetween(agency.id, localDate(start, tz), localDate(end, tz))).filter((h) => h.closed && (!h.site_id || h.site_id === page.site_id));
+  const closed: Interval[] = holidays.map((h) => ({ start: startOfDay(h.date, tz).getTime(), end: startOfDay(h.date, tz).getTime() + 86_400_000 + 3_600_000 }));
+  const booked = page.max_per_day ? await query<{ staff_id: string; start_at: Date }>(
+    `select staff_id, start_at from ${TABLE} where agency_id = $1 and deleted_at is null and booking_page_id = $2 and start_at >= $3 and start_at < $4 and status not in ('cancelled_by_member', 'cancelled_by_agency', 'rescheduled') ${ignoreEventId ? 'and id <> $5' : ''}`,
+    ignoreEventId ? [agency.id, page.id, new Date(start.getTime() - 86_400_000), new Date(end.getTime() + 86_400_000), ignoreEventId] : [agency.id, page.id, new Date(start.getTime() - 86_400_000), new Date(end.getTime() + 86_400_000)]) : [];
+  const want = { appointment_type_id: type.id, program_id: page.program_id, site_id: page.site_id, modality: null };
+  const perStaff = new Map<string, Set<number>>();
+  for (const staff of staffIds) {
+    let blocks: Array<Interval & { block: HoursBlock }>;
+    if (page.custom_hours) blocks = workingBlocks([{ hours: page.custom_hours, time_zone: tz }], {}, start.getTime(), end.getTime(), tz);
+    else blocks = working![staff] ?? [];   // No working hours set means nothing can be booked online for that person.
+    const bookedPerDay: Record<string, number> = {};
+    for (const b of booked) if (b.staff_id === staff) { const d = localDate(b.start_at, tz); bookedPerDay[d] = (bookedPerDay[d] ?? 0) + 1; }
+    const starts = bookingSlots({
+      from: start.getTime(), to: end.getTime(), now: at, tz,
+      working: blocks.filter((b) => blockAllows(b.block, want)).map((b) => ({ start: b.start, end: b.end })),
+      busy: [...busy.filter((b) => b.staff_ids.includes(staff)).map((b) => ({ start: b.start, end: b.end })), ...closed],
+      durationMin, incrementMin: Number(page.slot_increment ?? type.slot_increment ?? durationMin),
+      bufferBeforeMin: Number(page.buffer_before ?? type.buffer_before ?? 0), bufferAfterMin: Number(page.buffer_after ?? type.buffer_after ?? 0),
+      minNoticeMin: Math.max(Number(page.min_notice_minutes ?? 0), Number(type.min_notice_minutes ?? 0)),
+      maxAdvanceDays: type.max_advance_days ? Math.min(Number(type.max_advance_days), Number(page.window_days ?? 60)) : Number(page.window_days ?? 60),
+      maxPerDay: page.max_per_day, bookedPerDay,
+    });
+    perStaff.set(staff, new Set(starts));
+  }
+  const all = new Set<number>();
+  if (page.assignment === 'collective') {
+    for (const s of perStaff.get(staffIds[0]!) ?? []) if (staffIds.every((id) => perStaff.get(id)!.has(s))) { all.add(s); plan.byStart.set(s, staffIds); }
+  } else {
+    const pool = page.assignment === 'one' ? staffIds.slice(0, 1) : staffIds;
+    for (const staff of pool) for (const s of perStaff.get(staff) ?? []) { all.add(s); plan.byStart.set(s, [...(plan.byStart.get(s) ?? []), staff]); }
+  }
+  plan.starts = [...all].sort((a, b) => a - b);
+  return plan;
+}
+
+function range(fromDate: string | undefined, toDate: string | undefined, tz: string): { from: Date; to: Date } {
+  const today = localDate(now(), tz);
+  const first = fromDate && /^\d{4}-\d{2}-\d{2}$/.test(fromDate) && fromDate > today ? fromDate : today;
+  const from = startOfDay(first, tz);
+  let to = toDate && /^\d{4}-\d{2}-\d{2}$/.test(toDate) && toDate >= first ? new Date(startOfDay(toDate, tz).getTime() + 26 * 3_600_000) : new Date(from.getTime() + 31 * 86_400_000);
+  if (to.getTime() - from.getTime() > 62 * 86_400_000) to = new Date(from.getTime() + 62 * 86_400_000);
+  return { from, to };
+}
+
+/** Open times between two dates (at most two months at a time). */
+export async function publicSlots(agencySlug: string, pageSlug: string, input: { type?: string; from?: string; to?: string; link?: string }) {
+  const { agency, page, types } = await loadPage(agencySlug, pageSlug);
+  await loadLink(agency.id, page, input.link);
+  const type = types.find((t) => t.id === input.type) ?? (types.length === 1 ? types[0] : undefined);
+  if (!type) throw badRequest('Choose the kind of appointment.');
+  const tz = page.time_zone || agency.timezone;
+  const { from, to } = range(input.from, input.to, tz);
+  const plan = await planSlots(agency, page, type, from, to);
+  const slots = plan.starts.map((s) => ({ start: new Date(s).toISOString(), end: new Date(s + plan.durationMin * 60000).toISOString() }));
+  return { time_zone: tz, duration_minutes: plan.durationMin, slots, days: [...new Set(plan.starts.map((s) => localDate(s, tz)))] };
+}
+
+const clip = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+
+export interface BookingInput {
+  appointment_type_id?: string; start: string; first_name?: string; last_name?: string; email?: string; phone?: string; answers?: Record<string, unknown>; time_zone?: string; language?: string; link?: string;
+  /** Hidden field real people leave empty. */
+  website?: string;
+}
+
+/** Books an open time: creates a lead (unless a personal link names the member) and the appointment, tentative until staff approve when the page works by request. */
+export async function publicBook(agencySlug: string, pageSlug: string, input: BookingInput, ip: string) {
+  const { agency, page, types } = await loadPage(agencySlug, pageSlug);
+  const link = await loadLink(agency.id, page, input.link);
+  if (input.website) throw badRequest('This booking could not be completed.');
+  const type = types.find((t) => t.id === input.appointment_type_id) ?? (types.length === 1 ? types[0] : undefined);
+  if (!type) throw badRequest('Choose the kind of appointment.');
+  if (link?.preset.appointment_type_id && link.preset.appointment_type_id !== type.id) throw badRequest('This link is for a different kind of appointment.');
+  const start = new Date(input.start);
+  if (Number.isNaN(start.getTime())) throw badRequest('Choose a time.');
+  const firstName = clip(input.first_name, 80); const lastName = clip(input.last_name, 80); const email = clip(input.email, 200).toLowerCase(); const phone = clip(input.phone, 30);
+  if (!link?.member_id) {
+    if (!firstName) throw badRequest('Enter your first name.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !phone) throw badRequest('Enter an email address or a phone number so we can reach you.');
+  }
+  const answers: Record<string, string | boolean> = {};
+  for (const q of page.questions ?? []) {
+    const raw = input.answers?.[q.key];
+    const value = q.type === 'checkbox' ? raw === true : clip(raw, 2000);
+    if (q.required && (value === '' || value === false)) throw badRequest(`Please answer: ${q.label}`);
+    if (q.type === 'dropdown' && value && q.options?.length && !q.options.includes(String(value))) throw badRequest(`Choose one of the options for: ${q.label}`);
+    answers[q.key] = value;
+  }
+  const ctx = systemCtx(agency, 'Online booking', ip);
+  const tz = page.time_zone || agency.timezone;
+
+  // One booking at a time per page, so two people cannot take the same time.
+  const result = await transaction(async (q) => {
+    await q(`select pg_advisory_xact_lock(hashtext($1))`, [`booking:${page.id}`]);
+    const plan = await planSlots(agency, page, type, new Date(start.getTime() - 3_600_000), new Date(start.getTime() + plan0(type) + 3_600_000));
+    const free = plan.byStart.get(start.getTime());
+    if (!free?.length) throw conflict('That time was just taken. Please choose another.');
+    let staffId = free[0]!;
+    if (page.assignment === 'round_robin_equal' && free.length > 1) {
+      const counts = await query<{ staff_id: string; n: number }>(`select staff_id, count(*)::int as n from ${TABLE} where agency_id = $1 and deleted_at is null and booking_page_id = $2 and start_at >= $3 and staff_id = any($4::text[]) group by staff_id`, [agency.id, page.id, new Date(now().getTime() - 30 * 86_400_000), free]);
+      const n = (id: string) => counts.find((c) => c.staff_id === id)?.n ?? 0;
+      staffId = [...free].sort((a, b) => n(a) - n(b))[0]!;
+    }
+    let leadId: string | null = null;
+    if (!link?.member_id) {
+      const lead = await createRecord(ctx, 'lead', { first_name: firstName, last_name: lastName || null, email: email || null, phone: phone || null, status: 'new', source: 'website_form', source_detail: `Booking page: ${page.name}`.slice(0, 250), owner_id: staffId }, { system: true });
+      leadId = lead.id;
+    }
+    const calendarId = page.calendar_id ?? (await ensurePersonalCalendar(ctx, staffId)).id;
+    const others = page.assignment === 'collective' ? free.filter((id) => id !== staffId) : [];
+    const event = await createRecord(ctx, 'calendar_event', {
+      title: link?.member_id ? type.name : `${type.name}: ${[firstName, lastName].filter(Boolean).join(' ')}`.slice(0, 300), kind: 'appointment', calendar_id: calendarId, appointment_type_id: type.id,
+      status: page.mode === 'instant' ? 'scheduled' : 'requested', start_at: start.toISOString(), end_at: new Date(start.getTime() + plan.durationMin * 60000).toISOString(), time_zone: tz,
+      staff_id: staffId, organizer_id: staffId, owner_id: staffId, attendees: others.map((id) => ({ type: 'staff', user_id: id })), member_id: link?.member_id ?? null, lead_id: leadId, program_id: page.program_id,
+      location_type: page.location_type ?? type.default_location_type ?? null, site_id: page.site_id, service_code: type.service_code, place_of_service: type.place_of_service,
+      booking_page_id: page.id, booked_online: true, booking_answers: { answers, time_zone: isValidTimeZone(input.time_zone) ? input.time_zone : null, language: clip(input.language, 20) || null, contact: link?.member_id ? null : { first_name: firstName, last_name: lastName, email, phone } },
+    }, { system: true });
+    if (link) await q(`update calendar_booking_link set used_at = $2 where token = $1`, [link.token, now()]);
+    return { eventId: event.id, staffId, leadId };
+  });
+
+  const row = (await loadEventRow(agency.id, result.eventId))!;
+  const when = formatWhen(row.start_at, tz);
+  await notifyUsers(agency.id, [result.staffId, ...(row.attendees ?? []).map((a) => a.user_id)], { kind: 'booking', title: page.mode === 'instant' ? `New online booking: ${type.name}` : `Booking request to approve: ${type.name}`, body: when.text, link: eventLink(row, agency.timezone) });
+  const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
+  if (email && !link?.member_id) {
+    const ics = buildIcs([toIcsEvent(row, agency.timezone, { title: `${type.name} with ${agency.name}` })], { method: 'PUBLISH', now: now() });
+    await queueOutbox({ agencyId: agency.id, channel: 'email', to: email, subject: page.mode === 'instant' ? `Your appointment with ${agency.name}` : `We received your request — ${agency.name}`, eventId: row.id, kind: 'booking_confirmation', at: now(),
+      body: [`Hello ${firstName},`, '', page.mode === 'instant' ? `Your appointment is booked for ${when.text} (${tz}).` : `We received your request for ${when.text} (${tz}). We will confirm it soon.`, ...(page.confirmation_message ? ['', page.confirmation_message] : []), '', `To change or cancel: ${manage}`].join('\n'),
+      attachments: page.mode === 'instant' ? [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] : [] });
+  } else if (link?.member_id) await messageMember(agency, row, link.member_id, 'created');
+  return { status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: tz, appointment_type: type.name, confirmation_message: page.confirmation_message, manage_token: row.confirm_token, manage_url: manage, ics_url: `/api/public/appointment/${row.confirm_token}/ics`, intake_form: type.intake_form };
+}
+
+const plan0 = (type: TypeRow) => Number(type.default_duration) * 60000;
+
+// ---------- The member's own link: see, confirm, cancel, reschedule ----------
+
+async function byToken(token: string): Promise<{ agency: AgencyRow; row: EventRow; page: PageRow | null }> {
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) throw notFound('Appointment');
+  const [row] = await query<EventRow>(`select * from ${TABLE} where confirm_token = $1 and deleted_at is null`, [token]);
+  if (!row || row.kind !== 'appointment') throw notFound('Appointment');
+  const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [row.agency_id]);
+  const [page] = row.booking_page_id ? await query<PageRow>(`select * from o_booking_page where id = $1 and agency_id = $2`, [row.booking_page_id, row.agency_id]) : [];
+  return { agency: agency!, row, page: page ?? null };
+}
+
+function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | null) {
+  const at = now().getTime();
+  const open = ['requested', 'scheduled', 'confirmed'].includes(row.status) && row.start_at.getTime() > at;
+  const cutoff = page ? Number(page.cancel_cutoff_hours ?? 24) * 3_600_000 : 0;
+  const beforeCutoff = row.start_at.getTime() - at >= cutoff;
+  // Minimum necessary: when, how, and who to call. No program, staff surname, notes or reason for the visit.
+  return {
+    agency: { name: agency.name, phone: agency.phone, branding: agency.branding ?? {} }, status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: row.time_zone || agency.timezone,
+    location_type: row.location_type, confirmed: row.confirmation_status === 'confirmed' || row.status === 'confirmed',
+    can_confirm: open && row.status === 'scheduled', can_cancel: open && (page ? page.allow_cancel !== false && beforeCutoff : true), can_reschedule: open && Boolean(page) && page!.allow_reschedule !== false && beforeCutoff,
+    late_cancel_hours: schedulingSettings(agency).late_cancel_hours,
+  };
+}
+
+export async function publicAppointmentView(token: string) {
+  const { agency, row, page } = await byToken(token);
+  return publicAppointment(agency, row, page);
+}
+
+export async function publicAppointmentIcs(token: string): Promise<string> {
+  const { agency, row } = await byToken(token);
+  return buildIcs([toIcsEvent(row, agency.timezone, { title: `Appointment with ${agency.name}`, minimal: true })], { now: now() });
+}
+
+export async function publicAppointmentAction(token: string, action: 'confirm' | 'cancel' | 'reschedule', input: { reason?: string; start?: string }, ip: string) {
+  const { agency, row, page } = await byToken(token);
+  const view = publicAppointment(agency, row, page);
+  const ctx = systemCtx(agency, 'Member (appointment link)', ip);
+  const at = now();
+  if (action === 'confirm') {
+    if (view.confirmed) return view;
+    if (!view.can_confirm) throw conflict('This appointment can no longer be confirmed online. Please call us.');
+    await updateRecord(ctx, 'calendar_event', row.id, { status: 'confirmed', confirmation_status: 'confirmed', confirmed_at: at.toISOString(), confirmed_via: 'link' }, { system: true });
+    await notifyUsers(agency.id, [row.staff_id], { title: 'Appointment confirmed by the member', body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
+  } else if (action === 'cancel') {
+    if (!view.can_cancel) throw conflict('This appointment can no longer be cancelled online. Please call us.');
+    const late = row.start_at.getTime() - at.getTime() < schedulingSettings(agency).late_cancel_hours * 3_600_000;
+    await updateRecord(ctx, 'calendar_event', row.id, { status: 'cancelled_by_member', cancel_reason: 'member_request', cancel_note: clip(input.reason, 1000) || null, cancelled_at: at.toISOString(), late_cancel: late, confirmation_status: 'declined' }, { system: true, reason: 'Cancelled by the member through their link' });
+    await notifyUsers(agency.id, [row.staff_id], { kind: 'cancellation', title: `Appointment cancelled by the member${late ? ' (late)' : ''}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
+  } else {
+    if (!view.can_reschedule || !page) throw conflict('This appointment can no longer be changed online. Please call us.');
+    const start = new Date(String(input.start));
+    if (Number.isNaN(start.getTime())) throw badRequest('Choose a new time.');
+    const [type] = await query<TypeRow>(`select * from o_appointment_type where id = $1 and agency_id = $2`, [row.appointment_type_id, agency.id]);
+    if (!type) throw conflict('This appointment can no longer be changed online. Please call us.');
+    await transaction(async (q) => {
+      await q(`select pg_advisory_xact_lock(hashtext($1))`, [`booking:${page.id}`]);
+      // Keep the same staff member: only times they have open count.
+      const plan = await planSlots(agency, { ...page, staff_ids: [row.staff_id!], assignment: 'one' }, type, new Date(start.getTime() - 3_600_000), new Date(start.getTime() + plan0(type) + 3_600_000), row.id);
+      if (!plan.byStart.has(start.getTime())) throw conflict('That time is not available. Please choose another.');
+      await updateRecord(ctx, 'calendar_event', row.id, { start_at: start.toISOString(), end_at: new Date(start.getTime() + plan.durationMin * 60000).toISOString(), status: page.mode === 'instant' ? 'scheduled' : 'requested', confirmation_status: 'not_requested', rescheduled_by: 'member' }, { system: true, reason: 'Moved by the member through their link' });
+    });
+    await notifyUsers(agency.id, [row.staff_id], { title: 'Appointment moved by the member', body: `${row.title} · now ${formatWhen(start, agency.timezone).text}`, link: eventLink({ id: row.id, start_at: start }, agency.timezone) });
+  }
+  const fresh = (await loadEventRow(agency.id, row.id))!;
+  return publicAppointment(agency, fresh, page);
+}
+
+/** Open times for moving a booking made on a booking page (same staff member, same kind of appointment). */
+export async function publicRescheduleSlots(token: string, input: { from?: string; to?: string }) {
+  const { agency, row, page } = await byToken(token);
+  if (!page || !publicAppointment(agency, row, page).can_reschedule) throw conflict('This appointment can no longer be changed online. Please call us.');
+  const [type] = await query<TypeRow>(`select * from o_appointment_type where id = $1 and agency_id = $2`, [row.appointment_type_id, agency.id]);
+  if (!type) return { time_zone: agency.timezone, slots: [], days: [] };
+  const tz = page.time_zone || agency.timezone;
+  const { from, to } = range(input.from, input.to, tz);
+  const plan = await planSlots(agency, { ...page, staff_ids: [row.staff_id!], assignment: 'one' }, type, from, to, row.id);
+  return { time_zone: tz, duration_minutes: plan.durationMin, slots: plan.starts.map((s) => ({ start: new Date(s).toISOString(), end: new Date(s + plan.durationMin * 60000).toISOString() })), days: [...new Set(plan.starts.map((s) => localDate(s, tz)))] };
+}
+
+// ---------- Staff side: single-use links, asking for confirmation, analytics ----------
+
+export async function createBookingLink(ctx: Ctx, pageId: string, input: { member_id?: string | null; appointment_type_id?: string | null; expires_in_days?: number }) {
+  await ensureSchedulingTables();
+  const [page] = await query<PageRow>(`select * from o_booking_page where id = $1 and agency_id = $2 and deleted_at is null`, [pageId, ctx.agency.id]);
+  if (!page) throw notFound('Booking page');
+  if (input.member_id) { const [m] = await query(`select 1 from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [input.member_id, ctx.agency.id]); if (!m) throw badRequest('Choose a member from the list.'); }
+  const token = randomBytes(18).toString('base64url');
+  const expires = new Date(now().getTime() + Math.min(Math.max(1, Number(input.expires_in_days ?? 14)), 90) * 86_400_000);
+  await query(`insert into calendar_booking_link (token, agency_id, booking_page_id, member_id, preset, expires_at, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [token, ctx.agency.id, page.id, input.member_id ?? null, JSON.stringify(input.appointment_type_id ? { appointment_type_id: input.appointment_type_id } : {}), expires, ctx.user.id, now()]);
+  return { token, url: `${publicBaseUrl()}/book/${ctx.agency.slug}/${page.slug}?link=${token}`, expires_at: expires.toISOString() };
+}
+
+export const bookingPageUrl = (agencySlug: string, pageSlug: string) => `${publicBaseUrl()}/book/${agencySlug}/${pageSlug}`;
+
+export async function bookingAnalytics(ctx: Ctx, pageId: string, days = 90) {
+  const since = new Date(now().getTime() - days * 86_400_000);
+  const rows = await query<{ status: string; start_at: Date; created_at: Date; rescheduled_by: string | null }>(`select status, start_at, created_at, rescheduled_by from ${TABLE} where agency_id = $1 and booking_page_id = $2 and created_at >= $3 and deleted_at is null`, [ctx.agency.id, pageId, since]);
+  const byHour: Record<string, number> = {}; const byWeekday: Record<string, number> = {};
+  for (const r of rows) {
+    const hour = new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, hour: 'numeric' }).format(r.start_at);
+    const day = new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, weekday: 'long' }).format(r.start_at);
+    byHour[hour] = (byHour[hour] ?? 0) + 1; byWeekday[day] = (byWeekday[day] ?? 0) + 1;
+  }
+  const count = (...statuses: string[]) => rows.filter((r) => statuses.includes(r.status)).length;
+  return { days, bookings: rows.length, waiting_for_approval: count('requested'), cancelled: count('cancelled_by_member', 'cancelled_by_agency'), rescheduled: rows.filter((r) => r.rescheduled_by === 'member').length + count('rescheduled'),
+    completed: count('completed'), no_show: count('no_show'), popular_hours: Object.entries(byHour).sort((a, b) => b[1] - a[1]).map(([hour, n]) => ({ hour, bookings: n })), popular_days: Object.entries(byWeekday).sort((a, b) => b[1] - a[1]).map(([day, n]) => ({ day, bookings: n })) };
+}
+
+// ---------- Waitlist: offer an open slot, first to accept gets it ----------
+
+export interface OfferSlot { start_at: string; end_at: string; staff_id: string; appointment_type_id?: string | null; calendar_id?: string | null; site_id?: string | null; location_type?: string | null }
+
+export async function offerSlot(ctx: Ctx, entryIds: string[], slot: OfferSlot, channel?: 'sms' | 'email') {
+  if (!ctx.can('waitlist_entry.edit')) throw forbidden('Your role does not allow you to work the waitlist.');
+  await ensureSchedulingTables();
+  const start = new Date(slot.start_at); const end = new Date(slot.end_at);
+  if (Number.isNaN(start.getTime()) || end <= start || start <= now()) throw badRequest('Choose an open time in the future.');
+  const entries = await query<{ id: string; member_id: string }>(`select id, member_id from o_waitlist_entry where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null and status in ('waiting', 'offered')`, [ctx.agency.id, entryIds]);
+  const slotKey = `${slot.staff_id}:${start.toISOString()}`;
+  const results: Array<Record<string, unknown>> = [];
+  for (const entry of entries) {
+    const token = randomBytes(18).toString('base64url');
+    const pseudo = { id: null, start_at: start, end_at: end, all_day: false, confirm_token: null, location_type: slot.location_type ?? null, address: null } as unknown as EventRow;
+    const sent = await messageMember(ctx.agency, pseudo, entry.member_id, 'slot_offer', { channel, link: `${publicBaseUrl()}/offer/${token}`, notAfter: start });
+    if (!sent.queued) { results.push({ waitlist_entry_id: entry.id, offered: false, reason: sent.reason }); continue; }
+    await query(`insert into calendar_slot_offer (agency_id, token, waitlist_entry_id, member_id, slot_key, start_at, end_at, staff_id, appointment_type_id, calendar_id, details, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [ctx.agency.id, token, entry.id, entry.member_id, slotKey, start, end, slot.staff_id, slot.appointment_type_id ?? null, slot.calendar_id ?? null, JSON.stringify({ site_id: slot.site_id ?? null, location_type: slot.location_type ?? null }), ctx.user.id, now()]);
+    await updateRecord(ctx, 'waitlist_entry', entry.id, { status: 'offered', offered_at: now().toISOString(), last_contact_at: now().toISOString(), last_contact_note: `Offered ${formatWhen(start, ctx.agency.timezone).text}` }, { system: true });
+    results.push({ waitlist_entry_id: entry.id, offered: true, channel: sent.channel, send_after: sent.send_after });
+  }
+  return { results };
+}
+
+interface OfferRow { id: string; agency_id: string; token: string; waitlist_entry_id: string; member_id: string; slot_key: string; start_at: Date; end_at: Date; staff_id: string; appointment_type_id: string | null; calendar_id: string | null; details: { site_id?: string | null; location_type?: string | null }; status: string; event_id: string | null }
+
+async function offerByToken(token: string): Promise<{ offer: OfferRow; agency: AgencyRow }> {
+  await ensureSchedulingTables();
+  const [offer] = await query<OfferRow>(`select * from calendar_slot_offer where token = $1`, [token]);
+  if (!offer) throw notFound('Offer');
+  const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [offer.agency_id]);
+  return { offer, agency: agency! };
+}
+
+const offerView = (offer: OfferRow, agency: AgencyRow) => ({
+  agency: { name: agency.name, phone: agency.phone, branding: agency.branding ?? {} }, start: offer.start_at.toISOString(), end: offer.end_at.toISOString(), time_zone: agency.timezone,
+  status: offer.status === 'offered' && offer.start_at <= now() ? 'expired' : offer.status,
+});
+
+export async function publicOffer(token: string) {
+  const { offer, agency } = await offerByToken(token);
+  return offerView(offer, agency);
+}
+
+export async function publicAcceptOffer(token: string, ip: string) {
+  const { offer, agency } = await offerByToken(token);
+  if (offer.status !== 'offered') return offerView(offer, agency);
+  if (offer.start_at <= now()) return offerView(offer, agency);
+  const ctx = systemCtx(agency, 'Member (waitlist offer)', ip);
+  const outcome = await transaction(async (q) => {
+    await q(`select pg_advisory_xact_lock(hashtext($1))`, [`offer:${offer.slot_key}`]);
+    const [taken] = await query(`select 1 from calendar_slot_offer where agency_id = $1 and slot_key = $2 and status = 'accepted'`, [agency.id, offer.slot_key]);
+    const busy = taken ? [] : await busyFor(agency.id, agency.timezone, { staffIds: [offer.staff_id], memberIds: [offer.member_id] }, offer.start_at, offer.end_at);
+    if (taken || busy.some((b) => b.start < offer.end_at.getTime() && offer.start_at.getTime() < b.end)) {
+      await query(`update calendar_slot_offer set status = 'filled', answered_at = $2 where id = $1`, [offer.id, now()]);
+      return 'filled' as const;
+    }
+    const [type] = offer.appointment_type_id ? await query<TypeRow>(`select * from o_appointment_type where id = $1 and agency_id = $2`, [offer.appointment_type_id, agency.id]) : [];
+    const calendarId = offer.calendar_id ?? (await ensurePersonalCalendar(ctx, offer.staff_id)).id;
+    const event = await createRecord(ctx, 'calendar_event', {
+      title: type?.name ?? 'Appointment', kind: 'appointment', calendar_id: calendarId, appointment_type_id: offer.appointment_type_id, status: 'confirmed', confirmation_status: 'confirmed', confirmed_at: now().toISOString(), confirmed_via: 'waitlist offer',
+      start_at: offer.start_at.toISOString(), end_at: offer.end_at.toISOString(), staff_id: offer.staff_id, organizer_id: offer.staff_id, owner_id: offer.staff_id, member_id: offer.member_id,
+      site_id: offer.details.site_id ?? null, location_type: offer.details.location_type ?? type?.default_location_type ?? null, service_code: type?.service_code ?? null,
+    }, { system: true, reason: 'Booked from a waitlist offer' });
+    await query(`update calendar_slot_offer set status = 'accepted', answered_at = $2, event_id = $3 where id = $1`, [offer.id, now(), event.id]);
+    await updateRecord(ctx, 'waitlist_entry', offer.waitlist_entry_id, { status: 'booked', booked_event_id: event.id }, { system: true });
+    return event.id;
+  });
+  if (outcome !== 'filled') {
+    // Everyone else who was offered the same time is told it has gone, and goes back to waiting.
+    const others = await query<OfferRow>(`update calendar_slot_offer set status = 'filled', answered_at = $3 where agency_id = $1 and slot_key = $2 and status = 'offered' returning *`, [agency.id, offer.slot_key, now()]);
+    const row = (await loadEventRow(agency.id, outcome))!;
+    for (const other of others) {
+      await updateRecord(ctx, 'waitlist_entry', other.waitlist_entry_id, { status: 'waiting' }, { system: true }).catch(() => undefined);
+      await messageMember(agency, row, other.member_id, 'slot_filled', { start: other.start_at, notAfter: other.start_at });
+    }
+    await notifyUsers(agency.id, [offer.staff_id], { kind: 'booking', title: 'A waitlist member took the open time', body: formatWhen(offer.start_at, agency.timezone).text, link: eventLink(row, agency.timezone) });
+  }
+  const [fresh] = await query<OfferRow>(`select * from calendar_slot_offer where id = $1`, [offer.id]);
+  return offerView(fresh!, agency);
+}
+
+/** Asks the member to confirm an appointment, by text or email, with their personal link. */
+export async function requestConfirmation(ctx: Ctx, row: EventRow, channel?: 'sms' | 'email') {
+  if (row.kind !== 'appointment' || !row.member_id) throw badRequest('Only an appointment with a member can be confirmed this way.');
+  if (!['scheduled', 'requested'].includes(row.status)) throw conflict('This appointment does not need confirming.');
+  if (row.start_at <= now()) throw badRequest('This appointment has already started.');
+  const sent = await messageMember(ctx.agency, row, row.member_id, 'confirm', { channel, notAfter: row.start_at });
+  if (sent.queued) await updateRecord(ctx, 'calendar_event', row.id, { confirmation_status: 'requested', confirmation_requested_at: now().toISOString() }, { system: true });
+  return sent;
+}

@@ -1,0 +1,78 @@
+// Shapes returned by the eligibility API (docs/api/eligibility.md).
+import type { RecordRow } from '../../lib/types';
+
+export type CheckStatus = 'pending' | 'active' | 'inactive' | 'not_found' | 'rejected' | 'payer_unavailable' | 'error' | 'unknown';
+
+export interface Rejection { level: string; code: string; meaning: string; fix: string; retry: boolean; followUpCode: string; followUp: string; requestValid: boolean }
+export interface OtherPayer { name: string; id: string; rank: string; insuranceType: string; policyNumber: string; groupNumber: string; from: string | null; to: string | null; notes: string[] }
+export interface CostShare {
+  kind: 'copay' | 'coinsurance' | 'deductible' | 'out_of_pocket' | 'share_of_cost' | 'limitation';
+  label: string; serviceTypes: string[]; serviceTypeCodes: string[]; amount: number | null; percent: number | null;
+  period: string; coverageLevel: string; inNetwork: string; authorizationRequired: string; notes: string[];
+}
+export interface Summary {
+  status: CheckStatus; headline: string; active: boolean | null;
+  planName: string; insuranceType: string; groupNumber: string; coverageStart: string | null; coverageEnd: string | null;
+  memberId: string; memberName: string; dateOfBirth: string | null;
+  aidCode: string; countyCode: string; shareOfCost: number | null; shareOfCostRemaining: number | null;
+  managedCarePlan: string; primaryCareProvider: string; primaryCareProviderPhone: string;
+  otherPayers: OtherPayer[];
+  medicare: { partA: boolean; partB: boolean; partAStart: string | null; partBStart: string | null; advantagePlan: string } | null;
+  costShares: CostShare[];
+  serviceTypes: Array<{ code: string; label: string; status: 'active' | 'inactive' | 'not_covered' | 'unknown' }>;
+  messages: string[]; rejections: Rejection[];
+  payerName: string; payerId: string; traceNumber: string; payerTraceNumber: string; retryable: boolean;
+}
+export interface Change { type: string; importance: 'important' | 'worth_knowing'; message: string; from?: string | null; to?: string | null }
+
+/** One stored check. List rows carry the same columns without the raw messages. */
+export interface Check extends RecordRow {
+  number: string; member_id: string; payer_id: string | null; coverage_id: string | null; service_date: string | null; service_type: string | null;
+  status: CheckStatus; method: string | null; headline: string | null; plan_name: string | null; managed_care_plan: string | null;
+  coverage_start: string | null; coverage_end: string | null; aid_code: string | null; county_code: string | null; share_of_cost: number | string | null;
+  pcp: string | null; other_coverage: string | null; medicare: boolean | null; trace_number: string | null;
+  reject_code: string | null; reject_reason: string | null; reject_fix: string | null; request_x12?: string | null; response_x12?: string | null;
+  changes: Change[] | null; has_changes: boolean | null; change_summary: string | null; previous_check_id: string | null; task_id: string | null; batch_id: string | null;
+  run_by: string | null; run_at: string | null; run_reason: string | null; attempts: number | null; duration_ms: number | null;
+  evidence_note: string | null; evidence_reference: string | null;
+  status_label?: string; payer_name?: string | null; run_by_name?: string | null;
+}
+
+export interface CheckResult { check: Check; statusLabel: string; summary: Summary | null; changes: Change[]; duplicate?: boolean; taskId?: string | null; previous?: Check | null }
+
+export interface PayerOption { id: string; name: string; shortName: string | null; type: string; transport: string; manual: boolean; simulated: boolean; portalUrl: string | null }
+export interface Options {
+  canRun: boolean; today: string;
+  settings: { recheckDays: number; monthlyRecheck: boolean; defaultServiceTypes: string[]; transport: string };
+  statuses: Array<{ value: string; label: string }>; serviceTypes: Array<{ value: string; label: string }>; benefitCodes: Array<{ value: string; label: string }>;
+  rejectReasons: Array<{ code: string; meaning: string; fix: string }>;
+  payers: PayerOption[];
+  simulator: { notice: string; guide: Array<{ scenario: string; label: string; memberIdEnding: string; lastNameContains: string }> } | null;
+}
+export interface Overview { recheckDays: number; coverages: number; verified: number; not_verified: number; never_checked: number; problems: number; changes_30_days: number; unanswered_7_days: number }
+
+export interface CoverageRow {
+  id: string; payer_id: string | null; payer_name: string | null; plan_name: string | null; member_number_text: string | null; rank: number | null;
+  effective_date: string | null; end_date: string | null; status: string | null; last_verified_on: string | null; last_verified_result: string | null; last_check_id: string | null;
+}
+export interface MemberHistory { memberId: string; coverage: CoverageRow[]; checks: Check[] }
+
+export interface BatchItem { member_id: string; member_name: string; state: 'queued' | 'done' | 'skipped' | 'failed'; check_id: string | null; result: string | null; result_label: string | null; message: string | null; changed: boolean }
+export interface Batch extends RecordRow {
+  number: string; title: string | null; kind: string; status: 'queued' | 'running' | 'completed' | 'completed_with_problems' | 'cancelled';
+  service_date: string | null; payer_id: string | null; total: number; done: number; active_count: number; inactive_count: number; not_found_count: number;
+  failed_count: number; skipped_count: number; changed_count: number; requested_by: string | null; started_at: string | null; finished_at: string | null; items?: BatchItem[];
+}
+export interface BatchDetail { batch: Batch; progress: { total: number; done: number; percent: number; finished: boolean } }
+
+export interface Envelope { senderId: string; receiverId: string; date: string | null; controlNumber: string; usage: string }
+export interface ParseResult {
+  kind: '271' | '999' | 'TA1';
+  summary: Summary | null;
+  parsed: {
+    envelope?: Envelope; structureIssues?: string[];
+    accepted?: boolean; problems?: string[]; group?: { statusLabel: string; included: number | null; received: number | null; accepted: number | null };
+    transactions?: Array<{ controlNumber: string; statusLabel: string; errors: string[] }>;
+    controlNumber?: string; statusLabel?: string; note?: string; noteCode?: string; date?: string | null;
+  };
+}
