@@ -10,6 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { useInvalidateRecords } from '../../lib/records';
 import { useCalActions } from './actions';
 import { calendarApi, errorText, useCalContext } from './api';
+import { confirmPast, whenLabel } from './past';
 import { DayPicker, RecordSelect, StaffSelect, TimeSelect } from './shared';
 import { addDays, dayOf, instantAt, minuteOf, shortDate, type Day } from './time';
 import type { Draft } from './types';
@@ -23,7 +24,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
   const { boot, tz, format, typeById } = useCalContext();
   const { can } = useMeta();
   const actions = useCalActions();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const invalidate = useInvalidateRecords();
   const me = boot?.me;
   const canBook = Boolean(boot?.permissions.calendar_event.create);
@@ -80,6 +81,10 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
     if (kind === 'event' && !title.trim()) { titleRef.current?.focus(); void message.warning('Add a title.'); return; }
     if (kind === 'task' && !title.trim()) { titleRef.current?.focus(); void message.warning('Add a title for the task.'); return; }
     if (kind === 'appointment' && !memberId) { setMemberMissing(true); void message.warning('Choose the member. For a meeting without a member, choose Event.'); return; }
+    if (kind === 'appointment' && !allDay) {
+      const start = new Date(String(payload().start_at));
+      if (start.getTime() < Date.now() && !(await confirmPast(modal, whenLabel(start, tz, format)))) return;
+    }
     setSaving(true);
     try {
       if (kind === 'task') {

@@ -216,8 +216,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         )}
         {event.rescheduled_to_id && <Alert type="info" showIcon className="ss-gap-top" title="This appointment was moved to a new time." action={<Button size="small" onClick={() => void fetchAndShow(event.rescheduled_to_id!, host)}>Open the new one</Button>} />}
         {event.rescheduled_from_id && <Typography.Paragraph type="secondary" className="cal-note">Rescheduled from an earlier time{event.reschedule_reason ? ` (${option('appointment_reschedule_reason', event.reschedule_reason)?.label ?? event.reschedule_reason})` : ''}. <a onClick={() => void fetchAndShow(event.rescheduled_from_id!, host)}>Open the earlier one</a></Typography.Paragraph>}
-        {event.conflict_override_reason && <Typography.Paragraph type="secondary" className="cal-note">Booked over a scheduling warning: {event.conflict_override_reason}</Typography.Paragraph>}
-        {event.booked_online && event.booking_answers ? <BookingAnswers answers={event.booking_answers as BookingAnswerData} /> : null}
+        {event.conflict_override_reason && <Typography.Paragraph type="secondary" className="cal-note">Conflict override: {event.conflict_override_reason}</Typography.Paragraph>}
+        {event.booked_online && event.booking_answers ? <BookingAnswers answers={event.booking_answers as BookingAnswerData} pageId={event.booking_page_id ?? null} /> : null}
         {typeof event.lead_id === 'string' && <Row icon={<UserOutlined />}><Link to={`/o/lead/${event.lead_id}`} onClick={onClose}>Open the lead created by this booking</Link></Row>}
         {amGuest && <RsvpBar event={event} guest={amGuest} />}
         {isAppointment && event.member_id && event.can_edit && <Delivery event={event} />}
@@ -237,13 +237,21 @@ interface BookingAnswerData {
   answers?: Record<string, unknown>; labelled?: Array<{ key: string; label: string; value: unknown }>; ok_text?: boolean; language?: string | null; time_zone?: string | null;
   contact?: { first_name?: string; last_name?: string; email?: string; phone?: string; date_of_birth?: string | null; cin?: string | null; health_plan?: string | null } | null;
 }
+/** "es", "es-MX" and "en-GB" read as Spanish and English; anything else by its name in English. */
+const languageName = (tag: string) => {
+  const base = tag.toLowerCase().split(/[-_]/)[0] ?? tag;
+  try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(base) ?? tag; } catch { return tag; }
+};
 const bookerName = (a: BookingAnswerData | null | undefined) => [a?.contact?.first_name, a?.contact?.last_name].filter(Boolean).join(' ') || null;
 const show = (v: unknown) => (v === true ? 'Yes' : v === false ? 'No' : v === null || v === undefined || v === '' ? '—' : String(v));
 
 /** What the person typed on the booking page: their contact details and answers, with the questions' own wording. */
-function BookingAnswers({ answers }: { answers: BookingAnswerData }) {
+function BookingAnswers({ answers, pageId }: { answers: BookingAnswerData; pageId: string | null }) {
   const c = answers.contact;
-  const list = answers.labelled ?? Object.entries(answers.answers ?? {}).map(([key, value]) => ({ key, label: key, value }));
+  // Bookings made before the wording was saved with the answers take it from the booking page's current questions.
+  const page = useRecord('booking_page', !answers.labelled && pageId ? pageId : undefined);
+  const wording = new Map(((page.data?.questions as Array<{ key: string; label: string }> | undefined) ?? []).map((q) => [q.key, q.label]));
+  const list = answers.labelled ?? Object.entries(answers.answers ?? {}).map(([key, value]) => ({ key, label: wording.get(key) ?? 'Answer', value }));
   return (
     <div className="cal-booking-answers">
       <Typography.Text strong>From the booking page</Typography.Text>
@@ -254,7 +262,7 @@ function BookingAnswers({ answers }: { answers: BookingAnswerData }) {
         {c?.date_of_birth && <div><dt>Date of birth</dt><dd>{c.date_of_birth}</dd></div>}
         {c?.cin && <div><dt>Medi-Cal ID</dt><dd>{c.cin}</dd></div>}
         {c?.health_plan && <div><dt>Health plan</dt><dd>{c.health_plan}</dd></div>}
-        {answers.language && <div><dt>Language</dt><dd>{answers.language === 'es' ? 'Spanish' : answers.language === 'en' ? 'English' : answers.language}</dd></div>}
+        {answers.language && <div><dt>Preferred language</dt><dd>{languageName(answers.language)}</dd></div>}
         {list.map((q) => <div key={q.key}><dt>{q.label}</dt><dd>{show(q.value)}</dd></div>)}
       </dl>
     </div>

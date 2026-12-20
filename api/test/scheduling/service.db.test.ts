@@ -243,6 +243,23 @@ describe.skipIf(!url)('scheduling with a database', () => {
     setNow('2027-02-25T18:00:00Z');
   });
 
+  it('keeps units used before go-live: units used is that figure plus counted charges', async () => {
+    const payer = await make('payer', { name: 'ZZTEST Prior Plan', payer_id: 'ZZ002', type: 'medi_cal_mcp' });
+    const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-06-30', units_authorized: 3, units_used_prior: 1, service_code: 'G9008' });
+    expect(Number(auth.units_used)).toBe(1);
+    const changed = await engine.updateRecord(admin, 'authorization', auth.id, { units_used_prior: 2 });
+    expect(Number(changed.units_used)).toBe(2);
+    // A recount from charges (there are none yet) keeps the prior figure instead of resetting to zero.
+    const { recomputeAuthorization } = await import('../../src/modules/billing/lines.js');
+    await recomputeAuthorization(admin, auth.id);
+    const [row] = await db.query<{ units_used: string }>(`select units_used from o_authorization where id = $1`, [auth.id]);
+    expect(Number(row!.units_used)).toBe(2);
+    const base = { kind: 'appointment', title: 'Authorized visit', member_id: memberId, authorization_id: auth.id, start_at: at(15, 8), end_at: at(15, 9) };
+    // Two of three used: one more one-unit visit fits.
+    const error = await actions.createEvent(admin, base).then((r) => { void actions.deleteEvent(admin, String(r.event!.id)); return null; }, (e) => e);
+    expect(((error?.warnings ?? []) as any[]).filter((w) => w.code === 'authorization')).toHaveLength(0);
+  });
+
   it('counts booked visits against an authorization, so it cannot be overbooked, including repeating ones', async () => {
     const payer = await make('payer', { name: 'ZZTEST Plan', payer_id: 'ZZ001', type: 'medi_cal_mcp' });
     const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-06-30', units_authorized: 3, service_code: 'G9008' });
@@ -346,6 +363,25 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(JSON.stringify(view)).not.toMatch(/Ana|Caller|Housing/);
     expect(await booking.publicAppointmentAction(booked.manage_token as string, 'cancel', { reason: 'Found help elsewhere' }, '203.0.113.9')).toMatchObject({ status: 'cancelled_by_member', can_cancel: false });
     await expect(booking.publicAppointmentView('not-a-real-token-000000000')).rejects.toThrow(/not found/);
+    setNow('2027-02-25T18:00:00Z');
+  });
+
+  it('saving a booking page with no special hours keeps its open times, and stores languages as codes', async () => {
+    const page = await make('booking_page', { name: 'Zztest hours page', slug: 'zztest-hours', staff_ids: [ana.user.id], appointment_type_ids: [typeId], mode: 'instant', assignment: 'one', min_notice_minutes: 0, slot_increment: 60, window_days: 30, languages: ['English', 'Spanish'] });
+    setNow(at(1, 7));
+    const before = await booking.publicSlots(agencySlug, 'zztest-hours', { type: typeId, from: '2027-03-02', to: '2027-03-02' });
+    expect(before.slots.length).toBeGreaterThan(0);
+    // The editor used to send an empty week, which switched online booking off without a word.
+    await engine.updateRecord(admin, 'booking_page', page.id, { custom_hours: {}, languages: ['en', 'es', 'English'] });
+    const [row] = await db.query<{ custom_hours: unknown; languages: string[] }>(`select custom_hours, languages from o_booking_page where id = $1`, [page.id]);
+    expect(row!.custom_hours).toBeNull();
+    expect(row!.languages).toEqual(['en', 'es']);
+    const after = await booking.publicSlots(agencySlug, 'zztest-hours', { type: typeId, from: '2027-03-02', to: '2027-03-02' });
+    expect(after.slots.map((s) => s.start)).toEqual(before.slots.map((s) => s.start));
+    expect((await booking.publicPage(agencySlug, 'zztest-hours')).page.languages).toEqual(['en', 'es']);
+    // A page saved earlier with an empty week still offers each person's working hours.
+    await db.query(`update o_booking_page set custom_hours = '{}'::jsonb where id = $1`, [page.id]);
+    expect((await booking.publicSlots(agencySlug, 'zztest-hours', { type: typeId, from: '2027-03-02', to: '2027-03-02' })).slots.length).toBe(before.slots.length);
     setNow('2027-02-25T18:00:00Z');
   });
 

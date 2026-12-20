@@ -12,6 +12,7 @@ import { calendarApi, errorText, fetchEvent, useCalContext, useFreeBusy } from '
 import { cv, cx } from './dyncss';
 import type { EditorTarget } from './host';
 import { buildRule, describe, parseRule, presets, BYDAY, type Rule } from './recurrence';
+import { confirmPast, whenLabel } from './past';
 import { ColorSwatches, DayPicker, RecordSelect, RemindersEditor, StaffAvatar, StaffSelect, TimeSelect, ZoneSelect } from './shared';
 import { addDays, clock, dayOf, instantAt, longDate, minuteOf, shortDate, timeRange, today as todayIn, weekday, zoneLabel, type Day } from './time';
 import type { Attendee, CalEvent, Reminder, Scope } from './types';
@@ -167,6 +168,9 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
     if (backwards) { setError('The end must be after the start.'); return; }
     if (v.kind === 'event' && !v.title.trim()) { setError('Add a title.'); titleRef.current?.focus(); return; }
     if (isAppt && !v.member_id && !v.is_group) { setError('Choose the member this appointment is for. For a meeting without a member, choose Event.'); return; }
+    // A new appointment in the past, or one moved into the past, is usually a wrong date. Ask once; late entries are still allowed.
+    const movedIntoPast = isAppt && !v.all_day && startAt.getTime() < Date.now() && (!event || new Date(String(event.start_at)).getTime() !== startAt.getTime());
+    if (movedIntoPast && !(await confirmPast(modal, whenLabel(startAt, shownTz, format)))) return;
     setSaving(true);
     try {
       let scope: Scope | undefined;

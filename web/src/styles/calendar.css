@@ -525,3 +525,6 @@
   .cal-quick-kinds.ant-segmented .ant-segmented-group { flex-wrap: wrap; }
 }
 .cal-quick-kinds.ant-segmented .ant-segmented-group { flex-wrap: wrap; row-gap: 2px; }
+
+/* Booking page cards are titled with the page name, which reads as a name, not a section heading. */
+.calf-page-card .ant-card-head-title { font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--ant-color-text); }

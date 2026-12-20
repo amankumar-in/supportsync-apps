@@ -3,6 +3,7 @@
 // booking pages. The calendar screens use /api/calendar/* (routes/calendar.ts); these definitions
 // give every record the standard list, form, history, import/export and customisation.
 import { badRequest } from '../lib/errors.js';
+import { bookingLanguages } from '../lib/booking-language.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
 import { calendarRowFilter, canManageOthers, eventRowFilter } from '../modules/scheduling/access.js';
 import { validateBlock, validateHours } from '../modules/scheduling/availability.js';
@@ -177,7 +178,10 @@ defineObject({
         if (!next.slug || String(next.slug).length < 3) throw badRequest('The link name needs at least 3 letters or numbers.');
       }
       if (next.time_zone && !isValidTimeZone(next.time_zone)) throw badRequest('Choose a valid time zone.');
+      // An empty week is not a schedule: store null so the page falls back to each person's working hours instead of offering nothing.
+      if (next.custom_hours !== undefined && next.custom_hours !== null && typeof next.custom_hours === 'object' && !Array.isArray(next.custom_hours) && Object.keys(next.custom_hours as object).length === 0) next.custom_hours = null;
       if (next.custom_hours !== undefined && next.custom_hours !== null) { try { next.custom_hours = validateHours(next.custom_hours); } catch (error) { throw badRequest((error as Error).message); } }
+      if (next.languages !== undefined && next.languages !== null) next.languages = bookingLanguages(next.languages);
       for (const key of ['staff_ids', 'appointment_type_ids']) {
         if (next[key] !== undefined && next[key] !== null && (!Array.isArray(next[key]) || (next[key] as unknown[]).some((v) => typeof v !== 'string'))) throw badRequest('Choose records from the list.');
       }

@@ -222,7 +222,7 @@ function ConflictDialog({ state, tz }: { state: ConflictState; tz: string }) {
   const dayFromKey = (key: string) => `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
   return (
     <Modal
-      open centered title={<span><ExclamationCircleFilled className="cal-warn-icon" /> {state.warnings.length === 1 ? 'There is a scheduling conflict' : `There are ${state.warnings.length} scheduling conflicts`}</span>}
+      open centered title={<span><ExclamationCircleFilled className="cal-warn-icon" /> {new Set(state.warnings.map((w) => `${w.occurrence ?? ''}|${w.message}`)).size === 1 ? 'There is a scheduling conflict' : `There are ${new Set(state.warnings.map((w) => `${w.occurrence ?? ''}|${w.message}`)).size} scheduling conflicts`}</span>}
       onCancel={() => state.resolve(null)} destroyOnHidden width={560}
       footer={[
         <Button key="back" onClick={() => state.resolve(null)}>Go back</Button>,
@@ -231,7 +231,7 @@ function ConflictDialog({ state, tz }: { state: ConflictState; tz: string }) {
       ]}
     >
       <List
-        size="small" className="cal-conflict-list" dataSource={state.warnings}
+        size="small" className="cal-conflict-list" dataSource={state.warnings.filter((w, i, all) => all.findIndex((x) => x.message === w.message && x.occurrence === w.occurrence) === i)}
         renderItem={(w) => <List.Item><span>{w.occurrence ? <strong>{shortDate(dayFromKey(w.occurrence))}: </strong> : null}{w.message}</span></List.Item>}
       />
       {state.canOverride ? (

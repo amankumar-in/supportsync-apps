@@ -309,13 +309,13 @@ defineObject({
     pick('type', 'Type', 'auth_type', { default: 'initial' }), pick('status', 'Status', 'auth_status', { default: 'draft', required: true }),
     text('plan_reference', 'Payer reference number', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs' }), text('modifiers', 'Modifiers'), text('diagnosis_code', 'Diagnosis code', { format: 'icd10' }),
     date('requested_on', 'Requested on'), date('decision_on', 'Decision date'), date('start_date', 'Valid from'), date('end_date', 'Valid until'),
-    num('units_authorized', 'Units approved', { min: 0 }), num('units_used', 'Units used', { readOnly: true, default: 0 }), text('unit_type', 'Unit'),
+    num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Units used before go-live', { min: 0, help: 'Units already used under this authorization before it was tracked here, for example in the previous EHR. Added to units used.' }), num('units_used', 'Units used', { readOnly: true, default: 0, help: 'Units used before go-live plus units on counted charges.' }), text('unit_type', 'Unit'),
     date('renewal_due', 'Start renewal by'), text('submitted_via', 'Sent through'), text('denial_reason', 'Reason denied', { visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
     area('notes', 'Notes'),
   ],
   sections: [
     { key: 'main', label: 'Authorization', columns: 3, fields: ['number', 'member_id', 'episode_id', 'payer_id', 'program_id', 'type', 'status', 'plan_reference'] },
-    { key: 'service', label: 'Service', columns: 3, fields: ['service_code', 'modifiers', 'diagnosis_code', 'units_authorized', 'units_used', 'unit_type'] },
+    { key: 'service', label: 'Service', columns: 3, fields: ['service_code', 'modifiers', 'diagnosis_code', 'units_authorized', 'units_used_prior', 'units_used', 'unit_type'] },
     { key: 'dates', label: 'Dates', columns: 3, fields: ['requested_on', 'decision_on', 'start_date', 'end_date', 'renewal_due', 'submitted_via', 'denial_reason', 'notes'] },
   ],
   listColumns: ['number', 'member_id', 'payer_id', 'type', 'status', 'plan_reference', 'start_date', 'end_date', 'units_authorized', 'units_used', 'renewal_due'],
@@ -324,6 +324,12 @@ defineObject({
       const start = (next.start_date ?? existing?.start_date) as string | undefined;
       const end = (next.end_date ?? existing?.end_date) as string | undefined;
       if (start && end && end < start) throw badRequest('The authorization cannot end before it starts.');
+      // Units used is prior use plus counted charges; keep it in step when the prior figure is entered or changed.
+      if (next.units_used_prior !== undefined) {
+        const prior = Number(next.units_used_prior ?? 0);
+        const before = Number(existing?.units_used_prior ?? 0);
+        next.units_used = Math.round((Number(existing?.units_used ?? 0) - before + prior) * 100) / 100;
+      }
     },
   },
 });

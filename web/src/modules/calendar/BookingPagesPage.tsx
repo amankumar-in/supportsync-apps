@@ -58,6 +58,13 @@ export function BookingPagesPage() {
   );
 }
 
+/** Stored languages as the two codes the public page understands; older pages may hold the names. A page always offers English. */
+const pageLanguages = (value: unknown): string[] => {
+  const list = (Array.isArray(value) ? value : []).map((v) => String(v).trim().toLowerCase());
+  const codes = new Set(list.map((v) => (v === 'es' || v.startsWith('es-') || v === 'spanish' || v === 'español' || v === 'espanol' ? 'es' : v === 'en' || v.startsWith('en-') || v === 'english' ? 'en' : null)).filter(Boolean));
+  return ['en', ...(codes.has('es') ? ['es'] : [])];
+};
+
 function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () => void; onSaved: () => void }) {
   const { boot, format } = useCalContext();
   const { picklist } = useMeta();
@@ -77,14 +84,15 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
     if (customHours && hoursProblem(customHours)) { void message.error(hoursProblem(customHours)!); return; }
     setSaving(true);
     try {
-      const body = { ...v, questions: qs, custom_hours: customHours ?? {} };
+      // No special hours is stored as null, which means each person's working hours. An empty object would mean no open times at all.
+      const body = { ...v, questions: qs, custom_hours: customHours };
       if (id) await api(`/api/o/booking_page/${id}`, { method: 'PATCH', json: body }); else await api('/api/o/booking_page', { json: body });
       invalidate(); void message.success('Booking page saved'); onSaved();
     } catch (e) { void message.error(errorText(e)); } finally { setSaving(false); }
   };
   const remove = () => modal.confirm({ title: 'Delete this booking page?', content: 'Its link stops working. Appointments already booked stay.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/o/booking_page/${id}`, { method: 'DELETE' }); invalidate(); onSaved(); } });
   if (id && (record.isPending || !loaded)) return <Drawer open onClose={onClose} size={720}><Skeleton active /></Drawer>;
-  const initial = { mode: 'instant', assignment: 'one', client_rule: 'anyone', window_days: 30, min_notice_minutes: 240, slot_increment: 30, allow_reschedule: true, allow_cancel: true, show_staff_names: true, active: true, cancel_cutoff_hours: 24, offer_text_consent: true, languages: ['en', 'es'], ...loaded };
+  const initial = { mode: 'instant', assignment: 'one', client_rule: 'anyone', window_days: 30, min_notice_minutes: 240, slot_increment: 30, allow_reschedule: true, allow_cancel: true, show_staff_names: true, active: true, cancel_cutoff_hours: 24, offer_text_consent: true, ...loaded, languages: id ? pageLanguages(loaded?.languages) : ['en', 'es'] };
   return (
     <Drawer open onClose={onClose} size={760} title={id ? 'Edit booking page' : 'New booking page'} destroyOnHidden
       extra={<Space>{id && <Button danger icon={<DeleteOutlined />} onClick={remove}>Delete</Button>}<Button type="primary" loading={saving} onClick={() => void save()}>Save</Button></Space>}>
@@ -105,7 +113,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
         </Row>
         <Row gutter={16}>
           <Col xs={24} md={12}><Form.Item name="client_rule" label="Who may book"><Select options={opts('booking_client_rule').length ? opts('booking_client_rule') : [{ value: 'anyone', label: 'Anyone' }, { value: 'new', label: 'New people only' }, { value: 'existing', label: 'Existing members only (personal link)' }]} /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="program_id" label="Program (optional)"><RecordSelect object="program" placeholder="Program" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="program_id" label="Program"><RecordSelect object="program" placeholder="Program" /></Form.Item></Col>
         </Row>
         <Typography.Title level={5}>When</Typography.Title>
         <Row gutter={16}>

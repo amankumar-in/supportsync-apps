@@ -12,8 +12,13 @@ import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interva
 import { busyFor, holidaysBetween, loadEventRow, TABLE, workingFor, type EventRow } from './events.js';
 import { buildIcs } from './ics.js';
 import { formatWhen, eventLink, messageMember, notifyUsers, toIcsEvent } from './notify.js';
+import { tidyStops } from './message-language.js';
 import { ensureSchedulingTables, queueOutbox } from './tables.js';
 import { isValidTimeZone, localDate, startOfDay } from './tz.js';
+import { bookingLanguage, bookingLanguages } from '../../lib/booking-language.js';
+
+/** A page's own hours count only when at least one day is listed; an empty object (from older saves) means each person's working hours. */
+const hasHours = (hours: WeeklyHours | null | undefined): boolean => Boolean(hours && typeof hours === 'object' && Object.keys(hours).length > 0);
 
 interface PageRow {
   id: string; agency_id: string; name: string; slug: string; description: string | null; staff_ids: string[] | null; program_id: string | null; appointment_type_ids: string[] | null;
@@ -68,7 +73,7 @@ export async function publicPage(agencySlug: string, pageSlug: string, linkToken
   const staff = page.show_staff_names && page.staff_ids?.length ? await query<{ name: string }>(`select u.name from "user" u where u.id = any($1::text[]) order by u.name`, [page.staff_ids]) : [];
   return {
     agency: { name: agency.name, branding: agency.branding ?? {} },
-    page: { title: page.name, description: page.description, mode: page.mode, time_zone: page.time_zone || agency.timezone, questions: page.questions ?? [], routing: page.routing ?? null, languages: page.languages ?? [],
+    page: { title: page.name, description: page.description, mode: page.mode, time_zone: page.time_zone || agency.timezone, questions: page.questions ?? [], routing: page.routing ?? null, languages: bookingLanguages(page.languages),
       branding: page.branding ?? {}, translations: page.translations ?? null, window_days: page.window_days ?? 60, allow_reschedule: page.allow_reschedule !== false, allow_cancel: page.allow_cancel !== false, cancel_cutoff_hours: page.cancel_cutoff_hours ?? 24,
       location_type: page.location_type, staff: staff.map((s) => s.name), personal_link: Boolean(link),
       ask_date_of_birth: Boolean(page.ask_date_of_birth), ask_medi_cal_id: Boolean(page.ask_medi_cal_id), ask_health_plan: Boolean(page.ask_health_plan), require_phone: Boolean(page.require_phone), offer_text_consent: page.offer_text_consent !== false },
@@ -95,7 +100,7 @@ async function planSlots(agency: AgencyRow, page: PageRow, type: TypeRow, from: 
   // grid of start times is the same whatever window is asked for.
   const dayStart = startOfDay(localDate(start, tz), tz);
   const dayEnd = new Date(startOfDay(localDate(end.getTime() - 1, tz), tz).getTime() + 25 * 3_600_000);
-  const working = page.custom_hours ? null : await workingFor(agency.id, staffIds, dayStart, dayEnd, agency.timezone);
+  const working = hasHours(page.custom_hours) ? null : await workingFor(agency.id, staffIds, dayStart, dayEnd, agency.timezone);
   const busy = await busyFor(agency.id, agency.timezone, { staffIds }, new Date(start.getTime() - pad), new Date(end.getTime() + pad), { excludeIds: ignoreEventId ? [ignoreEventId] : [] });
   const holidays = (await holidaysBetween(agency.id, localDate(start, tz), localDate(end, tz))).filter((h) => h.closed && (!h.site_id || h.site_id === page.site_id));
   const closed: Interval[] = holidays.map((h) => ({ start: startOfDay(h.date, tz).getTime(), end: startOfDay(h.date, tz).getTime() + 86_400_000 + 3_600_000 }));
@@ -106,7 +111,7 @@ async function planSlots(agency: AgencyRow, page: PageRow, type: TypeRow, from: 
   const perStaff = new Map<string, Set<number>>();
   for (const staff of staffIds) {
     let blocks: Array<Interval & { block: HoursBlock }>;
-    if (page.custom_hours) blocks = workingBlocks([{ hours: page.custom_hours, time_zone: tz }], {}, dayStart.getTime(), dayEnd.getTime(), tz);
+    if (hasHours(page.custom_hours)) blocks = workingBlocks([{ hours: page.custom_hours!, time_zone: tz }], {}, dayStart.getTime(), dayEnd.getTime(), tz);
     else blocks = working![staff] ?? [];   // No working hours set means nothing can be booked online for that person.
     const bookedPerDay: Record<string, number> = {};
     for (const b of booked) if (b.staff_id === staff) { const d = localDate(b.start_at, tz); bookedPerDay[d] = (bookedPerDay[d] ?? 0) + 1; }
@@ -227,25 +232,36 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       status: page.mode === 'instant' ? 'scheduled' : 'requested', start_at: start.toISOString(), end_at: new Date(start.getTime() + plan.durationMin * 60000).toISOString(), time_zone: tz,
       staff_id: staffId, organizer_id: staffId, owner_id: staffId, attendees: others.map((id) => ({ type: 'staff', user_id: id })), member_id: link?.member_id ?? null, lead_id: leadId, program_id: page.program_id,
       location_type: page.location_type ?? type.default_location_type ?? null, site_id: page.site_id, service_code: type.service_code, place_of_service: type.place_of_service,
-      booking_page_id: page.id, booked_online: true, booking_answers: { answers, labelled: (page.questions ?? []).map((q) => ({ key: q.key, label: q.label, value: answers[q.key] ?? null })), ok_text: input.ok_text === true, time_zone: isValidTimeZone(input.time_zone) ? input.time_zone : null, language: clip(input.language, 20) || null, contact: link?.member_id ? null : { first_name: firstName, last_name: lastName, email, phone, date_of_birth: dob || null, cin: cin || null, health_plan: healthPlan || null } },
+      booking_page_id: page.id, booked_online: true, booking_answers: { answers, labelled: (page.questions ?? []).map((q) => ({ key: q.key, label: q.label, value: answers[q.key] ?? null })), ok_text: input.ok_text === true, time_zone: isValidTimeZone(input.time_zone) ? input.time_zone : null, language: bookingLanguage(input.language) ?? (clip(input.language, 20) || null), contact: link?.member_id ? null : { first_name: firstName, last_name: lastName, email, phone, date_of_birth: dob || null, cin: cin || null, health_plan: healthPlan || null } },
     }, { system: true });
     if (link) await q(`update calendar_booking_link set used_at = $2 where token = $1`, [link.token, now()]);
     return { eventId: event.id, staffId, leadId };
   });
 
   const row = (await loadEventRow(agency.id, result.eventId))!;
-  const when = formatWhen(row.start_at, tz);
-  await notifyUsers(agency.id, [result.staffId, ...(row.attendees ?? []).map((a) => a.user_id)], { kind: 'booking', title: page.mode === 'instant' ? `New online booking: ${type.name}` : `Booking request to approve: ${type.name}`, body: when.text, link: eventLink(row, agency.timezone) });
+  // The booker reads the time in the zone they picked on the page, with the zone named.
+  const bookerTz = isValidTimeZone(input.time_zone) ? input.time_zone! : tz;
+  const bookerLang = bookingLanguage(input.language) ?? 'en';
+  const when = formatWhen(row.start_at, bookerTz, false, bookerLang, true);
+  await notifyUsers(agency.id, [result.staffId, ...(row.attendees ?? []).map((a) => a.user_id)], { kind: 'booking', title: page.mode === 'instant' ? `New online booking: ${type.name}` : `Booking request to approve: ${type.name}`, body: formatWhen(row.start_at, agency.timezone).text, link: eventLink(row, agency.timezone) });
   const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
   if (email && !link?.member_id) {
     const ics = buildIcs([toIcsEvent(row, agency.timezone, { title: `${type.name} with ${agency.name}` })], { method: 'PUBLISH', now: now() });
-    await queueOutbox({ agencyId: agency.id, channel: 'email', to: email, subject: page.mode === 'instant' ? `Your appointment with ${agency.name}` : `We received your request — ${agency.name}`, eventId: row.id, kind: 'booking_confirmation', at: now(),
-      body: [`Hello ${firstName},`, '', page.mode === 'instant' ? `Your appointment is booked for ${when.text} (${tz}).` : `We received your request for ${when.text} (${tz}). We will confirm it soon.`, ...(page.confirmation_message ? ['', page.confirmation_message] : []), '', `To change or cancel: ${manage}`].join('\n'),
-      attachments: page.mode === 'instant' ? [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] : [] });
+    const es = bookerLang === 'es';
+    const instant = page.mode === 'instant';
+    await queueOutbox({ agencyId: agency.id, channel: 'email', to: email, eventId: row.id, kind: 'booking_confirmation', at: now(),
+      subject: es ? (instant ? `Su cita con ${agency.name}` : `Recibimos su solicitud — ${agency.name}`) : instant ? `Your appointment with ${agency.name}` : `We received your request — ${agency.name}`,
+      body: [es ? `Hola ${firstName}:` : `Hello ${firstName},`, '',
+        es ? (instant ? `Su cita quedó programada para el ${when.text}.` : `Recibimos su solicitud para el ${when.text}. Le confirmaremos pronto.`) : instant ? `Your appointment is booked for ${when.text}.` : `We received your request for ${when.text}. We will confirm it soon.`,
+        ...(page.confirmation_message ? ['', page.confirmation_message] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`].map(tidyStops).join('\n'),
+      attachments: instant ? [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] : [] });
   } else if (link?.member_id) await messageMember(agency, row, link.member_id, 'created');
   if (phone && input.ok_text === true && !link?.member_id) {
+    const es = bookerLang === 'es';
     await queueOutbox({ agencyId: agency.id, channel: 'sms', to: phone, eventId: row.id, kind: 'booking_confirmation', at: now(),
-      body: page.mode === 'instant' ? `${agency.name}: you're booked for ${when.text}. Change or cancel: ${manage}` : `${agency.name}: we got your request for ${when.text} and will confirm soon. ${manage}` });
+      body: tidyStops(page.mode === 'instant'
+        ? (es ? `${agency.name}: su cita quedó programada para el ${when.text}. Para cambiar o cancelar: ${manage}` : `${agency.name}: you're booked for ${when.text}. Change or cancel: ${manage}`)
+        : (es ? `${agency.name}: recibimos su solicitud para el ${when.text} y le confirmaremos pronto. ${manage}` : `${agency.name}: we got your request for ${when.text} and will confirm soon. ${manage}`)) });
   }
   return { status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: tz, appointment_type: type.name, confirmation_message: page.confirmation_message, manage_token: row.confirm_token, manage_url: manage, ics_url: `/api/public/appointment/${row.confirm_token}/ics`, intake_form: type.intake_form };
 }

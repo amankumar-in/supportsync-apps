@@ -308,7 +308,9 @@ async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknow
   if (options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in data)) {
     warnings = await conflictsFor(ctx, candidatesOf(ctx, after, { excludeId: row.id, seriesId: conflictOptions.seriesId ?? (row.rrule ? row.id : null) }));
     enforceWarnings(ctx, warnings, options);
+    // The note on the entry describes the current time and people: an earlier override no longer applies once nothing conflicts.
     if (warnings.length) Object.assign(data, { conflict_override_reason: options.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
+    else if (row.conflict_override_reason) Object.assign(data, { conflict_override_reason: null, conflict_override_by: null });
   }
   await undo.touch(row.id);
   await save(ctx, row.id, data, warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${warnings.length} warnings`}: ${options.override_reason!.trim()}` : undefined, options.version);

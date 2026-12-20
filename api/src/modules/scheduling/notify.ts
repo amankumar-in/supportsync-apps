@@ -22,9 +22,9 @@ export async function notifyUsers(agencyId: string, userIds: Array<string | null
 }
 
 export { formatWhen, messageLanguage } from './message-language.js';
-import { formatWhen, messageLanguage } from './message-language.js';
+import { formatWhen, messageLanguage, tidyStops } from './message-language.js';
 
-export const renderTemplate = (template: string, fields: Record<string, string>) => template.replace(/\{(\w+)\}/g, (whole, key: string) => (key in fields ? fields[key]! : whole));
+export const renderTemplate = (template: string, fields: Record<string, string>) => tidyStops(template.replace(/\{(\w+)\}/g, (whole, key: string) => (key in fields ? fields[key]! : whole)));
 
 export const eventLink = (row: Pick<EventRow, 'id' | 'start_at'>, tz: string) => `/calendar?date=${localDate(row.start_at, tz)}&event=${row.id}`;
 

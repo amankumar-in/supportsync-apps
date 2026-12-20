@@ -92,7 +92,7 @@ export async function recomputeAuthorization(ctx: Ctx, authorizationId: string |
     `select coalesce(sum(units), 0)::float as used from o_service_line where agency_id = $1 and deleted_at is null and authorization_id = $2 and coalesce(auth_counted, false) and status <> 'non_billable'`,
     [ctx.agency.id, authorizationId],
   );
-  const used = round2(sum[0]!.used);
+  const used = round2(sum[0]!.used + n(auth.units_used_prior));
   if (n(auth.units_used) !== used) await update(ctx, 'authorization', authorizationId, { units_used: used });
 }
 
