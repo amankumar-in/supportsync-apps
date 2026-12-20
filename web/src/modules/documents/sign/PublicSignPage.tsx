@@ -3,6 +3,7 @@
 import { CheckCircleFilled, DownloadOutlined, EditOutlined, MinusOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Card, Checkbox, ConfigProvider, Input, Modal, Radio, Result, Segmented, Spin, Tabs, Typography } from 'antd';
+import { BrandLogo } from '../../../shell/Brand';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { API_URL } from '../../../config';
@@ -55,11 +56,12 @@ function Frame({ agency, lang, setLang, t, wide, children }: { agency?: PublicSt
       <header className="ss-sign-head">
         <div className="ss-sign-agency">
           {agency?.logo && <img src={agency.logo} alt="" className="ss-sign-logo" />}
-          <Typography.Text strong ellipsis>{agency?.name ?? 'SupportSync'}</Typography.Text>
+          {agency?.name ? <Typography.Text strong ellipsis>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
         </div>
         <Segmented<Lang> size="middle" value={lang} onChange={setLang} aria-label={t.language} options={[{ value: 'en', label: t.english }, { value: 'es', label: t.spanish }]} />
       </header>
       <main className={wide ? 'ss-sign-main ss-sign-main-wide' : 'ss-sign-main'}>{children}</main>
+      <footer className="ss-sign-foot"><span>{lang === 'es' ? 'Enviado de forma segura con' : 'Sent securely with'}</span><BrandLogo tone="auto" className="ss-sign-foot-logo" /></footer>
     </div>
   );
 }

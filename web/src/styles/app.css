@@ -408,3 +408,74 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 @media (max-width: 767px) {
   .ss-page.bl-page > .bl-subnav { margin: -16px -12px 0; padding: 0 12px; gap: 18px; }
 }
+
+/* ------------------------------------------------------------------
+   Data panels, beyond skinning: our own pager, sort marks, selection and toolbar.
+   ------------------------------------------------------------------ */
+
+/* Pager: the count on the left; arrows as bordered squares; page numbers as plain figures, the current one underlined like a tab. */
+.ant-table-wrapper .ant-table-pagination.ant-pagination { display: flex; align-items: center; gap: 2px; margin: 0; padding: 10px 12px; border-top: 1px solid var(--ant-color-border-secondary); background: var(--ant-color-bg-container); }
+.ant-pagination .ant-pagination-total-text { margin-inline-end: auto; font-size: 13px; color: var(--ant-color-text-secondary); font-variant-numeric: tabular-nums; }
+.ant-pagination .ant-pagination-item { min-width: 30px; height: 30px; line-height: 28px; margin: 0; border: 0; border-radius: 0; background: transparent; box-shadow: inset 0 -2px 0 transparent; }
+.ant-pagination .ant-pagination-item a { color: var(--ant-color-text-secondary); font-weight: 500; }
+.ant-pagination .ant-pagination-item:hover a { color: var(--ant-color-text); }
+.ant-pagination .ant-pagination-item.ant-pagination-item-active { background: transparent; box-shadow: inset 0 -3px 0 var(--ant-color-primary); }
+.ant-pagination .ant-pagination-item.ant-pagination-item-active a { color: var(--ant-color-text); font-weight: 700; }
+.ant-pagination :is(.ant-pagination-prev, .ant-pagination-next) { min-width: 30px; height: 30px; margin: 0 4px; }
+.ant-pagination :is(.ant-pagination-prev, .ant-pagination-next) .ant-pagination-item-link { border: 1px solid var(--ant-color-border-secondary); border-radius: 6px; }
+.ant-pagination .ant-pagination-options { margin-inline-start: 12px; }
+.ant-pagination .ant-pagination-options .ant-select-selector, .ant-pagination .ant-pagination-options .ant-select { border-color: transparent; background: var(--ss-surface-sunken); font-size: 13px; }
+
+/* Sort marks: one arrow, shown only on the sorted column (and faintly on hover), instead of the stacked double carets. */
+.ant-table-wrapper .ant-table-column-sorter { display: none; }
+.ant-table-wrapper th.ant-table-column-has-sorters .ant-table-column-title::after { display: inline-block; margin-inline-start: 6px; font-size: 12px; letter-spacing: 0; color: var(--ant-color-text-quaternary); content: ''; }
+.ant-table-wrapper th.ant-table-column-has-sorters:hover .ant-table-column-title::after { content: '↕'; }
+.ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='ascending'] .ant-table-column-title::after { content: '↑'; color: var(--ant-color-primary-text); }
+.ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='descending'] .ant-table-column-title::after { content: '↓'; color: var(--ant-color-primary-text); }
+.ant-table-wrapper th.ant-table-column-has-sorters[aria-sort] { color: var(--ant-color-text); }
+.ant-table-wrapper .ant-table-thead th.ant-table-column-sort { background: var(--ss-surface-sunken); }
+.ant-table-wrapper .ant-table-tbody td.ant-table-column-sort { background: transparent; }
+
+/* Selection: row checkboxes appear on hover, on keyboard focus, or once anything is selected, so a resting list reads as clean rows. */
+.ant-table-wrapper .ant-table-tbody .ant-table-selection-column .ant-checkbox-wrapper { opacity: 0; transition: opacity 0.12s; }
+.ant-table-wrapper .ant-table-tbody tr:hover .ant-table-selection-column .ant-checkbox-wrapper,
+.ant-table-wrapper .ant-table-tbody tr.ant-table-row-selected .ant-table-selection-column .ant-checkbox-wrapper,
+.ant-table-wrapper .ant-table-tbody .ant-table-selection-column .ant-checkbox-wrapper:focus-within,
+.ant-table-wrapper .ant-table:has(.ant-table-row-selected) .ant-table-selection-column .ant-checkbox-wrapper { opacity: 1; }
+@media (hover: none) { .ant-table-wrapper .ant-table-tbody .ant-table-selection-column .ant-checkbox-wrapper { opacity: 1; } }
+.ant-checkbox .ant-checkbox-inner { border-width: 1.5px; border-radius: 4px; }
+
+/* Toolbar: search and tool buttons sit on a sunken fill instead of outlined boxes; the main action keeps its solid color. */
+.ss-list-toolbar .ant-btn-default:not(.ant-btn-dangerous), .ss-list-toolbar .ant-input-affix-wrapper, .ss-list-toolbar .ant-select .ant-select-selector, .ss-list-toolbar .ant-select { border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
+.ss-list-toolbar .ant-btn-default:not(.ant-btn-dangerous):hover { background: var(--ant-color-fill-secondary); color: var(--ant-color-text); }
+.ss-list-toolbar .ant-input-affix-wrapper:focus-within { border-color: var(--ant-color-primary); background: var(--ant-color-bg-container); }
+.ss-list-toolbar .ant-btn .anticon + span { margin-inline-start: 6px; }
+
+/* ------------------------------------------------------------------
+   Form drawers: each section is a row with its name on the left and two columns of fields on the right.
+   ------------------------------------------------------------------ */
+.ant-drawer .ant-drawer-header { padding: 18px 24px; }
+.ant-drawer .ant-drawer-title { font-size: 20px; }
+.ant-drawer .ant-drawer-close { margin: 0; width: 32px; height: 32px; border-radius: 6px; color: var(--ant-color-text-secondary); }
+.ant-drawer .ant-drawer-close:hover { background: var(--ant-color-fill-tertiary); color: var(--ant-color-text); }
+.ss-form-drawer .ant-drawer-body { padding: 4px 24px 24px; }
+.ss-form-drawer .ant-collapse > .ant-collapse-item { display: grid; grid-template-columns: 168px minmax(0, 1fr); column-gap: 24px; padding: 18px 0 6px; }
+.ss-form-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-header { align-self: start; padding: 6px 0 0; }
+.ss-form-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-header .ant-typography { color: inherit; }
+.ss-form-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-content { grid-column: 2; }
+.ss-form-drawer .ant-collapse > .ant-collapse-item:not(.ant-collapse-item-active) > .ant-collapse-content { display: none; }
+.ss-form-drawer .ant-collapse .ant-collapse-content > .ant-collapse-content-box { padding: 0; }
+.ss-form-drawer :is(.ant-collapse-body, form) > .ant-row > .ant-col:not(.ant-col-md-24) { flex: 0 0 50%; max-width: 50%; }
+.ss-form-drawer .ant-form-item { margin-bottom: 16px; }
+.ss-form-drawer .ss-drawer-footer { display: flex; justify-content: flex-end; gap: 8px; }
+.ant-drawer .ant-drawer-footer { padding: 12px 24px; background: var(--ss-surface-sunken); }
+@media (max-width: 720px) {
+  .ss-form-drawer .ant-collapse > .ant-collapse-item { grid-template-columns: 1fr; }
+  .ss-form-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-content { grid-column: 1; }
+  .ss-form-drawer :is(.ant-collapse-body, form) > .ant-row > .ant-col:not(.ant-col-md-24) { flex: 0 0 100%; max-width: 100%; }
+}
+
+/* Public signing page: SupportSync shown as the real logo, quietly, under the agency's own name. */
+.ss-sign-foot { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 24px 16px 32px; font-size: 12px; color: var(--ant-color-text-secondary); }
+.ss-sign-foot-logo { height: 18px; }
+.ss-sign-brand { height: 26px; }
