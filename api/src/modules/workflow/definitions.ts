@@ -197,6 +197,30 @@ export async function applyVersion(agencyId: string, definitionId: string, actor
   return { toVersion: target.version, dryRun: Boolean(input.dryRun), instances: results };
 }
 
+/**
+ * Brings an installed template up to the template's current version, when the agency has not changed it: every
+ * version so far came straight from the template. The new version is published and applied to running workflows.
+ * An edited workflow is left alone (its owner can compare and copy changes by hand).
+ */
+export async function upgradeFromTemplate(agencyId: string, definitionId: string, actor: Actor): Promise<{ upgraded: boolean; reason?: 'current' | 'not_template' | 'edited' | 'draft'; version?: number; applied?: number }> {
+  const definition = await getDefinition(agencyId, definitionId);
+  const template = definition.template_key ? getTemplate(definition.template_key) : null;
+  if (!template) return { upgraded: false, reason: 'not_template' };
+  if (definition.template_version === template.version) return { upgraded: false, reason: 'current' };
+  // A draft opened and never changed (same body as the published version) is not an edit.
+  await query(`delete from wf_definition_version d using wf_definition_version p where d.definition_id = $1 and d.status = 'draft' and p.definition_id = $1 and p.status = 'published' and d.body = p.body`, [definitionId]);
+  const versions = await query<{ status: string; notes: string | null }>(`select status, notes from wf_definition_version where definition_id = $1`, [definitionId]);
+  if (versions.some((v) => v.status === 'draft')) return { upgraded: false, reason: 'draft' };
+  if (versions.some((v) => !/^(Installed from|Updated to) the template/.test(v.notes ?? ''))) return { upgraded: false, reason: 'edited' };
+  const note = `Updated to the template “${template.name}” (${template.version}).`;
+  await saveDraft(agencyId, definitionId, actor, template.body, note);
+  await query(`update wf_definition_version set notes = $2 where definition_id = $1 and status = 'draft'`, [definitionId, note]);
+  const { version } = await publishDraft(agencyId, definitionId, actor, note);
+  await query(`update wf_definition set template_version = $2, updated_at = $3 where id = $1`, [definitionId, template.version, now()]);
+  const applied = await applyVersion(agencyId, definitionId, actor, { toVersion: version });
+  return { upgraded: true, version, applied: applied.instances.length };
+}
+
 /** Starts the workflow for records that match it and have none running. */
 export async function startForExisting(agencyId: string, definitionId: string, actor: Actor, limit = 2000): Promise<{ started: number; skipped: Array<{ id: string; reason: string }> }> {
   const definition = await getDefinition(agencyId, definitionId);

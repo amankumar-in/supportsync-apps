@@ -1,0 +1,88 @@
+// The case reacts to real work (src/modules/casework/engine.ts). Every person here is fictional.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Ctx } from '../../src/lib/context.js';
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)('case engine', () => {
+  let db: typeof import('../../src/db/client.js');
+  let engine: typeof import('../../src/platform/engine.js');
+  let clock: typeof import('../../src/lib/clock.js');
+  let admin: Ctx;
+  const get = (object: string, id: string) => engine.getRecord(admin, object, id, { system: true });
+
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    await import('../../src/objects/index.js');
+    db = await import('../../src/db/client.js');
+    engine = await import('../../src/platform/engine.js');
+    clock = await import('../../src/lib/clock.js');
+    const { runMigrations } = await import('../../src/db/migrate.js');
+    const { syncObjectTables } = await import('../../src/platform/ddl.js');
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    await runMigrations();
+    await syncObjectTables();
+    (await import('../../src/modules/casework/engine.js')).installCasework();
+    const slug = `zztest-case-${Date.now()}`;
+    const agency = await createAgency({ name: 'ZZTEST Case Agency', slug, timezone: 'America/Los_Angeles' });
+    const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
+    const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password: 'zztest-Password-1!' });
+    const [membership] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
+    admin = { user: { id, name: 'Avery Admin', email: `avery@${slug}.test` }, agency: row!, membership: { id: membership!.id, role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Admin', record_access: 'all' }, permissions: new Set(), can: () => true, ip: 'test', userAgent: 'test' };
+    clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
+  });
+  afterAll(() => clock.setClockOffset(0));
+
+  it('moves the episode and member along as the work happens', async () => {
+    const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
+    const payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Plan', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
+    const member = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Delgado', date_of_birth: '1980-02-02' }, { system: true });
+    expect(member.status).toBe('prospect');
+    const referral = await engine.createRecord(admin, 'referral', { member_id: member.id, program_id: program.id, payer_id: payer.id, status: 'new', direction: 'in', received_at: '2027-03-01T17:00:00Z' }, { system: true });
+
+    // Accepting the referral opens the episode and links both ways.
+    await engine.updateRecord(admin, 'referral', referral.id, { status: 'converted' });
+    const accepted = await get('referral', referral.id);
+    expect(accepted.decided_at).toBeTruthy();
+    const episodeId = String(accepted.episode_id);
+    let episode = await get('episode', episodeId);
+    expect(episode).toMatchObject({ member_id: member.id, program_id: program.id, payer_id: payer.id, referral_id: referral.id });
+
+    // A care manager: assigned today, Outreach.
+    await engine.updateRecord(admin, 'episode', episodeId, { care_manager_id: admin.user.id });
+    episode = await get('episode', episodeId);
+    expect(episode).toMatchObject({ stage: 'outreach', assigned_on: '2027-03-01' });
+
+    // Two outreach attempts, the second reaches the member.
+    await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, attempted_at: '2027-03-01T18:00:00Z', method: 'phone', outcome: 'no_answer' });
+    await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, attempted_at: '2027-03-02T18:00:00Z', method: 'phone', outcome: 'reached' });
+    episode = await get('episode', episodeId);
+    expect(episode).toMatchObject({ outreach_attempts: 2, outreach_started_on: '2027-03-01', last_contact_on: '2027-03-02', engagement_status: 'outreach_initiated' });
+
+    // An active eligibility answer: coverage dates and county, member county, episode milestone.
+    const coverage = await engine.createRecord(admin, 'coverage', { member_id: member.id, payer_id: payer.id, effective_date: '2026-12-01', status: 'active' }, { system: true });
+    await engine.createRecord(admin, 'eligibility_check', { member_id: member.id, payer_id: payer.id, coverage_id: coverage.id, service_date: '2027-03-01', active: true, coverage_start: '2027-01-01', county_code: '42', run_at: '2027-03-01T18:00:00Z' }, { system: true });
+    expect(await get('coverage', coverage.id)).toMatchObject({ effective_date: '2027-01-01', county: 'santa_barbara' });
+    expect((await get('member', member.id)).county).toBe('santa_barbara');
+    expect((await get('episode', episodeId)).eligibility_verified_on).toBe('2027-03-01');
+
+    // Accepted plus an approved authorization: Enrolled on the authorization start; member Active.
+    await engine.updateRecord(admin, 'episode', episodeId, { engagement_status: 'accepted' });
+    await engine.createRecord(admin, 'authorization', { member_id: member.id, payer_id: payer.id, episode_id: episodeId, status: 'approved', start_date: '2027-03-03', end_date: '2027-09-03', units_authorized: 10 }, { system: true });
+    episode = await get('episode', episodeId);
+    expect(episode).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-03', benefit_start: '2027-03-03', benefit_end: '2027-09-03' });
+    expect((await get('member', member.id)).status).toBe('active');
+
+    // A signed note without an episode is linked to it and records the contact.
+    const note = await engine.createRecord(admin, 'note', { member_id: member.id, type: 'care_coordination', service_date: '2027-03-05', status: 'draft' }, { system: true });
+    expect((await get('note', note.id)).episode_id).toBe(episodeId);
+    await engine.updateRecord(admin, 'note', note.id, { status: 'signed' }, { system: true });
+    expect(await get('episode', episodeId)).toMatchObject({ last_contact_on: '2027-03-05', next_contact_due: '2027-04-04' });
+
+    // Closing: closing date, and the member becomes Inactive with no other open episode.
+    const [reason] = (await engine.agencyPicklists(admin.agency.id)).find((l) => l.key === 'closure_reason')!.options;
+    await engine.updateRecord(admin, 'episode', episodeId, { stage: 'closed', closure_reason: reason!.value });
+    expect((await get('episode', episodeId)).closed_on).toBe('2027-03-01');
+    expect((await get('member', member.id)).status).toBe('inactive');
+  });
+});

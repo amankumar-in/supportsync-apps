@@ -22,12 +22,15 @@ export function makeScrub(customerNames: string[]) {
   };
 }
 
+const INTERNAL = /\b(?:BL|OQ|ROLE|A-Q|SCMI)-?[A-Z0-9]+|\bblocker [A-Z]\d+|Master scope|digest \d+|workbook|Meeting Brief|Open questions?/i;
+
 /** Every string in a value, scrubbed; authoring notes and internal build references are dropped. */
 export function scrubDeep<T>(value: T, scrub: (text: string) => string, customerNames: string[]): T {
   if (typeof value === 'string') return scrub(value) as T;
   if (Array.isArray(value)) return value.map((v) => scrubDeep(v, scrub, customerNames)) as T;
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'note' && k !== 'build')
+    // Authoring notes that cite internal documents are dropped; plain explanations are kept.
+    return Object.fromEntries(Object.entries(value).filter(([k, v]) => k !== 'build' && !(k === 'note' && typeof v === 'string' && INTERNAL.test(v)))
       .map(([k, v]) => [k, k === 'datasetLane' && typeof v === 'string' && customerNames.some((n) => n.toLowerCase() === v.toLowerCase()) ? 'agency' : scrubDeep(v, scrub, customerNames)])) as T;
   }
   return value;

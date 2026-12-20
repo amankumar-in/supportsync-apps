@@ -4,7 +4,7 @@
 import { query } from '../../db/client.js';
 import { installStarterApprovals } from './approvals.js';
 import { installStarterRules } from './automation.js';
-import { createDefinition, startForExisting } from './definitions.js';
+import { createDefinition, startForExisting, upgradeFromTemplate } from './definitions.js';
 import { systemActor, type Actor } from './runtime.js';
 import { ensureWorkflowTables } from './store.js';
 
@@ -18,7 +18,8 @@ export async function seedWorkflowDefaults(agencyId: string, actor: Actor = syst
     // The template is written for CenCal Health, so it is tied to that payer when the agency has it on file.
     const installed = await createDefinition(agencyId, actor, { name: 'CenCal Health ECM', subjectObject: 'episode', programId: ecm.id, payerId: cencal?.id ?? null, templateKey: 'cencal_ecm', publish: true });
     const started = await startForExisting(agencyId, installed.definition.id, actor);
-    out.ecm = { definitionId: installed.definition.id, alreadyInstalled: installed.existing, steps: 186, started: started.started, notStarted: started.skipped };
+    const upgrade = installed.existing ? await upgradeFromTemplate(agencyId, installed.definition.id, actor) : null;
+    out.ecm = { definitionId: installed.definition.id, alreadyInstalled: installed.existing, upgrade, steps: 186, started: started.started, notStarted: started.skipped };
   } else out.ecm = 'No ECM program on file, so the ECM workflow was not installed.';
   // Outlines are installed as drafts: every step in them is still "to verify", so nothing runs until the agency publishes.
   if (cs) out.communitySupports = { definitionId: (await createDefinition(agencyId, actor, { name: 'Community Supports: Housing Transition Navigation', subjectObject: 'episode', programId: cs.id, templateKey: 'cs_housing_navigation', publish: false })).definition.id, status: 'draft' };

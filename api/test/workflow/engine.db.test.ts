@@ -103,11 +103,13 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(rows.get('a_recv')!.status).toBe('skipped');
     // Standards and side inputs are shown for context and never become work.
     expect(rows.get('a_std')!.status).toBe('not_started');
-    const first = rows.get('b_ident')!;
+    // The episode already has its member, so "Search for an existing person record" completes from the record.
+    expect(rows.get('b_ident')!.status).toBe('done');
+    const first = rows.get('b_dup')!;
     expect(first.status).toBe('available');
     expect([intakeA.user.id, intakeB.user.id]).toContain(first.owner_id);
     const task = await engine.getRecord(admin, 'task', first.task_id!, { system: true });
-    expect(task).toMatchObject({ status: 'open', source: 'workflow', source_key: `wf:${instance.id}:b_ident`, episode_id: episode.id, assignee_id: first.owner_id });
+    expect(task).toMatchObject({ status: 'open', source: 'workflow', source_key: `wf:${instance.id}:b_dup`, episode_id: episode.id, assignee_id: first.owner_id });
     // No second instance for the same episode.
     const definition = await definitions.getDefinition(agencyId, definitionId);
     expect((await runtime.startInstance(definition, episode.id, runtime.actorOf(admin))).started).toBe(false);
@@ -116,17 +118,13 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
   it('keeps a step and its task in step, both ways', async () => {
     const { instance } = await newCase('referral');
     let rows = await steps(instance.id);
-    const owner = rows.get('b_ident')!.owner_id === intakeA.user.id ? intakeA : intakeB;
-    // Finishing the task finishes the step…
-    await engine.updateRecord(owner, 'task', rows.get('b_ident')!.task_id!, { status: 'in_progress' }, { system: true });
-    await settle();
-    expect((await steps(instance.id)).get('b_ident')!.status).toBe('in_progress');
-    await engine.updateRecord(owner, 'task', rows.get('b_ident')!.task_id!, { status: 'done' }, { system: true });
-    await settle();
-    rows = await steps(instance.id);
-    expect(rows.get('b_ident')!.status).toBe('done');
+    const owner = rows.get('b_dup')!.owner_id === intakeA.user.id ? intakeA : intakeB;
     const decision = rows.get('b_dup')!;
     expect(decision.status).toBe('available');
+    // Starting the task starts the step…
+    await engine.updateRecord(owner, 'task', decision.task_id!, { status: 'in_progress' }, { system: true });
+    await settle();
+    expect((await steps(instance.id)).get('b_dup')!.status).toBe('in_progress');
     // …marking a decision's task done cannot answer it, so the step waits for an outcome…
     await engine.updateRecord(owner, 'task', decision.task_id!, { status: 'done' }, { system: true });
     await settle();
@@ -161,7 +159,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
   it('walks intake to assessment: records complete steps, deadlines come from their clocks', async () => {
     const { episode, member, instance } = await newCase('referral');
     const done = (key: string, input: Parameters<typeof finish>[3] = {}) => finish(instance.id, supervisor, key, input);
-    await done('b_ident'); await done('b_dup', { outcome: 'Yes' }); await done('b_elem');
+    await done('b_dup', { outcome: 'Yes' }); await done('b_elem');
     // Nobody is named as "Qualified reviewer" yet, so the step goes to the supervisor and says so.
     let rows = await steps(instance.id);
     expect(rows.get('b_pof')!.owner_id).toBe(supervisor.user.id);

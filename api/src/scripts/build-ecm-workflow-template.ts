@@ -40,6 +40,8 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * The research dataset names the first customer and cites internal documents. A template any agency installs
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
+/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. */
+const TEMPLATE_REVISION = 2;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -191,13 +193,13 @@ const overrides: Record<string, Override> = {
     note: 'Answered from where the referral came from when that is clear; otherwise a person answers.',
   },
   b_refsend: { evidence: confirmation },
-  c_plan: { onEnter: [{ type: 'change_stage', stage: 'outreach', onlyIf: all({ field: 'subject.stage', op: 'eq', value: 'referral' }) }], note: 'Moves the episode to the Outreach stage (scope stage model: a case leaves Referral when eligibility is recorded and a Lead Care Manager is assigned).' },
+  c_plan: { completion: { mode: 'record_event', allowManual: true, event: { object: 'outreach_attempt', on: 'created' } }, onEnter: [{ type: 'change_stage', stage: 'outreach', onlyIf: all({ field: 'subject.stage', op: 'eq', value: 'referral' }) }], note: 'Moves the episode to the Outreach stage (scope stage model: a case leaves Referral when eligibility is recorded and a Lead Care Manager is assigned).' },
   c_attempt: { completion: { mode: 'record_event', allowManual: false, event: { object: 'outreach_attempt', on: 'created' } }, note: 'Completes when an outreach attempt is logged for the episode.' },
   c_member: { completion: auto },
   c_log: { completion: auto, task: { create: false }, note: 'Logging the attempt is what completes "Attempt contact", so this step passes straight through.' },
   c_clock: { clock: 'outreach_period' },
   c_d1: { branchWhen: { Yes: all({ field: 'last_outreach.outcome', op: 'in', value: ['reached', 'reached_helper', 'booked'] }), No: all({ field: 'last_outreach.outcome', op: 'not_in', value: ['reached', 'reached_helper', 'booked'] }, { field: 'last_outreach.outcome', op: 'is_not_empty' }) }, note: 'Answered from the outcome of the latest outreach attempt.' },
-  c_decl: { role: 'lead_care_manager', completion: manual },
+  c_decl: { role: 'lead_care_manager', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.engagement_status', op: 'eq', value: 'declined' }) }, note: 'Completes when the episode’s engagement is Declined, which a "Declined services" outreach outcome sets.' },
   d_choice: { role: 'intake' },
   d_sign: { role: 'intake', completion: { mode: 'form_signed', allowManual: true, form: 'ascmi' }, evidence: signedCopy, note: 'The member signs; staff record that it happened. The software never signs.' },
   d_timer: { clock: 'consent_expiry' },
@@ -239,6 +241,18 @@ const overrides: Record<string, Override> = {
   n_send: { evidence: confirmation, deadline: { clock: 'closure_notice' } },
   n_close: { role: 'lead_care_manager', completion: { mode: 'field_value', allowManual: false, field: all({ field: 'subject.stage', op: 'eq', value: 'closed' }) }, task: { create: true, subject: 'Close the episode: choose the reason services ended' }, note: 'Completes when a person closes the episode (the episode needs its reason services ended).' },
   n_end: { ends: 'instance' },
+  // Wired to the records they describe (the case engine keeps the episode fields current, see modules/casework/engine.ts).
+  b_ident: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.member_id', op: 'is_not_empty' }) }, note: 'Completes when the episode is linked to a member record; matching happens when the referral is converted.' },
+  b_elig: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.eligibility_verified_on', op: 'is_not_empty' }) }, note: 'Completes when an eligibility check comes back active for the member; the check is the dated evidence.' },
+  c_eng: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.engagement_status', op: 'eq', value: 'accepted' }) }, note: 'Completes when the episode’s engagement is Accepted.' },
+  g_draft: { completion: { mode: 'record_event', allowManual: true, event: { object: 'care_plan', on: 'created' } }, note: 'Completes when a care plan is started for the member.' },
+  h_contact: { completion: { mode: 'record_event', allowManual: true, event: { object: 'calendar_event', on: 'any', conditions: all({ field: 'status', op: 'eq', value: 'completed' }) } }, note: 'Completes when a visit with the member is marked completed.' },
+  h_note: { completion: { mode: 'record_event', allowManual: true, event: { object: 'note', on: 'created' } }, note: 'Completes when a note is started for the contact.' },
+  h_sign: { completion: { mode: 'record_event', allowManual: true, event: { object: 'note', on: 'any', conditions: all({ field: 'status', op: 'in', value: ['signed', 'amended', 'pending_cosign'] }) } }, note: 'Completes when the author signs the note.' },
+  h_co: { completion: { mode: 'record_event', allowManual: true, event: { object: 'note', on: 'any', conditions: all({ field: 'cosigned_at', op: 'is_not_empty' }) } }, note: 'Completes when a supervisor co-signs the note.' },
+  i_create: { completion: { mode: 'record_event', allowManual: true, event: { object: 'referral_out', on: 'created' } }, note: 'Completes when an outgoing referral is created for the member.' },
+  i_close: { completion: { mode: 'record_event', allowManual: true, event: { object: 'referral_out', on: 'any', conditions: all({ field: 'loop_status', op: 'eq', value: 'loop_closed' }) } }, note: 'Completes when the outgoing referral’s loop is closed.' },
+  m_rec: { completion: { mode: 'record_event', allowManual: true, event: { object: 'transition_event', on: 'created' } }, note: 'Completes when a hospital stay or other transition is recorded for the member.' },
 };
 
 const kindOfShape: Record<string, StepDef['kind']> = { action: 'action', decision: 'decision', doc: 'document', timer: 'timer', start: 'milestone', end: 'milestone' };
@@ -341,7 +355,7 @@ if (problems.length) throw new Error(`The converted workflow has problems:\n${pr
 if (steps.length !== 186 || phases.length !== 14) throw new Error(`Expected 14 phases and 186 steps, got ${phases.length} and ${steps.length}`);
 
 const template: WorkflowTemplate = {
-  key: 'cencal_ecm', name: 'CenCal Health ECM', subject: 'episode', programType: 'ecm', payerName: 'CenCal Health', version: `${raw.meta.dataset_version ?? '1.0'} (${raw.meta.date ?? ''})`, status: 'full',
+  key: 'cencal_ecm', name: 'CenCal Health ECM', subject: 'episode', programType: 'ecm', payerName: 'CenCal Health', version: `${raw.meta.dataset_version ?? '1.0'} (${raw.meta.date ?? ''}), revision ${TEMPLATE_REVISION}`, status: 'full',
   description: 'The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.',
   body,
 };

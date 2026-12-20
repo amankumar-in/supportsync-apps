@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026)",
+ "version": "1.0 (16 December 2026), revision 2",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -1305,8 +1305,17 @@
     "role": "intake",
     "roleLabel": "Intake Coordinator",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.member_id",
+        "op": "is_not_empty"
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -1348,7 +1357,8 @@
       "Linked person, new person, or review task"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the episode is linked to a member record; matching happens when the referral is converted."
     },
     "layout": {
      "col": 1,
@@ -1710,8 +1720,17 @@
     "role": "intake",
     "roleLabel": "Intake Coordinator",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.eligibility_verified_on",
+        "op": "is_not_empty"
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -1762,7 +1781,8 @@
       "Dated eligibility evidence"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when an eligibility check comes back active for the member; the check is the dated evidence."
     },
     "layout": {
      "col": 5,
@@ -2459,8 +2479,12 @@
     "role": "lead_care_manager",
     "roleLabel": "Lead Care Manager",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "outreach_attempt",
+      "on": "created"
+     }
     },
     "source": {
      "labels": [
@@ -3065,8 +3089,18 @@
     "role": "lead_care_manager",
     "roleLabel": "Lead Care Manager",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.engagement_status",
+        "op": "eq",
+        "value": "accepted"
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -3111,7 +3145,8 @@
       "Engagement record"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the episode’s engagement is Accepted."
     },
     "layout": {
      "col": 6,
@@ -3127,8 +3162,18 @@
     "lane": "member",
     "role": "lead_care_manager",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.engagement_status",
+        "op": "eq",
+        "value": "declined"
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -3178,7 +3223,8 @@
       "Decline record"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the episode’s engagement is Declined, which a \"Declined services\" outreach outcome sets."
     },
     "layout": {
      "col": 6,
@@ -6308,8 +6354,12 @@
     "role": "lead_care_manager",
     "roleLabel": "Lead Care Manager",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "care_plan",
+      "on": "created"
+     }
     },
     "source": {
      "labels": [
@@ -6353,7 +6403,8 @@
       "Draft care plan"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when a care plan is started for the member."
     },
     "layout": {
      "col": 2,
@@ -7028,8 +7079,22 @@
     "roleLabel": "Lead Care Manager (Clinician for clinical work)",
     "routine": true,
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "calendar_event",
+      "on": "any",
+      "conditions": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "status",
+         "op": "eq",
+         "value": "completed"
+        }
+       ]
+      }
+     }
     },
     "source": {
      "labels": [
@@ -7073,7 +7138,8 @@
       "A contact"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when a visit with the member is marked completed."
     },
     "layout": {
      "col": 2,
@@ -7152,8 +7218,12 @@
     "roleLabel": "Lead Care Manager, Clinician or Trainee",
     "routine": true,
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "note",
+      "on": "created"
+     }
     },
     "source": {
      "labels": [
@@ -7204,7 +7274,8 @@
       "Draft note"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when a note is started for the contact."
     },
     "layout": {
      "col": 3,
@@ -7222,8 +7293,26 @@
     "roleLabel": "Note author",
     "routine": true,
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "note",
+      "on": "any",
+      "conditions": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "status",
+         "op": "in",
+         "value": [
+          "signed",
+          "amended",
+          "pending_cosign"
+         ]
+        }
+       ]
+      }
+     }
     },
     "source": {
      "labels": [
@@ -7265,7 +7354,8 @@
       "Signed note"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the author signs the note."
     },
     "layout": {
      "col": 4,
@@ -7348,8 +7438,21 @@
     "roleLabel": "Supervisor",
     "routine": true,
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "note",
+      "on": "any",
+      "conditions": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "cosigned_at",
+         "op": "is_not_empty"
+        }
+       ]
+      }
+     }
     },
     "source": {
      "labels": [
@@ -7391,7 +7494,8 @@
       "Final note"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when a supervisor co-signs the note."
     },
     "layout": {
      "col": 6,
@@ -7972,8 +8076,12 @@
     "role": "lead_care_manager",
     "roleLabel": "Lead Care Manager",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "referral_out",
+      "on": "created"
+     }
     },
     "source": {
      "labels": [
@@ -8030,7 +8138,8 @@
       "Open referral"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when an outgoing referral is created for the member."
     },
     "layout": {
      "col": 5,
@@ -8433,8 +8542,22 @@
     "role": "lead_care_manager",
     "roleLabel": "Lead Care Manager",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "referral_out",
+      "on": "any",
+      "conditions": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "loop_status",
+         "op": "eq",
+         "value": "loop_closed"
+        }
+       ]
+      }
+     }
     },
     "source": {
      "labels": [
@@ -8492,7 +8615,8 @@
       "Closed referral"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the outgoing referral’s loop is closed."
     },
     "layout": {
      "col": 9,
@@ -11951,8 +12075,12 @@
     "role": "lead_care_manager",
     "roleLabel": "Lead Care Manager",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "transition_event",
+      "on": "created"
+     }
     },
     "source": {
      "labels": [
@@ -11993,7 +12121,8 @@
       "Transition event"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when a hospital stay or other transition is recorded for the member."
     },
     "layout": {
      "col": 2,
@@ -13995,7 +14124,8 @@
       }
      ]
     },
-    "skip": true
+    "skip": true,
+    "note": "The episode is already closed."
    },
    {
     "when": {
@@ -14326,7 +14456,8 @@
     "title": "ECM lifecycle workflow: Agency x CenCal Health x Enhanced Care Management",
     "date": "16 December 2026",
     "dataset_version": "1.0",
-    "cell": "Agency x CenCal Health (plan ID P06) x ECM (Enhanced Care Management)"
+    "cell": "Agency x CenCal Health (plan ID P06) x ECM (Enhanced Care Management)",
+    "note": "Single shared dataset for both HTML versions. Fictional example data only (names starting with ZZTEST). Nothing here is a claim of plan acceptance, contract, connection, enrollment or approval."
    },
    "electronicStatus": {
     "PUB": "Available per CenCal's published guide",

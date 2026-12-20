@@ -3,8 +3,10 @@ import { eligibilityRoutes } from './eligibility.js';
 import { onActivityLogged } from '../platform/routes.js';
 import { crmRoutes, touchLastContact } from './crm.js';
 import { setupRoutes } from './setup.js';
+import { installCasework } from '../modules/casework/engine.js';
 
 onActivityLogged(touchLastContact);
+installCasework();
 
 /** Routes with their own logic, beyond the generic record routes. */
 export async function moduleRoutes(app: FastifyInstance) {
