@@ -1,10 +1,11 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
-import { IDLE_MINUTES, MAX_HOURS } from '../auth/sessions.js';
+import { IDLE_MINUTES, liveSessions, MAX_HOURS } from '../auth/sessions.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { fromNodeHeaders } from 'better-auth/node';
 import { auth } from '../auth/auth.js';
 import { query } from '../db/client.js';
 import { now } from '../lib/clock.js';
@@ -396,6 +397,22 @@ export async function setupRoutes(app: FastifyInstance) {
     const body = z.record(z.string(), z.unknown()).parse(request.body ?? {});
     delete body.staff_classification;
     await query(`update membership set preferences = preferences || $2::jsonb, updated_at = $3 where id = $1`, [ctx.membership.id, JSON.stringify(body), now()]);
+    return { ok: true };
+  });
+
+  // ----- The signed-in person's sessions (Settings › Password and security) -----
+  app.get('/api/me/sessions', async (request) => {
+    const ctx = await requireUser(request);
+    const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+    const sessions = await liveSessions(ctx.id);
+    return { current: session?.session.token ?? null, sessions: sessions.map(({ token, ...rest }) => ({ ...rest, current: token === session?.session.token })) };
+  });
+  app.post('/api/me/sessions/:id/revoke', async (request) => {
+    const ctx = await requireUser(request);
+    const id = (request.params as { id: string }).id;
+    const rows = await query<{ id: string }>(`delete from session where id = $1 and user_id = $2 returning id`, [id, ctx.id]);
+    if (!rows.length) throw notFound('Session');
+    await query(`delete from session_activity where session_id = $1`, [id]);
     return { ok: true };
   });
 

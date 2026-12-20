@@ -5,7 +5,7 @@
 // background, so its own expiry is not enough. "Use" is the person's last keystroke, click or touch,
 // which the web app sends in the x-activity-at header; requests without it (other clients) count as use.
 import { query } from '../db/client.js';
-import { now } from '../lib/clock.js';
+import { clockStatus, now } from '../lib/clock.js';
 import { registerDdl } from '../platform/ddl.js';
 
 export const IDLE_MINUTES = 30;
@@ -18,7 +18,8 @@ export type SessionVerdict = { ok: true } | { ok: false; code: 'session_idle' | 
 /** Decides whether a session may continue, and records the latest use. */
 export async function checkSession(session: { id: string; createdAt: Date | string }, activityHeader: string | string[] | undefined): Promise<SessionVerdict> {
   const at = now();
-  const created = new Date(session.createdAt);
+  // Better Auth stamps sessions with the server's own clock; move that onto the corrected clock before comparing.
+  const created = fromServerClock(session.createdAt);
   if (at.getTime() - created.getTime() > MAX_HOURS * 3_600_000) {
     await endSession(session.id);
     return { ok: false, code: 'session_expired', message: `For privacy you were signed out ${MAX_HOURS} hours after signing in. Please sign in again.` };
@@ -38,6 +39,26 @@ export async function checkSession(session: { id: string; createdAt: Date | stri
                  on conflict (session_id) do update set last_active_at = greatest(session_activity.last_active_at, excluded.last_active_at), updated_at = excluded.updated_at`, [session.id, active > last ? active : last, at]);
   }
   return { ok: true };
+}
+
+/** A time the auth library recorded with the server's raw clock, on the corrected clock (see lib/clock.ts). */
+export const fromServerClock = (value: Date | string) => new Date(new Date(value).getTime() + clockStatus().offsetMs);
+
+/** The person's sessions that are still usable (not expired, not idle, inside the absolute limit), newest first.
+ *  Dead ones are deleted on the way, so the list and the database agree. Times are on the corrected clock. */
+export async function liveSessions(userId: string): Promise<Array<{ id: string; token: string; ipAddress: string | null; userAgent: string | null; createdAt: string; lastActiveAt: string; expiresAt: string }>> {
+  const rows = await query<{ id: string; token: string; ip_address: string | null; user_agent: string | null; created_at: Date; expires_at: Date; last_active_at: Date | null }>(
+    `select s.id, s.token, s.ip_address, s.user_agent, s.created_at, s.expires_at, a.last_active_at from session s left join session_activity a on a.session_id = s.id where s.user_id = $1`, [userId]);
+  const at = now().getTime();
+  const live = [];
+  for (const r of rows) {
+    const created = fromServerClock(r.created_at).getTime();
+    const expires = fromServerClock(r.expires_at).getTime();
+    const last = r.last_active_at ? new Date(r.last_active_at).getTime() : created;
+    if (expires <= at || at - created > MAX_HOURS * 3_600_000 || at - last > IDLE_MINUTES * 60_000) { await endSession(r.id); continue; }
+    live.push({ id: r.id, token: r.token, ipAddress: r.ip_address, userAgent: r.user_agent, createdAt: new Date(created).toISOString(), lastActiveAt: new Date(last).toISOString(), expiresAt: new Date(expires).toISOString() });
+  }
+  return live.sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt));
 }
 
 async function endSession(id: string) {

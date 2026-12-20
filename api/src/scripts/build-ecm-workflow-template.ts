@@ -8,6 +8,7 @@
 // Everything this script decides beyond the dataset is listed in CONVERSION_NOTES and in each step's
 // guidance.conversionNote, so nobody mistakes a SupportSync choice for a rule.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { makeScrub, namesFromEnv, scrubDeep } from '../modules/workflow/scrub.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Action, Branch, ClockDef, Completion, ConditionGroup, DeadlineRule, EvidenceDef, PhaseDef, SourceLabel, StepDef, WorkflowBody, WorkflowTemplate } from '../modules/workflow/types.js';
@@ -39,32 +40,10 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * The research dataset names the first customer and cites internal documents. A template any agency installs
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
-// The customer's names come from the environment (SCRUB_NAMES="Short name,Legal name"), never from this file.
-const customerNames = (process.env.SCRUB_NAMES ?? '').split(',').map((n) => n.trim()).filter(Boolean);
-const esc = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const scrubText = (text: string) => {
-  let out = text.replace(/\s*\(dba [^)]+\)/gi, '').replace(/\bdba [A-Z][\w&' ]+?(?=[,.:;)]|$)/g, '');
-  for (const name of customerNames) {
-    out = out.replace(new RegExp(`\\b${esc(name)}['’]s workbook\\b`, 'g'), 'the agency’s own policy').replace(new RegExp(`\\(${esc(name)} workbook\\)`, 'g'), '(agency policy)')
-      .replace(new RegExp(`,?\\s*via ${esc(name)} workbook`, 'g'), '').replace(new RegExp(`\\b${esc(name)} workbook\\b`, 'g'), 'agency policy')
-      .replace(new RegExp(`[;,]?\\s*${esc(name)} Meeting Brief item [A-Z0-9-]+\\.?`, 'g'), '.')
-      .replace(new RegExp(`\\b${esc(name)}['’]s\\b`, 'g'), 'the agency’s').replace(new RegExp(`\\b${esc(name)}\\b`, 'g'), 'the agency');
-  }
-  return out
-    .replace(/\s*\(workbook item [A-Z0-9-]+\)/g, '').replace(/Open questions? [A-Z]+-?Q?\d+(?:\s+and\s+[A-Z]+-?\d+)*[;.]?\s*/g, '')
-    .replace(/\s*\((?:BL|OQ|A-Q)-?[A-Z0-9]+\)/g, '').replace(/\bFounder direction\b/g, 'Product decision').replace(/\bSupport Sync\b/g, 'SupportSync')
-    .replace(/\b(named|an?|authorized|each) the agency\b/g, '$1 agency').replace(/\bthe the agency\b/g, 'the agency').replace(/\s+:/g, ':')
-    .replace(/the agency x CenCal/gi, 'Agency x CenCal').replace(/\.\s*\./g, '.').replace(/[ \t]{2,}/g, ' ')
-    .replace(/(^|[.!?]\s+)the agency/g, (_m, lead: string) => `${lead}The agency`);
-};
+const customerNames = namesFromEnv();
+const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
-/** Applies scrubText to every string in the template, so nothing the dataset says about the customer slips through. Authoring notes (which cite internal documents) are left out. */
-function scrubAll<T>(value: T): T {
-  if (typeof value === 'string') return scrubText(value) as T;
-  if (Array.isArray(value)) return value.map(scrubAll) as T;
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'note').map(([k, v]) => [k, k === 'datasetLane' && typeof v === 'string' && customerNames.some((n) => n.toLowerCase() === v.toLowerCase()) ? 'agency' : scrubAll(v)])) as T;
-  return value;
-}
+const scrubAll = <T,>(value: T): T => scrubDeep(value, scrubText, customerNames);
 
 // ---------- Lanes and responsibilities ----------
 

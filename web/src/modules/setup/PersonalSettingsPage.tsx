@@ -107,7 +107,7 @@ function Profile() {
   );
 }
 
-interface SessionRow { id: string; token: string; userAgent?: string | null; ipAddress?: string | null; createdAt: string; updatedAt: string; expiresAt: string }
+interface SessionRow { id: string; userAgent?: string | null; ipAddress?: string | null; createdAt: string; lastActiveAt: string; current: boolean }
 
 const deviceName = (ua: string | null | undefined) => {
   if (!ua) return 'Unknown device';
@@ -120,8 +120,8 @@ function Security() {
   const { message, modal } = App.useApp();
   const [busy, setBusy] = useState(false);
   const [form] = Form.useForm();
-  const sessions = useQuery({ queryKey: ['me', 'sessions'], queryFn: () => api<SessionRow[]>('/api/auth/list-sessions') });
-  const current = useQuery({ queryKey: ['me', 'session'], queryFn: () => api<{ session: { token: string } | null }>('/api/auth/get-session') });
+  // Only sessions that can still be used: the server drops expired, idle and over-12-hour ones.
+  const sessions = useQuery({ queryKey: ['me', 'sessions'], queryFn: () => api<{ sessions: SessionRow[] }>('/api/me/sessions').then((r) => r.sessions) });
   const change = async (values: { currentPassword: string; newPassword: string }) => {
     setBusy(true);
     try {
@@ -131,10 +131,9 @@ function Security() {
       void sessions.refetch();
     } catch (e) { void message.error(e instanceof ApiError && e.status === 400 ? 'The current password is incorrect, or the new one is too short.' : e instanceof Error ? e.message : 'Could not change the password.'); } finally { setBusy(false); }
   };
-  const revoke = (s: SessionRow) => modal.confirm({ title: `Sign out ${deviceName(s.userAgent)}?`, okText: 'Sign out', okButtonProps: { danger: true }, onOk: async () => { await api('/api/auth/revoke-session', { json: { token: s.token } }); void sessions.refetch(); } });
+  const revoke = (s: SessionRow) => modal.confirm({ title: `Sign out ${deviceName(s.userAgent)}?`, okText: 'Sign out', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/me/sessions/${s.id}/revoke`, { json: {} }); void sessions.refetch(); } });
   const revokeOthers = () => modal.confirm({ title: 'Sign out all other devices?', content: 'This device stays signed in.', okText: 'Sign out others', okButtonProps: { danger: true }, onOk: async () => { await api('/api/auth/revoke-other-sessions', { json: {} }); void sessions.refetch(); void message.success('Other devices signed out'); } });
-  const myToken = current.data?.session?.token;
-  const list = [...(sessions.data ?? [])].sort((a, b) => (a.token === myToken ? -1 : b.token === myToken ? 1 : b.updatedAt.localeCompare(a.updatedAt)));
+  const list = [...(sessions.data ?? [])].sort((a, b) => (a.current ? -1 : b.current ? 1 : b.lastActiveAt.localeCompare(a.lastActiveAt)));
   return (
     <Space orientation="vertical" size={16} className="ss-full">
       <Card title="Change password">
@@ -148,9 +147,9 @@ function Security() {
       <Card title="Where you're signed in" extra={list.length > 1 ? <Button icon={<LogoutOutlined />} onClick={revokeOthers}>Sign out other devices</Button> : null}>
         {sessions.isPending ? <Skeleton active /> : sessions.error ? <Alert type="error" showIcon title="Active sessions could not be loaded." /> : (
           <List dataSource={list} renderItem={(s) => (
-            <List.Item actions={s.token === myToken ? [<Tag key="this" color="green">This device</Tag>] : [<Button key="out" size="small" danger onClick={() => revoke(s)}>Sign out</Button>]}>
+            <List.Item actions={s.current ? [<Tag key="this" color="green">This device</Tag>] : [<Button key="out" size="small" danger onClick={() => revoke(s)}>Sign out</Button>]}>
               <List.Item.Meta avatar={/iPhone|Android|iPad/.test(s.userAgent ?? '') ? <MobileOutlined /> : <DesktopOutlined />} title={deviceName(s.userAgent)}
-                description={<span>{s.ipAddress ? `${s.ipAddress} · ` : ''}Last active <span title={formatDateTime(s.updatedAt)}>{fromNow(s.updatedAt)}</span> · signed in {formatDateTime(s.createdAt)}</span>} />
+                description={<span>{s.ipAddress ? `${s.ipAddress} · ` : ''}Last active <span title={formatDateTime(s.lastActiveAt)}>{fromNow(s.lastActiveAt)}</span> · signed in {formatDateTime(s.createdAt)}</span>} />
             </List.Item>
           )} />
         )}
