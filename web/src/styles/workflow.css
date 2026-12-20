@@ -1,0 +1,14 @@
+/* Workflow, automation and approvals screens. No inline styles: everything visual is here and uses Ant Design tokens.
+   Three engineers share this file. Each edits ONLY inside their own section and uses their own class prefix. */
+
+/* ===== SECTION A: workflow on a record, My workflow work, approvals (prefix wf-) ===== */
+
+/* ===== END SECTION A ===== */
+
+/* ===== SECTION B: workflow builder (prefix wfb-) ===== */
+
+/* ===== END SECTION B ===== */
+
+/* ===== SECTION C: automation rules, shared condition and action editors (prefix au-) ===== */
+
+/* ===== END SECTION C ===== */

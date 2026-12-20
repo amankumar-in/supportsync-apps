@@ -15,7 +15,7 @@ import { normalizeAttendees, normalizeEvent, occurrenceKeyPattern, type Attendee
 import { asInstance, conflictsFor, expandRows, findOccurrence, loadEventRow, loadRows, overrideKey, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
 import { emailGuests, eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
 import { capRule, expand, RecurrenceError, splitRule } from './rrule.js';
-import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, timeOf, toLocal, WEEKDAYS, weekdayOf } from './tz.js';
+import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, timeOf, toLocal } from './tz.js';
 
 export class ScheduleConflict extends Error {
   constructor(public warnings: ConflictWarning[]) { super('This time has scheduling warnings.'); }
@@ -887,4 +887,3 @@ export async function waitlistMatches(ctx: Ctx, slot: { start: Date; end: Date; 
   });
 }
 
-export { WEEKDAYS, weekdayOf };

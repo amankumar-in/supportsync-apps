@@ -19,6 +19,22 @@ definePicklist('edi_file_kind', 'File type', [o('999', 'File acknowledgment (999
 definePicklist('billing_period_status', 'Period status', [o('open', 'Open', 'blue'), o('closed', 'Closed', 'green', true)], true);
 definePicklist('check_verdict', 'Check result', [o('accepted', 'Passed', 'green'), o('warn', 'Passed with warnings', 'gold'), o('review', 'Needs a fix', 'orange'), o('refused', 'Cannot be billed as coded', 'red')], true);
 
+// Saves made by the billing engine carry a symbol that a request body cannot contain. Everything
+// else is a person editing through the general record screens, who may not change what the engine
+// owns (statuses, postings, sent files). Those changes go through the billing routes, which check
+// permissions, keep the ledger in step and leave a trail.
+const SYSTEM_WRITE = Symbol.for('supportsync.system_write');
+const bySystem = (next: Record<string, unknown>) => (next as Record<symbol, unknown>)[SYSTEM_WRITE] === true;
+const changed = (next: Record<string, unknown>, existing: Record<string, unknown> | null, keys: string[]) =>
+  keys.filter((k) => next[k] !== undefined && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing?.[k] ?? null));
+/** Only the billing engine may create these records or change them, apart from the listed fields. */
+const engineOwned = (what: string, editable: string[] = []) => (_ctx: unknown, next: Record<string, unknown>, existing: Record<string, unknown> | null) => {
+  if (bySystem(next)) return;
+  if (!existing) throw badRequest(`${what} are created from the billing screens, not by hand.`);
+  const touched = Object.keys(next).filter((k) => !editable.includes(k) && next[k] !== undefined && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null));
+  if (touched.length) throw badRequest(`${what} cannot be changed by hand. Use the billing screens so the ledger and history stay correct.`);
+};
+
 defineObject({
   key: 'billing_provider', label: 'Billing provider', plural: 'Billing providers', group: 'billing', icon: 'idcard', hidden: true,
   description: 'The legal entity on claims: name, NPI, tax ID and taxonomy exactly as enrolled with each payer.',
@@ -109,10 +125,14 @@ defineObject({
   defaultSort: { field: 'service_date', dir: 'desc' },
   hooks: {
     beforeSave: (_ctx, next, existing) => {
-      if (existing && ['on_claim', 'paid'].includes(String(existing.status)) && !('__system' in next)) {
-        const coded = ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'service_date', 'charge', 'member_id', 'payer_id'];
-        if (coded.some((k) => next[k] !== undefined && JSON.stringify(next[k]) !== JSON.stringify(existing[k]))) throw badRequest('This charge is on a claim. Correct it with a replacement claim instead of editing it.');
+      if (bySystem(next)) return;
+      if (!existing) throw badRequest('Charges are created from a signed note or from the billing screen, where they are coded and checked.');
+      if (['on_claim', 'paid', 'denied', 'written_off'].includes(String(existing.status)) || existing.claim_id) {
+        const coded = ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'service_date', 'charge', 'expected', 'member_id', 'payer_id', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'place_of_service', 'authorization_id', 'rendering_npi'];
+        if (changed(next, existing, coded).length) throw badRequest('This charge is on a claim. Correct it with a replacement claim instead of editing it.');
       }
+      // Status follows the checks; a hold cannot be cleared by typing a new status.
+      if (changed(next, existing, ['status', 'hold_reason', 'claim_id']).length) throw badRequest('A charge’s status follows its checks. Fix what the hold names, or use the billing queue to mark it not billable.');
     },
   },
 });
@@ -143,6 +163,14 @@ defineObject({
     { key: 'trail', label: 'History', columns: 3, fields: ['scrub_passed', 'prepared_by', 'approved_by', 'approved_at', 'submitted_by', 'submitted_at', 'filing_deadline', 'adjudicated_at', 'paid_on', 'batch_id', 'payer_rank', 'primary_claim_id', 'claim_period', 'delay_reason', 'written_off', 'voided_at', 'void_reason', 'notes'] },
   ],
   listColumns: ['number', 'member_id', 'payer_id', 'status', 'service_from', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number'],
+  hooks: {
+    beforeSave: (_ctx, next, existing) => {
+      if (bySystem(next)) return;
+      if (!existing) throw badRequest('Claims are built from ready charges on the billing screen.');
+      if (changed(next, existing, ['status', 'frequency', 'original_claim_id', 'member_id', 'payer_id', 'coverage_id', 'billing_provider_id', 'contract_id', 'form']).length) throw badRequest('Use the claim’s actions (approve, send, replace, void) to change its status or who it bills.');
+      if (existing.status !== 'draft' && changed(next, existing, ['diagnosis_codes', 'authorization_number', 'place_of_service', 'delay_reason', 'service_from', 'service_to']).length) throw badRequest('This claim has been approved or sent. Start a replacement to correct it.');
+    },
+  },
   related: [{ object: 'service_line', field: 'claim_id', label: 'Lines' }, { object: 'claim_submission', field: 'claim_id', label: 'Submissions' }, { object: 'remittance_line', field: 'claim_id', label: 'Payments and adjustments' }, { object: 'work_item', field: 'claim_id', label: 'Follow-up' }, { object: 'claim', field: 'original_claim_id', label: 'Replacements' }, { object: 'claim', field: 'primary_claim_id', label: 'Claims to later payers' }, { object: 'billing_transaction', field: 'claim_id', label: 'Ledger' }],
 });
 
@@ -159,6 +187,7 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'Submission', columns: 3, fields: ['number', 'claim_id', 'payer_id', 'route', 'status', 'batch_id', 'interchange_control', 'group_control', 'file_name', 'file_sha256', 'sent_at', 'sent_by', 'ack_999_at', 'ack_999_result', 'ack_277_at', 'ack_277_result', 'portal_confirmation', 'set_control', 'transport', 'batch_record_id', 'errors', 'file_content'] }],
   listColumns: ['number', 'claim_id', 'route', 'status', 'sent_at', 'sent_by', 'ack_999_result', 'ack_277_result'],
+  hooks: { beforeSave: engineOwned('Submission records', ['portal_confirmation']) },
 });
 
 defineObject({
@@ -181,6 +210,7 @@ defineObject({
   ],
   listColumns: ['number', 'payer_id', 'payment_date', 'payment_reference', 'total_paid', 'posted', 'unposted', 'status', 'source'],
   related: [{ object: 'remittance_line', field: 'remittance_id', label: 'Lines' }],
+  hooks: { beforeSave: engineOwned('Remittances', ['notes']) },
 });
 
 defineObject({
@@ -197,6 +227,7 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'Line', columns: 3, fields: ['remittance_id', 'claim_id', 'service_line_id', 'member_id', 'payer_claim_number', 'claim_status_code', 'service_date', 'service_code', 'modifiers', 'units_paid', 'billed', 'allowed', 'paid', 'patient_responsibility', 'adjustment_summary', 'remark_codes', 'posted', 'is_denial', 'result', 'expected', 'interest', 'line_control', 'claim_number_on_file', 'patient_name', 'is_reversal', 'reversed', 'match_note', 'posted_at', 'posted_by'] }],
   listColumns: ['claim_id', 'member_id', 'service_date', 'service_code', 'billed', 'allowed', 'paid', 'adjustment_summary', 'posted', 'is_denial'],
+  hooks: { beforeSave: engineOwned('Remittance lines') },
 });
 
 defineObject({
@@ -253,6 +284,7 @@ defineObject({
   sections: [{ key: 'main', label: 'Batch', columns: 3, fields: ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'usage_indicator', 'file_name', 'file_sha256', 'interchange_control', 'group_control', 'sent_at', 'sent_by', 'transport_reference', 'ack_999_result', 'error', 'notes', 'file_content'] }],
   listColumns: ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'sent_at', 'sent_by', 'ack_999_result'],
   related: [{ object: 'claim_submission', field: 'batch_record_id', label: 'Claims in this batch' }],
+  hooks: { beforeSave: engineOwned('Claim batches', ['notes']) },
 });
 
 defineObject({
@@ -270,10 +302,9 @@ defineObject({
   defaultSort: { field: 'posted_on', dir: 'desc' },
   hooks: {
     beforeSave: (_ctx, next, existing) => {
-      if (existing && !('__system' in next)) {
-        const locked = ['type', 'amount', 'posted_on', 'claim_id', 'service_line_id', 'status', 'group_code', 'reason_code'];
-        if (locked.some((k) => next[k] !== undefined && JSON.stringify(next[k]) !== JSON.stringify(existing[k]))) throw badRequest('Ledger entries cannot be changed. Reverse the entry and post a new one.');
-      }
+      if (bySystem(next)) return;
+      if (!existing) throw badRequest('Ledger entries are made by posting a remittance, a payment or an approved write-off.');
+      if (Object.keys(next).some((k) => k !== 'notes' && next[k] !== undefined && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null))) throw badRequest('Ledger entries cannot be changed. Reverse the entry and post a new one.');
     },
   },
 });
@@ -291,6 +322,18 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'Overpayment', columns: 3, fields: ['number', 'status', 'cause', 'amount', 'claim_id', 'service_line_id', 'member_id', 'payer_id', 'remittance_id', 'identified_on', 'return_by', 'assignee_id', 'reason_sent', 'return_method', 'returned_on', 'proof', 'recouped', 'approved_by', 'notes'] }],
   listColumns: ['number', 'status', 'cause', 'amount', 'claim_id', 'payer_id', 'identified_on', 'return_by', 'assignee_id'],
+  hooks: {
+    beforeSave: async (ctx, next, existing) => {
+      const found = (next.identified_on ?? existing?.identified_on) as string | undefined;
+      if (found && !(next.return_by ?? existing?.return_by)) {
+        const rows = await ctx.query<{ days: string | null }>(`select settings->'billing'->>'overpaymentReturnDays' as days from agency where id = $1`, [ctx.agencyId]);
+        const days = Number(rows[0]?.days) > 0 ? Number(rows[0]!.days) : 60;
+        const d = new Date(`${String(found).slice(0, 10)}T00:00:00Z`);
+        d.setUTCDate(d.getUTCDate() + days);
+        next.return_by = d.toISOString().slice(0, 10);
+      }
+    },
+  },
 });
 
 defineObject({
@@ -303,6 +346,7 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'File', columns: 3, fields: ['number', 'kind', 'file_name', 'file_sha256', 'received_at', 'imported_by', 'result', 'exception_count', 'content'] }],
   listColumns: ['number', 'kind', 'file_name', 'received_at', 'imported_by', 'result', 'exception_count'],
+  hooks: { beforeSave: engineOwned('Payer files') },
 });
 
 defineObject({
@@ -317,4 +361,5 @@ defineObject({
   sections: [{ key: 'main', label: 'Period', columns: 3, fields: ['period', 'status', 'closed_by', 'closed_at', 'accepted_exceptions', 'reopened_by', 'reopened_at', 'reopen_reason'] }],
   listColumns: ['period', 'status', 'closed_by', 'closed_at'],
   defaultSort: { field: 'period', dir: 'desc' },
+  hooks: { beforeSave: engineOwned('Billing periods', ['accepted_exceptions']) },
 });

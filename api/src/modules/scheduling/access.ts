@@ -106,7 +106,7 @@ export async function ensurePersonalCalendar(ctx: Ctx, userId: string = ctx.user
   const [person] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, userId]);
   if (!person) throw notFound('Person');
   const [{ count } = { count: 0 }] = await query<{ count: number }>(`select count(*)::int as count from o_calendar where agency_id = $1 and type = 'personal'`, [ctx.agency.id]);
-  await createRecord(ctx, 'calendar', { name: person.name, type: 'personal', staff_id: userId, owner_id: userId, color: COLORS[count % COLORS.length], agency_access: 'details', is_primary: true, time_zone: ctx.agency.timezone }, { system: true });
+  await createRecord(ctx, 'calendar', { name: person.name, type: 'personal', staff_id: userId, owner_id: userId, color: COLORS[count % COLORS.length], agency_access: 'details', is_primary: true, time_zone: ctx.agency.timezone, default_reminders: [{ minutes: 10, channel: 'in_app' }] }, { system: true });
   return (await find())[0]!;
 }
 

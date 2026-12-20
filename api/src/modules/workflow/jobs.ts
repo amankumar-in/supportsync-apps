@@ -4,6 +4,7 @@
 // it at the same moment. Turned off with DISABLE_JOBS=true.
 import { pool } from '../../db/client.js';
 import { env } from '../../env.js';
+import { installApprovalLocks } from './approvals.js';
 import { tickAutomation } from './automation.js';
 import { tickWorkflows } from './runtime.js';
 import { ensureWorkflowTables } from './store.js';
@@ -24,6 +25,7 @@ export async function runJobsOnce(agencyId?: string): Promise<TickResult> {
     if (!locked.rows[0]?.ok) return { ran: false };
     try {
       await ensureWorkflowTables();
+      await installApprovalLocks();
       const workflows = await tickWorkflows(agencyId);
       const automation = await tickAutomation(agencyId);
       return { ran: true, workflows, automation };

@@ -24,9 +24,13 @@ interface PageRow {
 }
 interface TypeRow { id: string; name: string; description: string | null; color: string | null; default_duration: number; modalities: string[] | null; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; max_advance_days: number | null; slot_increment: number | null; default_location_type: string | null; service_code: string | null; place_of_service: string | null; intake_form: string | null; default_reminders: unknown }
 
-/** A stand-in for "the system" when something happens without a signed-in person (an online booking, a member's click). */
-export function systemCtx(agency: AgencyRow, name: string, ip = ''): Ctx {
-  return { user: { id: 'system', name, email: '' }, agency, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} }, role: { id: '', key: 'system', name, record_access: 'all' }, permissions: new Set(), can: () => false, ip, userAgent: 'public' };
+/**
+ * A stand-in for "the system" when something happens without a signed-in person (an online booking,
+ * a member's click). The history shows `name` as who did it. `responsibleUserId` is the staff member
+ * the entry belongs to; the database needs a real person to hang timeline entries on.
+ */
+export function systemCtx(agency: AgencyRow, name: string, ip = '', responsibleUserId?: string | null): Ctx {
+  return { user: { id: responsibleUserId || 'system', name, email: '' }, agency, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} }, role: { id: '', key: 'system', name, record_access: 'all' }, permissions: new Set(), can: () => false, ip, userAgent: 'public' };
 }
 
 async function agencyBySlug(slug: string): Promise<AgencyRow> {
@@ -85,7 +89,11 @@ async function planSlots(agency: AgencyRow, page: PageRow, type: TypeRow, from: 
   const staffIds = (page.staff_ids ?? []).filter(Boolean);
   if (!staffIds.length || end <= start) return plan;
   const pad = 6 * 3_600_000;
-  const working = page.custom_hours ? null : await workingFor(agency.id, staffIds, start, end, agency.timezone);
+  // Working blocks are taken whole (from the start of the first day to the end of the last), so the
+  // grid of start times is the same whatever window is asked for.
+  const dayStart = startOfDay(localDate(start, tz), tz);
+  const dayEnd = new Date(startOfDay(localDate(end.getTime() - 1, tz), tz).getTime() + 25 * 3_600_000);
+  const working = page.custom_hours ? null : await workingFor(agency.id, staffIds, dayStart, dayEnd, agency.timezone);
   const busy = await busyFor(agency.id, agency.timezone, { staffIds }, new Date(start.getTime() - pad), new Date(end.getTime() + pad), { excludeIds: ignoreEventId ? [ignoreEventId] : [] });
   const holidays = (await holidaysBetween(agency.id, localDate(start, tz), localDate(end, tz))).filter((h) => h.closed && (!h.site_id || h.site_id === page.site_id));
   const closed: Interval[] = holidays.map((h) => ({ start: startOfDay(h.date, tz).getTime(), end: startOfDay(h.date, tz).getTime() + 86_400_000 + 3_600_000 }));
@@ -96,16 +104,20 @@ async function planSlots(agency: AgencyRow, page: PageRow, type: TypeRow, from: 
   const perStaff = new Map<string, Set<number>>();
   for (const staff of staffIds) {
     let blocks: Array<Interval & { block: HoursBlock }>;
-    if (page.custom_hours) blocks = workingBlocks([{ hours: page.custom_hours, time_zone: tz }], {}, start.getTime(), end.getTime(), tz);
+    if (page.custom_hours) blocks = workingBlocks([{ hours: page.custom_hours, time_zone: tz }], {}, dayStart.getTime(), dayEnd.getTime(), tz);
     else blocks = working![staff] ?? [];   // No working hours set means nothing can be booked online for that person.
     const bookedPerDay: Record<string, number> = {};
     for (const b of booked) if (b.staff_id === staff) { const d = localDate(b.start_at, tz); bookedPerDay[d] = (bookedPerDay[d] ?? 0) + 1; }
+    const mine = busy.filter((b) => b.staff_ids.includes(staff));
+    const bufferBefore = Number(page.buffer_before ?? type.buffer_before ?? 0);
+    const bufferAfter = Number(page.buffer_after ?? type.buffer_after ?? 0);
     const starts = bookingSlots({
       from: start.getTime(), to: end.getTime(), now: at, tz,
       working: blocks.filter((b) => blockAllows(b.block, want)).map((b) => ({ start: b.start, end: b.end })),
-      busy: [...busy.filter((b) => b.staff_ids.includes(staff)).map((b) => ({ start: b.start, end: b.end })), ...closed],
-      durationMin, incrementMin: Number(page.slot_increment ?? type.slot_increment ?? durationMin),
-      bufferBeforeMin: Number(page.buffer_before ?? type.buffer_before ?? 0), bufferAfterMin: Number(page.buffer_after ?? type.buffer_after ?? 0),
+      busy: [...mine.map((b) => ({ start: b.start, end: b.end })), ...closed],
+      // Appointments already booked keep the page's buffer (or their own type's, when longer) around them too.
+      busyPadded: mine.filter((b) => b.kind === 'appointment').map((b) => ({ start: b.start - Math.max(bufferBefore, b.buffer_before_min ?? 0) * 60000, end: b.end + Math.max(bufferAfter, b.buffer_after_min ?? 0) * 60000 })),
+      durationMin, incrementMin: Number(page.slot_increment ?? type.slot_increment ?? durationMin), bufferBeforeMin: bufferBefore, bufferAfterMin: bufferAfter,
       minNoticeMin: Math.max(Number(page.min_notice_minutes ?? 0), Number(type.min_notice_minutes ?? 0)),
       maxAdvanceDays: type.max_advance_days ? Math.min(Number(type.max_advance_days), Number(page.window_days ?? 60)) : Number(page.window_days ?? 60),
       maxPerDay: page.max_per_day, bookedPerDay,
@@ -176,7 +188,6 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
     if (q.type === 'dropdown' && value && q.options?.length && !q.options.includes(String(value))) throw badRequest(`Choose one of the options for: ${q.label}`);
     answers[q.key] = value;
   }
-  const ctx = systemCtx(agency, 'Online booking', ip);
   const tz = page.time_zone || agency.timezone;
 
   // One booking at a time per page, so two people cannot take the same time.
@@ -191,6 +202,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       const n = (id: string) => counts.find((c) => c.staff_id === id)?.n ?? 0;
       staffId = [...free].sort((a, b) => n(a) - n(b))[0]!;
     }
+    const ctx = systemCtx(agency, 'Online booking', ip, staffId);
     let leadId: string | null = null;
     if (!link?.member_id) {
       const lead = await createRecord(ctx, 'lead', { first_name: firstName, last_name: lastName || null, email: email || null, phone: phone || null, status: 'new', source: 'website_form', source_detail: `Booking page: ${page.name}`.slice(0, 250), owner_id: staffId }, { system: true });
@@ -262,7 +274,7 @@ export async function publicAppointmentIcs(token: string): Promise<string> {
 export async function publicAppointmentAction(token: string, action: 'confirm' | 'cancel' | 'reschedule', input: { reason?: string; start?: string }, ip: string) {
   const { agency, row, page } = await byToken(token);
   const view = publicAppointment(agency, row, page);
-  const ctx = systemCtx(agency, 'Member (appointment link)', ip);
+  const ctx = systemCtx(agency, 'Member (appointment link)', ip, row.staff_id ?? row.organizer_id ?? row.created_by);
   const at = now();
   if (action === 'confirm') {
     if (view.confirmed) return view;
@@ -384,7 +396,7 @@ export async function publicAcceptOffer(token: string, ip: string) {
   const { offer, agency } = await offerByToken(token);
   if (offer.status !== 'offered') return offerView(offer, agency);
   if (offer.start_at <= now()) return offerView(offer, agency);
-  const ctx = systemCtx(agency, 'Member (waitlist offer)', ip);
+  const ctx = systemCtx(agency, 'Member (waitlist offer)', ip, offer.staff_id);
   const outcome = await transaction(async (q) => {
     await q(`select pg_advisory_xact_lock(hashtext($1))`, [`offer:${offer.slot_key}`]);
     const [taken] = await query(`select 1 from calendar_slot_offer where agency_id = $1 and slot_key = $2 and status = 'accepted'`, [agency.id, offer.slot_key]);

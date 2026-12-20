@@ -78,6 +78,8 @@ export interface ObjectHooks {
   /** Change or reject a record before it is saved. Throw badRequest(...) to stop the save. */
   beforeSave?: (ctx: HookContext, next: Record<string, unknown>, existing: RecordRow | null) => Promise<void> | void;
   afterSave?: (ctx: HookContext, saved: RecordRow, existing: RecordRow | null) => Promise<void> | void;
+  /** Stop a delete (for example of a signed note). Throw badRequest(...) with a plain reason. */
+  beforeDelete?: (ctx: HookContext, existing: RecordRow) => Promise<void> | void;
 }
 
 export interface ObjectDef {
@@ -101,6 +103,16 @@ export interface ObjectDef {
   dateField?: string;
   /** Prefix for the automatic record number (field "number"), e.g. REF gives REF-000123. */
   numberPrefix?: string;
+  /**
+   * Yes/no field that marks a row as restricted. Restricted rows are invisible (lists, search, totals, exports,
+   * direct links) to people without the "See sensitive information" permission, except the person who wrote them.
+   */
+  restrictedField?: string;
+  /**
+   * Extra visibility rule for rows of this type, applied everywhere rows are read (lists, search, totals, reports,
+   * exports, direct links). Return a SQL condition on alias `t` (use param(value) for values) or null for no limit.
+   */
+  rowFilter?: (ctx: import('../lib/context.js').Ctx, param: (value: unknown) => string) => string | null;
   /** Contains protected health information: views are audited. */
   phi?: boolean;
   /** Hide from the main navigation (reached from a parent record or a dedicated screen). */

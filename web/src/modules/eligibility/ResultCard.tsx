@@ -51,9 +51,13 @@ function buildFacts(check: Check | null, summary: Summary | null): Fact[] {
   return facts;
 }
 
-const amountText = (share: CostShare) => {
+const amountText = (share: CostShare, sayRemaining: boolean) => {
   const base = share.percent !== null ? `${Math.round(share.percent * 1000) / 10}%` : share.amount !== null ? formatMoney(share.amount) : 'Applies';
-  const extras = [share.period && share.period !== 'Remaining' ? share.period.toLowerCase() : '', share.coverageLevel && share.coverageLevel !== 'Individual' ? share.coverageLevel.toLowerCase() : '', share.inNetwork === 'Y' ? 'in network' : share.inNetwork === 'N' ? 'out of network' : ''].filter(Boolean);
+  const remaining = /remaining/i.test(share.period);
+  const extras = [
+    remaining ? (sayRemaining ? 'still to be met' : '') : share.period ? `each ${share.period.toLowerCase()}` : '',
+    share.coverageLevel && share.coverageLevel !== 'Individual' ? share.coverageLevel.toLowerCase() : '', share.inNetwork === 'Y' ? 'in network' : share.inNetwork === 'N' ? 'out of network' : '',
+  ].filter(Boolean);
   return extras.length ? `${base} (${extras.join(', ')})` : base;
 };
 
@@ -72,19 +76,21 @@ function buildBenefits(summary: Summary | null): BenefitRow[] {
     const services = share.serviceTypes.length ? share.serviceTypes : ['All services'];
     for (const service of services) {
       const target = row(service);
-      const text = amountText(share);
       const remaining = /remaining/i.test(share.period);
+      const text = amountText(share, share.kind !== 'deductible' && share.kind !== 'out_of_pocket');
       if (share.kind === 'copay') target.copay.push(text);
       else if (share.kind === 'coinsurance') target.coinsurance.push(text);
       else if (share.kind === 'deductible') (remaining ? target.deductibleLeft : target.deductible).push(text);
       else if (share.kind === 'out_of_pocket') (remaining ? target.outOfPocketLeft : target.outOfPocket).push(text);
-      else target.other.push(`${share.label}: ${text}`);
-      for (const note of share.notes) target.other.push(note);
+      else target.other.push(`${share.kind === 'share_of_cost' ? 'Share of cost' : share.label}: ${text}`);
+      for (const note of share.notes) if (!target.other.includes(note)) target.other.push(note);
       if (share.authorizationRequired === 'Y') target.authorization = true;
     }
   }
   return [...rows.values()];
 }
+/** A row is worth a line in the table when it says more than "covered". */
+const hasDetail = (b: BenefitRow) => b.status !== 'Covered' || b.authorization || [b.copay, b.coinsurance, b.deductible, b.deductibleLeft, b.outOfPocket, b.outOfPocketLeft, b.other].some((list) => list.length);
 
 const lines = (values: string[]): ReactNode => (values.length ? values.map((v, i) => <div key={i}>{v}</div>) : <span className="ss-empty">—</span>);
 
@@ -102,7 +108,7 @@ function RawMessage({ title, text }: { title: string; text: string }) {
 }
 
 /** A plain black-on-white copy for paper, shown only while printing. */
-function PrintSheet({ data, facts, benefits, onDone }: { data: ResultData; facts: Fact[]; benefits: BenefitRow[]; onDone: () => void }) {
+function PrintSheet({ data, facts, benefits, alsoCovered, onDone }: { data: ResultData; facts: Fact[]; benefits: BenefitRow[]; alsoCovered: string[]; onDone: () => void }) {
   const { meta, personName } = useMeta();
   const { check, summary } = data;
   const status = statusMeta(check?.status ?? summary?.status);
@@ -143,6 +149,7 @@ function PrintSheet({ data, facts, benefits, onDone }: { data: ResultData; facts
           </table>
         </>
       )}
+      {alsoCovered.length > 0 && <p>Covered, with no amounts given: {alsoCovered.join(', ')}.</p>}
       {(data.changes?.length ?? 0) > 0 && (<><h2>Changed since the last check</h2><ul>{data.changes!.map((c, i) => <li key={i}>{c.message}</li>)}</ul></>)}
       {(summary?.messages.length ?? 0) > 0 && (<><h2>Notes from the payer</h2><ul>{summary!.messages.map((m, i) => <li key={i}>{m}</li>)}</ul></>)}
       {check && (
@@ -174,7 +181,9 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, actions }
   const status = check?.status ?? summary?.status ?? 'unknown';
   const meta = statusMeta(status);
   const facts = buildFacts(check, summary);
-  const benefits = buildBenefits(summary);
+  const allBenefits = buildBenefits(summary);
+  const benefits = allBenefits.filter(hasDetail);
+  const alsoCovered = allBenefits.filter((b) => !hasDetail(b)).map((b) => b.service);
   const changes = data.changes ?? check?.changes ?? [];
   const taskId = data.taskId ?? check?.task_id ?? null;
   const unanswered = meta.tone === 'unknown' || status === 'not_found';
@@ -257,7 +266,7 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, actions }
         <div className="elig-block">
           <Typography.Title level={5} className="elig-section-title">Other health coverage</Typography.Title>
           <Table
-            size="small" pagination={false} rowKey={(_, i) => String(i)} dataSource={summary!.otherPayers} scroll={{ x: 'max-content' }}
+            size="small" pagination={false} rowKey="key" dataSource={summary!.otherPayers.map((p, i) => ({ ...p, key: String(i) }))} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Payer', render: (_, p) => p.name || p.insuranceType || 'Name not given' },
               { title: 'Pays', render: (_, p) => (p.rank ? `${p.rank[0]!.toUpperCase()}${p.rank.slice(1)}` : 'Not stated') },
@@ -270,10 +279,10 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, actions }
         </div>
       )}
 
-      {benefits.length > 0 && (
+      {allBenefits.length > 0 && (
         <div className="elig-block">
           <Typography.Title level={5} className="elig-section-title">Benefits by kind of service</Typography.Title>
-          <Table<BenefitRow>
+          {benefits.length > 0 && <Table<BenefitRow>
             size="small" pagination={false} rowKey="key" dataSource={benefits} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Service', dataIndex: 'service', fixed: 'left', render: (v: string, b) => <span className="elig-service">{v}{b.authorization && <Tag color="orange" variant="filled">Needs authorization</Tag>}</span> },
@@ -286,10 +295,16 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, actions }
               { title: 'Out-of-pocket left', render: (_, b) => lines(b.outOfPocketLeft) },
               ...(showBenefitNotes ? [{ title: 'Notes', render: (_: unknown, b: BenefitRow) => lines(b.other) }] : []),
             ]}
-          />
+          />}
+          {alsoCovered.length > 0 && (
+            <div className="elig-covered">
+              <Typography.Text type="secondary">{benefits.length ? 'Also covered, with no amounts given:' : 'Covered, with no amounts given:'}</Typography.Text>
+              {alsoCovered.map((service) => <Tag key={service} color="green" variant="filled">{service}</Tag>)}
+            </div>
+          )}
         </div>
       )}
-      {summary && status === 'active' && !benefits.length && <Empty className="elig-block" image={Empty.PRESENTED_IMAGE_SIMPLE} description="The payer did not send benefit details for this question." />}
+      {summary && status === 'active' && !allBenefits.length && <Empty className="elig-block" image={Empty.PRESENTED_IMAGE_SIMPLE} description="The payer did not send benefit details for this question." />}
 
       {(summary?.messages.length ?? 0) > 0 && (
         <div className="elig-block">
@@ -337,7 +352,7 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, actions }
           }]}
         />
       )}
-      {printing && <PrintSheet data={{ ...data, changes }} facts={facts} benefits={benefits} onDone={() => setPrinting(false)} />}
+      {printing && <PrintSheet data={{ ...data, changes }} facts={facts} benefits={benefits} alsoCovered={alsoCovered} onDone={() => setPrinting(false)} />}
     </section>
   );
 }

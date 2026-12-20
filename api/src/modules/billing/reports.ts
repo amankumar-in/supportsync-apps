@@ -33,7 +33,7 @@ export async function arAging(ctx: Ctx, options: { by?: 'payer' | 'program'; bas
     from o_service_line l join o_claim c on c.id = l.claim_id
     where l.agency_id = $1 and l.deleted_at is null and c.deleted_at is null and coalesce(l.balance, 0) > 0.005 and l.status in ('on_claim', 'denied')
       and c.submitted_at is not null and c.status in ('submitted', 'accepted', 'rejected', 'adjudicated')
-    group by 1 order by total desc`, [asOf, ctx.agency.timezone]);
+    group by 1 order by total desc`, options.basis === 'service' ? [asOf] : [asOf, ctx.agency.timezone]);
   const buckets = ['0_30', '31_60', '61_90', '91_120', 'over_120'] as const;
   const totals: Row = { total: round2(list.reduce((s, r) => s + r.total, 0)) };
   for (const b of buckets) totals[b] = round2(list.reduce((s, r) => s + r[b], 0));
@@ -128,7 +128,7 @@ export async function holdsByReason(ctx: Ctx) {
   const day = today(ctx);
   const list = await q(ctx, `select coalesce(hold_reason, 'other') as reason, count(*)::int as charges, coalesce(sum(charge), 0)::float as amount, min(service_date) as oldest_service, min(updated_at) as held_since from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' group by 1 order by charges desc`);
   const all = await q(ctx, `select r as reason, count(*)::int as charges from o_service_line l, unnest(coalesce(l.hold_reasons, '{}')) r where l.agency_id = $1 and l.deleted_at is null and l.status = 'held' group by 1 order by charges desc`);
-  return { asOf: day, total: list.reduce((s, r) => s + r.charges, 0), amount: round2(list.reduce((s, r) => s + r.amount, 0)), byFirstReason: list.map((r) => ({ ...r, amount: round2(r.amount), oldestDays: r.oldest_service ? daysBetween(String(r.oldest_service), day) : null })), byAnyReason: all };
+  return { asOf: day, total: list.reduce((s, r) => s + r.charges, 0), amount: round2(list.reduce((s, r) => s + r.amount, 0)), byFirstReason: list.map((r): Row => ({ ...r, amount: round2(r.amount), oldestDays: r.oldest_service ? daysBetween(String(r.oldest_service), day) : null })), byAnyReason: all };
 }
 
 export async function authorizationUtilization(ctx: Ctx, options: { warnPercent?: number; warnDays?: number } = {}) {
@@ -167,9 +167,9 @@ export async function periodChecklist(ctx: Ctx, period: string) {
     { key: 'no_response', label: `Sent claims with no answer after ${settings.noResponseDays} days`, count: await one(`select count(*)::int as count from o_claim where agency_id = $1 and deleted_at is null and status in ('submitted', 'accepted') and submitted_at < $2::timestamptz`, [new Date(now().getTime() - settings.noResponseDays * 86400000).toISOString()]) },
     { key: 'unposted_remittance_lines', label: 'Remittance lines not posted or not matched', count: await one(`select count(*)::int as count from o_remittance_line rl join o_remittance r on r.id = rl.remittance_id where rl.agency_id = $1 and rl.deleted_at is null and not coalesce(rl.posted, false) and r.payment_date between $2 and $3`) },
     { key: 'unreconciled_remittances', label: 'Remittances not matched to a bank deposit', count: await one(`select count(*)::int as count from o_remittance where agency_id = $1 and deleted_at is null and coalesce(status, 'new') <> 'reconciled' and payment_date between $2 and $3`) },
-    { key: 'open_follow_up', label: 'Open rejections, denials and underpayments', count: await one(`select count(*)::int as count from o_work_item where agency_id = $1 and deleted_at is null and status not in ('resolved', 'written_off') and received_on <= $3`) },
-    { key: 'open_overpayments', label: 'Open overpayments', count: await one(`select count(*)::int as count from o_overpayment_case where agency_id = $1 and deleted_at is null and status in ('open', 'confirmed', 'notice_sent') and identified_on <= $3`) },
-    { key: 'pending_write_offs', label: 'Write-offs waiting for approval', count: await one(`select count(*)::int as count from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'write_off' and status = 'pending_approval' and posted_on <= $3`) },
+    { key: 'open_follow_up', label: 'Open rejections, denials and underpayments', count: await one(`select count(*)::int as count from o_work_item where agency_id = $1 and deleted_at is null and status not in ('resolved', 'written_off') and received_on <= $2`, [to]) },
+    { key: 'open_overpayments', label: 'Open overpayments', count: await one(`select count(*)::int as count from o_overpayment_case where agency_id = $1 and deleted_at is null and status in ('open', 'confirmed', 'notice_sent') and identified_on <= $2`, [to]) },
+    { key: 'pending_write_offs', label: 'Write-offs waiting for approval', count: await one(`select count(*)::int as count from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'write_off' and status = 'pending_approval' and posted_on <= $2`, [to]) },
   ].map((item) => ({ ...item, done: item.count === 0 }));
   const record = (await rows(ctx, 'billing_period', 't.period = $2', [period], 'limit 1'))[0] ?? null;
   const activity = await activityByPeriod(ctx, { from, to });

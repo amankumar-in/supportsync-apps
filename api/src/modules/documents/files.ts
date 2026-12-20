@@ -1,0 +1,451 @@
+// The document service: who may see which file, listing and search, creating documents from
+// uploads or from content the server made, versions, links to records, trash, the required-document
+// checklist and storage use. Routes and the e-signature and template code all go through here.
+import { query, transaction } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { isUuid, type Ctx } from '../../lib/context.js';
+import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { audit } from '../../platform/audit.js';
+import { tableOf } from '../../platform/ddl.js';
+import { createRecord, getRecord, nameExpr, resolveObject, updateRecord } from '../../platform/engine.js';
+import { getObject } from '../../platform/registry.js';
+import { internal } from './internal.js';
+import { blobPath, cleanName, extensionOf, keepBuffer, sha256Of, type Received } from './storage.js';
+import { extractText } from './text.js';
+import './tables.js';
+
+export interface DocumentRow {
+  id: string; number: string; name: string; folder_id: string | null; category: string | null; description: string | null; tags: string[] | null;
+  sensitive: boolean | null; document_date: string | null; expires_on: string | null; member_id: string | null; starred: boolean | null;
+  kind: string; mime: string; extension: string | null; size: number; sha256: string; version: number; current_version_id: string | null; pages: number | null;
+  locked: boolean | null; lock_reason: string | null; source: string | null; signature_status: string | null; superseded_by_id: string | null;
+  owner_id: string | null; created_at: string; created_by: string | null; updated_at: string; updated_by: string | null; deleted_at: string | null;
+  custom: Record<string, unknown>;
+}
+
+export const todayIn = (timezone: string, at = now()) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+export const formatWhen = (value: Date | string | null | undefined, timezone: string) =>
+  value ? new Intl.DateTimeFormat('en-US', { timeZone: timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : '';
+
+class Params {
+  values: unknown[] = [];
+  p(value: unknown): string { this.values.push(value); return `$${this.values.length}`; }
+}
+
+// ---------- Folders ----------
+
+export interface FolderRow { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; allowed_roles: string[] | null; position: number | null }
+
+export async function allFolders(agencyId: string): Promise<FolderRow[]> {
+  return query<FolderRow>(`select id, name, parent_id, description, color, allowed_roles, position from o_document_folder where agency_id = $1 and deleted_at is null order by position nulls last, lower(name)`, [agencyId]);
+}
+
+const roleBlocked = (ctx: Ctx, folder: FolderRow) => Array.isArray(folder.allowed_roles) && folder.allowed_roles.length > 0 && !folder.allowed_roles.includes(ctx.role.id) && !ctx.can('setup.customize');
+
+/** Folders this person's role may not open, including everything inside them. */
+export function blockedFolderIds(ctx: Ctx, folders: FolderRow[]): Set<string> {
+  const blocked = new Set(folders.filter((f) => roleBlocked(ctx, f)).map((f) => f.id));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const folder of folders) if (folder.parent_id && blocked.has(folder.parent_id) && !blocked.has(folder.id)) { blocked.add(folder.id); grew = true; }
+  }
+  return blocked;
+}
+
+export function folderPath(folders: FolderRow[], id: string | null): string {
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const names: string[] = [];
+  for (let cursor = id ? byId.get(id) : undefined, depth = 0; cursor && depth < 50; cursor = cursor.parent_id ? byId.get(cursor.parent_id) : undefined, depth++) names.unshift(cursor.name);
+  return names.join(' / ');
+}
+
+// ---------- Who may see what ----------
+
+export const canSeeSensitive = (ctx: Ctx) => ctx.can('phi.sensitive');
+
+/** The conditions every document query carries: the agency, sensitive files, restricted folders and "own/team" record access. */
+function visibility(ctx: Ctx, params: Params, blocked: Set<string>, options: { viaRecord?: boolean } = {}): string[] {
+  const where = [`d.agency_id = ${params.p(ctx.agency.id)}`];
+  if (!canSeeSensitive(ctx)) where.push('coalesce(d.sensitive, false) = false');
+  if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]))`);
+  if (!options.viaRecord && ctx.role.record_access !== 'all') {
+    const me = params.p(ctx.user.id);
+    // Shared library files (not about a member or another record) are open to everyone who can see documents.
+    const library = `(d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id))`;
+    if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
+      where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or d.owner_id in (select user_id from membership where agency_id = ${params.p(ctx.agency.id)} and team_id = ${params.p(ctx.membership.team_id)}))`);
+    } else where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me})`);
+  }
+  return where;
+}
+
+export interface ListQuery {
+  folderId?: string | null; inFolder?: boolean; q?: string; category?: string; tag?: string; kind?: string; memberId?: string; object?: string; recordId?: string;
+  trash?: boolean; starred?: boolean; recent?: boolean; mine?: boolean; expiring?: boolean; sensitive?: boolean; signature?: string; fileType?: string;
+  sort?: string; dir?: 'asc' | 'desc'; page?: number; pageSize?: number; viaRecord?: boolean;
+}
+
+const SORTS: Record<string, string> = { name: 'lower(d.name)', updated_at: 'd.updated_at', created_at: 'd.created_at', size: 'd.size', category: 'd.category', expires_on: 'd.expires_on', owner_id: 'd.owner_id', kind: 'd.kind', deleted_at: 'd.deleted_at' };
+
+/** Search words become "word:*" terms so "cons" finds "consent". Only letters and digits are kept. */
+export function searchQuery(q: string): string {
+  return (q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8).map((word) => `${word}:*`).join(' & ');
+}
+
+export async function listDocuments(ctx: Ctx, input: ListQuery) {
+  if (!ctx.can('document.view')) throw forbidden('Your role does not allow you to see documents.');
+  const folders = await allFolders(ctx.agency.id);
+  const blocked = blockedFolderIds(ctx, folders);
+  const params = new Params();
+  const where = visibility(ctx, params, blocked, { viaRecord: input.viaRecord });
+  where.push(input.trash ? 'd.deleted_at is not null' : 'd.deleted_at is null');
+  if (input.inFolder) {
+    if (input.folderId) where.push(`d.folder_id = ${params.p(input.folderId)}`);
+    else where.push(`d.folder_id is null and d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id)`);
+  }
+  if (input.category) where.push(`d.category = ${params.p(input.category)}`);
+  if (input.kind) where.push(`d.kind = ${params.p(input.kind)}`);
+  if (input.tag) where.push(`${params.p(input.tag)} = any(coalesce(d.tags, '{}'))`);
+  if (input.memberId) where.push(`(d.member_id = ${params.p(input.memberId)} or exists (select 1 from doc_link l where l.document_id = d.id and l.object = 'member' and l.record_id = ${params.p(input.memberId)}))`);
+  if (input.object && input.recordId) {
+    const record = params.p(input.recordId);
+    where.push(`(exists (select 1 from doc_link l where l.document_id = d.id and l.object = ${params.p(input.object)} and l.record_id = ${record})${input.object === 'member' ? ` or d.member_id = ${record}` : ''})`);
+  }
+  if (input.starred) where.push('d.starred = true');
+  if (input.mine) where.push(`(d.owner_id = ${params.p(ctx.user.id)} or d.created_by = ${params.p(ctx.user.id)})`);
+  if (input.sensitive) where.push('d.sensitive = true');
+  if (input.signature) where.push(`d.signature_status = ${params.p(input.signature)}`);
+  if (input.fileType === 'pdf') where.push(`d.mime = 'application/pdf'`);
+  else if (input.fileType === 'image') where.push(`d.mime like 'image/%'`);
+  else if (input.fileType === 'office') where.push(`(d.mime like 'application/vnd.%' or d.mime in ('application/msword', 'application/rtf'))`);
+  else if (input.fileType === 'text') where.push(`d.mime like 'text/%'`);
+  else if (input.fileType === 'media') where.push(`(d.mime like 'audio/%' or d.mime like 'video/%')`);
+  if (input.expiring) where.push(`d.expires_on is not null and d.expires_on <= (${params.p(todayIn(ctx.agency.timezone))}::date + 60)`);
+  if (input.recent) where.push(`d.updated_at > ${params.p(new Date(now().getTime() - 30 * 86400_000))}`);
+
+  const q = input.q?.trim();
+  let snippet = 'null::text';
+  if (q) {
+    const ts = searchQuery(q);
+    const like = params.p(`%${q.replace(/[\\%_]/g, '\\$&')}%`);
+    if (ts) {
+      const tsq = `to_tsquery('simple', ${params.p(ts)})`;
+      where.push(`(d.name ilike ${like} or d.number ilike ${like} or x.tsv @@ ${tsq})`);
+      snippet = `case when x.tsv @@ ${tsq} and x.content <> '' then ts_headline('simple', left(x.content, 200000), ${tsq}, 'MaxWords=18, MinWords=6, StartSel=[[, StopSel=]]') end`;
+    } else where.push(`(d.name ilike ${like})`);
+  }
+  const page = Math.max(1, Math.floor(input.page ?? 1));
+  const pageSize = Math.min(Math.max(1, Math.floor(input.pageSize ?? 50)), 500);
+  const order = `${SORTS[input.sort ?? ''] ?? (input.trash ? 'd.deleted_at' : 'd.updated_at')} ${input.dir === 'asc' ? 'asc' : 'desc'} nulls last, d.id`;
+  const member = getObject('member');
+  const memberName = member ? `(select ${nameExpr(member, 'm')} from ${tableOf(member)} m where m.id = d.member_id)` : 'null';
+  const from = `from o_document d left join doc_text x on x.document_id = d.id where ${where.join(' and ')}`;
+  const [rows, count] = await Promise.all([
+    query<DocumentRow & { member_name: string | null; snippet: string | null; link_count: number }>(
+      `select d.*, ${memberName} as member_name, ${snippet} as snippet, (select count(*)::int from doc_link l where l.document_id = d.id) as link_count ${from} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, params.values),
+    query<{ count: number; size: number }>(`select count(*)::int as count, coalesce(sum(d.size), 0)::bigint as size ${from}`, params.values),
+  ]);
+  const paths = new Map(folders.map((f) => [f.id, folderPath(folders, f.id)]));
+  return { documents: rows.map((row) => ({ ...row, folder_path: row.folder_id ? paths.get(row.folder_id) ?? null : null })), total: count[0]?.count ?? 0, totalSize: Number(count[0]?.size ?? 0), page, pageSize };
+}
+
+/** One document the person may see. Anything they may not see looks the same as "not found". */
+export async function getDocument(ctx: Ctx, id: string, options: { deleted?: boolean; viaRecord?: boolean } = {}): Promise<DocumentRow> {
+  if (!ctx.can('document.view')) throw forbidden('Your role does not allow you to see documents.');
+  if (!isUuid(id)) throw notFound('Document');
+  const folders = await allFolders(ctx.agency.id);
+  const params = new Params();
+  const where = visibility(ctx, params, blockedFolderIds(ctx, folders), { viaRecord: options.viaRecord });
+  where.push(`d.id = ${params.p(id)}`);
+  if (!options.deleted) where.push('d.deleted_at is null');
+  let [row] = await query<DocumentRow>(`select d.* from o_document d where ${where.join(' and ')}`, params.values);
+  if (!row && !options.viaRecord && ctx.role.record_access !== 'all') {
+    // People with "own" or "team" access may still open a file attached to a record they can open.
+    const linked = await query<{ object: string; record_id: string }>(
+      `select 'member' as object, member_id as record_id from o_document where id = $1 and agency_id = $2 and member_id is not null union select object, record_id from doc_link where document_id = $1 and agency_id = $2`, [id, ctx.agency.id]);
+    for (const link of linked) {
+      if (!getObject(link.object) || !ctx.can(`${link.object}.view`)) continue;
+      const allowed = await getRecord(ctx, link.object, link.record_id).then(() => true, () => false);
+      if (allowed) return getDocument(ctx, id, { ...options, viaRecord: true });
+    }
+  }
+  if (!row) throw notFound('Document');
+  row = { ...row, size: Number(row.size) };
+  return row;
+}
+
+// ---------- Access log ----------
+
+export type AccessAction = 'view' | 'download' | 'print' | 'upload' | 'new_version' | 'restore_version' | 'move' | 'link' | 'unlink' | 'trash' | 'restore' | 'share' | 'sign_request' | 'send';
+
+/** Every look at a file is written to the audit trail: who, when, from where, and what they did. Never the content. */
+export async function logAccess(ctx: Ctx, doc: Pick<DocumentRow, 'id' | 'name'>, action: AccessAction, summary?: string, reason?: string): Promise<void> {
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: action === 'view' ? 'view' : `document_${action}`, object: 'document', recordId: doc.id, recordLabel: doc.name, summary: summary ?? null, reason: reason ?? null, ip: ctx.ip, userAgent: ctx.userAgent });
+}
+
+export async function documentActivity(ctx: Ctx, id: string) {
+  await getDocument(ctx, id, { deleted: true });
+  return query(`select id, at, user_id, user_name, action, summary, changes, reason, ip from audit_log where agency_id = $1 and object = 'document' and record_id = $2 order by at desc limit 300`, [ctx.agency.id, id]);
+}
+
+// ---------- Search index ----------
+
+export async function indexDocument(agencyId: string, id: string, content?: { text: string; with: string } | null): Promise<void> {
+  const [doc] = await query<{ name: string; description: string | null; tags: string[] | null; number: string | null }>(`select name, description, tags, number from o_document where id = $1 and agency_id = $2`, [id, agencyId]);
+  if (!doc) return;
+  const meta = [doc.name, doc.number ?? '', doc.description ?? '', (doc.tags ?? []).join(' ')].join(' ');
+  if (content === undefined) {
+    await query(
+      `insert into doc_text (document_id, agency_id, content, tsv, updated_at) values ($1,$2,'', to_tsvector('simple', $3), $4)
+       on conflict (document_id) do update set tsv = setweight(to_tsvector('simple', $3), 'A') || to_tsvector('simple', left(doc_text.content, 300000)), updated_at = $4`,
+      [id, agencyId, meta, now()]);
+    return;
+  }
+  const text = (content?.text ?? '').replace(/\u0000/g, ''); // eslint-disable-line no-control-regex
+  await query(
+    `insert into doc_text (document_id, agency_id, content, tsv, extracted_with, updated_at) values ($1,$2,$3, setweight(to_tsvector('simple', $4), 'A') || to_tsvector('simple', left($3, 300000)), $5, $6)
+     on conflict (document_id) do update set content = excluded.content, tsv = excluded.tsv, extracted_with = excluded.extracted_with, updated_at = excluded.updated_at`,
+    [id, agencyId, text, meta, content?.with ?? null, now()]);
+}
+
+// ---------- Creating documents ----------
+
+export interface NewDocument {
+  name: string; sha256: string; size: number; mime: string;
+  folderId?: string | null; category?: string | null; description?: string | null; tags?: string[]; sensitive?: boolean; expiresOn?: string | null; documentDate?: string | null;
+  memberId?: string | null; links?: Array<{ object: string; recordId: string }>; kind?: string; source?: string; locked?: boolean; lockReason?: string;
+  signatureStatus?: string | null; pages?: number | null; ownerId?: string | null; note?: string;
+  /** Text to index for search when it is already known (generated letters), or null to read it from the stored file. */
+  text?: string | null;
+}
+
+/** The member a record is about, so a file linked to an episode or referral also shows on the member. */
+async function memberOf(ctx: Ctx, object: string, recordId: string): Promise<string | null> {
+  if (object === 'member') return recordId;
+  const def = getObject(object);
+  if (!def || !def.fields.some((f) => f.key === 'member_id' && f.ref === 'member')) return null;
+  const [row] = await query<{ member_id: string | null }>(`select member_id from ${tableOf(def)} where id = $1 and agency_id = $2`, [recordId, ctx.agency.id]);
+  return row?.member_id ?? null;
+}
+
+/** Checks the person may attach files to a record: they must be able to open it. */
+export async function assertRecordAccess(ctx: Ctx, object: string, recordId: string): Promise<void> {
+  if (!getObject(object) || !isUuid(recordId)) throw badRequest('Choose a record to attach the file to.');
+  await getRecord(ctx, object, recordId);
+}
+
+export async function createDocument(ctx: Ctx, input: NewDocument): Promise<DocumentRow> {
+  const name = cleanName(input.name);
+  let memberId = input.memberId ?? null;
+  for (const link of input.links ?? []) memberId ??= await memberOf(ctx, link.object, link.recordId);
+  const record = await createRecord(ctx, 'document', internal({
+    name, folder_id: input.folderId ?? null, category: input.category ?? null, description: input.description ?? null, tags: input.tags ?? [],
+    sensitive: Boolean(input.sensitive), expires_on: input.expiresOn ?? null, document_date: input.documentDate ?? null, member_id: memberId,
+    kind: input.kind ?? 'file', mime: input.mime, extension: extensionOf(name), size: input.size, sha256: input.sha256, version: 1, pages: input.pages ?? null,
+    locked: Boolean(input.locked), lock_reason: input.lockReason ?? null, source: input.source ?? 'upload', signature_status: input.signatureStatus ?? null,
+    ...(input.ownerId ? { owner_id: input.ownerId } : {}),
+  }), { system: true });
+  const at = now();
+  const [version] = await query<{ id: string }>(
+    `insert into doc_version (agency_id, document_id, version, sha256, size, mime, name, note, created_by, created_at) values ($1,$2,1,$3,$4,$5,$6,$7,$8,$9) returning id`,
+    [ctx.agency.id, record.id, input.sha256, input.size, input.mime, name, input.note ?? null, ctx.user.id, at]);
+  await query(`update o_document set current_version_id = $2 where id = $1`, [record.id, version!.id]);
+  for (const link of input.links ?? []) {
+    await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, record.id, link.object, link.recordId, ctx.user.id, at]);
+  }
+  await indexDocument(ctx.agency.id, record.id, typeof input.text === 'string' ? { text: input.text, with: 'known' } : await extractText(blobPath(ctx.agency.id, input.sha256), input.mime));
+  return getDocument(ctx, record.id, { viaRecord: true });
+}
+
+/** Stores content the server made (a letter, a filled form, a signed copy) as a new document. */
+export async function createDocumentFromBuffer(ctx: Ctx, data: Buffer | Uint8Array, input: Omit<NewDocument, 'sha256' | 'size'>): Promise<DocumentRow> {
+  const kept = await keepBuffer(ctx.agency.id, data, input.mime);
+  return createDocument(ctx, { ...input, ...kept });
+}
+
+export async function findSameName(ctx: Ctx, name: string, folderId: string | null, link?: { object: string; recordId: string }): Promise<DocumentRow | null> {
+  const params = [ctx.agency.id, cleanName(name).toLowerCase()];
+  let scope: string;
+  if (link) { params.push(link.object, link.recordId); scope = `exists (select 1 from doc_link l where l.document_id = d.id and l.object = $3 and l.record_id = $4)`; }
+  else if (folderId) { params.push(folderId); scope = `d.folder_id = $3`; }
+  else scope = `d.folder_id is null and d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id)`;
+  const [row] = await query<DocumentRow>(`select d.* from o_document d where d.agency_id = $1 and d.deleted_at is null and lower(d.name) = $2 and ${scope} order by d.created_at desc limit 1`, params);
+  return row ?? null;
+}
+
+/** A name not yet used in the folder: "ID card.pdf" becomes "ID card (2).pdf". */
+export async function freeName(ctx: Ctx, name: string, folderId: string | null, link?: { object: string; recordId: string }): Promise<string> {
+  const clean = cleanName(name);
+  const dot = clean.lastIndexOf('.');
+  const [stem, ending] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ''];
+  for (let n = 2; n < 200; n++) {
+    const candidate = `${stem} (${n})${ending}`;
+    if (!(await findSameName(ctx, candidate, folderId, link))) return candidate;
+  }
+  return `${stem} (${now().getTime()})${ending}`;
+}
+
+// ---------- Versions ----------
+
+export const listVersions = (ctx: Ctx, id: string) => query<{ id: string; version: number; sha256: string; size: number; mime: string; name: string; note: string | null; restored_from: number | null; created_by: string | null; created_at: string }>(
+  `select v.id, v.version, v.sha256, v.size, v.mime, v.name, v.note, v.restored_from, v.created_by, v.created_at, u.name as created_by_name from doc_version v left join "user" u on u.id = v.created_by where v.agency_id = $1 and v.document_id = $2 order by v.version desc`, [ctx.agency.id, id]);
+
+function assertChangeable(doc: DocumentRow) {
+  if (doc.locked) throw badRequest(doc.lock_reason || 'This document is kept exactly as it was and cannot be changed.');
+}
+
+export async function addVersion(ctx: Ctx, id: string, file: { sha256: string; size: number; mime: string; name: string; text?: string | null }, note: string | null, restoredFrom: number | null = null): Promise<DocumentRow> {
+  if (!ctx.can('document.edit')) throw forbidden();
+  const doc = await getDocument(ctx, id);
+  assertChangeable(doc);
+  if (file.sha256 === doc.sha256 && restoredFrom === null) throw badRequest('This file is exactly the same as the current version, so no new version was added.');
+  const at = now();
+  await transaction(async (q) => {
+    const [last] = await q<{ version: number }>(`select max(version) as version from doc_version where document_id = $1`, [id]);
+    const next = (last?.version ?? doc.version) + 1;
+    const [row] = await q<{ id: string }>(
+      `insert into doc_version (agency_id, document_id, version, sha256, size, mime, name, note, restored_from, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
+      [ctx.agency.id, id, next, file.sha256, file.size, file.mime, cleanName(file.name), note, restoredFrom, ctx.user.id, at]);
+    await q(`update o_document set sha256 = $2, size = $3, mime = $4, extension = $5, version = $6, current_version_id = $7, updated_at = $8, updated_by = $9 where id = $1 and agency_id = $10`,
+      [id, file.sha256, file.size, file.mime, extensionOf(file.name) || doc.extension, next, row!.id, at, ctx.user.id, ctx.agency.id]);
+  });
+  await logAccess(ctx, doc, restoredFrom === null ? 'new_version' : 'restore_version', restoredFrom === null ? `Added a new version${note ? `: ${note}` : ''}` : `Brought back version ${restoredFrom}${note ? `: ${note}` : ''}`);
+  await indexDocument(ctx.agency.id, id, typeof file.text === 'string' ? { text: file.text, with: 'known' } : await extractText(blobPath(ctx.agency.id, file.sha256), file.mime));
+  return getDocument(ctx, id);
+}
+
+export async function restoreVersion(ctx: Ctx, id: string, version: number, note: string | null): Promise<DocumentRow> {
+  const [old] = await query<{ sha256: string; size: number; mime: string; name: string }>(`select sha256, size, mime, name from doc_version where agency_id = $1 and document_id = $2 and version = $3`, [ctx.agency.id, id, version]);
+  if (!old) throw notFound('Version');
+  return addVersion(ctx, id, { ...old, size: Number(old.size) }, note, version);
+}
+
+// ---------- Changing details, moving, linking ----------
+
+export interface DocumentPatch { name?: string; folder_id?: string | null; category?: string | null; description?: string | null; tags?: string[]; sensitive?: boolean; expires_on?: string | null; document_date?: string | null; starred?: boolean; member_id?: string | null; owner_id?: string | null; custom?: Record<string, unknown> }
+
+export async function updateDocument(ctx: Ctx, id: string, patch: DocumentPatch): Promise<DocumentRow> {
+  if (!ctx.can('document.edit')) throw forbidden();
+  const doc = await getDocument(ctx, id);
+  if (patch.sensitive !== undefined && patch.sensitive !== Boolean(doc.sensitive) && !canSeeSensitive(ctx)) throw forbidden('Only people allowed to see sensitive information can mark or unmark a document as sensitive.');
+  if (patch.name !== undefined) {
+    // The file ending stays with the file: renaming never changes what kind of file it is.
+    const ending = doc.extension ? `.${doc.extension}` : '';
+    const wanted = cleanName(patch.name);
+    patch.name = ending && !wanted.toLowerCase().endsWith(ending) ? `${wanted.replace(/\.[a-z0-9]{1,8}$/i, '')}${ending}` : wanted;
+  }
+  if (patch.folder_id) {
+    const folders = await allFolders(ctx.agency.id);
+    if (!folders.some((f) => f.id === patch.folder_id) || blockedFolderIds(ctx, folders).has(patch.folder_id)) throw badRequest('Choose a folder you can open.');
+  }
+  const { custom, ...known } = patch;
+  if (doc.locked) {
+    const allowed = new Set(['folder_id', 'tags', 'starred', 'description', 'owner_id']);
+    if (Object.keys(known).some((key) => !allowed.has(key)) || custom) throw badRequest('This document is a signed or finished copy and is kept exactly as it was. You can move it, tag it or describe it, but not rename or reclassify it.');
+  }
+  // Only fields the agency added itself are accepted from the "custom" part; built-in facts about the file are never set from outside.
+  const customKeys = new Set((await resolveObject(ctx.agency.id, 'document')).fields.filter((f) => f.custom).map((f) => f.key));
+  const extra = Object.fromEntries(Object.entries(custom ?? {}).filter(([key]) => customKeys.has(key)));
+  await updateRecord(ctx, 'document', id, internal({ ...extra, ...known }), { system: true });
+  if (patch.folder_id !== undefined && patch.folder_id !== doc.folder_id) await logAccess(ctx, doc, 'move', 'Moved to another folder');
+  if (patch.name !== undefined || patch.description !== undefined || patch.tags !== undefined) await indexDocument(ctx.agency.id, id);
+  return getDocument(ctx, id);
+}
+
+export async function documentLinks(ctx: Ctx, id: string) {
+  const rows = await query<{ object: string; record_id: string; created_at: string }>(`select object, record_id, created_at from doc_link where agency_id = $1 and document_id = $2 order by created_at`, [ctx.agency.id, id]);
+  const out: Array<{ object: string; record_id: string; label: string; name: string }> = [];
+  for (const row of rows) {
+    const def = getObject(row.object);
+    if (!def) continue;
+    const [named] = await query<{ name: string | null }>(`select ${nameExpr(def)} as name from ${tableOf(def)} t where t.id = $1 and t.agency_id = $2`, [row.record_id, ctx.agency.id]);
+    // The name of a record is shown only to people whose role may see that kind of record.
+    out.push({ object: row.object, record_id: row.record_id, label: def.label, name: ctx.can(`${row.object}.view`) ? named?.name ?? 'Untitled' : `A ${def.label.toLowerCase()} you cannot open` });
+  }
+  return out;
+}
+
+export async function linkDocument(ctx: Ctx, id: string, object: string, recordId: string): Promise<void> {
+  if (!ctx.can('document.edit')) throw forbidden();
+  const doc = await getDocument(ctx, id);
+  await assertRecordAccess(ctx, object, recordId);
+  await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, id, object, recordId, ctx.user.id, now()]);
+  const memberId = await memberOf(ctx, object, recordId);
+  if (memberId && !doc.member_id) await query(`update o_document set member_id = $2 where id = $1 and agency_id = $3`, [id, memberId, ctx.agency.id]);
+  await logAccess(ctx, doc, 'link', `Attached to a ${getObject(object)!.label.toLowerCase()}`);
+}
+
+export async function unlinkDocument(ctx: Ctx, id: string, object: string, recordId: string): Promise<void> {
+  if (!ctx.can('document.edit')) throw forbidden();
+  const doc = await getDocument(ctx, id, { viaRecord: true });
+  await query(`delete from doc_link where agency_id = $1 and document_id = $2 and object = $3 and record_id = $4`, [ctx.agency.id, id, object, recordId]);
+  if (object === 'member' && doc.member_id === recordId) await query(`update o_document set member_id = null where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
+  await logAccess(ctx, doc, 'unlink', `Removed from a ${getObject(object)?.label.toLowerCase() ?? 'record'}`);
+}
+
+// ---------- Trash ----------
+
+export async function trashDocument(ctx: Ctx, id: string, reason?: string): Promise<void> {
+  if (!ctx.can('document.delete')) throw forbidden('Your role does not allow you to delete documents.');
+  const doc = await getDocument(ctx, id);
+  if (doc.locked) throw badRequest('Signed copies and finished forms cannot be deleted. If one is wrong, make a corrected version; the earlier copy stays on file.');
+  const open = await query(`select 1 from o_signature_request where agency_id = $1 and document_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') limit 1`, [ctx.agency.id, id]);
+  if (open.length) throw badRequest('This document is out for signature. Cancel the signature request first.');
+  const at = now();
+  await query(`update o_document set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [id, ctx.agency.id, at, ctx.user.id]);
+  await logAccess(ctx, doc, 'trash', 'Moved to the trash', reason);
+}
+
+export async function restoreDocument(ctx: Ctx, id: string): Promise<DocumentRow> {
+  if (!ctx.can('document.delete') && !ctx.can('data.restore')) throw forbidden();
+  const doc = await getDocument(ctx, id, { deleted: true });
+  if (!doc.deleted_at) return doc;
+  // If its folder is gone, the file comes back at the top level rather than vanishing.
+  const folder = doc.folder_id ? await query(`select 1 from o_document_folder where id = $1 and agency_id = $2 and deleted_at is null`, [doc.folder_id, ctx.agency.id]) : [1];
+  await query(`update o_document set deleted_at = null, folder_id = $3, updated_at = $4, updated_by = $5 where id = $1 and agency_id = $2`, [id, ctx.agency.id, folder.length ? doc.folder_id : null, now(), ctx.user.id]);
+  await logAccess(ctx, doc, 'restore', 'Brought back from the trash');
+  return getDocument(ctx, id);
+}
+
+// ---------- Required documents ----------
+
+export interface ChecklistItem { id: string; label: string; category: string; program: string | null; state: 'present' | 'missing' | 'expired' | 'expiring'; help: string | null; document: { id: string; name: string; expires_on: string | null } | null }
+
+/** What a member must have on file (by the programs of their open episodes) and what is there, missing or expired. */
+export async function memberChecklist(ctx: Ctx, memberId: string): Promise<ChecklistItem[]> {
+  await getRecord(ctx, 'member', memberId);
+  const today = todayIn(ctx.agency.timezone);
+  const programs = await query<{ program_id: string; name: string }>(
+    `select distinct e.program_id, p.name from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.closed_on is null and e.program_id is not null`, [ctx.agency.id, memberId]);
+  const requirements = await query<{ id: string; label: string; category: string; program_id: string | null; must_be_current: boolean | null; must_be_signed: boolean | null; help: string | null }>(
+    `select id, label, category, program_id, must_be_current, must_be_signed, help from o_document_requirement where agency_id = $1 and deleted_at is null and coalesce(active, true) and (program_id is null or program_id = any($2::uuid[])) order by position nulls last, label`,
+    [ctx.agency.id, programs.map((p) => p.program_id)]);
+  if (!requirements.length) return [];
+  const { documents } = await listDocuments(ctx, { memberId, pageSize: 500, viaRecord: true, sort: 'created_at', dir: 'desc' });
+  return requirements.map((req) => {
+    const matches = documents.filter((d) => d.category === req.category && (!req.must_be_signed || d.kind === 'signed' || d.signature_status === 'completed'));
+    const current = matches.find((d) => !d.expires_on || d.expires_on >= today);
+    const chosen = current ?? matches[0] ?? null;
+    let state: ChecklistItem['state'] = 'missing';
+    if (chosen) {
+      const expired = Boolean(chosen.expires_on && chosen.expires_on < today);
+      const soon = Boolean(chosen.expires_on && !expired && chosen.expires_on <= new Date(new Date(`${today}T00:00:00Z`).getTime() + 30 * 86400_000).toISOString().slice(0, 10));
+      state = expired ? (req.must_be_current === false ? 'present' : 'expired') : soon ? 'expiring' : 'present';
+    }
+    return { id: req.id, label: req.label, category: req.category, program: programs.find((p) => p.program_id === req.program_id)?.name ?? null, state, help: req.help, document: chosen ? { id: chosen.id, name: chosen.name, expires_on: chosen.expires_on } : null };
+  });
+}
+
+// ---------- Storage use ----------
+
+export async function storageUsage(ctx: Ctx) {
+  const [stored] = await query<{ bytes: number; files: number }>(`select coalesce(sum(size), 0)::bigint as bytes, count(*)::int as files from doc_blob where agency_id = $1`, [ctx.agency.id]);
+  const [docs] = await query<{ documents: number; trashed: number; versions: number }>(
+    `select count(*) filter (where deleted_at is null)::int as documents, count(*) filter (where deleted_at is not null)::int as trashed, (select count(*)::int from doc_version where agency_id = $1) as versions from o_document where agency_id = $1`, [ctx.agency.id]);
+  const byCategory = await query<{ category: string | null; bytes: number; documents: number }>(`select category, coalesce(sum(size), 0)::bigint as bytes, count(*)::int as documents from o_document where agency_id = $1 and deleted_at is null group by category order by 2 desc`, [ctx.agency.id]);
+  const limit = Number((ctx.agency.settings.documents as { storage_limit_gb?: number } | undefined)?.storage_limit_gb ?? 0);
+  return { bytes: Number(stored?.bytes ?? 0), files: stored?.files ?? 0, documents: docs?.documents ?? 0, trashed: docs?.trashed ?? 0, versions: docs?.versions ?? 0, byCategory: byCategory.map((r) => ({ ...r, bytes: Number(r.bytes) })), limitBytes: limit > 0 ? limit * 1024 ** 3 : null };
+}
+
+export { sha256Of, type Received };

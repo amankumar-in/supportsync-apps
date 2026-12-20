@@ -281,7 +281,12 @@ defineObject({
   related: [{ object: 'care_plan_goal', field: 'care_plan_id', label: 'Goals' }, { object: 'care_plan_intervention', field: 'care_plan_id', label: 'Actions' }],
   defaultSort: { field: 'created_at', dir: 'desc' },
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      if (!existing && !isSystemWrite(next)) {
+        // One plan per episode at a time, whichever screen creates it. A change to an approved plan is a new version.
+        const open = await ctx.query(`select 1 from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('draft','returned','in_review','active') limit 1`, [ctx.agencyId, next.episode_id]);
+        if (open.length) throw badRequest('This episode already has a care plan. Open it, or start a new version to change an approved plan.');
+      }
       if (existing && planLocked(existing.status) && !isSystemWrite(next)) {
         const touched = changed(next, existing, new Set(['reviewer_id']));
         if (touched.length) throw badRequest(existing.status === 'in_review' ? 'This care plan is waiting for approval and cannot be changed until it is approved or returned.' : 'This care plan version is approved and locked. Start a new version to change it.');

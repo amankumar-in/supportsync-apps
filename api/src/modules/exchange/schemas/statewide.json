@@ -1,0 +1,3337 @@
+{
+ "version": "DHCS-SC03-v1.3-2024-12+SC04-2026-01",
+ "copiedFrom": "SupportSync_State_Core/statewide_files (element_catalog.csv, code_lists.csv, files.csv, schemas.py FMT, SOURCE_ISSUES.md)",
+ "note": "Column labels are as printed by DHCS, with footnote numbers and \"(Added/Updated <date>)\" markers removed. Column order is the DHCS sequence. Do not edit by hand: a new DHCS edition is a new version of this file.",
+ "files": [
+  {
+   "id": "MIF",
+   "title": "Member Information File",
+   "source": "SC03",
+   "sourceTitle": "CalAIM Data Guidance: Member-Level Information Sharing Between MCPs and ECM Providers (DHCS, version 1.3, updated December 2024)",
+   "edition": "v1.3 Dec 2024",
+   "direction": "inbound",
+   "directionAsPrinted": "MCP -> ECM Provider",
+   "cadenceAsPrinted": "Tables 1+4 within 10 business days of authorization; Tables 1-4 at least monthly",
+   "columns": [
+    {
+     "id": "MIF.T1.01",
+     "table": "T1",
+     "label": "Medi-Cal Member Client Index Number (CIN)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "cin",
+     "codes": null,
+     "page": 10,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.02",
+     "table": "T1",
+     "label": "Medical Record Number (MRN)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 10,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.03",
+     "table": "T1",
+     "label": "Member First Name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 10,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.04",
+     "table": "T1",
+     "label": "Member Last Name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 10,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.05",
+     "table": "T1",
+     "label": "Member Homelessness Indicator",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10",
+     "codes": null,
+     "page": 10,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.06",
+     "table": "T1",
+     "label": "Member Residential Address",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 10,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.07",
+     "table": "T1",
+     "label": "Member Residential City",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 10,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.08",
+     "table": "T1",
+     "label": "Member Residential Zip Code",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "zip",
+     "codes": null,
+     "page": 10,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.09",
+     "table": "T1",
+     "label": "Member Mailing Address",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 10,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.10",
+     "table": "T1",
+     "label": "Member Mailing City",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 10,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.11",
+     "table": "T1",
+     "label": "Member Mailing Zip Code",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "zip",
+     "codes": null,
+     "page": 11,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.12",
+     "table": "T1",
+     "label": "Member Primary Phone Number",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "phone10_or_zero",
+     "codes": null,
+     "page": 11,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.13",
+     "table": "T1",
+     "label": "Member Email",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "email",
+     "codes": null,
+     "page": 11,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.14",
+     "table": "T1",
+     "label": "Member Dually Enrolled in Medicare",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10",
+     "codes": null,
+     "page": 11,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.15",
+     "table": "T1",
+     "label": "Emergency/Alternate Contact Name",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "name_lft",
+     "codes": null,
+     "page": 11,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.16",
+     "table": "T1",
+     "label": "Emergency/Alternate Contact Relation",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "code",
+     "codes": "relation10",
+     "page": 11,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.17",
+     "table": "T1",
+     "label": "Emergency/Alternate Contact Phone Number",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "phone10",
+     "codes": null,
+     "page": 11,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.18",
+     "table": "T1",
+     "label": "Best Contact Method for Member/Caregiver",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "code",
+     "codes": "contact_pe",
+     "page": 11,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.19",
+     "table": "T1",
+     "label": "Best Contact Time for Member/Caregiver",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 11,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.20",
+     "table": "T1",
+     "label": "Member Date of Birth (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 11,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.21",
+     "table": "T1",
+     "label": "Member Gender Code",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code_encounter",
+     "codes": null,
+     "page": 11,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.22",
+     "table": "T1",
+     "label": "Member Preferred Language (Spoken)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "code834",
+     "codes": null,
+     "page": 11,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.23",
+     "table": "T1",
+     "label": "Member Preferred Language (Written)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "code834",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.24",
+     "table": "T1",
+     "label": "Member Race or Ethnicity Code",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code_encounter",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.25",
+     "table": "T1",
+     "label": "Medi-Cal Renewal Date (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date_or_zero",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.26",
+     "table": "T1",
+     "label": "ECM Benefit Authorization Effective Date by MCP (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.27",
+     "table": "T1",
+     "label": "ECM Benefit Authorization End Date (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.28",
+     "table": "T1",
+     "label": "Member ECM Authorization Number",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.29",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Adult – Individuals Experiencing Homelessness: Adults without Dependent Children/Youth Living with Them Experiencing Homelessness",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.30",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Adult – Individuals Experiencing Homelessness: Homeless Families",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.31",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Adult – Individuals at Risk for Avoidable Hospital or ED Utilization",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.32",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Adult – Individuals with Serious Mental Health or Substance Use Disorder (SUD) Needs",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.33",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Adult – Individuals Transitioning from Incarceration",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.34",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Adult – Individuals Living in the Community and at Risk for LTC Institutionalization",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.35",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Adult – Nursing Facility Residents Transitioning to Community",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.36",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Adult – Birth Equity Population of Focus",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.37",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Child/Youth – Individuals Experiencing Homelessness: Unaccompanied Children/Youth Experiencing Homelessness",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.38",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Child/Youth – Individuals Experiencing Homelessness: Homeless Families",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.39",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Child/Youth – Individuals at Risk for Avoidable Hospital or ED Utilization",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.40",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Child/Youth – Individuals with Serious Mental Health or Substance Use Disorder (SUD) Needs",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.41",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Child/Youth – Enrolled in CCS or CCS WCM with Additional Needs Beyond the CCS Condition",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.42",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Child/Youth – Involved in Child Welfare",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.43",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Child/Youth – Individuals Transitioning from Incarceration",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.44",
+     "table": "T1",
+     "label": "ECM Population(s) of Focus: Child/Youth – Birth Equity Population of Focus",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 12,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.45",
+     "table": "T1",
+     "label": "Member Assignment to ECM Provider (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 13,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.46",
+     "table": "T1",
+     "label": "Member Guardian or Conservator First Name (if applicable)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.47",
+     "table": "T1",
+     "label": "Member Guardian or Conservator Last Name (if applicable)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.48",
+     "table": "T1",
+     "label": "Member Guardian or Conservator Phone Number (if applicable)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "phone10",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.49",
+     "table": "T1",
+     "label": "Name of Skilled Nursing Facility",
+     "requirement": "Conditional",
+     "condition": "IF ECM Population(s) of Focus: Adult – Nursing Facility Residents Transitioning to Community = 1",
+     "format": "text",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T1.50",
+     "table": "T1",
+     "label": "Skilled Nursing Facility Phone Number",
+     "requirement": "Conditional",
+     "condition": "IF ECM Population(s) of Focus: Adult – Nursing Facility Residents Transitioning to Community = 1",
+     "format": "phone10_or_zero",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.01",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Asthma",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.02",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Bipolar disorder",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.03",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Chronic congestive heart failure",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.04",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Chronic kidney disease",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.05",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Chronic liver disease",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.06",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Coronary artery disease",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.07",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Chronic obstructive pulmonary disease",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.08",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Dementia",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.09",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Diabetes",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.10",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Hypertension",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.11",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Major depression disorder",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.12",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Psychotic disorders",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.13",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Serious Mental Illness (SMI), Substance Use Disorder (SUD), Serious Emotional Disturbance (SED)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.14",
+     "table": "T2",
+     "label": "Clinical chronic condition indicator: Traumatic brain injury",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 14,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.15",
+     "table": "T2",
+     "label": "Other clinical chronic conditions or conditions of concern",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 15,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.16",
+     "table": "T2",
+     "label": "Social determinant of health indicators (claims-based)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 15,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.17",
+     "table": "T2",
+     "label": "Emergency Room admissions in previous six (6) months, count",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "int",
+     "codes": null,
+     "page": 16,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.18",
+     "table": "T2",
+     "label": "Emergency Room admission, last date (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 16,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.19",
+     "table": "T2",
+     "label": "Emergency Room admission, facility name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 16,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.20",
+     "table": "T2",
+     "label": "Inpatient days in previous six (6) months, count",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "int",
+     "codes": null,
+     "page": 16,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.21",
+     "table": "T2",
+     "label": "Inpatient admission, last date (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 16,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.22",
+     "table": "T2",
+     "label": "Inpatient admission, facility name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 16,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.23",
+     "table": "T2",
+     "label": "Pharmacy/drug listing from the prior 90 days",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 16,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T2.24",
+     "table": "T2",
+     "label": "Prescribing provider (most recent)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 16,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T3.01",
+     "table": "T3",
+     "label": "Primary Care Provider/Clinic Name (Assigned PCP)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 17,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T3.02",
+     "table": "T3",
+     "label": "Primary Care Provider/Clinic National Provider Identifier (NPI)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "npi",
+     "codes": null,
+     "page": 17,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T3.03",
+     "table": "T3",
+     "label": "Primary Care Provider/Clinic Phone Number",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "phone10_or_zero",
+     "codes": null,
+     "page": 17,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T3.04",
+     "table": "T3",
+     "label": "Last Visit Date (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date_or_zero",
+     "codes": null,
+     "page": 17,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.01",
+     "table": "T4",
+     "label": "Member Information File Production Date (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 17,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.02",
+     "table": "T4",
+     "label": "Member Information File Reporting Period",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "period",
+     "codes": null,
+     "page": 17,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.03",
+     "table": "T4",
+     "label": "Primary Payer (MCP) Identifier",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 17,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.04",
+     "table": "T4",
+     "label": "Member’s Managed Care Plan",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 17,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.05",
+     "table": "T4",
+     "label": "MCP Provider Services Phone Number",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "phone10_or_zero",
+     "codes": null,
+     "page": 17,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.06",
+     "table": "T4",
+     "label": "MCP ECM Contact Person",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "name_lft",
+     "codes": null,
+     "page": 17,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.07",
+     "table": "T4",
+     "label": "MCP ECM Contact Person Phone Number (if different from MCP Member Services Phone Number)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "phone10",
+     "codes": null,
+     "page": 17,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.08",
+     "table": "T4",
+     "label": "ECM Provider Organization Name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 17,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.09",
+     "table": "T4",
+     "label": "ECM Provider National Provider Identifier (NPI)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "npi",
+     "codes": null,
+     "page": 18,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.10",
+     "table": "T4",
+     "label": "ECM Member Record: New/Continuing/Returned/Termed (final report)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code",
+     "codes": "mif_record",
+     "page": 18,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.11",
+     "table": "T4",
+     "label": "Referring Organization Name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 18,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.12",
+     "table": "T4",
+     "label": "Referring Individual Name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "name_lft",
+     "codes": null,
+     "page": 18,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.13",
+     "table": "T4",
+     "label": "Referring Individual Phone Number",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "phone10_or_zero",
+     "codes": null,
+     "page": 18,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.14",
+     "table": "T4",
+     "label": "Referring Individual Email Address",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "email",
+     "codes": null,
+     "page": 18,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.15",
+     "table": "T4",
+     "label": "Referring Individual Relationship to Member",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code",
+     "codes": "referrer_rel",
+     "page": 18,
+     "source": "SC03"
+    },
+    {
+     "id": "MIF.T4.16",
+     "table": "T4",
+     "label": "Referral Type",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code",
+     "codes": "referral_type",
+     "page": 18,
+     "source": "SC03"
+    }
+   ]
+  },
+  {
+   "id": "ECM_RTF",
+   "title": "ECM Provider Return Transmission File",
+   "source": "SC03",
+   "sourceTitle": "CalAIM Data Guidance: Member-Level Information Sharing Between MCPs and ECM Providers (DHCS, version 1.3, updated December 2024)",
+   "edition": "v1.3 Dec 2024",
+   "direction": "outbound",
+   "directionAsPrinted": "ECM Provider -> MCP",
+   "cadenceAsPrinted": "at least monthly (effective July 1, 2025)",
+   "columns": [
+    {
+     "id": "ECM_RTF.T5.01",
+     "table": "T5",
+     "label": "Member Homelessness Indicator",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10",
+     "codes": null,
+     "page": 22,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.02",
+     "table": "T5",
+     "label": "Member New Address Indicator",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10",
+     "codes": null,
+     "page": 22,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.03",
+     "table": "T5",
+     "label": "Member Residential Address",
+     "requirement": "Conditional",
+     "condition": "IF Member New Address Indicator = 1",
+     "format": "text",
+     "codes": null,
+     "page": 23,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.04",
+     "table": "T5",
+     "label": "Member Residential City",
+     "requirement": "Conditional",
+     "condition": "IF Member New Address Indicator = 1 AND Member Homelessness Indicator != 1",
+     "format": "text",
+     "codes": null,
+     "page": 23,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.05",
+     "table": "T5",
+     "label": "Member Residential Zip Code",
+     "requirement": "Conditional",
+     "condition": "IF Member New Address Indicator = 1 AND Member Homelessness Indicator != 1",
+     "format": "zip",
+     "codes": null,
+     "page": 23,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.06",
+     "table": "T5",
+     "label": "Member New Phone Number Indicator",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10",
+     "codes": null,
+     "page": 23,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.07",
+     "table": "T5",
+     "label": "Member Primary Phone Number",
+     "requirement": "Conditional",
+     "condition": "IF Member New Phone Number Indicator = 1",
+     "format": "phone10_or_zero",
+     "codes": null,
+     "page": 23,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.08",
+     "table": "T5",
+     "label": "Member Preferred Language (Spoken)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "code834",
+     "codes": null,
+     "page": 23,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.09",
+     "table": "T5",
+     "label": "Member Preferred Language (Written)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "code834",
+     "codes": null,
+     "page": 23,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.10",
+     "table": "T5",
+     "label": "New Population of Focus: Adult – Individuals Experiencing Homelessness: Adults without Dependent Children/Youth Living with Them Experiencing Homelessness",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.11",
+     "table": "T5",
+     "label": "New Population of Focus: Adult – Individuals Experiencing Homelessness: Homeless Families",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.12",
+     "table": "T5",
+     "label": "New Population of Focus: Adult – Individuals at Risk for Avoidable Hospital or ED Utilization",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.13",
+     "table": "T5",
+     "label": "New Population of Focus: Adult – Individuals with Serious Mental Health or Substance Use Disorder (SUD) Needs",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.14",
+     "table": "T5",
+     "label": "New Population of Focus: Adult – Individuals Transitioning from Incarceration",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.15",
+     "table": "T5",
+     "label": "New Population of Focus: Adult – Individuals Living in the Community and at Risk for LTC Institutionalization",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.16",
+     "table": "T5",
+     "label": "New Population of Focus: Adult – Nursing Facility Residents Transitioning to Community",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.17",
+     "table": "T5",
+     "label": "New Population of Focus: Adult – Birth Equity Population of Focus",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.18",
+     "table": "T5",
+     "label": "New Population of Focus: Child/Youth – Individuals Experiencing Homelessness: Unaccompanied Children/Youth Experiencing Homelessness",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.19",
+     "table": "T5",
+     "label": "New Population of Focus: Child/Youth – Individuals Experiencing Homelessness: Homeless Families",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.20",
+     "table": "T5",
+     "label": "New Population of Focus: Child/Youth – Individuals at Risk for Avoidable Hospital or ED Utilization",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.21",
+     "table": "T5",
+     "label": "New Population of Focus: Child/Youth – Individuals with Serious Mental Health or Substance Use Disorder (SUD) Needs",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.22",
+     "table": "T5",
+     "label": "New Population of Focus: Child/Youth – Enrolled in CCS or CCS WCM with Additional Needs Beyond the CCS Condition",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.23",
+     "table": "T5",
+     "label": "New Population of Focus: Child/Youth – Involved in Child Welfare",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.24",
+     "table": "T5",
+     "label": "New Population of Focus: Child/Youth – Individuals Transitioning from Incarceration",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.25",
+     "table": "T5",
+     "label": "New Population of Focus: Child/Youth – Birth Equity Population of Focus",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10na",
+     "codes": null,
+     "page": 24,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.26",
+     "table": "T5",
+     "label": "ECM Benefit Start Date (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 25,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.27",
+     "table": "T5",
+     "label": "Status of Member Engagement",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code",
+     "codes": "ecm_engagement",
+     "page": 25,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.28",
+     "table": "T5",
+     "label": "ECM Benefit End Date (Disenrollment Date as MM/DD/YYYY)",
+     "requirement": "IfApplicable",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 25,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.29",
+     "table": "T5",
+     "label": "ECM Lead Care Manager Name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 25,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.30",
+     "table": "T5",
+     "label": "ECM Lead Care Manager Phone Number",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "phone10_or_zero",
+     "codes": null,
+     "page": 25,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.31",
+     "table": "T5",
+     "label": "ECM Lead Case Manager Phone Number Extension",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "ext6",
+     "codes": null,
+     "page": 25,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.32",
+     "table": "T5",
+     "label": "Recommendation for Discontinuation Date (MM/DD/YYYY)",
+     "requirement": "IfApplicable",
+     "condition": null,
+     "format": "date_numeric_or_slash",
+     "codes": null,
+     "page": 25,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.33",
+     "table": "T5",
+     "label": "Discontinuation Reason Code",
+     "requirement": "IfApplicable",
+     "condition": null,
+     "format": "code",
+     "codes": "ecm_discontinue",
+     "page": 26,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T5.34",
+     "table": "T5",
+     "label": "Discontinuation Reason",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "text250",
+     "codes": null,
+     "page": 26,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T6.01",
+     "table": "T6",
+     "label": "Number of ECM interactions the Member received during the reporting period: ECM In Person",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "int",
+     "codes": null,
+     "page": 26,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T6.02",
+     "table": "T6",
+     "label": "Number of ECM interactions the Member received during the reporting period: ECM Phone/Telehealth",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "int",
+     "codes": null,
+     "page": 26,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T6.03",
+     "table": "T6",
+     "label": "Number of ECM interactions the Member received during the reporting period: ECM Outreach In Person",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "int",
+     "codes": null,
+     "page": 26,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T6.04",
+     "table": "T6",
+     "label": "Number of ECM interactions the Member received during the reporting period: ECM Outreach Telephonic/Electronic",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "int",
+     "codes": null,
+     "page": 26,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T7.01",
+     "table": "T7",
+     "label": "Member Information Return Transmission File Production Date (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 27,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T7.02",
+     "table": "T7",
+     "label": "Member Information Return Transmission File Reporting Period",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "period",
+     "codes": null,
+     "page": 27,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T7.03",
+     "table": "T7",
+     "label": "ECM Provider Name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 27,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T7.04",
+     "table": "T7",
+     "label": "ECM Provider National Provider Identifier (NPI)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "npi",
+     "codes": null,
+     "page": 27,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T7.05",
+     "table": "T7",
+     "label": "ECM Provider Phone Number",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "phone_digits",
+     "codes": null,
+     "page": 27,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T7.06",
+     "table": "T7",
+     "label": "Referral Status",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code",
+     "codes": "clr_status",
+     "page": 27,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T7.07",
+     "table": "T7",
+     "label": "Date of Referral Status (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 27,
+     "source": "SC03"
+    },
+    {
+     "id": "ECM_RTF.T7.08",
+     "table": "T7",
+     "label": "Reason for Referral Loop Closure",
+     "requirement": "Conditional",
+     "condition": "IF Referral Status = 5",
+     "format": "code",
+     "codes": "clr_closure",
+     "page": 27,
+     "source": "SC03"
+    }
+   ]
+  },
+  {
+   "id": "OUTREACH",
+   "title": "ECM Provider Initial Outreach Tracker File",
+   "source": "SC03",
+   "sourceTitle": "CalAIM Data Guidance: Member-Level Information Sharing Between MCPs and ECM Providers (DHCS, version 1.3, updated December 2024)",
+   "edition": "v1.3 Dec 2024",
+   "direction": "outbound",
+   "directionAsPrinted": "ECM Provider -> MCP",
+   "cadenceAsPrinted": "mutually agreed; one row per outreach attempt",
+   "columns": [
+    {
+     "id": "OUTREACH.T8.01",
+     "table": "T8",
+     "label": "Member Client Index Number (CIN)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "cin",
+     "codes": null,
+     "page": 31,
+     "source": "SC03"
+    },
+    {
+     "id": "OUTREACH.T8.02",
+     "table": "T8",
+     "label": "Provider Type",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code",
+     "codes": "outreach_provider",
+     "page": 31,
+     "source": "SC03"
+    },
+    {
+     "id": "OUTREACH.T8.03",
+     "table": "T8",
+     "label": "Date of Outreach Attempt (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 31,
+     "source": "SC03"
+    },
+    {
+     "id": "OUTREACH.T8.04",
+     "table": "T8",
+     "label": "Outreach Attempt Method",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code",
+     "codes": "outreach_method",
+     "page": 32,
+     "source": "SC03"
+    }
+   ]
+  },
+  {
+   "id": "CS_AUTH",
+   "title": "Community Supports Authorization Status File",
+   "source": "SC04",
+   "sourceTitle": "CalAIM Data Guidance: Community Supports Member Information Sharing Guidance (DHCS, updated January 2026)",
+   "edition": "Jan 2026",
+   "direction": "inbound",
+   "directionAsPrinted": "MCP -> CS Provider",
+   "cadenceAsPrinted": "at least bi-weekly (every other week or every ten business days); cumulative 18 months; one row per service",
+   "columns": [
+    {
+     "id": "CS_AUTH.T1.01",
+     "table": "T1",
+     "label": "Medi-Cal Member Client Index Number (CIN)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "cin",
+     "codes": null,
+     "page": 9,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.02",
+     "table": "T1",
+     "label": "Medical Record Number (MRN)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 9,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.03",
+     "table": "T1",
+     "label": "Member Last Name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 9,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.04",
+     "table": "T1",
+     "label": "Member First Name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 9,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.05",
+     "table": "T1",
+     "label": "Member Homelessness Indicator",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind10",
+     "codes": null,
+     "page": 9,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.06",
+     "table": "T1",
+     "label": "Member Residential Address",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 9,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.07",
+     "table": "T1",
+     "label": "Member Residential City",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.08",
+     "table": "T1",
+     "label": "Member Residential Zip Code",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "zip",
+     "codes": null,
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.09",
+     "table": "T1",
+     "label": "Member Mailing Address",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.10",
+     "table": "T1",
+     "label": "Member Mailing City",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.11",
+     "table": "T1",
+     "label": "Member Mailing Zip Code",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "zip",
+     "codes": null,
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.12",
+     "table": "T1",
+     "label": "Member Phone Number",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "phone10_or_zero",
+     "codes": null,
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.13",
+     "table": "T1",
+     "label": "Member Email",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "email",
+     "codes": null,
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.14",
+     "table": "T1",
+     "label": "Preferred Member Contact Method",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code",
+     "codes": "cs_contact",
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.15",
+     "table": "T1",
+     "label": "Member Date of Birth (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.16",
+     "table": "T1",
+     "label": "Member Gender Code",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code_encounter",
+     "codes": null,
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.17",
+     "table": "T1",
+     "label": "Member Preferred Language (Spoken)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "code834",
+     "codes": null,
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.18",
+     "table": "T1",
+     "label": "Member Preferred Language (Written)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "code834",
+     "codes": null,
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.19",
+     "table": "T1",
+     "label": "Member Race or Ethnicity Code",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code_encounter",
+     "codes": null,
+     "page": 10,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.20",
+     "table": "T1",
+     "label": "Medi-Cal Renewal Date (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date_or_zero",
+     "codes": null,
+     "page": 11,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.21",
+     "table": "T1",
+     "label": "ECM Provider Name (if applicable)",
+     "requirement": "IfApplicable",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 11,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T1.22",
+     "table": "T1",
+     "label": "ECM Provider Phone Number (if applicable)",
+     "requirement": "IfApplicable",
+     "condition": null,
+     "format": "phone10",
+     "codes": null,
+     "page": 11,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.01",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Asthma Remediation",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.02",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Community Transition Services/Nursing Facility Transition to a Home",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.03",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Day Habilitation Programs",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.04",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Environmental Accessibility Adaptations (Home Modifications)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.05",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Housing Deposits",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.06",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Housing Tenancy and Sustaining Services",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.07",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Housing Transition Navigation Services",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.08",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Medically Tailored Meals/Medically-Supportive Food",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.09",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Nursing Facility Transition/Diversion to Assisted Living Facilities, such as Residential Care Facilities for Elderly and Adult Residential Facilities",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.10",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Personal Care and Homemaker Services",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.11",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Recuperative Care (Medical Respite)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.12",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Respite Services",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.13",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Short-Term Post Hospitalization Housing",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.14",
+     "table": "T2",
+     "label": "Community Supports service(s) the Member has been referred to for authorization: Transitional Rent",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 12,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.15",
+     "table": "T2",
+     "label": "Date MCP Received Request for Authorization (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 13,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.16",
+     "table": "T2",
+     "label": "Reauthorization Request",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "int",
+     "codes": null,
+     "page": 13,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.17",
+     "table": "T2",
+     "label": "Date MCP Provides a Response About the Request for Authorization (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 13,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.18",
+     "table": "T2",
+     "label": "Referral Authorization Status",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code",
+     "codes": "cs_auth_status",
+     "page": 13,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.19",
+     "table": "T2",
+     "label": "Authorization Number",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 13,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.20",
+     "table": "T2",
+     "label": "Authorization Effective Date (MM/DD/YYYY)",
+     "requirement": "Conditional",
+     "condition": "IF Referral Authorization Status = 1",
+     "format": "date",
+     "codes": null,
+     "page": 13,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.21",
+     "table": "T2",
+     "label": "Authorization End Date (MM/DD/YYY)",
+     "requirement": "IfApplicable",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 13,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.22",
+     "table": "T2",
+     "label": "Denial Reason Code",
+     "requirement": "Conditional",
+     "condition": "IF Referral Authorization Status = 4",
+     "format": "code",
+     "codes": "cs_denial",
+     "page": 13,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T2.23",
+     "table": "T2",
+     "label": "Referral Type",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code",
+     "codes": "referral_type",
+     "page": 13,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T3.01",
+     "table": "T3",
+     "label": "Community Supports Authorization Status File Production Date (MM/DD/YYYY)",
+     "requirement": "Conditional",
+     "condition": "IF Referral Authorization Status = 1",
+     "format": "date",
+     "codes": null,
+     "page": 14,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T3.02",
+     "table": "T3",
+     "label": "Community Supports Authorization Status File Reporting Period",
+     "requirement": "Conditional",
+     "condition": "IF Referral Authorization Status = 1",
+     "format": "period",
+     "codes": null,
+     "page": 14,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T3.03",
+     "table": "T3",
+     "label": "Primary Payer (MCP) Identifier",
+     "requirement": "Conditional",
+     "condition": "IF Referral Authorization Status = 1",
+     "format": "text",
+     "codes": null,
+     "page": 14,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T3.04",
+     "table": "T3",
+     "label": "MCP Name",
+     "requirement": "Conditional",
+     "condition": "IF Referral Authorization Status = 1",
+     "format": "text",
+     "codes": null,
+     "page": 14,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T3.05",
+     "table": "T3",
+     "label": "MCP Provider Services Phone Number",
+     "requirement": "Conditional",
+     "condition": "IF Referral Authorization Status = 1",
+     "format": "phone10_or_zero",
+     "codes": null,
+     "page": 14,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T3.06",
+     "table": "T3",
+     "label": "MCP Community Supports Person Phone Number",
+     "requirement": "IfApplicable",
+     "condition": null,
+     "format": "phone10",
+     "codes": null,
+     "page": 14,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T3.07",
+     "table": "T3",
+     "label": "MCP Community Supports Contact Person",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "name_lft",
+     "codes": null,
+     "page": 14,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_AUTH.T3.08",
+     "table": "T3",
+     "label": "Community Supports Member Record: New /Continuing/Termed (final report)",
+     "requirement": "Conditional",
+     "condition": "IF Referral Authorization Status = 1",
+     "format": "code",
+     "codes": "cs_record",
+     "page": 14,
+     "source": "SC04"
+    }
+   ]
+  },
+  {
+   "id": "CS_RTF",
+   "title": "Community Supports Provider Return Transmission File",
+   "source": "SC04",
+   "sourceTitle": "CalAIM Data Guidance: Community Supports Member Information Sharing Guidance (DHCS, updated January 2026)",
+   "edition": "Jan 2026",
+   "direction": "outbound",
+   "directionAsPrinted": "CS Provider -> MCP",
+   "cadenceAsPrinted": "at least monthly; one row per service",
+   "columns": [
+    {
+     "id": "CS_RTF.T4.01",
+     "table": "T4",
+     "label": "Member Client Index Number (CIN)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "cin",
+     "codes": null,
+     "page": 18,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.02",
+     "table": "T4",
+     "label": "Member Last Name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 18,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.03",
+     "table": "T4",
+     "label": "Member First Name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 18,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.04",
+     "table": "T4",
+     "label": "Member New Address Indicator",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "ind10",
+     "codes": null,
+     "page": 18,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.05",
+     "table": "T4",
+     "label": "Member New Homelessness Indicator",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "ind10",
+     "codes": null,
+     "page": 18,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.06",
+     "table": "T4",
+     "label": "Member New Residential Address",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 19,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.07",
+     "table": "T4",
+     "label": "Member New Residential City",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 19,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.08",
+     "table": "T4",
+     "label": "Member New Residential Zip Code",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "zip",
+     "codes": null,
+     "page": 19,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.09",
+     "table": "T4",
+     "label": "Member New Phone Number Indicator",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "ind10",
+     "codes": null,
+     "page": 19,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.10",
+     "table": "T4",
+     "label": "Member New Phone Number",
+     "requirement": "Conditional",
+     "condition": "IF Member New Phone Number Indicator = 1",
+     "format": "phone10",
+     "codes": null,
+     "page": 19,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.11",
+     "table": "T4",
+     "label": "Member Preferred Language (Spoken)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "code834",
+     "codes": null,
+     "page": 19,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.12",
+     "table": "T4",
+     "label": "Member Preferred Language (Written)",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "code834",
+     "codes": null,
+     "page": 19,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.13",
+     "table": "T4",
+     "label": "New Preferred Member Contact Method",
+     "requirement": "Optional",
+     "condition": null,
+     "format": "code",
+     "codes": "cs_contact",
+     "page": 19,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T4.14",
+     "table": "T4",
+     "label": "Member Date of Birth (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 19,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.01",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Asthma Remediation",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.02",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Community Transition Services/Nursing Facility Transition to a Home",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.03",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Day Habilitation Programs",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.04",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Environmental Accessibility Adaptations (Home Modifications)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.05",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Housing Deposits",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.06",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Housing Tenancy and Sustaining Services",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.07",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Housing Transition Navigation Services",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.08",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Medically Tailored Meals/Medically-Supportive Food",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.09",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Nursing Facility Transition/Diversion to Assisted Living Facilities, such as Residential Care Facilities for Elderly and Adult Residential Facilities",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.10",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Personal Care and Homemaker Services",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.11",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Recuperative Care (Medical Respite)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.12",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Respite Services",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.13",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Short-Term Post Hospitalization Housing",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.14",
+     "table": "T5",
+     "label": "Community Supports services the Member is receiving: Transitional Rent",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "ind1",
+     "codes": null,
+     "page": 20,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.15",
+     "table": "T5",
+     "label": "Community Supports Service Delivery Start Date (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 21,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.16",
+     "table": "T5",
+     "label": "Current Status of Member Engagement",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code",
+     "codes": "cs_engagement",
+     "page": 21,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.17",
+     "table": "T5",
+     "label": "Discontinuation Reason Code",
+     "requirement": "Conditional",
+     "condition": "IF Current Status of Member Engagement = 4",
+     "format": "code",
+     "codes": "cs_discontinue",
+     "page": 21,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.18",
+     "table": "T5",
+     "label": "Community Supports Services End Date (MM/DD/YYYY)",
+     "requirement": "IfApplicable",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 21,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.19",
+     "table": "T5",
+     "label": "Referral Status",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "code",
+     "codes": "clr_status",
+     "page": 21,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.20",
+     "table": "T5",
+     "label": "Date of Referral Status (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 21,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.21",
+     "table": "T5",
+     "label": "Reason for Referral Loop Closure",
+     "requirement": "Conditional",
+     "condition": "IF Referral Status = 5",
+     "format": "code",
+     "codes": "clr_closure",
+     "page": 21,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.22",
+     "table": "T5",
+     "label": "Household Size",
+     "requirement": "Conditional",
+     "condition": "IF Community Supports services the Member is receiving: Transitional Rent = 1",
+     "format": "code",
+     "codes": "tr_household",
+     "page": 21,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T5.23",
+     "table": "T5",
+     "label": "Transitional Rent Population of Focus (POF)",
+     "requirement": "Conditional",
+     "condition": "IF Community Supports services the Member is receiving: Transitional Rent = 1",
+     "format": "code",
+     "codes": "tr_pof",
+     "page": 22,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T6.01",
+     "table": "T6",
+     "label": "Community Supports Provider Return Transmission File Production Date (MM/DD/YYYY)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "date",
+     "codes": null,
+     "page": 22,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T6.02",
+     "table": "T6",
+     "label": "Community Supports Provider Return Transmission File Reporting Period",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "period",
+     "codes": null,
+     "page": 22,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T6.03",
+     "table": "T6",
+     "label": "Community Supports Provider Name",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "text",
+     "codes": null,
+     "page": 22,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T6.04",
+     "table": "T6",
+     "label": "Community Supports Provider National Provider Identifier (NPI)",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "npi",
+     "codes": null,
+     "page": 22,
+     "source": "SC04"
+    },
+    {
+     "id": "CS_RTF.T6.05",
+     "table": "T6",
+     "label": "Community Supports Provider Phone Number",
+     "requirement": "Yes",
+     "condition": null,
+     "format": "phone10",
+     "codes": null,
+     "page": 22,
+     "source": "SC04"
+    }
+   ]
+  }
+ ],
+ "formats": {
+  "text": {
+   "description": "free text",
+   "pattern": null,
+   "allowed": null
+  },
+  "cin": {
+   "description": "Medi-Cal CIN (length/pattern not stated in SC03/SC04; only non-blank is checked)",
+   "pattern": null,
+   "allowed": null
+  },
+  "date": {
+   "description": "MM/DD/YYYY",
+   "pattern": "^(0[1-9]|1[0-2])/(0[1-9]|[12]\\d|3[01])/\\d{4}$",
+   "allowed": null
+  },
+  "date_or_zero": {
+   "description": "MM/DD/YYYY, or \"00/00/0000\" if unknown",
+   "pattern": "^((0[1-9]|1[0-2])/(0[1-9]|[12]\\d|3[01])/\\d{4}|00/00/0000)$",
+   "allowed": null
+  },
+  "date_numeric_or_slash": {
+   "description": "MM/DD/YYYY (header) or MMDDYYYY (footnote example)",
+   "pattern": "^(0[1-9]|1[0-2])/?(0[1-9]|[12]\\d|3[01])/?\\d{4}$",
+   "allowed": null
+  },
+  "period": {
+   "description": "MM/DD/YYYY.MM/DD/YYYY",
+   "pattern": "^\\d{2}/\\d{2}/\\d{4}\\.\\d{2}/\\d{2}/\\d{4}$",
+   "allowed": null
+  },
+  "phone10": {
+   "description": "numbers only, 10 digits",
+   "pattern": "^\\d{10}$",
+   "allowed": null
+  },
+  "phone10_or_zero": {
+   "description": "numbers only, 10 digits, or \"0000000000\" if not available",
+   "pattern": "^\\d{10}$",
+   "allowed": null
+  },
+  "phone_digits": {
+   "description": "numbers only, no dashes",
+   "pattern": "^\\d+$",
+   "allowed": null
+  },
+  "ext6": {
+   "description": "numbers only, up to 6 digits",
+   "pattern": "^\\d{1,6}$",
+   "allowed": null
+  },
+  "zip": {
+   "description": "5-digit zip, \"99999\" if homeless and none available",
+   "pattern": "^\\d{5}$",
+   "allowed": null
+  },
+  "npi": {
+   "description": "10-digit NPI (federal NPI standard)",
+   "pattern": "^\\d{10}$",
+   "allowed": null
+  },
+  "int": {
+   "description": "whole number >= 0",
+   "pattern": "^\\d+$",
+   "allowed": null
+  },
+  "ind10": {
+   "description": "\"1\" yes / \"0\" no or unknown",
+   "pattern": null,
+   "allowed": [
+    "1",
+    "0"
+   ]
+  },
+  "ind10na": {
+   "description": "\"1\" yes / \"0\" no / \"NA\" unassessed",
+   "pattern": null,
+   "allowed": [
+    "1",
+    "0",
+    "NA"
+   ]
+  },
+  "ind1": {
+   "description": "\"1\" = yes (blank otherwise)",
+   "pattern": null,
+   "allowed": [
+    "1",
+    "0"
+   ]
+  },
+  "code834": {
+   "description": "Medi-Cal 834 language value (list not stored here)",
+   "pattern": null,
+   "allowed": null
+  },
+  "code_encounter": {
+   "description": "DHCS encounter-data code (list not stored here)",
+   "pattern": null,
+   "allowed": null
+  },
+  "text250": {
+   "description": "free text, max 250 characters",
+   "pattern": "^.{0,250}$",
+   "allowed": null
+  },
+  "name_lft": {
+   "description": "\"Last name, first name, title\" separated by commas",
+   "pattern": null,
+   "allowed": null
+  },
+  "email": {
+   "description": "email address",
+   "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+   "allowed": null
+  }
+ },
+ "codeLists": {
+  "relation10": [
+   {
+    "code": "1",
+    "meaning": "Spouse"
+   },
+   {
+    "code": "2",
+    "meaning": "Partner"
+   },
+   {
+    "code": "3",
+    "meaning": "Parent"
+   },
+   {
+    "code": "4",
+    "meaning": "Sibling"
+   },
+   {
+    "code": "5",
+    "meaning": "Legal Guardian"
+   },
+   {
+    "code": "6",
+    "meaning": "Grandparent"
+   },
+   {
+    "code": "7",
+    "meaning": "Child"
+   },
+   {
+    "code": "8",
+    "meaning": "Other Family Member"
+   },
+   {
+    "code": "9",
+    "meaning": "Friend"
+   },
+   {
+    "code": "10",
+    "meaning": "Other"
+   }
+  ],
+  "contact_pe": [
+   {
+    "code": "phone",
+    "meaning": "Phone"
+   },
+   {
+    "code": "email",
+    "meaning": "Email"
+   }
+  ],
+  "mif_record": [
+   {
+    "code": "New",
+    "meaning": "New"
+   },
+   {
+    "code": "Continuing",
+    "meaning": "Continuing"
+   },
+   {
+    "code": "Returned",
+    "meaning": "Returned"
+   },
+   {
+    "code": "Termed",
+    "meaning": "Termed"
+   }
+  ],
+  "cs_record": [
+   {
+    "code": "New",
+    "meaning": "New"
+   },
+   {
+    "code": "Continuing",
+    "meaning": "Continuing"
+   },
+   {
+    "code": "Termed",
+    "meaning": "Termed"
+   }
+  ],
+  "referrer_rel": [
+   {
+    "code": "1",
+    "meaning": "Medical provider"
+   },
+   {
+    "code": "2",
+    "meaning": "Social services provider"
+   },
+   {
+    "code": "3",
+    "meaning": "Member/family"
+   },
+   {
+    "code": "4",
+    "meaning": "Other"
+   }
+  ],
+  "referral_type": [
+   {
+    "code": "1",
+    "meaning": "Community Referral"
+   },
+   {
+    "code": "2",
+    "meaning": "Identified by the MCP"
+   }
+  ],
+  "ecm_engagement": [
+   {
+    "code": "1",
+    "meaning": "Pending Outreach"
+   },
+   {
+    "code": "2",
+    "meaning": "Currently in Outreach"
+   },
+   {
+    "code": "3",
+    "meaning": "Enrolled"
+   },
+   {
+    "code": "4",
+    "meaning": "Declined"
+   },
+   {
+    "code": "5",
+    "meaning": "Excluded"
+   }
+  ],
+  "ecm_discontinue": [
+   {
+    "code": "1",
+    "meaning": "The Member has met all care plan goals"
+   },
+   {
+    "code": "2",
+    "meaning": "The Member is ready to transition to a lower level of care"
+   },
+   {
+    "code": "3",
+    "meaning": "The Member no longer wishes to receive ECM"
+   },
+   {
+    "code": "4",
+    "meaning": "The ECM Provider has not been able to connect with the Member after multiple attempts"
+   },
+   {
+    "code": "5",
+    "meaning": "Incarcerated"
+   },
+   {
+    "code": "6",
+    "meaning": "Declined to participate"
+   },
+   {
+    "code": "7",
+    "meaning": "Duplicative program"
+   },
+   {
+    "code": "8",
+    "meaning": "Lost Medi-Cal coverage"
+   },
+   {
+    "code": "9",
+    "meaning": "Switched health plans"
+   },
+   {
+    "code": "10",
+    "meaning": "Moved out of the county"
+   },
+   {
+    "code": "11",
+    "meaning": "Moved out of country"
+   },
+   {
+    "code": "12",
+    "meaning": "Unsafe behavior or environment"
+   },
+   {
+    "code": "13",
+    "meaning": "Member not reauthorized for ECM services"
+   },
+   {
+    "code": "14",
+    "meaning": "Deceased"
+   },
+   {
+    "code": "15",
+    "meaning": "Other"
+   }
+  ],
+  "clr_status": [
+   {
+    "code": "1",
+    "meaning": "Accepted"
+   },
+   {
+    "code": "2",
+    "meaning": "Declined (by Service Provider)"
+   },
+   {
+    "code": "3",
+    "meaning": "Pending"
+   },
+   {
+    "code": "4",
+    "meaning": "Outreach Initiated"
+   },
+   {
+    "code": "5",
+    "meaning": "Referral Loop Closed"
+   }
+  ],
+  "clr_closure": [
+   {
+    "code": "1",
+    "meaning": "Services Received"
+   },
+   {
+    "code": "2",
+    "meaning": "Service Provider Declined"
+   },
+   {
+    "code": "3",
+    "meaning": "Unable to Reach Member"
+   },
+   {
+    "code": "4",
+    "meaning": "Member No Longer Eligible for Services"
+   },
+   {
+    "code": "5",
+    "meaning": "Member No Longer Needs Services or Declines Services"
+   },
+   {
+    "code": "6",
+    "meaning": "Other"
+   }
+  ],
+  "outreach_provider": [
+   {
+    "code": "1",
+    "meaning": "Outreach performed by clinical staff"
+   },
+   {
+    "code": "2",
+    "meaning": "Outreach performed by nonclinical staff"
+   }
+  ],
+  "outreach_method": [
+   {
+    "code": "In-Person",
+    "meaning": "In-Person"
+   },
+   {
+    "code": "Telephonic/electronic",
+    "meaning": "Telephonic/electronic"
+   }
+  ],
+  "cs_contact": [
+   {
+    "code": "1",
+    "meaning": "Call"
+   },
+   {
+    "code": "2",
+    "meaning": "Text"
+   },
+   {
+    "code": "3",
+    "meaning": "In-Person Outreach"
+   },
+   {
+    "code": "4",
+    "meaning": "Email"
+   },
+   {
+    "code": "5",
+    "meaning": "Unknown"
+   }
+  ],
+  "cs_auth_status": [
+   {
+    "code": "1",
+    "meaning": "Approved"
+   },
+   {
+    "code": "2",
+    "meaning": "Under Review"
+   },
+   {
+    "code": "3",
+    "meaning": "Need Additional Information from Community Supports Provider/Referral Source"
+   },
+   {
+    "code": "4",
+    "meaning": "Denied"
+   }
+  ],
+  "cs_denial": [
+   {
+    "code": "1",
+    "meaning": "Member not in Medi-Cal Managed Care"
+   },
+   {
+    "code": "2",
+    "meaning": "Member not enrolled in MCP"
+   },
+   {
+    "code": "3",
+    "meaning": "Clinical supporting information or documentation missing"
+   },
+   {
+    "code": "4",
+    "meaning": "Additional information or documentation needed to evaluate cost-effectiveness and/or medical appropriateness"
+   },
+   {
+    "code": "5",
+    "meaning": "Member not eligible under the MCP's policies and procedures"
+   },
+   {
+    "code": "6",
+    "meaning": "Member already approved to receive the service"
+   },
+   {
+    "code": "7",
+    "meaning": "Other"
+   }
+  ],
+  "cs_engagement": [
+   {
+    "code": "1",
+    "meaning": "Pending Outreach"
+   },
+   {
+    "code": "2",
+    "meaning": "Currently in Outreach"
+   },
+   {
+    "code": "3",
+    "meaning": "Currently Delivering Service"
+   },
+   {
+    "code": "4",
+    "meaning": "Services Discontinued"
+   }
+  ],
+  "cs_discontinue": [
+   {
+    "code": "1",
+    "meaning": "Opted out"
+   },
+   {
+    "code": "2",
+    "meaning": "Reassigned to other Community Supports Provider"
+   },
+   {
+    "code": "3",
+    "meaning": "Deceased"
+   },
+   {
+    "code": "4",
+    "meaning": "Program completed/Graduated"
+   },
+   {
+    "code": "5",
+    "meaning": "Incarcerated"
+   },
+   {
+    "code": "6",
+    "meaning": "Declined to participate"
+   },
+   {
+    "code": "7",
+    "meaning": "Duplicative program"
+   },
+   {
+    "code": "8",
+    "meaning": "Lost Medi-Cal coverage"
+   },
+   {
+    "code": "9",
+    "meaning": "Switched health plans"
+   },
+   {
+    "code": "10",
+    "meaning": "Switched Community Supports Provider"
+   },
+   {
+    "code": "11",
+    "meaning": "Moved out of the county"
+   },
+   {
+    "code": "12",
+    "meaning": "Moved out of country"
+   },
+   {
+    "code": "13",
+    "meaning": "Unable to contact/Lost to follow-up"
+   },
+   {
+    "code": "14",
+    "meaning": "Unsafe behavior or environment"
+   },
+   {
+    "code": "15",
+    "meaning": "Member not reauthorized for Community Supports"
+   },
+   {
+    "code": "16",
+    "meaning": "Other"
+   }
+  ],
+  "tr_household": [
+   {
+    "code": "0",
+    "meaning": "Single Adult Member"
+   },
+   {
+    "code": "1",
+    "meaning": "Adult Member and Family"
+   },
+   {
+    "code": "2",
+    "meaning": "Minors and Family"
+   },
+   {
+    "code": "3",
+    "meaning": "Single Minor Member"
+   },
+   {
+    "code": "4",
+    "meaning": "Adult Member with Partner/Spouse (No Children)"
+   },
+   {
+    "code": "5",
+    "meaning": "Adult Member with Other Occupant(s) (Non-Family)"
+   },
+   {
+    "code": "6",
+    "meaning": "Minor Member with Other Occupants (Non-Family)"
+   }
+  ],
+  "tr_pof": [
+   {
+    "code": "0",
+    "meaning": "Behavioral Health POF"
+   },
+   {
+    "code": "1",
+    "meaning": "Pregnant and Postpartum"
+   },
+   {
+    "code": "2",
+    "meaning": "Transitioning from institutional, carceral, interim, or recuperative settings"
+   },
+   {
+    "code": "3",
+    "meaning": "Foster Care"
+   },
+   {
+    "code": "4",
+    "meaning": "Experiencing unsheltered homelessness"
+   }
+  ]
+ },
+ "sourceIssues": [
+  {
+   "source": "SC03",
+   "page": "11",
+   "issue": "Footnote 23 on \"Best Contact Method\" reads \"(Added XX 2024)\"; the table marks the element Added December 2024."
+  },
+  {
+   "source": "SC03",
+   "page": "25",
+   "issue": "\"Recommendation for Discontinuation Date (MM/DD/YYYY)\" header vs footnote 82 \"numeric only ... (e.g., 01312023)\". Validator accepts both."
+  },
+  {
+   "source": "SC03",
+   "page": "25",
+   "issue": "Lead care manager phone is \"ECM Lead Care Manager Phone Number\" but the extension is \"ECM Lead Case Manager Phone Number Extension\" (Care vs Case). Kept as printed."
+  },
+  {
+   "source": "SC03",
+   "page": "27",
+   "issue": "Footnote 92 says the loop-closure reason is required only when Referral Status = 5, while the table says \"Yes\". Treated as conditional."
+  },
+  {
+   "source": "SC04",
+   "page": "10",
+   "issue": "Footnotes are shifted by one around Table 1: footnote 20 (on \"Preferred Member Contact Method\") repeats the homelessness definition, and the contact options \"1. Call ... 5. Unknown\" sit in footnote 21 on \"Member Gender Code\". Contact codes taken from footnote 60 (same options, correctly placed). Gender code has no stated list."
+  },
+  {
+   "source": "SC04",
+   "page": "13",
+   "issue": "\"Authorization End Date (MM/DD/YYY)\" has a three-Y typo. Validated as MM/DD/YYYY."
+  },
+  {
+   "source": "SC04",
+   "page": "13",
+   "issue": "Footnote 34 says \"One reason code per Member\" for Referral Authorization Status, but each service is its own row; treated as one code per row."
+  },
+  {
+   "source": "SC04",
+   "page": "22",
+   "issue": "\"Added January 2026) Transitional Rent Population of Focus (POF)\" is missing its opening parenthesis."
+  },
+  {
+   "source": "SC03+SC04",
+   "page": "-",
+   "issue": "Address placeholder for homeless members differs: MIF uses \"No fixed current address\"; CS files use \"HOMELESS\"."
+  },
+  {
+   "source": "SC03+SC04",
+   "page": "-",
+   "issue": "Best contact method differs: MIF allows phone/email; CS files use codes 1 Call, 2 Text, 3 In-Person Outreach, 4 Email, 5 Unknown."
+  }
+ ]
+}

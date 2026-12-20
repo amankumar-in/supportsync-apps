@@ -31,7 +31,7 @@ export async function reviewQueue(ctx: Ctx, options: { scope?: 'mine' | 'all' | 
       where r.agency_id = $1 and r.deleted_at is null and r.status = $2 ${who} ${type}
       order by r.requested_at asc limit 500`, params);
   const at = now().getTime();
-  const items = rows.map((r) => ({ ...r, days_waiting: r.status === 'pending' ? Math.floor((at - new Date(r.requested_at as string).getTime()) / 86_400_000) : null }));
+  const items = rows.map((r): Row & { days_waiting: number | null } => ({ ...r, days_waiting: r.status === 'pending' ? Math.floor((at - new Date(r.requested_at as string).getTime()) / 86_400_000) : null }));
   const counts: Record<string, number> = {};
   for (const r of rows) counts[String(r.type)] = (counts[String(r.type)] ?? 0) + 1;
   return { scope, items, counts, total: items.length };
@@ -78,7 +78,8 @@ export async function caseloadSummary(ctx: Ctx, options: { userId?: string; deta
   const userId = supervisor ? options.userId : ctx.user.id;
   const today = todayOf(ctx);
   const monthStart = `${today.slice(0, 7)}-01`;
-  const p: unknown[] = [ctx.agency.id, today, monthStart, addDays(today, 30)];
+  const horizon = addDays(today, 30);
+  const p: unknown[] = [ctx.agency.id];
   const one = userId ? `and e.care_manager_id = $${p.push(userId)}` : '';
   const cases = await query<Row>(
     `with last_contact as (
@@ -97,7 +98,7 @@ export async function caseloadSummary(ctx: Ctx, options: { userId?: string; deta
     perUser(`select follow_up_owner_id as user_id, count(*)::int as count from o_referral_out where agency_id = $1 and deleted_at is null and loop_status <> 'loop_closed' and outcome is null and follow_up_date < $2::date and follow_up_owner_id is not null group by follow_up_owner_id`),
     perUser(`select owner_user_id as user_id, count(*)::int as count from o_transition_event where agency_id = $1 and deleted_at is null and discharge_date is not null and follow_up_done_on is null and follow_up_due < $2::date and owner_user_id is not null group by owner_user_id`),
   ]);
-  const consentRows = await query<{ member_id: string }>(`select distinct member_id from o_consent where agency_id = $1 and deleted_at is null and signed_on is not null and expires_on between $2::date and $3::date and revocation_effective_on is null and superseded_on is null`, [ctx.agency.id, today, addDays(today, 30)]);
+  const consentRows = await query<{ member_id: string }>(`select distinct member_id from o_consent where agency_id = $1 and deleted_at is null and signed_on is not null and expires_on between $2::date and $3::date and revocation_effective_on is null and superseded_on is null`, [ctx.agency.id, today, horizon]);
   const expiring = new Set(consentRows.map((r) => r.member_id));
   const managers = new Map<string, Row & { stages: Record<string, number>; cases: Row[] }>();
   for (const row of cases) {
@@ -111,7 +112,7 @@ export async function caseloadSummary(ctx: Ctx, options: { userId?: string; deta
     if (noContact) entry.no_contact_this_month = Number(entry.no_contact_this_month) + 1;
     if (row.next_contact_due && String(row.next_contact_due) < today) entry.contact_overdue = Number(entry.contact_overdue) + 1;
     if (expiring.has(String(row.member_id))) entry.consents_expiring = Number(entry.consents_expiring) + 1;
-    if (row.benefit_end && String(row.benefit_end) >= today && String(row.benefit_end) <= String(p[3])) entry.authorizations_ending = Number(entry.authorizations_ending) + 1;
+    if (row.benefit_end && String(row.benefit_end) >= today && String(row.benefit_end) <= horizon) entry.authorizations_ending = Number(entry.authorizations_ending) + 1;
     if (options.detail || userId) entry.cases.push({ ...row, no_contact_this_month: noContact, days_since_contact: row.last_contact_on ? Math.round((Date.parse(today) - Date.parse(String(row.last_contact_on))) / 86_400_000) : null, consent_expiring: expiring.has(String(row.member_id)) });
     managers.set(key, entry);
   }

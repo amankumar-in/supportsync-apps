@@ -224,6 +224,9 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   const note = await get(ctx, 'note', noteId);
   if (!note.billable) return { created: false, reason: 'The note is marked not billable.' };
   if (!['signed', 'amended'].includes(String(note.status))) return { created: false, reason: 'The note is not signed.' };
+  // A contact that did not take place is not a service. An attempt that reached no one is billable only as outreach (see below).
+  const happened = String(note.encounter_status ?? 'completed');
+  if (['no_show', 'cancelled', 'failed'].includes(happened)) return { created: false, reason: 'The contact did not take place, so there is nothing to bill.' };
   const existing = await rows(ctx, 'service_line', 't.note_id = $2 and t.voided_at is null', [noteId], 'limit 1');
   if (existing[0]) return { created: false, line: await get(ctx, 'service_line', existing[0].id), reason: 'This note already has a charge.' };
 
@@ -245,8 +248,12 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   const notEnrolledYet = Boolean(episode) && ['referral', 'outreach'].includes(String(episode!.stage)) && (!episode!.enrolled_on || String(episode!.enrolled_on) > date);
   const outreach = settings.outreachNoteTypes.includes(String(note.type ?? '')) || notEnrolledYet;
 
+  if (happened === 'attempted' && !outreach && !settings.billUnreachedAttempts) return { created: false, reason: 'The member was not reached and this was not an outreach attempt, so no charge was created.' };
+  const written = note.author_classification === 'clinical' || note.author_classification === 'non_clinical' ? String(note.author_classification) : null;
+  const classification = written ?? staff?.classification ?? null;
+
   const codes = await loadCodes(ctx);
-  const coding = { date, classification: staff?.classification ?? null, telehealth, outreach, code: (note.service_code as string) ?? null, modifiers: splitModifiers(note.modifiers), programType: (program?.type as string) ?? null };
+  const coding = { date, classification, telehealth, outreach, code: (note.service_code as string) ?? null, modifiers: splitModifiers(note.modifiers), programType: (program?.type as string) ?? null };
   const rates = contract ? await contractRates(ctx, contract.id) : [];
   const chosen = selectRate(rates, coding);
   const codeRow = chosen.rate ? codes.find((c) => c.code === chosen.rate!.service_code && c.modifiers.length === chosen.rate!.modifiers.length && c.modifiers.every((m) => chosen.rate!.modifiers.includes(m))) ?? null : selectCode(codes, coding);
@@ -270,7 +277,7 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
     member_id: memberId, episode_id: note.episode_id ?? null, note_id: noteId, payer_id: payerId, coverage_id: coverage?.id ?? null, contract_id: contract?.id ?? null, rate_id: chosen.rate?.id ?? null, program_id: programId,
     service_date: date, minutes, service_code: code, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
     units: unitResult && !unitResult.needsMinutes ? unitResult.units : n(note.units), unit_rule_used: unitResult ? unitResult.explanation.slice(0, 250) : null,
-    place_of_service: pos, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: staff?.classification ?? null, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
+    place_of_service: pos, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
     status: 'held', hold_detail: 'Being checked.', is_outreach: outreach, telehealth, contact_method: (note.contact_method as string) ?? null, start_time: note.start_time ?? null, end_time: note.end_time ?? null,
     paid: 0, adjusted: 0, owner_id: null,
   });

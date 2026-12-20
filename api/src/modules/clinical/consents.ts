@@ -66,7 +66,7 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
 /** Records a consent (the save rules check an ASCMI form against the form's own rules). Declined consents are recorded too. */
 export async function recordConsent(ctx: Ctx, input: Row) {
   const consent = await createRecord(ctx, 'consent', input);
-  return { consent: { ...consent, status: consentStatus(facts(consent), todayOf(ctx), settingsOf(ctx).consentReminderDays) } };
+  return { consent: { ...consent, status: consentStatus(facts(consent), todayOf(ctx), settingsOf(ctx).consentReminderDays) } as RecordRow };
 }
 
 /** Records a revocation. It applies from the later of the date signed and the date received; earlier sharing is not affected. */
@@ -76,7 +76,7 @@ export async function revokeConsent(ctx: Ctx, id: string, input: { signedOn: str
   if (!consent.signed_on) throw badRequest('There is no signed consent to revoke.');
   if (consent.revocation_signed_on) throw badRequest('This consent was already revoked.');
   const saved = await updateRecord(ctx, 'consent', id, { revocation_signed_on: input.signedOn, revocation_received_on: input.receivedOn, revocation_method: input.method, ...(input.notes ? { notes: input.notes } : {}) }, { reason: 'Revocation recorded' });
-  return { consent: { ...saved, status: consentStatus(facts(saved), todayOf(ctx), settingsOf(ctx).consentReminderDays) }, effectiveOn: saved.revocation_effective_on, note: isAscmi(saved.type) ? 'Every “Yes” on the form now counts as “No / Does not apply to me” from that date. To change only some choices, record a new ASCMI form.' : null };
+  return { consent: { ...saved, status: consentStatus(facts(saved), todayOf(ctx), settingsOf(ctx).consentReminderDays) } as RecordRow, effectiveOn: saved.revocation_effective_on, note: isAscmi(saved.type) ? 'Every “Yes” on the form now counts as “No / Does not apply to me” from that date. To change only some choices, record a new ASCMI form.' : null };
 }
 
 /** Ends a consent for a reason other than revocation: guardianship changed, or the member no longer meets an AB 133 condition. */

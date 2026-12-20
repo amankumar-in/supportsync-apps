@@ -144,7 +144,6 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
       className="ss-form-drawer"
       destroyOnHidden
       maskClosable={!dirty}
-      extra={<Space><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => void submit()}>Save</Button></Space>}
       footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => void submit()}>Save</Button></div>}
     >
       {dupEnabled && duplicates.data?.candidates.length ? (
@@ -153,7 +152,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
           description={<Space orientation="vertical" size={2}>{duplicates.data.candidates.slice(0, 4).map((c) => <span key={c.id}><Link to={`/o/${object}/${c.id}`} target="_blank">{c.name}</Link> <Typography.Text type="secondary">({c.reasons.join(', ')})</Typography.Text></span>)}<Typography.Text type="secondary">Open the existing record instead, or keep going if this is someone different.</Typography.Text></Space>}
         />
       ) : null}
-      <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} scrollToFirstError requiredMark="optional" onFinish={() => void submit()}>
+      <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} scrollToFirstError onFinish={() => void submit()}>
         {sections.length > 1 ? (
           <Collapse
             ghost

@@ -1,0 +1,136 @@
+// Shapes and small helpers shared by the communication screens.
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import dayjs from 'dayjs';
+import { api } from '../../lib/api';
+import type { Person } from '../../lib/types';
+
+export type Channel = 'secure' | 'sms' | 'email' | 'note';
+export type Purpose = 'operational' | 'action_prompt' | 'secure_prompt' | 'sensitive';
+export type View = 'mine' | 'unassigned' | 'team' | 'all' | 'waiting' | 'closed' | 'snoozed' | 'mentions';
+export type SlaState = 'none' | 'waiting' | 'warning' | 'breached' | 'met' | 'met_late';
+
+export interface Thread {
+  id: string; subject: string; status: 'open' | 'pending' | 'closed'; priority: string | null; category: string | null; channel: string | null; assignee_id: string | null; assignee_name?: string | null;
+  queue_id: string | null; queue_name?: string | null; tags: string[] | null; member_id: string | null; linked_object: string | null; linked_id: string | null; linked_name: string | null; external_address: string | null;
+  sensitive: boolean | null; replies_off: boolean | null; snoozed_until: string | null; snoozed: boolean; last_message_at: string | null; last_inbound_at: string | null; last_preview: string | null; waiting_since: string | null;
+  message_count: number | null; created_at: string; unread?: boolean; person_name?: string | null; person_kind?: string | null; has_attachments?: boolean; merged_into_id: string | null;
+  sla: { state: SlaState; dueAt: string | null; minutesLeft: number | null };
+}
+export interface Attachment { id: string; name: string; mime?: string; size?: number }
+export interface Message {
+  id: string; thread_id: string; direction: 'in' | 'out' | 'internal'; channel: Channel | 'event'; author_kind: string; author_user_id: string | null; author_name: string | null; recipient_participant_id: string | null;
+  to_address: string | null; from_address: string | null; subject: string | null; body: string; outside_body: string | null; status: string; purpose: Purpose | null; urgent_reason: string | null; reasons: string[];
+  attachments: Attachment[]; mentions: string[]; meta: Record<string, unknown>; scheduled_at: string | null; sent_at: string | null; delivered_at: string | null; created_at: string;
+}
+export interface Participant { id: string; kind: string; user_id: string | null; ref_object: string | null; ref_id: string | null; name: string; phone: string | null; email: string | null; is_primary: boolean; follower: boolean; last_read_at: string | null }
+export interface ChannelOption { channel: Channel; label: string; available: boolean; reasons: string[]; note: string | null; address: string | null; holdUntil: string | null; simulated: boolean }
+export interface ThreadDetail {
+  thread: Thread; participants: Participant[]; messages: Message[]; links: Array<{ object: string; record_id: string; name: string | null }>;
+  presence: Array<{ user_id: string; user_name: string | null; state: 'viewing' | 'replying'; at: string }>; queue: { id: string; name: string; first_response_minutes: number | null } | null;
+  channels: ChannelOption[]; person: { object: string; id: string; name: string; language: string | null; safetyHold: boolean; memberId: string | null; memberName: string | null; kind: string } | null; primaryParticipantId: string | null;
+}
+export interface Template { id: string; name: string; channel: 'any' | 'secure' | 'sms' | 'email'; purpose: Purpose; language: string | null; variant_of_id: string | null; subject: string | null; body: string; approved: boolean | null; active: boolean | null; scope: string | null; owner_id: string | null; folder: string | null; shortcut: string | null }
+export interface Queue { id: string; name: string; description: string | null; member_ids: string[] | null; assignment_method: string | null; first_response_minutes: number | null; max_open_per_person: number | null; categories: string[] | null; is_default: boolean | null; active: boolean | null }
+export interface Connection { channel: 'sms' | 'email'; connected: boolean; mode: 'live' | 'simulator' | 'off'; provider: string | null; from: string | null; message: string; missing: string[] }
+export interface Settings {
+  displayName: string; quietStart: string | null; quietEnd: string | null; capPerDay: number | null; capPerWeek: number | null; capsConfirmed: boolean; freeTextSms: boolean; requireVerified: boolean; maxSmsLength: number | null;
+  responseTargetMinutes: number | null; helpPhone: string | null; secureLink: string | null; smsNumber: string | null; inboundEmail: string | null; autoCloseDays: number | null; defaultLanguage: string;
+}
+export interface Bootstrap {
+  counts: Record<View | 'unread', number>; queues: Queue[]; templates: Template[]; tags: string[]; settings: Settings; connections: Connection[]; mergeFields: Array<{ key: string; label: string }>;
+  me: { signature: string | null; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }; chatUnread: number; devTools: boolean;
+}
+export interface Check { code: string; label: string; passed: boolean; message: string | null; effect: 'block' | 'hold' }
+export interface SendResult {
+  outcome: 'sent' | 'queued' | 'held' | 'blocked' | 'preview'; message: Message | null; reasons: string[]; checks: Check[]; outside: { subject: string | null; body: string } | null; sendAt: string | null; simulated: boolean;
+  missing: string[]; usedFallbackLanguage: boolean; prompt?: SendResult | null;
+}
+
+export const VIEW_LABELS: Record<View, string> = { mine: 'Mine', unassigned: 'Unassigned', team: 'My team', all: 'All', waiting: 'Waiting on member', closed: 'Closed', snoozed: 'Snoozed', mentions: 'Mentions' };
+export const CHANNEL_LABELS: Record<string, string> = { secure: 'Secure message', sms: 'Text message', email: 'Email', note: 'Internal note', event: 'Activity' };
+export const PURPOSE_LABELS: Record<Purpose, string> = { operational: 'Operational notice', action_prompt: 'Action prompt', secure_prompt: 'Secure message prompt', sensitive: 'Sensitive' };
+export const PURPOSE_HELP: Record<Purpose, string> = {
+  operational: 'Everyday notices with no health details, such as “please call us” or office hours.',
+  action_prompt: 'Tells the person they have something to review. No details.',
+  secure_prompt: 'Only says “You have a new secure message”. Your own words stay in the secure inbox.',
+  sensitive: 'Only says “Please call us”. Use for anything private or during a safety hold.',
+};
+export const STATUS_LABELS: Record<string, string> = { open: 'Open', pending: 'Waiting on member', closed: 'Closed' };
+export const MESSAGE_STATUS: Record<string, { label: string; color: string }> = {
+  queued: { label: 'Sending', color: 'processing' }, scheduled: { label: 'Waiting to send', color: 'gold' }, sent: { label: 'Sent', color: 'default' }, delivered: { label: 'Delivered', color: 'success' },
+  failed: { label: 'Not delivered', color: 'error' }, blocked: { label: 'Not sent', color: 'error' }, cancelled: { label: 'Cancelled', color: 'default' }, received: { label: 'Received', color: 'default' },
+};
+
+export function useBootstrap(enabled = true) {
+  return useQuery({ queryKey: ['messaging', 'bootstrap'], queryFn: () => api<Bootstrap>('/api/messaging/bootstrap'), staleTime: 30_000, refetchInterval: 60_000, enabled });
+}
+export function useThread(id: string | null | undefined) {
+  return useQuery({ queryKey: ['messaging', 'thread', id], queryFn: () => api<ThreadDetail>(`/api/messaging/threads/${id}`), enabled: Boolean(id), refetchInterval: 15_000 });
+}
+export function useRefreshMessaging() {
+  const client = useQueryClient();
+  return () => client.invalidateQueries({ queryKey: ['messaging'] });
+}
+
+export const errorText = (e: unknown, fallback = 'Something went wrong. Please try again.') => (e instanceof Error && e.message ? e.message : fallback);
+
+/** "3:42 PM" today, "Tue" this week, "Dec 3" this year, else the full date. */
+export function shortWhen(value: string | null | undefined): string {
+  if (!value) return '';
+  const d = dayjs(value); const today = dayjs();
+  if (d.isSame(today, 'day')) return d.format('h:mm A');
+  if (today.diff(d, 'day') < 6) return d.format('ddd');
+  return d.isSame(today, 'year') ? d.format('MMM D') : d.format('MMM D, YYYY');
+}
+export const fullWhen = (value: string | null | undefined) => (value ? dayjs(value).format('ddd, MMM D, YYYY h:mm A') : '');
+export const dayLabel = (value: string) => { const d = dayjs(value); const t = dayjs(); return d.isSame(t, 'day') ? 'Today' : d.isSame(t.subtract(1, 'day'), 'day') ? 'Yesterday' : d.format(d.isSame(t, 'year') ? 'dddd, MMMM D' : 'MMMM D, YYYY'); };
+
+export function slaText(sla: Thread['sla']): { text: string; color: string } | null {
+  const left = sla.minutesLeft ?? 0;
+  const span = (m: number) => (Math.abs(m) >= 1440 ? `${Math.round(Math.abs(m) / 1440)} d` : Math.abs(m) >= 60 ? `${Math.round(Math.abs(m) / 60)} h` : `${Math.max(1, Math.abs(m))} min`);
+  switch (sla.state) {
+    case 'waiting': return { text: `Reply due in ${span(left)}`, color: 'default' };
+    case 'warning': return { text: `Reply due in ${span(left)}`, color: 'warning' };
+    case 'breached': return { text: `Reply overdue by ${span(left)}`, color: 'error' };
+    case 'met_late': return { text: 'Replied late', color: 'default' };
+    default: return null;
+  }
+}
+
+/** Turns "@Avery Admin" typed in a note into the form the server reads, for people on the team. */
+export function encodeMentions(text: string, people: Person[]): string {
+  let out = text;
+  for (const p of [...people].sort((a, b) => b.name.length - a.name.length)) {
+    if (!p.name) continue;
+    out = out.split(`@${p.name}`).join(`@[${p.name}](${p.id})`);
+  }
+  return out;
+}
+export const mentionParts = (text: string): Array<{ text: string; mention?: boolean }> => {
+  const parts: Array<{ text: string; mention?: boolean }> = [];
+  let last = 0;
+  for (const m of text.matchAll(/@\[([^\]]+)\]\([A-Za-z0-9_-]+\)/g)) {
+    if (m.index > last) parts.push({ text: text.slice(last, m.index) });
+    parts.push({ text: `@${m[1]}`, mention: true });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) });
+  return parts;
+};
+export const fileSize = (n?: number) => (!n ? '' : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+const GSM = '@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà^{}\\[~]|€';
+export function smsCount(text: string): { length: number; segments: number } {
+  const wide = [...text].some((ch) => !GSM.includes(ch));
+  const length = text.length;
+  const single = wide ? 70 : 160; const multi = wide ? 67 : 153;
+  return { length, segments: length === 0 ? 0 : length <= single ? 1 : Math.ceil(length / multi) };
+}
+
+export async function uploadFile(file: File, scope: 'conversation' | 'chat', recordId?: string | null): Promise<Attachment> {
+  const form = new FormData();
+  form.append('scope', scope);
+  if (recordId) form.append('recordId', recordId);
+  form.append('file', file);
+  return api<Attachment>('/api/messaging/files', { method: 'POST', body: form });
+}

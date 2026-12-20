@@ -232,7 +232,8 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
   if (field.type === 'user' && value === 'me') value = ctx.user.id;
   if (field.type === 'user' && Array.isArray(value)) value = value.map((v) => (v === 'me' ? ctx.user.id : v));
   const isDate = field.type === 'date' || field.type === 'datetime';
-  const dateCol = field.type === 'datetime' ? `(${col} at time zone ${sql.p(ctx.agency.timezone)})::date` : col;
+  // Built only when used: an unused query parameter makes Postgres reject the statement.
+  const dateColFn = () => (field.type === 'datetime' ? `(${col} at time zone ${sql.p(ctx.agency.timezone)}::text)::date` : col);
 
   switch (filter.op) {
     case 'is_empty':
@@ -242,6 +243,7 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
     case 'relative': {
       if (!isDate) throw badRequest(`"${field.label}" is not a date.`);
       const [from, to] = relativeRange(String(value), ctx.agency.timezone);
+      const dateCol = dateColFn();
       const parts = [];
       if (from) parts.push(`${dateCol} >= ${sql.p(from)}::date`);
       if (to) parts.push(`${dateCol} <= ${sql.p(to)}::date`);
@@ -249,7 +251,9 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
     }
     case 'between': {
       const [from, to] = Array.isArray(value) ? value : [];
-      const target = isDate ? dateCol : col;
+      const has = (v: unknown) => v !== undefined && v !== null && v !== '';
+      if (!has(from) && !has(to)) return 'true';
+      const target = isDate ? dateColFn() : col;
       const parts = [];
       if (from !== undefined && from !== null && from !== '') parts.push(`${target} >= ${sql.p(from)}`);
       if (to !== undefined && to !== null && to !== '') parts.push(`${target} <= ${sql.p(to)}`);
@@ -269,20 +273,29 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
     case 'eq':
       if (value === null || value === undefined || value === '') return `${col} is null`;
       if (isArray) return `${sql.p(String(value))} = any(${col})`;
-      return `${isDate ? dateCol : col} = ${sql.p(value)}`;
+      return `${isDate ? dateColFn() : col} = ${sql.p(value)}`;
     case 'ne':
       if (value === null || value === undefined || value === '') return `${col} is not null`;
       if (isArray) return `not (${sql.p(String(value))} = any(coalesce(${col}, '{}')))`;
-      return `(${col} is null or ${isDate ? dateCol : col} <> ${sql.p(value)})`;
-    case 'gt': return `${isDate ? dateCol : col} > ${sql.p(value)}`;
-    case 'gte': return `${isDate ? dateCol : col} >= ${sql.p(value)}`;
-    case 'lt': return `${isDate ? dateCol : col} < ${sql.p(value)}`;
-    case 'lte': return `${isDate ? dateCol : col} <= ${sql.p(value)}`;
+      return `(${col} is null or ${isDate ? dateColFn() : col} <> ${sql.p(value)})`;
+    case 'gt': return `${isDate ? dateColFn() : col} > ${sql.p(value)}`;
+    case 'gte': return `${isDate ? dateColFn() : col} >= ${sql.p(value)}`;
+    case 'lt': return `${isDate ? dateColFn() : col} < ${sql.p(value)}`;
+    case 'lte': return `${isDate ? dateColFn() : col} <= ${sql.p(value)}`;
     default: throw badRequest(`Unknown filter "${String(filter.op)}".`);
   }
 }
 
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/** Hides restricted rows (see ObjectDef.restrictedField) from people who may not see sensitive information. */
+function restrictedSql(ctx: Ctx, def: ObjectDef, sql: Sql): string | null {
+  const parts: string[] = [];
+  if (def.restrictedField && !ctx.can('phi.sensitive')) parts.push(`(t."${def.restrictedField}" is not true or t.created_by = ${sql.p(ctx.user.id)})`);
+  const custom = def.rowFilter?.(ctx, (value) => sql.p(value));
+  if (custom) parts.push(`(${custom})`);
+  return parts.length ? parts.join(' and ') : null;
+}
 
 function accessSql(ctx: Ctx, sql: Sql): string | null {
   if (ctx.role.record_access === 'all') return null;
@@ -316,6 +329,8 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
   const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, options.deleted ? 't.deleted_at is not null' : 't.deleted_at is null'];
   const access = options.system ? null : accessSql(ctx, sql);
   if (access) where.push(access);
+  const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
+  if (restricted) where.push(restricted);
   const filters = (options.filters ?? []).map((f) => filterSql(object, f, sql, ctx));
   if (filters.length) where.push(`(${filters.join(options.match === 'or' ? ' or ' : ' and ')})`);
   const q = options.q?.trim();
@@ -431,6 +446,8 @@ export async function getRecord(ctx: Ctx, key: string, id: string, options: { sy
   if (!options.deleted) where.push('t.deleted_at is null');
   const access = options.system ? null : accessSql(ctx, sql);
   if (access) where.push(access);
+  const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
+  if (restricted) where.push(restricted);
   const rows = await query(`select t.*, ${nameExpr(object.base)} as _name from ${tableOf(object.base)} t where ${where.join(' and ')}`, sql.params);
   if (!rows[0]) throw notFound(object.label);
   const [record] = await present(ctx, object, rows);
@@ -666,6 +683,8 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
       const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, `t.id = ${sql.p(id)}`, 't.deleted_at is null'];
       const access = options.system ? null : accessSql(ctx, sql);
       if (access) where.push(access);
+      const restricted = options.system ? null : restrictedSql(ctx, def, sql);
+      if (restricted) where.push(restricted);
       const rows = await q<RecordRow>(`select t.* from ${table} t where ${where.join(' and ')} for update`, sql.params);
       existing = rows[0] ?? null;
       if (!existing) throw notFound(object.label);
@@ -794,6 +813,10 @@ export async function deleteRecord(ctx: Ctx, key: string, id: string, options: W
   const object = await resolveObject(ctx.agency.id, key);
   if (!options.system) assertObjectPermission(ctx, object, 'delete');
   const record = await getRecord(ctx, key, id, { system: options.system });
+  if (object.base.hooks?.beforeDelete && !options.skipHooks) {
+    const [raw] = await query<RecordRow>(`select * from ${tableOf(object.base)} where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
+    await object.base.hooks.beforeDelete({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query }, raw!);
+  }
   await query(`update ${tableOf(object.base)} set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [id, ctx.agency.id, now(), ctx.user.id]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: key, recordId: id, recordLabel: String(record._name ?? ''), reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent });
   await emit({ type: 'deleted', ctx, object: key, record, previous: record, changes: {} });

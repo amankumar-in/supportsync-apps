@@ -58,7 +58,7 @@ async function publishVersion(ctx: Ctx, form: RecordRow, def: FormDefinition, ch
 }
 
 // ----- Definitions -----
-const light = (record: RecordRow) => { const { draft: _draft, ...rest } = record; return rest; };
+const light = (record: RecordRow): RecordRow => { const { draft: _draft, ...rest } = record; return rest as RecordRow; };
 
 export async function listForms(ctx: Ctx, options: { category?: string; status?: string; noteType?: string; q?: string } = {}) {
   await seedStandardForms(ctx);
@@ -229,8 +229,9 @@ function maskAnswers(ctx: Ctx, def: FormDefinition, answers: Answers): Answers {
 }
 function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, evaluation: FormEvaluation | null) {
   const { link_token_hash: _hash, ...rest } = response;
+  const shown: RecordRow = { ...(rest as RecordRow), answers: maskAnswers(ctx, def, (response.answers ?? {}) as Answers) };
   return {
-    response: { ...rest, answers: maskAnswers(ctx, def, (response.answers ?? {}) as Answers) }, definition: def, evaluation,
+    response: shown, definition: def, evaluation,
     watermark: response.practice_mode ? 'NOT FOR REFERRAL' : null,
   };
 }
@@ -240,8 +241,8 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   assertCan(ctx, 'form_response.create');
   const formRecord = input.formId ? await getRecord(ctx, 'form_definition', input.formId) : await getFormByKey(ctx, String(input.formKey ?? ''));
   if (formRecord.status === 'retired') throw badRequest('This form is retired and cannot be started.');
-  if (formRecord.license_confirm_needed && !formRecord.license_confirmed_at) throw badRequest('Before this form is used with members, an administrator must confirm its licence terms (Setup, Forms).');
   const published = await publishedForm(ctx, formRecord.id);
+  if (formRecord.license_confirm_needed && !formRecord.license_confirmed_at) throw badRequest('Before this form is used with members, an administrator must confirm its licence terms (Setup, Forms).');
   const def = published.definition;
   const language = input.language ?? 'en';
   if (!(def.languages as string[]).includes(language)) throw badRequest('This form is not available in that language yet.');
@@ -479,7 +480,7 @@ export async function assessmentsDue(ctx: Ctx, options: { withinDays?: number; m
      order by due_date asc limit 500`,
     params,
   );
-  return { today, items: episodes.map((row) => ({ ...row, overdue: String(row.due_date) < today })) };
+  return { today, items: episodes.map((row): Record<string, unknown> & { overdue: boolean } => ({ ...row, overdue: String(row.due_date) < today })) };
 }
 
 /** Scores for one form over time, for a chart on the member's record. */

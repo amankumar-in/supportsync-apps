@@ -1,0 +1,748 @@
+// End-to-end checks of the clinical workflows against a real database.
+// Runs only when TEST_DATABASE_URL points at a throwaway Postgres database:
+//   createdb supportsync_test_clin && TEST_DATABASE_URL=postgres://localhost:5432/supportsync_test_clin npm test
+// Every person here is fictional.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Ctx } from '../../src/lib/context.js';
+import type { RecordRow } from '../../src/platform/types.js';
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)('clinical workflows with a database', () => {
+  let engine: typeof import('../../src/platform/engine.js');
+  let db: typeof import('../../src/db/client.js');
+  let forms: typeof import('../../src/modules/clinical/forms.js');
+  let notes: typeof import('../../src/modules/clinical/notes.js');
+  let careplans: typeof import('../../src/modules/clinical/careplans.js');
+  let consents: typeof import('../../src/modules/clinical/consents.js');
+  let referrals: typeof import('../../src/modules/clinical/referrals.js');
+  let health: typeof import('../../src/modules/clinical/health.js');
+  let supervision: typeof import('../../src/modules/clinical/supervision.js');
+  let rules: typeof import('../../src/modules/clinical/rules.js');
+  let admin: Ctx; let supervisor: Ctx; let manager: Ctx; let trainee: Ctx; let biller: Ctx;
+  let member: RecordRow; let minor: RecordRow; let episode: RecordRow; let program: RecordRow;
+  let today: string;
+  let serial = 0;
+
+  const ctxFor = async (agencyId: string, userId: string): Promise<Ctx> => {
+    const [row] = await db.query<Record<string, unknown>>(
+      `select m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences, r.key, r.name as r_name, r.record_access, r.permissions, u.name, u.email, row_to_json(a) as agency
+         from membership m join role r on r.id = m.role_id join agency a on a.id = m.agency_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [agencyId, userId]);
+    const permissions = new Set(row!.permissions as string[]);
+    return {
+      user: { id: userId, name: String(row!.name), email: String(row!.email) }, agency: row!.agency as Ctx['agency'],
+      membership: { id: String(row!.m_id), role_id: String(row!.role_id), team_id: null, title: null, credentials: (row!.credentials as string | null) ?? null, preferences: (row!.preferences ?? {}) as Record<string, unknown> },
+      role: { id: String(row!.role_id), key: String(row!.key), name: String(row!.r_name), record_access: row!.record_access as 'all' }, permissions, can: (p) => permissions.has(p), ip: 'test', userAgent: 'test',
+    };
+  };
+  const newMember = (dob: string, extra: Record<string, unknown> = {}) => { serial += 1; return engine.createRecord(admin, 'member', { first_name: 'Alex', last_name: `Zztest${serial}`, date_of_birth: dob, status: 'active', ...extra }); };
+  const error = async (run: () => Promise<unknown>): Promise<{ statusCode: number; message: string }> => { try { await run(); } catch (e) { return e as { statusCode: number; message: string }; } throw new Error('Expected the call to be refused.'); };
+  const openTasks = (key: string) => db.query<{ id: string; subject: string; priority: string; assignee_id: string }>(`select id, subject, priority, assignee_id from o_task where agency_id = $1 and source_key like $2 and status = 'open'`, [admin.agency.id, key]);
+  const daysAgo = (n: number) => rules.addDays(today, -n);
+
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    await import('../../src/objects/index.js');
+    db = await import('../../src/db/client.js');
+    engine = await import('../../src/platform/engine.js');
+    rules = await import('../../src/modules/clinical/rules.js');
+    forms = await import('../../src/modules/clinical/forms.js');
+    notes = await import('../../src/modules/clinical/notes.js');
+    careplans = await import('../../src/modules/clinical/careplans.js');
+    consents = await import('../../src/modules/clinical/consents.js');
+    referrals = await import('../../src/modules/clinical/referrals.js');
+    health = await import('../../src/modules/clinical/health.js');
+    supervision = await import('../../src/modules/clinical/supervision.js');
+    const { runMigrations } = await import('../../src/db/migrate.js');
+    const { syncObjectTables } = await import('../../src/platform/ddl.js');
+    const { validateRegistry } = await import('../../src/platform/registry.js');
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    validateRegistry();
+    await runMigrations();
+    await syncObjectTables();
+    const slug = `zztest-clin-${Date.now()}`;
+    const agency = await createAgency({ name: 'ZZTEST Clinical Agency', slug });
+    const add = (role: string, name: string, credentials?: string) => addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${role}@${slug}.test`, password: 'zztest-Password-1!', credentials });
+    const [adminId, supervisorId, managerId, traineeId, billerId] = [await add('agency_admin', 'Avery Admin'), await add('supervisor', 'Sam Supervisor', 'LCSW'), await add('care_manager', 'Casey Caremanager'), await add('trainee', 'Terry Trainee'), await add('billing_specialist', 'Blair Biller')];
+    await db.query(`update membership set supervisor_user_id = $2 where agency_id = $1 and user_id in ($3, $4)`, [agency.id, supervisorId, managerId, traineeId]);
+    await db.query(`update role set record_access = 'all' where agency_id = $1`, [agency.id]); // record access rules are the platform's; these tests are about the workflows
+    [admin, supervisor, manager, trainee, biller] = (await Promise.all([adminId, supervisorId, managerId, traineeId, billerId].map((id) => ctxFor(agency.id, id)))) as [Ctx, Ctx, Ctx, Ctx, Ctx];
+    today = rules.dayIn(admin.agency.timezone, new Date());
+    program = await engine.createRecord(admin, 'program', { name: 'Enhanced Care Management', code: 'ECM', type: 'ecm', status: 'active' }, { system: true });
+    member = await newMember('1980-05-01', { phone: '8055550142', sex_at_birth: 'F' });
+    minor = await newMember(`${Number(today.slice(0, 4)) - 15}-01-10`);
+    episode = await engine.createRecord(admin, 'episode', { member_id: member.id, program_id: program.id, stage: 'enrolled', care_manager_id: manager.user.id, supervisor_id: supervisor.user.id }, { system: true });
+  }, 180_000);
+
+  afterAll(async () => { await db?.pool.end(); });
+
+  describe('forms and screening tools', () => {
+    it('seeds the standard library once; forms that need a licence stay unpublished', async () => {
+      const first = await forms.seedStandardForms(admin, true);
+      expect(first.created).toEqual(expect.arrayContaining(['phq9', 'gad7', 'dhcs_8765_a', 'note_soap', 'ecm_comprehensive_assessment']));
+      expect((await forms.seedStandardForms(admin, true)).created).toEqual([]);
+      const { forms: list } = await forms.listForms(manager);
+      const byKey = Object.fromEntries(list.map((f) => [f.key, f]));
+      expect(byKey.phq9).toMatchObject({ status: 'published', published_version: 1, standard: true, locked_content: true });
+      expect(byKey.dast10).toMatchObject({ status: 'draft', wording_pending: true, license_status: 'permission_needed' });
+      expect(byKey.epds).toMatchObject({ status: 'draft', wording_pending: true });
+      expect((await error(() => forms.startResponse(manager, { formKey: 'dast10', memberId: member.id }))).message).toMatch(/wording is not loaded/);
+      expect((await error(() => forms.publishForm(admin, String(byKey.dast10!.id)))).message).toMatch(/wording of this form is not loaded/);
+    });
+
+    it('a PHQ-9 is scored, flags item 9, creates the follow-up task, and locks', async () => {
+      const started = await forms.startResponse(manager, { formKey: 'phq9', memberId: member.id, episodeId: episode.id });
+      const id = started.response.id;
+      expect(started.response).toMatchObject({ status: 'draft', version: 1, form_key: 'phq9' });
+      const partial = await forms.saveResponse(manager, id, { q1: 2, q2: 2 });
+      expect(partial.evaluation!.complete).toBe(false);
+      expect((await error(() => forms.completeResponse(manager, id))).statusCode).toBe(400);
+      const done = await forms.completeResponse(manager, id, { q1: 2, q2: 2, q3: 2, q4: 2, q5: 1, q6: 1, q7: 1, q8: 0, q9: 1 });
+      expect(done.response).toMatchObject({ status: 'completed', total_score: 12, score_band: 'Moderate depression', verified: true });
+      expect(done.response.flags).toEqual(expect.arrayContaining(['suicide_risk', 'depression_screen_positive']));
+      const tasks = await openTasks(`form_response:${id}:%`);
+      expect(tasks.map((t) => t.priority).sort()).toEqual(['high', 'urgent']);
+      expect(tasks.find((t) => t.priority === 'urgent')!.subject).toMatch(/Suicide risk follow-up/);
+      const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where agency_id = $1 and user_id = $2 order by created_at desc limit 1`, [admin.agency.id, supervisor.user.id]);
+      expect(`${note!.title} ${note!.body}`).not.toMatch(/Zztest|suicid|PHQ/i); // neutral: no name, no clinical detail
+      expect((await error(() => forms.saveResponse(manager, id, { q1: 0 }))).message).toMatch(/completed and locked/);
+      expect((await error(() => engine.updateRecord(manager, 'form_response', id, { answers: { q1: 0 } }))).message).toMatch(/completed and locked/);
+      const signed = await forms.signResponse(manager, id);
+      expect(signed.response).toMatchObject({ status: 'signed', signer_name: 'Casey Caremanager' });
+      expect(await forms.verifyResponseSignature(manager, id)).toMatchObject({ signed: true, intact: true });
+      const amended = await forms.amendResponse(manager, id, { reason: 'Member corrected an answer', text: 'Question 5 should read “several days”.' });
+      expect(amended.response.status).toBe('amended');
+      expect((amended.response.amendments as unknown[]).length).toBe(1);
+      expect((amended.response.answers as Record<string, unknown>).q5).toBe(1);
+      const history = await forms.scoreHistory(manager, member.id, 'phq9');
+      expect(history.points.at(-1)).toMatchObject({ total_score: 12 });
+      const print = await forms.printResponse(manager, id);
+      expect(print).toMatchObject({ title: 'PHQ-9 (Patient Health Questionnaire-9)', version: 1, watermark: null });
+      expect(print.signatures[0]!.name).toBe('Casey Caremanager'); expect(print.amendments).toHaveLength(1);
+    });
+
+    it('responses keep the version they were answered on when the form changes', async () => {
+      const created = await forms.createForm(admin, { key: 'zz_intake', name: 'ZZ intake', category: 'intake', definition: { schema: 1, key: 'zz_intake', title: 'ZZ intake', languages: ['en'], pages: [{ key: 'p', sections: [{ key: 's', fields: [{ key: 'phone', type: 'phone', label: 'Best phone number' }] }] }], settings: { whoMayFill: ['staff', 'member'] }, prefill: [{ field: 'phone', source: 'member.phone' }], writeback: [{ field: 'phone', target: 'member.phone', mode: 'overwrite' }] } });
+      const formId = created.form.id;
+      await forms.publishForm(admin, formId, 'First version');
+      const first = await forms.startResponse(manager, { formId, memberId: member.id });
+      expect(first.response.answers).toEqual({ phone: '+18055550142' }); // prefilled from the member's record
+      const draft = structuredClone(created.form.draft as import('../../src/modules/clinical/forms-eval.js').FormDefinition);
+      draft.pages[0]!.sections[0]!.fields.push({ key: 'best_time', type: 'short_text', label: 'Best time to call' });
+      await forms.saveFormDraft(admin, formId, draft);
+      expect((await forms.compareVersions(admin, formId, 1, 'draft')).diff.added).toEqual(['best_time']);
+      const published = await forms.publishForm(admin, formId, 'Added best time');
+      expect(published.form.published_version).toBe(2);
+      expect((await error(() => forms.publishForm(admin, formId))).statusCode).toBe(409);
+      expect((await forms.getResponse(manager, first.response.id)).definition.pages[0]!.sections[0]!.fields).toHaveLength(1);
+      expect((await forms.startResponse(manager, { formId, memberId: member.id })).response.version).toBe(2);
+      expect((await error(() => forms.saveFormDraft(manager, formId, draft))).statusCode).toBe(403);
+
+      // Member link: nothing from the record is shown; the answer is "member-reported" until staff check it.
+      const link = await forms.createMemberLink(manager, first.response.id);
+      const shown = await forms.publicForm(link.token);
+      expect(shown.answers).toEqual({});
+      expect(JSON.stringify(shown)).not.toContain('5550142');
+      await forms.publicSave(link.token, { phone: '8055550199' }, true);
+      expect((await error(() => forms.publicForm(link.token))).statusCode).toBe(410);
+      expect((await error(() => forms.publicForm('x'.repeat(43)))).statusCode).toBe(404);
+      const after = await forms.getResponse(manager, first.response.id);
+      expect(after.response).toMatchObject({ status: 'completed', fill_source: 'member', verified: false });
+      expect((await engine.getRecord(admin, 'member', member.id)).phone).toBe('+18055550142'); // not written yet
+      expect((await error(() => forms.signResponse(manager, first.response.id))).message).toMatch(/check the member’s answers/);
+      expect(await openTasks(`form_response:${first.response.id}:verify`)).toHaveLength(1);
+      await forms.verifyResponse(manager, first.response.id, ['phone']);
+      expect((await engine.getRecord(admin, 'member', member.id)).phone).toBe('+18055550199');
+    });
+
+    it('the wording of a standard instrument cannot be edited, but a copy can', async () => {
+      const phq = await forms.getFormByKey(admin, 'phq9');
+      const changed = structuredClone(phq.draft as import('../../src/modules/clinical/forms-eval.js').FormDefinition);
+      changed.pages[0]!.sections[0]!.fields[0]!.label = 'Changed wording';
+      expect((await error(() => forms.saveFormDraft(admin, phq.id, changed))).message).toMatch(/locked/);
+      expect((await error(() => engine.updateRecord(admin, 'form_definition', phq.id, { draft: changed }))).message).toMatch(/locked/);
+      const copy = await forms.createForm(admin, { key: 'zz_phq_copy', name: 'ZZ mood check', copyFromId: phq.id });
+      expect(copy.form).toMatchObject({ locked_content: null, license_status: 'agency_owned', category: 'instrument' });
+    });
+
+    it('the DHCS adult tool runs in practice mode until the plan designates the agency, and the score can be overridden only by a listed practitioner', async () => {
+      expect((await error(() => forms.startResponse(manager, { formKey: 'dhcs_8765_a', memberId: minor.id }))).message).toBe('This form is for members age 21 and older.');
+      expect((await error(() => forms.startResponse(manager, { formKey: 'dhcs_8765_c_youth', memberId: member.id }))).message).toBe('This form is for members age 20 and younger.');
+      const started = await forms.startResponse(manager, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
+      expect(started.response.practice_mode).toBe(true); expect(started.watermark).toBe('NOT FOR REFERRAL');
+      const done = await forms.completeResponse(manager, started.response.id, { q1: 'no', q3: 'no', q4: 'yes', q5: 'yes', q13: 'yes' });
+      expect(done.response).toMatchObject({ total_score: 2, outcome: 'refer_mcp' });
+      expect(done.tasks).toHaveLength(0); // practice mode: no referral task
+      expect((await forms.printResponse(manager, started.response.id)).watermark).toBe('NOT FOR REFERRAL');
+      const input = { practitionerType: 'Licensed Clinical Social Worker', reason: 'HIGHER' as const, rationale: 'History shared during the call points to a higher level of need.' };
+      expect((await error(() => forms.overrideScreening(manager, started.response.id, input))).message).toMatch(/credentials are not on your staff record/);
+      expect((await error(() => forms.overrideScreening(supervisor, started.response.id, { ...input, practitionerType: 'Care Manager' }))).message).toMatch(/practitioner types the state lists/);
+      const over = await forms.overrideScreening(supervisor, started.response.id, input);
+      expect(over.effectiveOutcome).toBe('refer_mhp');
+      expect(over.response).toMatchObject({ total_score: 2, outcome: 'refer_mcp' }); // the recorded score never changes
+      expect(over.response.override).toMatchObject({ original_score: 2, outcome: 'refer_mhp', credentials: 'LCSW' });
+
+      const designated = { ...manager, agency: { ...manager.agency, settings: { ...manager.agency.settings, clinical: { screeningDesignated: true } } } };
+      const real = await forms.startResponse(designated, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
+      expect(real.response.practice_mode).toBe(false);
+      const stopped = await forms.completeResponse(designated, real.response.id, { q1: 'yes' });
+      expect(stopped.response).toMatchObject({ outcome: 'crisis', total_score: null });
+      expect(stopped.response.stop_reason).toMatch(/Emergency or crisis/);
+    });
+
+    it('a form whose licence must be confirmed cannot be used until someone confirms it', async () => {
+      expect((await error(() => forms.startResponse(manager, { formKey: 'cssrs_screener', memberId: member.id }))).message).toMatch(/confirm its licence terms/);
+      const form = await forms.getFormByKey(admin, 'cssrs_screener');
+      await forms.confirmLicense(admin, form.id, 'Terms checked on the Columbia Lighthouse Project site, ZZTEST file 12');
+      const started = await forms.startResponse(manager, { formKey: 'cssrs_screener', memberId: member.id });
+      const done = await forms.completeResponse(manager, started.response.id, { q1: 'no', q2: 'no', q6: 'no' });
+      expect(done.response).toMatchObject({ total_score: 0, outcome: 'none' });
+    });
+
+    it('sensitive answers are hidden from people without access, and their saves do not overwrite them', async () => {
+      const form = await forms.getFormByKey(admin, 'ahc_hrsn');
+      const started = await forms.startResponse(supervisor, { formId: form.id, memberId: member.id });
+      await forms.saveResponse(supervisor, started.response.id, { q1: 'steady', q7: 4 });
+      const seen = await forms.getResponse(manager, started.response.id); // care managers do not hold "see sensitive information"
+      expect((seen.response.answers as Record<string, unknown>).q7).toBe('•••••');
+      await forms.saveResponse(manager, started.response.id, { ...(seen.response.answers as Record<string, unknown>), q5: 'yes' });
+      expect(((await forms.getResponse(supervisor, started.response.id)).response.answers as Record<string, unknown>)).toMatchObject({ q7: 4, q5: 'yes' });
+    });
+  });
+
+  describe('notes', () => {
+    const draft = (extra: Record<string, unknown> = {}) => ({ member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: today, narrative: 'Called the clinic with the member and booked a visit.', billable: false, ...extra });
+
+    it('offers templates for a note type, and a templated note carries its text', async () => {
+      const list = await notes.noteTemplatesFor(manager, 'crisis');
+      const keys = list.forms.map((f) => f.key);
+      expect(keys).toEqual(expect.arrayContaining(['note_crisis', 'note_soap', 'note_dap', 'note_birp', 'note_progress']));
+      expect(keys).not.toContain('note_outreach');
+      const soap = list.forms.find((f) => f.key === 'note_soap')!;
+      const { note } = await notes.createNote(manager, draft({ narrative: null, template_form_id: soap.id, content: { subjective: 'Feels steadier this week.' } }));
+      expect(note.template_version).toBe(1);
+      expect(note.narrative).toBe('Subjective: what the member said:\nFeels steadier this week.');
+      const problem = await error(() => notes.signNote(manager, note.id));
+      expect(problem.message).toMatch(/Objective/); // the template's required sections block signing
+      await notes.saveDraft(manager, note.id, { content: { subjective: 'Feels steadier this week.', objective: 'Calm, on time.', assessment: 'Improving.', plan: 'Meet again Friday.' } });
+      expect((await notes.signNote(manager, note.id)).note.status).toBe('signed');
+    });
+
+    it('signs, locks, and takes amendments without changing the signed text', async () => {
+      const { note } = await notes.createNote(manager, draft());
+      expect(note).toMatchObject({ status: 'draft', late_entry: false, author_role: 'care_manager' });
+      expect(note.sign_due_at).toBeTruthy(); expect(note.entered_at).toBeTruthy();
+      expect((await error(() => notes.signNote(supervisor, note.id))).message).toBe('Only the person who wrote a note can sign it.');
+      const { note: signed, cosign } = await notes.signNote(manager, note.id);
+      expect(cosign.required).toBe(false);
+      expect(signed).toMatchObject({ status: 'signed', signed_by: manager.user.id, signer_name: 'Casey Caremanager' });
+      expect(String(signed.content_hash)).toMatch(/^[0-9a-f]{64}$/);
+      // Locked for the workflow and for the generic record route alike, and a request body cannot claim to be the system.
+      expect((await error(() => notes.saveDraft(manager, note.id, { narrative: 'Changed' }))).message).toMatch(/signed and locked/);
+      expect((await error(() => engine.updateRecord(manager, 'note', note.id, { narrative: 'Changed' }))).message).toMatch(/signed and locked/);
+      expect((await error(() => engine.updateRecord(manager, 'note', note.id, { narrative: 'Changed', __system: true }))).message).toMatch(/signed and locked/);
+      expect((await error(() => notes.signNote(manager, note.id))).message).toMatch(/already signed/);
+      const { note: amended } = await notes.amendNote(manager, note.id, { reason: 'Left out the visit date', text: 'The visit is on the 3rd.' });
+      expect(amended.status).toBe('amended');
+      expect(amended.narrative).toBe('Called the clinic with the member and booked a visit.');
+      expect(amended.amendments).toMatchObject([{ reason: 'Left out the visit date', text: 'The visit is on the 3rd.', by_name: 'Casey Caremanager' }]);
+      const { note: twice } = await notes.amendNote(supervisor, note.id, { kind: 'addendum', reason: 'Supervisor addition', text: 'Reviewed with the care manager.' });
+      expect((twice.amendments as unknown[]).length).toBe(2);
+      expect(await notes.verifyNote(manager, note.id)).toMatchObject({ signed: true, intact: true, amendments: 2 });
+      expect((await error(() => notes.amendNote(biller, note.id, { reason: 'x y z', text: 'x' }))).statusCode).toBe(403);
+      await db.query(`update o_note set narrative = 'Tampered' where id = $1`, [note.id]);
+      expect((await notes.verifyNote(manager, note.id)).intact).toBe(false);
+    });
+
+    it('marks a late entry and keeps both dates', async () => {
+      const { note } = await notes.createNote(manager, draft({ service_date: daysAgo(5), start_time: '10:00', end_time: '10:30' }));
+      expect(note).toMatchObject({ late_entry: true, duration_minutes: 30 });
+      expect(String(note.service_date)).toBe(daysAgo(5)); expect(note.entered_late_at).toBeTruthy();
+      expect(new Date(note.sign_due_at as string).getTime()).toBeLessThan(Date.now());
+      const list = await notes.unsignedWorklist(manager);
+      const row = list.notes.find((n) => n.id === note.id)!;
+      expect(row.aging!.bucket).toBe('overdue');
+      expect(list.counts.overdue).toBeGreaterThanOrEqual(1);
+      const { note: moved } = await notes.saveDraft(manager, note.id, { service_date: today, start_time: null, end_time: null });
+      expect(moved.late_entry).toBe(false);
+      expect((await error(() => notes.unsignedWorklist(manager, { scope: 'all' }))).statusCode).toBe(403);
+      expect((await notes.unsignedWorklist(supervisor, { scope: 'all' })).byAuthor.some((a) => a.author_id === manager.user.id)).toBe(true);
+    });
+
+    it('a trainee’s note waits for the supervisor’s co-signature; return and co-sign both work', async () => {
+      const { note } = await notes.createNote(trainee, draft({ narrative: 'Visited the member at home.' }));
+      const { note: sent, cosign } = await notes.signNote(trainee, note.id);
+      expect(sent.status).toBe('pending_cosign');
+      expect(cosign).toMatchObject({ required: true, cosigner: { id: supervisor.user.id } });
+      expect((await error(() => notes.saveDraft(trainee, note.id, { narrative: 'x' }))).message).toMatch(/waiting for a co-signature/);
+      const queue = await supervision.reviewQueue(supervisor);
+      const item = queue.items.find((i) => i.record_id === note.id)!;
+      expect(item).toMatchObject({ type: 'cosign', status: 'pending', requested_by: trainee.user.id });
+      expect((await error(() => notes.cosignNote(trainee, note.id))).statusCode).toBe(403);
+      expect((await error(() => supervision.reviewQueue(trainee))).statusCode).toBe(403);
+
+      await supervision.decideReview(supervisor, String(item.id), 'returned', 'Add who was present.');
+      const back = await notes.getNote(trainee, note.id);
+      expect(back.note).toMatchObject({ status: 'draft', signed_at: null, return_comment: 'Add who was present.' });
+      expect(await openTasks(`note_return:${note.id}`)).toHaveLength(1);
+      await notes.saveDraft(trainee, note.id, { participants: 'Member and sister' });
+      await notes.signNote(trainee, note.id);
+      const again = (await supervision.reviewQueue(supervisor)).items.find((i) => i.record_id === note.id)!;
+      expect(again).toMatchObject({ id: item.id, round: 2 });
+      const { note: done } = await notes.cosignNote(supervisor, note.id, { comment: 'Good detail.' });
+      expect(done).toMatchObject({ status: 'signed', cosigner_id: supervisor.user.id, cosigner_name: 'Sam Supervisor', cosigner_credentials: 'LCSW', signed_by: trainee.user.id });
+      expect(new Date(done.cosigned_at as string).getTime()).toBeGreaterThanOrEqual(new Date(done.signed_at as string).getTime());
+      expect((await supervision.reviewQueue(supervisor)).items.some((i) => i.record_id === note.id)).toBe(false);
+      expect((await supervision.reviewQueue(trainee, { scope: 'sent', status: 'approved' })).total).toBe(1);
+    });
+
+    it('a restricted note opens only for people with access to sensitive records', async () => {
+      const { note } = await notes.createNote(supervisor, draft({ sensitive: true, restriction_reason: 'part2', narrative: 'Substance use treatment session.' }));
+      expect((await error(() => notes.getNote(manager, note.id))).statusCode).toBe(403);
+      expect((await notes.getNote(supervisor, note.id)).note.id).toBe(note.id);
+      expect((await notes.unsignedWorklist(manager, { scope: 'mine' })).notes.some((n) => n.id === note.id)).toBe(false);
+      expect((await notes.unsignedWorklist(supervisor)).notes.some((n) => n.id === note.id)).toBe(true);
+      expect((await error(() => notes.copyForwardNote(manager, { memberId: member.id, fromNoteId: note.id }))).statusCode).toBe(403);
+    });
+
+    it('copies forward the allowed fields, marks the copy, and never carries the narrative', async () => {
+      const { note: first } = await notes.createNote(manager, draft({ contact_method: 'phone', plan: 'Call again next week.', service_date: daysAgo(1) }));
+      await notes.signNote(manager, first.id);
+      const copy = await notes.copyForwardNote(manager, { memberId: member.id, fromNoteId: first.id });
+      expect(copy.note).toMatchObject({ status: 'draft', contact_method: 'phone', plan: 'Call again next week.', narrative: null, copied_from_note_id: first.id });
+      expect(copy.note.copied_fields).toMatchObject({ from_number: first.number, fields: expect.arrayContaining(['type', 'contact_method', 'plan']) });
+      expect(String(copy.note.service_date)).toBe(today);
+    });
+
+    it('keeps draft versions and can go back to one', async () => {
+      const { note } = await notes.createNote(manager, draft({ narrative: 'First wording.' }));
+      await notes.saveDraft(manager, note.id, { narrative: 'Second wording.' }, { keepVersion: true });
+      await notes.saveDraft(manager, note.id, { narrative: 'Third wording.' }, { keepVersion: true });
+      const { versions } = await notes.noteVersions(manager, note.id);
+      expect(versions.map((v) => (v as Record<string, unknown>).version)).toEqual([3, 2, 1]);
+      const first = versions.at(-1) as { id: string; snapshot: Record<string, unknown> };
+      expect(first.snapshot.narrative).toBe('First wording.');
+      expect((await notes.restoreVersion(manager, note.id, first.id)).note.narrative).toBe('First wording.');
+      expect((await error(() => engine.createRecord(manager, 'note_version', { note_id: note.id }))).message).toMatch(/saved by the system/);
+    });
+
+    it('warns about overlapping times for the same staff member or member, without blocking', async () => {
+      const { note: a } = await notes.createNote(manager, draft({ service_date: daysAgo(2), start_time: '09:00', end_time: '10:00' }));
+      const other = await newMember('1975-03-03');
+      const b = await notes.createNote(manager, { member_id: other.id, type: 'outreach', service_date: daysAgo(2), start_time: '09:30', end_time: '10:15', narrative: 'Street outreach.' });
+      expect(b.warnings).toMatchObject([{ noteId: a.id, with: 'same_staff' }]);
+      const c = await notes.createNote(supervisor, draft({ service_date: daysAgo(2), start_time: '09:45', end_time: '10:30' }));
+      expect(c.warnings).toMatchObject([{ noteId: a.id, with: 'same_member' }]);
+      const d = await notes.createNote(manager, draft({ service_date: daysAgo(2), start_time: '10:15', end_time: '11:00' }));
+      expect(d.warnings.map((w) => [w.noteId, w.with])).toEqual([[c.note.id, 'same_member']]); // back-to-back with the 9:30 note is not an overlap
+    });
+
+    it('a group session becomes one note per person with a shared part and their own part', async () => {
+      const second = await newMember('1990-02-02'); const absent = await newMember('1991-03-03'); const noShow = await newMember('1992-04-04');
+      const session = await engine.createRecord(manager, 'group_session', {
+        title: 'Parenting class 3', program_id: program.id, session_date: daysAgo(1), start_time: '14:00', end_time: '15:00', shared_narrative: 'The group practiced calm-down routines.', billable: true, service_code: 'G9008',
+        attendees: [
+          { member_id: member.id, episode_id: episode.id, attendance: 'attended', individual_narrative: 'Shared an example from home.' },
+          { member_id: second.id, attendance: 'left_early', minutes: 30, individual_narrative: 'Left at the break.' },
+          { member_id: absent.id, attendance: 'absent' }, { member_id: noShow.id, attendance: 'no_show' },
+        ],
+      });
+      const result = await notes.createGroupNotes(manager, session.id);
+      expect(result.created).toBe(3);
+      const rows = await db.query<Record<string, unknown>>(`select member_id, shared_section, narrative, encounter_status, billable, duration_minutes, type from o_note where group_session_id = $1`, [session.id]);
+      const of = (m: RecordRow) => rows.find((r) => r.member_id === m.id)!;
+      expect(of(member)).toMatchObject({ shared_section: 'The group practiced calm-down routines.', narrative: 'Shared an example from home.', encounter_status: 'completed', billable: true, duration_minutes: 60, type: 'group_session' });
+      expect(of(second)).toMatchObject({ narrative: 'Left at the break.', duration_minutes: 30 });
+      expect(of(noShow)).toMatchObject({ encounter_status: 'no_show', billable: false });
+      expect(rows.some((r) => r.member_id === absent.id)).toBe(false);
+      expect(JSON.stringify(of(second))).not.toContain('example from home'); // nobody else's part
+      expect((await notes.createGroupNotes(manager, session.id)).created).toBe(0); // running again makes no duplicates
+      expect((await notes.overlapWarnings(manager, { ...of(member), author_id: manager.user.id, service_date: daysAgo(1), start_time: '14:00', end_time: '15:00', group_session_id: session.id })).length).toBe(0);
+      expect(await notes.signGroupNotes(manager, session.id)).toEqual({ signed: 3, problems: [] });
+    });
+  });
+
+  describe('consents and disclosures', () => {
+    const ascmi = (extra: Record<string, unknown> = {}) => ({
+      member_id: member.id, type: 'ascmi_ab133', criteria: { managed_care: true, bh_services: false, ji_prerelease: false }, choices: { SUD_PART2: 'Yes', HOUSING: 'No / Does not apply to me' },
+      contact_choice: 'Text only', contact_phone: '8055550142', signers: ['member'], determined_by: manager.user.id, method: 'electronic', signed_on: daysAgo(10), ...extra,
+    });
+
+    it('with no form on file, nothing is blocked but Part 2 information may not be shared', async () => {
+      const panel = await consents.consentPanel(manager, member.id);
+      expect(panel.ascmi).toMatchObject({ status: 'not_signed' });
+      expect(panel.checklist.map((c) => c.status)).toEqual(['not_signed', 'not_signed', 'not_signed', 'not_signed']);
+      const check = await consents.canDiscloseMany(manager, { memberId: member.id, categories: ['general_medical', 'sud_part2'], purpose: 'care_coordination' });
+      expect(check.allowed).toBe(false);
+      expect(check.decisions.map((d) => [d.category, d.allowed])).toEqual([['general_medical', true], ['sud_part2', false]]);
+    });
+
+    it('refuses an ASCMI record that breaks the form’s rules', async () => {
+      expect((await error(() => consents.recordConsent(manager, ascmi({ choices: { SUD_PART2: 'Yes' } })))).message).toMatch(/missing: HOUSING/);
+      expect((await error(() => consents.recordConsent(manager, ascmi({ type: 'ascmi_non_ab133' })))).message).toMatch(/AB 133 form \(DHCS 0303\)/);
+      expect((await error(() => consents.recordConsent(manager, ascmi({ contact_phone: null })))).message).toMatch(/needs a phone number/);
+      expect((await error(() => consents.recordConsent(manager, ascmi({ method: 'verbal' })))).message).toMatch(/plans accept it/);
+      expect((await error(() => consents.recordConsent(manager, ascmi({ criteria: undefined })))).message).toMatch(/three AB 133 questions/);
+      expect((await error(() => consents.recordConsent(manager, ascmi({ signed_on: rules.addDays(today, 1) })))).message).toMatch(/cannot be in the future/);
+      expect((await error(() => engine.createRecord(manager, 'consent', ascmi({ signers: [] })))).message).toMatch(/Record who signed/); // the generic route is held to the same rules
+    });
+
+    it('records the form, works out the one-year expiry, and answers the sharing check from it', async () => {
+      const { consent } = await consents.recordConsent(manager, ascmi());
+      expect(consent).toMatchObject({ status: 'active', form_number: 'DHCS 0303', form_edition: 'Revised 08/2025, Version 2.0' });
+      expect(String(consent.expires_on)).toBe(rules.addYears(daysAgo(10), 1));
+      expect(await consents.canDisclose(manager, { memberId: member.id, category: 'sud_part2' })).toMatchObject({ allowed: true, basis: 'ascmi_permission', consent_id: consent.id });
+      expect(await consents.canDisclose(manager, { memberId: member.id, category: 'housing' })).toMatchObject({ allowed: false });
+      expect((await consents.canDisclose(manager, { memberId: member.id, category: 'sud_part2', on: daysAgo(11) })).allowed).toBe(false);
+      expect((await consents.canDisclose(manager, { memberId: member.id, category: 'sud_part2', on: String(consent.expires_on) })).allowed).toBe(false);
+      expect((await error(() => engine.updateRecord(manager, 'consent', consent.id, { choices: { SUD_PART2: 'Yes', HOUSING: 'Yes' } }))).message).toMatch(/signed consent cannot be changed/);
+
+      const blocked = await error(() => consents.logDisclosure(manager, { memberId: member.id, recipientName: 'Zztest Housing Partners', purpose: 'care_coordination', categories: ['housing'], description: 'Housing history' }));
+      expect(blocked.statusCode).toBe(403); expect(blocked.message).toMatch(/This cannot be shared/);
+      expect((await openTasks(`consent_offer:${member.id}`)).length).toBe(1);
+      const { disclosure } = await consents.logDisclosure(manager, { memberId: member.id, recipientName: 'Zztest Recovery Center', purpose: 'care_coordination', categories: ['sud_part2', 'general_medical'], description: 'Treatment summary and medication list', route: 'fax' });
+      expect(disclosure).toMatchObject({ legal_basis: 'ascmi_permission', consent_id: consent.id, disclosed_by: manager.user.id });
+      expect(String(disclosure.number)).toMatch(/^DIS-/);
+      expect((await error(() => engine.updateRecord(admin, 'disclosure', disclosure.id, { description: 'Edited' }))).message).toMatch(/cannot be changed/);
+      await engine.updateRecord(admin, 'disclosure', disclosure.id, { correction: 'The fax went to the intake line.' });
+      expect((await error(() => engine.createRecord(manager, 'disclosure', { member_id: member.id, recipient_name: 'X', purpose: 'other', categories: ['housing'], description: 'x', legal_basis: 'none' }))).message).toMatch(/without a legal basis/);
+      expect((await consents.disclosureAccounting(manager, member.id)).disclosures).toHaveLength(1);
+    });
+
+    it('a revocation applies from the later of signed and received, to every permission', async () => {
+      const other = await newMember('1970-07-07');
+      const { consent } = await consents.recordConsent(manager, ascmi({ member_id: other.id, signed_on: daysAgo(40) }));
+      expect((await error(() => consents.revokeConsent(manager, consent.id, { signedOn: daysAgo(5), receivedOn: daysAgo(6), method: 'written' }))).message).toMatch(/cannot be received before it is signed/);
+      expect((await error(() => consents.revokeConsent(manager, consent.id, { signedOn: daysAgo(5), receivedOn: daysAgo(3), method: 'verbal' }))).message).toMatch(/in writing/);
+      const revoked = await consents.revokeConsent(manager, consent.id, { signedOn: daysAgo(5), receivedOn: daysAgo(3), method: 'written' });
+      expect(String(revoked.effectiveOn)).toBe(daysAgo(3));
+      expect(revoked.consent).toMatchObject({ status: 'revoked', revocation_form: 'DHCS 0310' });
+      expect((await consents.canDisclose(manager, { memberId: other.id, category: 'sud_part2', on: daysAgo(4) })).allowed).toBe(true);
+      expect(await consents.canDisclose(manager, { memberId: other.id, category: 'sud_part2', on: daysAgo(3) })).toMatchObject({ allowed: false });
+      expect((await error(() => consents.revokeConsent(manager, consent.id, { signedOn: daysAgo(2), receivedOn: daysAgo(2), method: 'written' }))).message).toMatch(/already revoked/);
+    });
+
+    it('a new form replaces the earlier one from the day it is signed', async () => {
+      const { consent: newer } = await consents.recordConsent(manager, ascmi({ choices: { SUD_PART2: 'No / Does not apply to me', HOUSING: 'Yes' }, signed_on: daysAgo(2) }));
+      const panel = await consents.consentPanel(manager, member.id);
+      expect(panel.ascmi).toMatchObject({ id: newer.id, status: 'active' });
+      expect(panel.consents.filter((c) => c.status === 'superseded')).toHaveLength(1);
+      expect((await consents.canDisclose(manager, { memberId: member.id, category: 'sud_part2' })).allowed).toBe(false);
+      expect((await consents.canDisclose(manager, { memberId: member.id, category: 'sud_part2', on: daysAgo(3) })).allowed).toBe(true);
+      expect((await consents.canDisclose(manager, { memberId: member.id, category: 'housing' })).allowed).toBe(true);
+    });
+
+    it('a minor’s consent ends at 18, and a reminder task is raised before a consent ends', async () => {
+      const turning = await newMember(rules.addDays(rules.addYears(today, -18), 20)); // turns 18 in 20 days
+      const { consent } = await consents.recordConsent(manager, ascmi({ member_id: turning.id, signers: ['member', 'representative'], signed_on: daysAgo(30) }));
+      expect(String(consent.expires_on)).toBe(rules.addDays(today, 20));
+      expect(consent.status).toBe('expiring');
+      const upkeep = await consents.consentUpkeep(manager);
+      expect(upkeep.reminders).toBeGreaterThanOrEqual(1);
+      const [task] = await openTasks(`consent_expiry:${consent.id}`);
+      expect(task!.subject).toMatch(/18th birthday/);
+      expect((await consents.consentUpkeep(manager)).reminders).toBeGreaterThanOrEqual(1); // same task is reused, not duplicated
+      expect(await openTasks(`consent_expiry:${consent.id}`)).toHaveLength(1);
+    });
+
+    it('a release of information needs a recipient, kinds of information and an end', async () => {
+      const base = { member_id: member.id, type: 'release_of_information', method: 'written', signed_on: daysAgo(1), signers: ['member'] };
+      expect((await error(() => consents.recordConsent(manager, base))).message).toMatch(/kinds of information/);
+      expect((await error(() => consents.recordConsent(manager, { ...base, categories: ['mental_health'], recipient_name: 'Zztest School' }))).message).toMatch(/end date or an event/);
+      const { consent } = await consents.recordConsent(manager, { ...base, categories: ['minor_consent_service'], recipient_name: 'Zztest School', expires_on: rules.addDays(today, 90) });
+      expect(consent.status).toBe('active');
+      expect((await consents.canDisclose(manager, { memberId: member.id, category: 'minor_consent_service', recipientName: 'Zztest School' })).basis).toBe('release_of_information');
+      expect((await consents.canDisclose(manager, { memberId: member.id, category: 'minor_consent_service', recipientName: 'Someone Else' })).allowed).toBe(false);
+    });
+
+    it('tells staff which ASCMI form to use and lists its permissions as printed', () => {
+      const choice = consents.ascmiChoice({ managed_care: false, bh_services: false, ji_prerelease: false });
+      expect(choice).toMatchObject({ type: 'ascmi_non_ab133', formNumber: 'DHCS 0309' });
+      expect(choice.permissions.map((p) => p.key)).toEqual(['SUD_PART2', 'HOUSING', 'MENTAL_HEALTH', 'IDD', 'HIV', 'GENETIC']);
+      expect(choice.permissions[2]!.text).toBe('I give permission for my Care Partners to share my mental health information.');
+      expect(() => consents.ascmiChoice({ managed_care: true })).toThrow(/Answer all three/);
+    });
+  });
+
+  describe('care plans', () => {
+    let planId: string; let goalId: string;
+    const noNeed = Object.fromEntries(['physical_developmental', 'mental_health', 'dementia', 'substance_use', 'ltss', 'oral_health', 'palliative', 'community_social'].map((k) => [k, 'no_need']));
+    const relaxed = (ctx: Ctx): Ctx => ({ ...ctx, agency: { ...ctx.agency, settings: { ...ctx.agency.settings, clinical: { carePlanRequiresAssessment: false } } } });
+
+    it('needs a signed assessment first', async () => {
+      expect((await error(() => careplans.createCarePlan(manager, { episodeId: episode.id }))).message).toMatch(/needs a signed assessment first/);
+    });
+
+    it('is written, sent for approval, approved by someone else, and then locked', async () => {
+      const created = await careplans.createCarePlan(relaxed(manager), { episodeId: episode.id });
+      planId = created.plan.id;
+      expect(created.plan).toMatchObject({ status: 'draft', version: 1, review_cycle_months: 6, author_id: manager.user.id });
+      expect((await error(() => careplans.createCarePlan(relaxed(manager), { episodeId: episode.id }))).statusCode).toBe(409);
+      expect((await error(() => careplans.submitCarePlan(manager, planId))).message).toMatch(/Add at least one goal/);
+      const goal = await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: planId, domain: 'housing', goal: 'I will have a safe, stable place to live.', target_date: rules.addDays(today, 120), member_words: 'I want my own key.' });
+      goalId = goal.id;
+      expect(goal.member_id).toBe(member.id); expect(goal.lineage_id).toBeTruthy();
+      await engine.createRecord(manager, 'care_plan_intervention', { goal_id: goalId, description: 'Complete the housing application with the member.', responsible_type: 'staff', responsible_user_id: manager.user.id, frequency: 'Weekly', due_date: rules.addDays(today, 14) });
+      await engine.createRecord(manager, 'care_plan_intervention', { goal_id: goalId, description: 'Bring ID and income papers.', responsible_type: 'member', responsible_name: 'Member' });
+      await engine.updateRecord(manager, 'care_plan', planId, { strengths: 'Motivated', member_words: 'I want to stay near my sister.' });
+      expect((await error(() => careplans.submitCarePlan(manager, planId))).message).toMatch(/record “No need identified”/);
+      await engine.updateRecord(manager, 'care_plan', planId, { domains: noNeed });
+      expect((await error(() => careplans.submitCarePlan(manager, planId))).message).toMatch(/whether the member took part/);
+      await engine.updateRecord(manager, 'care_plan', planId, { member_participated: true, participation_method: 'in_person', participation_date: today });
+      const view = await careplans.getCarePlan(manager, planId);
+      expect(view.problems).toEqual([]);
+      expect(view.domainCoverage.find((d) => d.key === 'housing')!.state).toBe('goal');
+      expect(view.goals[0]!.interventions).toHaveLength(2);
+
+      const sent = await careplans.submitCarePlan(manager, planId);
+      expect(sent.plan).toMatchObject({ status: 'in_review', reviewer_id: supervisor.user.id });
+      expect((await error(() => engine.updateRecord(manager, 'care_plan', planId, { strengths: 'Changed' }))).message).toMatch(/waiting for approval/);
+      expect((await error(() => engine.updateRecord(manager, 'care_plan_goal', goalId, { goal: 'Changed' }))).message).toMatch(/waiting for approval/);
+      expect((await error(() => careplans.approveCarePlan(manager, planId))).statusCode).toBe(403);
+      await careplans.returnCarePlan(supervisor, planId, 'Add a transportation goal.');
+      expect((await careplans.getCarePlan(manager, planId)).plan).toMatchObject({ status: 'returned', return_comment: 'Add a transportation goal.' });
+      await engine.updateRecord(manager, 'care_plan', planId, { summary: 'Housing first, transport covered by sister.' });
+      await careplans.submitCarePlan(manager, planId);
+      const approved = await careplans.approveCarePlan(supervisor, planId, 'Approved.');
+      expect(approved.plan).toMatchObject({ status: 'active', approved_by: supervisor.user.id, approver_name: 'Sam Supervisor', approver_credentials: 'LCSW' });
+      expect(String(approved.plan.review_due)).toBe(rules.addMonths(today, 6));
+      expect(approved.tasksCreated).toBe(1); // the staff action with a date became a task
+      expect(approved.goals[0]!.interventions.find((i) => i.responsible_type === 'staff')!.task_id).toBeTruthy();
+      expect(String((await engine.getRecord(admin, 'episode', episode.id)).care_plan_done)).toBe(today);
+      expect((await error(() => engine.updateRecord(manager, 'care_plan', planId, { strengths: 'Changed' }))).message).toMatch(/approved and locked/);
+      expect((await error(() => engine.updateRecord(manager, 'care_plan_goal', goalId, { goal: 'Changed' }))).message).toMatch(/approved and locked/);
+      expect((await error(() => engine.createRecord(manager, 'care_plan_goal', { care_plan_id: planId, domain: 'food', goal: 'New goal' }))).message).toMatch(/approved and locked/);
+      await engine.updateRecord(manager, 'care_plan_goal', goalId, { progress_pct: 10, status: 'in_progress' }); // progress on an approved plan is allowed
+      const signed = await careplans.recordMemberSignature(manager, planId, { signerName: 'Alex Zztest', method: 'written' });
+      expect(signed.plan.member_signer_name).toBe('Alex Zztest');
+      expect(signed.plan.approved_by).toBe(supervisor.user.id); // approval and member signature are separate facts
+    });
+
+    it('a signed note updates the goals it addressed', async () => {
+      const { note } = await notes.createNote(manager, { member_id: member.id, episode_id: episode.id, type: 'care_plan', service_date: today, narrative: 'Submitted the housing application together.', billable: false, goal_links: [{ goal_id: goalId, progress_pct: 40, progress_note: 'Application submitted.' }] });
+      const other = await newMember('1988-08-08');
+      expect((await error(() => notes.createNote(manager, { member_id: other.id, type: 'care_plan', service_date: today, narrative: 'x', goal_links: [{ goal_id: goalId }] }))).message).toMatch(/not on this member’s care plan/);
+      expect(Number((await engine.getRecord(manager, 'care_plan_goal', goalId)).progress_pct)).toBe(10); // nothing until the note is signed
+      await notes.signNote(manager, note.id);
+      const goal = await engine.getRecord(manager, 'care_plan_goal', goalId);
+      expect(Number(goal.progress_pct)).toBe(40);
+      expect((goal.progress_log as Array<Record<string, unknown>>).at(-1)).toMatchObject({ note_id: note.id, progress_note: 'Application submitted.', progress_pct: 40 });
+      expect((await notes.getNote(manager, note.id)).goals).toHaveLength(1);
+    });
+
+    it('a change starts a new version; versions can be compared; approving it replaces the old one', async () => {
+      const draft = await careplans.newVersion(manager, planId, 'Member found a roommate');
+      expect(draft.plan).toMatchObject({ version: 2, status: 'draft', prior_version_id: planId, change_reason: 'Member found a roommate' });
+      expect(draft.goals).toHaveLength(1);
+      expect((await error(() => careplans.newVersion(manager, planId, 'Again'))).statusCode).toBe(409);
+      const copied = draft.goals[0]!;
+      await engine.updateRecord(manager, 'care_plan_goal', String(copied.id), { target_date: rules.addDays(today, 60) });
+      await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: draft.plan.id, domain: 'food', goal: 'Enough food each month.' }).then((g) => engine.createRecord(manager, 'care_plan_intervention', { goal_id: g.id, description: 'Apply for CalFresh.' }));
+      const diff = await careplans.compareCarePlans(manager, draft.plan.id);
+      expect(diff.from).toMatchObject({ version: 1 }); expect(diff.to).toMatchObject({ version: 2 });
+      expect(diff.diff!.goals.added.map((g) => g.goal)).toEqual(['Enough food each month.']);
+      expect(diff.diff!.goals.changed[0]!.changes.map((c) => c.field)).toEqual(expect.arrayContaining(['target_date']));
+      expect(diff.diff!.interventions.added).toHaveLength(1);
+      await engine.updateRecord(manager, 'care_plan', draft.plan.id, { member_participated: true });
+      await careplans.submitCarePlan(manager, draft.plan.id);
+      await careplans.approveCarePlan(supervisor, draft.plan.id);
+      const list = await careplans.plansForEpisode(manager, episode.id);
+      expect(list.plans.map((p) => [p.version, p.status])).toEqual([[2, 'active'], [1, 'superseded']]);
+      expect(list.current).toMatchObject({ version: 2 });
+      expect((await careplans.reviewsDue(manager, { withinDays: 200 })).reviews.some((r) => r.id === draft.plan.id)).toBe(true);
+      const reviewed = await careplans.markReviewed(manager, draft.plan.id);
+      expect(String(reviewed.plan.last_reviewed_on)).toBe(today);
+    });
+
+    it('adds a goal with its usual actions from the agency’s library', async () => {
+      expect((await careplans.seedPlanLibrary(admin)).created).toBeGreaterThan(5);
+      expect((await careplans.seedPlanLibrary(admin)).created).toBe(0);
+      const other = await newMember('1966-06-06');
+      const ep = await engine.createRecord(admin, 'episode', { member_id: other.id, program_id: program.id, stage: 'enrolled', care_manager_id: manager.user.id }, { system: true });
+      const plan = await careplans.createCarePlan(relaxed(manager), { episodeId: ep.id });
+      const [template] = await db.query<{ id: string }>(`select id from o_care_plan_template where agency_id = $1 and title = 'Stable housing'`, [admin.agency.id]);
+      const withGoal = await careplans.applyTemplate(manager, plan.plan.id, template!.id);
+      expect(withGoal.goals[0]).toMatchObject({ domain: 'housing', goal: 'I will have a safe, stable place to live.' });
+      expect(withGoal.goals[0]!.interventions).toHaveLength(2);
+    });
+  });
+
+  describe('referrals out', () => {
+    it('checks what is shared, logs the disclosure, and tracks the loop to an outcome', async () => {
+      const refused = await error(() => referrals.createReferralOut(manager, { member_id: member.id, service: 'substance_use_treatment', organization_name: 'Zztest Recovery Center', what_was_sent: 'Treatment history', shared_categories: ['sud_part2'] }));
+      expect(refused.message).toMatch(/cannot include that information/); // the newer ASCMI form says No to Part 2
+      const { referral } = await referrals.createReferralOut(manager, { member_id: member.id, episode_id: episode.id, service: 'housing_navigation', organization_name: 'Zztest Housing Partners', what_was_sent: 'Referral form and housing history', route: 'fax', sent_on: daysAgo(3), shared_categories: ['housing'] });
+      expect(referral).toMatchObject({ loop_status: 'pending', consent_basis: 'ascmi', follow_up_count: 0 });
+      expect(String(referral.follow_up_date)).toBe(rules.addDays(daysAgo(3), 14));
+      expect(referral.disclosure_id).toBeTruthy(); expect(referral.follow_up_task_id).toBeTruthy();
+      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'accepted', on: daysAgo(5) }))).message).toMatch(/earlier than the previous entry/);
+      const accepted = await referrals.addReferralStatus(manager, referral.id, { status: 'accepted', on: daysAgo(2) });
+      expect(accepted.referral).toMatchObject({ loop_status: 'accepted' });
+      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'loop_closed' }))).message).toMatch(/Choose the reason/);
+      const followed = await referrals.recordReferralFollowUp(manager, referral.id, { note: 'Intake booked for next week.' });
+      expect(followed.referral.follow_up_count).toBe(1);
+      const closed = await referrals.addReferralStatus(manager, referral.id, { status: 'loop_closed', closureReason: '1' });
+      expect(closed).toMatchObject({ closureReasonLabel: 'Services Received', referral: { loop_status: 'loop_closed', closure_reason: '1' } });
+      expect((closed.referral.status_history as unknown[]).length).toBe(3);
+      expect(await openTasks(`referral_out:${referral.id}:follow_up`)).toHaveLength(0);
+      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'accepted' }))).message).toMatch(/loop is closed/);
+      const again = await referrals.reReferral(manager, referral.id);
+      expect(again.referral.prior_referral_id).toBe(referral.id);
+    });
+
+    it('a plan-authorized service takes no status before the plan decides; other referrals take an outcome', async () => {
+      const { referral } = await referrals.createReferralOut(manager, { member_id: member.id, service: 'medically_tailored_meals', organization_name: 'Zztest Meals', plan_tracked: true });
+      expect(referral.status_history ?? []).toEqual([]);
+      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'accepted' }))).message).toMatch(/Record the plan’s decision/);
+      expect((await error(() => referrals.recordReferralOutcome(manager, referral.id, { outcome: 'connected' }))).message).toMatch(/Record a status instead/);
+      await engine.updateRecord(manager, 'referral_out', referral.id, { authorization_decision_on: today });
+      expect((await referrals.addReferralStatus(manager, referral.id, { status: 'declined' })).warnings).toHaveLength(1);
+
+      const { referral: plain } = await referrals.createReferralOut(manager, { member_id: member.id, service: 'food_assistance', organization_name: 'Zztest Food Bank', sent_on: daysAgo(45), follow_up_date: daysAgo(31) });
+      const list = await referrals.referralWorklist(manager);
+      const row = list.referrals.find((r) => r.id === plain.id)!;
+      expect(row).toMatchObject({ follow_up_overdue: true, aging: { bucket: '30_to_59', stale: true } });
+      expect(list.counts.stale).toBeGreaterThanOrEqual(1);
+      await db.query(`update o_task set status = 'done' where source_key = $1`, [`referral_out:${plain.id}:follow_up`]);
+      expect((await referrals.referralUpkeep(manager)).reminders).toBeGreaterThanOrEqual(1); // nothing came back: a reminder is raised
+      expect(await openTasks(`referral_out:${plain.id}:follow_up`)).toHaveLength(1);
+      const done = await referrals.recordReferralOutcome(manager, plain.id, { outcome: 'connected', notes: 'Picked up a box Tuesday.' });
+      expect(done.referral).toMatchObject({ outcome: 'connected' });
+      expect((await referrals.referralWorklist(manager)).referrals.some((r) => r.id === plain.id)).toBe(false);
+    });
+  });
+
+  describe('health record', () => {
+    it('keeps one primary diagnosis, works out body mass index, and summarizes the chart', async () => {
+      const first = await engine.createRecord(manager, 'diagnosis', { member_id: member.id, code: 'f33.1', description: 'Major depressive disorder, recurrent, moderate', is_primary: true, onset_date: '2024-03-01' });
+      expect(first.code).toBe('F33.1');
+      const second = await engine.createRecord(manager, 'diagnosis', { member_id: member.id, code: 'Z59.01', description: 'Sheltered homelessness', kind: 'social_need', is_primary: true });
+      expect((await engine.getRecord(manager, 'diagnosis', first.id)).is_primary).toBe(false);
+      expect((await error(() => engine.updateRecord(manager, 'diagnosis', second.id, { resolved_date: '2020-01-01', onset_date: '2024-01-01' }))).message).toMatch(/before the start date/);
+      expect((await engine.updateRecord(manager, 'diagnosis', second.id, { onset_date: '2024-01-01', resolved_date: today })).status).toBe('resolved');
+      const vitals = await engine.createRecord(manager, 'vital_sign', { member_id: member.id, height_in: 65, weight_lb: 150, systolic: 128, diastolic: 82 });
+      expect(Number(vitals.bmi)).toBe(25);
+      expect(Number((await engine.updateRecord(manager, 'vital_sign', vitals.id, { weight_lb: 180 })).bmi)).toBe(30);
+      expect((await error(() => engine.createRecord(manager, 'vital_sign', { member_id: member.id, systolic: 80, diastolic: 90 }))).message).toMatch(/lower than the top number/);
+      await engine.createRecord(manager, 'allergy', { member_id: member.id, allergen: 'Penicillin', type: 'medication', reaction: 'Rash', severity: 'moderate' });
+      await engine.createRecord(manager, 'medication', { member_id: member.id, name: 'Sertraline', dose: '50 mg', frequency: 'Daily', source: 'member' });
+      await engine.createRecord(manager, 'immunization', { member_id: member.id, vaccine: 'Influenza', given_on: daysAgo(60), status: 'reported' });
+      await engine.createRecord(manager, 'lab_result', { member_id: member.id, test_name: 'Hemoglobin A1c', value: '7.2', unit: '%', flag: 'high', collected_on: daysAgo(20) });
+      const chart = await health.chartSummary(manager, member.id);
+      expect(chart.problems.active.map((d) => d.code)).toEqual(['F33.1']);
+      expect(chart.medications.active).toHaveLength(1); expect(chart.allergies.list).toHaveLength(1); expect(chart.labs).toHaveLength(1); expect(chart.immunizations).toHaveLength(1);
+      expect(chart.vitals.latest).toMatchObject({ bmi: 30, bmi_category: 'Obesity' });
+      expect(chart.flags.map((f) => f.flag)).toEqual(expect.arrayContaining(['suicide_risk']));
+      expect(chart.screenings.length).toBeGreaterThan(0);
+      expect(chart.icd10.fullSetLoaded).toBe(false);
+      const forBilling = await health.chartSummary(biller, member.id); // billing can open the member but sees no clinical lists
+      expect([forBilling.problems.active, forBilling.medications.active, forBilling.labs, forBilling.screenings]).toEqual([[], [], [], []]);
+    });
+
+    it('searches the starter ICD-10 list, says the full set is not loaded, and imports the CMS file', async () => {
+      expect((await health.searchIcd10(manager, 'homeless')).results.map((r) => r.code)).toEqual(expect.arrayContaining(['Z59.00', 'Z59.01', 'Z59.02']));
+      expect((await health.searchIcd10(manager, 'F33')).source).toBe('starter');
+      expect(await health.checkIcd10(manager, 'f41.1')).toMatchObject({ known: true, description: 'Generalized anxiety disorder' });
+      expect(await health.checkIcd10(manager, 'E11.9')).toMatchObject({ known: null }); // cannot be checked until the full set is loaded
+      expect((await error(() => health.importIcd10(admin, 'not the file', '2027'))).message).toMatch(/does not look like the CMS/);
+      expect((await error(() => health.importIcd10(manager, 'x', '2027'))).statusCode).toBe(403);
+      const line = (n: number, code: string, flag: string, text: string) => `${String(n).padStart(5, '0')} ${code.padEnd(7)} ${flag} ${text.padEnd(60)} ${text}`;
+      const file = [line(1, 'E119', '1', 'Type 2 diabetes mellitus without complications'), line(2, 'E11', '0', 'Type 2 diabetes mellitus'), ...Array.from({ length: 1100 }, (_, i) => line(i + 3, `T${String(1000 + i)}`, '1', `ZZTEST code ${i}`))].join('\n');
+      expect(await health.importIcd10(admin, file, 'FY2027 test')).toMatchObject({ imported: 1102, billable: 1101 });
+      expect(await health.checkIcd10(manager, 'E11.9')).toMatchObject({ known: true, billable: true });
+      expect(await health.checkIcd10(manager, 'E11')).toMatchObject({ known: true, billable: false });
+      expect(await health.checkIcd10(manager, 'Q99.9')).toMatchObject({ known: false });
+      expect((await health.searchIcd10(manager, 'diabetes')).source).toBe('imported');
+      expect((await health.icd10Status(manager))).toMatchObject({ fullSetLoaded: true, importedCodes: 1102, release: 'FY2027 test' });
+    });
+
+    it('a discharge sets the 7-day follow-up, raises tasks, and a medication review updates the list', async () => {
+      const event = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: daysAgo(6), discharge_date: daysAgo(2) });
+      expect(String(event.follow_up_due)).toBe(rules.addDays(daysAgo(2), 7));
+      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Follow up with the member after discharge', 'Review the member’s medications after discharge']);
+      expect((await error(() => engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'ed_visit', admit_date: today, discharge_date: daysAgo(1) }))).message).toMatch(/before the admission date/);
+      const again = await engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: today });
+      expect(again.readmission).toBe(true);
+      const list = await health.transitionWorklist(manager);
+      expect(list.events.find((e) => e.id === event.id)!.follow_up).toMatchObject({ status: 'due', days_left: 5 });
+      expect(list.counts.stillAdmitted).toBe(1);
+
+      const { reconciliation } = await health.startReconciliation(manager, { memberId: member.id, transitionEventId: event.id });
+      const items = reconciliation.items as Array<Record<string, unknown>>;
+      expect(items).toMatchObject([{ name: 'Sertraline', action: null }]);
+      expect((await error(() => health.completeReconciliation(manager, reconciliation.id, { items: items as never }))).message).toMatch(/Choose what happens with each medication/);
+      const done = await health.completeReconciliation(manager, reconciliation.id, { items: [{ ...items[0], name: 'Sertraline', action: 'change', new_dose: '100 mg' }, { name: 'Lisinopril', dose: '10 mg', frequency: 'Daily', action: 'new' }, { name: 'Ibuprofen', action: 'clarify' }] as never, sources: ['discharge_summary', 'member'] });
+      expect(done.needsPrescriber).toBe(1);
+      const meds = await engine.listRecords(manager, 'medication', { filters: [{ field: 'member_id', op: 'eq', value: member.id }], sort: [{ field: 'name', dir: 'asc' }] });
+      expect(meds.records.map((m) => [m.name, m.dose])).toEqual([['Lisinopril', '10 mg'], ['Sertraline', '100 mg']]);
+      expect(await openTasks(`transition:${event.id}:med_rec`)).toHaveLength(0);
+      expect(await openTasks(`med_rec:${reconciliation.id}:clarify`)).toHaveLength(1);
+      const followed = await health.recordTransitionFollowUp(manager, event.id, { how: 'Phone call' });
+      expect(followed.follow_up.status).toBe('done_in_time');
+      expect(await openTasks(`transition:${event.id}:follow_up`)).toHaveLength(0);
+    });
+
+    it('e-prescribing says plainly that it is not connected and sends nothing', async () => {
+      expect(await health.erxStatus(manager)).toMatchObject({ provider: 'DoseSpot', connected: false, capabilities: { sendPrescriptions: false } });
+      expect((await error(() => health.doseSpotAdapter.launchUrl(manager, member.id))).statusCode).toBe(501);
+    });
+  });
+
+  describe('supervision', () => {
+    it('summarizes each care manager’s caseload in counts', async () => {
+      const mine = await supervision.caseloadSummary(manager);
+      expect(mine.scope).toBe('one');
+      const row = mine.managers[0] as Record<string, unknown>;
+      expect(row).toMatchObject({ care_manager_id: manager.user.id, care_manager_name: 'Casey Caremanager' });
+      expect((row.stages as Record<string, number>).enrolled).toBeGreaterThanOrEqual(1);
+      expect(Number(row.unsigned_notes)).toBeGreaterThan(0);
+      const cases = row.cases as Array<Record<string, unknown>>;
+      expect(cases.find((c) => c.episode_id === episode.id)).toMatchObject({ no_contact_this_month: false });
+      expect(JSON.stringify(mine)).not.toMatch(/Called the clinic|narrative/); // counts and dates only
+      const all = await supervision.caseloadSummary(supervisor);
+      expect(all.scope).toBe('all');
+      expect((await supervision.caseloadSummary(supervisor, { userId: manager.user.id })).managers).toHaveLength(1);
+    });
+
+    it('supervision notes are signed by the supervisor, acknowledged by the staff member, and counted', async () => {
+      const session = await engine.createRecord(supervisor, 'supervision_session', { supervisee_id: trainee.user.id, session_date: today, duration_minutes: 60, format: 'individual', notes: 'Reviewed three cases and note quality.', counts_toward_hours: true });
+      expect((await error(() => supervision.signSupervision(admin, session.id))).statusCode).toBe(403);
+      expect((await error(() => supervision.acknowledgeSupervision(trainee, session.id))).message).toMatch(/has not signed/);
+      const signed = await supervision.signSupervision(supervisor, session.id);
+      expect(signed.session.signer_name).toBe('Sam Supervisor, LCSW');
+      expect((await error(() => engine.updateRecord(supervisor, 'supervision_session', session.id, { notes: 'Changed' }))).message).toMatch(/signed and locked/);
+      expect((await supervision.acknowledgeSupervision(trainee, session.id)).session.acknowledged_name).toBe('Terry Trainee');
+      expect(await supervision.supervisionLog(trainee, trainee.user.id)).toMatchObject({ signedSessions: 1, hoursCounted: 1 });
+      expect((await error(() => supervision.supervisionLog(manager, trainee.user.id))).statusCode).toBe(403);
+    });
+
+    it('an assessment is completed, signed, reviewed, and can be repeated as a new record', async () => {
+      const person = await newMember('1958-09-09');
+      const ep = await engine.createRecord(admin, 'episode', { member_id: person.id, program_id: program.id, stage: 'enrolled', care_manager_id: manager.user.id, supervisor_id: supervisor.user.id }, { system: true });
+      expect((await error(() => careplans.createCarePlan(manager, { episodeId: ep.id }))).message).toMatch(/needs a signed assessment first/);
+      const started = await forms.startResponse(manager, { formKey: 'ecm_comprehensive_assessment', memberId: person.id, episodeId: ep.id });
+      expect(started.response.answers).toMatchObject({ member_name: expect.stringContaining('Zztest'), date_of_birth: '1958-09-09', assessment_date: today });
+      const needs = Object.fromEntries(['physical', 'behavioral', 'substance', 'housing', 'food', 'transportation', 'income', 'legal', 'social', 'functional', 'medications', 'cognitive', 'safety', 'caregiver', 'palliative'].map((d) => [`${d}_need`, 'no']));
+      const answers = { ...(started.response.answers as Record<string, unknown>), ...needs, housing_need: 'yes', housing_summary: 'Wants her own place.', assessment_type: 'initial', method: 'in_person', member_priorities: 'A place of my own.', housing_situation: 'staying_with_others', strengths: 'Persistent.', member_goals: 'My own key.', assessor_summary: 'Housing is the main need.', adl: { bathing: 0, walking: 1, shopping: 2 } };
+      const done = await forms.completeResponse(manager, started.response.id, answers);
+      expect(done.needsSignature).toBe(true);
+      expect((done.response.scores as Record<string, { value: number }>).adl!.value).toBe(3);
+      expect(done.evaluation!.values.needs_count).toBe(1);
+      expect((await error(() => forms.submitResponseForReview(manager, started.response.id))).message).toMatch(/Sign the form before/);
+      await forms.signResponse(manager, started.response.id);
+      const sent = await forms.submitResponseForReview(manager, started.response.id);
+      expect(sent.reviewItem).toMatchObject({ type: 'assessment', reviewer_id: supervisor.user.id });
+      expect((await error(() => forms.reviewResponse(manager, started.response.id, 'approved'))).statusCode).toBe(403);
+      await supervision.decideReview(supervisor, sent.reviewItem.id, 'approved', 'Complete.');
+      expect((await forms.getResponse(manager, started.response.id)).response).toMatchObject({ review_status: 'approved', reviewed_by: supervisor.user.id });
+      expect(String((await engine.getRecord(admin, 'episode', ep.id)).assessment_done)).toBe(today);
+      const again = await forms.startReassessment(manager, started.response.id);
+      expect(again.response).toMatchObject({ status: 'draft', is_reassessment: true, prior_response_id: started.response.id });
+      expect(again.response.id).not.toBe(started.response.id);
+      expect((again.response.answers as Record<string, unknown>).housing_summary).toBeUndefined(); // nothing is copied in from the earlier one
+      expect(again.prior.answers).toMatchObject({ housing_summary: 'Wants her own place.' });
+      // With a signed assessment on file, a care plan can now be started under the default rule.
+      expect((await careplans.createCarePlan(manager, { episodeId: ep.id })).plan.assessment_id).toBe(started.response.id);
+    });
+  });
+});

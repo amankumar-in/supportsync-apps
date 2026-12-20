@@ -2,11 +2,11 @@
 // what each viewer may see of them, who is busy when, working hours, and conflict checks.
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
-import { atLeast, calendarLevel, eventAccess, loadCalendars, personalCalendarIds, type CalendarRow, type Level } from './access.js';
+import { calendarLevel, eventAccess, loadCalendars, personalCalendarIds, type CalendarRow, type Level } from './access.js';
 import { detectConflicts, merge, workingBlocks, type BusyEvent, type ConflictWarning, type DayOverrides, type HoursBlock, type Interval, type Schedule, type WorkingBlock } from './availability.js';
 import type { Attendee, Reminder, RosterEntry } from './event-rules.js';
 import { expand } from './rrule.js';
-import { addDays, datesInRange, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, toLocal, weekdayOf } from './tz.js';
+import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, toLocal, weekdayOf } from './tz.js';
 
 export interface EventRow {
   id: string; agency_id: string; owner_id: string | null; created_by: string | null; created_at: Date; updated_at: Date; deleted_at: Date | null; custom: Record<string, unknown>;
@@ -424,4 +424,3 @@ export function busyByParty(events: BusyEvent[], ids: string[], pick: (e: BusyEv
   return Object.fromEntries(ids.map((id) => [id, merge(events.filter((e) => pick(e).includes(id)).map((e) => ({ start: e.start, end: e.end })))]));
 }
 
-export { atLeast, datesInRange };

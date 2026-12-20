@@ -257,16 +257,23 @@ export function describeTrigger(trigger: Trigger, object: string): string {
 
 const FILTER_OPS = new Set(['eq', 'ne', 'contains', 'not_contains', 'starts_with', 'in', 'not_in', 'gt', 'gte', 'lt', 'lte', 'between', 'is_empty', 'is_not_empty', 'relative']);
 
-/** Conditions simple enough to become list filters, so the database narrows the records before the rule looks at each one. */
+/**
+ * The part of a rule's conditions the database can check, so it narrows the records before the rule looks at each one.
+ * With "all", conditions it cannot translate are simply left out (the rule checks every condition again itself);
+ * with "any", one untranslatable condition means no narrowing at all.
+ */
 function asFilters(group: ConditionGroup | undefined, object: string): { filters: Filter[]; match: 'and' | 'or' } | null {
   if (!group?.conditions.length) return { filters: [], match: 'and' };
   const def = getObject(object);
-  const known = new Set([...(def?.fields.map((f) => f.key) ?? []), 'owner_id', 'created_at', 'updated_at']);
+  const types = new Map<string, string>([...(def?.fields.map((f) => [f.key, f.type] as const) ?? []), ['owner_id', 'user'], ['created_at', 'datetime'], ['updated_at', 'datetime']]);
   const filters: Filter[] = [];
   for (const c of group.conditions) {
-    if ('conditions' in c) return null;
     const condition = c as Condition;
-    if (!FILTER_OPS.has(condition.op) || !known.has(condition.field) || (typeof condition.value === 'string' && condition.value.startsWith('{{'))) return null;
+    const type = 'conditions' in c ? undefined : types.get(condition.field);
+    const usable = Boolean(type) && FILTER_OPS.has(condition.op) && !(typeof condition.value === 'string' && /^(\{\{|\$)/.test(condition.value))
+      // Empty checks on date-and-time fields are left to the rule itself.
+      && !(type === 'datetime' && (condition.op === 'is_empty' || condition.op === 'is_not_empty'));
+    if (!usable) { if (group.match === 'any') return null; continue; }
     filters.push({ field: condition.field, op: condition.op as Filter['op'], value: condition.value });
   }
   return { filters, match: group.match === 'any' ? 'or' : 'and' };

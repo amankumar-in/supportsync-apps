@@ -26,6 +26,8 @@ export interface BillingSettings {
   outreachNoteTypes: string[];
   /** How close to the date of service an eligibility check must be to count. */
   eligibilityWindow: 'same_day' | 'same_month';
+  /** Bill a contact attempt that reached no one when the member is already enrolled (outreach attempts are always billable). */
+  billUnreachedAttempts: boolean;
   filingWarnDays: number;
   maxLinesPerClaim: number;
   underpaymentTolerance: number;
@@ -49,7 +51,7 @@ export interface BillingSettings {
 
 export const defaultSettings: BillingSettings = {
   separationOfDuty: true, documenterCannotApprove: false, writeOffSecondPerson: true,
-  telehealthMethods: ['phone', 'video', 'text', 'email'], outreachNoteTypes: ['outreach'], eligibilityWindow: 'same_month',
+  telehealthMethods: ['phone', 'video', 'text', 'email'], outreachNoteTypes: ['outreach'], eligibilityWindow: 'same_month', billUnreachedAttempts: false,
   filingWarnDays: 30, maxLinesPerClaim: 50, underpaymentTolerance: 0.01, contractualCarcs: defaultContractualCarcs, caseRateCarcs: [],
   autoPost: true, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, claimsPerBatch: 100,
   edi: { senderId: null, senderQualifier: 'ZZ', submitterName: null, submitterId: null, contactName: null, contactPhone: null, contactEmail: null, usageIndicator: 'T', transport: 'download' },
@@ -69,15 +71,16 @@ export async function saveBillingSettings(ctx: Ctx, patch: Partial<BillingSettin
   return next;
 }
 
+const SYSTEM_WRITE = Symbol.for('supportsync.system_write');
 export const sys = { system: true } as const;
 export const get = (ctx: Ctx, object: string, id: string) => getRecord(ctx, object, id, sys);
 export const find = async (ctx: Ctx, object: string, id: unknown): Promise<RecordRow | null> => {
   if (!isUuid(id)) return null;
   try { return await getRecord(ctx, object, id, sys); } catch { return null; }
 };
-export const create = (ctx: Ctx, object: string, data: Row) => createRecord(ctx, object, data, sys);
+export const create = (ctx: Ctx, object: string, data: Row) => createRecord(ctx, object, { ...data, [SYSTEM_WRITE]: true }, sys);
 /** Saves a change the billing engine makes itself (status, totals, links); passes the locks meant for hand edits. */
-export const update = (ctx: Ctx, object: string, id: string, patch: Row, reason?: string) => updateRecord(ctx, object, id, { ...patch, __system: true }, { system: true, reason });
+export const update = (ctx: Ctx, object: string, id: string, patch: Row, reason?: string) => updateRecord(ctx, object, id, { ...patch, [SYSTEM_WRITE]: true }, { system: true, reason });
 
 /** Rows straight from a record type's table, for sums and bulk reads. Always scoped to the agency. */
 export async function rows<T = Row>(ctx: Ctx, object: string, where: string, params: unknown[] = [], tail = ''): Promise<T[]> {

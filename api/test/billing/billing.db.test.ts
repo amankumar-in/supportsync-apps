@@ -1,0 +1,596 @@
+// The whole billing path against a real database: a signed note becomes a charge, the charge is
+// checked and held or released, claims are built, approved by a second person, batched into an 837P,
+// acknowledged (999, 277CA), paid (835), corrected, voided and written off.
+// Runs only when TEST_DATABASE_URL points at a throwaway Postgres database:
+//   createdb supportsync_test_billing && TEST_DATABASE_URL=postgres://localhost:5432/supportsync_test_billing npm test
+// Every person, number and amount here is fictional.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Ctx } from '../../src/lib/context.js';
+import type { RecordRow } from '../../src/platform/types.js';
+import { ack277, ack999 } from './samples.js';
+
+const url = process.env.TEST_DATABASE_URL;
+const SYSTEM = Symbol.for('supportsync.system_write');
+
+describe.skipIf(!url)('billing with a database', () => {
+  let engine: typeof import('../../src/platform/engine.js');
+  let db: typeof import('../../src/db/client.js');
+  let lines: typeof import('../../src/modules/billing/lines.js');
+  let claims: typeof import('../../src/modules/billing/claims.js');
+  let posting: typeof import('../../src/modules/billing/posting.js');
+  let inbound: typeof import('../../src/modules/billing/inbound.js');
+  let reports: typeof import('../../src/modules/billing/reports.js');
+  let edi: typeof import('../../src/modules/billing/edi837.js');
+  let ctx: Ctx; let approver: Ctx;
+  let clinicianId: string; let chwId: string;
+  let payer: RecordRow; let payer2: RecordRow; let program: RecordRow; let contract: RecordRow; let provider: RecordRow;
+  let serial = 0;
+  let adminEmail = '';
+  const rateIds: Record<string, string> = {};
+
+  const make = (object: string, data: Record<string, unknown>) => engine.createRecord(ctx, object, data, { system: true });
+  const read = (object: string, id: unknown) => engine.getRecord(ctx, object, String(id), { system: true });
+  const sql = <T = Record<string, any>>(text: string, params: unknown[] = []) => db.query<T>(text, params);
+
+  /** A member with verified coverage and an approved authorization. */
+  const member = async (options: { verified?: boolean; units?: number | null; auth?: boolean } = {}) => {
+    serial += 1;
+    const cin = `9${String(serial).padStart(7, '0')}A`;
+    const m = await make('member', { first_name: 'Alma', last_name: `Zztest${serial}`, date_of_birth: '1961-03-14', sex_at_birth: 'F', status: 'active', cin, street: '200 Sample Ave', city: 'Santa Maria', state: 'CA', zip: '93454' });
+    const coverage = await make('coverage', { member_id: m.id, payer_id: payer.id, member_number_text: cin, effective_date: '2026-01-01', rank: 1, status: 'active', ...(options.verified === false ? {} : { last_verified_on: '2026-11-01', last_verified_result: 'Active' }) });
+    const authorization = options.auth === false ? null : await make('authorization', { member_id: m.id, payer_id: payer.id, program_id: program.id, status: 'approved', plan_reference: `W${String(1000000 + serial)}`, start_date: '2026-01-01', end_date: '2026-12-31', units_authorized: options.units === undefined ? 144 : options.units, diagnosis_code: 'Z59.00' });
+    return { member: m, coverage, authorization };
+  };
+  /** A signed, billable note. Saving it is what creates the charge. */
+  const signedNote = async (memberId: string, over: Record<string, unknown> = {}) => {
+    const note = await make('note', { member_id: memberId, program_id: program.id, type: 'care_coordination', service_date: '2026-11-03', start_time: '09:00', end_time: '09:38', duration_minutes: 38, contact_method: 'in_person', place_of_service: '12', billable: true, diagnosis_code: 'Z59.00', author_id: clinicianId, status: 'signed', signed_by: clinicianId, signed_at: '2026-11-03T18:00:00Z', [SYSTEM]: true, ...over });
+    const [row] = await sql(`select id from o_service_line where note_id = $1 and deleted_at is null`, [note.id]);
+    return { note, line: row ? await read('service_line', row.id) : null };
+  };
+  const findings = (line: RecordRow) => ((line.check_results as any)?.findings ?? []).filter((f: any) => f.level === 'hold' || f.level === 'refuse').map((f: any) => f.code);
+  /** A sent, accepted claim with one charge of $75. */
+  const sentClaim = async (over: Record<string, unknown> = {}) => {
+    const m = await member();
+    const { line } = await signedNote(m.member.id, over);
+    const built = await claims.buildClaims(ctx, { lineIds: [line!.id] });
+    const claim = built.claims[0]!;
+    await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true });
+    const batch = await claims.createBatch(approver, { claimIds: [claim.id] });
+    await claims.transmitBatch(approver, batch.id);
+    return { ...m, lineId: line!.id, claimId: claim.id, batch, number: String(claim.number), lineNumber: String(line!.number) };
+  };
+  const remit = (trace: string, total: number, body: string[], plb: string[] = []) => [
+    'ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000101*0*T*:~', 'GS*HP*953865941*ZZTESTSENDER*20261218*0900*101*X*005010X221A1~', 'ST*835*0001~',
+    `BPR*I*${total}*C*ACH*CCP*01*999999992*DA*123456*1953865941**01*999988880*DA*98765*20261218~`, `TRN*1*${trace}*1953865941~`, 'DTM*405*20261217~', 'N1*PR*ZZTEST HEALTH PLAN~', 'REF*2U*95386~', 'N1*PE*ZZTEST COMMUNITY CARE*XX*1234567893~', 'LX*1~',
+    ...body, ...plb, 'SE*0*0001~', 'GE*1*101~', 'IEA*1*000000101~',
+  ].join('\n');
+
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    await import('../../src/objects/index.js');
+    // Record types other teams are still wiring into the index; notes depend on their dropdown lists.
+    await import('../../src/objects/clinical.js').catch((error) => console.warn('clinical record types not loaded', String(error).slice(0, 200)));
+    await import('../../src/objects/scheduling.js').catch(() => undefined);
+    db = await import('../../src/db/client.js');
+    engine = await import('../../src/platform/engine.js');
+    await import('../../src/modules/billing/index.js');
+    lines = await import('../../src/modules/billing/lines.js');
+    claims = await import('../../src/modules/billing/claims.js');
+    posting = await import('../../src/modules/billing/posting.js');
+    inbound = await import('../../src/modules/billing/inbound.js');
+    reports = await import('../../src/modules/billing/reports.js');
+    edi = await import('../../src/modules/billing/edi837.js');
+    const { runMigrations } = await import('../../src/db/migrate.js');
+    const { syncObjectTables } = await import('../../src/platform/ddl.js');
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    await runMigrations();
+    await syncObjectTables();
+    const slug = `zztest-billing-${Date.now()}`;
+    const agency = await createAgency({ name: 'ZZTEST Billing Agency', slug, legalName: 'ZZTEST Community Care Services', npi: '1234567893' });
+    const person = (name: string, role: string) => addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.toLowerCase().replace(/\s+/g, '.')}@${slug}.test`, password: 'zztest-Password-1!' });
+    const adminId = await person('Avery Admin', 'agency_admin');
+    adminEmail = `avery.admin@${slug}.test`;
+    const billerId = await person('Blake Biller', 'billing_specialist');
+    clinicianId = await person('Riley Clinician', 'clinician');
+    chwId = await person('Casey Caremanager', 'care_manager');
+    await db.query(`update membership set npi = '1245319599', preferences = '{"staff_classification":"clinical","taxonomy":"101YM0800X"}' where agency_id = $1 and user_id = $2`, [agency.id, clinicianId]);
+    await db.query(`update membership set preferences = '{"staff_classification":"non_clinical"}' where agency_id = $1 and user_id = $2`, [agency.id, chwId]);
+    await db.query(`update agency set settings = settings || $2::jsonb where id = $1`, [agency.id, JSON.stringify({ billing: { edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'T' } } })]);
+    const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
+    const base = { agency: row!, membership: { id: '', role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Agency Admin', record_access: 'all' as const }, permissions: new Set<string>(), can: () => true, ip: 'test', userAgent: 'test' };
+    ctx = { ...base, user: { id: adminId, name: 'Avery Admin', email: 'a@x.test' } };
+    approver = { ...base, user: { id: billerId, name: 'Blake Biller', email: 'b@x.test' } };
+
+    payer = await make('payer', { name: 'ZZTEST Health Plan', short_name: 'ZZPlan', type: 'medi_cal_mcp', status: 'active', payer_id: '95386', edi_receiver_id: '953865941', claim_route: 'edi_837p' });
+    payer2 = await make('payer', { name: 'ZZTEST Second Plan', type: 'commercial', status: 'active', payer_id: 'ZZ002', claim_route: 'edi_837p' });
+    program = await make('program', { name: 'Enhanced Care Management', code: `ECM${Date.now() % 100000}`, type: 'ecm', status: 'active' });
+    provider = await make('billing_provider', { legal_name: 'ZZTEST Community Care Services', npi: '1234567893', tax_id: '123456789', taxonomy: '251B00000X', street: '100 Test Street', city: 'Santa Maria', state: 'CA', zip: '93454-1234', phone: '8055550100', is_default: true });
+    contract = await make('payer_contract', {
+      name: 'ZZTEST ECM contract', payer_id: payer.id, program_id: program.id, billing_provider_id: provider.id, effective_from: '2026-01-01', unit_rule: 'per_15_any', auth_required: true, claim_form: '837p', terms_confirmed: true,
+      filing_rule: 'months_after_service_month', filing_months: 6, reduction_tiers: [{ through: 9, reduce_percent: 25 }, { through: 12, reduce_percent: 50 }], dispute_days: 180, correction_days: 30, claim_grouping: 'member_month',
+    });
+    const rows: Array<[string, string, string | null, string, boolean, boolean]> = [
+      ['G9008', 'U1', null, 'clinical', false, false], ['G9008', 'U1', 'GQ', 'clinical', true, false], ['G9008', 'U8', null, 'clinical', false, true], ['G9008', 'U8', 'GQ', 'clinical', true, true],
+      ['G9012', 'U2', null, 'non_clinical', false, false], ['G9012', 'U2', 'GQ', 'non_clinical', true, false], ['G9012', 'U8', null, 'non_clinical', false, true], ['G9012', 'U8', 'GQ', 'non_clinical', true, true],
+    ];
+    for (const [code, m1, m2, cls, telehealth, outreach] of rows) {
+      const r = await make('rate', { contract_id: contract.id, service_code: code, modifier_1: m1, modifier_2: m2, staff_classification: cls, payment_basis: 'per_unit', amount: code === 'G9012' && m1 === 'U8' && !m2 ? 0 : 25, effective_from: '2026-01-01', telehealth, outreach, contract_clause: 'Fictional rate for tests' });
+      rateIds[[code, m1, m2].filter(Boolean).join(' ')] = r.id;
+    }
+  }, 180_000);
+
+  afterAll(async () => { await db?.pool.end(); });
+
+  it('creates the charge when a billable note is signed: code, modifiers, units, price and authorization', async () => {
+    const m = await member();
+    const { note, line } = await signedNote(m.member.id);
+    expect(line).not.toBeNull();
+    expect(line).toMatchObject({ service_code: 'G9008', modifier_1: 'U1', modifier_2: null, units: 3, minutes: 38, charge: 75, expected: 75, balance: 75, status: 'ready', check_status: 'accepted', staff_classification: 'clinical', rendering_npi: '1245319599', diagnosis_1: 'Z59.00', place_of_service: '12', filing_deadline: '2027-05-31', auth_counted: true, is_outreach: false, telehealth: false });
+    expect(line!.payer_id).toBe(payer.id);
+    expect(line!.contract_id).toBe(contract.id);
+    expect(line!.authorization_id).toBe(m.authorization!.id);
+    expect(String(line!.unit_rule_used)).toContain('38 minutes at 15 minutes per unit, any part counts: 3 units');
+    expect((await read('authorization', m.authorization!.id)).units_used).toBe(3);
+    expect((await read('note', note.id)).service_line_id).toBe(line!.id);
+    expect(await lines.captureFromNote(ctx, note.id)).toMatchObject({ created: false, reason: 'This note already has a charge.' });
+    expect((await sql(`select count(*)::int as n from o_service_code where agency_id = $1`, [ctx.agency.id]))[0]!.n).toBe(51);
+  });
+
+  it('codes a phone outreach attempt by non-clinical staff as G9012 U8 GQ and holds it while the rate is zero', async () => {
+    const m = await member();
+    const { line } = await signedNote(m.member.id, { type: 'outreach', contact_method: 'phone', author_id: chwId, signed_by: chwId, place_of_service: '02', duration_minutes: 7, start_time: null, end_time: null });
+    expect(line).toMatchObject({ service_code: 'G9012', modifier_1: 'U8', modifier_2: 'GQ', units: 1, charge: 25, status: 'ready', rendering_npi: null, is_outreach: true, telehealth: true, staff_classification: 'non_clinical' });
+    const inPerson = await signedNote(m.member.id, { type: 'outreach', contact_method: 'in_person', author_id: chwId, signed_by: chwId, service_date: '2026-11-04', start_time: null, end_time: null });
+    expect(inPerson.line).toMatchObject({ service_code: 'G9012', modifier_1: 'U8', modifier_2: null, status: 'held', hold_reason: 'rate_not_set', charge: null });
+    expect(findings(inPerson.line!)).toEqual(['rate_not_set']);
+    // Entering the rate releases the hold without anyone touching the charge.
+    await engine.updateRecord(ctx, 'rate', rateIds['G9012 U8']!, { amount: 20 }, { system: true });
+    expect(await read('service_line', inPerson.line!.id)).toMatchObject({ status: 'ready', hold_reason: null, charge: 60, expected: 60 });
+    await engine.updateRecord(ctx, 'rate', rateIds['G9012 U8']!, { amount: 0 }, { system: true });
+  });
+
+  it('holds for unverified coverage and releases when an eligibility check is recorded', async () => {
+    const m = await member({ verified: false });
+    const { line } = await signedNote(m.member.id);
+    expect(line).toMatchObject({ status: 'held', hold_reason: 'coverage_not_verified' });
+    await make('eligibility_check', { member_id: m.member.id, payer_id: payer.id, coverage_id: m.coverage.id, service_date: '2026-11-20', active: true, status: 'active', coverage_start: '2026-01-01', run_at: '2026-11-20T17:00:00Z' });
+    expect(await read('service_line', line!.id)).toMatchObject({ status: 'ready', hold_reason: null });
+    await make('eligibility_check', { member_id: m.member.id, payer_id: payer.id, coverage_id: m.coverage.id, service_date: '2026-11-25', active: false, status: 'inactive', run_at: '2026-11-25T17:00:00Z' });
+    expect(await read('service_line', line!.id)).toMatchObject({ status: 'held', hold_reason: 'coverage_inactive_on_date_of_service' });
+  });
+
+  it('holds for no authorization, outside dates and used-up units, and keeps the units ledger right', async () => {
+    const none = await member({ auth: false });
+    expect((await signedNote(none.member.id)).line).toMatchObject({ status: 'held', hold_reason: 'no_authorization', auth_counted: false });
+
+    const m = await member({ units: 4 });
+    const first = (await signedNote(m.member.id)).line!;
+    expect(first).toMatchObject({ status: 'ready', units: 3 });
+    const second = (await signedNote(m.member.id, { service_date: '2026-11-05' })).line!;
+    expect(second).toMatchObject({ status: 'held', hold_reason: 'authorization_units_used_up', auth_counted: false });
+    expect(String(second.hold_detail)).toContain('has 1 of 4 units left and this charge needs 3');
+    expect((await read('authorization', m.authorization!.id)).units_used).toBe(3);
+    await engine.updateRecord(ctx, 'authorization', m.authorization!.id, { units_authorized: 10 }, { system: true });
+    expect(await read('service_line', second.id)).toMatchObject({ status: 'ready', auth_counted: true });
+    expect((await read('authorization', m.authorization!.id)).units_used).toBe(6);
+    // Marking a charge not billable gives its units back.
+    await lines.setNonBillable(ctx, second.id, 'Entered twice by mistake');
+    expect((await read('authorization', m.authorization!.id)).units_used).toBe(3);
+    await engine.updateRecord(ctx, 'authorization', m.authorization!.id, { end_date: '2026-10-31' }, { system: true });
+    expect(await read('service_line', first.id)).toMatchObject({ status: 'held', hold_reason: 'outside_authorization_dates', auth_counted: false });
+    expect((await read('authorization', m.authorization!.id)).units_used).toBe(0);
+  });
+
+  it('holds the second of two identical charges until a person confirms they were separate contacts', async () => {
+    const m = await member();
+    const first = (await signedNote(m.member.id)).line!;
+    const second = (await signedNote(m.member.id, { start_time: '14:00', end_time: '14:38' })).line!;
+    expect(first.status).toBe('ready');
+    expect(second).toMatchObject({ status: 'held', hold_reason: 'possible_duplicate' });
+    expect(String(second.hold_detail)).toContain(String(first.number));
+    await expect(lines.overrideCheck(ctx, second.id, 'missing_diagnosis', 'not allowed')).rejects.toThrow('cannot be accepted by hand');
+    expect(await lines.overrideCheck(ctx, second.id, 'possible_duplicate', 'Two separate visits, morning and afternoon')).toMatchObject({ status: 'ready' });
+    expect((await lines.recheckLine(ctx, first.id)).status).toBe('ready');
+  });
+
+  it('refuses a code that is not in the code library and holds a note without a diagnosis or classification', async () => {
+    const m = await member();
+    await expect(lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-03', service_code: 'G0506', units: 1 })).rejects.toThrow('not in the code library');
+    await expect(lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-03', service_code: 'G9008', modifiers: ['U2'], units: 1 })).rejects.toThrow('not a listed combination');
+    await sql(`update o_authorization set diagnosis_code = null where id = $1`, [m.authorization!.id]);
+    const [biller] = await sql(`select user_id from membership where agency_id = $1 and user_id = $2`, [ctx.agency.id, approver.user.id]);
+    const { line } = await signedNote(m.member.id, { diagnosis_code: null, author_id: biller!.user_id, signed_by: biller!.user_id, service_code: 'G9008', modifiers: 'U1' });
+    expect(line).toMatchObject({ status: 'held', service_code: 'G9008', modifier_1: 'U1' });
+    expect(findings(line!)).toEqual(['missing_staff_classification', 'missing_diagnosis']);
+    expect(line!.hold_reasons).toEqual(['missing_staff_classification', 'missing_diagnosis']);
+  });
+
+  it('holds a service that overlaps another program at the same time', async () => {
+    const m = await member();
+    const other = await make('program', { name: 'ZZTEST Other Program', code: `OTH${Date.now() % 100000}`, type: 'other', status: 'active' });
+    await signedNote(m.member.id);
+    const overlapping = await lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-03', service_code: 'G9008', modifiers: ['U1', 'GQ'], units: 1, charge: 25, payer_id: payer.id, program_id: other.id, diagnoses: ['Z59.00'], rendering_user_id: clinicianId, start_time: '09:30', end_time: '10:00' });
+    expect(findings(overlapping)).toContain('possible_overlap');
+  });
+
+  it('builds a claim per member and month, checks it, and needs a second person to approve', async () => {
+    const m = await member();
+    const a = (await signedNote(m.member.id)).line!;
+    const b = (await signedNote(m.member.id, { service_date: '2026-11-10', contact_method: 'phone', place_of_service: '02', duration_minutes: 20, start_time: null, end_time: null })).line!;
+    await make('eligibility_check', { member_id: m.member.id, payer_id: payer.id, coverage_id: m.coverage.id, service_date: '2026-12-01', active: true, status: 'active', run_at: '2026-12-01T17:00:00Z' });
+    const c = (await signedNote(m.member.id, { service_date: '2026-12-01' })).line!;
+    const built = await claims.buildClaims(ctx, { memberId: m.member.id });
+    expect(built.claims).toHaveLength(2);
+    const november = built.claims.find((x) => x.claim_period === '2026-11')!;
+    expect(november).toMatchObject({ status: 'draft', total_charge: 125, line_count: 2, service_from: '2026-11-03', service_to: '2026-11-10', frequency: '1', scrub_passed: true, diagnosis_codes: 'Z59.00', authorization_number: m.authorization!.plan_reference, prepared_by: ctx.user.id, filing_deadline: '2027-05-31' });
+    expect((await read('service_line', a.id))).toMatchObject({ status: 'on_claim', claim_id: november.id });
+    expect((await read('service_line', c.id)).claim_id).not.toBe(november.id);
+    await expect(engine.updateRecord(ctx, 'service_line', b.id, { units: 9 }, { system: true })).rejects.toThrow('This charge is on a claim');
+
+    await expect(claims.approveClaim(ctx, november.id, { acknowledgeWarnings: true })).rejects.toThrow('someone else must approve');
+    const approved = await claims.approveClaim(approver, november.id, { acknowledgeWarnings: true });
+    expect(approved).toMatchObject({ status: 'approved', approved_by: approver.user.id });
+    const doc = approved.snapshot as any;
+    expect(doc.lines.map((l: any) => [l.code, l.modifiers.join(' '), l.units, l.charge, l.pointers])).toEqual([['G9008', 'U1', 3, 75, [1]], ['G9008', 'U1 GQ', 2, 50, [1]]]);
+    expect(doc.rendering).toMatchObject({ lastName: 'Clinician', firstName: 'Riley', npi: '1245319599', taxonomy: '101YM0800X' });
+    expect(doc.billingProvider.taxId).toBe('123456789');
+    await expect(claims.correctLine(ctx, a.id, { units: 2 }, 'typo')).rejects.toThrow('Start a replacement claim');
+
+    // One batch, one stored file, sent once.
+    const batch = await claims.createBatch(approver, { claimIds: [november.id] });
+    expect(batch).toMatchObject({ status: 'prepared', claim_count: 1, total_charge: 125, usage_indicator: 'Test' });
+    const text = String(batch.file_content);
+    expect(edi.validate837P(text)).toMatchObject({ ok: true, errors: [] });
+    expect(text).toContain(`CLM*${november.number}*125***12:B:1*Y*A*Y*Y~`);
+    expect(text).toContain(`REF*G1*${m.authorization!.plan_reference}~`);
+    expect(text).toContain('HI*ABK:Z5900~');
+    expect(text).toContain('SV1*HC:G9008:U1:GQ*50*UN*2*02**1~');
+    expect(text).toContain(`REF*6R*${a.number}~`);
+    expect(text).toContain('NM1*82*1*CLINICIAN*RILEY****XX*1245319599~');
+    expect(text).toContain('*T*:~');
+    const [submission] = await sql(`select * from o_claim_submission where claim_id = $1`, [november.id]);
+    expect(submission).toMatchObject({ status: 'drafted', file_content: text, file_sha256: batch.file_sha256, group_control: batch.group_control });
+    const { createHash } = await import('node:crypto');
+    expect(createHash('sha256').update(text, 'utf8').digest('hex')).toBe(batch.file_sha256);
+    expect((await claims.createBatch(approver, { claimIds: [november.id] })).id).toBe(batch.id);
+    await expect(claims.createBatch(approver, { claimIds: [november.id], idempotencyKey: 'a-different-key' })).rejects.toThrow('never sent twice');
+
+    const sent = await claims.transmitBatch(approver, batch.id);
+    expect(sent.batch.status).toBe('transmitted');
+    expect(await read('claim', november.id)).toMatchObject({ status: 'submitted', submitted_by: approver.user.id, batch_id: batch.number });
+    await expect(claims.transmitBatch(approver, batch.id)).rejects.toThrow('already sent');
+
+    // 999: the file was readable. 277CA: the payer took the claim in and gave it a number.
+    const ack = await inbound.importEdi(ctx, ack999(String(batch.group_control), [String(submission!.set_control), '9999']));
+    expect(ack.kind).toBe('999');
+    expect(ack.summary.results).toMatchObject([{ claimId: november.id, accepted: true }]);
+    expect((await sql(`select status, ack_999_result from o_claim_submission where id = $1`, [submission!.id]))[0]).toEqual({ status: 'received', ack_999_result: 'Accepted' });
+    expect((await read('claim', november.id)).status).toBe('submitted');
+    await expect(inbound.importEdi(ctx, ack999(String(batch.group_control), [String(submission!.set_control), '9999']))).rejects.toThrow('already imported');
+    const ca = await inbound.importEdi(ctx, ack277([String(november.number), 'CLM-NOPE']));
+    expect(ca.summary.results[0]).toMatchObject({ accepted: true, payerClaimNumber: 'PCN0001' });
+    expect(ca.summary.exceptions.join(' ')).toContain('CLM-NOPE');
+    expect(await read('claim', november.id)).toMatchObject({ status: 'accepted', payer_claim_number: 'PCN0001' });
+  });
+
+  it('turns a 999 or 277CA rejection into a rejected claim with follow-up, and lets it be corrected and sent again', async () => {
+    const s = await sentClaim();
+    const [submission] = await sql(`select * from o_claim_submission where claim_id = $1`, [s.claimId]);
+    await inbound.importEdi(ctx, ack999(String(submission!.group_control), ['9998', String(submission!.set_control)]));
+    expect((await read('claim', s.claimId)).status).toBe('rejected');
+    const [item] = await sql(`select * from o_work_item where claim_id = $1`, [s.claimId]);
+    expect(item).toMatchObject({ type: 'rejection', status: 'open', amount: 75, payer_reason_codes: 'NM1:8' });
+    expect(String(item!.payer_reason_text)).toContain('Rejected');
+    expect((await sql(`select errors from o_claim_submission where id = $1`, [submission!.id]))[0]!.errors).toContain('NM1 segment (number 15 in the claim)');
+    const draft = await claims.returnToDraft(approver, s.claimId, 'Fix the member ID');
+    expect(draft).toMatchObject({ status: 'draft', snapshot: null });
+    await claims.approveClaim(approver, s.claimId, { acknowledgeWarnings: true });
+    const again = await claims.createBatch(approver, { claimIds: [s.claimId] });
+    expect(again.id).not.toBe(s.batch.id);
+    expect(again.file_sha256).not.toBe(s.batch.file_sha256);
+
+    const t = await sentClaim();
+    await inbound.importEdi(ctx, ack277(['CLM-NOPE2', t.number]));
+    expect((await read('claim', t.claimId)).status).toBe('rejected');
+    const [item2] = await sql(`select * from o_work_item where claim_id = $1`, [t.claimId]);
+    expect(item2).toMatchObject({ type: 'rejection', payer_reason_codes: 'A7:164:IL, A7:507' });
+  });
+
+  it('posts an 835: paid in full, underpaid, denied, a reversal and provider-level adjustments', async () => {
+    const paid = await sentClaim();
+    const under = await sentClaim();
+    const denied = await sentClaim();
+    const earlier = await sentClaim();
+    // The reversal takes back a payment posted from an earlier remittance.
+    await inbound.importEdi(ctx, remit('EFT-EARLIER', 75, [`CLP*${earlier.number}*1*75*75*0*MC*PCN-E*11*1~`, 'SVC*HC:G9008:U1*75*75**3~', 'DTM*472*20261103~', `REF*6R*${earlier.lineNumber}~`]));
+    expect(await read('service_line', earlier.lineId)).toMatchObject({ status: 'paid', paid: 75, balance: 0 });
+    expect(await read('claim', earlier.claimId)).toMatchObject({ status: 'closed', total_paid: 75, balance: 0, payer_claim_number: 'PCN-E', paid_on: '2026-12-18' });
+
+    const text = remit('EFT-MAIN', 55, [
+      `CLP*${paid.number}*1*75*75*0*MC*PCN-P*11*1~`, 'SVC*HC:G9008:U1*75*75**3~', 'DTM*472*20261103~', `REF*6R*${paid.lineNumber}~`, 'AMT*B6*75~',
+      `CLP*${under.number}*1*75*60*0*MC*PCN-U*11*1~`, 'SVC*HC:G9008:U1*75*60**3~', 'DTM*472*20261103~', 'CAS*CO*45*15~', `REF*6R*${under.lineNumber}~`,
+      `CLP*${denied.number}*4*75*0*0*MC*PCN-D*11*1~`, 'SVC*HC:G9008:U1*75*0**3~', 'DTM*472*20261103~', 'CAS*CO*197*75~', 'LQ*HE*N54~',
+      `CLP*${earlier.number}*22*-75*-75**MC*PCN-E*11*1~`, 'SVC*HC:G9008:U1*-75*-75**-3~', 'DTM*472*20261103~', `REF*6R*${earlier.lineNumber}~`,
+      'CLP*CLM-UNKNOWN*1*40*40*0*MC*PCN-X*11*1~', 'SVC*HC:G9012:U2*40*40**1~', 'DTM*472*20261103~',
+    ], ['PLB*1234567893*20261231*WO:PCN-OLD*30*L6:INT1*-10~']);
+    // 75 + 60 + 0 - 75 + 40 = 100 on claims; less (30 - 10) = 80. The file says 55, so it does not add up and nothing posts.
+    const unbalanced = await inbound.importEdi(ctx, text);
+    expect(unbalanced.summary.remittances[0]).toMatchObject({ balanced: false, posted: 0 });
+    expect((await read('service_line', paid.lineId)).status).toBe('on_claim');
+    await expect(inbound.importEdi(ctx, text)).rejects.toThrow('already imported');
+
+    const result = await inbound.importEdi(ctx, text.replace('BPR*I*55*', 'BPR*I*80*').replace('EFT-MAIN', 'EFT-MAIN2'));
+    const summary = result.summary.remittances[0];
+    expect(summary).toMatchObject({ balanced: true, claims: 5, unmatched: 1, posted: 4, denials: 1, underpayments: 1 });
+    const remittance = await read('remittance', summary.remittanceId);
+    expect(remittance).toMatchObject({ source: '835', total_paid: 80, claims_paid: 100, provider_adjustment_total: 20, posted: 60, unposted: 40, payment_reference: 'EFT-MAIN2', payment_method: 'electronic_funds_transfer', status: 'posting', balanced: true });
+
+    expect(await read('service_line', paid.lineId)).toMatchObject({ status: 'paid', paid: 75, adjusted: 0, balance: 0, result: 'paid', allowed: 75 });
+    expect(await read('claim', paid.claimId)).toMatchObject({ status: 'closed', total_paid: 75, balance: 0, payer_claim_number: 'PCN-P' });
+
+    expect(await read('service_line', under.lineId)).toMatchObject({ status: 'paid', paid: 60, adjusted: 15, balance: 0, result: 'underpaid' });
+    const [underItem] = await sql(`select * from o_work_item where claim_id = $1`, [under.claimId]);
+    expect(underItem).toMatchObject({ type: 'underpayment', amount: 15, payer_reason_codes: 'CO-45', root_cause: 'payer_error', received_on: '2026-12-18', deadline: '2027-06-16' });
+
+    expect(await read('service_line', denied.lineId)).toMatchObject({ status: 'denied', paid: 0, adjusted: 0, balance: 75, result: 'denied' });
+    expect(await read('claim', denied.claimId)).toMatchObject({ status: 'adjudicated', balance: 75, payer_claim_number: 'PCN-D' });
+    const [denialItem] = await sql(`select * from o_work_item where claim_id = $1`, [denied.claimId]);
+    expect(denialItem).toMatchObject({ type: 'denial', status: 'open', amount: 75, payer_reason_codes: 'CO-197 | N54', root_cause: 'authorization', service_line_id: denied.lineId });
+    expect(String(denialItem!.payer_reason_text)).toContain('Precertification/authorization');
+    expect(String(denialItem!.suggestion)).toContain('authorization');
+    expect((await sql(`select type, amount::float, group_code, reason_code from o_billing_transaction where service_line_id = $1`, [denied.lineId]))).toEqual([{ type: 'denial', amount: 75, group_code: 'CO', reason_code: '197' }]);
+
+    expect(await read('service_line', earlier.lineId)).toMatchObject({ status: 'on_claim', paid: 0, balance: 75, result: 'reversed' });
+    expect(await read('claim', earlier.claimId)).toMatchObject({ status: 'adjudicated', total_paid: 0, balance: 75 });
+    expect((await sql(`select amount::float from o_billing_transaction where service_line_id = $1 and type = 'payment' order by created_at`, [earlier.lineId])).map((r) => r.amount)).toEqual([75, -75]);
+
+    const plb = await sql(`select type, amount::float, reason_code from o_billing_transaction where remittance_id = $1 and claim_id is null order by amount`, [remittance.id]);
+    expect(plb).toEqual([{ type: 'recoupment', amount: -30, reason_code: 'WO' }, { type: 'interest', amount: 10, reason_code: 'L6' }]);
+    const [recoup] = await sql(`select status, amount::float, recouped::float from o_overpayment_case where remittance_id = $1`, [remittance.id]);
+    expect(recoup).toEqual({ status: 'recouped', amount: 30, recouped: 30 });
+    const unmatched = await sql(`select * from o_remittance_line where remittance_id = $1 and claim_id is null`, [remittance.id]);
+    expect(unmatched).toHaveLength(1);
+    expect(unmatched[0]).toMatchObject({ posted: false, claim_number_on_file: 'CLM-UNKNOWN' });
+    expect(String(unmatched[0]!.match_note)).toContain('No claim on record matches');
+
+    // A person matches the stray line, it posts, and the deposit reconciles.
+    const stray = await sentClaim({ author_id: chwId, signed_by: chwId, duration_minutes: 15, start_time: null, end_time: null });
+    await posting.matchRemittanceLine(ctx, unmatched[0]!.id, stray.claimId, stray.lineId);
+    const posted = await posting.postRemittance(ctx, remittance.id);
+    expect(posted).toMatchObject({ posted: 1, unmatched: 0 });
+    expect(posted.remittance).toMatchObject({ posted: 100, unposted: 0 });
+    expect(await read('service_line', stray.lineId)).toMatchObject({ paid: 40, result: 'overpaid' });
+    expect((await posting.recordDeposit(ctx, remittance.id, { date: '2026-12-19', amount: 70 })).status).toBe('variance');
+    expect((await posting.recordDeposit(ctx, remittance.id, { date: '2026-12-19', amount: 80, reference: 'BANK-1' })).status).toBe('reconciled');
+
+    // Reversing a posted line leaves both entries in the ledger and restores the balance.
+    const [paidLine] = await sql(`select id from o_remittance_line where remittance_id = $1 and service_line_id = $2`, [remittance.id, paid.lineId]);
+    await posting.reverseRemittanceLine(ctx, paidLine!.id, 'Posted to the wrong claim');
+    expect(await read('service_line', paid.lineId)).toMatchObject({ paid: 0, balance: 75, status: 'on_claim' });
+    expect((await sql(`select amount::float from o_billing_transaction where service_line_id = $1 order by created_at`, [paid.lineId])).map((r) => r.amount)).toEqual([75, -75]);
+  });
+
+  it('replaces a sent claim (frequency 7) and voids one (frequency 8), keeping the originals', async () => {
+    const s = await sentClaim();
+    await engine.updateRecord(ctx, 'claim', s.claimId, { payer_claim_number: 'PCN-ORIG' }, { system: true });
+    const replacement = await claims.replaceClaim(approver, s.claimId, 'Units were wrong');
+    expect(replacement).toMatchObject({ frequency: '7', status: 'draft', original_claim_id: s.claimId, total_charge: 75, scrub_passed: true });
+    const original = await read('claim', s.claimId);
+    expect(original.status).toBe('superseded');
+    expect((original.snapshot as any).lines[0].units).toBe(3);
+    await claims.correctLine(approver, s.lineId, { units: 2, charge: 50 }, 'Units were wrong');
+    expect(await read('claim', replacement.id)).toMatchObject({ total_charge: 50 });
+    await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true });
+    const batch = await claims.createBatch(ctx, { claimIds: [replacement.id] });
+    expect(String(batch.file_content)).toContain(`CLM*${replacement.number}*50***12:B:7*Y*A*Y*Y~`);
+    expect(String(batch.file_content)).toContain('REF*F8*PCN-ORIG~');
+    expect((await read('claim', s.claimId)).snapshot).toMatchObject({ totalCharge: 75 });
+
+    const v = await sentClaim();
+    await expect(claims.voidClaim(approver, v.claimId, 'Billed in error').then((r) => claims.approveClaim(ctx, r.voidClaim!.id, { acknowledgeWarnings: true }))).rejects.toThrow('payer’s claim number of the original');
+    const p = await sentClaim();
+    await inbound.importEdi(ctx, remit('EFT-VOID', 75, [`CLP*${p.number}*1*75*75*0*MC*PCN-V*11*1~`, 'SVC*HC:G9008:U1*75*75**3~', 'DTM*472*20261103~', `REF*6R*${p.lineNumber}~`]));
+    expect((await read('authorization', p.authorization!.id)).units_used).toBe(3);
+    const voided = await claims.voidClaim(approver, p.claimId, 'Service was not delivered');
+    expect(voided.claim).toMatchObject({ status: 'voided', void_reason: 'Service was not delivered' });
+    expect(voided.voidClaim).toMatchObject({ frequency: '8', status: 'draft', original_claim_id: p.claimId, total_charge: 75, scrub_passed: true });
+    expect(voided.overpayment).toMatchObject({ status: 'open', amount: 75, claim_id: p.claimId });
+    expect(Math.round((Date.parse(String(voided.overpayment!.return_by)) - Date.parse(String(voided.overpayment!.identified_on))) / 86400000)).toBe(60);
+    expect(await read('service_line', p.lineId)).toMatchObject({ status: 'non_billable', auth_counted: false });
+    expect((await read('authorization', p.authorization!.id)).units_used).toBe(0);
+    await claims.approveClaim(ctx, voided.voidClaim!.id, { acknowledgeWarnings: true });
+    const voidBatch = await claims.createBatch(ctx, { claimIds: [voided.voidClaim!.id] });
+    expect(String(voidBatch.file_content)).toContain(`CLM*${voided.voidClaim!.number}*75***12:B:8*Y*A*Y*Y~`);
+    expect(String(voidBatch.file_content)).toContain('REF*F8*PCN-V~');
+
+    // A claim that was never sent is simply cancelled and its charges go back to the queue.
+    const m = await member();
+    const { line } = await signedNote(m.member.id);
+    const draft = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
+    const cancelled = await claims.voidClaim(ctx, draft.id, 'Built by mistake');
+    expect(cancelled).toMatchObject({ voidClaim: null, claim: { status: 'voided' } });
+    expect(await read('service_line', line!.id)).toMatchObject({ status: 'ready', claim_id: null });
+  });
+
+  it('writes off a balance only after a second person approves', async () => {
+    const s = await sentClaim();
+    await inbound.importEdi(ctx, remit('EFT-WO', 0, [`CLP*${s.number}*4*75*0*0*MC*PCN-W*11*1~`, 'SVC*HC:G9008:U1*75*0**3~', 'DTM*472*20261103~', 'CAS*CO*29*75~', `REF*6R*${s.lineNumber}~`]));
+    expect((await sql(`select root_cause from o_work_item where claim_id = $1`, [s.claimId]))[0]!.root_cause).toBe('timely_filing');
+    await expect(posting.requestWriteOff(ctx, { claimId: s.claimId, amount: 500, reason: 'timely_filing' })).rejects.toThrow('no more than the balance');
+    const [request] = await posting.requestWriteOff(ctx, { claimId: s.claimId, reason: 'timely_filing', notes: 'No proof of timely submission' });
+    expect(request).toMatchObject({ type: 'write_off', status: 'pending_approval', amount: 75, requested_by: ctx.user.id, write_off_reason: 'timely_filing' });
+    expect((await read('service_line', s.lineId)).balance).toBe(75);
+    await expect(posting.decideWriteOff(ctx, request!.id, true)).rejects.toThrow('someone else must approve');
+    expect(await posting.decideWriteOff(approver, request!.id, true)).toMatchObject({ status: 'posted', approved_by: approver.user.id });
+    expect(await read('service_line', s.lineId)).toMatchObject({ status: 'written_off', written_off: 75, balance: 0 });
+    expect(await read('claim', s.claimId)).toMatchObject({ status: 'closed', written_off: 75, balance: 0 });
+    expect((await sql(`select status from o_work_item where claim_id = $1`, [s.claimId]))[0]!.status).toBe('written_off');
+    await expect(engine.updateRecord(ctx, 'billing_transaction', request!.id, { amount: 1 }, { system: true })).rejects.toThrow('Ledger entries cannot be changed');
+  });
+
+  it('builds the claim to the next payer with the first payer’s decision', async () => {
+    const s = await sentClaim();
+    await make('coverage', { member_id: s.member.id, payer_id: payer2.id, member_number_text: 'ZZ2-0001', effective_date: '2026-01-01', rank: 2, status: 'active' });
+    await inbound.importEdi(ctx, remit('EFT-COB', 50, [`CLP*${s.number}*1*75*50*15*MC*PCN-C*11*1~`, 'SVC*HC:G9008:U1*75*50**3~', 'DTM*472*20261103~', 'CAS*CO*45*10~', 'CAS*PR*2*15~', `REF*6R*${s.lineNumber}~`]));
+    expect(await read('service_line', s.lineId)).toMatchObject({ paid: 50, adjusted: 10, patient_responsibility: 15, balance: 15 });
+    const [secondary] = await sql(`select id from o_claim where primary_claim_id = $1`, [s.claimId]);
+    expect(secondary).toBeTruthy();
+    const claim = await read('claim', secondary!.id);
+    expect(claim).toMatchObject({ status: 'draft', payer_id: payer2.id, payer_rank: 2, total_charge: 75, balance: 15 });
+    const preview = await claims.preview837(ctx, claim.id);
+    expect(preview.errors).toEqual([]);
+    expect(preview.text).toContain('SBR*S*18*******CI~');
+    expect(preview.text).toContain('SBR*P*18*******MC~');
+    expect(preview.text).toContain('AMT*D*50~');
+    expect(preview.text).toContain('NM1*PR*2*ZZTEST HEALTH PLAN*****PI*95386~');
+    expect(preview.text).toContain('SVD*95386*50*HC:G9008:U1**3~\nCAS*CO*45*10~\nCAS*PR*2*15~\nDTP*573*D8*20261218~');
+    expect(await claims.createSecondaryClaim(ctx, s.claimId)).toMatchObject({ id: claim.id });
+    const statement = await posting.memberStatement(ctx, s.member.id);
+    expect(statement).toMatchObject({ balance: 15, owed: 15, paid: 0 });
+    expect(statement.lines).toHaveLength(1);
+  });
+
+  it('records a remittance typed in by hand, a portal submission and the paper and invoice outputs', async () => {
+    const m = await member();
+    const { line } = await signedNote(m.member.id);
+    const claim = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
+    await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow('Approve the claim');
+    await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true });
+    const recorded = await claims.recordManualSubmission(approver, claim.id, { route: 'portal', payerClaimNumber: '2026123400001234', confirmation: 'Portal receipt 77' });
+    expect(recorded.claim).toMatchObject({ status: 'submitted', payer_claim_number: '2026123400001234' });
+    expect(recorded.submission).toMatchObject({ route: 'portal', status: 'received', transport: 'manual' });
+    expect(JSON.parse(String(recorded.submission.file_content)).fields.find((f: any) => f.item === '1a').value).toBe(m.member.cin);
+    await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow('already sent');
+    const manual = await posting.createManualRemittance(ctx, { payerId: payer.id, paymentDate: '2026-12-10', paymentReference: 'CHECK 1001', paymentMethod: 'check', totalPaid: 70, lines: [{ claimId: claim.id, paid: 70, adjustments: [{ group: 'CO', reason: '45', amount: 5 }] }] });
+    expect(manual.problems).toEqual([]);
+    expect(manual.remittance).toMatchObject({ source: 'manual', total_paid: 70, posted: 70, unposted: 0, status: 'posting' });
+    expect(await read('service_line', line!.id)).toMatchObject({ paid: 70, adjusted: 5, balance: 0, status: 'paid' });
+  });
+
+  it('stops postings into a closed month and reopens only with another person', async () => {
+    const closed = await reports.closePeriod(ctx, '2026-01', 'Nothing was billed in January.');
+    expect(closed).toMatchObject({ period: '2026-01', status: 'closed', closed_by: ctx.user.id });
+    const s = await sentClaim();
+    const r = await posting.createManualRemittance(ctx, { payerId: payer.id, paymentDate: '2026-01-15', totalPaid: 75, post: false, lines: [{ claimId: s.claimId, paid: 75 }] });
+    await expect(posting.postRemittance(ctx, r.remittance.id, { postingDate: '2026-01-20' })).rejects.toThrow('2026-01 is closed');
+    // The general record routes cannot be used to slip past the billing rules.
+    await expect(engine.createRecord(ctx, 'billing_transaction', { type: 'payment', amount: 75, posted_on: '2026-12-01', claim_id: s.claimId })).rejects.toThrow('Ledger entries are made by posting');
+    await expect(engine.updateRecord(ctx, 'service_line', s.lineId, { status: 'paid' })).rejects.toThrow('status follows its checks');
+    await expect(engine.updateRecord(ctx, 'claim', s.claimId, { status: 'closed', __system: true })).rejects.toThrow('Use the claim’s actions');
+    await expect(engine.updateRecord(ctx, 'remittance', r.remittance.id, { total_paid: 1 })).rejects.toThrow('cannot be changed by hand');
+    await expect(reports.reopenPeriod(ctx, '2026-01', 'Late remittance')).rejects.toThrow('someone else must reopen');
+    expect(await reports.reopenPeriod(approver, '2026-01', 'Late remittance')).toMatchObject({ status: 'open' });
+  });
+
+  it('answers every report from the records above', async () => {
+    const aging = await reports.arAging(ctx, { asOf: '2026-12-20' });
+    expect(aging.rows[0]).toMatchObject({ name: 'ZZTEST Health Plan' });
+    expect(aging.totals.total).toBeGreaterThan(0);
+    expect(aging.totals.total).toBeCloseTo(aging.totals['0_30'] + aging.totals['31_60'] + aging.totals['61_90'] + aging.totals['91_120'] + aging.totals.over_120, 2);
+    expect((await reports.arAging(ctx, { by: 'program', basis: 'service', asOf: '2027-06-01' })).totals.over_120).toBeGreaterThan(0);
+
+    const denials = await reports.denialReport(ctx, { from: '2026-12-01', to: '2026-12-31' });
+    expect(denials.linesDenied).toBeGreaterThanOrEqual(2);
+    expect(denials.denialRate).toBeGreaterThan(0);
+    expect(denials.topReasons.map((r) => r.code)).toEqual(expect.arrayContaining(['CO-197', 'CO-29']));
+    expect(denials.topReasons.find((r) => r.code === 'CO-29')!.meaning).toBe('The time limit for filing has expired.');
+    expect(denials.rejections).toBeGreaterThanOrEqual(2);
+
+    const dar = await reports.daysInAr(ctx);
+    expect(dar.outstanding).toBeGreaterThan(0);
+    expect(dar.daysInAr).toBeGreaterThan(0);
+    const clean = await reports.cleanClaimRate(ctx, { from: '2020-01-01', to: '2030-01-01' });
+    expect(clean.submitted).toBeGreaterThan(5);
+    expect(clean.cleanClaimRate).toBeGreaterThan(0);
+    expect(clean.cleanClaimRate).toBeLessThan(100);
+    const activity = await reports.activityByPeriod(ctx, { from: '2026-11-01', to: '2030-01-01' });
+    expect(activity.totals.charges).toBeGreaterThan(0);
+    expect(activity.totals.payments).toBeGreaterThan(0);
+    expect(activity.totals.writeOffs).toBe(75);
+    const unbilled = await reports.unbilled(ctx);
+    expect(unbilled.summary.find((s) => s.stage === 'held')!.charges).toBeGreaterThan(0);
+    const holds = await reports.holdsByReason(ctx);
+    expect(holds.byFirstReason.map((h) => h.reason)).toEqual(expect.arrayContaining(['no_authorization', 'rate_not_set']));
+    const auths = await reports.authorizationUtilization(ctx);
+    expect(auths.rows.length).toBeGreaterThan(5);
+    expect(auths.rows.some((a) => a.percent_used !== null && a.units_remaining !== null)).toBe(true);
+    const checklist = await reports.periodChecklist(ctx, '2026-11');
+    expect(checklist.items.map((i) => i.key)).toEqual(expect.arrayContaining(['held_charges', 'draft_claims', 'open_follow_up', 'unreconciled_remittances']));
+    expect(checklist.ready).toBe(false);
+    await expect(reports.closePeriod(ctx, '2026-11')).rejects.toThrow('Some items are still open');
+    const dash = await reports.dashboard(ctx, { from: '2026-11-01', to: '2026-12-31' });
+    expect(dash.ediMode).toBe('test');
+    expect(dash.charges.length).toBeGreaterThan(2);
+    expect(dash.followUp.map((f: any) => f.type)).toEqual(expect.arrayContaining(['denial', 'rejection']));
+  });
+
+  it('serves the billing routes to a signed-in member', async () => {
+    await import('../../src/objects/documents.js').catch(() => undefined);
+    await import('../../src/objects/messaging.js').catch(() => undefined);
+    const { buildApp } = await import('../../src/app.js');
+    const app = await buildApp();
+    const signIn = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: adminEmail, password: 'zztest-Password-1!' } });
+    expect(signIn.statusCode).toBe(200);
+    const cookie = [signIn.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ');
+    const headers = { cookie, 'x-agency-id': ctx.agency.id };
+    const call = async (method: 'GET' | 'POST' | 'PATCH', path: string, payload?: unknown) => { const r = await app.inject({ method, url: `/api/billing${path}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) }); return { status: r.statusCode, body: r.headers['content-type']?.toString().includes('json') ? r.json() : r.body, headers: r.headers }; };
+
+    expect((await app.inject({ method: 'GET', url: '/api/billing/settings' })).statusCode).toBe(401);
+    const settings = await call('GET', '/settings');
+    expect(settings.status).toBe(200);
+    expect(settings.body.settings).toMatchObject({ separationOfDuty: true, edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'T' } });
+    expect(settings.body.transports.map((t: any) => [t.key, t.ok])).toEqual([['download', true], ['stedi', Boolean(process.env.STEDI_API_KEY)], ['sftp', false]]);
+    expect((await call('PATCH', '/settings', { noResponseDays: 45, edi: { contactPhone: '8055550100' } })).body.settings).toMatchObject({ noResponseDays: 45, edi: { senderId: 'ZZTESTSENDER', contactPhone: '8055550100' } });
+    expect((await call('PATCH', '/settings', { edi: { usageIndicator: 'X' } })).status).toBe(400);
+
+    const carc = await call('GET', '/reference/carc?q=197');
+    expect(carc.body.codes).toEqual([{ code: '197', description: 'Precertification/authorization/notification/pre-treatment absent.' }]);
+    expect((await call('GET', '/reference/place-of-service')).body.count).toBeGreaterThan(40);
+    expect((await call('POST', '/units/preview', { rule: 'per_15_rule_of_8', minutes: 38, rate: 25 })).body).toMatchObject({ units: 3, price: { charge: 75, expected: 75 } });
+    expect((await call('GET', '/queue')).body.charges.held).toBeGreaterThan(0);
+
+    const m = await member();
+    const { line } = await signedNote(m.member.id);
+    const built = await call('POST', '/claims/build', { lineIds: [line!.id] });
+    expect(built.status).toBe(201);
+    const claimId = built.body.claims[0].id;
+    const detail = await call('GET', `/claims/${claimId}`);
+    expect(detail.body).toMatchObject({ claim: { status: 'draft' }, document: { totalCharge: 75 }, lines: [{ id: line!.id }] });
+    expect((await call('POST', `/claims/${claimId}/scrub`)).body.result).toMatchObject({ passed: true, errors: [] });
+    const blocked = await call('POST', `/claims/${claimId}/approve`, { acknowledgeWarnings: true });
+    expect(blocked).toMatchObject({ status: 403, body: { message: expect.stringContaining('someone else must approve') } });
+    expect((await call('GET', `/claims/${claimId}/837`)).body).toMatchObject({ valid: true, errors: [] });
+    expect((await call('GET', `/claims/${claimId}/cms1500`)).body.boxes.length).toBeGreaterThanOrEqual(33);
+    expect((await call('GET', `/claims/${claimId}/worksheet`)).body.lines).toHaveLength(1);
+    expect((await call('GET', `/claims/${claimId}/invoice`)).body).toMatchObject({ sent: false, 'Invoice Amount': '75.00' });
+    expect((await call('GET', `/claims/${claimId}/filing`)).body.status).toMatchObject({ deadline: '2027-05-31' });
+
+    await claims.approveClaim(approver, claimId, { acknowledgeWarnings: true });
+    const batch = await call('POST', '/batches', { claimIds: [claimId] });
+    expect(batch.status).toBe(201);
+    expect(batch.body.batch.file_content).toBeUndefined();
+    const file = await call('GET', `/batches/${batch.body.batch.id}/file`);
+    expect(file.headers['content-disposition']).toContain('-837P.edi');
+    expect(file.headers['x-file-sha256']).toBe(batch.body.batch.file_sha256);
+    expect(String(file.body)).toMatch(/^ISA\*00\*/);
+    expect((await call('POST', `/batches/${batch.body.batch.id}/transmit`, {})).body).toMatchObject({ batch: { status: 'transmitted' }, results: [{ ok: true }] });
+    expect((await call('POST', `/batches/${batch.body.batch.id}/transmit`, {})).status).toBe(409);
+
+    const number = detail.body.claim.number;
+    const parsed = await call('POST', '/edi/parse', { content: remit('EFT-HTTP', 75, [`CLP*${number}*1*75*75*0*MC*PCN-H*11*1~`, 'SVC*HC:G9008:U1*75*75**3~', 'DTM*472*20261103~']) });
+    expect(parsed.body).toMatchObject({ kind: '835', parsed: [{ balanced: true, payment: { amount: 75 } }] });
+    const imported = await call('POST', '/edi/import', { content: remit('EFT-HTTP', 75, [`CLP*${number}*1*75*75*0*MC*PCN-H*11*1~`, 'SVC*HC:G9008:U1*75*75**3~', 'DTM*472*20261103~']), fileName: 'era.835' });
+    expect(imported.status).toBe(201);
+    expect(imported.body.summary.remittances[0]).toMatchObject({ posted: 1, unmatched: 0 });
+    const remittance = await call('GET', `/remittances/${imported.body.summary.remittances[0].remittanceId}`);
+    expect(remittance.body).toMatchObject({ hasFile: true, unmatched: [], lines: [{ paid: 75, claimStatusMeaning: 'Processed as Primary' }] });
+    expect((await call('POST', '/edi/import', { content: 'ISA*00*not a real file at all~' })).status).toBe(400);
+
+    for (const path of ['/reports/dashboard', '/reports/ar-aging?by=program', '/reports/denials', '/reports/days-in-ar', '/reports/clean-claim-rate', '/reports/activity', '/reports/unbilled', '/reports/holds', '/reports/authorization-utilization', '/reports/period-close?period=2026-11', '/write-offs/pending', `/members/${m.member.id}/balance`, `/members/${m.member.id}/statement`]) {
+      expect([path, (await call('GET', path)).status]).toEqual([path, 200]);
+    }
+    expect((await call('POST', '/charges', { member_id: m.member.id, service_date: '2026-11-03', service_code: 'G0506', units: 1 })).body.message).toContain('not in the code library');
+    expect((await call('POST', `/claims/${claimId}/void`, { reason: 'x' })).status).toBe(400);
+    await app.close();
+  }, 120_000);
+});

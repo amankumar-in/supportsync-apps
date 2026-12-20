@@ -219,6 +219,8 @@ export function findTimes(input: FindTimeInput): SuggestedTime[] {
 export interface BookingSlotInput {
   from: number; to: number; now: number; tz: string;
   working: Interval[]; busy: Interval[];
+  /** The same busy times widened by each existing appointment's own buffers; a new appointment may not start or end inside them. */
+  busyPadded?: Interval[];
   durationMin: number;
   /** Start times are offered every this many minutes, counted from the start of each working block. */
   incrementMin?: number;
@@ -234,7 +236,8 @@ export interface BookingSlotInput {
 
 /**
  * Bookable start times. The appointment itself must sit inside working time; the buffers around it
- * only have to be clear of other bookings (they may spill outside working hours).
+ * only have to be clear of other bookings (they may spill outside working hours). Buffers work both
+ * ways: the new appointment keeps its own, and stays out of the buffers of what is already booked.
  */
 export function bookingSlots(input: BookingSlotInput): number[] {
   const duration = input.durationMin * MIN;
@@ -248,11 +251,13 @@ export function bookingSlots(input: BookingSlotInput): number[] {
     latest = Math.min(latest, fromLocal({ ...lastDay, h: 0, mi: 0, s: 0 }, input.tz).getTime());
   }
   const busy = merge(input.busy);
+  const busyPadded = input.busyPadded ? merge(input.busyPadded) : null;
   const out: number[] = [];
   for (const window of merge(input.working)) {
     for (let start = window.start; start + duration <= window.end; start += increment) {
       if (start < input.from || start < earliest || start + duration > latest) continue;
       if (hits({ start: start - before, end: start + duration + after }, busy)) continue;
+      if (busyPadded && hits({ start, end: start + duration }, busyPadded)) continue;
       if (input.maxPerDay) {
         const day = localDate(start, input.tz);
         if ((input.bookedPerDay?.[day] ?? 0) >= input.maxPerDay) continue;

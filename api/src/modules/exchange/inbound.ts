@@ -1,0 +1,534 @@
+// Files a plan sends: the Member Information File (who the plan assigned to the agency) and the
+// Community Supports Authorization Status File (what the plan decided on each request).
+//
+// A file is kept exactly as received, read through the plan's setup, checked cell by cell against
+// DHCS's layout, and matched to members. Nothing touches a member record until a person applies it.
+// A row that might be an existing member under another ID waits for a person to decide: records are
+// never merged automatically. Receiving the same file twice changes nothing.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, HttpError, notFound } from '../../lib/errors.js';
+import { audit } from '../../platform/audit.js';
+import { createRecord, getRecord, normalizePhone, updateRecord } from '../../platform/engine.js';
+import type { RecordRow } from '../../platform/types.js';
+import { findDuplicates } from '../../routes/crm.js';
+import { readPlanFile, statewideToIso } from './packaging.js';
+import { NOT_CONFIRMED_WARNING, requireProfile, toProfile } from './profiles.js';
+import { codeMeaning, col, columnsOf, FILE_NAMES, SCHEMA_VERSION, type FileKind } from './schema.js';
+import { getSettings, logEvent, todayIn, type ExchangeSettings } from './settings.js';
+import { keepFile } from './store.js';
+import { countProblems, validateRows, type Problem, type Row } from './validate.js';
+
+export type InboundKind = 'MIF' | 'CS_AUTH';
+export const isInboundKind = (value: unknown): value is InboundKind => value === 'MIF' || value === 'CS_AUTH';
+
+const M = (label: string) => col('MIF', label);
+const A = (label: string) => col('CS_AUTH', label);
+const IDENTITY: Record<InboundKind, { cin: string; first: string; last: string; dob: string }> = {
+  MIF: { cin: M('Medi-Cal Member Client Index Number (CIN)'), first: M('Member First Name'), last: M('Member Last Name'), dob: M('Member Date of Birth (MM/DD/YYYY)') },
+  CS_AUTH: { cin: A('Medi-Cal Member Client Index Number (CIN)'), first: A('Member First Name'), last: A('Member Last Name'), dob: A('Member Date of Birth (MM/DD/YYYY)') },
+};
+/** Columns about the file itself, not the member; left out when comparing one file with the last. */
+const FILE_LEVEL = new Set([M('Member Information File Production Date (MM/DD/YYYY)'), M('Member Information File Reporting Period'), A('Community Supports Authorization Status File Production Date (MM/DD/YYYY)'), A('Community Supports Authorization Status File Reporting Period')]);
+const CS_SERVICE_COLUMNS = columnsOf('CS_AUTH').filter((c) => c.format === 'ind1');
+const serviceName = (label: string) => label.split(': ').slice(1).join(': ');
+const SYSTEM_CIN = /^\d{8}[A-Za-z]$/;
+
+interface FileRowRecord {
+  id: string; file_id: string; row_index: number; raw: Record<string, string>; values: Row; problems: Problem[]; row_key: string | null;
+  member_id: string | null; member_label: string | null; match_status: string | null; match_reason: string | null; candidates: Candidate[];
+  change: string | null; change_cells: ChangeCell[]; result: RowResult | null; applied_at: string | null;
+}
+interface Candidate { id: string; name: string; reasons: string[]; score: number }
+interface ChangeCell { column: string; label: string; from: string; to: string }
+export interface RowResult {
+  action: 'created' | 'updated' | 'unchanged' | 'skipped' | 'failed';
+  memberId?: string; memberCreated?: boolean; coverageId?: string; coverageCreated?: boolean; referralId?: string; referralCreated?: boolean;
+  authorizationIds?: string[]; authorizationsCreated?: number; authorizationsUpdated?: number; taskIds?: string[];
+  differences?: Array<{ field: string; label: string; ours: string; plan: string }>; notes?: string[]; error?: string;
+}
+
+const zeroPhone = (value: string) => !value || /^0+$/.test(value);
+
+// ---------- matching ----------
+
+interface Person { cin: string; first: string; last: string; dob: string | null; phone: string }
+
+export async function matchMember(ctx: Ctx, person: Person, settings: ExchangeSettings): Promise<{ status: 'matched' | 'new' | 'review'; memberId: string | null; label: string | null; reason: string; candidates: Candidate[] }> {
+  if (person.cin) {
+    const rows = await query<{ id: string; first_name: string; last_name: string; dob: string | null }>(
+      `select id, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') as dob from o_member
+        where agency_id = $1 and deleted_at is null and (upper(cin) = upper($2) or upper(plan_member_id) = upper($2)) limit 5`, [ctx.agency.id, person.cin]);
+    if (rows.length === 1) {
+      const m = rows[0]!;
+      const label = `${m.last_name}, ${m.first_name}`;
+      if (person.dob && m.dob && m.dob !== person.dob) return { status: 'review', memberId: null, label: null, reason: 'A member has this Medi-Cal ID but a different date of birth.', candidates: [{ id: m.id, name: label, reasons: ['Same Medi-Cal ID (CIN)', 'Different date of birth'], score: 90 }] };
+      return { status: 'matched', memberId: m.id, label, reason: 'Same Medi-Cal ID (CIN).', candidates: [] };
+    }
+    if (rows.length > 1) return { status: 'review', memberId: null, label: null, reason: 'More than one member has this Medi-Cal ID.', candidates: rows.map((m) => ({ id: m.id, name: `${m.last_name}, ${m.first_name}`, reasons: ['Same Medi-Cal ID (CIN)'], score: 90 })) };
+  }
+  const candidates = (await findDuplicates(ctx, 'member', { first_name: person.first, last_name: person.last, date_of_birth: person.dob, phone: person.phone || null })).filter((c) => c.score >= settings.reviewScore);
+  if (candidates.length) return { status: 'review', memberId: null, label: null, reason: 'No member has this Medi-Cal ID, but a similar person is already on file.', candidates: candidates.slice(0, 5) };
+  return { status: 'new', memberId: null, label: null, reason: 'No member with this Medi-Cal ID or a similar name and date of birth.', candidates: [] };
+}
+
+const personOf = (kind: InboundKind, row: Row): Person => {
+  const id = IDENTITY[kind];
+  const phone = row[kind === 'MIF' ? M('Member Primary Phone Number') : A('Member Phone Number')] ?? '';
+  return { cin: (row[id.cin] ?? '').trim().toUpperCase(), first: (row[id.first] ?? '').trim(), last: (row[id.last] ?? '').trim(), dob: statewideToIso(row[id.dob]), phone: zeroPhone(phone) ? '' : phone };
+};
+
+function rowKey(kind: InboundKind, row: Row): string | null {
+  const cin = (row[IDENTITY[kind].cin] ?? '').trim().toUpperCase();
+  if (!cin) return null;
+  if (kind === 'MIF') return cin;
+  const services = CS_SERVICE_COLUMNS.filter((c) => row[c.id] === '1').map((c) => c.id.split('.').pop()).join('+') || 'none';
+  return `${cin}|${services}|${row[A('Date MCP Received Request for Authorization (MM/DD/YYYY)')] ?? ''}`;
+}
+
+// ---------- receiving ----------
+
+export interface ReceiveInput { kind: InboundKind; payerId: string; profileId?: string | null; fileName: string; data: Buffer; source: 'upload' | 'sftp'; remotePath?: string | null }
+
+export async function receiveInbound(ctx: Ctx, input: ReceiveInput): Promise<{ file: RecordRow; duplicate: boolean }> {
+  const payer = await getRecord(ctx, 'payer', input.payerId, { system: true });
+  const profileRecord = await requireProfile(ctx, input.payerId, input.profileId);
+  const profile = toProfile(profileRecord);
+  const kept = await keepFile(ctx.agency.id, input.data);
+
+  // The same bytes for the same plan and kind of file are the same file: nothing new is created.
+  const [same] = await query<{ id: string }>(`select id from o_exchange_file where agency_id = $1 and sha256 = $2 and kind = $3 and payer_id = $4 and direction = 'inbound' and deleted_at is null order by created_at limit 1`, [ctx.agency.id, kept.sha256, input.kind, payer.id]);
+  if (same) {
+    await logEvent(ctx, same.id, 'received_again', `The same file was received again (${input.fileName}). Nothing was changed.`, { source: input.source });
+    return { file: await getRecord(ctx, 'exchange_file', same.id, { system: true }), duplicate: true };
+  }
+
+  const base = {
+    kind: input.kind, direction: 'inbound', payer_id: payer.id, profile_id: profileRecord.id, schema_version: SCHEMA_VERSION, practice: profile.status !== 'confirmed',
+    file_name: input.fileName.slice(0, 240), sha256: kept.sha256, size_bytes: kept.size, source: input.source, remote_path: input.remotePath ?? null, received_by: ctx.user.id, version: 1,
+  };
+  let mapped;
+  try {
+    mapped = await readPlanFile(profile, input.kind, input.data, input.fileName);
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    const file = await createRecord(ctx, 'exchange_file', { ...base, status: 'blocked', row_count: 0, error_count: 1, warning_count: 0, header_problems: [{ level: 'error', message: error.message }], counts: {} }, { system: true });
+    await logEvent(ctx, file.id, 'received', `Received ${input.fileName}, but it could not be read: ${error.message}`, { source: input.source });
+    return { file, duplicate: false };
+  }
+
+  const schemaColumns = columnsOf(input.kind);
+  const headerProblems: Array<{ level: 'error' | 'warning'; message: string }> = [];
+  for (const h of mapped.unexpectedHeaders) headerProblems.push({ level: 'warning', message: `The file has a column this plan’s setup does not expect: "${h}". Its values are kept with the file but are not used.` });
+  for (const h of mapped.missingHeaders) headerProblems.push({ level: 'error', message: `The file is missing the column "${h}".` });
+  const identity = IDENTITY[input.kind];
+  const identityMissing = [identity.cin, identity.first, identity.last, identity.dob].filter((id) => !mapped.columnsFound.includes(id));
+  const blocked = mapped.missingHeaders.length > schemaColumns.length / 2 || identityMissing.length > 0;
+  if (blocked) headerProblems.unshift({ level: 'error', message: `This does not look like a ${FILE_NAMES[input.kind].name} in this plan’s layout: ${mapped.missingHeaders.length} of ${schemaColumns.length} expected columns were not found. Check that the right kind of file and plan are chosen, or update the plan’s file setup.` });
+
+  const problems = validateRows(input.kind, mapped.rows);
+  const byRow = new Map<number, Problem[]>();
+  for (const p of problems) byRow.set(p.row, [...(byRow.get(p.row) ?? []), p]);
+
+  // What the plan said last time, to show what is new, gone or different.
+  const [previous] = await query<{ id: string; number: string }>(
+    `select id, number from o_exchange_file where agency_id = $1 and kind = $2 and payer_id = $3 and direction = 'inbound' and status = 'applied' and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, input.kind, payer.id]);
+  const previousRows = previous ? await query<{ row_key: string; values: Row; member_label: string | null }>(`select row_key, "values", member_label from exchange_file_row where file_id = $1 and row_key is not null`, [previous.id]) : [];
+  const previousByKey = new Map(previousRows.map((r) => [r.row_key, r]));
+  const labelOf = new Map(schemaColumns.map((c) => [c.id, c.label]));
+
+  const settings = await getSettings(ctx.agency.id);
+  const first = mapped.rows[0] ?? {};
+  const period = (first[input.kind === 'MIF' ? M('Member Information File Reporting Period') : A('Community Supports Authorization Status File Reporting Period')] ?? '').split('.');
+  const counts = { rows: mapped.rows.length, valid: 0, withErrors: 0, matched: 0, new: 0, review: 0, invalid: 0, newSinceLast: 0, changedSinceLast: 0, sameAsLast: 0, droppedSinceLast: 0 };
+  const seenKeys = new Set<string>();
+  const prepared: Array<Record<string, unknown>> = [];
+
+  for (let i = 0; i < mapped.rows.length; i += 1) {
+    const row = mapped.rows[i]!;
+    const rowProblems = byRow.get(i) ?? [];
+    const key = rowKey(input.kind, row);
+    if (key && seenKeys.has(key)) rowProblems.push({ row: i, column: identity.cin, label: labelOf.get(identity.cin) ?? null, level: 'warning', code: 'repeated', message: 'This member appears more than once in the file.' });
+    if (key) seenKeys.add(key);
+    const hasError = rowProblems.some((p) => p.level === 'error');
+    if (hasError) counts.withErrors += 1; else counts.valid += 1;
+    const identityError = rowProblems.some((p) => p.level === 'error' && p.column !== null && [identity.cin, identity.first, identity.last, identity.dob].includes(p.column));
+    let match: Awaited<ReturnType<typeof matchMember>> | { status: 'invalid'; memberId: null; label: null; reason: string; candidates: Candidate[] };
+    if (blocked || identityError) match = { status: 'invalid', memberId: null, label: null, reason: 'The Medi-Cal ID, name or date of birth is missing or not readable, so this row cannot be matched to a person.', candidates: [] };
+    else match = await matchMember(ctx, personOf(input.kind, row), settings);
+    counts[match.status] += 1;
+
+    let change: string | null = null;
+    const cells: ChangeCell[] = [];
+    if (previous && key) {
+      const before = previousByKey.get(key);
+      if (!before) { change = 'new'; counts.newSinceLast += 1; }
+      else {
+        for (const column of schemaColumns) {
+          if (FILE_LEVEL.has(column.id)) continue;
+          const from = before.values[column.id] ?? '';
+          const to = row[column.id] ?? '';
+          if (from !== to) cells.push({ column: column.id, label: column.label, from, to });
+        }
+        change = cells.length ? 'changed' : 'same';
+        if (cells.length) counts.changedSinceLast += 1; else counts.sameAsLast += 1;
+      }
+    }
+    prepared.push({ i, raw: mapped.raw[i], values: row, extras: mapped.extras[i], problems: rowProblems, key, match, change, cells });
+  }
+  const dropped = previous ? previousRows.filter((r) => !seenKeys.has(r.row_key)).map((r) => ({ key: r.row_key, name: r.member_label ?? `${r.values[identity.last] ?? ''}, ${r.values[identity.first] ?? ''}` })) : [];
+  counts.droppedSinceLast = dropped.length;
+  const totals = countProblems(problems);
+
+  const file = await createRecord(ctx, 'exchange_file', {
+    ...base, status: blocked ? 'blocked' : 'checked', row_count: mapped.rows.length, error_count: totals.errors + headerProblems.filter((p) => p.level === 'error').length, warning_count: totals.warnings + headerProblems.filter((p) => p.level === 'warning').length,
+    header_problems: headerProblems, counts, period_start: statewideToIso(period[0]), period_end: statewideToIso(period[1]),
+    changes: previous ? { comparedWith: { id: previous.id, number: previous.number }, new: counts.newSinceLast, changed: counts.changedSinceLast, same: counts.sameAsLast, dropped } : null,
+  }, { system: true });
+
+  for (const p of prepared) {
+    const match = p.match as { status: string; memberId: string | null; label: string | null; reason: string; candidates: Candidate[] };
+    const values = p.values as Row;
+    await query(
+      `insert into exchange_file_row (agency_id, file_id, row_index, raw, "values", extras, problems, row_key, member_id, member_label, match_status, match_reason, candidates, change, change_cells)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      [ctx.agency.id, file.id, p.i, JSON.stringify(p.raw), JSON.stringify(values), JSON.stringify(p.extras ?? {}), JSON.stringify(p.problems), p.key, match.memberId,
+        match.label ?? `${values[identity.last] ?? ''}, ${values[identity.first] ?? ''}`, match.status, match.reason, JSON.stringify(match.candidates), p.change, JSON.stringify(p.cells)],
+    );
+  }
+  await logEvent(ctx, file.id, 'received', `Received ${input.fileName}: ${mapped.rows.length} row${mapped.rows.length === 1 ? '' : 's'}, ${totals.errors} error${totals.errors === 1 ? '' : 's'}, ${totals.warnings} warning${totals.warnings === 1 ? '' : 's'}.`, { source: input.source, sha256: kept.sha256, profileStatus: profile.status });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: 'exchange_file', recordId: file.id, recordLabel: String(file.number), summary: `Received plan file ${input.fileName} (${input.kind}, ${mapped.rows.length} rows)`, ip: ctx.ip, userAgent: ctx.userAgent });
+  return { file, duplicate: false };
+}
+
+// ---------- applying ----------
+
+async function linkFor(agencyId: string, key: string): Promise<{ object: string; record_id: string } | null> {
+  const [row] = await query<{ object: string; record_id: string }>(`select l.object, l.record_id from exchange_record_link l where l.agency_id = $1 and l.link_key = $2`, [agencyId, key]);
+  return row ?? null;
+}
+async function setLink(agencyId: string, key: string, object: string, recordId: string, fileId: string): Promise<void> {
+  await query(`insert into exchange_record_link (agency_id, link_key, object, record_id, file_id) values ($1,$2,$3,$4,$5) on conflict (agency_id, link_key) do nothing`, [agencyId, key, object, recordId, fileId]);
+}
+
+interface ApplyContext { ctx: Ctx; file: RecordRow; payer: RecordRow; settings: ExchangeSettings; reason: string; today: string; programs: { ecm: string | null; cs: string | null } }
+
+/** The value of a cell, unless the cell broke a rule: a value the plan got wrong is kept with the file but never copied onto a record. */
+const reader = (row: FileRowRecord) => {
+  const bad = new Set(row.problems.filter((p) => p.level === 'error').map((p) => p.column));
+  return (id: string) => (bad.has(id) ? '' : (row.values[id] ?? '').trim());
+};
+
+async function upsertMember(a: ApplyContext, row: FileRowRecord, kind: InboundKind, result: RowResult): Promise<RecordRow> {
+  const v = reader(row);
+  const id = IDENTITY[kind];
+  const L = kind === 'MIF' ? M : A;
+  const homeless = v(L('Member Homelessness Indicator')) === '1';
+  const placeholder = (value: string) => (['No fixed current address', 'HOMELESS'].includes(value) ? '' : value);
+  const phoneRaw = v(kind === 'MIF' ? M('Member Primary Phone Number') : A('Member Phone Number'));
+  const phone = zeroPhone(phoneRaw) ? null : normalizePhone(phoneRaw);
+  const notes: string[] = result.notes ?? (result.notes = []);
+  if (phoneRaw && !zeroPhone(phoneRaw) && !phone) notes.push(`The plan’s phone number (${phoneRaw}) is not a valid US number and was not copied.`);
+  const cin = v(id.cin).toUpperCase();
+  const zip = (value: string) => (/^\d{5}$/.test(value) && value !== '99999' ? value : '');
+  const fromPlan: Record<string, unknown> = {
+    first_name: v(id.first), last_name: v(id.last), date_of_birth: statewideToIso(v(id.dob)),
+    ...(SYSTEM_CIN.test(cin) ? { cin } : { plan_member_id: cin }),
+    mrn: v(L('Medical Record Number (MRN)')), phone, email: v(L('Member Email')).toLowerCase(),
+    street: placeholder(v(L('Member Residential Address'))), city: v(L('Member Residential City')), zip: zip(v(L('Member Residential Zip Code'))),
+    mailing_street: placeholder(v(L('Member Mailing Address'))), mailing_city: v(L('Member Mailing City')), mailing_zip: zip(v(L('Member Mailing Zip Code'))),
+    ...(kind === 'MIF' ? { best_time: v(M('Best Contact Time for Member/Caregiver')), pcp_name: v(M('Primary Care Provider/Clinic Name (Assigned PCP)')), preferred_contact: ({ phone: 'phone_call', email: 'email' } as Record<string, string>)[v(M('Best Contact Method for Member/Caregiver'))] ?? '' } : {}),
+  };
+  if (!SYSTEM_CIN.test(cin)) notes.push(`The plan’s member ID (${cin}) is not in the usual Medi-Cal form (8 digits and a letter). It was saved as the plan’s member ID instead of the Medi-Cal ID.`);
+  const filled = Object.fromEntries(Object.entries(fromPlan).filter(([, value]) => value !== '' && value !== null && value !== undefined));
+
+  if (row.member_id) {
+    const member = await getRecord(a.ctx, 'member', row.member_id, { system: true });
+    const patch: Record<string, unknown> = {};
+    const labels: Record<string, string> = { first_name: 'First name', last_name: 'Last name', date_of_birth: 'Date of birth', phone: 'Phone', email: 'Email', street: 'Street', city: 'City', zip: 'ZIP code', mailing_street: 'Mailing street', mailing_city: 'Mailing city', mailing_zip: 'Mailing ZIP code', mrn: 'Medical record number', pcp_name: 'Primary care provider', best_time: 'Best time to reach', preferred_contact: 'Preferred contact', cin: 'Medi-Cal ID (CIN)', plan_member_id: 'Plan member ID' };
+    for (const [field, value] of Object.entries(filled)) {
+      const ours = member[field];
+      const oursText = ours instanceof Date ? ours.toISOString().slice(0, 10) : String(ours ?? '').slice(0, field === 'date_of_birth' ? 10 : 500);
+      // Blanks are filled in. What staff already recorded is never overwritten by the plan's copy: the difference is reported instead.
+      if (!oursText) patch[field] = value;
+      else if (oursText.toLowerCase() !== String(value).toLowerCase()) (result.differences ??= []).push({ field, label: labels[field] ?? field, ours: oursText, plan: String(value) });
+    }
+    if (homeless && member.no_fixed_address !== true && !member.street) patch.no_fixed_address = true;
+    if (Object.keys(patch).length) { await updateRecord(a.ctx, 'member', member.id, patch, { system: true, reason: a.reason }); result.action = 'updated'; }
+    result.memberId = member.id;
+    return member;
+  }
+  const created = await createRecord(a.ctx, 'member', { ...filled, status: 'prospect', no_fixed_address: homeless }, { system: true, reason: a.reason });
+  result.memberId = created.id; result.memberCreated = true; result.action = 'created';
+  return created;
+}
+
+async function upsertCoverage(a: ApplyContext, member: RecordRow, input: { planName: string; effective: string | null; dual?: boolean | null; why: string }, result: RowResult): Promise<void> {
+  const [existing] = await query<{ id: string; medicare_dual: boolean | null; plan_name: string | null }>(`select id, medicare_dual, plan_name from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null order by effective_date desc limit 1`, [a.ctx.agency.id, member.id, a.payer.id]);
+  if (existing) {
+    const patch: Record<string, unknown> = {};
+    if (input.dual !== null && input.dual !== undefined && existing.medicare_dual !== input.dual) patch.medicare_dual = input.dual;
+    if (!existing.plan_name && input.planName) patch.plan_name = input.planName;
+    if (Object.keys(patch).length) await updateRecord(a.ctx, 'coverage', existing.id, patch, { system: true, reason: a.reason });
+    result.coverageId = existing.id;
+    return;
+  }
+  if (!input.effective) { (result.notes ??= []).push('No coverage record was added because the file gives no date to start it from. Run an eligibility check.'); return; }
+  const cin = String(member.cin ?? member.plan_member_id ?? '');
+  const coverage = await createRecord(a.ctx, 'coverage', {
+    member_id: member.id, payer_id: a.payer.id, plan_name: input.planName || String(a.payer.name), member_number_text: cin, effective_date: input.effective, rank: 1, status: 'active',
+    ...(input.dual !== null && input.dual !== undefined ? { medicare_dual: input.dual } : {}),
+    notes: `Added from the plan’s file ${String(a.file.number)}. The file does not give the date coverage began, so ${input.why} is used as the start date. Confirm with an eligibility check.`,
+  }, { system: true, reason: a.reason });
+  result.coverageId = coverage.id; result.coverageCreated = true;
+}
+
+async function task(a: ApplyContext, key: string, data: Record<string, unknown>, result: RowResult): Promise<void> {
+  if (await linkFor(a.ctx.agency.id, key)) return;
+  const assignee = a.settings.taskAssigneeId ?? a.ctx.user.id;
+  const created = await createRecord(a.ctx, 'task', { status: 'open', assignee_id: assignee, owner_id: assignee, source: 'Plan data files', source_key: key.slice(0, 250), ...data }, { system: true, reason: a.reason });
+  await setLink(a.ctx.agency.id, key, 'task', created.id, a.file.id);
+  (result.taskIds ??= []).push(created.id);
+}
+
+async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResult> {
+  if (!a.programs.ecm) throw badRequest('Add an Enhanced Care Management program (Setup > Programs, type ECM) before applying a member file.');
+  const result: RowResult = { action: 'unchanged', notes: [] };
+  const v = reader(row);
+  const member = await upsertMember(a, row, 'MIF', result);
+  const name = `${v(M('Member Last Name'))}, ${v(M('Member First Name'))}`;
+  const cin = v(M('Medi-Cal Member Client Index Number (CIN)')).toUpperCase();
+  const assigned = statewideToIso(v(M('Member Assignment to ECM Provider (MM/DD/YYYY)')));
+  const dual = v(M('Member Dually Enrolled in Medicare'));
+  await upsertCoverage(a, member, { planName: v(M('Member’s Managed Care Plan')), effective: assigned, dual: dual === '1' ? true : dual === '0' ? false : null, why: 'the date the plan assigned the member to you' }, result);
+
+  const recordType = v(M('ECM Member Record: New/Continuing/Returned/Termed (final report)'));
+  const authNumber = v(M('Member ECM Authorization Number'));
+  const authStart = statewideToIso(v(M('ECM Benefit Authorization Effective Date by MCP (MM/DD/YYYY)')));
+  const authEnd = statewideToIso(v(M('ECM Benefit Authorization End Date (MM/DD/YYYY)')));
+  const fileNo = String(a.file.number);
+
+  // The plan's authorization, kept as its own record.
+  if (authStart) {
+    const key = `MIF-auth:${a.payer.id}:${cin}:${authStart}`;
+    const link = await linkFor(a.ctx.agency.id, key);
+    const data = { plan_reference: authNumber || null, start_date: authStart, end_date: authEnd };
+    if (link) {
+      const current = await getRecord(a.ctx, 'authorization', link.record_id, { system: true }).catch(() => null);
+      if (current && (String(current.end_date ?? '').slice(0, 10) !== (authEnd ?? '') || String(current.plan_reference ?? '') !== (authNumber ?? ''))) {
+        await updateRecord(a.ctx, 'authorization', current.id, data, { system: true, reason: a.reason });
+        result.authorizationsUpdated = 1; result.authorizationIds = [current.id];
+        if (result.action === 'unchanged') result.action = 'updated';
+      }
+    } else {
+      const created = await createRecord(a.ctx, 'authorization', { member_id: member.id, payer_id: a.payer.id, program_id: a.programs.ecm, type: 'initial', status: 'approved', ...data, submitted_via: 'Plan member file', notes: `ECM authorization as listed in the plan’s file ${fileNo}.` }, { system: true, reason: a.reason });
+      await setLink(a.ctx.agency.id, key, 'authorization', created.id, a.file.id);
+      result.authorizationsCreated = 1; result.authorizationIds = [created.id];
+      if (result.action === 'unchanged') result.action = 'updated';
+    }
+  }
+
+  if (recordType === 'Termed') {
+    await task(a, `MIF-termed:${a.payer.id}:${cin}:${String(a.file.period_end ?? a.today).slice(0, 10)}`, {
+      subject: `Plan lists ${name} as ended (Termed): review for closure`, type: 'review', priority: 'high', member_id: member.id,
+      description: `The plan’s member file ${fileNo} marks this member’s ECM record as Termed (final report). Nothing was closed automatically. Review the member’s episode and close it with the right reason if services have ended.`,
+    }, result);
+    return result;
+  }
+
+  const referralKey = `MIF-referral:${a.payer.id}:${cin}:${assigned ?? 'no-date'}`;
+  if (await linkFor(a.ctx.agency.id, referralKey)) return result;
+  const [open] = await query<{ id: string }>(
+    `select id from o_episode where agency_id = $1 and member_id = $2 and program_id = $3 and deleted_at is null and stage <> 'closed'
+     union all select id from o_referral where agency_id = $1 and member_id = $2 and program_id = $3 and payer_id = $4 and deleted_at is null and status in ('new','in_review','waiting') limit 1`,
+    [a.ctx.agency.id, member.id, a.programs.ecm, a.payer.id]);
+  if (open) {
+    if (recordType === 'New' || recordType === 'Returned') result.notes!.push(`The plan lists this member as ${recordType}, but an open referral or episode already exists, so no second referral was added.`);
+    return result;
+  }
+  const windowDays = Number(a.payer.ack_window_days ?? 0);
+  const acknowledgeBy = windowDays > 0 ? new Date(new Date(`${a.today}T00:00:00Z`).getTime() + windowDays * 86_400_000).toISOString().slice(0, 10) : null;
+  const populations = [...new Set(Object.entries(a.settings.crosswalks.populationFromMif).filter(([column]) => v(column) === '1').map(([, value]) => value))];
+  const address = [v(M('Member Residential Address')), v(M('Member Residential City')), v(M('Member Residential Zip Code'))].filter(Boolean).join(', ');
+  const referrerPhone = v(M('Referring Individual Phone Number'));
+  const referral = await createRecord(a.ctx, 'referral', {
+    direction: 'in', status: 'new', program_id: a.programs.ecm, payer_id: a.payer.id, received_at: now().toISOString(), referral_date: assigned, origin: 'plan_assignment_file',
+    referrer_name: [v(M('Referring Individual Name')), v(M('Referring Organization Name'))].filter(Boolean).join(' · ').slice(0, 250), referrer_phone: zeroPhone(referrerPhone) ? null : normalizePhone(referrerPhone), referrer_email: v(M('Referring Individual Email Address')).toLowerCase() || null,
+    referrer_relationship: codeMeaning('referrer_rel', v(M('Referring Individual Relationship to Member'))),
+    member_id: member.id, person_first_name: v(M('Member First Name')), person_last_name: v(M('Member Last Name')), person_dob: statewideToIso(v(M('Member Date of Birth (MM/DD/YYYY)'))),
+    person_cin: SYSTEM_CIN.test(cin) ? cin : null, person_phone: member.phone ?? null, person_address: address.slice(0, 250) || null, populations,
+    plan_reference: authNumber || null, acknowledge_by: acknowledgeBy,
+    reason: `Assigned by ${String(a.payer.name)} in its member file ${fileNo} (${recordType || 'record type not given'}${v(M('Referral Type')) ? `; ${codeMeaning('referral_type', v(M('Referral Type')))}` : ''}).`,
+    notes: `Every value the plan sent for this member is kept with file ${fileNo}, row ${row.row_index + 1}.`,
+  }, { system: true, reason: a.reason });
+  await setLink(a.ctx.agency.id, referralKey, 'referral', referral.id, a.file.id);
+  result.referralId = referral.id; result.referralCreated = true;
+  if (result.action === 'unchanged') result.action = 'updated';
+  await task(a, `MIF-assign:${referral.id}`, {
+    subject: `${recordType === 'Returned' ? 'Returned' : 'New'} plan assignment: ${name}. Acknowledge and start outreach`, type: 'follow_up', priority: 'high', member_id: member.id, referral_id: referral.id, due_date: acknowledgeBy,
+    description: acknowledgeBy
+      ? `${String(a.payer.name)} assigned this member for Enhanced Care Management. Acknowledge the assignment by ${acknowledgeBy} (${windowDays} days, as set on the payer).`
+      : `${String(a.payer.name)} assigned this member for Enhanced Care Management. No acknowledgment deadline is set for this payer, so this task has no due date. Set “Days allowed to acknowledge a referral” on the payer once the plan confirms it.`,
+  }, result);
+  return result;
+}
+
+async function applyCsAuthRow(a: ApplyContext, row: FileRowRecord): Promise<RowResult> {
+  const result: RowResult = { action: 'unchanged', notes: [] };
+  const v = reader(row);
+  const member = await upsertMember(a, row, 'CS_AUTH', result);
+  const cin = v(A('Medi-Cal Member Client Index Number (CIN)')).toUpperCase();
+  const status = v(A('Referral Authorization Status'));
+  const start = statewideToIso(v(A('Authorization Effective Date (MM/DD/YYYY)')));
+  await upsertCoverage(a, member, { planName: v(A('MCP Name')), effective: start, why: 'the authorization’s first day' }, result);
+  const services = CS_SERVICE_COLUMNS.filter((c) => v(c.id) === '1');
+  if (!services.length) { result.notes!.push('No Community Supports service is marked on this row, so no authorization was recorded.'); return result; }
+  const received = statewideToIso(v(A('Date MCP Received Request for Authorization (MM/DD/YYYY)')));
+  const mapped = (a.settings.crosswalks.csAuthStatus as Record<string, string>)[status];
+  if (!mapped) { result.notes!.push('The authorization status is missing or not a listed value, so no authorization was recorded.'); return result; }
+  const denial = v(A('Denial Reason Code'));
+  const name = `${v(A('Member Last Name'))}, ${v(A('Member First Name'))}`;
+  for (const service of services) {
+    const label = serviceName(service.label);
+    const key = `CS_AUTH:${a.payer.id}:${cin}:${service.id}:${received ?? 'no-date'}`;
+    const data: Record<string, unknown> = {
+      status: mapped, plan_reference: v(A('Authorization Number')) || null, requested_on: received, decision_on: status === '1' || status === '4' ? statewideToIso(v(A('Date MCP Provides a Response About the Request for Authorization (MM/DD/YYYY)'))) : null,
+      start_date: start, end_date: statewideToIso(v(A('Authorization End Date (MM/DD/YYY)'))), denial_reason: status === '4' && denial ? `${denial}: ${codeMeaning('cs_denial', denial) ?? ''}` : null,
+    };
+    const link = await linkFor(a.ctx.agency.id, key);
+    const current = link ? await getRecord(a.ctx, 'authorization', link.record_id, { system: true }).catch(() => null) : null;
+    let authId: string;
+    let statusChanged = false;
+    if (current) {
+      authId = current.id;
+      const differs = Object.entries(data).some(([field, value]) => String(current[field] instanceof Date ? (current[field] as Date).toISOString().slice(0, 10) : current[field] ?? '').slice(0, field.endsWith('_on') || field.endsWith('_date') ? 10 : 500) !== String(value ?? ''));
+      if (differs) {
+        statusChanged = current.status !== mapped;
+        await updateRecord(a.ctx, 'authorization', current.id, data, { system: true, reason: a.reason });
+        result.authorizationsUpdated = (result.authorizationsUpdated ?? 0) + 1;
+        if (result.action === 'unchanged') result.action = 'updated';
+      }
+    } else {
+      const created = await createRecord(a.ctx, 'authorization', {
+        member_id: member.id, payer_id: a.payer.id, program_id: a.programs.cs, type: Number(v(A('Reauthorization Request')) || 0) > 0 ? 'reauthorization' : 'initial', ...data, submitted_via: 'Plan authorization status file',
+        notes: `Community Supports service: ${label}. As listed in the plan’s file ${String(a.file.number)}, row ${row.row_index + 1}.`,
+      }, { system: true, reason: a.reason });
+      await setLink(a.ctx.agency.id, key, 'authorization', created.id, a.file.id);
+      authId = created.id; statusChanged = true;
+      result.authorizationsCreated = (result.authorizationsCreated ?? 0) + 1;
+      if (result.action === 'unchanged') result.action = 'updated';
+    }
+    (result.authorizationIds ??= []).push(authId);
+    if (statusChanged && (status === '1' || status === '3' || status === '4')) {
+      const what = status === '1' ? 'approved' : status === '3' ? 'needs more information' : 'denied';
+      await task(a, `CS_AUTH-task:${authId}:${status}`, {
+        subject: `${label} for ${name}: plan ${status === '3' ? 'needs more information' : what}`, type: 'authorization', priority: status === '1' ? 'normal' : 'high', member_id: member.id,
+        description: status === '1' ? `${String(a.payer.name)} approved ${label}${start ? ` from ${start}` : ''}. Start the service and record it.` : status === '3' ? `${String(a.payer.name)} needs more information before deciding on ${label}. Send what is missing.` : `${String(a.payer.name)} denied ${label}${denial ? ` (${codeMeaning('cs_denial', denial)})` : ''}. Tell the member and whoever referred them.`,
+      }, result);
+    }
+  }
+  return result;
+}
+
+const rowsOf = (fileId: string, where = '') => query<FileRowRecord>(`select * from exchange_file_row where file_id = $1 ${where} order by row_index`, [fileId]);
+
+async function applyContext(ctx: Ctx, file: RecordRow): Promise<ApplyContext> {
+  const programs = await query<{ id: string; type: string }>(`select id, type from o_program where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' and type in ('ecm','cs') order by created_at`, [ctx.agency.id]);
+  return {
+    ctx, file, payer: await getRecord(ctx, 'payer', String(file.payer_id), { system: true }), settings: await getSettings(ctx.agency.id), reason: `Plan file ${String(file.number)}`, today: todayIn(ctx.agency.timezone),
+    programs: { ecm: programs.find((p) => p.type === 'ecm')?.id ?? null, cs: programs.find((p) => p.type === 'cs')?.id ?? null },
+  };
+}
+
+async function applyOne(a: ApplyContext, row: FileRowRecord): Promise<RowResult> {
+  let result: RowResult;
+  try {
+    result = a.file.kind === 'MIF' ? await applyMifRow(a, row) : await applyCsAuthRow(a, row);
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    result = { action: 'failed', error: error.message };
+  }
+  await query(`update exchange_file_row set result = $2, applied_at = $3, member_id = coalesce($4, member_id) where id = $1`, [row.id, JSON.stringify(result), result.action === 'failed' ? null : now(), result.memberId ?? null]);
+  return result;
+}
+
+async function summarize(fileId: string) {
+  const rows = await query<{ match_status: string | null; result: RowResult | null; applied_at: string | null }>(`select match_status, result, applied_at from exchange_file_row where file_id = $1`, [fileId]);
+  const sum = (pick: (r: RowResult) => number | boolean | undefined) => rows.reduce((n, r) => n + Number((r.result && pick(r.result)) || 0), 0);
+  return {
+    applied: rows.filter((r) => r.applied_at).length, failed: rows.filter((r) => r.result?.action === 'failed').length,
+    waitingForReview: rows.filter((r) => r.match_status === 'review').length, notUsable: rows.filter((r) => r.match_status === 'invalid').length, skipped: rows.filter((r) => r.match_status === 'skipped').length,
+    membersCreated: sum((r) => r.memberCreated), membersUpdated: rows.filter((r) => r.result && !r.result.memberCreated && r.result.action === 'updated').length, membersUnchanged: rows.filter((r) => r.result?.action === 'unchanged').length,
+    coveragesCreated: sum((r) => r.coverageCreated), referralsCreated: sum((r) => r.referralCreated), authorizationsCreated: sum((r) => r.authorizationsCreated), authorizationsUpdated: sum((r) => r.authorizationsUpdated),
+    tasksCreated: sum((r) => r.taskIds?.length), rowsWithDifferences: rows.filter((r) => r.result?.differences?.length).length,
+  };
+}
+
+export interface ApplyOutcome { file: RecordRow; summary: Awaited<ReturnType<typeof summarize>>; appliedNow: number; nothingToDo: boolean }
+
+/** Applies every row that is matched or new and not yet applied. Running it again does nothing more. */
+export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowledgeNotConfirmed?: boolean } = {}): Promise<ApplyOutcome> {
+  const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
+  if (file.direction !== 'inbound' || !isInboundKind(file.kind)) throw badRequest('Only a file received from a plan can be applied.');
+  if (file.status === 'blocked') throw badRequest('This file could not be read, so it cannot be applied. Fix the plan’s file setup or ask the plan for a corrected file.');
+  if (file.practice === true && file.status !== 'applied' && options.acknowledgeNotConfirmed !== true) throw badRequest(`${NOT_CONFIRMED_WARNING} Tick the box to say you understand before applying.`);
+  const a = await applyContext(ctx, file);
+  const pending = await rowsOf(fileId, `and match_status in ('matched','new') and applied_at is null`);
+  if (file.kind === 'MIF' && pending.length && !a.programs.ecm) throw badRequest('Add an Enhanced Care Management program (Setup > Programs, type ECM) before applying a member file.');
+  let appliedNow = 0;
+  for (const row of pending) if ((await applyOne(a, row)).action !== 'failed') appliedNow += 1;
+  const summary = await summarize(fileId);
+  const first = file.status !== 'applied';
+  const saved = first || appliedNow
+    ? await updateRecord(ctx, 'exchange_file', fileId, { status: 'applied', ...(first ? { applied_by: ctx.user.id, applied_at: now().toISOString() } : {}), counts: { ...((file.counts ?? {}) as object), ...summary } }, { system: true })
+    : file;
+  if (first || appliedNow) {
+    // Members the last file listed and this one does not: one task for a person to look into, nothing closed automatically.
+    const dropped = ((file.changes as { dropped?: Array<{ key: string; name: string }> } | null)?.dropped ?? []);
+    if (first && file.kind === 'MIF' && dropped.length) {
+      const result: RowResult = { action: 'unchanged' };
+      await task(a, `MIF-dropped:${fileId}`, {
+        subject: `${dropped.length} member${dropped.length === 1 ? ' is' : 's are'} no longer in the plan’s member file`, type: 'review', priority: 'high',
+        description: `These members were in the last member file from ${String(a.payer.name)} and are not in ${String(file.number)}: ${dropped.slice(0, 40).map((d) => `${d.name} (${d.key})`).join('; ')}${dropped.length > 40 ? '; and more (see the file)' : ''}. Check coverage and whether each is still assigned. Nothing was closed automatically.`,
+      }, result);
+    }
+    await logEvent(ctx, fileId, 'applied', `Applied ${appliedNow} row${appliedNow === 1 ? '' : 's'}: ${summary.membersCreated} new member${summary.membersCreated === 1 ? '' : 's'}, ${summary.referralsCreated} referral${summary.referralsCreated === 1 ? '' : 's'}, ${summary.authorizationsCreated} authorization${summary.authorizationsCreated === 1 ? '' : 's'}, ${summary.tasksCreated} task${summary.tasksCreated === 1 ? '' : 's'}. ${summary.waitingForReview} waiting for a person to match.`, { summary, acknowledgedNotConfirmed: file.practice === true });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: 'exchange_file', recordId: fileId, recordLabel: String(file.number), summary: `Applied plan file ${String(file.file_name)}: ${appliedNow} rows`, ip: ctx.ip, userAgent: ctx.userAgent });
+  }
+  return { file: saved, summary, appliedNow, nothingToDo: !first && appliedNow === 0 };
+}
+
+// ---------- the review queue ----------
+
+export type Decision = { decision: 'use_existing'; memberId: string } | { decision: 'create_new' } | { decision: 'skip'; reason?: string };
+
+/** A person decides who an uncertain row is. If the file was already applied, the row is applied straight away. */
+export async function resolveRow(ctx: Ctx, rowId: string, input: Decision): Promise<{ row: FileRowRecord; result: RowResult | null }> {
+  const [row] = await query<FileRowRecord>(`select * from exchange_file_row where id = $1 and agency_id = $2`, [rowId, ctx.agency.id]);
+  if (!row) throw notFound('Row');
+  if (row.match_status !== 'review') throw badRequest('This row has already been decided.');
+  const file = await getRecord(ctx, 'exchange_file', row.file_id, { system: true });
+  let memberId: string | null = null;
+  let label: string | null = row.member_label;
+  let status: string;
+  if (input.decision === 'use_existing') {
+    const member = await getRecord(ctx, 'member', input.memberId, { system: true });
+    memberId = member.id; label = `${String(member.last_name)}, ${String(member.first_name)}`; status = 'matched';
+  } else status = input.decision === 'create_new' ? 'new' : 'skipped';
+  const reason = input.decision === 'use_existing' ? `${ctx.user.name} chose the existing member.` : input.decision === 'create_new' ? `${ctx.user.name} said this is a new person.` : `${ctx.user.name} set this row aside${input.decision === 'skip' && input.reason ? `: ${input.reason}` : '.'}`;
+  await query(`update exchange_file_row set match_status = $2, member_id = $3, member_label = $4, match_reason = $5, resolved_by = $6, resolved_at = $7 where id = $1`, [rowId, status, memberId, label, reason, ctx.user.id, now()]);
+  await logEvent(ctx, file.id, 'row_decided', `Row ${row.row_index + 1} (${row.member_label ?? 'no name'}): ${reason}`, { rowId, decision: input.decision, memberId });
+  let result: RowResult | null = null;
+  if (file.status === 'applied' && status !== 'skipped') {
+    const [fresh] = await query<FileRowRecord>(`select * from exchange_file_row where id = $1`, [rowId]);
+    result = await applyOne(await applyContext(ctx, file), fresh!);
+    await updateRecord(ctx, 'exchange_file', file.id, { counts: { ...((file.counts ?? {}) as object), ...(await summarize(file.id)) } }, { system: true });
+  } else if (file.status === 'applied') {
+    await updateRecord(ctx, 'exchange_file', file.id, { counts: { ...((file.counts ?? {}) as object), ...(await summarize(file.id)) } }, { system: true });
+  }
+  const [after] = await query<FileRowRecord>(`select * from exchange_file_row where id = $1`, [rowId]);
+  return { row: after!, result };
+}
+
+export { summarize as summarizeInbound };

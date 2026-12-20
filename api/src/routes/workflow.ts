@@ -23,7 +23,7 @@ import { clockSchema, clockUnits, conditionOps, labelDefinitions, ruleBodySchema
 const id = z.string().uuid();
 
 export async function workflowRoutes(app: FastifyInstance) {
-  await initWorkflowModule();
+  await initWorkflowModule().catch((error: unknown) => app.log.warn({ err: String(error) }, 'Workflow tables could not be prepared yet; they are made on first use'));
   startJobs(app.log);
 
   // ---------- helpers ----------
@@ -78,6 +78,14 @@ export async function workflowRoutes(app: FastifyInstance) {
     const started = body.startExisting && result.definition.published_version ? await startForExisting(ctx.agency.id, result.definition.id, actorOf(ctx)) : null;
     reply.code(result.existing ? 200 : 201);
     return { definition: result.definition, version: result.version, published: result.published, alreadyInstalled: result.existing, started };
+  });
+
+  /** Installs the starter pack for this agency: the ECM workflow, outline workflows as drafts, starter rules and approvals. Nothing is duplicated. */
+  app.post('/api/workflow/starter', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    const { seedWorkflowDefaults } = await import('../modules/workflow/seed.js');
+    return seedWorkflowDefaults(ctx.agency.id, actorOf(ctx));
   });
 
   // ---------- Definitions ----------

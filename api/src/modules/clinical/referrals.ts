@@ -126,7 +126,7 @@ export async function referralWorklist(ctx: Ctx, options: { mine?: boolean; memb
        from o_referral_out r join o_member m on m.id = r.member_id left join "user" u on u.id = r.follow_up_owner_id
       where r.agency_id = $1 and r.deleted_at is null and r.loop_status <> 'loop_closed' and r.outcome is null ${mine} ${member}
       order by r.follow_up_date asc nulls last, r.sent_on asc limit 1000`, params);
-  const referrals = rows.map((r) => {
+  const referrals = rows.map((r): Row & { aging: ReturnType<typeof referralAging>; follow_up_overdue: boolean; waiting_for_plan_decision: boolean } => {
     const aging = referralAging(String(toDay(r.sent_on) ?? today), toDay(r.last_status_on), today, settings.referralStaleDays);
     return { ...r, aging, follow_up_overdue: Boolean(r.follow_up_date && String(toDay(r.follow_up_date)) < today), waiting_for_plan_decision: r.plan_tracked === true && !r.authorization_decision_on };
   });

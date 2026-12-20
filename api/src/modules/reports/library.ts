@@ -1,0 +1,359 @@
+// Ready-made reports, report packs and dashboards. They are ordinary saved items once installed:
+// an agency can change, copy, re-share or delete any of them. Installing again only adds what is
+// missing, so an agency's own changes are never overwritten.
+//
+// A report whose record type belongs to a module that is not installed yet is still listed; opening
+// it says which module it is waiting for.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { getSettings, saveSettings } from './store.js';
+import type { BucketSpec, CalcSpec, ChartType, DashboardDefinition, GroupSpec, MeasureSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
+
+export const LIBRARY_VERSION = 1;
+
+export function normalizeDefinition(partial: Partial<ReportDefinition> & { object: string }): ReportDefinition {
+  return {
+    object: partial.object, columns: partial.columns ?? [], filters: partial.filters ?? [], match: partial.match ?? 'and', logic: partial.logic, rows: partial.rows ?? [], cols: partial.cols ?? [],
+    measures: partial.measures?.length ? partial.measures : [{ id: 'count', fn: 'count' }], calcs: partial.calcs ?? [], buckets: partial.buckets ?? [], highlights: partial.highlights ?? [],
+    sort: partial.sort, limit: partial.limit ?? null, detailSort: partial.detailSort ?? [], showDetails: partial.showDetails ?? false, showSubtotals: partial.showSubtotals ?? true, showTotals: partial.showTotals ?? true,
+    chart: partial.chart ?? { type: 'table' }, dashboardFields: partial.dashboardFields,
+  };
+}
+
+interface LibraryReport { key: string; name: string; folder: string; description: string; definition: ReportDefinition; outsideSharing?: boolean }
+interface LibraryPack { key: string; name: string; description: string; period: string; items: string[] }
+interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
+
+const f = (field: string, op: string, value?: unknown): ReportFilter => ({ field, op, value });
+const g = (field: string, grain?: GroupSpec['grain'], label?: string): GroupSpec => ({ field, ...(grain ? { grain } : {}), ...(label ? { label } : {}) });
+const count = (label?: string, filters?: ReportFilter[], id = 'count'): MeasureSpec => ({ id, fn: 'count', ...(label ? { label } : {}), ...(filters ? { filters } : {}) });
+const rate = (id: string, label: string, top: string, bottom: string): MeasureSpec => ({ id, fn: 'formula', label, formula: `${top} / ${bottom} * 100`, format: 'percent', decimals: 1 });
+const cols = (...fields: string[]) => fields.map((field) => ({ field }));
+const chart = (type: ChartType, measure?: string) => ({ type, ...(measure ? { measure } : {}) });
+const ranges = (id: string, label: string, source: string, edges: number[], unit = ''): BucketSpec => ({
+  id, label, source, other: 'Not known',
+  ranges: [
+    ...edges.slice(0, -1).map((from, i) => ({ label: `${from}–${edges[i + 1]! - 1}${unit}`, from, to: edges[i + 1]! })),
+    { label: `${edges[edges.length - 1]}${unit ? `${unit} or more` : '+'}`, from: edges[edges.length - 1]! },
+  ],
+});
+const dueCalc = (field: string): CalcSpec => ({ id: 'due_status', label: 'Due', formula: `IF([${field}] < TODAY(), "Overdue", IF(DATEDIFF([${field}], TODAY()) <= 14, "Due in the next 14 days", "Due later"))` });
+const report = (key: string, name: string, folder: string, description: string, definition: Partial<ReportDefinition> & { object: string }): LibraryReport => ({ key, name, folder, description, definition: normalizeDefinition(definition) });
+
+const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
+
+export const LIBRARY_REPORTS: LibraryReport[] = [
+  // ----- Care management -----
+  report('caseload_by_manager_stage', 'Caseload by care manager and stage', 'Care management', 'Open episodes for each lead care manager, split by stage.', {
+    object: 'episode', filters: [f('stage', 'in', OPEN_STAGES)], rows: [g('care_manager_id')], cols: [g('stage')], measures: [count('Episodes')], chart: chart('stacked_bar'),
+    columns: cols('number', 'member_id', 'program_id', 'stage', 'care_manager_id', 'enrolled_on', 'next_contact_due'), showDetails: true,
+  }),
+  report('enrollment_trend', 'Enrollment trend', 'Care management', 'Members enrolled each month.', {
+    object: 'episode', filters: [f('enrolled_on', 'is_not_empty'), f('enrolled_on', 'relative', 'last_12_months')], rows: [g('enrolled_on', 'month')], measures: [count('Enrollments')], chart: chart('line'), dashboardFields: { date: 'enrolled_on' },
+  }),
+  report('assessments_due', 'Assessments due and overdue', 'Care management', 'Open episodes whose assessment is not completed yet.', {
+    object: 'episode', filters: [f('stage', 'in', ['outreach', 'enrolled']), f('assessment_done', 'is_empty'), f('assessment_due', 'is_not_empty')], calcs: [dueCalc('assessment_due')], rows: [g('calc:due_status')],
+    measures: [count('Episodes')], chart: chart('bar'), columns: cols('number', 'member_id', 'care_manager_id', 'assessment_due', 'enrolled_on'), detailSort: [{ field: 'assessment_due', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'none' },
+    highlights: [{ target: 'count', op: 'gt', value: 0, color: 'gold' }],
+  }),
+  report('care_plans_due', 'Care plans due and overdue', 'Care management', 'Open episodes whose care plan is not completed yet.', {
+    object: 'episode', filters: [f('stage', 'in', ['outreach', 'enrolled']), f('care_plan_done', 'is_empty'), f('care_plan_due', 'is_not_empty')], calcs: [dueCalc('care_plan_due')], rows: [g('calc:due_status')],
+    measures: [count('Episodes')], chart: chart('bar'), columns: cols('number', 'member_id', 'care_manager_id', 'care_plan_due', 'enrolled_on'), detailSort: [{ field: 'care_plan_due', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'none' },
+  }),
+  report('authorizations_expiring', 'Authorizations expiring', 'Care management', 'Approved authorizations that end in the next 90 days.', {
+    object: 'authorization', filters: [f('status', 'in', ['approved', 'partial']), f('end_date', 'relative', 'next_90_days')],
+    calcs: [{ id: 'days_left', label: 'Days left', formula: 'DATEDIFF([end_date], TODAY())', format: 'days' }],
+    buckets: [{ id: 'window', label: 'Ends in', source: 'calc:days_left', other: 'Later', ranges: [{ label: '0–30 days', from: 0, to: 31 }, { label: '31–60 days', from: 31, to: 61 }, { label: '61–90 days', from: 61, to: 91 }] }],
+    rows: [g('bucket:window')], measures: [count('Authorizations')], chart: chart('column'), columns: cols('number', 'member_id', 'payer_id', 'end_date', 'calc:days_left', 'units_authorized', 'units_used', 'renewal_due'),
+    detailSort: [{ field: 'end_date', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'none' },
+  }),
+  report('closure_reasons', 'Closure reasons', 'Care management', 'Why services ended, by DHCS reason.', {
+    object: 'episode', filters: [f('stage', 'in', ['closed'])], rows: [g('closure_reason')], measures: [count('Episodes closed'), { id: 'share', fn: 'count', label: 'Share', show: 'pct_total' }], chart: chart('donut'), dashboardFields: { date: 'closed_on' },
+  }),
+  report('ecm_populations_mix', 'ECM populations of focus', 'Care management', 'Open episodes by population of focus. A member in two populations is counted in both.', {
+    object: 'episode', filters: [f('stage', 'in', OPEN_STAGES)], rows: [g('populations')], measures: [count('Episodes')], sort: { by: 'count', dir: 'desc' }, chart: chart('bar'),
+  }),
+  // ----- Members -----
+  report('members_by_age_band', 'Members by age band', 'Members', 'Active members by age today.', {
+    object: 'member', filters: [f('status', 'in', ['active'])], calcs: [{ id: 'age', label: 'Age', formula: 'AGE([date_of_birth])' }], buckets: [ranges('age_band', 'Age band', 'calc:age', [0, 18, 26, 45, 65])],
+    rows: [g('bucket:age_band')], measures: [count('Members')], chart: chart('column'),
+  }),
+  report('members_by_language', 'Members by language', 'Members', 'Active members by the language they speak.', { object: 'member', filters: [f('status', 'in', ['active'])], rows: [g('spoken_language')], measures: [count('Members')], sort: { by: 'count', dir: 'desc' }, chart: chart('bar') }),
+  report('members_by_county', 'Members by county', 'Members', 'Active members by county of residence.', { object: 'member', filters: [f('status', 'in', ['active'])], rows: [g('county')], measures: [count('Members')], sort: { by: 'count', dir: 'desc' }, chart: chart('bar') }),
+  report('members_by_housing', 'Members by housing status', 'Members', 'Active members by housing status.', { object: 'member', filters: [f('status', 'in', ['active'])], rows: [g('housing_status')], measures: [count('Members')], sort: { by: 'count', dir: 'desc' }, chart: chart('donut') }),
+  report('eligibility_verification_coverage', 'Eligibility verification coverage', 'Members', 'How recently each active coverage was verified.', {
+    object: 'coverage', filters: [f('status', 'in', ['active'])],
+    calcs: [{ id: 'verified', label: 'Last verified', formula: 'IF(ISBLANK([last_verified_on]), "Never verified", IF(DATEDIFF(TODAY(), [last_verified_on]) <= 30, "In the last 30 days", "More than 30 days ago"))' }],
+    rows: [g('calc:verified')], cols: [g('payer_id')], measures: [count('Coverages')], chart: chart('stacked_column'), columns: cols('member_id', 'payer_id', 'plan_name', 'last_verified_on', 'last_verified_result'), showDetails: true, dashboardFields: { date: 'none' },
+  }),
+  // ----- Referrals and outreach -----
+  report('referrals_by_source', 'Referrals by source and conversion', 'Referrals and outreach', 'Referrals received by where they came from, how many were accepted, and how long first contact took.', {
+    object: 'referral', filters: [f('direction', 'ne', 'outbound')], rows: [g('origin')],
+    calcs: [{ id: 'days_to_contact', label: 'Days to first contact', formula: 'DATEDIFF([acknowledged_at], [received_at])', format: 'days' }],
+    measures: [count('Referrals', undefined, 'total'), count('Accepted', [f('status', 'in', ['converted'])], 'accepted'), rate('conversion', 'Conversion rate', 'accepted', 'total'), { id: 'contact_days', fn: 'avg', field: 'calc:days_to_contact', label: 'Average days to first contact', format: 'days', decimals: 1 }],
+    sort: { by: 'total', dir: 'desc' }, chart: chart('bar', 'total'), dashboardFields: { date: 'received_at' },
+  }),
+  report('time_to_first_contact', 'Time to first contact', 'Referrals and outreach', 'Days from receiving a referral to acknowledging it, month by month.', {
+    object: 'referral', filters: [f('acknowledged_at', 'is_not_empty')], rows: [g('received_at', 'month')], calcs: [{ id: 'days', label: 'Days to first contact', formula: 'DATEDIFF([acknowledged_at], [received_at])', format: 'days' }],
+    measures: [{ id: 'avg_days', fn: 'avg', field: 'calc:days', label: 'Average days', format: 'days', decimals: 1 }, { id: 'median_days', fn: 'median', field: 'calc:days', label: 'Median days', format: 'days', decimals: 1 }, count('Referrals')], chart: chart('line', 'avg_days'), dashboardFields: { date: 'received_at' },
+  }),
+  report('outreach_attempts_success', 'Outreach attempts and success rate', 'Referrals and outreach', 'Outreach attempts by method and how often the member or a helper was reached.', {
+    object: 'outreach_attempt', rows: [g('method')],
+    measures: [count('Attempts', undefined, 'attempts'), count('Reached', [f('outcome', 'in', ['reached', 'reached_helper', 'booked'])], 'reached'), rate('success', 'Success rate', 'reached', 'attempts')],
+    sort: { by: 'attempts', dir: 'desc' }, chart: chart('bar', 'attempts'), dashboardFields: { date: 'attempted_at', careManager: 'staff_id' },
+  }),
+  report('outreach_by_outcome', 'Outreach attempts by outcome', 'Referrals and outreach', 'What happened on each outreach attempt, by method.', {
+    object: 'outreach_attempt', rows: [g('outcome')], cols: [g('method')], measures: [count('Attempts')], chart: chart('heatmap'), dashboardFields: { date: 'attempted_at', careManager: 'staff_id' },
+  }),
+  // ----- Billing -----
+  report('charges_by_status', 'Charges by status', 'Billing', 'Charges and their dollar value by status.', {
+    object: 'service_line', rows: [g('status')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount' }], chart: chart('bar', 'charge'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
+  }),
+  report('claims_by_status', 'Claims by status', 'Billing', 'Claims, billed amount and open balance by status.', {
+    object: 'claim', rows: [g('status')], measures: [count('Claims'), { id: 'charge', fn: 'sum', field: 'total_charge', label: 'Billed' }, { id: 'paid', fn: 'sum', field: 'total_paid', label: 'Paid' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance' }],
+    chart: chart('column', 'count'), dashboardFields: { date: 'service_from' },
+  }),
+  report('ar_aging', 'Accounts receivable aging', 'Billing', 'Open claim balances by age of the last service date and by payer.', {
+    object: 'claim', filters: [f('balance', 'gt', 0), f('status', 'not_in', ['draft', 'voided', 'superseded'])], calcs: [{ id: 'age', label: 'Days since service', formula: 'DATEDIFF(TODAY(), [service_to])', format: 'days' }],
+    buckets: [{ id: 'aging', label: 'Age', source: 'calc:age', other: 'Not known', ranges: [{ label: '0–30 days', to: 31 }, { label: '31–60 days', from: 31, to: 61 }, { label: '61–90 days', from: 61, to: 91 }, { label: '91–120 days', from: 91, to: 121 }, { label: 'Over 120 days', from: 121 }] }],
+    rows: [g('payer_id')], cols: [g('bucket:aging')], measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance' }], chart: chart('stacked_bar', 'balance'),
+    columns: cols('number', 'member_id', 'payer_id', 'service_to', 'calc:age', 'total_charge', 'balance', 'status'), showDetails: true, dashboardFields: { date: 'none' }, highlights: [{ target: 'balance', op: 'gt', value: 5000, color: 'red' }],
+  }),
+  report('denial_rate', 'Denial rate', 'Billing', 'Share of paid-or-denied service lines the payer denied, by month of service.', {
+    object: 'remittance_line', rows: [g('service_date', 'month')], measures: [count('Lines answered', undefined, 'lines'), count('Denied', [f('is_denial', 'eq', true)], 'denied'), rate('rate', 'Denial rate', 'denied', 'lines')], chart: chart('line', 'rate'), dashboardFields: { date: 'service_date' },
+  }),
+  report('top_denial_reasons', 'Top denial reasons', 'Billing', 'Denials and rejections by root cause, largest first.', {
+    object: 'work_item', filters: [f('type', 'in', ['denial', 'rejection'])], rows: [g('root_cause')], measures: [count('Items'), { id: 'amount', fn: 'sum', field: 'amount', label: 'Amount at risk' }], sort: { by: 'count', dir: 'desc' }, limit: 10, chart: chart('bar'),
+    dashboardFields: { date: 'received_on' },
+  }),
+  report('days_to_payment', 'Days to payment', 'Billing', 'Days from sending a claim to the payer’s payment, by payer.', {
+    object: 'claim', filters: [f('paid_on', 'is_not_empty'), f('submitted_at', 'is_not_empty')], calcs: [{ id: 'days', label: 'Days to payment', formula: 'DATEDIFF([paid_on], [submitted_at])', format: 'days' }], rows: [g('payer_id')],
+    measures: [{ id: 'avg_days', fn: 'avg', field: 'calc:days', label: 'Average days', format: 'days', decimals: 1 }, { id: 'median_days', fn: 'median', field: 'calc:days', label: 'Median days', format: 'days', decimals: 1 }, count('Claims paid')], chart: chart('bar', 'avg_days'), dashboardFields: { date: 'paid_on' },
+  }),
+  report('unbilled_charges', 'Unbilled charges', 'Billing', 'Charges ready to bill or on hold that are not on a claim yet.', {
+    object: 'service_line', filters: [f('status', 'in', ['ready', 'held'])], rows: [g('status'), g('hold_reason')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount' }], chart: chart('bar', 'charge'),
+    columns: cols('number', 'member_id', 'service_date', 'service_code', 'units', 'charge', 'status', 'hold_reason', 'filing_deadline'), detailSort: [{ field: 'filing_deadline', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'none', careManager: 'rendering_user_id' },
+  }),
+  report('authorization_utilization', 'Authorization utilization', 'Billing', 'Units used against units authorized on current authorizations.', {
+    object: 'authorization', filters: [f('status', 'in', ['approved', 'partial'])], rows: [g('program_id'), g('payer_id')],
+    measures: [{ id: 'authorized', fn: 'sum', field: 'units_authorized', label: 'Units authorized' }, { id: 'used', fn: 'sum', field: 'units_used', label: 'Units used' }, rate('utilization', 'Used', 'used', 'authorized')], chart: chart('gauge', 'utilization'),
+    dashboardFields: { date: 'none' }, highlights: [{ target: 'utilization', op: 'gte', value: 90, color: 'red' }, { target: 'utilization', op: 'between', value: 75, value2: 90, color: 'gold' }],
+  }),
+  // ----- Productivity -----
+  report('notes_signed_on_time', 'Notes signed on time', 'Productivity', 'Signed notes per author and the share signed by their due time.', {
+    object: 'note', filters: [f('status', 'in', ['signed', 'amended'])], calcs: [{ id: 'on_time', label: 'Signed on time', formula: 'IF(ISBLANK([sign_due_at]) OR [signed_at] <= [sign_due_at], 1, 0)' }], rows: [g('author_id')],
+    measures: [count('Notes signed', undefined, 'notes'), { id: 'on_time', fn: 'sum', field: 'calc:on_time', label: 'Signed on time' }, rate('pct', 'On time', 'on_time', 'notes')], chart: chart('bar', 'pct'), dashboardFields: { date: 'service_date', careManager: 'author_id' },
+  }),
+  report('billable_units_per_staff_week', 'Billable units per staff per week', 'Productivity', 'Units on charges by the person who gave the service, week by week.', {
+    object: 'service_line', filters: [f('status', 'not_in', ['non_billable']), f('service_date', 'relative', 'last_90_days')], rows: [g('rendering_user_id')], cols: [g('service_date', 'week')], measures: [{ id: 'units', fn: 'sum', field: 'units', label: 'Units' }],
+    chart: chart('heatmap', 'units'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
+  }),
+  report('task_activity_counts', 'Activity counts', 'Productivity', 'Tasks completed by each person, by type of work.', {
+    object: 'task', filters: [f('status', 'in', ['done'])], rows: [g('assignee_id')], cols: [g('type')], measures: [count('Tasks completed')], chart: chart('stacked_bar'), dashboardFields: { date: 'completed_at', careManager: 'assignee_id' },
+  }),
+  // ----- Relationships (CRM) -----
+  report('lead_funnel', 'Lead funnel', 'Relationships', 'Leads by status, from new to converted.', { object: 'lead', rows: [g('status')], measures: [count('Leads')], chart: chart('funnel') }),
+  report('source_roi_by_campaign', 'Source results by campaign', 'Relationships', 'Leads each campaign brought in, how many converted, and the cost per converted lead.', {
+    object: 'lead', filters: [f('campaign_id', 'is_not_empty')], rows: [g('campaign_id')],
+    measures: [count('Leads', undefined, 'leads'), count('Converted', [f('status', 'in', ['converted'])], 'converted'), rate('conversion', 'Conversion rate', 'converted', 'leads'), { id: 'cost', fn: 'max', field: 'campaign_id.actual_cost', label: 'Campaign cost', format: 'currency', decimals: 0 },
+      { id: 'cost_per', fn: 'formula', formula: 'cost / converted', label: 'Cost per converted lead', format: 'currency', decimals: 0 }],
+    sort: { by: 'leads', dir: 'desc' }, chart: chart('bar', 'leads'), showTotals: false,
+  }),
+  report('leads_by_source', 'Leads by source', 'Relationships', 'Where leads come from and how many convert.', {
+    object: 'lead', rows: [g('source')], measures: [count('Leads', undefined, 'leads'), count('Converted', [f('status', 'in', ['converted'])], 'converted'), rate('conversion', 'Conversion rate', 'converted', 'leads')], sort: { by: 'leads', dir: 'desc' }, chart: chart('bar', 'leads'),
+  }),
+  report('pipeline_by_stage', 'Pipeline by stage and forecast', 'Relationships', 'Open opportunities by stage with their value and a forecast weighted by probability.', {
+    object: 'opportunity', filters: [f('stage', 'not_in', ['won', 'lost'])], calcs: [{ id: 'weighted', label: 'Weighted amount', formula: '[amount] * COALESCE([probability], 0) / 100', format: 'currency' }], rows: [g('stage')],
+    measures: [count('Opportunities'), { id: 'amount', fn: 'sum', field: 'amount', label: 'Value' }, { id: 'forecast', fn: 'sum', field: 'calc:weighted', label: 'Weighted forecast', format: 'currency', decimals: 0 }, { id: 'members', fn: 'sum', field: 'expected_members', label: 'Expected members' }],
+    chart: chart('funnel', 'amount'), columns: cols('name', 'organization_id', 'stage', 'amount', 'probability', 'close_date', 'next_step'), showDetails: true, dashboardFields: { date: 'close_date' },
+  }),
+  report('partner_leaderboard', 'Partner organization leaderboard', 'Relationships', 'Organizations that send the most referrals, and how many are accepted.', {
+    object: 'referral', filters: [f('source_organization_id', 'is_not_empty')], rows: [g('source_organization_id')],
+    measures: [count('Referrals', undefined, 'total'), count('Accepted', [f('status', 'in', ['converted'])], 'accepted'), rate('conversion', 'Accepted rate', 'accepted', 'total')], sort: { by: 'total', dir: 'desc' }, limit: 15, chart: chart('bar', 'total'), dashboardFields: { date: 'received_at' },
+  }),
+  // ----- Compliance -----
+  report('unsigned_notes_aging', 'Unsigned notes aging', 'Compliance', 'Notes still in draft or waiting for a co-signature, by how long ago the service was.', {
+    object: 'note', filters: [f('status', 'in', ['draft', 'pending_cosign'])], calcs: [{ id: 'age', label: 'Days since service', formula: 'DATEDIFF(TODAY(), [service_date])', format: 'days' }],
+    buckets: [{ id: 'aging', label: 'Age', source: 'calc:age', other: 'No service date', ranges: [{ label: '0–3 days', to: 4 }, { label: '4–7 days', from: 4, to: 8 }, { label: '8–14 days', from: 8, to: 15 }, { label: 'Over 14 days', from: 15 }] }],
+    rows: [g('author_id')], cols: [g('bucket:aging')], measures: [count('Notes')], chart: chart('stacked_bar'), columns: cols('number', 'member_id', 'type', 'status', 'service_date', 'calc:age', 'author_id'), detailSort: [{ field: 'service_date', dir: 'asc' }], showDetails: true,
+    dashboardFields: { date: 'none', careManager: 'author_id' }, highlights: [{ target: 'count', op: 'gt', value: 0, color: 'gold' }],
+  }),
+  report('consents_expiring', 'Consents expiring', 'Compliance', 'Consents that end in the next 90 days.', {
+    object: 'consent', filters: [f('expires_on', 'relative', 'next_90_days')], rows: [g('expires_on', 'month')], measures: [count('Consents')], chart: chart('column'), showDetails: true, dashboardFields: { date: 'none' },
+  }),
+  report('members_served_by_county_outside', 'Members served by county (for outside sharing)', 'Compliance', 'A count of active members by county and age band, prepared for sharing outside the agency. Small numbers are hidden.', {
+    object: 'member', filters: [f('status', 'in', ['active'])], calcs: [{ id: 'age', label: 'Age', formula: 'AGE([date_of_birth])' }], buckets: [ranges('age_band', 'Age band', 'calc:age', [0, 18, 26, 45, 65])],
+    rows: [g('county')], cols: [g('bucket:age_band')], measures: [count('Members')], chart: chart('pivot'),
+  }),
+];
+LIBRARY_REPORTS.find((r) => r.key === 'members_served_by_county_outside')!.outsideSharing = true;
+
+const SUMMARY_ITEMS = ['enrollment_trend', 'caseload_by_manager_stage', 'referrals_by_source', 'outreach_attempts_success', 'closure_reasons', 'ecm_populations_mix', 'members_by_age_band', 'claims_by_status', 'ar_aging', 'denial_rate', 'notes_signed_on_time', 'lead_funnel'];
+export const LIBRARY_PACKS: LibraryPack[] = [
+  { key: 'pack_monthly', name: 'Monthly agency summary', description: 'Last month in one document: enrollment, caseload, referrals, outreach, closures, billing and documentation.', period: 'last_month', items: SUMMARY_ITEMS },
+  { key: 'pack_quarterly', name: 'Quarterly agency summary', description: 'Last quarter in one document.', period: 'last_quarter', items: SUMMARY_ITEMS },
+  { key: 'pack_annual', name: 'Annual agency summary', description: 'Last year in one document.', period: 'last_year', items: [...SUMMARY_ITEMS, 'members_by_language', 'members_by_county', 'members_by_housing', 'partner_leaderboard'] },
+];
+
+// ----- Dashboards -----
+
+let widgetSerial = 0;
+const metric = (title: string, object: string, filters: ReportFilter[], extra: Partial<ReportDefinition> = {}, compare = false): Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'> => ({
+  id: `w${(widgetSerial += 1)}`, title, kind: 'metric', compare,
+  definition: normalizeDefinition({ object, filters, measures: [count(title)], chart: { type: 'metric' }, ...extra }),
+});
+const lib = (libraryKey: string, title?: string, type?: ChartType): Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'> => ({ id: `w${(widgetSerial += 1)}`, kind: 'report', libraryKey, ...(title ? { title } : {}), ...(type ? { chart: type } : {}) });
+const tasks = (): Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'> => ({ id: `w${(widgetSerial += 1)}`, kind: 'tasks', title: 'My next tasks' });
+
+/** Lays widgets out left to right on a 12-column grid: metrics are 3 wide and 2 tall, everything else 6 wide and 5 tall. */
+function layout(widgets: Array<Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'>>): WidgetSpec[] {
+  let x = 0;
+  let y = 0;
+  let rowHeight = 0;
+  return widgets.map((widget) => {
+    const w = widget.kind === 'metric' ? 3 : 6;
+    const h = widget.kind === 'metric' ? 2 : 5;
+    if (x + w > 12) { x = 0; y += rowHeight; rowHeight = 0; }
+    const placed = { ...widget, x, y, w, h };
+    x += w;
+    rowHeight = Math.max(rowHeight, h);
+    return placed;
+  });
+}
+const dashboard = (key: string, name: string, description: string, roles: string[], widgets: Array<Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'>>, date: string | null = null): LibraryDashboard => ({
+  key, name, description, roles, definition: { widgets: layout(widgets), filters: date ? { date } : {}, refreshSeconds: null },
+});
+
+const mine = f('care_manager_id', 'in', ['me']);
+const noDate = { dashboardFields: { date: 'none' as const } };
+const myOpenTasks = [f('assignee_id', 'in', ['me']), f('status', 'in', ['open', 'in_progress', 'waiting'])];
+
+export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
+  dashboard('home_care_manager', 'Care manager home', 'My caseload, what is due and my outreach.', ['care_manager', 'clinician', 'trainee'], [
+    metric('My open episodes', 'episode', [mine, f('stage', 'in', OPEN_STAGES)], noDate),
+    metric('Contacts due this week', 'episode', [mine, f('stage', 'in', OPEN_STAGES), f('next_contact_due', 'relative', 'this_week')], noDate),
+    metric('My assessments overdue', 'episode', [mine, f('stage', 'in', ['outreach', 'enrolled']), f('assessment_done', 'is_empty'), f('assessment_due', 'relative', 'past')], noDate),
+    metric('My overdue tasks', 'task', [...myOpenTasks, f('due_date', 'relative', 'past')], noDate),
+    tasks(),
+    { ...metric('My caseload by stage', 'episode', [mine, f('stage', 'in', OPEN_STAGES)], { rows: [g('stage')], chart: { type: 'donut' }, ...noDate }), kind: 'report' },
+    { ...metric('My outreach attempts', 'outreach_attempt', [f('staff_id', 'in', ['me'])], { rows: [g('outcome')], chart: { type: 'bar' }, dashboardFields: { date: 'attempted_at' } }), kind: 'report' },
+    lib('authorizations_expiring'),
+  ], 'last_30_days'),
+  dashboard('home_supervisor', 'Supervisor home', 'Team caseload, due work and documentation.', ['supervisor'], [
+    metric('Open episodes', 'episode', [f('stage', 'in', OPEN_STAGES)], noDate),
+    metric('Referrals to review', 'referral', [f('status', 'in', ['new', 'in_review', 'waiting'])], noDate),
+    metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
+    metric('Unsigned notes', 'note', [f('status', 'in', ['draft', 'pending_cosign'])], noDate),
+    lib('caseload_by_manager_stage'), lib('assessments_due'), lib('care_plans_due'), lib('unsigned_notes_aging'), lib('outreach_attempts_success'), tasks(),
+  ], 'this_month'),
+  dashboard('home_intake', 'Intake home', 'New referrals, first contact and eligibility.', ['intake_coordinator'], [
+    metric('New referrals', 'referral', [f('status', 'in', ['new'])], noDate),
+    metric('Referrals received in period', 'referral', [], { dashboardFields: { date: 'received_at' } }, true),
+    metric('Waiting on information', 'referral', [f('status', 'in', ['waiting'])], noDate),
+    metric('Open leads', 'lead', [f('status', 'in', ['new', 'attempting', 'contacted', 'qualified'])], noDate),
+    tasks(), lib('referrals_by_source'), lib('time_to_first_contact'), lib('eligibility_verification_coverage'),
+  ], 'this_month'),
+  dashboard('home_biller', 'Billing home', 'Charges, claims, balances and denials.', ['billing_specialist'], [
+    metric('Charges ready to bill', 'service_line', [f('status', 'in', ['ready'])], noDate),
+    metric('Charges on hold', 'service_line', [f('status', 'in', ['held'])], noDate),
+    metric('Claims rejected', 'claim', [f('status', 'in', ['rejected'])], noDate),
+    metric('Open balance', 'claim', [f('balance', 'gt', 0), f('status', 'not_in', ['draft', 'voided', 'superseded'])], { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
+    lib('claims_by_status'), lib('ar_aging'), lib('denial_rate'), lib('top_denial_reasons'), lib('unbilled_charges'), lib('days_to_payment'), tasks(),
+  ], 'this_month'),
+  dashboard('home_executive', 'Executive home', 'Enrollment, referrals, revenue and quality at a glance.', ['agency_admin', 'privacy_officer', 'auditor'], [
+    metric('Members enrolled now', 'episode', [f('stage', 'in', ['enrolled'])], noDate),
+    metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
+    metric('Referrals received in period', 'referral', [], { dashboardFields: { date: 'received_at' } }, true),
+    metric('Open balance', 'claim', [f('balance', 'gt', 0), f('status', 'not_in', ['draft', 'voided', 'superseded'])], { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
+    lib('enrollment_trend'), lib('caseload_by_manager_stage'), lib('referrals_by_source'), lib('closure_reasons'), lib('claims_by_status'), lib('ecm_populations_mix'), tasks(),
+  ], 'this_quarter'),
+  dashboard('home_community_relations', 'Community relations home', 'Leads, partners and pipeline.', ['outreach_marketing'], [
+    metric('Open leads', 'lead', [f('status', 'in', ['new', 'attempting', 'contacted', 'qualified'])], noDate),
+    metric('Leads created in period', 'lead', [], { dashboardFields: { date: 'created_at' } }, true),
+    metric('Open opportunities', 'opportunity', [f('stage', 'not_in', ['won', 'lost'])], noDate),
+    metric('Follow-ups due this week', 'organization', [f('next_follow_up', 'relative', 'this_week')], noDate),
+    tasks(), lib('lead_funnel'), lib('leads_by_source'), lib('pipeline_by_stage'), lib('partner_leaderboard'), lib('source_roi_by_campaign'),
+  ], 'this_quarter'),
+  dashboard('home_general', 'Agency overview', 'A general starting point for anyone.', [], [
+    metric('My open tasks', 'task', myOpenTasks, noDate),
+    metric('My overdue tasks', 'task', [...myOpenTasks, f('due_date', 'relative', 'past')], noDate),
+    metric('Referrals to review', 'referral', [f('status', 'in', ['new', 'in_review', 'waiting'])], noDate),
+    metric('Members enrolled now', 'episode', [f('stage', 'in', ['enrolled'])], noDate),
+    tasks(), lib('caseload_by_manager_stage'), lib('enrollment_trend'), lib('lead_funnel'),
+  ], 'this_month'),
+];
+
+/** What the library holds, for the "ready-made reports" list. */
+export function libraryCatalog() {
+  return {
+    reports: LIBRARY_REPORTS.map((r) => ({ key: r.key, name: r.name, folder: r.folder, description: r.description, object: r.definition.object })),
+    packs: LIBRARY_PACKS.map((p) => ({ key: p.key, name: p.name, description: p.description })),
+    dashboards: LIBRARY_DASHBOARDS.map((d) => ({ key: d.key, name: d.name, description: d.description, roles: d.roles })),
+  };
+}
+
+/**
+ * Adds the ready-made items an agency does not have yet. With `restore`, items the agency deleted
+ * come back too; otherwise a deleted item stays deleted. Never changes an existing item.
+ */
+export async function installLibrary(agencyId: string, by: Pick<Ctx['user'], 'id' | 'name'> | null, options: { restore?: boolean; keys?: string[] } = {}): Promise<{ reports: number; dashboards: number }> {
+  const at = now();
+  const wanted = (key: string) => !options.keys?.length || options.keys.includes(key);
+  const existing = await query<{ library_key: string; id: string; deleted: boolean }>(`select library_key, id, deleted_at is not null as deleted from report where agency_id = $1 and library_key is not null order by deleted_at nulls first`, [agencyId]);
+  const live = new Map(existing.filter((r) => !r.deleted).map((r) => [r.library_key, r.id]));
+  const everInstalled = new Set(existing.map((r) => r.library_key));
+  const folders = new Map((await query<{ id: string; name: string }>(`select id, name from report_folder where agency_id = $1`, [agencyId])).map((row) => [row.name, row.id]));
+  const folderId = async (name: string) => {
+    if (!folders.has(name)) {
+      const rows = await query<{ id: string }>(`insert into report_folder (agency_id, name, position, created_by, created_at) values ($1,$2,$3,$4,$5) returning id`, [agencyId, name, folders.size, by?.id ?? null, at]);
+      folders.set(name, rows[0]!.id);
+    }
+    return folders.get(name)!;
+  };
+  let reports = 0;
+  const insert = async (key: string, kind: 'report' | 'pack', name: string, description: string, folder: string, definition: unknown, outside = false) => {
+    if (live.has(key) || !wanted(key) || (everInstalled.has(key) && !options.restore)) return;
+    const rows = await query<{ id: string }>(
+      `insert into report (agency_id, kind, name, description, folder_id, definition, visibility, shared_roles, outside_sharing, library_key, owner_id, created_by, created_at, updated_by, updated_at)
+       values ($1,$2,$3,$4,$5,$6,'shared','{}',$7,$8,null,$9,$10,$9,$10) on conflict do nothing returning id`,
+      [agencyId, kind, name, description, await folderId(folder), JSON.stringify(definition), outside, key, by?.id ?? null, at],
+    );
+    if (!rows[0]) return;
+    live.set(key, rows[0].id);
+    reports += 1;
+    await query(`insert into report_version (agency_id, report_id, version, name, description, definition, note, saved_by, saved_by_name, saved_at) values ($1,$2,1,$3,$4,$5,'Ready-made report installed',$6,$7,$8)`,
+      [agencyId, rows[0].id, name, description, JSON.stringify(definition), by?.id ?? null, by?.name ?? 'SupportSync', at]);
+  };
+  for (const item of LIBRARY_REPORTS) await insert(item.key, 'report', item.name, item.description, item.folder, item.definition, item.outsideSharing);
+  for (const pack of LIBRARY_PACKS) {
+    await insert(pack.key, 'pack', pack.name, pack.description, 'Agency summary packs', { object: 'pack', period: pack.period, items: pack.items.map((key) => live.get(key)).filter(Boolean) });
+  }
+
+  const boards = await query<{ library_key: string; deleted: boolean }>(`select library_key, deleted_at is not null as deleted from dashboard where agency_id = $1 and library_key is not null`, [agencyId]);
+  const liveBoards = new Set(boards.filter((b) => !b.deleted).map((b) => b.library_key));
+  const everBoards = new Set(boards.map((b) => b.library_key));
+  const takenRoles = new Set((await query<{ role: string }>(`select unnest(default_roles) as role from dashboard where agency_id = $1 and deleted_at is null`, [agencyId])).map((r) => r.role));
+  let dashboards = 0;
+  for (const board of LIBRARY_DASHBOARDS) {
+    if (liveBoards.has(board.key) || !wanted(board.key) || (everBoards.has(board.key) && !options.restore)) continue;
+    const widgets = board.definition.widgets.map((widget) => (widget.libraryKey ? { ...widget, reportId: live.get(widget.libraryKey) } : widget)).filter((widget) => !widget.libraryKey || widget.reportId);
+    const roles = board.roles.filter((role) => !takenRoles.has(role));
+    const rows = await query(
+      `insert into dashboard (agency_id, name, description, definition, visibility, shared_roles, default_roles, library_key, owner_id, created_by, created_at, updated_by, updated_at)
+       values ($1,$2,$3,$4,'shared','{}',$5,$6,null,$7,$8,$7,$8) on conflict do nothing returning id`,
+      [agencyId, board.name, board.description, JSON.stringify({ ...board.definition, widgets }), roles, board.key, by?.id ?? null, at],
+    );
+    if (rows.length) { dashboards += 1; roles.forEach((role) => takenRoles.add(role)); }
+  }
+  const settings = await getSettings(agencyId);
+  if (settings.libraryVersion < LIBRARY_VERSION) await saveSettings(agencyId, { libraryVersion: LIBRARY_VERSION });
+  return { reports, dashboards };
+}
+
+/** Installs the library the first time an agency opens Reports or Home. */
+export async function ensureLibrary(ctx: Ctx): Promise<void> {
+  const settings = await getSettings(ctx.agency.id);
+  if (settings.libraryVersion >= LIBRARY_VERSION) return;
+  await installLibrary(ctx.agency.id, null);
+}

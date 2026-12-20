@@ -1,0 +1,178 @@
+// The background loop: delivers what is waiting in the outbox (with retries that back off), re-runs
+// the sending rules at the moment each message leaves, wakes snoozed conversations, warns about
+// replies that are nearly due, advances broadcasts and sends notification summaries.
+// Turned off with DISABLE_JOBS (tests and one-off scripts).
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { adapterFor } from './adapters.js';
+import { recount, tickBroadcasts } from './broadcast.js';
+import { notify, notifyMany, sendDigests } from './notify.js';
+import { loadPerson } from './people.js';
+import { MAX_ATTEMPTS, type Purpose, retryDelayMs, slaState } from './rules.js';
+import { addEvent, decide, logBlocked, publicApiUrl, unsubscribeToken } from './service.js';
+import { loadAgency, messagingSettings } from './settings.js';
+
+interface OutboxRow {
+  id: string; agency_id: string; channel: string; to: string | null; to_address: string | null; subject: string | null; body: string; status: string; kind: string | null; attempts: number;
+  meta: Record<string, unknown>; attachments: Array<{ filename: string; content_type?: string; content: string }> | null; member_id: string | null; user_id: string | null; created_by: string | null;
+}
+
+async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 'blocked', fields: { error?: string | null; providerId?: string | null; simulated?: boolean; body?: string; subject?: string | null }): Promise<void> {
+  const at = now();
+  const good = status === 'sent' || status === 'delivered';
+  await query(
+    `update outbox_message set status = $2, error = $3, provider_id = coalesce($4, provider_id), sent_at = case when $5 then $6 else sent_at end, delivered_at = case when $2 = 'delivered' then $6 else delivered_at end,
+            meta = meta || $7::jsonb, body = coalesce($8, body), subject = coalesce($9, subject), next_attempt_at = null where id = $1`,
+    [row.id, status, fields.error ?? null, fields.providerId ?? null, good, at, JSON.stringify(fields.simulated ? { simulated: true } : {}), fields.body ?? null, fields.subject ?? null]);
+  const messageId = typeof row.meta.message_id === 'string' ? row.meta.message_id : null;
+  if (messageId) {
+    await query(
+      `update msg_message set status = $2, sent_at = case when $3 then $4 else sent_at end, delivered_at = case when $2 = 'delivered' then $4 else delivered_at end,
+              reasons = case when $5::text is null then reasons else jsonb_build_array($5::text) end, meta = meta || $6::jsonb, outside_body = coalesce($7, outside_body) where id = $1`,
+      [messageId, status, good, at, good ? null : fields.error ?? null, JSON.stringify(fields.simulated ? { simulated: true } : {}), fields.body ?? null]);
+    if (!good) {
+      const author = row.created_by ?? row.user_id;
+      await notify(row.agency_id, author, { event: 'message.failed', kind: 'message', title: status === 'blocked' ? 'A message you sent was stopped' : 'A message you sent could not be delivered', body: fields.error ?? null, link: `/inbox?c=${String(row.meta.thread_id ?? '')}` });
+    }
+  }
+  const recipientId = typeof row.meta.recipient_id === 'string' ? row.meta.recipient_id : null;
+  if (recipientId) {
+    await query(`update msg_broadcast_recipient set status = $2, sent_at = case when $3 then $4 else sent_at end, reasons = case when $5::text is null then reasons else jsonb_build_array($5::text) end where id = $1`,
+      [recipientId, good ? 'sent' : status === 'blocked' ? 'skipped' : 'failed', good, at, good ? null : fields.error ?? null]);
+    if (typeof row.meta.broadcast_id === 'string') await recount(row.meta.broadcast_id);
+  }
+}
+
+async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<void> {
+  const channel = row.channel === 'sms' || row.channel === 'email' ? row.channel : null;
+  const address = row.to_address ?? row.to;
+  if (!channel || !address) return finish(row, 'failed', { error: 'This message has no address to go to.' });
+  const system = row.kind === 'optout_confirmation' || row.kind === 'help_reply' || row.meta.staff === true;
+  let body = row.body; let subject = row.subject;
+
+  if (!system) {
+    // An opt-out covers every message to the number or address, whichever part of the product queued it.
+    const out = await query(`select 1 from msg_optout where agency_id = $1 and channel = $2 and address = $3`, [row.agency_id, channel, address.toLowerCase()]);
+    if (out.length) {
+      const error = channel === 'sms' ? 'This phone number opted out by replying STOP.' : 'This email address unsubscribed.';
+      await logBlocked({ agencyId: row.agency_id, channel, address, person: null, threadId: (row.meta.thread_id as string) ?? null, messageId: (row.meta.message_id as string) ?? null, broadcastId: (row.meta.broadcast_id as string) ?? null, purpose: String(row.meta.purpose ?? row.kind ?? ''), outcome: 'blocked', reasons: [error], checks: [], userId: row.created_by });
+      return finish(row, 'blocked', { error });
+    }
+  }
+  // Messages from conversations and broadcasts are checked again now, with today's facts.
+  if (row.meta.recheck === true && typeof row.meta.person_object === 'string' && typeof row.meta.person_id === 'string') {
+    const agency = await loadAgency(row.agency_id);
+    const person = agency ? await loadPerson(row.agency_id, row.meta.person_object, row.meta.person_id) : null;
+    if (!agency || !person) return finish(row, 'blocked', { error: 'The person this message was for no longer has a record.' });
+    const built = await decide(agency, {
+      person, channel, purpose: (row.meta.purpose as Purpose) ?? 'operational', body: String(row.meta.staff_body ?? row.body), subject: (row.meta.staff_subject as string | null) ?? row.subject,
+      fromApprovedTemplate: row.meta.from_template === true, urgentReason: typeof row.meta.urgent_reason === 'string' ? row.meta.urgent_reason : undefined, recipients: Number(row.meta.recipients ?? 1),
+      excludeOutboxId: row.id, signature: (row.meta.signature as string | null) ?? null,
+    });
+    const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : [])];
+    if (built.decision.outcome === 'block' || built.connectionReason) {
+      await logBlocked({ agencyId: row.agency_id, channel, address: built.address, person, threadId: (row.meta.thread_id as string) ?? null, messageId: (row.meta.message_id as string) ?? null, broadcastId: (row.meta.broadcast_id as string) ?? null, purpose: String(row.meta.purpose ?? ''), outcome: 'blocked', reasons, checks: built.decision.checks, userId: row.created_by });
+      return finish(row, 'blocked', { error: reasons.join(' ') });
+    }
+    if (built.decision.outcome === 'hold' && built.decision.sendAt) {
+      await query(`update outbox_message set scheduled_at = $2, next_attempt_at = $2, attempts = greatest(attempts - 1, 0) where id = $1`, [row.id, built.decision.sendAt]);
+      if (typeof row.meta.message_id === 'string') await query(`update msg_message set status = 'scheduled', scheduled_at = $2, meta = meta || '{"held_for_quiet_hours": true}'::jsonb where id = $1`, [row.meta.message_id, built.decision.sendAt]);
+      return;
+    }
+    if (built.address && built.address !== address) return finish(row, 'blocked', { error: `The person’s ${channel === 'sms' ? 'phone number' : 'email address'} changed after this message was written. Send it again.` });
+    if (built.outside) { body = built.outside.body; subject = built.outside.subject; }
+  }
+  const adapter = adapterFor(channel);
+  if (!adapter) return finish(row, 'blocked', { error: `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet.` });
+  const headers = channel === 'email' && !system && row.meta.staff !== true ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }; })() : undefined;
+  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, attachments: row.attachments ?? [], statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
+  if (result.ok) return finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
+  if (result.retry && row.attempts < MAX_ATTEMPTS) {
+    await query(`update outbox_message set next_attempt_at = $2, error = $3 where id = $1`, [row.id, new Date(now().getTime() + retryDelayMs(row.attempts)), result.error]);
+    return;
+  }
+  return finish(row, 'failed', { error: result.error ?? 'The message could not be delivered.' });
+}
+
+/** Delivers messages whose time has come. Rows are leased for five minutes so two servers never send the same one. */
+export async function deliverDue(limit = 25, fetchImpl?: typeof fetch): Promise<number> {
+  const at = now();
+  const rows = await query<OutboxRow>(
+    `update outbox_message set attempts = attempts + 1, next_attempt_at = $2
+      where id in (select id from outbox_message where status = 'queued' and coalesce(next_attempt_at, scheduled_at, send_after, created_at) <= $1 order by created_at limit ${Math.floor(limit)} for update skip locked)
+      returning id, agency_id, channel, "to", to_address, subject, body, status, kind, attempts, meta, attachments, member_id, user_id, created_by`,
+    [at, new Date(at.getTime() + 5 * 60_000)]);
+  for (const row of rows) {
+    try { await deliverOne({ ...row, meta: row.meta ?? {} }, fetchImpl); }
+    catch (error) { await query(`update outbox_message set next_attempt_at = $2, error = $3 where id = $1 and status = 'queued'`, [row.id, new Date(now().getTime() + retryDelayMs(row.attempts)), error instanceof Error ? error.message.slice(0, 300) : 'Unexpected error']); }
+  }
+  return rows.length;
+}
+
+/** What a carrier says happened after it accepted a message. */
+export async function recordDeliveryStatus(providerId: string, status: 'sent' | 'delivered' | 'failed', error: string | null): Promise<boolean> {
+  const rows = await query<OutboxRow>(`select id, agency_id, channel, "to", to_address, subject, body, status, kind, attempts, meta, attachments, member_id, user_id, created_by from outbox_message where provider_id = $1 limit 1`, [providerId]);
+  const row = rows[0];
+  if (!row) return false;
+  if (row.status === 'delivered' || (row.status === status && status !== 'failed')) return true;
+  await finish({ ...row, meta: row.meta ?? {} }, status, { error });
+  return true;
+}
+
+/** Wakes snoozed conversations, warns before a reply is late, closes long-quiet conversations when the agency asks for that. */
+export async function housekeeping(): Promise<void> {
+  const at = now();
+  const woke = await query<{ id: string; agency_id: string; assignee_id: string | null; subject: string }>(`update o_conversation set snoozed_until = null, updated_at = $1 where snoozed_until <= $1 and deleted_at is null returning id, agency_id, assignee_id, subject`, [at]);
+  for (const t of woke) {
+    await addEvent(t.agency_id, t.id, 'The snooze ended.', null);
+    await notify(t.agency_id, t.assignee_id, { event: 'message.unsnoozed', kind: 'message', title: `Back in your inbox: ${t.subject}`, link: `/inbox?c=${t.id}` });
+  }
+  const waiting = await query<{ id: string; agency_id: string; assignee_id: string | null; queue_id: string | null; subject: string; waiting_since: Date; first_response_due_at: Date; notified: string | null; notified_for: string | null; waiting_key: string }>(
+    `select id, agency_id, assignee_id, queue_id, subject, waiting_since, first_response_due_at, custom->>'sla_notified' as notified, custom->>'sla_notified_for' as notified_for, waiting_since::text as waiting_key from o_conversation
+      where waiting_since is not null and first_response_due_at is not null and status <> 'closed' and deleted_at is null and merged_into_id is null order by first_response_due_at limit 500`);
+  for (const t of waiting) {
+    const sla = slaState({ waitingSince: t.waiting_since, dueAt: t.first_response_due_at, respondedAt: null }, at);
+    if (sla.state !== 'warning' && sla.state !== 'breached') continue;
+    if (t.notified_for === t.waiting_key && (t.notified === sla.state || t.notified === 'breached')) continue;
+    await query(`update o_conversation set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('sla_notified', $2::text, 'sla_notified_for', waiting_since::text) where id = $1`, [t.id, sla.state]);
+    const who = t.assignee_id ? [t.assignee_id] : t.queue_id ? ((await query<{ member_ids: string[] | null }>(`select member_ids from o_message_queue where id = $1`, [t.queue_id]))[0]?.member_ids ?? []) : [];
+    await notifyMany(t.agency_id, who, { event: 'message.sla', kind: 'message', urgent: sla.state === 'breached', title: sla.state === 'breached' ? `Reply overdue: ${t.subject}` : `Reply due in ${Math.max(1, sla.minutesLeft ?? 0)} min: ${t.subject}`, link: `/inbox?c=${t.id}` });
+    if (sla.state === 'breached') await addEvent(t.agency_id, t.id, 'The reply target for this conversation has passed.', null);
+  }
+  const agencies = await query<{ id: string; name: string; phone: string | null; settings: Record<string, unknown> }>(`select id, name, phone, settings from agency where settings->'messaging'->>'autoCloseDays' is not null`);
+  for (const a of agencies) {
+    const days = Number(messagingSettings(a).autoCloseDays);
+    if (!days || days < 1) continue;
+    const closed = await query<{ id: string }>(`update o_conversation set status = 'closed', closed_at = $2, waiting_since = null where agency_id = $1 and status = 'pending' and deleted_at is null and coalesce(last_message_at, created_at) < $3 returning id`, [a.id, at, new Date(at.getTime() - days * 86400_000)]);
+    for (const c of closed) await addEvent(a.id, c.id, `Closed automatically after ${days} days with no reply.`, null);
+  }
+  await query(`delete from msg_presence where at < $1`, [new Date(at.getTime() - 10 * 60_000)]);
+}
+
+let timers: NodeJS.Timeout[] = [];
+const TICK_SECONDS = 5;
+
+export function startSender(log: { warn: (o: object, m: string) => void }): void {
+  if (timers.length) return;
+  let busy = false; let slowBusy = false; let lastDigest = 0;
+  const guard = (name: string, run: () => Promise<unknown>) => run().catch((error) => { if (!/does not exist/.test(String(error))) log.warn({ err: String(error) }, `messaging job failed: ${name}`); });
+  timers.push(setInterval(() => {
+    if (busy) return;
+    busy = true;
+    void guard('deliver', async () => { await tickBroadcasts(TICK_SECONDS); await deliverDue(); }).finally(() => { busy = false; });
+  }, TICK_SECONDS * 1000));
+  timers.push(setInterval(() => {
+    if (slowBusy) return;
+    slowBusy = true;
+    void guard('housekeeping', async () => {
+      await housekeeping();
+      if (Date.now() - lastDigest > 10 * 60_000) { lastDigest = Date.now(); await sendDigests(); }
+    }).finally(() => { slowBusy = false; });
+  }, 60_000));
+  for (const t of timers) t.unref();
+}
+
+export function stopSender(): void {
+  for (const t of timers) clearInterval(t);
+  timers = [];
+}

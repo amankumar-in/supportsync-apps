@@ -75,7 +75,7 @@ defineObject({
     pick('folder', 'Folder', 'template_folder'), pick('scope', 'Who can use it', 'template_scope', { default: 'team' }),
     text('subject', 'Email subject', { maxLength: 200 }), area('body', 'Message', { required: true, searchable: true }),
     text('shortcut', 'Shortcut', { maxLength: 30, help: 'Type / and this word in the reply box to insert the template.' }),
-    bool('approved', 'Approved for sending outside the secure inbox', { default: false, help: 'Texts and emails that leave the secure inbox use approved templates.' }), user('approved_by', 'Approved by', { readOnly: true }),
+    bool('approved', 'Approved for sending outside the secure inbox', { default: false, readOnly: true, help: 'Texts and emails that leave the secure inbox use approved templates.' }), user('approved_by', 'Approved by', { readOnly: true }),
     bool('active', 'In use', { default: true }), num('use_count', 'Times used', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'channel', 'purpose', 'language', 'variant_of_id', 'folder', 'scope', 'shortcut', 'subject', 'body', 'approved', 'active'] }],

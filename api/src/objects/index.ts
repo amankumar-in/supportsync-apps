@@ -4,3 +4,8 @@ import './crm.js';
 import './care.js';
 import './billing.js';
 import './eligibility.js';
+import './scheduling.js';
+import './clinical.js';
+import './messaging.js';
+import './reports.js';
+import './documents.js';

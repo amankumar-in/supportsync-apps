@@ -12,4 +12,10 @@ export async function moduleRoutes(app: FastifyInstance) {
   await app.register(crmRoutes);
   await app.register(eligibilityRoutes);
   await app.register((await import('./billing.js')).billingRoutes);
+  await app.register((await import('./workflow.js')).workflowRoutes);
+  await app.register((await import('./calendar.js')).calendarRoutes);
+  await app.register((await import('./clinical.js')).clinicalRoutes);
+  await app.register((await import('./messaging.js')).messagingRoutes);
+  await app.register((await import('./reports.js')).reportRoutes);
+  await app.register((await import('./documents.js')).documentRoutes);
 }

@@ -26,12 +26,14 @@
     "pdf-lib": "^1.17.1",
     "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
+    "ssh2-sftp-client": "^13.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.23.1",
+    "@types/ssh2-sftp-client": "^9.0.6",
     "drizzle-kit": "^0.31.11",
     "tsx": "^4.23.16",
     "typescript": "~6.0.3",

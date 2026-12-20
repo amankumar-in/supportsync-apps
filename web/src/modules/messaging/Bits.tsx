@@ -1,0 +1,64 @@
+// Small pieces used across the communication screens.
+import { ClockCircleOutlined, LockOutlined, MailOutlined, MessageOutlined, PaperClipOutlined, PushpinOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { Select, Spin, Tag, Tooltip } from 'antd';
+import { useState, type ReactNode } from 'react';
+import { API_URL } from '../../config';
+import { activeAgency, api } from '../../lib/api';
+import { type Attachment, type Channel, CHANNEL_LABELS, fileSize, mentionParts, slaText, type Thread } from './data';
+
+export const channelIcon = (channel: string | null | undefined): ReactNode =>
+  channel === 'sms' ? <MessageOutlined /> : channel === 'email' ? <MailOutlined /> : channel === 'secure' ? <LockOutlined /> : channel === 'note' ? <PushpinOutlined /> : null;
+
+export function ChannelTag({ channel }: { channel: string | null | undefined }) {
+  if (!channel || !CHANNEL_LABELS[channel]) return null;
+  return <Tag className="msg-channel-tag" icon={channelIcon(channel as Channel)} variant="filled">{CHANNEL_LABELS[channel]}</Tag>;
+}
+
+export function SlaTag({ sla }: { sla: Thread['sla'] }) {
+  const s = slaText(sla);
+  if (!s) return null;
+  return <Tag color={s.color} icon={<ClockCircleOutlined />} className="msg-sla-tag">{s.text}</Tag>;
+}
+
+/** Message text with line breaks kept and @mentions highlighted. */
+export function BodyText({ text }: { text: string }) {
+  return <span className="msg-body-text">{mentionParts(text).map((part, i) => (part.mention ? <span key={i} className="msg-mention">{part.text}</span> : <span key={i}>{part.text}</span>))}</span>;
+}
+
+export const fileUrl = (id: string) => `${API_URL}/api/messaging/files/${id}${activeAgency.get() ? `?agency=${activeAgency.get()}` : ''}`;
+
+export function Attachments({ items }: { items: Attachment[] }) {
+  if (!items?.length) return null;
+  return (
+    <span className="msg-attachments">
+      {items.map((a) => (
+        <a key={a.id} className="msg-attachment" href={fileUrl(a.id)} target="_blank" rel="noreferrer"><PaperClipOutlined /> <span className="msg-attachment-name">{a.name}</span> <span className="msg-quiet">{fileSize(a.size)}</span></a>
+      ))}
+    </span>
+  );
+}
+
+export interface PersonChoice { object: string; id: string; name: string }
+const OBJECT_WORD: Record<string, string> = { member: 'Member', member_contact: 'Helper', contact: 'Contact', lead: 'Lead' };
+
+/** Search members, helpers, contacts and leads the person may see. */
+export function PersonPicker({ value, onChange, placeholder, id, autoFocus }: { value?: PersonChoice | null; onChange?: (value: PersonChoice | null) => void; placeholder?: string; id?: string; autoFocus?: boolean }) {
+  const [term, setTerm] = useState('');
+  const { data, isFetching } = useQuery({ queryKey: ['messaging', 'people', term], queryFn: () => api<{ groups: Array<{ object: string; label: string; results: Array<{ id: string; name: string }> }> }>(`/api/messaging/people?q=${encodeURIComponent(term)}`), staleTime: 15_000 });
+  const options = (data?.groups ?? []).map((g) => ({ label: g.label, options: g.results.map((r) => ({ value: `${g.object}:${r.id}`, label: r.name })) }));
+  return (
+    <Select id={id} autoFocus={autoFocus} className="ss-full" showSearch={{ filterOption: false, onSearch: setTerm }} allowClear placeholder={placeholder ?? 'Search by name'}
+      value={value ? { value: `${value.object}:${value.id}`, label: `${value.name} (${OBJECT_WORD[value.object] ?? 'Person'})` } : undefined} labelInValue options={options}
+      notFoundContent={isFetching ? <Spin size="small" /> : 'Nobody found'}
+      onChange={(next: { value: string; label: ReactNode } | undefined) => {
+        if (!next) return onChange?.(null);
+        const [object, recordId] = next.value.split(':') as [string, string];
+        onChange?.({ object, id: recordId, name: String(next.label) });
+      }} />
+  );
+}
+
+export function Hint({ title, children }: { title: string; children: ReactNode }) {
+  return <Tooltip title={title}><span>{children}</span></Tooltip>;
+}

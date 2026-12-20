@@ -146,3 +146,5 @@
   .elig-print-notice { border: 2px solid #000; padding: 6pt; font-weight: 700; }
   .elig-print-foot { margin-top: 12pt; font-size: 9pt; color: #333; }
 }
+.elig-covered { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.elig-covered .ant-tag { margin: 0; }

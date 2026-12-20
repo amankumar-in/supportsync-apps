@@ -12,6 +12,8 @@ export const specialPermissions = [
   { key: 'data.import', group: 'Data', label: 'Import records from files' },
   { key: 'data.bulk_edit', group: 'Data', label: 'Change many records at once' },
   { key: 'data.restore', group: 'Data', label: 'See and restore deleted records' },
+  { key: 'scheduling.override_conflicts', group: 'Scheduling', label: 'Book over a conflict (double booking, time off, outside working hours) after giving a reason' },
+  { key: 'scheduling.manage_others', group: 'Scheduling', label: 'Manage other people’s calendars, working hours and time off' },
   { key: 'notes.sign', group: 'Clinical', label: 'Sign notes and assessments' },
   { key: 'notes.cosign', group: 'Clinical', label: 'Review and co-sign other people’s notes' },
   { key: 'notes.amend_signed', group: 'Clinical', label: 'Add amendments to signed notes' },

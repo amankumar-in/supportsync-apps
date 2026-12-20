@@ -1,0 +1,101 @@
+// Calls to the clinical documentation server routes (contract: docs/api/clinical.md) and the shapes they return.
+import { keepPreviousData, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { api } from '../../lib/api';
+import { useMeta } from '../../lib/meta';
+import type { RecordRow } from '../../lib/types';
+import type { Answers, DefinitionDiff, FormDefinition, FormEvaluation, PrintPayload } from './forms-eval';
+
+const BASE = '/api/clinical';
+export const cGet = <T,>(path: string) => api<T>(`${BASE}${path}`);
+export const cPost = <T,>(path: string, json: unknown = {}) => api<T>(`${BASE}${path}`, { json });
+export const cPatch = <T,>(path: string, json: unknown = {}) => api<T>(`${BASE}${path}`, { json, method: 'PATCH' });
+export const cPut = <T,>(path: string, json: unknown = {}) => api<T>(`${BASE}${path}`, { json, method: 'PUT' });
+
+/** The server writes its messages for users, so they are shown as they are. */
+export const errorText = (e: unknown, fallback = 'Something went wrong. Please try again.') => (e instanceof Error && e.message ? e.message : fallback);
+
+/** Reads one clinical route. Every key starts with "clinical" so one call refreshes all of them after a change. */
+export function useClinical<T>(key: unknown[], path: string | null | undefined, options: { keep?: boolean; refetchInterval?: number } = {}): UseQueryResult<T> {
+  return useQuery({
+    queryKey: ['clinical', ...key], queryFn: () => cGet<T>(path!), enabled: Boolean(path), retry: false,
+    ...(options.keep ? { placeholderData: keepPreviousData } : {}), ...(options.refetchInterval ? { refetchInterval: options.refetchInterval } : {}),
+  });
+}
+
+/** After a change: reload clinical screens and the generic record lists that show the same rows. */
+export function useRefreshClinical() {
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: ['clinical'] });
+    for (const key of ['records', 'record', 'aggregate', 'related-counts', 'history', 'activity']) void client.invalidateQueries({ queryKey: [key] });
+  };
+}
+
+/** Today's date (YYYY-MM-DD) in the agency's time zone. */
+export function useToday(): string {
+  const { meta } = useMeta();
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: meta.agency.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+  catch { return new Date().toISOString().slice(0, 10); }
+}
+
+// ----- Forms -----
+export interface FormRow extends RecordRow {
+  key: string; name: string; category: string; status: 'draft' | 'published' | 'retired'; description: string | null; note_types: string[] | null; languages: string[] | null;
+  who_may_fill: string[] | null; published_version: number | null; published_at: string | null; standard: boolean | null; locked_content: boolean | null; wording_pending: boolean | null;
+  license_status: string | null; license_note: string | null; license_confirm_needed: boolean | null; license_confirmed_at: string | null; license_reference: string | null;
+  source_name: string | null; source_edition: string | null; min_age: number | null; max_age: number | null; draft?: FormDefinition | null;
+}
+export interface FormVersionRow { id: string; version: number; published_at: string; published_by: string | null; change_note: string | null; retired_on: string | null; checksum: string }
+export interface FormDetail { form: FormRow; versions: FormVersionRow[]; problems: string[]; wordingPending: string[]; missingTranslations: string[] | number | Record<string, unknown> }
+export interface FormCompare { from: number | string; to: number | string; diff: DefinitionDiff }
+
+export interface ResponseRow extends RecordRow {
+  number: string; form_id: string; form_key: string; form_name: string; category: string; version: number | null; member_id: string; episode_id: string | null;
+  status: 'draft' | 'completed' | 'signed' | 'amended'; language: string; fill_source: string; administered_on: string | null; due_date: string | null; answers: Answers;
+  scores: Record<string, unknown> | null; alerts: Array<{ key: string; severity: string; message: string; flag?: string | null }> | null; flags: string[] | null; outcome: string | null;
+  total_score: number | null; score_band: string | null; stop_reason: string | null; practice_mode: boolean | null; verified: boolean | null; verified_at: string | null;
+  completed_at: string | null; signed_at: string | null; signer_name: string | null; signer_credentials: string | null; review_status: string; review_comment: string | null;
+  prior_response_id: string | null; is_reassessment: boolean | null; amendments: Array<{ at: string; by?: string; by_name?: string; reason: string; text: string }> | null;
+  link_expires_at: string | null; link_used_at: string | null; sensitive: boolean | null; note_id: string | null;
+  override: Record<string, unknown> | null;
+}
+export interface TaskRef { id: string; subject?: string; priority?: string; due_date?: string | null; owner_id?: string | null; _name?: string | null }
+export interface ResponseView { response: ResponseRow; definition: FormDefinition; evaluation: FormEvaluation | null; watermark: string | null; tasks?: TaskRef[]; needsSignature?: boolean; prior?: ResponseRow }
+export interface ScorePoint { id?: string; administered_on: string; total_score: number | null; score_band: string | null; outcome: string | null }
+export type ResponsePrint = PrintPayload;
+
+// ----- Chart -----
+export interface ChartScreening { form_key: string; form_name: string; id: string; administered_on: string | null; total_score: number | null; score_band: string | null; outcome: string | null; status: string; flags?: string[] | null; [key: string]: unknown }
+export interface ChartFlag { flag?: string; key?: string; label?: string; message?: string; severity?: string; response_id?: string; form_name?: string; on?: string; [key: string]: unknown }
+export interface ChartView {
+  member: { id: string; name: string; date_of_birth: string | null; age: number | null };
+  problems: { active: RecordRow[]; resolved: RecordRow[]; primary: RecordRow | null };
+  medications: { active: RecordRow[]; stopped: RecordRow[] };
+  allergies: { list: RecordRow[]; noKnownAllergies: boolean; recorded: boolean };
+  vitals: { latest: RecordRow | null; recent: RecordRow[] };
+  immunizations: RecordRow[]; transitions: RecordRow[]; labs: RecordRow[]; consents: RecordRow[]; screenings: ChartScreening[]; flags: ChartFlag[];
+  icd10: { fullSetLoaded: boolean; importedCodes: number; release: string | null; starterCodes: number; message: string };
+}
+export const useChart = (memberId: string | undefined) => useClinical<ChartView>(['chart', memberId], memberId ? `/members/${memberId}/chart` : null);
+
+// ----- Settings and reference -----
+export interface ClinicalSettings {
+  noteLateEntryHours: number; noteSignDueHours: number; cosignRoles: string[]; cosignNoteTypes: string[]; copyForwardFields: string[]; draftVersionMinutes: number;
+  carePlanReviewMonths: number; carePlanRequiresAssessment: boolean; consentReminderDays: number; verbalConsentAccepted: boolean; housingConsentRequired: boolean;
+  transitionFollowUpDays: number; referralStaleDays: number; referralFollowUpDays: number; screeningDesignated: boolean; reassessmentMonths: number | null; consentChecklist: string[];
+}
+export interface SettingsView { settings: ClinicalSettings; info: Record<string, { label: string; confirmed: boolean; source: string }>; defaults: ClinicalSettings }
+export const useClinicalSettings = () => useClinical<SettingsView>(['settings'], '/settings');
+export interface ReferenceView {
+  ascmiForms: Record<string, { number: string; edition: string; permissions: string[] }>; carePlanDomains: Array<{ key: string; label: string }>; disclosureCategories: string[];
+  loopClosureReasons: Record<string, string>; screeningOverride: { practitionerTypes: string[]; counterparts: string; reasons: Record<string, { text: string; result: string }> };
+}
+export const useClinicalReference = () => useClinical<ReferenceView>(['reference'], '/reference');
+
+/** A member's open episodes first, for pickers on notes, forms and care plans. */
+export function useMemberEpisodes(memberId: string | undefined) {
+  return useQuery({
+    queryKey: ['records', 'episode', 'for-member', memberId], enabled: Boolean(memberId),
+    queryFn: () => api<{ records: RecordRow[] }>(`/api/o/episode/query`, { json: { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 50 } }).then((r) => r.records),
+  });
+}

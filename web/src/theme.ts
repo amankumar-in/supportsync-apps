@@ -29,7 +29,6 @@ export function buildTheme(primaryColor: string | undefined, dark: boolean, comp
     cssVar: { key: 'ss' },
     token: {
       colorPrimary: brand,
-      colorInfo: brand,
       ...tints,
       borderRadius: 6,
       fontFamily: "'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",

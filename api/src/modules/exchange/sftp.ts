@@ -1,0 +1,142 @@
+// Secure file transfer (SFTP) with a plan. The address and user name are saved on the connection
+// record. The password or private key is never saved in the database: the record holds only the
+// NAME of a server setting (an environment variable starting EXCHANGE_SFTP_), and the value is read
+// from the server's environment at the moment of connecting.
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import SftpClient from 'ssh2-sftp-client';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, conflict } from '../../lib/errors.js';
+import { getRecord, updateRecord } from '../../platform/engine.js';
+import type { RecordRow } from '../../platform/types.js';
+
+export interface RemoteFile { name: string; size: number; modifiedAt: number }
+/** The few things this module needs from an SFTP session. Tests replace it with a fake. */
+export interface Transfer {
+  list(folder: string): Promise<RemoteFile[]>;
+  get(remotePath: string): Promise<Buffer>;
+  put(data: Buffer, remotePath: string): Promise<void>;
+  exists(remotePath: string): Promise<boolean>;
+  close(): Promise<void>;
+}
+export interface ConnectionSettings { host: string; port: number; username: string; auth: 'password' | 'key'; secret: string; hostFingerprint?: string | null }
+type Connector = (settings: ConnectionSettings) => Promise<Transfer>;
+
+const normalizeFingerprint = (text: string) => text.trim().replace(/^SHA256:/i, '').replace(/=+$/, '').replace(/:/g, '');
+
+const realConnector: Connector = async (settings) => {
+  const client = new SftpClient();
+  const expected = settings.hostFingerprint ? normalizeFingerprint(settings.hostFingerprint) : null;
+  await client.connect({
+    host: settings.host, port: settings.port, username: settings.username, readyTimeout: 15_000, retries: 0,
+    ...(settings.auth === 'key' ? { privateKey: settings.secret.includes('BEGIN') ? settings.secret : Buffer.from(settings.secret, 'base64').toString('utf8') } : { password: settings.secret }),
+    ...(expected ? {
+      hostVerifier: (key: Buffer) => {
+        const hash = createHash('sha256').update(key);
+        const copy = hash.copy();
+        return hash.digest('base64').replace(/=+$/, '') === expected || copy.digest('hex').toLowerCase() === expected.toLowerCase();
+      },
+    } : {}),
+  });
+  return {
+    list: async (folder) => (await client.list(folder)).filter((f) => f.type === '-').map((f) => ({ name: f.name, size: f.size, modifiedAt: f.modifyTime })),
+    get: async (remotePath) => (await client.get(remotePath)) as Buffer,
+    put: async (data, remotePath) => { await client.put(data, remotePath); },
+    exists: async (remotePath) => Boolean(await client.exists(remotePath)),
+    close: async () => { await client.end(); },
+  };
+};
+let connector: Connector = realConnector;
+/** For tests: replace the real SFTP client. Pass null to restore it. */
+export const setSftpConnector = (next: Connector | null) => { connector = next ?? realConnector; };
+
+const remoteJoin = (folder: string | null | undefined, name: string) => path.posix.join(folder?.trim() || '.', name);
+
+/** Whether the server holds the secret a connection names. Never returns the value. */
+export const secretIsSet = (name: unknown): boolean => typeof name === 'string' && /^EXCHANGE_SFTP_[A-Z0-9_]+$/.test(name) && Boolean(process.env[name]);
+
+function settingsOf(record: RecordRow): ConnectionSettings {
+  const name = String(record.secret_name ?? '');
+  if (!secretIsSet(name)) throw badRequest(`The server setting ${name || '(not named)'} is not set, so this connection cannot sign in. Ask SupportSync staff to add it on the server.`);
+  return { host: String(record.host), port: Number(record.port ?? 22), username: String(record.username), auth: record.auth === 'key' ? 'key' : 'password', secret: process.env[name]!, hostFingerprint: (record.host_fingerprint as string | null) ?? null };
+}
+
+/** Plain words for the usual ways an SFTP connection fails. Never includes the secret. */
+function explain(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  if (/authentication|All configured authentication methods failed/i.test(text)) return 'The server refused the user name, password or key.';
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(text)) return 'The server address could not be found.';
+  if (/ECONNREFUSED/i.test(text)) return 'The server refused the connection on that port.';
+  if (/timed? ?out|ETIMEDOUT/i.test(text)) return 'The server did not answer in time.';
+  if (/host.*verif|Host denied/i.test(text)) return 'The server’s fingerprint does not match the one on record. Do not send anything until the plan confirms the new fingerprint.';
+  if (/No such file|ENOENT/i.test(text)) return 'The folder does not exist on the server.';
+  if (/Permission denied|EACCES/i.test(text)) return 'The server did not allow access to the folder.';
+  return 'The connection failed.';
+}
+
+export async function connectionFor(ctx: Ctx, payerId: string): Promise<RecordRow | null> {
+  const [row] = await query<{ id: string }>(`select id from o_exchange_connection where agency_id = $1 and payer_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active' order by created_at limit 1`, [ctx.agency.id, payerId]);
+  return row ? getRecord(ctx, 'exchange_connection', row.id, { system: true }) : null;
+}
+
+async function withTransfer<T>(record: RecordRow, run: (t: Transfer) => Promise<T>): Promise<T> {
+  const settings = settingsOf(record);
+  let transfer: Transfer;
+  try { transfer = await connector(settings); } catch (error) { throw badRequest(explain(error)); }
+  try { return await run(transfer); } catch (error) {
+    if (error instanceof Error && 'status' in error) throw error;
+    throw badRequest(explain(error));
+  } finally { await transfer.close().catch(() => undefined); }
+}
+
+/** Signs in and lists both folders. The result is saved on the connection so the screen can show it. */
+export async function testConnection(ctx: Ctx, id: string): Promise<{ ok: boolean; message: string; inboundFiles: number | null }> {
+  const record = await getRecord(ctx, 'exchange_connection', id, { system: true });
+  let outcome: { ok: boolean; message: string; inboundFiles: number | null };
+  try {
+    outcome = await withTransfer(record, async (t) => {
+      const inbound = record.inbound_folder ? await t.list(String(record.inbound_folder)) : null;
+      if (record.outbound_folder) await t.list(String(record.outbound_folder));
+      return { ok: true, message: `Connected. ${inbound ? `${inbound.length} file${inbound.length === 1 ? '' : 's'} in the plan’s folder.` : 'No inbound folder is set.'}`, inboundFiles: inbound?.length ?? null };
+    });
+  } catch (error) {
+    outcome = { ok: false, message: error instanceof Error ? error.message : 'The connection failed.', inboundFiles: null };
+  }
+  await updateRecord(ctx, 'exchange_connection', id, { last_tested_at: now().toISOString(), last_test_ok: outcome.ok, last_test_message: outcome.message.slice(0, 250) }, { system: true });
+  return outcome;
+}
+
+/** Lists and downloads the files in the plan's folder that have not been fetched before (by name, size and date). */
+export async function pullFiles(ctx: Ctx, connection: RecordRow, options: { nameContains?: string | null } = {}): Promise<Array<{ name: string; remotePath: string; data: Buffer }>> {
+  const folder = String(connection.inbound_folder ?? '').trim();
+  if (!folder) throw badRequest('This connection has no folder to collect files from. Add the folder the plan puts files in.');
+  const already = new Set((await query<{ remote_path: string }>(`select remote_path from o_exchange_file where agency_id = $1 and payer_id = $2 and direction = 'inbound' and remote_path is not null`, [ctx.agency.id, connection.payer_id])).map((r) => r.remote_path));
+  const files = await withTransfer(connection, async (t) => {
+    const out: Array<{ name: string; remotePath: string; data: Buffer }> = [];
+    for (const f of (await t.list(folder)).sort((a, b) => a.modifiedAt - b.modifiedAt)) {
+      if (!/\.(csv|xlsx|txt)$/i.test(f.name)) continue;
+      if (options.nameContains && !f.name.toLowerCase().includes(options.nameContains.toLowerCase())) continue;
+      const remotePath = `${remoteJoin(folder, f.name)}#${f.size}-${f.modifiedAt}`;
+      if (already.has(remotePath)) continue;
+      out.push({ name: f.name, remotePath, data: await t.get(remoteJoin(folder, f.name)) });
+      if (out.length >= 25) break;
+    }
+    return out;
+  });
+  await updateRecord(ctx, 'exchange_connection', connection.id, { last_pull_at: now().toISOString() }, { system: true });
+  return files;
+}
+
+/** Puts a file in the plan's folder. A file of the same name already there is never overwritten. */
+export async function pushFile(connection: RecordRow, fileName: string, data: Buffer): Promise<string> {
+  const folder = String(connection.outbound_folder ?? '').trim();
+  if (!folder) throw badRequest('This connection has no folder to send files to. Add the folder the plan gave you for your files.');
+  const remotePath = remoteJoin(folder, fileName);
+  return withTransfer(connection, async (t) => {
+    if (await t.exists(remotePath)) throw conflict(`A file named ${fileName} is already in the plan’s folder. It was not overwritten.`);
+    await t.put(data, remotePath);
+    return remotePath;
+  });
+}

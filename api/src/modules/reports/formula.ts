@@ -272,7 +272,8 @@ export function compileSql(node: Node, env: SqlEnv): SqlPart {
         }
       }
       case 'call': {
-        const args = n.args.map(go);
+        // The unit of DATEDIFF is read as a word, not as a value, so it is not compiled.
+        const args = (n.name === 'DATEDIFF' ? n.args.slice(0, 2) : n.args).map(go);
         const spec = FUNCTIONS[n.name]!;
         if (spec.summary) fail(`${n.name} can only be used in a summary formula.`);
         switch (n.name) {

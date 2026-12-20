@@ -184,7 +184,8 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/clinical/transitions/:id/acknowledge', async (request) => health.acknowledgeTransition(await requireMember(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/clinical/transitions/:id/follow-up', async (request) => health.recordTransitionFollowUp(await requireMember(request), id.parse(request.params).id, z.object({ doneOn: day.optional(), how: z.string().max(200).nullish(), noteId: z.uuid().nullish(), pcpVisitOn: day.nullish() }).parse(request.body ?? {})));
   app.get('/api/clinical/erx/status', async (request) => health.erxStatus(await requireMember(request)));
-  app.post('/api/clinical/erx/prescriptions', async (request) => { await requireMember(request); return health.doseSpotAdapter.launchUrl(await requireMember(request), ''); });
+  // Always answers "not connected" (501). No prescription is ever created, sent or simulated here.
+  app.post('/api/clinical/erx/prescriptions', async (request) => health.doseSpotAdapter.launchUrl(await requireMember(request), ''));
 
   // ----- Consents and disclosures -----
   app.post('/api/clinical/consents/ascmi-form', async (request) => { await requireMember(request); return consents.ascmiChoice(z.object({ managed_care: z.boolean().optional(), bh_services: z.boolean().optional(), ji_prerelease: z.boolean().optional() }).parse(request.body)); });

@@ -76,6 +76,7 @@ export async function saveProcess(ctx: Ctx, id: string | null, input: { key?: st
     [row] = await query<ProcessRow>(`insert into approval_process (agency_id, key, name, description, object, enabled, body, created_at, created_by, updated_at, updated_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$8,$9) returning *`, [ctx.agency.id, key, input.name, input.description ?? null, input.object, input.enabled ?? true, JSON.stringify(body), at, ctx.user.id]);
   }
   forgetProcesses(ctx.agency.id);
+  wrap(input.object);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'approval_process', recordId: row!.id, recordLabel: row!.name, summary: `${id ? 'Changed' : 'Created'} the approval process ${row!.name}`, ip: ctx.ip });
   return row!;
 }
@@ -220,7 +221,9 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a instanceof Date ?
 /** Runs inside every save (see installApprovalLocks). Throws when the save touches a locked field or passes a gate without approval. */
 export async function assertNotLocked(hook: HookContext, object: string, next: Record<string, unknown>, existing: RecordRow | null): Promise<void> {
   if (!existing || hook.userId === SYSTEM_USER_ID) return;
-  const processes = await processesFor(hook.agencyId, object, hook.query);
+  let processes: ProcessRow[];
+  // Before the approval tables exist there is nothing that could be locked.
+  try { processes = await processesFor(hook.agencyId, object); } catch { return; }
   if (!processes.length) return;
   const changed = Object.keys(next).filter((key) => next[key] !== undefined && !sameValue(next[key], existing[key] ?? (existing.custom as Record<string, unknown> | undefined)?.[key]));
   if (!changed.length) return;
@@ -238,21 +241,31 @@ export async function assertNotLocked(hook: HookContext, object: string, next: R
   }
 }
 
-let locksInstalled = false;
-/** Adds the lock check in front of every record type's own save rules. Safe to call more than once. */
-export function installApprovalLocks(): void {
-  if (locksInstalled) return;
-  locksInstalled = true;
-  for (const def of allObjects()) {
-    const own = def.hooks?.beforeSave;
-    def.hooks = {
-      ...def.hooks,
-      beforeSave: async (hook, next, existing) => {
-        await assertNotLocked(hook, def.key, next, existing);
-        if (own) await own(hook, next, existing);
-      },
-    };
-  }
+const wrapped = new Set<string>();
+
+function wrap(object: string): void {
+  const def = getObject(object);
+  if (!def || wrapped.has(object)) return;
+  wrapped.add(object);
+  const own = def.hooks?.beforeSave;
+  def.hooks = {
+    ...def.hooks,
+    beforeSave: async (hook, next, existing) => {
+      await assertNotLocked(hook, def.key, next, existing);
+      if (own) await own(hook, next, existing);
+    },
+  };
+}
+
+/**
+ * Puts the lock check in front of a record type's own save rules. Only record types that have an approval
+ * process (in any agency) are touched, plus those that already had save rules, where the check changes nothing else.
+ * Called at start-up, whenever a process is saved, and once a minute by the scheduler. Safe to call again.
+ */
+export async function installApprovalLocks(): Promise<void> {
+  for (const def of allObjects()) if (def.hooks?.beforeSave) wrap(def.key);
+  const rows = await query<{ object: string }>(`select distinct object from approval_process`).catch(() => []);
+  for (const row of rows) wrap(row.object);
 }
 
 // ---------- Starter processes ----------
@@ -286,6 +299,7 @@ export async function installStarterApprovals(agencyId: string): Promise<{ creat
     const fields = new Set([...def.fields.map((f) => f.key), 'owner_id']);
     const body = { ...starter.body, lockFields: starter.body.lockFields.filter((f) => f === '*' || fields.has(f)) };
     const rows = await query<{ id: string }>(`insert into approval_process (agency_id, key, name, description, object, enabled, body, created_at, created_by, updated_at, updated_by) values ($1,$2,$3,$4,$5,true,$6,$7,$8,$7,$8) on conflict (agency_id, key) do nothing returning id`, [agencyId, starter.key, starter.name, starter.description, starter.object, JSON.stringify(checkProcess(starter.object, body)), now(), SYSTEM_USER_ID]);
+    wrap(starter.object);
     if (rows[0]) created.push(starter.key);
   }
   forgetProcesses(agencyId);

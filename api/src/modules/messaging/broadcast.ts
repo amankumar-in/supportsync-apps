@@ -1,0 +1,149 @@
+// Broadcasts: one templated message to a filtered list of members, contacts or leads. The list comes
+// from the record engine's filters (so the sender only reaches records their role can see), every
+// person is checked against the sending rules, and the report before sending says how many will be
+// skipped and why. Sending is throttled and each person's result is kept.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { AgencyRow, Ctx } from '../../lib/context.js';
+import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { createRecord, listRecords, type ListOptions } from '../../platform/engine.js';
+import { adapterFor } from './adapters.js';
+import { notify } from './notify.js';
+import { loadPerson, type PersonObject } from './people.js';
+import type { Purpose } from './rules.js';
+import { decide, logBlocked, missingText, renderFor, templatesFor, type TemplateRow } from './service.js';
+import { loadAgency } from './settings.js';
+
+export interface BroadcastInput { name?: string; audience: 'member' | 'contact' | 'lead'; channel: 'sms' | 'email'; templateId: string; filters?: ListOptions['filters']; match?: 'and' | 'or'; q?: string; throttlePerMinute?: number; scheduledAt?: string | null }
+export const BROADCAST_LIMIT = 5000;
+
+async function audience(ctx: Ctx, input: BroadcastInput): Promise<Array<{ id: string; name: string }>> {
+  const result = await listRecords(ctx, input.audience, { filters: input.filters ?? [], match: input.match ?? 'and', q: input.q, pageSize: BROADCAST_LIMIT + 1 });
+  if (result.total > BROADCAST_LIMIT) throw badRequest(`This list has ${result.total.toLocaleString('en-US')} people. A broadcast can reach at most ${BROADCAST_LIMIT.toLocaleString('en-US')}; add a filter to narrow it.`);
+  return result.records.map((r) => ({ id: r.id, name: String((r as Record<string, unknown>)._name ?? '') }));
+}
+
+interface Evaluated { personId: string; name: string; address: string | null; language: string | null; outcome: 'send' | 'hold' | 'skip'; reasons: string[]; body: string; subject: string | null; sendAt: Date | null; fallback: boolean }
+
+async function evaluateOne(agency: AgencyRow, templates: TemplateRow[], object: PersonObject, id: string, input: { channel: 'sms' | 'email'; templateId: string; total: number }, me: { name: string; title?: string | null } | null, excludeOutboxId?: string | null): Promise<Evaluated & { purpose: Purpose; approved: boolean; checks: unknown[]; person: Awaited<ReturnType<typeof loadPerson>>; rawBody: string; rawSubject: string | null }> {
+  const person = await loadPerson(agency.id, object, id);
+  if (!person) return { personId: id, name: 'Removed record', address: null, language: null, outcome: 'skip', reasons: ['This record no longer exists.'], body: '', subject: null, sendAt: null, fallback: false, purpose: 'operational', approved: false, checks: [], person: null, rawBody: '', rawSubject: null };
+  const rendered = await renderFor(agency, templates, input.templateId, person, me);
+  const purpose = rendered.template.purpose;
+  const built = await decide(agency, { person, channel: input.channel, purpose, body: rendered.body, subject: rendered.subject, fromApprovedTemplate: rendered.template.approved === true, recipients: input.total, excludeOutboxId });
+  const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : []), ...(rendered.missing.length ? [missingText(rendered.missing)] : [])];
+  const skip = built.decision.outcome === 'block' || Boolean(built.connectionReason) || rendered.missing.length > 0;
+  return {
+    personId: id, name: person.name, address: built.address, language: rendered.template.language ?? null, outcome: skip ? 'skip' : built.decision.outcome === 'hold' ? 'hold' : 'send', reasons,
+    body: built.outside?.body ?? rendered.body, subject: built.outside?.subject ?? rendered.subject, sendAt: built.decision.sendAt, fallback: rendered.usedFallback, purpose, approved: rendered.template.approved === true, checks: built.decision.checks, person, rawBody: rendered.body, rawSubject: rendered.subject,
+  };
+}
+
+const maskAddress = (address: string | null) => (!address ? null : address.includes('@') ? address.replace(/^(.).*(@.*)$/, '$1•••$2') : address.replace(/^(\+1\d{3})\d{4}(\d{3})$/, '$1••••$2'));
+
+/** The report before sending: who would get it, who would be skipped and why, and what a few people would read. */
+export async function previewBroadcast(ctx: Ctx, input: BroadcastInput) {
+  if (!ctx.can('broadcast.create')) throw forbidden('Your role cannot send broadcasts.');
+  const templates = await templatesFor(ctx.agency.id, ctx.user.id);
+  const template = templates.find((t) => t.id === input.templateId);
+  if (!template) throw badRequest('Choose a template.');
+  if (template.purpose !== 'operational') throw badRequest('Only operational notices can be sent to a list. This template is for one person at a time.');
+  if (template.channel !== 'any' && template.channel !== input.channel) throw badRequest(`This template is for ${template.channel === 'sms' ? 'text messages' : template.channel === 'email' ? 'email' : 'secure messages'}. Choose another template or channel.`);
+  const people = await audience(ctx, input);
+  const reasons = new Map<string, number>();
+  const sample: Array<Omit<Evaluated, 'address' | 'sendAt'> & { address: string | null; sendAt: Date | null }> = [];
+  let send = 0; let hold = 0; let skip = 0; let fallback = 0;
+  for (const p of people) {
+    const e = await evaluateOne(ctx.agency, templates, input.audience, p.id, { channel: input.channel, templateId: input.templateId, total: Math.max(2, people.length) }, { name: ctx.user.name, title: ctx.membership.title });
+    if (e.outcome === 'send') send += 1; else if (e.outcome === 'hold') hold += 1; else skip += 1;
+    if (e.fallback) fallback += 1;
+    if (e.outcome !== 'send') for (const r of e.reasons) reasons.set(r, (reasons.get(r) ?? 0) + 1);
+    if (sample.length < 25 || (e.outcome === 'skip' && sample.filter((s) => s.outcome === 'skip').length < 10)) sample.push({ personId: e.personId, name: e.name, address: maskAddress(e.address), language: e.language, outcome: e.outcome, reasons: e.reasons, body: e.body, subject: e.subject, sendAt: e.sendAt, fallback: e.fallback });
+  }
+  return {
+    total: people.length, send, hold, skip, languageFallback: fallback, connected: Boolean(adapterFor(input.channel)?.live), simulated: adapterFor(input.channel)?.key === 'simulator',
+    reasons: [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count), sample, template: { id: template.id, name: template.name, approved: template.approved === true },
+  };
+}
+
+export async function startBroadcast(ctx: Ctx, input: BroadcastInput) {
+  const report = await previewBroadcast(ctx, input);
+  if (!report.total) throw badRequest('Nobody matches these filters.');
+  if (!report.send && !report.hold) throw badRequest('Everyone on this list would be skipped. Open the report to see why.');
+  const at = now();
+  const scheduled = input.scheduledAt ? new Date(input.scheduledAt) : null;
+  if (scheduled && (Number.isNaN(scheduled.getTime()) || scheduled <= at)) throw badRequest('Choose a time in the future.');
+  const people = await audience(ctx, input);
+  const record = await createRecord(ctx, 'broadcast', {
+    name: input.name?.trim() || `${report.template.name}, ${new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium' }).format(at)}`, status: scheduled ? 'scheduled' : 'sending', audience: input.audience, channel: input.channel,
+    template_id: input.templateId, filters: { filters: input.filters ?? [], q: input.q ?? '' }, filter_match: input.match ?? 'and', throttle_per_minute: Math.min(600, Math.max(1, input.throttlePerMinute ?? 30)), scheduled_at: scheduled?.toISOString() ?? null,
+  });
+  await query(`update o_broadcast set total_count = $2, sent_count = 0, skipped_count = 0, failed_count = 0, started_at = $3 where id = $1`, [record.id, people.length, scheduled ? null : at]);
+  for (let i = 0; i < people.length; i += 500) {
+    const chunk = people.slice(i, i + 500);
+    await query(`insert into msg_broadcast_recipient (agency_id, broadcast_id, person_object, person_id, name) select $1, $2, $3, x.id, x.name from unnest($4::uuid[], $5::text[]) as x(id, name) on conflict do nothing`,
+      [ctx.agency.id, record.id, input.audience, chunk.map((p) => p.id), chunk.map((p) => p.name)]);
+  }
+  return { id: record.id, total: people.length, status: scheduled ? 'scheduled' : 'sending' };
+}
+
+export async function cancelBroadcast(ctx: Ctx, id: string): Promise<{ stopped: number }> {
+  if (!ctx.can('broadcast.edit')) throw forbidden('Your role cannot stop broadcasts.');
+  const [b] = await query<{ status: string }>(`select status from o_broadcast where id = $1 and agency_id = $2 and deleted_at is null`, [id, ctx.agency.id]);
+  if (!b) throw notFound('Broadcast');
+  if (b.status === 'sent' || b.status === 'cancelled') throw badRequest('This broadcast has already finished.');
+  const at = now();
+  const stopped = await query(`update msg_broadcast_recipient set status = 'skipped', reasons = $2 where broadcast_id = $1 and status = 'pending' returning id`, [id, JSON.stringify(['The broadcast was stopped before this message went.'])]);
+  await query(`update outbox_message set status = 'cancelled' where agency_id = $1 and status = 'queued' and meta->>'broadcast_id' = $2`, [ctx.agency.id, id]);
+  await query(`update msg_broadcast_recipient set status = 'skipped', reasons = $2 where broadcast_id = $1 and status = 'queued'`, [id, JSON.stringify(['The broadcast was stopped before this message went.'])]);
+  await query(`update o_broadcast set status = 'cancelled', finished_at = $2, updated_at = $2 where id = $1`, [id, at]);
+  await recount(id);
+  return { stopped: stopped.length };
+}
+
+export async function recount(broadcastId: string): Promise<void> {
+  await query(
+    `update o_broadcast b set sent_count = s.sent, skipped_count = s.skipped, failed_count = s.failed
+       from (select count(*) filter (where status in ('sent','queued'))::int as sent, count(*) filter (where status = 'skipped')::int as skipped, count(*) filter (where status = 'failed')::int as failed from msg_broadcast_recipient where broadcast_id = $1) s where b.id = $1`, [broadcastId]);
+}
+
+/** Called by the background loop. Sends the next few messages of every running broadcast, at each broadcast's own pace. */
+export async function tickBroadcasts(tickSeconds: number): Promise<number> {
+  const at = now();
+  await query(`update o_broadcast set status = 'sending', started_at = $1 where status = 'scheduled' and scheduled_at <= $1 and deleted_at is null`, [at]);
+  const running = await query<{ id: string; agency_id: string; audience: PersonObject; channel: 'sms' | 'email'; template_id: string; throttle_per_minute: number | null; total_count: number | null; created_by: string | null; name: string }>(
+    `select id, agency_id, audience, channel, template_id, throttle_per_minute, total_count, created_by, name from o_broadcast where status = 'sending' and deleted_at is null limit 20`);
+  let queued = 0;
+  for (const b of running) {
+    const agency = await loadAgency(b.agency_id);
+    if (!agency) continue;
+    const budget = Math.max(1, Math.ceil((Number(b.throttle_per_minute ?? 30) * tickSeconds) / 60));
+    const pending = await query<{ id: string; person_id: string }>(`select id, person_id from msg_broadcast_recipient where broadcast_id = $1 and status = 'pending' order by name nulls last, id limit ${budget}`, [b.id]);
+    const templates = await templatesFor(b.agency_id, null);
+    const [creator] = b.created_by ? await query<{ name: string; title: string | null }>(`select u.name, m.title from "user" u join membership m on m.user_id = u.id and m.agency_id = $1 where u.id = $2`, [b.agency_id, b.created_by]) : [];
+    for (const r of pending) {
+      let e: Awaited<ReturnType<typeof evaluateOne>>;
+      try { e = await evaluateOne(agency, templates, b.audience, r.person_id, { channel: b.channel, templateId: b.template_id, total: Math.max(2, Number(b.total_count ?? 2)) }, creator ?? null); }
+      catch (error) { await query(`update msg_broadcast_recipient set status = 'skipped', reasons = $2 where id = $1`, [r.id, JSON.stringify([error instanceof Error ? error.message : 'Could not prepare this message.'])]); continue; }
+      if (e.outcome === 'skip') {
+        await query(`update msg_broadcast_recipient set status = 'skipped', reasons = $2, address = $3, language = $4 where id = $1`, [r.id, JSON.stringify(e.reasons), e.address, e.language]);
+        await logBlocked({ agencyId: b.agency_id, channel: b.channel, address: e.address, person: e.person, broadcastId: b.id, purpose: e.purpose, outcome: 'blocked', reasons: e.reasons, checks: e.checks, userId: b.created_by });
+        continue;
+      }
+      const [outbox] = await query<{ id: string }>(
+        `insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, meta, scheduled_at, next_attempt_at, created_by, created_at)
+         values ($1,$2,$3,$3,$4,$5,'queued','broadcast',$6,$7,$8,'broadcast',$9,$10,$10,$8,$11) returning id`,
+        [b.agency_id, b.channel, e.address, e.subject, e.body, b.id, e.person?.memberId ?? null, b.created_by,
+          JSON.stringify({ broadcast_id: b.id, recipient_id: r.id, person_object: b.audience, person_id: r.person_id, purpose: e.purpose, template_id: b.template_id, recipients: Number(b.total_count ?? 2), staff_body: e.rawBody, staff_subject: e.rawSubject, from_template: e.approved, recheck: true }), e.sendAt, at]);
+      await query(`update msg_broadcast_recipient set status = 'queued', address = $2, language = $3, body = $4, outbox_id = $5, send_at = $6, reasons = $7 where id = $1`, [r.id, e.address, e.language, e.body, outbox!.id, e.sendAt, JSON.stringify(e.outcome === 'hold' ? e.reasons : [])]);
+      queued += 1;
+    }
+    await recount(b.id);
+    const left = await query<{ pending: number; queued: number }>(`select count(*) filter (where status = 'pending')::int as pending, count(*) filter (where status = 'queued')::int as queued from msg_broadcast_recipient where broadcast_id = $1`, [b.id]);
+    if (!left[0]?.pending && !left[0]?.queued) {
+      await query(`update o_broadcast set status = 'sent', finished_at = $2, updated_at = $2 where id = $1`, [b.id, at]);
+      await notify(b.agency_id, b.created_by, { event: 'broadcast.finished', kind: 'broadcast', title: `Broadcast finished: ${b.name}`, link: `/messages/broadcasts?b=${b.id}` });
+    }
+  }
+  return queued;
+}

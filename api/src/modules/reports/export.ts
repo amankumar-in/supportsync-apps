@@ -1,0 +1,315 @@
+// Turns a report result into files: CSV, Excel (xlsx) and PDF. A "report pack" is several reports
+// in one PDF behind a cover page.
+import ExcelJS from 'exceljs';
+import PDFDocument from 'pdfkit';
+import type { ResolvedObject } from '../../platform/engine.js';
+import type { FieldDef, PicklistOption } from '../../platform/types.js';
+import type { GridCell, MeasureMeta, ReportDefinition, ReportFilter, ReportResult, ValueFormat } from './types.js';
+
+export type ExportFormat = 'csv' | 'xlsx' | 'pdf';
+export const CONTENT_TYPES: Record<ExportFormat, string> = {
+  csv: 'text/csv; charset=utf-8',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pdf: 'application/pdf',
+};
+
+export function formatValue(value: number | string | boolean | null | undefined, format: ValueFormat | undefined, decimals = 0): string {
+  if (value === null || value === undefined || value === '') return '';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value !== 'number') return String(value);
+  switch (format) {
+    case 'currency': return value.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    case 'percent': return `${value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}%`;
+    case 'days': return `${value.toLocaleString('en-US', { maximumFractionDigits: decimals })} ${Math.abs(value) === 1 ? 'day' : 'days'}`;
+    default: return value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: Math.max(decimals, 0) });
+  }
+}
+
+const hiddenText = (threshold: number | null) => `Hidden (fewer than ${threshold ?? 11})`;
+
+export interface FlatTable {
+  header: string[];
+  /** Raw values (numbers stay numbers) and what kind of row each is. */
+  rows: Array<{ cells: Array<string | number | null>; kind: 'group' | 'leaf' | 'total' }>;
+  formats: Array<{ format: ValueFormat; decimals: number } | null>;
+}
+
+/** The grouped part of a report as one flat table: a column per row group, then a column per column group and measure. */
+export function summaryTable(result: ReportResult, def: Pick<ReportDefinition, 'showSubtotals' | 'showTotals'>): FlatTable {
+  const R = result.rowGroups.length;
+  const header: string[] = result.rowGroups.length ? result.rowGroups.map((g) => g.label) : [''];
+  const formats: FlatTable['formats'] = header.map(() => null);
+  const slots: Array<{ column: string; measure: number }> = [];
+  for (const column of result.columns) {
+    result.measures.forEach((measure, m) => {
+      header.push(column.labels.length ? `${column.labels.join(' › ')}${result.measures.length > 1 || !column.labels.length ? ` · ${measure.label}` : ''}` : measure.label);
+      formats.push({ format: measure.format, decimals: measure.decimals });
+      slots.push({ column: column.id, measure: m });
+    });
+  }
+  const rows: FlatTable['rows'] = [];
+  for (const row of result.rows) {
+    if (row.total && def.showTotals === false && R > 0) continue;
+    if (!row.total && !row.leaf && def.showSubtotals === false) continue;
+    const lead: Array<string | null> = Array.from({ length: Math.max(R, 1) }, () => null);
+    if (row.total) lead[0] = row.labels[0] ?? 'Total';
+    else row.labels.forEach((label, i) => { if (i === row.level - 1 || row.leaf) lead[i] = label; });
+    const cells: Array<string | number | null> = [...lead];
+    for (const slot of slots) {
+      const cell: GridCell | undefined = row.cells[slot.column];
+      cells.push(cell?.s ? hiddenText(result.threshold) : cell?.v[slot.measure] ?? null);
+    }
+    rows.push({ cells, kind: row.total ? 'total' : row.leaf ? 'leaf' : 'group' });
+  }
+  return { header, rows, formats };
+}
+
+export function detailTable(result: ReportResult): FlatTable | null {
+  if (!result.details) return null;
+  return {
+    header: result.details.columns.map((c) => c.label),
+    formats: result.details.columns.map((c) => (c.type === 'number' ? { format: c.format ?? 'number', decimals: c.decimals ?? (c.format === 'currency' ? 2 : 0) } : null)),
+    rows: result.details.rows.map((row) => ({
+      kind: 'leaf' as const,
+      cells: row.values.map((value, i) => {
+        const type = result.details!.columns[i]!.type;
+        if (value === null) return null;
+        if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+        if (type === 'datetime') return String(value).replace('T', ' ').slice(0, 16);
+        return value;
+      }),
+    })),
+  };
+}
+
+function csvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const text = String(value);
+  // Cells that start with = + - @ are prefixed so spreadsheets never run them as formulas.
+  const safe = typeof value !== 'number' && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+const tableCsv = (table: FlatTable) => [table.header.map(csvCell).join(','), ...table.rows.map((row) => row.cells.map(csvCell).join(','))].join('\n');
+
+export interface ExportMeta { title: string; description?: string | null; agencyName: string; preparedBy: string; filters: string[]; notes: string[]; asOf: string; timezone: string }
+
+export function toCsv(result: ReportResult, def: ReportDefinition, grouped: boolean): string {
+  const table = grouped ? summaryTable(result, def) : detailTable(result) ?? summaryTable(result, def);
+  return `\uFEFF${tableCsv(table)}\n`;
+}
+
+const numFmt = (format: ValueFormat, decimals: number) => {
+  const places = decimals > 0 ? `.${'0'.repeat(decimals)}` : '';
+  return format === 'currency' ? `"$"#,##0${places || '.00'}` : format === 'percent' ? `#,##0${places}"%"` : `#,##0${places}`;
+};
+
+function addSheet(book: ExcelJS.Workbook, name: string, table: FlatTable, meta: ExportMeta, indentGroups: boolean): void {
+  const sheet = book.addWorksheet(name.replace(/[\\/*?:[\]]/g, ' ').slice(0, 31) || 'Report');
+  sheet.addRow([meta.title]).font = { bold: true, size: 14 };
+  sheet.addRow([`${meta.agencyName} · As of ${formatWhen(meta.asOf, meta.timezone)} · Prepared by ${meta.preparedBy}`]).font = { color: { argb: 'FF666666' } };
+  for (const line of [...meta.filters, ...meta.notes]) sheet.addRow([line]).font = { color: { argb: 'FF666666' } };
+  sheet.addRow([]);
+  const head = sheet.addRow(table.header);
+  head.font = { bold: true };
+  head.eachCell((cell) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF2F6' } }; cell.border = { bottom: { style: 'thin', color: { argb: 'FFB8C0CC' } } }; });
+  sheet.views = [{ state: 'frozen', ySplit: head.number }];
+  for (const row of table.rows) {
+    const added = sheet.addRow(row.cells.map((value) => (typeof value === 'string' && /^[=+\-@]/.test(value) ? `'${value}` : value)));
+    if (row.kind !== 'leaf' && indentGroups) added.font = { bold: true };
+    if (row.kind === 'total') added.eachCell((cell) => { cell.border = { top: { style: 'thin', color: { argb: 'FF666666' } } }; });
+    table.formats.forEach((format, i) => { if (format && typeof row.cells[i] === 'number') added.getCell(i + 1).numFmt = numFmt(format.format, format.decimals); });
+  }
+  sheet.columns.forEach((column, i) => {
+    const longest = Math.max(String(table.header[i] ?? '').length, ...table.rows.slice(0, 500).map((row) => String(row.cells[i] ?? '').length));
+    column.width = Math.min(Math.max(longest + 2, 10), 48);
+  });
+  if (table.rows.length) sheet.autoFilter = { from: { row: head.number, column: 1 }, to: { row: head.number, column: table.header.length } };
+}
+
+export async function toXlsx(result: ReportResult, def: ReportDefinition, meta: ExportMeta): Promise<Buffer> {
+  const book = new ExcelJS.Workbook();
+  book.creator = 'SupportSync';
+  book.created = new Date(meta.asOf);
+  const grouped = result.rowGroups.length + result.colGroups.length > 0 || !result.details;
+  if (grouped) addSheet(book, 'Summary', summaryTable(result, def), meta, true);
+  const details = detailTable(result);
+  if (details) addSheet(book, grouped ? 'Records' : 'Report', details, meta, false);
+  return Buffer.from(await book.xlsx.writeBuffer());
+}
+
+export function formatWhen(iso: string, timezone: string): string {
+  return new Intl.DateTimeFormat('en-US', { timeZone: timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+}
+
+// ---------- Filters in words ----------
+
+const OP_WORDS: Record<string, string> = {
+  eq: 'is', ne: 'is not', contains: 'contains', not_contains: 'does not contain', starts_with: 'starts with', in: 'is any of', not_in: 'is none of', gt: 'is more than', gte: 'is at least',
+  lt: 'is less than', lte: 'is at most', between: 'is between', is_empty: 'is empty', is_not_empty: 'is filled in', relative: 'is in', in_team: 'is on the team',
+};
+
+export function describeFilters(def: ReportDefinition, objects: Map<string, ResolvedObject>, picklists: Map<string, PicklistOption[]>, people: Map<string, string>, extra: ReportFilter[] = []): string[] {
+  const root = objects.get(def.object);
+  if (!root) return [];
+  const describe = (filter: ReportFilter): string => {
+    let object: ResolvedObject | undefined = root;
+    const labels: string[] = [];
+    let picklist: string | undefined;
+    let isPerson = false;
+    if (filter.field.startsWith('calc:')) labels.push(def.calcs.find((c) => c.id === filter.field.slice(5))?.label ?? 'Calculated column');
+    else if (filter.field.startsWith('bucket:')) labels.push(def.buckets.find((b) => b.id === filter.field.slice(7))?.label ?? 'Ranges');
+    else for (const key of filter.field.split('.')) {
+      const field: FieldDef | undefined = object?.fieldMap.get(key);
+      labels.push(field?.label ?? ({ owner_id: 'Owner', created_at: 'Created', updated_at: 'Last changed', created_by: 'Created by', id: 'Record', name: 'Name', team: 'Team' } as Record<string, string>)[key] ?? key);
+      picklist = field?.picklist;
+      isPerson = field?.type === 'user' || key === 'owner_id' || key === 'created_by';
+      object = field?.ref ? objects.get(field.ref) : undefined;
+    }
+    const show = (value: unknown): string => {
+      if (value === null || value === undefined || value === '') return 'any';
+      if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+      if (value === 'me') return 'me';
+      if (isPerson && people.has(String(value))) return people.get(String(value))!;
+      const option = picklists.get(picklist ?? '')?.find((o) => o.value === value);
+      if (option) return option.label;
+      if (filter.op === 'relative') return String(value).replace(/_/g, ' ');
+      return /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(value)) ? 'a chosen record' : String(value);
+    };
+    const value = filter.op === 'is_empty' || filter.op === 'is_not_empty' ? '' : filter.op === 'between' && Array.isArray(filter.value) ? `${show(filter.value[0])} and ${show(filter.value[1])}` : Array.isArray(filter.value) ? filter.value.map(show).join(', ') : show(filter.value);
+    return `${labels.join(' › ')} ${OP_WORDS[filter.op] ?? filter.op} ${value}`.trim();
+  };
+  const own = (def.filters ?? []).map(describe);
+  const out: string[] = [];
+  if (own.length) out.push(`Filters: ${def.logic?.trim() ? `${own.map((text, i) => `(${i + 1}) ${text}`).join('; ')}; combined as ${def.logic.trim()}` : own.join(def.match === 'or' ? ' OR ' : '; ')}`);
+  if (extra.length) out.push(`Also limited to: ${extra.map(describe).join('; ')}`);
+  return out;
+}
+
+// ---------- PDF ----------
+
+interface PdfSection { title: string; description?: string | null; filters: string[]; notes: string[]; result: ReportResult; def: ReportDefinition }
+export interface PdfCover { title: string; subtitle?: string; period?: string; lines?: string[] }
+
+const PAGE = { margin: 40 };
+const COLORS = { text: '#1f2933', muted: '#667085', line: '#d0d5dd', head: '#eff2f6', bar: '#3b6fb6', total: '#f7f8fa' };
+
+function drawBars(doc: PDFKit.PDFDocument, result: ReportResult): void {
+  if (result.rowGroups.length < 1 || !result.measures.length) return;
+  const measure: MeasureMeta = result.measures[0]!;
+  const column = result.columns.find((c) => c.id === 'total') ?? result.columns[0];
+  if (!column) return;
+  const rows = result.rows.filter((r) => !r.total && r.level === 1).slice(0, 12);
+  const values = rows.map((r) => { const v = r.cells[column.id]?.v[0]; return typeof v === 'number' ? v : null; });
+  const max = Math.max(0, ...values.map((v) => v ?? 0));
+  if (!rows.length || max <= 0) return;
+  const width = doc.page.width - PAGE.margin * 2;
+  const labelWidth = Math.min(200, width * 0.3);
+  if (doc.y + rows.length * 16 + 20 > doc.page.height - PAGE.margin) doc.addPage();
+  doc.fontSize(8);
+  let y = doc.y + 4;
+  rows.forEach((row, i) => {
+    const value = values[i];
+    doc.fillColor(COLORS.text).text(row.labels[0] ?? '', PAGE.margin, y + 2, { width: labelWidth - 8, height: 10, ellipsis: true, lineBreak: false });
+    if (row.cells[column.id]?.s) doc.fillColor(COLORS.muted).text(hiddenText(result.threshold), PAGE.margin + labelWidth, y + 2, { lineBreak: false });
+    else if (value !== null && value !== undefined) {
+      const bar = Math.max(1, ((width - labelWidth - 90) * value) / max);
+      doc.rect(PAGE.margin + labelWidth, y, bar, 10).fill(COLORS.bar);
+      doc.fillColor(COLORS.text).text(formatValue(value, measure.format, measure.decimals), PAGE.margin + labelWidth + bar + 4, y + 2, { lineBreak: false });
+    }
+    y += 16;
+  });
+  doc.y = y + 6;
+  doc.x = PAGE.margin;
+}
+
+function drawTable(doc: PDFKit.PDFDocument, table: FlatTable, maxRows = 2000): void {
+  const width = doc.page.width - PAGE.margin * 2;
+  const columns = Math.min(table.header.length, 14);
+  const text = (value: string | number | null, i: number) => (typeof value === 'number' ? formatValue(value, table.formats[i]?.format ?? 'number', table.formats[i]?.decimals ?? 0) : value ?? '');
+  // Column widths follow the longest text in each column, squeezed to fit the page.
+  const natural = Array.from({ length: columns }, (_, i) => Math.min(30, Math.max(String(table.header[i]).length, ...table.rows.slice(0, 200).map((row) => text(row.cells[i] ?? null, i).length)) + 2));
+  const sum = natural.reduce((a, b) => a + b, 0) || 1;
+  const widths = natural.map((n) => (n / sum) * width);
+  const numeric = table.formats.map((f) => Boolean(f));
+  const drawRow = (cells: Array<string | number | null>, kind: 'head' | 'group' | 'leaf' | 'total') => {
+    doc.fontSize(7.5).font(kind === 'leaf' ? 'Helvetica' : 'Helvetica-Bold');
+    const texts = cells.slice(0, columns).map((value, i) => text(value, i));
+    const height = Math.max(12, ...texts.map((value, i) => doc.heightOfString(value, { width: widths[i]! - 6 }) + 5));
+    if (doc.y + height > doc.page.height - PAGE.margin - 14) { doc.addPage(); if (kind !== 'head') drawRow(table.header, 'head'); }
+    const y = doc.y;
+    if (kind === 'head' || kind === 'total') doc.rect(PAGE.margin, y, width, height).fill(kind === 'head' ? COLORS.head : COLORS.total);
+    let x = PAGE.margin;
+    texts.forEach((value, i) => {
+      doc.fillColor(COLORS.text).text(value, x + 3, y + 3, { width: widths[i]! - 6, align: numeric[i] && kind !== 'head' ? 'right' : 'left' });
+      x += widths[i]!;
+    });
+    doc.moveTo(PAGE.margin, y + height).lineTo(PAGE.margin + width, y + height).lineWidth(0.5).strokeColor(COLORS.line).stroke();
+    doc.y = y + height;
+    doc.x = PAGE.margin;
+  };
+  drawRow(table.header, 'head');
+  for (const row of table.rows.slice(0, maxRows)) drawRow(row.cells, row.kind);
+  doc.font('Helvetica');
+  if (table.rows.length > maxRows) doc.moveDown(0.5).fontSize(8).fillColor(COLORS.muted).text(`Showing the first ${maxRows.toLocaleString('en-US')} of ${table.rows.length.toLocaleString('en-US')} rows. Export to Excel for all rows.`);
+  if (table.header.length > columns) doc.moveDown(0.5).fontSize(8).fillColor(COLORS.muted).text(`This table has ${table.header.length} columns; the first ${columns} fit on the page. Export to Excel for all columns.`);
+}
+
+function drawSection(doc: PDFKit.PDFDocument, section: PdfSection): void {
+  doc.x = PAGE.margin;
+  doc.font('Helvetica-Bold').fontSize(14).fillColor(COLORS.text).text(section.title);
+  doc.font('Helvetica').fontSize(9).fillColor(COLORS.muted);
+  if (section.description) doc.text(section.description);
+  for (const line of [...section.filters, ...section.notes]) doc.text(line);
+  doc.moveDown(0.6);
+  const { result, def } = section;
+  if (result.missing) { doc.fontSize(10).fillColor(COLORS.text).text(result.missing.message); return; }
+  const grouped = result.rowGroups.length + result.colGroups.length > 0 || !result.details;
+  if (grouped) {
+    if (!result.colGroups.length) drawBars(doc, result);
+    drawTable(doc, summaryTable(result, def));
+    doc.moveDown(0.8);
+  }
+  const details = detailTable(result);
+  if (details && details.rows.length) {
+    if (grouped) doc.font('Helvetica-Bold').fontSize(10).fillColor(COLORS.text).text('Records').moveDown(0.3);
+    drawTable(doc, details, 1000);
+  } else if (!grouped) doc.fontSize(10).fillColor(COLORS.muted).text('No records match this report.');
+}
+
+export function toPdf(sections: PdfSection[], meta: ExportMeta, cover?: PdfCover): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'LETTER', layout: 'landscape', margin: PAGE.margin, bufferPages: true, info: { Title: cover?.title ?? meta.title, Author: meta.agencyName, Creator: 'SupportSync' } });
+    const chunks: Buffer[] = [];
+    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+    if (cover) {
+      doc.y = 170;
+      doc.font('Helvetica').fontSize(12).fillColor(COLORS.muted).text(meta.agencyName, { align: 'center' });
+      doc.moveDown(0.6).font('Helvetica-Bold').fontSize(28).fillColor(COLORS.text).text(cover.title, { align: 'center' });
+      if (cover.subtitle) doc.moveDown(0.3).font('Helvetica').fontSize(13).fillColor(COLORS.muted).text(cover.subtitle, { align: 'center' });
+      if (cover.period) doc.moveDown(0.8).font('Helvetica-Bold').fontSize(14).fillColor(COLORS.text).text(cover.period, { align: 'center' });
+      doc.moveDown(1.2).font('Helvetica').fontSize(10).fillColor(COLORS.muted).text(`Prepared ${formatWhen(meta.asOf, meta.timezone)} by ${meta.preparedBy}`, { align: 'center' });
+      for (const line of cover.lines ?? []) doc.moveDown(0.3).text(line, { align: 'center' });
+      doc.moveDown(2).fontSize(10).fillColor(COLORS.text).text('Contents', { align: 'center' });
+      sections.forEach((section, i) => doc.fontSize(10).fillColor(COLORS.muted).text(`${i + 1}. ${section.title}`, { align: 'center' }));
+    }
+    sections.forEach((section, i) => {
+      if (cover || i > 0) doc.addPage();
+      drawSection(doc, section);
+    });
+    // Footer on every page.
+    const range = doc.bufferedPageRange();
+    for (let i = range.start; i < range.start + range.count; i += 1) {
+      doc.switchToPage(i);
+      const y = doc.page.height - PAGE.margin + 8;
+      doc.page.margins.bottom = 0;
+      doc.font('Helvetica').fontSize(7.5).fillColor(COLORS.muted)
+        .text(`${meta.agencyName} · ${cover?.title ?? meta.title} · As of ${formatWhen(meta.asOf, meta.timezone)} · Contains confidential information`, PAGE.margin, y, { lineBreak: false })
+        .text(`Page ${i - range.start + 1} of ${range.count}`, PAGE.margin, y, { width: doc.page.width - PAGE.margin * 2, align: 'right', lineBreak: false });
+      doc.page.margins.bottom = PAGE.margin;
+    }
+    doc.end();
+  });
+}

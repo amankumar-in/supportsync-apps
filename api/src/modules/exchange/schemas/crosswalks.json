@@ -1,0 +1,32 @@
+{
+  "note": "How SupportSync's own dropdown values line up with the statewide file columns and codes. These are SupportSync's defaults, not DHCS rules. An agency can change them in Plan data files > Settings.",
+  "populationFromMif": {
+    "MIF.T1.29": "homeless_adult", "MIF.T1.30": "homeless_adult", "MIF.T1.31": "avoidable_utilization", "MIF.T1.32": "smi_sud_adult",
+    "MIF.T1.33": "justice_adult", "MIF.T1.34": "ltc_risk", "MIF.T1.35": "nf_transition", "MIF.T1.36": "birth_equity",
+    "MIF.T1.37": "homeless_child", "MIF.T1.38": "homeless_child", "MIF.T1.39": "avoidable_utilization", "MIF.T1.40": "smi_sud_child",
+    "MIF.T1.41": "ccs", "MIF.T1.42": "child_welfare", "MIF.T1.43": "justice_child", "MIF.T1.44": "birth_equity"
+  },
+  "populationToRtf": {
+    "adult": {
+      "homeless_adult": "ECM_RTF.T5.10", "avoidable_utilization": "ECM_RTF.T5.12", "smi_sud_adult": "ECM_RTF.T5.13", "justice_adult": "ECM_RTF.T5.14",
+      "ltc_risk": "ECM_RTF.T5.15", "nf_transition": "ECM_RTF.T5.16", "birth_equity": "ECM_RTF.T5.17"
+    },
+    "child": {
+      "homeless_child": "ECM_RTF.T5.18", "avoidable_utilization": "ECM_RTF.T5.20", "smi_sud_child": "ECM_RTF.T5.21", "ccs": "ECM_RTF.T5.22",
+      "child_welfare": "ECM_RTF.T5.23", "justice_child": "ECM_RTF.T5.24", "birth_equity": "ECM_RTF.T5.25"
+    }
+  },
+  "rtfPopulationFromMif": {
+    "ECM_RTF.T5.10": "MIF.T1.29", "ECM_RTF.T5.11": "MIF.T1.30", "ECM_RTF.T5.12": "MIF.T1.31", "ECM_RTF.T5.13": "MIF.T1.32", "ECM_RTF.T5.14": "MIF.T1.33",
+    "ECM_RTF.T5.15": "MIF.T1.34", "ECM_RTF.T5.16": "MIF.T1.35", "ECM_RTF.T5.17": "MIF.T1.36", "ECM_RTF.T5.18": "MIF.T1.37", "ECM_RTF.T5.19": "MIF.T1.38",
+    "ECM_RTF.T5.20": "MIF.T1.39", "ECM_RTF.T5.21": "MIF.T1.40", "ECM_RTF.T5.22": "MIF.T1.41", "ECM_RTF.T5.23": "MIF.T1.42", "ECM_RTF.T5.24": "MIF.T1.43", "ECM_RTF.T5.25": "MIF.T1.44"
+  },
+  "ecmEngagementByStage": { "referral": "1", "outreach": "2", "enrolled": "3", "closing": "3" },
+  "ecmEngagementWhenClosed": { "enrolled": "3", "declinedReasons": ["3", "6"], "declined": "4" },
+  "csEngagementByStage": { "referral": "1", "outreach": "2", "enrolled": "3", "closing": "3", "closed": "4" },
+  "referralStatus": { "accepted": "1", "declined": "2", "pending": "3", "outreach_initiated": "4", "loop_closed": "5" },
+  "outreachMethod": { "in_person": "In-Person", "street": "In-Person", "phone": "Telephonic/electronic", "text": "Telephonic/electronic", "email": "Telephonic/electronic", "video": "Telephonic/electronic" },
+  "interactionMethod": { "in_person": "in_person", "street": "in_person", "phone": "remote", "video": "remote" },
+  "homelessHousingStatuses": ["shelter", "unsheltered", "vehicle"],
+  "csAuthStatus": { "1": "approved", "2": "submitted", "3": "pended", "4": "denied" }
+}

@@ -135,13 +135,13 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
             )}
 
             <Row gutter={12}>
-              <Col xs={24} sm={10}>
+              <Col xs={24}>
                 <Form.Item label="Date of service" htmlFor="elig-date"><DateInput id="elig-date" value={date || undefined} onChange={(next) => setServiceDate(next)} /></Form.Item>
               </Col>
-              <Col xs={24} sm={14}>
+              <Col xs={24}>
                 <Form.Item label="Kind of service" htmlFor="elig-types" tooltip="What you want the payer to tell you about. “Health benefit plan coverage” asks the general question.">
                   <Select
-                    id="elig-types" mode="multiple" maxCount={20} maxTagCount="responsive" showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage"
+                    id="elig-types" mode="multiple" maxCount={20} showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage"
                     value={types} onChange={(next) => setServiceTypes(next)}
                     options={(options.data?.serviceTypes ?? []).map((t) => ({ value: t.value, label: t.label }))}
                   />

@@ -112,6 +112,11 @@ describe('booking slots', () => {
     // 09:00 would end at 10:00 and needs 30 clear minutes after: not offered. After the 11:00 end, 15 minutes before must be clear: 11:30 is not possible (ends 12:30, past the block), so the next is 13:00.
     expect(slots.map(clock)).toEqual(['3/8, 13:00', '3/8, 13:30', '3/8, 14:00', '3/8, 14:30', '3/8, 15:00', '3/8, 15:30', '3/8, 16:00']);
   });
+  it('stays out of the buffers of appointments that are already booked', () => {
+    const booked = span(8, 10, 0, 11, 0);
+    const slots = bookingSlots({ ...input, busy: [booked], busyPadded: [{ start: booked.start, end: booked.end + 15 * 60000 }], bufferAfterMin: 15 });
+    expect(slots.map(clock)).toEqual(['3/8, 13:00', '3/8, 14:00', '3/8, 15:00', '3/8, 16:00']);
+  });
   it('respects minimum notice', () => {
     const slots = bookingSlots({ ...input, now: t(8, 9, 40), minNoticeMin: 240 });
     expect(slots.map(clock)).toEqual(['3/8, 14:00', '3/8, 15:00', '3/8, 16:00']);

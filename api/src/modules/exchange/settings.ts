@@ -1,0 +1,47 @@
+// The agency's own choices for plan data files: who must approve, how sure a match must be, and how
+// its dropdown values line up with the statewide codes. Defaults come from schemas/crosswalks.json.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import crosswalks from './schemas/crosswalks.json' with { type: 'json' };
+
+export interface StaffEntry { type?: '1' | '2'; phone?: string }
+export interface ExchangeSettings {
+  /** The person who approves an outgoing file must not be the person who prepared it. */
+  requireSecondApprover: boolean;
+  /** A possible match scoring at least this much goes to a person to decide. */
+  reviewScore: number;
+  /** New plan assignments create a task for this person (otherwise the person who applies the file). */
+  taskAssigneeId: string | null;
+  /** Per staff member: clinical (1) or non-clinical (2) for the outreach tracker, and a work phone for the return file. */
+  staff: Record<string, StaffEntry>;
+  /** Which Community Support each program delivers: program id to the CS return file column. */
+  csServiceByProgram: Record<string, string>;
+  crosswalks: typeof crosswalks;
+}
+
+export const defaultSettings = (): ExchangeSettings => ({ requireSecondApprover: true, reviewScore: 60, taskAssigneeId: null, staff: {}, csServiceByProgram: {}, crosswalks: structuredClone(crosswalks) });
+
+export async function getSettings(agencyId: string): Promise<ExchangeSettings> {
+  const [row] = await query<{ settings: Partial<ExchangeSettings> }>(`select settings from exchange_settings where agency_id = $1`, [agencyId]);
+  const base = defaultSettings();
+  const saved = row?.settings ?? {};
+  return { ...base, ...saved, staff: saved.staff ?? {}, csServiceByProgram: saved.csServiceByProgram ?? {}, crosswalks: { ...base.crosswalks, ...(saved.crosswalks ?? {}) } };
+}
+
+export async function saveSettings(ctx: Ctx, patch: Partial<ExchangeSettings>): Promise<ExchangeSettings> {
+  const next = { ...(await getSettings(ctx.agency.id)), ...patch };
+  await query(
+    `insert into exchange_settings (agency_id, settings, updated_at, updated_by) values ($1, $2, $3, $4)
+     on conflict (agency_id) do update set settings = excluded.settings, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+    [ctx.agency.id, JSON.stringify(next), now(), ctx.user.id],
+  );
+  return next;
+}
+
+/** Adds a line to a file's history. */
+export async function logEvent(ctx: Ctx, fileId: string | null, action: string, summary: string, detail: Record<string, unknown> = {}): Promise<void> {
+  await query(`insert into exchange_event (agency_id, file_id, at, user_id, user_name, action, summary, detail) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [ctx.agency.id, fileId, now(), ctx.user.id, ctx.user.name, action, summary, JSON.stringify(detail)]);
+}
+
+export const todayIn = (timezone: string, at: Date = now()): string => new Intl.DateTimeFormat('en-CA', { timeZone: timezone || 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);

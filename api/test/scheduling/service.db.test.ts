@@ -1,0 +1,501 @@
+// End-to-end checks of scheduling against a real database: repeating entries and the three edit
+// scopes, conflicts and overrides, who sees what, undo, reminders and the outbox, public booking,
+// notes, waitlist, calendar files. Runs only when TEST_DATABASE_URL points at a throwaway database:
+//   createdb supportsync_test_cal && TEST_DATABASE_URL=postgres://localhost:5432/supportsync_test_cal npm test
+// Every person here is fictional. Dates are in March 2027 around the US daylight saving change.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Ctx } from '../../src/lib/context.js';
+
+const url = process.env.TEST_DATABASE_URL;
+const LA = 'America/Los_Angeles';
+
+describe.skipIf(!url)('scheduling with a database', () => {
+  let db: typeof import('../../src/db/client.js');
+  let engine: typeof import('../../src/platform/engine.js');
+  let actions: typeof import('../../src/modules/scheduling/actions.js');
+  let queries: typeof import('../../src/modules/scheduling/queries.js');
+  let access: typeof import('../../src/modules/scheduling/access.js');
+  let booking: typeof import('../../src/modules/scheduling/booking.js');
+  let jobs: typeof import('../../src/modules/scheduling/jobs.js');
+  let interop: typeof import('../../src/modules/scheduling/interop.js');
+  let notify: typeof import('../../src/modules/scheduling/notify.js');
+  let clock: typeof import('../../src/lib/clock.js');
+  let tz: typeof import('../../src/modules/scheduling/tz.js');
+  let admin: Ctx; let ana: Ctx; let ben: Ctx;
+  let agencySlug: string;
+  let anaCalendar: string;
+  let memberId: string; let typeId: string; let roomId: string;
+
+  const at = (day: number, h: number, mi = 0, month = 3) => tz.fromLocal({ y: 2027, m: month, d: day, h, mi, s: 0 }, LA).toISOString();
+  const local = (iso: unknown) => new Intl.DateTimeFormat('en-US', { timeZone: LA, month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: false }).format(new Date(String(iso)));
+  const make = (object: string, data: Record<string, unknown>) => engine.createRecord(admin, object, data, { system: true });
+  /** Sets "now" for the code under test. */
+  const setNow = (iso: string) => clock.setClockOffset(new Date(iso).getTime() - Date.now());
+  const range = (ctx: Ctx, from: string, to: string, extra: Record<string, unknown> = {}) => queries.listEvents(ctx, { from: new Date(from), to: new Date(to), ...extra }) as Promise<{ events: Array<Record<string, any>>; holidays?: Array<Record<string, any>>; tasks?: Array<Record<string, any>> }>;
+
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', PUBLIC_WEB_URL: 'https://app.example.test', CALENDAR_TOKEN_KEY: 'zztest-only-calendar-token-key-0123456789' });
+    await import('../../src/objects/index.js');
+    await import('../../src/objects/scheduling.js');
+    // Notes use dropdown lists that the clinical record types define; load them if the main list of record types has not yet.
+    await import('../../src/objects/clinical.js').catch(() => undefined);
+    db = await import('../../src/db/client.js');
+    engine = await import('../../src/platform/engine.js');
+    clock = await import('../../src/lib/clock.js');
+    tz = await import('../../src/modules/scheduling/tz.js');
+    const { runMigrations } = await import('../../src/db/migrate.js');
+    const { syncObjectTables } = await import('../../src/platform/ddl.js');
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    const { ensureSchedulingTables } = await import('../../src/modules/scheduling/tables.js');
+    await runMigrations();
+    await syncObjectTables();
+    await ensureSchedulingTables();
+    actions = await import('../../src/modules/scheduling/actions.js');
+    queries = await import('../../src/modules/scheduling/queries.js');
+    access = await import('../../src/modules/scheduling/access.js');
+    booking = await import('../../src/modules/scheduling/booking.js');
+    jobs = await import('../../src/modules/scheduling/jobs.js');
+    interop = await import('../../src/modules/scheduling/interop.js');
+    notify = await import('../../src/modules/scheduling/notify.js');
+
+    agencySlug = `zztest-cal-${Date.now()}`;
+    const agency = await createAgency({ name: 'ZZTEST Calendar Agency', slug: agencySlug, timezone: LA });
+    const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
+    const person = async (name: string, roleKey: string, recordAccess: 'own' | 'team' | 'all') => {
+      const email = `${name.split(' ')[0]!.toLowerCase()}@${agencySlug}.test`;
+      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[roleKey]!, name, email, password: 'zztest-Password-1!' });
+      const [role] = await db.query<{ permissions: string[] }>(`select permissions from role where id = $1`, [agency.roles[roleKey]]);
+      const [membership] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
+      const permissions = new Set(role!.permissions);
+      return { user: { id, name, email }, agency: row!, membership: { id: membership!.id, role_id: agency.roles[roleKey]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[roleKey]!, key: roleKey, name: roleKey, record_access: recordAccess }, permissions, can: (p: string) => permissions.has(p), ip: 'test', userAgent: 'test' } satisfies Ctx;
+    };
+    admin = await person('Avery Admin', 'agency_admin', 'all');
+    ana = await person('Ana Ortiz', 'care_manager', 'team');
+    ben = await person('Ben Cho', 'care_manager', 'team');
+    setNow('2027-02-25T18:00:00Z');
+    anaCalendar = (await access.ensurePersonalCalendar(ana)).id;
+    await access.ensurePersonalCalendar(ben);
+    const member = await make('member', { first_name: 'Zztest', last_name: 'Rivera', date_of_birth: '1980-01-15', status: 'active', phone: '805-555-0142', email: 'zztest.rivera@example.test', ok_text: true, ok_email: false, quiet_start: '21:00', quiet_end: '08:00' });
+    memberId = member.id;
+    typeId = (await make('appointment_type', { name: 'Care plan visit', default_duration: 60, service_code: 'G9008', buffer_before: 0, buffer_after: 0, default_reminders: [{ minutes: 1440, channel: 'sms' }], online_bookable: true })).id;
+    roomId = (await make('schedule_resource', { name: 'Room A', type: 'room', capacity: 6 })).id;
+    await make('staff_availability', { name: 'Clinic hours', staff_id: ana.user.id, time_zone: LA, hours: { mon: [{ start: '09:00', end: '12:00' }, { start: '13:00', end: '17:00' }], tue: [{ start: '09:00', end: '17:00' }], wed: [{ start: '09:00', end: '17:00' }], thu: [{ start: '09:00', end: '17:00' }], fri: [{ start: '09:00', end: '15:00' }] } });
+    await make('agency_holiday', { name: 'ZZTEST Founders Day', date: '2027-03-19', closed: true });
+  }, 180_000);
+
+  afterAll(async () => { clock?.setClockOffset(0); await db?.pool.end(); });
+
+  let seriesId: string;
+
+  it('gives each person a personal calendar that they manage and colleagues can only look at', async () => {
+    const mine = (await access.calendarsWithLevels(ana)).find((c) => c.id === anaCalendar)!;
+    expect(mine.level).toBe('manage');
+    expect((await access.calendarsWithLevels(ben)).find((c) => c.id === anaCalendar)!.level).toBe('details');
+    expect((await access.calendarsWithLevels(admin)).find((c) => c.id === anaCalendar)!.level).toBe('details');
+  });
+
+  it('stores a repeating appointment once and expands it at 9:00 local on both sides of the clock change', async () => {
+    const created = await actions.createEvent(ana, { title: 'Weekly check-in', kind: 'appointment', appointment_type_id: typeId, member_id: memberId, start_at: at(1, 9), end_at: at(1, 10), rrule: 'FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10', room_id: roomId });
+    seriesId = String(created.event!.id);
+    expect(created.undo_id).toBeTruthy();
+    const { events } = await range(ana, at(1, 0), at(31, 23), { calendarIds: [anaCalendar] });
+    expect(events.map((e) => local(e.start_at))).toEqual(['3/1, 09:00', '3/3, 09:00', '3/8, 09:00', '3/10, 09:00', '3/15, 09:00', '3/17, 09:00', '3/22, 09:00', '3/24, 09:00', '3/29, 09:00', '3/31, 09:00']);
+    expect(events[3]!.start_at).toBe('2027-03-10T17:00:00.000Z');
+    expect(events[4]!.start_at).toBe('2027-03-15T16:00:00.000Z');
+    expect(events[4]).toMatchObject({ id: seriesId, instance_id: `${seriesId}_20270315T090000`, occurrence: '20270315T090000', is_recurring: true, is_exception: false, service_code: 'G9008' });
+    expect(events[0]!._labels).toMatchObject({ member_id: 'Zztest Rivera', staff_id: 'Ana Ortiz', appointment_type_id: 'Care plan visit', room_id: 'Room A' });
+    const [stored] = await db.query<{ count: number }>(`select count(*)::int as count from o_calendar_event where agency_id = $1`, [ana.agency.id]);
+    expect(stored!.count).toBe(1);
+  });
+
+  it('stops a double booking with warnings, and lets it through with a reason that is recorded', async () => {
+    const clash = { title: 'Intake', kind: 'appointment', start_at: at(3, 9, 30), end_at: at(3, 10, 30), member_id: memberId, room_id: roomId };
+    const error = await actions.createEvent(ana, clash).catch((e) => e);
+    expect(error).toBeInstanceOf(actions.ScheduleConflict);
+    expect(error.warnings.map((w: { code: string }) => w.code).sort()).toEqual(['member_double_booked', 'room_double_booked', 'staff_double_booked']);
+    const saved = await actions.createEvent(ana, clash, { override_reason: 'Member asked for this time' });
+    expect(saved.warnings).toHaveLength(3);
+    expect(saved.event).toMatchObject({ conflict_override_reason: 'Member asked for this time', conflict_override_by: ana.user.id });
+    const history = await db.query<{ reason: string }>(`select reason from audit_log where agency_id = $1 and record_id = $2 and action = 'create'`, [ana.agency.id, saved.event!.id]);
+    expect(history[0]!.reason).toContain('Member asked for this time');
+    await actions.deleteEvent(ana, String(saved.event!.id));
+  });
+
+  it('warns outside working hours, on a holiday and during approved time off', async () => {
+    const codes = async (event: Record<string, unknown>) => (await actions.createEvent(ana, { kind: 'appointment', title: 'Visit', ...event }).catch((e) => e)).warnings?.map((w: { code: string }) => w.code);
+    expect(await codes({ start_at: at(2, 18), end_at: at(2, 19) })).toEqual(['outside_working_hours']);
+    expect(await codes({ start_at: at(19, 10), end_at: at(19, 11) })).toEqual(['holiday']);
+    const off = await actions.createEvent(ana, { kind: 'out_of_office', all_day: true, start_date: '2027-03-25', end_date: '2027-03-26', time_off_type: 'vacation' });
+    expect(off.event).toMatchObject({ all_day: true, start_date: '2027-03-25', end_date: '2027-03-26', approval_status: 'not_needed', title: 'Out of office' });
+    expect(await codes({ start_at: at(25, 10), end_at: at(25, 11) })).toEqual(['time_off']);
+    await actions.deleteEvent(ana, String(off.event!.id));
+  });
+
+  it('"this event": moving one occurrence leaves the rest of the series alone', async () => {
+    const moved = await actions.updateEvent(ana, seriesId, { start_at: at(9, 14), end_at: at(9, 15) }, { scope: 'this', occurrence: '20270308T090000' });
+    expect(moved.event).toMatchObject({ is_exception: true, series_id: seriesId });
+    const { events } = await range(ana, at(1, 0), at(12, 0), { calendarIds: [anaCalendar] });
+    expect(events.map((e) => local(e.start_at))).toEqual(['3/1, 09:00', '3/3, 09:00', '3/9, 14:00', '3/10, 09:00']);
+    // Undo puts the occurrence back where it was.
+    await actions.undoAction(ana, moved.undo_id!);
+    expect((await range(ana, at(8, 0), at(10, 0), { calendarIds: [anaCalendar] })).events.map((e) => local(e.start_at))).toEqual(['3/8, 09:00']);
+    await expect(actions.undoAction(ana, moved.undo_id!)).rejects.toThrow(/already undone/);
+    await expect(actions.undoAction(ben, moved.undo_id!)).rejects.toThrow(/not found/);
+  });
+
+  it('"this and following": splits the series and changes only the later part', async () => {
+    const changed = await actions.updateEvent(ana, seriesId, { start_at: at(15, 11), end_at: at(15, 12) }, { scope: 'following', occurrence: '20270315T090000' });
+    const tailId = String(changed.event!.id);
+    expect(tailId).not.toBe(seriesId);
+    const { events } = await range(ana, at(1, 0), at(31, 23), { calendarIds: [anaCalendar] });
+    expect(events.map((e) => local(e.start_at))).toEqual(['3/1, 09:00', '3/3, 09:00', '3/8, 09:00', '3/10, 09:00', '3/15, 11:00', '3/17, 11:00', '3/22, 11:00', '3/24, 11:00', '3/29, 11:00', '3/31, 11:00']);
+    expect(events.filter((e) => e.series_id === seriesId)).toHaveLength(4);
+    expect(events.filter((e) => e.series_id === tailId)).toHaveLength(6);
+    const [head] = await db.query<{ rrule: string }>(`select rrule from o_calendar_event where id = $1`, [seriesId]);
+    expect(head!.rrule).toBe('FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270315T155959Z');
+    // One undo restores the whole series.
+    await actions.undoAction(ana, changed.undo_id!);
+    const back = await range(ana, at(1, 0), at(31, 23), { calendarIds: [anaCalendar] });
+    expect(back.events).toHaveLength(10);
+    expect(new Set(back.events.map((e) => e.series_id))).toEqual(new Set([seriesId]));
+    expect(back.events.every((e) => local(e.start_at).endsWith('09:00'))).toBe(true);
+  });
+
+  it('"all events": moving one occurrence moves every one by the same amount, and removed dates follow', async () => {
+    await actions.deleteEvent(ana, seriesId, { scope: 'this', occurrence: '20270310T090000' });
+    const all = await actions.updateEvent(ana, seriesId, { start_at: at(3, 10), end_at: at(3, 11) }, { scope: 'all', occurrence: '20270303T090000' });
+    const { events } = await range(ana, at(1, 0), at(16, 0), { calendarIds: [anaCalendar] });
+    expect(events.map((e) => local(e.start_at))).toEqual(['3/1, 10:00', '3/3, 10:00', '3/8, 10:00', '3/15, 10:00']);
+    await actions.undoAction(ana, all.undo_id!);
+    await db.query(`update o_calendar_event set exdates = '[]' where id = $1`, [seriesId]);
+  });
+
+  it('rejects a save made from a stale copy', async () => {
+    const { event } = await queries.getEvent(ana, seriesId);
+    await actions.updateEvent(ana, seriesId, { title: 'Weekly check-in (care plan)' }, { scope: 'all', version: String(event.version) });
+    await expect(actions.updateEvent(ana, seriesId, { title: 'Stale' }, { scope: 'all', version: String(event.version) })).rejects.toThrow(/Someone else changed/);
+  });
+
+  it('shows a private event only as "Busy" to colleagues, and still counts it as busy time', async () => {
+    const meeting = await actions.createEvent(ana, { kind: 'event', title: 'ZZTEST performance review', start_at: at(4, 13), end_at: at(4, 14), visibility: 'private' });
+    const benSees = (await range(ben, at(4, 0), at(5, 0), { calendarIds: [anaCalendar] })).events;
+    expect(benSees).toHaveLength(1);
+    expect(benSees[0]).toMatchObject({ title: 'Busy', access: 'busy', can_edit: false });
+    expect(JSON.stringify(benSees[0])).not.toContain('performance');
+    // The admin schedules for everyone, but a private meeting stays private.
+    expect((await range(admin, at(4, 0), at(5, 0), { calendarIds: [anaCalendar] })).events[0]).toMatchObject({ title: 'Busy' });
+    expect((await queries.searchEvents(ben, { q: 'performance' })).events).toHaveLength(0);
+    await expect(actions.updateEvent(ben, String(meeting.event!.id), { title: 'x' })).rejects.toThrow(/not found/);
+    const busy = await queries.freeBusy(ben, { from: new Date(at(4, 0)), to: new Date(at(5, 0)), staffIds: [ana.user.id], resourceIds: [] });
+    expect(busy.staff[ana.user.id]!.busy).toEqual([{ start: at(4, 13), end: at(4, 14) }]);
+  });
+
+  it('lets a scheduler book on a colleague’s calendar but not a peer with view-only sharing', async () => {
+    await expect(actions.createEvent(ben, { kind: 'appointment', title: 'Visit', calendar_id: anaCalendar, start_at: at(5, 9), end_at: at(5, 10) })).rejects.toThrow(/look at, not to change/);
+    const booked = await actions.createEvent(admin, { kind: 'appointment', title: 'Visit', staff_id: ana.user.id, start_at: at(5, 9), end_at: at(5, 10) });
+    expect(booked.event).toMatchObject({ calendar_id: anaCalendar, staff_id: ana.user.id });
+    const told = await db.query<{ title: string }>(`select title from notification where user_id = $1 order by created_at desc limit 1`, [ana.user.id]);
+    expect(told[0]!.title).toBe('Avery Admin added "Visit" to your calendar');
+    await actions.deleteEvent(admin, String(booked.event!.id));
+  });
+
+  it('finds a time when two people and a room are free, inside working hours', async () => {
+    await actions.createEvent(ben, { kind: 'event', title: 'Ben training', start_at: at(2, 9), end_at: at(2, 15) });
+    const found = await queries.findTime(ana, { from: new Date(at(2, 0)), to: new Date(at(3, 0)), duration_minutes: 60, required_staff_ids: [ana.user.id, ben.user.id], resource_ids: [roomId], limit: 3 });
+    expect(found.suggestions.map((s) => local(s.start_at))).toEqual(['3/2, 15:00', '3/2, 15:15', '3/2, 15:30']);
+    expect(found.suggestions[0]!.room_id).toBe(roomId);
+  });
+
+  it('walks an appointment from check-in to a draft note prefilled from it', async () => {
+    const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Home visit', appointment_type_id: typeId, member_id: memberId, start_at: at(4, 10), end_at: at(4, 11), location_type: 'member_home' });
+    const id = String(visit.event!.id);
+    await expect(actions.startNote(ana, id)).rejects.toThrow(/completed first/);
+    setNow(at(4, 9, 58));
+    expect((await actions.changeStatus(ana, id, 'check_in')).event).toMatchObject({ status: 'checked_in' });
+    await expect(actions.rescheduleEvent(ana, id, { start_at: at(5, 10) })).rejects.toThrow(/checked in/);
+    await actions.changeStatus(ana, id, 'start');
+    setNow(at(4, 10, 50));
+    await actions.changeStatus(ana, id, 'complete');
+    await expect(actions.changeStatus(ana, id, 'no_show')).rejects.toThrow(/cannot be/);
+    const first = await actions.startNote(ana, id);
+    expect(first.created).toBe(true);
+    expect(first.note).toMatchObject({ member_id: memberId, status: 'draft', service_date: '2027-03-04', start_time: '09:58:00', end_time: '10:50:00', duration_minutes: 52, service_code: 'G9008', type: 'home_visit' });
+    expect(first.event).toMatchObject({ note_id: first.note.id });
+    expect((await actions.startNote(ana, id)).created).toBe(false);
+    setNow('2027-02-25T18:00:00Z');
+  });
+
+  it('reschedules by keeping the old appointment as history, and suggests waitlist members for the freed time', async () => {
+    await make('waitlist_entry', { member_id: memberId, appointment_type_id: typeId, preferred_days: ['thu'], urgency: 'high' });
+    const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Follow-up', appointment_type_id: typeId, start_at: at(11, 13), end_at: at(11, 14) });
+    const moved = await actions.rescheduleEvent(ana, String(visit.event!.id), { start_at: at(12, 9), reason: 'member_request', rescheduled_by: 'member' });
+    expect(moved.event).toMatchObject({ status: 'scheduled', rescheduled_from_id: visit.event!.id });
+    expect(local(moved.event!.end_at)).toBe('3/12, 10:00');
+    expect(moved.related[0]).toMatchObject({ id: visit.event!.id, status: 'rescheduled', rescheduled_to_id: moved.event!.id, reschedule_reason: 'member_request' });
+    const suggestions = moved.waitlist_suggestions as Array<{ entry: { member_id: string }; reasons: string[] }>;
+    expect(suggestions).toHaveLength(1);
+    expect(suggestions[0]!.reasons).toEqual(expect.arrayContaining(['High priority', 'Same appointment type', 'On a preferred day']));
+    const cancelled = await actions.cancelEvent(ana, String(moved.event!.id), { reason: 'member_request', cancelled_by: 'member' });
+    expect(cancelled.event).toMatchObject({ status: 'cancelled_by_member', cancel_reason: 'member_request', late_cancel: false });
+    await expect(actions.cancelEvent(ana, String(moved.event!.id), { reason: '' })).rejects.toThrow(/reason/);
+  });
+
+  it('queues reminders once, by text only when the member allows it, and holds them during quiet hours', async () => {
+    await db.query(`delete from outbox_message where agency_id = $1`, [ana.agency.id]);
+    await db.query(`delete from notification where agency_id = $1`, [ana.agency.id]);
+    await engine.updateRecord(ana, 'calendar', anaCalendar, { default_reminders: [{ minutes: 10, channel: 'in_app' }] }, { system: true });
+    // Monday March 22, 09:00 occurrence of the weekly series. 24 hours before is Sunday 09:00.
+    const sunday = new Date(at(21, 9, 0, 3));
+    setNow(sunday.toISOString());
+    const first = await jobs.runRemindersFor(ana.agency, clock.now());
+    expect(first).toMatchObject({ queued: 1 });
+    const again = await jobs.runRemindersFor(ana.agency, clock.now());
+    expect(again).toMatchObject({ queued: 0, in_app: 0 });
+    const outbox = await db.query<{ channel: string; to: string; body: string; status: string; related_event_id: string; send_after: Date | null }>(`select channel, "to", body, status, related_event_id, send_after from outbox_message where agency_id = $1`, [ana.agency.id]);
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0]).toMatchObject({ channel: 'sms', to: '+18055550142', status: 'queued', related_event_id: seriesId, send_after: null });
+    expect(outbox[0]!.body).toBe(`ZZTEST Calendar Agency: reminder of your appointment on Mon, Mar 22 at 9:00 AM. To confirm or cancel: https://app.example.test/appointment/${(await db.query<{ confirm_token: string }>(`select confirm_token from o_calendar_event where id = $1`, [seriesId]))[0]!.confirm_token}`);
+    expect(outbox[0]!.body).not.toMatch(/Rivera|Care plan|check-in/);
+    // Ten minutes before: the in-app reminder for staff.
+    setNow(at(22, 8, 51));
+    expect(await jobs.runRemindersFor(ana.agency, clock.now())).toMatchObject({ in_app: 1, queued: 0 });
+    const [note] = await db.query<{ title: string; kind: string }>(`select title, kind from notification where agency_id = $1 and user_id = $2`, [ana.agency.id, ana.user.id]);
+    expect(note).toMatchObject({ kind: 'reminder', title: 'Weekly check-in (care plan) · 9:00 AM' });
+    // Quiet hours (21:00 to 08:00): a message asked for at 22:30 waits until 08:00.
+    const row = (await db.query<any>(`select * from o_calendar_event where id = $1`, [seriesId]))[0];
+    setNow(at(22, 22, 30));
+    const held = await notify.messageMember(ana.agency, row, memberId, 'confirm', { start: new Date(at(24, 9)) });
+    expect(held).toMatchObject({ queued: true, channel: 'sms' });
+    expect((held as { send_after: Date }).send_after.toISOString()).toBe(at(23, 8));
+    // No permission to email, so an email is never queued.
+    expect(await notify.messageMember(ana.agency, row, memberId, 'confirm', { channel: 'email' })).toEqual({ queued: false, reason: 'no_permission' });
+    setNow('2027-02-25T18:00:00Z');
+  });
+
+  it('public booking page: lists only open times, books a lead and a tentative appointment, and blocks the same time twice', async () => {
+    await make('booking_page', { name: 'Talk to a care manager', slug: 'Intro Call', staff_ids: [ana.user.id], appointment_type_ids: [typeId], mode: 'request', assignment: 'one', min_notice_minutes: 240, buffer_before: 0, buffer_after: 15, slot_increment: 60, window_days: 30, cancel_cutoff_hours: 2, questions: [{ label: 'What do you need help with?', type: 'text', required: true }] });
+    setNow(at(1, 11, 59)); // Monday, just before noon
+    const page = await booking.publicPage(agencySlug, 'intro-call');
+    expect(page.page).toMatchObject({ title: 'Talk to a care manager', mode: 'request', staff: [] });
+    expect(page.appointment_types).toEqual([expect.objectContaining({ name: 'Care plan visit', duration_minutes: 60 })]);
+    expect(JSON.stringify(page)).not.toMatch(/Ana|Rivera/);
+    const open = await booking.publicSlots(agencySlug, 'intro-call', { type: typeId, from: '2027-03-01', to: '2027-03-02' });
+    // Monday: 11:59 + 4 hours notice leaves 16:00. Tuesday: Ben's training does not matter, Ana is free 9 to 5.
+    expect(open.slots.map((s) => local(s.start))).toEqual(['3/1, 16:00', '3/2, 09:00', '3/2, 10:00', '3/2, 11:00', '3/2, 12:00', '3/2, 13:00', '3/2, 14:00', '3/2, 15:00', '3/2, 16:00']);
+    const input = { appointment_type_id: typeId, start: at(2, 10), first_name: 'Zztest', last_name: 'Caller', email: 'zztest.caller@example.test', phone: '805-555-0199', answers: { q1: 'Housing' } };
+    await expect(booking.publicBook(agencySlug, 'intro-call', { ...input, answers: {} }, '203.0.113.9')).rejects.toThrow(/Please answer/);
+    await expect(booking.publicBook(agencySlug, 'intro-call', { ...input, start: at(2, 10, 20) }, '203.0.113.9')).rejects.toThrow(/just taken/);
+    const booked = await booking.publicBook(agencySlug, 'intro-call', input, '203.0.113.9');
+    expect(booked).toMatchObject({ status: 'requested', appointment_type: 'Care plan visit' });
+    expect(Object.keys(booked).sort()).toEqual(['appointment_type', 'confirmation_message', 'end', 'ics_url', 'intake_form', 'manage_token', 'manage_url', 'start', 'status', 'time_zone']);
+    await expect(booking.publicBook(agencySlug, 'intro-call', input, '203.0.113.10')).rejects.toThrow(/just taken/);
+    const [event] = await db.query<any>(`select * from o_calendar_event where confirm_token = $1`, [booked.manage_token]);
+    expect(event).toMatchObject({ status: 'requested', staff_id: ana.user.id, booked_online: true, title: 'Care plan visit: Zztest Caller' });
+    const [lead] = await db.query<any>(`select * from o_lead where id = $1`, [event.lead_id]);
+    expect(lead).toMatchObject({ first_name: 'Zztest', last_name: 'Caller', email: 'zztest.caller@example.test', status: 'new', source: 'website_form' });
+    // The 15-minute buffer works both ways: 9:00 would end right at the booking, and 11:00 would start right after it.
+    const after = await booking.publicSlots(agencySlug, 'intro-call', { type: typeId, from: '2027-03-02', to: '2027-03-02' });
+    expect(after.slots.map((s) => local(s.start))).toEqual(['3/2, 12:00', '3/2, 13:00', '3/2, 14:00', '3/2, 15:00', '3/2, 16:00']);
+    // Staff approve; the person then confirms and cancels through their own link, which shows nothing else.
+    await actions.changeStatus(ana, event.id, 'approve');
+    const view = await booking.publicAppointmentAction(booked.manage_token as string, 'confirm', {}, '203.0.113.9');
+    expect(view).toMatchObject({ status: 'confirmed', confirmed: true, can_cancel: true });
+    expect(JSON.stringify(view)).not.toMatch(/Ana|Caller|Housing/);
+    expect(await booking.publicAppointmentAction(booked.manage_token as string, 'cancel', { reason: 'Found help elsewhere' }, '203.0.113.9')).toMatchObject({ status: 'cancelled_by_member', can_cancel: false });
+    await expect(booking.publicAppointmentView('not-a-real-token-000000000')).rejects.toThrow(/not found/);
+    setNow('2027-02-25T18:00:00Z');
+  });
+
+  it('gives a calendar a secret feed that leaves names out, and exports one event with its details', async () => {
+    const { feed_url } = await interop.resetFeedToken(ana, anaCalendar);
+    const token = feed_url!.split('/').pop()!.replace('.ics', '');
+    const feed = (await interop.feedIcs(token))!;
+    expect(feed).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10');
+    expect(feed).toContain('SUMMARY:Care plan visit');
+    expect(feed).not.toMatch(/Rivera|check-in|performance/);
+    expect(await interop.feedIcs('x'.repeat(43))).toBeNull();
+    const file = await interop.eventIcs(ana, seriesId, '20270315T090000');
+    expect(file.body).toContain('SUMMARY:Weekly check-in (care plan)');
+    expect(file.body).toContain('DTSTART:20270315T160000Z');
+    await expect(interop.eventIcs(ben, (await db.query<{ id: string }>(`select id from o_calendar_event where title like 'ZZTEST performance%'`))[0]!.id)).rejects.toThrow(/not found/);
+  });
+
+  it('imports a calendar file without doubling events on a second import', async () => {
+    const calendar = await interop.assertCanImport(ana, anaCalendar);
+    const ics = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:zztest-import-1', 'SUMMARY:Imported standup', 'DTSTART;TZID=America/Los_Angeles:20270405T083000', 'DTEND;TZID=America/Los_Angeles:20270405T084500', 'RRULE:FREQ=DAILY;COUNT=3', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    expect(await interop.importIcs(ana, calendar, ics)).toMatchObject({ created: 1, updated: 0 });
+    expect(await interop.importIcs(ana, calendar, ics.replace('Imported standup', 'Imported standup (moved)'))).toMatchObject({ created: 0, updated: 1 });
+    const { events } = await range(ana, at(5, 0, 0, 4), at(9, 0, 0, 4), { calendarIds: [anaCalendar] });
+    expect(events.map((e) => `${e.title} ${local(e.start_at)}`)).toEqual(['Imported standup (moved) 4/5, 08:30', 'Imported standup (moved) 4/6, 08:30', 'Imported standup (moved) 4/7, 08:30']);
+  });
+
+  it('shows holidays and tasks with due dates alongside events, and a day agenda', async () => {
+    await make('task', { subject: 'ZZTEST call the plan', due_date: '2027-03-19', assignee_id: ana.user.id });
+    const data = await range(ana, at(19, 0), at(20, 0), { staffIds: [ana.user.id], include: ['holidays', 'tasks'] });
+    expect(data.holidays).toEqual([expect.objectContaining({ kind: 'holiday', title: 'ZZTEST Founders Day', start_date: '2027-03-19', closed: true })]);
+    expect(data.tasks).toEqual([expect.objectContaining({ kind: 'task', title: 'ZZTEST call the plan', all_day: true })]);
+    const day = await queries.agenda(ana, '2027-03-17', 1, undefined);
+    expect(day.days[0]!.events.map((e: any) => e.title)).toEqual(['Weekly check-in (care plan)']);
+    const mine = await queries.memberAppointments(ana, memberId);
+    expect(mine.counts.completed).toBe(1);
+    expect(mine.previous).toBeNull(); // "now" is before every appointment in this test
+    expect(local(mine.next!.start_at)).toBe('3/1, 09:00');
+  });
+
+  it('reassigns a person’s appointments to a colleague when they are out', async () => {
+    const preview = await actions.bulkReassign(admin, { from_staff_id: ana.user.id, from: at(29, 0), to: at(31, 23), to_staff_id: ben.user.id, action: 'preview' }) as any;
+    expect(preview.summary).toMatchObject({ total: 2, ready: 2 });
+    const done = await actions.bulkReassign(admin, { from_staff_id: ana.user.id, from: at(29, 0), to: at(31, 23), to_staff_id: ben.user.id, action: 'reassign', reason: 'Ana is out' }) as any;
+    expect(done.summary).toMatchObject({ reassigned: 2, failed: 0 });
+    expect(done.results.every((r: any) => r.event.staff_id === ben.user.id && r.event.is_exception)).toBe(true);
+    const left = await range(ana, at(29, 0), at(31, 23), { staffIds: [ana.user.id] });
+    expect(left.events).toHaveLength(0);
+    await actions.undoAction(admin, done.undo_id);
+    expect((await range(ana, at(29, 0), at(31, 23), { staffIds: [ana.user.id] })).events).toHaveLength(2);
+  });
+  it('group session: fills to capacity, waitlists the rest, promotes when a place frees, and keeps attendance per session', async () => {
+    const others = await Promise.all(['Alder', 'Birch', 'Cedar'].map((name, i) => make('member', { first_name: 'Zztest', last_name: name, date_of_birth: `198${i}-02-02`, status: 'active' })));
+    const groupType = await make('appointment_type', { name: 'Parenting group', default_duration: 90, group_allowed: true, capacity: 2 });
+    const group = await actions.createEvent(ana, { kind: 'appointment', title: 'Parenting group', appointment_type_id: groupType.id, is_group: true, start_at: at(16, 13), end_at: at(16, 14, 30), rrule: 'FREQ=WEEKLY;COUNT=3' });
+    const id = String(group.event!.id);
+    expect(group.event).toMatchObject({ is_group: true, capacity: 2 });
+    const added = await actions.changeRoster(ana, id, { scope: 'all', add: others.map((m) => m.id) });
+    expect((added.event!.roster as any[]).map((e) => e.status)).toEqual(['enrolled', 'enrolled', 'waitlisted']);
+    expect(added.waitlisted).toEqual([others[2]!.id]);
+    const removed = await actions.changeRoster(ana, id, { scope: 'all', remove: [others[0]!.id] });
+    expect(removed.promoted).toEqual([others[2]!.id]);
+    // Attendance is taken for one session; the other sessions keep an empty sheet.
+    const taken = await actions.changeRoster(ana, id, { occurrence: '20270323T130000', attendance: [{ member_id: others[1]!.id, attendance: 'attended' }, { member_id: others[2]!.id, attendance: 'absent', note: 'Called in sick' }] });
+    expect(taken.event).toMatchObject({ is_exception: true, series_id: id });
+    expect((taken.event!.roster as any[]).map((e) => e.attendance)).toEqual(['attended', 'absent']);
+    const [series] = await db.query<{ roster: any[] }>(`select roster from o_calendar_event where id = $1`, [id]);
+    expect(series!.roster.every((e) => e.attendance === null)).toBe(true);
+    await expect(actions.changeRoster(ana, id, { occurrence: '20270323T130000', attendance: [{ member_id: others[0]!.id, attendance: 'attended' }] })).rejects.toThrow(/on the roster/);
+  });
+
+  it('invitations: a guest answers, proposes another time, and the organizer accepts it', async () => {
+    const meeting = await actions.createEvent(ana, { kind: 'event', title: 'Case conference', start_at: at(18, 14), end_at: at(18, 15), attendees: [{ user_id: ben.user.id }, { email: 'Partner@Example.TEST', name: 'ZZTEST Partner', optional: true }] }, { notify: true });
+    const id = String(meeting.event!.id);
+    expect(meeting.event!.attendees).toEqual([{ type: 'staff', user_id: ben.user.id, optional: false, rsvp: null }, { type: 'guest', email: 'partner@example.test', name: 'ZZTEST Partner', optional: true, rsvp: null }]);
+    const invites = await db.query<{ to: string; subject: string; attachments: any[] }>(`select "to", subject, attachments from outbox_message where related_event_id = $1 order by "to"`, [id]);
+    expect(invites.map((m) => m.to)).toEqual([ben.user.email, 'partner@example.test']);
+    expect(invites[1]!.subject).toBe('Invitation: Case conference (Thu, Mar 18 at 2:00 PM)');
+    expect(invites[1]!.attachments[0].content).toContain('METHOD:REQUEST');
+    // Ben sees it on his own view because he is a guest, and can answer without edit rights on Ana's calendar.
+    expect((await range(ben, at(18, 0), at(19, 0), { staffIds: [ben.user.id] })).events.map((e) => e.title)).toEqual(['Case conference']);
+    await expect(actions.rsvp(admin, id, { response: 'yes' })).rejects.toThrow(/not a guest/);
+    const answered = await actions.rsvp(ben, id, { response: 'maybe', note: 'In the field until 3', proposed_start: at(18, 15, 30) });
+    expect((answered.event!.attendees as any[])[0]).toMatchObject({ rsvp: 'maybe', rsvp_note: 'In the field until 3', proposed_start: at(18, 15, 30), proposed_end: at(18, 16, 30) });
+    const accepted = await actions.acceptProposal(ana, id, { user_id: ben.user.id });
+    expect(local(accepted.event!.start_at)).toBe('3/18, 15:30');
+    expect((accepted.event!.attendees as any[])[0]).toMatchObject({ rsvp: 'yes' });
+    expect((accepted.event!.attendees as any[])[0].proposed_start).toBeUndefined();
+  });
+
+  it('time off: waits for the supervisor when the agency asks for approval, and lists the appointments in the way', async () => {
+    await db.query(`update agency set settings = jsonb_set(settings, '{scheduling}', '{"time_off_needs_approval": true}') where id = $1`, [ana.agency.id]);
+    const [fresh] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [ana.agency.id]);
+    const anaNow = { ...ana, agency: fresh! }; const adminNow = { ...admin, agency: fresh! };
+    const off = await actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-03-24', end_date: '2027-03-24', time_off_type: 'personal' });
+    expect(off.event).toMatchObject({ approval_status: 'pending' });
+    expect((off.affected as any[]).map((e) => local(e.start_at))).toEqual(['3/24, 09:00']);
+    // Until it is approved it does not block scheduling.
+    expect((await queries.freeBusy(anaNow, { from: new Date(at(24, 0)), to: new Date(at(25, 0)), staffIds: [ana.user.id], resourceIds: [] })).staff[ana.user.id]!.out_of_office).toEqual([]);
+    await expect(actions.decideTimeOff(anaNow, String(off.event!.id), { approve: true })).rejects.toThrow(/supervisor/);
+    const decided = await actions.decideTimeOff(adminNow, String(off.event!.id), { approve: true, note: 'Enjoy' });
+    expect(decided.event).toMatchObject({ approval_status: 'approved', approved_by: admin.user.id });
+    expect((await queries.freeBusy(anaNow, { from: new Date(at(24, 0)), to: new Date(at(25, 0)), staffIds: [ana.user.id], resourceIds: [] })).staff[ana.user.id]!.out_of_office).toHaveLength(1);
+    expect((await queries.pendingRequests(adminNow)).time_off).toHaveLength(0);
+    await actions.deleteEvent(anaNow, String(off.event!.id));
+  });
+
+  it('waitlist offer: the first member to accept gets the slot and the next one is told it is filled', async () => {
+    const second = await make('member', { first_name: 'Zztest', last_name: 'Dogwood', date_of_birth: '1975-05-05', status: 'active', email: 'zztest.dogwood@example.test', ok_email: true });
+    const entries = await db.query<{ id: string; member_id: string }>(`select id, member_id from o_waitlist_entry where agency_id = $1`, [ana.agency.id]);
+    const other = await make('waitlist_entry', { member_id: second.id, appointment_type_id: typeId });
+    setNow(at(9, 10)); // Tuesday morning, outside the first member's quiet hours
+    const offered = await booking.offerSlot(ana, [entries[0]!.id, other.id], { start_at: at(11, 14), end_at: at(11, 15), staff_id: ana.user.id, appointment_type_id: typeId });
+    // Each member is reached the way they allow: one by text, the other by email.
+    expect(offered.results.map((r) => `${r.offered} ${r.channel}`).sort()).toEqual(['true email', 'true sms']);
+    const tokens = await db.query<{ token: string; member_id: string }>(`select token, member_id from calendar_slot_offer where agency_id = $1`, [ana.agency.id]);
+    const quick = tokens.find((t) => t.member_id === second.id)!.token;
+    const slow = tokens.find((t) => t.member_id !== second.id)!.token;
+    expect(await booking.publicOffer(quick)).toMatchObject({ status: 'offered', start: at(11, 14) });
+    expect(await booking.publicAcceptOffer(quick, '203.0.113.20')).toMatchObject({ status: 'accepted' });
+    expect(await booking.publicAcceptOffer(slow, '203.0.113.21')).toMatchObject({ status: 'filled' });
+    const [booked] = await db.query<any>(`select e.status, e.member_id, e.staff_id, w.status as entry_status from o_waitlist_entry w join o_calendar_event e on e.id = w.booked_event_id where w.id = $1`, [other.id]);
+    expect(booked).toMatchObject({ status: 'confirmed', member_id: second.id, staff_id: ana.user.id, entry_status: 'booked' });
+    const [first] = await db.query<{ status: string }>(`select status from o_waitlist_entry where id = $1`, [entries[0]!.id]);
+    expect(first!.status).toBe('waiting');
+    const told = await db.query<{ body: string }>(`select body from outbox_message where agency_id = $1 and kind = 'member_slot_filled'`, [ana.agency.id]);
+    expect(told).toHaveLength(1);
+    expect(told[0]!.body).toContain('has been taken');
+    setNow('2027-02-25T18:00:00Z');
+  });
+
+  it('outside calendar sync: takes outside events in as private busy time and sends appointments out without names', async () => {
+    const sync = await import('../../src/modules/scheduling/sync/engine.js');
+    const { encryptSecret, decryptSecret } = await import('../../src/modules/scheduling/crypto.js');
+    const sealed = encryptSecret(JSON.stringify({ access_token: 'zztest-access', refresh_token: 'zztest-refresh', expires_at: Date.now() + 10 * 365 * 86_400_000 }));
+    expect(sealed).not.toContain('zztest-access');
+    expect(JSON.parse(decryptSecret(sealed)).access_token).toBe('zztest-access');
+    const benCalendar = (await access.ensurePersonalCalendar(ben)).id;
+    const visit = await actions.createEvent(ben, { kind: 'appointment', title: 'Visit with Zztest Rivera', appointment_type_id: typeId, member_id: memberId, start_at: at(26, 9), end_at: at(26, 10) }, { override_reason: 'Test' });
+    const [connection] = await db.query<any>(`insert into calendar_connection (agency_id, user_id, provider, account_email, tokens_enc, calendar_id, external_calendar_id) values ($1,$2,'google','ben@example.test',$3,$4,'primary') returning *`, [ben.agency.id, ben.user.id, sealed, benCalendar]);
+    const sent: Array<{ op: string; id?: string; body?: any }> = [];
+    let outside = [
+      { id: 'g-dentist', etag: '"1"', status: 'confirmed' as const, title: 'Dentist', start: { dateTime: '2027-03-26T13:00:00-07:00', timeZone: LA }, end: { dateTime: '2027-03-26T14:00:00-07:00', timeZone: LA } },
+      { id: 'g-trip', etag: '"1"', status: 'confirmed' as const, title: 'Trip', start: { date: '2027-03-27' }, end: { date: '2027-03-29' } },
+    ];
+    const fakeAdapter = {
+      provider: 'google' as const, configured: () => true, authUrl: () => '', exchangeCode: async () => { throw new Error('unused'); }, refresh: async (t: any) => t, listCalendars: async () => [],
+      listChanges: async (_t: any, _c: string, cursor: string | null) => ({ events: outside as any[], cursor: cursor ? 'c2' : 'c1', fullResync: !cursor }),
+      insert: async (_t: any, _c: string, body: any) => { sent.push({ op: 'insert', body }); return { id: `g-new-${sent.length}`, etag: '"1"', status: 'confirmed' as const }; },
+      patch: async (_t: any, _c: string, id: string, body: any) => { sent.push({ op: 'patch', id, body }); return { id, etag: '"2"', status: 'confirmed' as const }; },
+      remove: async (_t: any, _c: string, id: string) => { sent.push({ op: 'remove', id }); },
+    };
+    const first = await sync.syncConnection(connection, fakeAdapter);
+    // Ben's own meeting goes out as it is; the appointment goes out without the member's name.
+    expect(first).toMatchObject({ pulled: 2, pushed: 2 });
+    expect(sent.map((x) => x.body.title).sort()).toEqual(['Appointment (Care plan visit)', 'Ben training']);
+    const appointmentOut = sent.find((x) => x.body.title.startsWith('Appointment'))!;
+    expect(appointmentOut.body).toMatchObject({ private: true, description: null, start: { dateTime: at(26, 9), timeZone: LA } });
+    expect(JSON.stringify(sent)).not.toContain('Rivera');
+    // Ana sees Ben's outside entries only as busy time; Ben sees them in full.
+    const anaView = (await range(ana, at(26, 0), at(29, 0), { calendarIds: [benCalendar] })).events;
+    expect(anaView.map((e) => `${e.title} ${e.all_day}`)).toEqual(['Visit with Zztest Rivera false', 'Busy false', 'Busy true']);
+    const trip = (await range(ben, at(27, 0), at(29, 0), { calendarIds: [benCalendar] })).events[0]!;
+    expect(trip).toMatchObject({ title: 'Trip', all_day: true, start_date: '2027-03-27', end_date: '2027-03-28', external_source: 'google', visibility: 'private' });
+    // A second run with nothing new does nothing; then an outside delete and a local move flow through.
+    const [again] = await db.query<any>(`select * from calendar_connection where id = $1`, [connection.id]);
+    expect(again.sync_cursor).toBe('c1');
+    outside = [];
+    expect(await sync.syncConnection(again, fakeAdapter)).toMatchObject({ pulled: 0, pushed: 0, removed: 0 });
+    outside = [{ id: 'g-dentist', etag: '"2"', status: 'cancelled' as any, title: '', start: undefined as any, end: undefined as any }];
+    setNow('2027-02-25T18:05:00Z');
+    await actions.updateEvent(ben, String(visit.event!.id), { start_at: at(26, 10), end_at: at(26, 11) });
+    const third = await sync.syncConnection(again, fakeAdapter);
+    expect(third).toMatchObject({ removed: 1, pushed: 1 });
+    expect(sent.filter((x) => x.op === 'patch')).toEqual([expect.objectContaining({ id: expect.stringMatching(/^g-new-/), body: expect.objectContaining({ start: { dateTime: at(26, 10), timeZone: LA } }) })]);
+    expect((await range(ben, at(26, 12), at(26, 15), { calendarIds: [benCalendar] })).events).toHaveLength(0);
+    setNow('2027-02-25T18:00:00Z');
+  });
+
+  it('deletes one occurrence, this-and-following, and duplicates an entry', async () => {
+    const series = await actions.createEvent(ben, { kind: 'event', title: 'Supervision', start_at: at(1, 15, 0, 4), end_at: at(1, 16, 0, 4), rrule: 'FREQ=WEEKLY;COUNT=6' });
+    const id = String(series.event!.id);
+    const list = async () => (await range(ben, at(1, 0, 0, 4), at(30, 0, 0, 5), { calendarIds: [String(series.event!.calendar_id)] })).events.filter((e) => e.title === 'Supervision').map((e) => local(e.start_at));
+    expect(await list()).toEqual(['4/1, 15:00', '4/8, 15:00', '4/15, 15:00', '4/22, 15:00', '4/29, 15:00', '5/6, 15:00']);
+    await actions.deleteEvent(ben, id, { scope: 'this', occurrence: '20270408T150000' });
+    expect(await list()).toEqual(['4/1, 15:00', '4/15, 15:00', '4/22, 15:00', '4/29, 15:00', '5/6, 15:00']);
+    const cut = await actions.deleteEvent(ben, id, { scope: 'following', occurrence: '20270422T150000' });
+    expect(await list()).toEqual(['4/1, 15:00', '4/15, 15:00']);
+    await actions.undoAction(ben, cut.undo_id!);
+    expect(await list()).toEqual(['4/1, 15:00', '4/15, 15:00', '4/22, 15:00', '4/29, 15:00', '5/6, 15:00']);
+    const copy = await actions.duplicateEvent(ben, id, { occurrence: '20270415T150000', start_at: at(16, 10, 0, 4) });
+    expect(copy.event).toMatchObject({ title: 'Supervision', is_recurring: false });
+    expect(local(copy.event!.end_at)).toBe('4/16, 11:00');
+    const trashed = await queries.trash(ben);
+    expect(trashed.map((e) => e.title)).not.toContain('Supervision'); // nothing of the series is in the trash after the undo
+  });
+});

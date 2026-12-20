@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import { checkLine, codeStatus, selectCode, selectRate, timesOverlap, type CodeRow, type LineFacts, type RateFacts } from '../../src/modules/billing/checks.js';
+import { filingStatus, filingTerms } from '../../src/modules/billing/deadlines.js';
+import { dhcsServiceCodes } from '../../src/modules/billing/reference.js';
+
+const rate = (code: string, modifiers: string[], cls: string, telehealth: boolean, outreach: boolean, amount: number | null = 25): RateFacts => ({ id: `${code}-${modifiers.join('')}`, service_code: code, modifiers, staff_classification: cls, telehealth, outreach, amount, charge_amount: null, payment_basis: 'per_unit', max_units_per_day: null, max_units_per_month: null, effective_from: '2026-01-01', effective_to: null });
+const rates = [
+  rate('G9008', ['U1'], 'clinical', false, false), rate('G9008', ['U1', 'GQ'], 'clinical', true, false), rate('G9008', ['U8'], 'clinical', false, true), rate('G9008', ['U8', 'GQ'], 'clinical', true, true),
+  rate('G9012', ['U2'], 'non_clinical', false, false), rate('G9012', ['U2', 'GQ'], 'non_clinical', true, false), rate('G9012', ['U8'], 'non_clinical', false, true), rate('G9012', ['U8', 'GQ'], 'non_clinical', true, true),
+];
+const codes: CodeRow[] = dhcsServiceCodes.map((c) => ({ code: c.code, modifiers: [c.modifier_1, c.modifier_2].filter(Boolean) as string[], staff_classification: c.staff_classification, telehealth: c.telehealth, outreach: c.outreach, auto_select: c.auto_select, unit_rule: c.unit_rule, program_type: c.program_type, active: true }));
+
+describe('choosing the code and modifiers', () => {
+  const pick = (classification: string | null, telehealth: boolean, outreach: boolean) => { const r = selectRate(rates, { date: '2026-11-03', classification, telehealth, outreach }).rate; return r ? [r.service_code, ...r.modifiers].join(' ') : null; };
+
+  it('follows the DHCS matrix: staff classification, contact method, outreach or service', () => {
+    expect(pick('clinical', false, false)).toBe('G9008 U1');
+    expect(pick('clinical', true, false)).toBe('G9008 U1 GQ');
+    expect(pick('clinical', false, true)).toBe('G9008 U8');
+    expect(pick('clinical', true, true)).toBe('G9008 U8 GQ');
+    expect(pick('non_clinical', false, false)).toBe('G9012 U2');
+    expect(pick('non_clinical', true, false)).toBe('G9012 U2 GQ');
+    expect(pick('non_clinical', false, true)).toBe('G9012 U8');
+    expect(pick('non_clinical', true, true)).toBe('G9012 U8 GQ');
+  });
+
+  it('does not guess when the staff member has no classification or the rate is out of date', () => {
+    expect(selectRate(rates, { date: '2026-11-03', classification: null, telehealth: false, outreach: false })).toMatchObject({ rate: null });
+    expect(selectRate(rates, { date: '2025-12-31', classification: 'clinical', telehealth: false, outreach: false }).rate).toBeNull();
+  });
+
+  it('uses the code written on the note, and refuses one the contract does not have', () => {
+    expect(selectRate(rates, { date: '2026-11-03', classification: 'clinical', telehealth: true, outreach: false, code: 'G9008' }).rate!.modifiers).toEqual(['U1', 'GQ']);
+    expect(selectRate(rates, { date: '2026-11-03', classification: 'clinical', telehealth: false, outreach: false, code: 'G9008', modifiers: ['U8'] }).rate!.id).toBe('G9008-U8');
+    expect(selectRate(rates, { date: '2026-11-03', classification: 'clinical', telehealth: false, outreach: false, code: 'H0043' })).toMatchObject({ rate: null, why: 'The contract has no rate for H0043 on 2026-11-03.' });
+  });
+
+  it('falls back to the code library to say how a service is reported, never to price it', () => {
+    expect(selectCode(codes, { date: '2026-11-03', classification: 'non_clinical', telehealth: true, outreach: true, programType: 'ecm' })).toMatchObject({ code: 'G9012', modifiers: ['U8', 'GQ'] });
+    expect(selectCode(codes, { date: '2026-11-03', classification: 'clinical', telehealth: false, outreach: false, programType: 'cs' })).toBeNull();
+    expect(selectCode(codes, { date: '2026-11-03', classification: 'clinical', telehealth: false, outreach: false, code: 'G9007' })).toMatchObject({ code: 'G9007', modifiers: [] });
+  });
+
+  it('knows which codes and combinations are in the library', () => {
+    expect(codeStatus(codes, 'G9008', ['U1'])).toBe('known');
+    expect(codeStatus(codes, 'G9008', ['GQ', 'U1'])).toBe('known');
+    expect(codeStatus(codes, 'G9008', [])).toBe('unlisted_modifiers');
+    expect(codeStatus(codes, 'G9008', ['U2'])).toBe('unlisted_modifiers');
+    expect(codeStatus(codes, 'G0506', [])).toBe('unknown_code');
+    expect(codeStatus(codes, '99213', [])).toBe('unknown_code');
+  });
+});
+
+describe('charge checks and holds', () => {
+  const good = (): LineFacts => ({
+    line: { number: 'CHG-000001', service_date: '2026-11-03', service_code: 'G9008', modifiers: ['U1'], units: 3, minutes: 38, diagnoses: ['Z59.00'], staff_classification: 'clinical', start_time: '09:00', end_time: '09:38', overrides: [], is_outreach: false, has_note: true },
+    code: 'known', noteStatus: 'signed', payerFound: true,
+    contract: { found: true, auth_required: true, auth_exempt_outreach: false, terms_confirmed: true, unit_rule: 'per_15_any' },
+    rate: { found: true, amountSet: true, max_units_per_day: null, max_units_per_month: null },
+    units: { needsMinutes: false, notReportable: false, ruleKnown: true },
+    coverage: { found: true, activeOnDate: true, verified: true, verifiedActive: true, otherCoverage: false, detail: '' },
+    authorization: { found: true, inDates: true, number: 'W1234567', authorized: 144, usedByOthers: 10, window: '2026-01-01 to 2026-12-31' },
+    duplicates: [], overlaps: [], otherUnitsSameDay: 0, otherUnitsSameMonth: 0,
+    filing: filingStatus('2026-11-03', filingTerms({ filing_rule: 'months_after_service_month', filing_months: 6 }, null), '2026-11-20'),
+  });
+  const run = (change: (f: LineFacts) => void) => { const f = good(); change(f); return checkLine(f); };
+  const codesOf = (r: ReturnType<typeof checkLine>) => r.findings.filter((x) => x.level === 'hold' || x.level === 'refuse').map((x) => x.code);
+
+  it('passes a complete charge and counts it against the authorization', () => {
+    expect(checkLine(good())).toMatchObject({ verdict: 'accepted', status: 'ready', holdReason: null, findings: [], authCounted: true });
+  });
+
+  it.each([
+    ['note not signed', (f: LineFacts) => { f.noteStatus = 'draft'; }, 'note_not_signed', 'note_not_signed'],
+    ['coverage not verified', (f: LineFacts) => { f.coverage.verified = false; }, 'coverage_not_verified', 'coverage_not_verified'],
+    ['coverage inactive on the date', (f: LineFacts) => { f.coverage.activeOnDate = false; }, 'coverage_inactive', 'coverage_inactive_on_date_of_service'],
+    ['eligibility check says inactive', (f: LineFacts) => { f.coverage.verifiedActive = false; }, 'coverage_inactive', 'coverage_inactive_on_date_of_service'],
+    ['no authorization', (f: LineFacts) => { f.authorization.found = false; f.authorization.inDates = false; }, 'no_authorization', 'no_authorization'],
+    ['outside authorization dates', (f: LineFacts) => { f.authorization.inDates = false; }, 'outside_authorization_dates', 'outside_authorization_dates'],
+    ['authorization units used up', (f: LineFacts) => { f.authorization.usedByOthers = 142; }, 'authorization_units_used_up', 'authorization_units_used_up'],
+    ['missing diagnosis', (f: LineFacts) => { f.line.diagnoses = []; }, 'missing_diagnosis', 'missing_diagnosis'],
+    ['missing staff classification', (f: LineFacts) => { f.line.staff_classification = null; }, 'missing_staff_classification', 'missing_staff_classification'],
+    ['duplicate', (f: LineFacts) => { f.duplicates = ['CHG-000009']; }, 'possible_duplicate', 'possible_duplicate'],
+    ['overlap with another program', (f: LineFacts) => { f.overlaps = ['CHG-000010']; }, 'possible_overlap', 'possible_overlap_with_another_program'],
+    ['rate not set', (f: LineFacts) => { f.rate.amountSet = false; }, 'rate_not_set', 'rate_not_set'],
+    ['no rate at all', (f: LineFacts) => { f.rate.found = false; f.rate.amountSet = false; }, 'rate_not_set', 'rate_not_set'],
+    ['daily maximum', (f: LineFacts) => { f.rate.max_units_per_day = 4; f.otherUnitsSameDay = 2; }, 'daily_maximum', 'other'],
+    ['monthly maximum', (f: LineFacts) => { f.rate.max_units_per_month = 20; f.otherUnitsSameMonth = 18; }, 'monthly_maximum', 'other'],
+    ['minutes missing', (f: LineFacts) => { f.units.needsMinutes = true; }, 'minutes_missing', 'other'],
+  ])('holds a charge: %s', (_name, change, code, reason) => {
+    const result = run(change);
+    expect(result.status).toBe('held');
+    expect(result.verdict).toBe('review');
+    expect(codesOf(result)).toEqual([code]);
+    expect(result.holdReason).toBe(reason);
+    expect(result.holdDetail).toBeTruthy();
+  });
+
+  it('releases authorization units when the charge cannot use them', () => {
+    expect(run((f) => { f.authorization.usedByOthers = 142; }).authCounted).toBe(false);
+    expect(run((f) => { f.authorization.usedByOthers = 141; })).toMatchObject({ status: 'ready', authCounted: true });
+    expect(run((f) => { f.authorization.usedByOthers = 142; }).holdDetail).toContain('has 2 of 144 units left and this charge needs 3');
+  });
+
+  it('refuses a code that is not in the library or a combination that is not listed', () => {
+    expect(run((f) => { f.code = 'unknown_code'; f.line.service_code = 'G0506'; })).toMatchObject({ verdict: 'refused', status: 'held', authCounted: false });
+    expect(run((f) => { f.code = 'unlisted_modifiers'; f.line.modifiers = ['U2']; }).verdict).toBe('refused');
+  });
+
+  it('holds a claim past timely filing, and only warns inside a reduced-payment step', () => {
+    const terms = filingTerms({ filing_rule: 'months_after_service_month', filing_months: 6, reduction_tiers: [{ through: 9, reduce_percent: 25 }, { through: 12, reduce_percent: 50 }] }, null);
+    const reduced = run((f) => { f.filing = filingStatus('2026-11-03', terms, '2027-06-15'); });
+    expect(reduced).toMatchObject({ status: 'ready', verdict: 'warn' });
+    expect(reduced.findings[0]).toMatchObject({ code: 'late_filing_reduction', level: 'warning' });
+    const past = run((f) => { f.filing = filingStatus('2026-11-03', terms, '2027-12-01'); });
+    expect(past).toMatchObject({ status: 'held', holdReason: 'past_timely_filing' });
+  });
+
+  it('warns, without holding, when contract terms are not confirmed or another coverage exists', () => {
+    const result = run((f) => { f.contract.terms_confirmed = false; f.coverage.otherCoverage = true; });
+    expect(result).toMatchObject({ status: 'ready', verdict: 'warn' });
+    expect(result.findings.map((x) => x.code).sort()).toEqual(['other_coverage', 'terms_not_confirmed']);
+  });
+
+  it('lets a person accept a duplicate or overlap, and nothing else', () => {
+    const accepted = run((f) => { f.duplicates = ['CHG-000009']; f.line.overrides = ['possible_duplicate']; });
+    expect(accepted).toMatchObject({ status: 'ready', verdict: 'accepted' });
+    expect(accepted.findings[0]).toMatchObject({ code: 'possible_duplicate', level: 'info', overridden: true });
+    expect(run((f) => { f.line.diagnoses = []; f.line.overrides = ['missing_diagnosis']; }).status).toBe('held');
+  });
+
+  it('skips the authorization rule for outreach when the contract says so', () => {
+    expect(run((f) => { f.authorization.found = false; f.authorization.inDates = false; f.line.is_outreach = true; f.contract.auth_exempt_outreach = true; })).toMatchObject({ status: 'ready', authCounted: false });
+  });
+
+  it('marks time too short to report as not billable', () => {
+    expect(run((f) => { f.units.notReportable = true; f.line.units = 0; })).toMatchObject({ status: 'non_billable', authCounted: false });
+  });
+
+  it('lists every reason when several things are wrong', () => {
+    const result = run((f) => { f.noteStatus = 'draft'; f.line.diagnoses = []; f.rate.amountSet = false; });
+    expect(result.holdReasons).toEqual(['note_not_signed', 'missing_diagnosis', 'rate_not_set']);
+    expect(result.holdReason).toBe('note_not_signed');
+  });
+
+  it('judges overlap only when both services have times', () => {
+    expect(timesOverlap('09:00', '09:30', '09:15', '10:00')).toBe(true);
+    expect(timesOverlap('09:00:00', '09:30:00', '09:30:00', '10:00:00')).toBe(false);
+    expect(timesOverlap('09:00', null, '09:15', '10:00')).toBe(false);
+  });
+});

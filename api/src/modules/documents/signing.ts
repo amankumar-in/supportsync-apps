@@ -64,12 +64,12 @@ export interface TokenContext {
 /**
  * Whether a signing link may be used right now, and if not, why. A link whose own time or whose
  * request's time has passed is expired even if the hourly sweep has not marked the request yet.
- * A signer who already signed may still open the link to get their copy.
+ * A signer who already signed may still open the link to get their copy, until the link's own time runs out.
  */
 export function tokenProblem(c: TokenContext): TokenProblem | null {
   if (c.requestStatus === 'voided') return 'voided';
   if (c.requestStatus === 'draft') return 'not_sent';
-  if (c.signerStatus === 'signed') return null;
+  if (c.signerStatus === 'signed') return c.tokenExpiresAt && c.now.getTime() >= c.tokenExpiresAt.getTime() ? 'expired' : null;
   if (c.requestStatus === 'expired') return 'expired';
   if (c.tokenExpiresAt && c.now.getTime() >= c.tokenExpiresAt.getTime()) return 'expired';
   if (c.requestExpiresAt && c.now.getTime() >= c.requestExpiresAt.getTime()) return 'expired';

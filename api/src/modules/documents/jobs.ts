@@ -1,0 +1,47 @@
+// Hourly housekeeping: signature requests that ran out of time, reminders to signers, and reminders
+// to the owner of a document that is about to expire or has expired (IDs, releases, insurance cards).
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { DEFAULT_SETTINGS, signatureSweep, type DocumentSettings } from './esign.js';
+import { todayIn } from './files.js';
+
+export async function expiryReminders(): Promise<number> {
+  const agencies = await query<{ id: string; timezone: string; settings: { documents?: Partial<DocumentSettings> } }>(`select id, timezone, settings from agency where status = 'active'`);
+  let sent = 0;
+  for (const agency of agencies) {
+    const days = [...(agency.settings.documents?.expiry_notice_days ?? DEFAULT_SETTINGS.expiry_notice_days)].filter((d) => Number.isFinite(d) && d > 0).sort((a, b) => b - a);
+    const today = todayIn(agency.timezone);
+    const horizon = Math.max(0, ...days);
+    const rows = await query<{ id: string; owner_id: string | null; created_by: string | null; expires_on: string; days_left: number }>(
+      `select id, owner_id, created_by, expires_on, (expires_on - $2::date)::int as days_left from o_document where agency_id = $1 and deleted_at is null and expires_on is not null and expires_on <= $2::date + $3::int and superseded_by_id is null`, [agency.id, today, horizon]);
+    for (const doc of rows) {
+      const user = doc.owner_id ?? doc.created_by;
+      if (!user) continue;
+      const step = doc.days_left < 0 ? 'expired' : `within_${days.filter((d) => doc.days_left <= d).pop() ?? horizon}`;
+      const kind = `${step}:${doc.expires_on}`;
+      const fresh = await query(`insert into doc_reminder_log (document_id, kind, at) values ($1,$2,$3) on conflict do nothing returning 1`, [doc.id, kind, now()]);
+      if (!fresh.length) continue;
+      // The notice names no member and no document: the link opens it for people allowed to see it.
+      await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`,
+        [agency.id, user, doc.days_left < 0 ? 'A document on file has expired' : `A document on file expires in ${doc.days_left} day${doc.days_left === 1 ? '' : 's'}`, 'Open it to see which one, and ask for a new copy if it is still needed.', `/documents?doc=${doc.id}`, now()]);
+      sent++;
+    }
+  }
+  return sent;
+}
+
+let timer: NodeJS.Timeout | null = null;
+
+export function startDocumentJobs(log: { info: (o: object, m: string) => void; warn: (o: object, m: string) => void }) {
+  const tick = async () => {
+    try {
+      const sweep = await signatureSweep();
+      const reminders = await expiryReminders();
+      if (sweep.expired || sweep.reminded || reminders) log.info({ ...sweep, expiryReminders: reminders }, 'Document jobs ran');
+    } catch (error) { log.warn({ err: String(error) }, 'Document jobs failed'); }
+  };
+  timer = setInterval(() => void tick(), 60 * 60 * 1000);
+  timer.unref();
+  setTimeout(() => void tick(), 20_000).unref();
+}
+export function stopDocumentJobs() { if (timer) clearInterval(timer); timer = null; }

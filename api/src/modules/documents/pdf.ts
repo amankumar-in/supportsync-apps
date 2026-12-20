@@ -45,13 +45,23 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
 
 // ---------- Letters and packets ----------
 
-export interface LetterOptions { title: string; body: string; agencyName: string; footer?: string; fontSize?: number }
+export interface LetterOptions {
+  title: string; body: string; agencyName: string; footer?: string; fontSize?: number;
+  /** One labelled signature line (with a date box) is drawn after the text for each entry. */
+  signatureLines?: string[];
+}
+/** Where a signature line was drawn, as fractions of its page from the top left. */
+export interface SignatureAnchor { page: number; signature: { x: number; y: number; w: number; h: number }; date: { x: number; y: number; w: number; h: number } }
 
 /**
  * Turns merged template text into a PDF. Lines starting "# " and "## " are headings, "- " are list
  * items, a line with only "---" starts a new page, **text** on its own line is bold.
  */
 export async function textToPdf(options: LetterOptions): Promise<Uint8Array> {
+  return (await textToPdfWithAnchors(options)).bytes;
+}
+
+export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ bytes: Uint8Array; anchors: SignatureAnchor[] }> {
   const doc = await PDFDocument.create();
   doc.setTitle(options.title);
   doc.setProducer('SupportSync');
@@ -84,12 +94,27 @@ export async function textToPdf(options: LetterOptions): Promise<Uint8Array> {
     }
     for (const l of wrap(line, regular, size, width)) draw(l, regular, size);
   }
+  const anchors: SignatureAnchor[] = [];
+  for (const caption of options.signatureLines ?? []) {
+    if (y - 84 < MARGIN + 18) newPage();
+    y -= 22;
+    page.drawText(safe(caption), { x: MARGIN, y, size: 9, font: regular, color: rgb(0.35, 0.35, 0.4) });
+    const top = y - 6;
+    const bottom = top - 44;
+    page.drawLine({ start: { x: MARGIN, y: bottom }, end: { x: MARGIN + 300, y: bottom }, thickness: 0.75, color: rgb(0.3, 0.3, 0.35) });
+    page.drawLine({ start: { x: MARGIN + 324, y: bottom }, end: { x: MARGIN + 464, y: bottom }, thickness: 0.75, color: rgb(0.3, 0.3, 0.35) });
+    page.drawText('Signature', { x: MARGIN, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
+    page.drawText('Date', { x: MARGIN + 324, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
+    const fraction = (x: number, w: number) => ({ x: x / LETTER[0], y: (LETTER[1] - top) / LETTER[1], w: w / LETTER[0], h: 44 / LETTER[1] });
+    anchors.push({ page: doc.getPageCount(), signature: fraction(MARGIN, 300), date: fraction(MARGIN + 324, 140) });
+    y = bottom - 16;
+  }
   const pages = doc.getPages();
   pages.forEach((p, index) => {
     const footer = safe(`${options.agencyName}${options.footer ? ` · ${options.footer}` : ''} · Page ${index + 1} of ${pages.length}`);
     p.drawText(footer, { x: MARGIN, y: 36, size: 8, font: regular, color: rgb(0.45, 0.45, 0.5) });
   });
-  return doc.save();
+  return { bytes: await doc.save(), anchors };
 }
 
 /** A picture becomes a one-page PDF so it can be signed or sent. The original picture is kept as it was. */
@@ -156,7 +181,36 @@ export interface MapRow {
   blank_when?: string;
 }
 
-const SIGNATURE_WORDS = /sign(ature|ed|\s*here)?|initial|firma/i;
+/** Checks the shape of a mapping (not yet against a particular form). Returns the cleaned rows. */
+export function checkMapping(value: unknown): MapRow[] {
+  if (!Array.isArray(value)) throw badRequest('A form mapping is a list of rows, one per control on the form.');
+  if (value.length > 2000) throw badRequest('This mapping has too many rows.');
+  const seen = new Set<string>();
+  return value.map((raw, index) => {
+    const row = (raw ?? {}) as Record<string, unknown>;
+    const control = String(row.control ?? '').trim();
+    const where = `Row ${index + 1}${control ? ` (${control})` : ''}`;
+    if (!control) throw badRequest(`${where}: choose the control on the form.`);
+    if (seen.has(control)) throw badRequest(`${where}: this control is listed twice.`);
+    seen.add(control);
+    const rule = String(row.rule ?? 'mapped') as MapRule;
+    if (!['mapped', 'staff_entry', 'attested', 'never_fill'].includes(rule)) throw badRequest(`${where}: choose how this control is filled.`);
+    const transform = row.transform ? (String(row.transform) as Transform) : undefined;
+    if (transform && !TRANSFORMS.includes(transform)) throw badRequest(`${where}: “${transform}” is not a known format.`);
+    const source = typeof row.source === 'string' ? row.source.trim() : '';
+    const blankWhen = typeof row.blank_when === 'string' ? row.blank_when.trim() : '';
+    const label = typeof row.label === 'string' ? row.label.trim().slice(0, 300) : undefined;
+    if (rule === 'mapped') {
+      if (!source) throw badRequest(`${where}: say where the value comes from, for example member.first_name.`);
+      if (looksLikeSignature({ control, label }, 'text')) throw badRequest(`${where}: this looks like a signature or initials. The software never fills those in. Set it to “A person completes it by hand”.`);
+      try { evaluateSource(source, {}, '2000-01-01'); } catch (error) { throw badRequest(`${where}: ${(error as Error).message}`); }
+      if (blankWhen) { try { evaluateCondition(blankWhen, { data: {}, parent: null }); } catch (error) { throw badRequest(`${where}: the “leave blank when” rule is not understood. ${(error as Error).message}`); } }
+    }
+    return { control, label, rule, ...(source && rule === 'mapped' ? { source } : {}), ...(transform ? { transform } : {}), ...(row.on_state ? { on_state: String(row.on_state) } : {}), ...(blankWhen && rule === 'mapped' ? { blank_when: blankWhen } : {}) };
+  });
+}
+
+const SIGNATURE_WORDS = /\bsign(ature|atures|ed|s|\s*here)?\b|\binitials?\b|\bfirma\b/i;
 const ATTEST_WORDS = /attest|certif|acknowledg|agree|consent|authoriz|declar/i;
 /** Signature and initials controls are never written by the software, whatever the mapping says. */
 export const looksLikeSignature = (row: Pick<MapRow, 'control' | 'label'>, type: ControlType) => type === 'signature' || SIGNATURE_WORDS.test(row.label ?? '') || SIGNATURE_WORDS.test(row.control);

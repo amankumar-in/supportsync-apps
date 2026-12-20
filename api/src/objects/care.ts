@@ -391,7 +391,11 @@ defineObject({
   ],
   listColumns: ['number', 'service_date', 'member_id', 'type', 'status', 'duration_minutes', 'author_id', 'billable', 'service_code'],
   defaultSort: { field: 'service_date', dir: 'desc' },
+  restrictedField: 'sensitive',
   hooks: {
+    beforeDelete: (_ctx, existing) => {
+      if (['signed', 'amended', 'pending_cosign'].includes(String(existing.status))) throw badRequest('Signed notes are part of the legal record and cannot be deleted. Add an amendment instead.');
+    },
     beforeSave: async (ctx, next, existing) => {
       // Saves made by the note workflow (sign, co-sign, amend) carry a symbol that a request body cannot contain.
       const system = (next as Record<symbol, unknown>)[Symbol.for('supportsync.system_write')] === true;

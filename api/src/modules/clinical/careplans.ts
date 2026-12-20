@@ -45,7 +45,7 @@ export async function getCarePlan(ctx: Ctx, id: string) {
   const today = todayOf(ctx);
   return {
     plan, team, versions,
-    goals: goals.map((g) => ({ ...g, interventions: interventions.filter((i) => i.goal_id === g.id) })),
+    goals: goals.map((g): Row & { interventions: Row[] } => ({ ...g, interventions: interventions.filter((i) => i.goal_id === g.id) })),
     // Each state care plan area has a goal or a recorded "no need identified".
     domainCoverage: carePlanDomains.map(([key, label]) => ({ key, label, state: covered.has(key) ? 'goal' : noNeed[key] === 'no_need' ? 'no_need' : 'missing' })),
     problems: ['draft', 'returned'].includes(String(plan.status)) ? carePlanProblems(snapshot) : [],
@@ -287,7 +287,7 @@ export async function reviewsDue(ctx: Ctx, options: { withinDays?: number; mine?
       where e.agency_id = $1 and e.deleted_at is null and e.stage = 'enrolled' and e.care_plan_done is null and e.care_plan_due is not null and e.care_plan_due <= $2::date
         and not exists (select 1 from o_care_plan p where p.episode_id = e.id and p.deleted_at is null and p.status = 'active') ${options.mine ? `and e.care_manager_id = $3` : ''}
       order by e.care_plan_due asc limit 500`, params);
-  return { today, reviews: rows.map((r) => ({ ...r, overdue: String(r.review_due) < today })), plansDue: missing.map((r) => ({ ...r, overdue: String(r.care_plan_due) < today })) };
+  return { today, reviews: rows.map((r): Row & { overdue: boolean } => ({ ...r, overdue: String(r.review_due) < today })), plansDue: missing.map((r): Row & { overdue: boolean } => ({ ...r, overdue: String(r.care_plan_due) < today })) };
 }
 
 // ----- Library -----

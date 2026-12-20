@@ -210,11 +210,11 @@ export async function transitionWorklist(ctx: Ctx, options: { mine?: boolean; da
        from o_transition_event t join o_member m on m.id = t.member_id left join "user" u on u.id = t.owner_user_id
       where t.agency_id = $1 and t.deleted_at is null and (t.follow_up_done_on is null or t.discharge_date is null or t.discharge_date >= ($3::date - $2::int)) ${mine}
       order by t.discharge_date desc nulls first, t.admit_date desc limit 500`, params);
-  const events = rows.map((r) => ({ ...r, follow_up: transitionFollowUp({ discharge_date: toDay(r.discharge_date), follow_up_done_on: toDay(r.follow_up_done_on) }, today, settings.transitionFollowUpDays) }));
+  const events = rows.map((r): Row & { follow_up: ReturnType<typeof transitionFollowUp> } => ({ ...r, follow_up: transitionFollowUp({ discharge_date: toDay(r.discharge_date), follow_up_done_on: toDay(r.follow_up_done_on) }, today, settings.transitionFollowUpDays) }));
   const count = (status: string) => events.filter((e) => e.follow_up.status === status).length;
   return {
     followUpDays: settings.transitionFollowUpDays, events,
-    counts: { stillAdmitted: count('not_discharged'), due: count('due'), overdue: count('overdue'), doneInTime: count('done_in_time'), doneLate: count('done_late'), notAcknowledged: events.filter((e) => !(e as Row).acknowledged_at).length },
+    counts: { stillAdmitted: count('not_discharged'), due: count('due'), overdue: count('overdue'), doneInTime: count('done_in_time'), doneLate: count('done_late'), notAcknowledged: events.filter((e) => !e.acknowledged_at).length },
   };
 }
 

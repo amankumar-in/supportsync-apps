@@ -328,6 +328,7 @@ export class Run {
     if (waiting.length && !force) return;
     if (!rows.some((r) => r.status === 'done')) return;
     for (const row of rows) {
+      if (this.def.steps.get(row.step_key)?.informational) continue;
       if (row.status === 'not_started') { row.status = 'skipped'; row.skip_reason = 'Not on the path taken'; await this.save(row); }
       else if (isOpen(row)) { await this.closeTask(row, 'cancelled'); row.status = 'skipped'; row.skip_reason = 'No longer needed'; row.completed_at = now(); await this.save(row); }
     }
@@ -396,8 +397,9 @@ export class Run {
     if (def.role) { const who = await this.resolveRole(def.role); row.owner_id = who.userId; row.owner_note = who.note ?? null; }
     await this.save(row);
     await this.log('step_available', def.key, { title: def.title, owner: row.owner_id, due: row.due_date, iteration: row.iteration });
-    if (this.needsTask(def)) await this.createTask(row, def);
-    await this.tryComplete(row, def, null);
+    // A step the records already answer completes straight away and never needs a task.
+    if (await this.tryComplete(row, def, null)) return;
+    if (isOpen(row) && !row.task_id && this.needsTask(def)) await this.createTask(row, def);
   }
 
   private needsTask(def: StepDef): boolean {

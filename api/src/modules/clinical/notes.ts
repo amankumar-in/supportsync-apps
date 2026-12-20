@@ -10,7 +10,7 @@ import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js'
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { allFields, displayValue, evaluateForm, isEmpty, isInput, tr, type Answers, type FormDefinition } from './forms-eval.js';
-import { getFormByKey, listForms, publishedForm } from './forms.js';
+import { listForms, publishedForm } from './forms.js';
 import { assertMaySee, closeReview, createTask, logEvent, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, todayOf } from './common.js';
 import { buildAmendment, clampPercent, copyForward, cosignRequirement, noteAging, noteContentHash, signedNoteFields, signingProblems, timesOverlap, toDay, type Amendment } from './rules.js';
 
@@ -103,7 +103,10 @@ async function withTemplate(ctx: Ctx, patch: Record<string, unknown>, existing: 
   if (published.form.category !== 'note_template') throw badRequest('Choose a note template.');
   if (changedTemplate || !existing?.template_version) out.template_version = published.version;
   // Templates give headings only. Text is never filled in from an earlier note.
-  if (patch.content !== undefined && patch.content !== null) out.narrative = renderContent(published.definition, patch.content as Answers) || null;
+  if (patch.content !== undefined && patch.content !== null) {
+    const text = renderContent(published.definition, patch.content as Answers);
+    if (text) out.narrative = text; // an empty template never wipes text typed outside it
+  }
   return out;
 }
 
@@ -353,7 +356,7 @@ export async function createGroupNotes(ctx: Ctx, sessionId: string) {
   if (!attendees.length) throw badRequest('Add the people who came before creating notes.');
   const ids = attendees.map((a) => a.member_id);
   if (new Set(ids).size !== ids.length) throw badRequest('A member is listed twice.');
-  const template = session.template_form_id ? String(session.template_form_id) : (await getFormByKey(ctx, 'note_group').catch(() => null))?.id ?? null;
+  const template = session.template_form_id ? String(session.template_form_id) : null;
   const sharedContent = (session.shared_content ?? {}) as Answers;
   const created: RecordRow[] = []; const updated: RecordRow[] = [];
   for (const attendee of attendees) {

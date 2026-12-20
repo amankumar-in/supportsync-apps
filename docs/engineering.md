@@ -45,3 +45,9 @@ A module that needs its own table (logs, queues, tokens) calls `registerDdl("cre
 - **No inline styles, ever** (`style=` fails lint). Add classes to a CSS file under `web/src/styles/` (one file per module, imported by the module) and use tokens such as `var(--ant-color-primary)`, `var(--ant-color-border-secondary)`, `var(--ant-border-radius-lg)`. Never hard-code colours that must change in dark mode.
 - Every screen must work from 360 px wide phones to wide desktops (`Grid.useBreakpoint()`), in light and dark, with keyboard and screen reader (labels on icon buttons, visible focus), and must have loading, empty and error states. Hide or disable what the person's role cannot do (`can('...')`), and show the server's plain-language error message when a call fails.
 - Checks before you finish: `npm run typecheck`, `npm run lint`, `npm run build` in `web/`, and look at the screen: `cd e2e && node --env-file=../api/.env look.mjs /your/path` saves screenshots to `e2e/shots/` (set `WIDTH=390` for a phone); read the PNGs and fix what looks wrong.
+
+## Row visibility and guards on record types
+- `restrictedField: 'sensitive'` hides flagged rows from people without `phi.sensitive` (except the author).
+- `rowFilter: (ctx, param) => 't.calendar_id in (...)'` adds any other visibility rule; it applies to lists, search, totals, reports, exports and direct links.
+- `hooks.beforeDelete` stops deletes (signed notes, sent claims).
+- New special permissions go in `platform/permissions.ts` and the role templates in `platform/default-roles.ts`. Existing agencies' standard roles only gain permissions for NEW record types automatically; for a new special permission also update existing roles in a start-up step of your module.
