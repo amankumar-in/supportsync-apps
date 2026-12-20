@@ -23,7 +23,9 @@ export function SecurityPage() {
         <p>When someone opens a record that holds health information, SupportSync records who opened it, when, and from where. Changes to records are logged with the old and new values.</p>
 
         <h2>Sign-in</h2>
-        <p>Passwords must be at least 12 characters. Accounts are created only by invitation from your agency’s administrator, who manages who can sign in.</p>
+        <p>Accounts are created only by invitation from your agency’s administrator. Passwords must be at least 12 characters.</p>
+        <p>For privacy, SupportSync signs you out after 30 minutes without activity, and every sign-in ends 12 hours after it started, however busy you are.</p>
+        <p>If you forget your password, you can ask for a reset link from the sign-in page. The link works once, for 30 minutes. Changing your password signs you out everywhere else.</p>
 
         <h2>Report a concern</h2>
         <p>If you think someone has seen information they shouldn’t have, tell your agency’s administrator or privacy officer straight away.</p>

@@ -43,17 +43,17 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 /* Sign-in: form on the left, a contour map of the Central Coast on the right. The map stacks away on narrow screens. */
 .ss-auth { min-height: 100vh; display: grid; grid-template-columns: minmax(400px, 9fr) minmax(0, 11fr); background: var(--ant-color-bg-container); }
 .ss-auth-main { display: flex; flex-direction: column; gap: 32px; padding: 36px 56px 28px; background: var(--ant-color-bg-container); }
-.ss-auth-logo { height: 40px; align-self: flex-start; }
+.ss-auth-logo { display: inline-flex; height: 40px; align-self: flex-start; }
+.ss-auth-logo-img { height: 100%; }
 .ss-auth-form-wrap { width: 100%; max-width: 380px; margin: auto 0; }
 .ss-auth-title { margin: 0; font-family: var(--ss-font-display); font-weight: 700; font-size: 32px; line-height: 1.15; letter-spacing: -0.02em; color: var(--ant-color-text); }
 .ss-auth-lede { margin: 8px 0 28px; color: var(--ant-color-text-secondary); }
 .ss-auth-form .ant-form-item-label > label { font-weight: 500; }
 .ss-auth-password.ant-form-item { margin-bottom: 4px; }
 .ss-auth-forgot-row { display: flex; justify-content: flex-end; margin-bottom: 16px; }
-.ss-auth-forgot.ant-btn { padding: 0; height: auto; font-weight: 500; }
-.ss-auth-help { display: flex; flex-direction: column; gap: 4px; margin: -4px 0 16px; padding: 12px 14px; border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); border-inline-start: 3px solid var(--ant-color-primary); font-size: 13px; color: var(--ant-color-text-secondary); }
-.ss-auth-help strong { color: var(--ant-color-text); font-weight: 600; }
+.ss-auth-forgot { font-size: 13px; font-weight: 500; }
 .ss-auth-form .ant-btn-primary { margin-top: 4px; }
+.ss-auth-form-wrap > .ant-alert + .ss-auth-note { margin-top: 16px; }
 .ss-auth-note { margin: 24px 0 0; font-size: 13px; color: var(--ant-color-text-secondary); }
 .ss-auth-footer { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--ant-color-text-secondary); }
 .ss-auth-footer p { margin: 0; }
@@ -115,6 +115,7 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ss-doc-body h1 { margin: 0; font-family: var(--ss-font-display); font-size: 36px; letter-spacing: -0.02em; }
 .ss-doc-body h2 { margin: 32px 0 6px; font-family: var(--ss-font-display); font-size: 19px; }
 .ss-doc-body p { margin: 0; color: var(--ant-color-text-secondary); }
+.ss-doc-body p + p { margin-top: 10px; }
 .ss-doc-lede.ss-doc-lede { margin-top: 10px; font-size: 17px; }
 
 /* Public forms */
@@ -351,3 +352,4 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
   .ss-record-highlights .ss-highlight { padding: 10px 12px; }
 }
 .ss-page > .ss-page-head:has(+ .ss-view-tabs), .ss-page > .ss-page-head:has(+ .ant-tabs) { border-bottom: 0; padding-bottom: 8px; }
+.ss-auth-note a { font-weight: 500; }

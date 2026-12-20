@@ -4,7 +4,7 @@ import { Alert, Button, Form, Input } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../lib/api';
-import { BrandLogo } from '../shell/Brand';
+import { AuthLayout } from './AuthLayout';
 
 export function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
@@ -16,14 +16,11 @@ export function ForgotPasswordPage() {
       await api('/api/auth/request-password-reset', { json: { email: values.email.trim().toLowerCase(), redirectTo: `${location.origin}/reset-password` } });
       setSent(true);
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 429 ? 'Too many attempts. Wait a minute, then try again.' : 'We could not send the link. Try again in a moment.');
+      setError(e instanceof ApiError && e.status === 429 ? 'Too many attempts. Wait a minute, then try again.' : 'We couldn’t send the link. Try again in a moment.');
     } finally { setBusy(false); }
   };
   return (
-    <div className="ss-auth">
-      <main className="ss-auth-main">
-        <BrandLogo tone="default" className="ss-auth-logo" />
-        <div className="ss-auth-form-wrap">
+    <AuthLayout>
           <h1 className="ss-auth-title">Reset your password</h1>
           {sent ? (
             <>
@@ -32,7 +29,7 @@ export function ForgotPasswordPage() {
             </>
           ) : (
             <>
-              <p className="ss-auth-lede">Enter your work email and we will send you a link to choose a new password.</p>
+              <p className="ss-auth-lede">Enter your work email and we’ll send you a link to choose a new password.</p>
               {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}
               <Form layout="vertical" onFinish={submit} requiredMark={false} className="ss-auth-form">
                 <Form.Item label="Work email" name="email" rules={[{ required: true, message: 'Enter your work email.' }, { type: 'email', message: 'Enter an email address like name@agency.org.' }]}>
@@ -43,8 +40,6 @@ export function ForgotPasswordPage() {
               <p className="ss-auth-note"><Link to="/sign-in">Back to sign in</Link></p>
             </>
           )}
-        </div>
-      </main>
-    </div>
+    </AuthLayout>
   );
 }

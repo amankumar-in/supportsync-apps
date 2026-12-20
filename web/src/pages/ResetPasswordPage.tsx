@@ -4,7 +4,7 @@ import { Alert, Button, Form, Input } from 'antd';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError } from '../lib/api';
-import { BrandLogo } from '../shell/Brand';
+import { AuthLayout } from './AuthLayout';
 
 export function ResetPasswordPage() {
   const [params] = useSearchParams();
@@ -16,14 +16,11 @@ export function ResetPasswordPage() {
   const submit = async (values: { password: string }) => {
     setBusy(true); setError(null);
     try { await api('/api/auth/reset-password', { json: { newPassword: values.password, token } }); setDone(true); }
-    catch (e) { setError(e instanceof ApiError && /token/i.test(e.message) ? 'This link has expired or was already used. Ask for a new one.' : e instanceof Error ? e.message : 'The password could not be changed.'); }
+    catch (e) { setError(e instanceof ApiError && /token/i.test(e.message) ? 'This link has expired or was already used. Ask for a new one.' : e instanceof Error ? e.message : 'The password couldn’t be changed.'); }
     finally { setBusy(false); }
   };
   return (
-    <div className="ss-auth">
-      <main className="ss-auth-main">
-        <BrandLogo tone="default" className="ss-auth-logo" />
-        <div className="ss-auth-form-wrap">
+    <AuthLayout>
           <h1 className="ss-auth-title">Choose a new password</h1>
           {bad ? (
             <>
@@ -50,8 +47,6 @@ export function ResetPasswordPage() {
               </Form>
             </>
           )}
-        </div>
-      </main>
-    </div>
+    </AuthLayout>
   );
 }
