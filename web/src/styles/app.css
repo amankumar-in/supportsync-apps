@@ -1,5 +1,5 @@
 /* SupportSync styles. Rule: no inline styles anywhere; everything visual is here and uses Ant Design tokens. */
-:root { color-scheme: light; }
+:root { color-scheme: light; --ss-navy: #0b1f3a; --ss-navy-deep: #081729; --ss-accent: #d4472f; --ss-font-serif: 'Source Serif 4 Variable', Georgia, 'Times New Roman', serif; }
 :root[data-theme='dark'] { color-scheme: dark; }
 html, body, #root { height: 100%; }
 body { margin: 0; -webkit-font-smoothing: antialiased; }
@@ -19,14 +19,38 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-skip-link:focus { left: 8px; }
 :focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
 
-/* Sign-in */
-.ss-auth { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 24px; background: linear-gradient(160deg, var(--ant-color-primary-bg) 0%, var(--ant-color-bg-layout) 60%); }
-.ss-auth-brand { text-align: center; max-width: 420px; }
-.ss-auth-logo { width: 56px; height: 56px; }
-.ss-auth-title.ant-typography { margin: 12px 0 4px; }
-.ss-auth-tagline.ant-typography { color: var(--ant-color-text-secondary); margin: 0; }
-.ss-auth-card { width: 100%; max-width: 420px; box-shadow: var(--ant-box-shadow-tertiary); }
-.ss-auth-note.ant-typography { margin: 16px 0 0; font-size: 13px; }
+/* Sign-in: navy statement panel on the left, form on the right. Stacks on narrow screens. */
+.ss-auth { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); background: var(--ant-color-bg-container); }
+.ss-auth-panel { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 40px; padding: 40px 56px 0; background: var(--ss-navy); color: #fff; }
+.ss-auth-logo { height: 30px; width: auto; align-self: flex-start; position: relative; z-index: 1; }
+.ss-auth-statement { position: relative; z-index: 1; max-width: 560px; margin-top: auto; }
+.ss-auth-headline { margin: 0; font-family: var(--ss-font-serif); font-weight: 560; font-size: clamp(34px, 3.4vw, 50px); line-height: 1.1; letter-spacing: -0.015em; color: #fff; }
+.ss-auth-sub { margin: 20px 0 0; max-width: 460px; font-size: 16px; line-height: 1.55; color: rgba(255, 255, 255, 0.72); }
+.ss-auth-art { display: block; flex: none; width: calc(100% + 112px); max-width: none; height: auto; margin: 0 -56px; opacity: 0.42; pointer-events: none; user-select: none; }
+.ss-auth-main { display: flex; flex-direction: column; justify-content: space-between; padding: 40px 48px 24px; background: var(--ant-color-bg-layout); }
+.ss-auth-form-wrap { width: 100%; max-width: 400px; margin: auto; padding: 32px 0; }
+.ss-auth-logo-compact { display: none; height: 28px; width: auto; margin-bottom: 32px; }
+.ss-auth-title { margin: 0; font-family: var(--ss-font-serif); font-weight: 600; font-size: 28px; line-height: 1.2; letter-spacing: -0.01em; color: var(--ant-color-text); }
+.ss-auth-lede { margin: 8px 0 28px; color: var(--ant-color-text-secondary); }
+.ss-auth-form .ant-form-item-label > label { font-weight: 500; }
+.ss-auth-password.ant-form-item { margin-bottom: 4px; }
+.ss-auth-forgot-row { display: flex; justify-content: flex-end; margin-bottom: 16px; }
+.ss-auth-forgot.ant-btn { padding: 0; height: auto; font-weight: 400; }
+.ss-auth-form .ant-btn-primary { margin-top: 8px; }
+.ss-auth-help { max-width: 280px; }
+.ss-auth-help .ant-typography { margin-bottom: 8px; }
+.ss-auth-help .ant-typography:last-child { margin-bottom: 0; }
+.ss-auth-note { margin: 24px 0 0; padding-top: 20px; border-top: 1px solid var(--ant-color-border-secondary); font-size: 13px; color: var(--ant-color-text-secondary); }
+.ss-auth-footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; font-size: 12px; color: var(--ant-color-text-tertiary); text-align: center; }
+@media (max-width: 960px) {
+  .ss-auth { grid-template-columns: 1fr; }
+  .ss-auth-footer { flex-direction: column; gap: 2px; }
+  .ss-auth-footer > [aria-hidden] { display: none; }
+  .ss-auth-panel { display: none; }
+  .ss-auth-logo-compact { display: block; }
+  .ss-auth-main { padding: 24px 20px 20px; min-height: 100vh; }
+  .ss-auth-form-wrap { margin: 8vh auto auto; }
+}
 
 /* Public forms */
 .ss-public-card { width: 100%; max-width: 560px; box-shadow: var(--ant-box-shadow-tertiary); }
@@ -35,17 +59,27 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 
 /* Shell */
 .ss-shell { min-height: 100vh; }
-.ss-sider { border-inline-end: 1px solid var(--ant-color-border-secondary); position: sticky; top: 0; height: 100vh; overflow: hidden; }
+.ss-sider { position: sticky; top: 0; height: 100vh; overflow: hidden; }
 .ss-sider .ant-layout-sider-children { display: flex; flex-direction: column; height: 100%; }
 .ss-nav-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding-bottom: 16px; }
 .ss-nav-menu.ant-menu { border-inline-end: 0 !important; background: transparent; }
+.ss-nav-drawer, .ss-nav-drawer .ant-drawer-content, .ss-nav-drawer .ant-drawer-section, .ss-nav-drawer .ant-drawer-header, .ss-nav-drawer .ant-drawer-body { background: var(--ss-navy); }
+.ss-nav-drawer .ss-brand { border-bottom: 0; padding: 0; min-height: 0; }
+.ss-nav-drawer .ant-drawer-header { border-bottom-color: rgba(255, 255, 255, 0.08); }
+.ss-nav-drawer .ant-drawer-close { color: rgba(255, 255, 255, 0.72); }
 .ss-nav-drawer .ant-drawer-body { padding: 8px 0; }
-.ss-brand { display: flex; align-items: center; gap: 10px; padding: 12px 16px; min-height: 56px; color: var(--ant-color-text); }
-.ss-brand:hover { color: var(--ant-color-text); }
-.ss-brand-logo { width: 32px; height: 32px; border-radius: 7px; flex: none; }
-.ss-brand-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.ss-nav-menu.ant-menu-dark .ant-menu-submenu-title { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.5); }
+.ss-nav-menu.ant-menu-dark .ant-menu-submenu-title .anticon { font-size: 14px; }
+.ss-nav-menu.ant-menu-dark .ant-menu-inline-collapsed .ant-menu-submenu-title, .ss-nav-menu.ant-menu-inline-collapsed .ant-menu-submenu-title { text-transform: none; }
+.ss-nav-menu.ant-menu-dark .ant-menu-sub .ant-menu-item { font-size: 13.5px; }
+.ss-brand { display: flex; align-items: center; gap: 10px; padding: 12px 18px; min-height: 56px; color: #fff; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.ss-brand:hover { color: #fff; }
+.ss-brand-logo { width: 28px; height: 28px; flex: none; }
+.ss-brand-logo-custom { border-radius: 6px; background: #fff; object-fit: contain; }
+.ss-brand-text { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.2; }
 .ss-brand-name { font-weight: 650; font-size: 15px; letter-spacing: -0.01em; }
-.ss-brand-agency { font-size: 12px; color: var(--ant-color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss-brand-wordmark { display: block; height: 22px; width: auto; margin-bottom: 4px; }
+.ss-brand-agency { font-size: 12px; color: rgba(255, 255, 255, 0.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ss-header { line-height: normal; display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 100; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .ss-global-search { flex: 1; max-width: 520px; min-width: 0; }
 .ss-toolbar-spacer { flex: 1; }

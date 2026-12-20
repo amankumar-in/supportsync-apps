@@ -10,6 +10,7 @@ import { useMeta } from '../lib/meta';
 import '../modules';
 import { moduleRoutes } from '../modules/registry';
 import { RecordForm } from '../platform/RecordForm';
+import { BrandLogo, BrandMark } from './Brand';
 import { buildNav } from './nav';
 
 const HomePage = lazy(() => import('../pages/HomePage').then((m) => ({ default: m.HomePage })));
@@ -105,6 +106,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const menu = (
     <Menu
       mode="inline"
+      theme="dark"
       className="ss-nav-menu"
       selectedKeys={[selected]}
       openKeys={collapsed && !mobile ? undefined : openKeys}
@@ -130,8 +132,15 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   const brand = (
     <Link to="/" className="ss-brand" aria-label={`${brandName} home`}>
-      <img src={meta.agency.branding.logoUrl || '/favicon.svg'} alt="" className="ss-brand-logo" />
-      {(!collapsed || mobile) && <span className="ss-brand-text"><span className="ss-brand-name">{brandName}</span><span className="ss-brand-agency">{meta.agency.name}</span></span>}
+      {meta.agency.branding.logoUrl
+        ? <img src={meta.agency.branding.logoUrl} alt="" className="ss-brand-logo ss-brand-logo-custom" />
+        : (collapsed && !mobile) && <BrandMark className="ss-brand-logo" />}
+      {(!collapsed || mobile) && (
+        <span className="ss-brand-text">
+          {meta.agency.branding.appName || meta.agency.branding.logoUrl ? <span className="ss-brand-name">{brandName}</span> : <BrandLogo tone="reversed" className="ss-brand-wordmark" />}
+          <span className="ss-brand-agency">{meta.agency.name}</span>
+        </span>
+      )}
     </Link>
   );
 
@@ -139,7 +148,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
     <Layout className="ss-shell">
       <a href="#ss-main" className="ss-skip-link">Skip to main content</a>
       {!mobile && (
-        <Layout.Sider width={248} collapsedWidth={64} collapsed={collapsed} className="ss-sider" theme="light">
+        <Layout.Sider width={248} collapsedWidth={64} collapsed={collapsed} className="ss-sider" theme="dark">
           {brand}
           <nav aria-label="Main" className="ss-nav-scroll">{menu}</nav>
         </Layout.Sider>

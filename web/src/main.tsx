@@ -1,4 +1,5 @@
 import '@fontsource-variable/inter';
+import '@fontsource-variable/source-serif-4';
 import 'antd/dist/reset.css';
 import './styles/app.css';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
