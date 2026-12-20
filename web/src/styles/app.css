@@ -1,6 +1,6 @@
 /* SupportSync styles. Rule: no inline styles anywhere; everything visual is here and uses Ant Design tokens. */
-:root { color-scheme: light; --ss-navy: #0b1f3a; --ss-navy-deep: #081729; --ss-accent: #d4472f; --ss-accent-on-dark: #f08a74; --ss-font-display: 'Plus Jakarta Sans Variable', 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; --ss-frame: #0b1f3a; --ss-focus: #1f4e8c; --ss-focus-on-dark: #8fb8f0; }
-:root[data-theme='dark'] { color-scheme: dark; --ss-frame: #070e19; --ss-focus: #8fb8f0; }
+:root { color-scheme: light; --ss-surface-sunken: #f7f8fa; --ss-navy: #0b1f3a; --ss-navy-deep: #081729; --ss-accent: #d4472f; --ss-accent-on-dark: #f08a74; --ss-font-display: 'Plus Jakarta Sans Variable', 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; --ss-frame: #0b1f3a; --ss-focus: #1f4e8c; --ss-focus-on-dark: #8fb8f0; }
+:root[data-theme='dark'] { color-scheme: dark; --ss-surface-sunken: #161d27; --ss-frame: #070e19; --ss-focus: #8fb8f0; }
 html, body, #root { height: 100%; }
 body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-app { min-height: 100%; font-family: var(--ant-font-family); color: var(--ant-color-text); background: var(--ant-color-bg-layout); }
@@ -43,7 +43,7 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 /* Sign-in: form on the left, a contour map of the Central Coast on the right. The map stacks away on narrow screens. */
 .ss-auth { min-height: 100vh; display: grid; grid-template-columns: minmax(400px, 9fr) minmax(0, 11fr); background: var(--ant-color-bg-container); }
 .ss-auth-main { display: flex; flex-direction: column; gap: 32px; padding: 36px 56px 28px; background: var(--ant-color-bg-container); }
-.ss-auth-logo { height: 40px; width: auto; align-self: flex-start; }
+.ss-auth-logo { height: 40px; align-self: flex-start; }
 .ss-auth-form-wrap { width: 100%; max-width: 380px; margin: auto 0; }
 .ss-auth-title { margin: 0; font-family: var(--ss-font-display); font-weight: 700; font-size: 32px; line-height: 1.15; letter-spacing: -0.02em; color: var(--ant-color-text); }
 .ss-auth-lede { margin: 8px 0 28px; color: var(--ant-color-text-secondary); }
@@ -69,21 +69,48 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 @media (max-width: 1100px) {
   .ss-auth { grid-template-columns: minmax(380px, 1fr) minmax(0, 1fr); }
   .ss-auth-main { padding: 32px 40px 24px; }
-  .ss-auth-panel { padding: 40px 40px 24px; }
+  .ss-auth-panel { padding: 40px 36px 24px; }
+  /* Narrower panel: keep the statement in the open ocean below Point Conception. */
+  .ss-auth-map { object-position: 18% 22%; }
+  .ss-auth-statement { margin-bottom: 2vh; }
+  .ss-auth-headline { font-size: 32px; }
+  .ss-auth-sub { font-size: 14px; }
 }
-@media (max-width: 860px) {
-  .ss-auth { grid-template-columns: 1fr; }
+/* Tablet: the map becomes a banner across the top and the form is centred below it. */
+@media (max-width: 900px) {
+  .ss-auth { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .ss-auth-panel { order: -1; min-height: 300px; padding: 28px 40px 24px; justify-content: flex-end; }
+  .ss-auth-map { object-position: 30% 62%; }
+  .ss-auth-statement { max-width: 560px; margin-bottom: 0; }
+  .ss-auth-headline { font-size: 34px; }
+  .ss-auth-sub, .ss-auth-caption { display: none; }
+  .ss-auth-main { align-items: center; padding: 40px 40px 24px; }
+  .ss-auth-main > .ss-auth-logo { align-self: center; height: 36px; }
+  .ss-auth-form-wrap { max-width: 440px; margin: 0 auto auto; }
+  .ss-auth-footer { align-items: center; text-align: center; margin-top: 40px; }
+}
+/* Phone: the form only, logo on top. */
+@media (max-width: 600px) {
+  .ss-auth { grid-template-rows: 1fr; }
   .ss-auth-panel { display: none; }
-  .ss-auth-main { min-height: 100vh; padding: 24px 20px 20px; }
-  .ss-auth-logo { height: 34px; }
-  .ss-auth-form-wrap { max-width: 420px; margin: 6vh 0 auto; }
+  .ss-auth-main { align-items: stretch; min-height: 100vh; padding: 24px 20px 20px; }
+  .ss-auth-main > .ss-auth-logo { align-self: flex-start; height: 34px; }
+  .ss-auth-form-wrap { max-width: none; margin: 6vh 0 auto; }
   .ss-auth-title { font-size: 28px; }
+  .ss-auth-footer { align-items: flex-start; text-align: start; margin-top: 0; }
 }
+
+/* Logo that follows light and dark mode */
+.ss-logo-auto { display: inline-flex; }
+.ss-logo-auto img { height: 100%; width: auto; display: block; }
+.ss-logo-on-dark { display: none !important; }
+:root[data-theme='dark'] .ss-logo-on-light { display: none !important; }
+:root[data-theme='dark'] .ss-logo-on-dark { display: block !important; }
 
 /* Public documents (Security) */
 .ss-doc { min-height: 100vh; background: var(--ant-color-bg-container); }
 .ss-doc-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 760px; margin: 0 auto; padding: 24px 20px; }
-.ss-doc-logo { height: 32px; width: auto; display: block; }
+.ss-doc-logo { height: 32px; }
 .ss-doc-body { max-width: 760px; margin: 0 auto; padding: 16px 20px 64px; color: var(--ant-color-text); line-height: 1.65; }
 .ss-doc-body h1 { margin: 0; font-family: var(--ss-font-display); font-size: 36px; letter-spacing: -0.02em; }
 .ss-doc-body h2 { margin: 32px 0 6px; font-family: var(--ss-font-display); font-size: 19px; }
@@ -246,3 +273,81 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
   .ss-breakdown-row { grid-template-columns: minmax(90px, 130px) 1fr 32px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
+/* ------------------------------------------------------------------
+   SupportSync identity inside the app.
+   One idea runs through it: quiet white work surfaces on a cool gray page, small capital labels
+   for every "what is this" line (table headers, card titles, record facts), the logo's typeface
+   for names and numbers, and status shown as a colored dot plus plain words.
+   ------------------------------------------------------------------ */
+
+/* Page header: a white band across the top of each page, title in the logo typeface. */
+.ss-page > .ss-page-head, .ss-page > .ss-record-head { margin: -20px -24px 16px; padding: 18px 24px 14px; background: var(--ant-color-bg-container); border-bottom: 1px solid var(--ant-color-border-secondary); }
+.ss-page-title.ant-typography, h1.ss-page-title, h2.ss-page-title { font-family: var(--ss-font-display); font-weight: 700; font-size: 24px; letter-spacing: -0.02em; line-height: 1.25; }
+.ss-page-head .ant-typography-secondary, .ss-page-head p.ant-typography { margin: 2px 0 0; color: var(--ant-color-text-secondary); }
+.ss-page > .ss-page-head + .ss-view-tabs, .ss-page > .ss-page-head + .ant-tabs { margin-top: -16px; }
+.ss-view-tabs.ant-tabs > .ant-tabs-nav, .ss-page > .ss-page-head + .ant-tabs > .ant-tabs-nav { margin: 0 -24px 16px; padding: 0 24px; background: var(--ant-color-bg-container); }
+.ss-breadcrumb { margin-bottom: 4px; font-size: 13px; }
+
+/* Tabs: medium weight, a thick rounded underline. */
+.ant-tabs .ant-tabs-tab { font-weight: 500; }
+.ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { font-weight: 600; }
+.ant-tabs .ant-tabs-ink-bar { border-radius: 3px 3px 0 0; }
+.ant-tabs-top > .ant-tabs-nav::before { border-bottom-color: var(--ant-color-border-secondary); }
+
+/* Small capital labels */
+.ant-table-wrapper .ant-table-thead > tr > th, .ant-table-wrapper .ant-table-thead > tr > td { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); background: var(--ss-surface-sunken); }
+.ant-card .ant-card-head-title { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+.ant-card .ant-card-head { min-height: 44px; border-bottom: 0; }
+.ant-card .ant-card-head + .ant-card-body { padding-top: 4px; }
+.ss-highlight-label, .ss-record-kind { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+.ant-statistic .ant-statistic-title { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+.ant-statistic .ant-statistic-content, .ss-stat-value { font-family: var(--ss-font-display); font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+
+/* Tables: sunken header row, comfortable rows, names in the display weight. */
+.ant-table-wrapper .ant-table { font-variant-numeric: tabular-nums; }
+.ant-table-wrapper .ant-table-tbody > tr > td { border-bottom-color: var(--ant-color-border-secondary); }
+.ss-row-link, .ant-table-wrapper .ant-table-tbody > tr > td a.ss-row-link { font-weight: 600; color: var(--ant-color-text); }
+.ss-row-link:hover { color: var(--ant-color-primary-text); text-decoration: underline; text-underline-offset: 3px; }
+.ss-list .ant-table-wrapper { box-shadow: 0 1px 2px rgba(11, 31, 58, 0.04); }
+
+/* Record header: the person's key facts in one strip, divided by hairlines. */
+.ss-record-highlights { gap: 0; padding: 0; overflow: hidden; }
+.ss-record-highlights .ss-highlight { padding: 12px 20px; border-inline-end: 1px solid var(--ant-color-border-secondary); }
+.ss-record-highlights .ss-highlight:last-child { border-inline-end: 0; }
+.ss-record-title .ss-page-title.ant-typography { font-size: 26px; }
+
+/* Cards: white, hairline, no lift. */
+.ant-card { border-color: var(--ant-color-border-secondary); }
+
+/* Forms: labels a touch smaller and firmer; drawers and modals get a hairline under the title. */
+.ant-form-vertical .ant-form-item-label > label { font-size: 13px; font-weight: 500; color: var(--ant-color-text); }
+.ant-drawer .ant-drawer-header { border-bottom: 1px solid var(--ant-color-border-secondary); }
+.ant-drawer .ant-drawer-title { font-weight: 700; font-size: 18px; }
+.ant-drawer .ant-drawer-footer { border-top: 1px solid var(--ant-color-border-secondary); }
+.ant-modal .ant-modal-title { font-weight: 700; font-size: 18px; }
+.ant-divider-horizontal.ant-divider-with-text { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+.ant-descriptions .ant-descriptions-item-label { font-size: 12px; font-weight: 500; color: var(--ant-color-text-secondary); }
+
+/* Status: a colored dot and plain words, readable in light and dark. */
+.ant-tag { border-color: transparent; font-weight: 500; border-radius: 4px; }
+.ant-tag:is(.ant-tag-green, .ant-tag-success, .ant-tag-blue, .ant-tag-processing, .ant-tag-gold, .ant-tag-warning, .ant-tag-orange, .ant-tag-red, .ant-tag-error, .ant-tag-volcano, .ant-tag-cyan, .ant-tag-purple, .ant-tag-geekblue, .ant-tag-magenta, .ant-tag-lime)::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.ant-tag:is(.ant-tag-green, .ant-tag-success) { color: #1f5f39; background: #e5f1e9; }
+.ant-tag:is(.ant-tag-gold, .ant-tag-warning, .ant-tag-orange) { color: #7a4a05; background: #fbf0dc; }
+.ant-tag:is(.ant-tag-red, .ant-tag-error, .ant-tag-volcano) { color: #9a2a1b; background: #fbe8e4; }
+.ant-tag:is(.ant-tag-blue, .ant-tag-processing, .ant-tag-geekblue) { color: #1d4578; background: #e6eef8; }
+:root[data-theme='dark'] .ant-tag:is(.ant-tag-green, .ant-tag-success) { color: #8fd3a6; background: #15281d; }
+:root[data-theme='dark'] .ant-tag:is(.ant-tag-gold, .ant-tag-warning, .ant-tag-orange) { color: #f0c37a; background: #2b2110; }
+:root[data-theme='dark'] .ant-tag:is(.ant-tag-red, .ant-tag-error, .ant-tag-volcano) { color: #f3a093; background: #2e1714; }
+:root[data-theme='dark'] .ant-tag:is(.ant-tag-blue, .ant-tag-processing, .ant-tag-geekblue) { color: #9fc0ec; background: #142338; }
+
+/* Buttons: firmer labels. */
+.ant-btn { font-weight: 500; }
+.ant-btn-primary { font-weight: 600; }
+
+@media (max-width: 767px) {
+  .ss-page > .ss-page-head, .ss-page > .ss-record-head { margin: -16px -12px 12px; padding: 14px 12px 12px; }
+  .ss-view-tabs.ant-tabs > .ant-tabs-nav, .ss-page > .ss-page-head + .ant-tabs > .ant-tabs-nav { margin: 0 -12px 12px; padding: 0 12px; }
+  .ss-record-highlights .ss-highlight { padding: 10px 12px; }
+}
+.ss-page > .ss-page-head:has(+ .ss-view-tabs), .ss-page > .ss-page-head:has(+ .ant-tabs) { border-bottom: 0; padding-bottom: 8px; }
