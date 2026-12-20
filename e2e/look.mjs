@@ -7,7 +7,7 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width, height: width < 600 ? 844 : 900 } });
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
-page.on('pageerror', (e) => errors.push('PAGEERROR ' + String(e).slice(0, 300)));
+page.on('pageerror', (e) => errors.push('PAGEERROR ' + String(e.stack).slice(0, 900)));
 await page.goto(base + '/sign-in');
 await page.getByLabel('Work email').fill(process.env.SEED_ADMIN_EMAIL);
 await page.getByLabel('Password').fill(process.env.SEED_ADMIN_PASSWORD);

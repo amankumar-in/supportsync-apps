@@ -1,0 +1,98 @@
+// How an entry looks on the calendar: its colour, the state classes and the words a screen reader hears.
+import { htmlToText } from '../../../lib/richtext';
+import { cv, cx } from '../dyncss';
+import { timeRange, whenText, type TimeFormat } from '../time';
+import type { AppointmentType, CalEvent, CalendarInfo } from '../types';
+
+export interface LookContext {
+  meId: string;
+  tz: string;
+  format: TimeFormat;
+  typeById: Map<string, AppointmentType>;
+  calendarById: Map<string, CalendarInfo>;
+  /** The person's own colour choices for calendars (saved filters). */
+  calendarColors: Record<string, string>;
+  statusLabel: (status: string) => string;
+}
+
+export const CANCELLED = ['cancelled_by_member', 'cancelled_by_agency', 'cancelled', 'rescheduled'];
+export const DONE = ['completed'];
+
+export function calendarColor(calendarId: string, ctx: Pick<LookContext, 'calendarById' | 'calendarColors'>, fallback?: string | null): string | null {
+  return ctx.calendarColors[calendarId] ?? ctx.calendarById.get(calendarId)?.color ?? fallback ?? null;
+}
+
+/** The entry's own colour, else its appointment type's, else its calendar's. */
+export function eventColor(event: CalEvent, ctx: Pick<LookContext, 'typeById' | 'calendarById' | 'calendarColors'>): string | null {
+  if (event.kind === 'holiday') return '#0b8043';
+  if (event.kind === 'task') return event.color ?? '#039be5';
+  if (event.kind === 'out_of_office') return event.color ?? '#616161';
+  return event.color ?? (event.appointment_type_id ? ctx.typeById.get(event.appointment_type_id)?.color : null) ?? calendarColor(event.calendar_id, ctx, event.calendar_color);
+}
+
+export function myResponse(event: CalEvent, meId: string): 'yes' | 'no' | 'maybe' | null | undefined {
+  if (event.organizer_id === meId || event.staff_id === meId) return undefined;
+  return event.attendees?.find((a) => a.type === 'staff' && a.user_id === meId)?.rsvp;
+}
+
+/** State classes: cancelled, done, needs a reply, declined, maybe, waiting for approval, busy-only, being saved. */
+export function eventClasses(event: CalEvent, ctx: LookContext): string {
+  const response = myResponse(event, ctx.meId);
+  return cx(
+    cv.color(eventColor(event, ctx)),
+    `cal-k-${event.kind}`,
+    event.access === 'busy' && 'is-busy',
+    CANCELLED.includes(event.status) && 'is-cancelled',
+    event.status === 'no_show' && 'is-noshow',
+    DONE.includes(event.status) && 'is-done',
+    (event.status === 'requested' || event.approval_status === 'pending') && 'is-pending',
+    response === null && 'is-unanswered',
+    response === 'no' && 'is-declined',
+    response === 'maybe' && 'is-maybe',
+    event.show_as === 'free' && 'is-free',
+    event.kind === 'task' && event.done && 'is-done',
+    event._pending && 'is-saving',
+  );
+}
+
+export function memberName(event: CalEvent): string | null {
+  if (!event.member_id) return null;
+  const name = event._labels?.member_id ?? event._labels?.members?.[event.member_id];
+  return name ?? null;
+}
+
+/** What is said and shown when someone points at or focuses an entry. */
+export function eventLabel(event: CalEvent, ctx: LookContext): string {
+  const parts: string[] = [];
+  parts.push(event.access === 'busy' ? event.title || 'Busy' : event.title || '(No title)');
+  if (event.kind === 'task') parts.push(event.done ? 'Task, done' : 'Task');
+  parts.push(whenText(event, ctx.tz, ctx.format));
+  if (event.access === 'details') {
+    const member = memberName(event);
+    if (member) parts.push(`Member: ${member}`);
+    const staff = event._labels?.staff_id;
+    if (staff) parts.push(`Staff: ${staff}`);
+    if (event.kind === 'appointment' && event.status) parts.push(`Status: ${ctx.statusLabel(event.status)}`);
+    const where = event._labels?.room_id ?? event.address ?? (event.location_type === 'telehealth' ? 'Video visit' : event.location_type === 'phone' ? 'Phone call' : null);
+    if (where) parts.push(`Where: ${where}`);
+    if (event.is_recurring || event.occurrence) parts.push('Repeats');
+    if (event.visibility === 'private') parts.push('Private');
+    const response = myResponse(event, ctx.meId);
+    if (response === null) parts.push('You have not answered');
+    if (response === 'no') parts.push('You declined');
+    if (response === 'maybe') parts.push('You said maybe');
+    if (event.status === 'requested') parts.push('Waiting for approval');
+    if (event.approval_status === 'pending') parts.push('Time off waiting for approval');
+  }
+  return parts.join('. ');
+}
+
+/** The short line under the title on a chip: member, place. */
+export function chipDetail(event: CalEvent): string | null {
+  if (event.access !== 'details') return null;
+  const bits = [memberName(event), event._labels?.room_id ?? (event.location_type === 'telehealth' ? 'Video' : event.location_type === 'phone' ? 'Phone' : event.location_type === 'member_home' ? 'Home visit' : event.address ?? null)].filter(Boolean);
+  return bits.length ? bits.join(' · ') : null;
+}
+
+export const chipTime = (event: CalEvent, tz: string, format: TimeFormat) => timeRange(event.start_at, event.end_at, tz, format);
+export const descriptionText = (event: CalEvent) => htmlToText(event.description ?? '');

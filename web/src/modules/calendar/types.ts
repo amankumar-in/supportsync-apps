@@ -66,7 +66,7 @@ export interface ScheduleSet { name: string; staff_ids: string[]; resource_ids: 
 export interface SavedFilters {
   other_calendars?: string[]; staff_columns?: string[]; room_columns?: string[]; schedule_sets?: ScheduleSet[]; show_tasks?: boolean; show_holidays?: boolean;
   statuses?: string[]; type_ids?: string[]; kinds?: string[]; program_ids?: string[]; team_ids?: string[]; staff_ids?: string[]; calendar_colors?: Record<string, string>;
-  zoom?: number; rail_open?: boolean; tz_prompt_dismissed?: string; booked_only?: boolean;
+  zoom?: number; rail_open?: boolean; tz_prompt_dismissed?: string; booked_only?: boolean; hidden_calendars?: string[];
 }
 export interface CalSettings {
   default_view: ViewKey; custom_view: { unit: 'days' | 'weeks'; count: number }; week_start: 0 | 1 | 6; time_format: '12h' | '24h'; default_duration: number; default_reminders: Reminder[];

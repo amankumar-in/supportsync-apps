@@ -1,0 +1,153 @@
+// The small box that opens when an empty slot is clicked or dragged: pick what kind of entry it is,
+// fill in the few things that matter, and save, or carry everything over to the full editor.
+// Works by keyboard alone: Enter saves from the title, Esc closes.
+import { CloseOutlined, ExclamationCircleOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { App, Button, Checkbox, Input, Segmented, Select, Space, Typography } from 'antd';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../../lib/api';
+import { useMeta } from '../../lib/meta';
+import { useInvalidateRecords } from '../../lib/records';
+import { useCalActions } from './actions';
+import { calendarApi, errorText, useCalContext } from './api';
+import { DayPicker, RecordSelect, StaffSelect, TimeSelect } from './shared';
+import { addDays, dayOf, instantAt, minuteOf, shortDate, type Day } from './time';
+import type { Draft } from './types';
+
+export type QuickKind = 'appointment' | 'event' | 'task' | 'out_of_office' | 'focus_time' | 'blocked';
+export interface QuickDraft { start_at: string; end_at: string; all_day: boolean; start_date?: Day; end_date?: Day; staff_id?: string | null; room_id?: string | null; kind?: QuickKind; member_id?: string | null }
+
+const KIND_LABELS: Record<QuickKind, string> = { appointment: 'Appointment', event: 'Event', task: 'Task', out_of_office: 'Out of office', focus_time: 'Focus time', blocked: 'Blocked time' };
+
+export function QuickCreate({ draft, onClose, onMore, phone }: { draft: QuickDraft; onClose: () => void; onMore: (draft: Partial<Draft>) => void; phone?: boolean }) {
+  const { boot, tz, format, typeById } = useCalContext();
+  const { can } = useMeta();
+  const actions = useCalActions();
+  const { message } = App.useApp();
+  const invalidate = useInvalidateRecords();
+  const me = boot?.me;
+  const canBook = Boolean(boot?.permissions.calendar_event.create);
+  const kinds = useMemo(() => (Object.keys(KIND_LABELS) as QuickKind[]).filter((k) => (k === 'task' ? can('task.create') : canBook)), [can, canBook]);
+  const [kind, setKind] = useState<QuickKind>(draft.kind ?? (draft.member_id ? 'appointment' : draft.all_day ? 'event' : 'appointment'));
+  const [title, setTitle] = useState('');
+  const [memberId, setMemberId] = useState<string | null>(draft.member_id ?? null);
+  const [memberName, setMemberName] = useState<string | null>(null);
+  const [typeId, setTypeId] = useState<string | null>(null);
+  const [staffId, setStaffId] = useState<string | null>(draft.staff_id ?? me?.id ?? null);
+  const [allDay, setAllDay] = useState(draft.all_day);
+  const [day, setDay] = useState<Day>(draft.start_date ?? dayOf(draft.start_at, tz));
+  const [endDay, setEndDay] = useState<Day>(draft.end_date ?? draft.start_date ?? dayOf(draft.start_at, tz));
+  const defaultLength = boot?.settings.default_duration ?? 60;
+  const [startMin, setStartMin] = useState(draft.all_day ? 9 * 60 : minuteOf(draft.start_at, tz));
+  const [endMin, setEndMin] = useState(() => {
+    if (draft.all_day) return 9 * 60 + defaultLength;
+    const length = Math.round((new Date(draft.end_at).getTime() - new Date(draft.start_at).getTime()) / 60000);
+    return minuteOf(draft.start_at, tz) + (length > 0 ? length : defaultLength);
+  });
+  const [saving, setSaving] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { const t = window.setTimeout(() => titleRef.current?.focus({ preventScroll: true }), 180); return () => window.clearTimeout(t); }, [kind]);
+
+  const timed = !allDay || kind === 'appointment';
+  const startAt = instantAt(day, startMin, tz);
+  const endAt = new Date(startAt.getTime() + Math.max(15, endMin - startMin) * 60_000);
+  const type = typeId ? typeById.get(typeId) : undefined;
+  const types = (boot?.appointment_types ?? []).filter((t) => !t.allowed_staff?.length || !staffId || t.allowed_staff.includes(staffId));
+
+  // Live check: the member already booked that day, a double booking, outside working hours.
+  const checkBody = kind === 'appointment' && (memberId || staffId) ? { kind, start_at: startAt.toISOString(), end_at: endAt.toISOString(), staff_id: staffId, member_id: memberId, appointment_type_id: typeId, room_id: draft.room_id ?? undefined } : null;
+  const { data: check } = useQuery({ queryKey: ['cal', 'quick-check', checkBody], queryFn: () => calendarApi.conflicts(checkBody!), enabled: Boolean(checkBody), staleTime: 15_000 });
+
+  const payload = (): Record<string, unknown> => {
+    const base: Record<string, unknown> = { kind, title: title.trim() || (kind === 'appointment' ? type?.name ?? '' : kind === 'focus_time' ? 'Focus time' : kind === 'blocked' ? 'Blocked' : kind === 'out_of_office' ? 'Out of office' : '') };
+    if (timed) Object.assign(base, { all_day: false, start_at: startAt.toISOString(), end_at: endAt.toISOString() });
+    else Object.assign(base, { all_day: true, start_date: day, end_date: endDay < day ? day : endDay, start_at: instantAt(day, 0, tz).toISOString(), end_at: instantAt(addDays(endDay < day ? day : endDay, 1), 0, tz).toISOString() });
+    if (kind === 'appointment') Object.assign(base, { member_id: memberId, appointment_type_id: typeId, staff_id: staffId });
+    else if (['out_of_office', 'focus_time', 'blocked'].includes(kind)) base.staff_id = staffId;
+    if (draft.room_id) base.room_id = draft.room_id;
+    if (kind === 'out_of_office') base.auto_decline = true;
+    return base;
+  };
+
+  const save = async () => {
+    if (saving) return;
+    if (kind === 'event' && !title.trim()) { titleRef.current?.focus(); void message.warning('Add a title.'); return; }
+    if (kind === 'task' && !title.trim()) { titleRef.current?.focus(); void message.warning('Add a title for the task.'); return; }
+    setSaving(true);
+    try {
+      if (kind === 'task') {
+        await api('/api/o/task', { json: { subject: title.trim(), due_date: day, due_time: allDay ? null : `${String(Math.floor(startMin / 60)).padStart(2, '0')}:${String(startMin % 60).padStart(2, '0')}`, assignee_id: staffId ?? me?.id, member_id: memberId } });
+        invalidate();
+        actions.announce('Task added');
+        void message.success('Task added');
+        onClose();
+        return;
+      }
+      const result = await actions.run({ request: (extra) => calendarApi.create(payload(), extra), done: `${KIND_LABELS[kind]} saved`, canSkip: false });
+      if (result) onClose();
+    } catch (error) { void message.error(errorText(error)); } finally { setSaving(false); }
+  };
+  const more = () => {
+    const p = payload();
+    onMore({ ...(p as Partial<Draft>), kind: kind === 'task' ? 'event' : kind, _memberName: memberName } as Partial<Draft>);
+  };
+
+  const warnings = check?.warnings ?? [];
+  return (
+    <div className="cal-quick" role="dialog" aria-label="New entry" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); } }}>
+      <div className="cal-quick-head">
+        <Input
+          ref={titleRef as never} variant="underlined" size="large" placeholder={kind === 'appointment' ? 'Add title (optional)' : 'Add title'} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200}
+          onPressEnter={() => void save()} aria-label="Title" className="cal-quick-title"
+        />
+        <Button type="text" icon={<CloseOutlined />} aria-label="Close" onClick={onClose} />
+      </div>
+      <Segmented
+        size="small" className="cal-quick-kinds" value={kind} onChange={(v) => setKind(v as QuickKind)} aria-label="What kind of entry"
+        options={kinds.map((k) => ({ value: k, label: KIND_LABELS[k] }))}
+      />
+      <div className="cal-quick-body">
+        <div className="cal-quick-when">
+          <DayPicker value={day} onChange={(d) => { if (d) { setDay(d); if (endDay < d) setEndDay(d); } }} className="cal-quick-date" />
+          {timed ? (
+            <Space size={4} wrap>
+              <TimeSelect label="Start time" format={format} value={startMin} onChange={(m) => { const len = endMin - startMin; setStartMin(m); setEndMin(m + len); }} />
+              <span aria-hidden>–</span>
+              <TimeSelect label="End time" format={format} value={endMin} from={startMin} onChange={setEndMin} />
+            </Space>
+          ) : (
+            <Space size={4}><span aria-hidden>to</span><DayPicker value={endDay} min={day} onChange={(d) => d && setEndDay(d)} className="cal-quick-date" /></Space>
+          )}
+          {kind !== 'appointment' && <Checkbox checked={allDay} onChange={(e) => setAllDay(e.target.checked)}>All day</Checkbox>}
+        </div>
+        {kind === 'appointment' && (
+          <>
+            <RecordSelect object="member" value={memberId} label={memberName} placeholder="Member (name or record number)" onChange={(v: never) => setMemberId(v as string | null)} onLabel={(_, name) => setMemberName(name)} />
+            <Select
+              className="ss-full" allowClear placeholder="Appointment type" value={typeId ?? undefined} showSearch={{ optionFilterProp: 'label' }} aria-label="Appointment type"
+              options={types.map((t) => ({ value: t.id, label: `${t.name} · ${t.default_duration} min` }))}
+              onChange={(v) => { setTypeId(v ?? null); const t = v ? typeById.get(v) : null; if (t?.default_duration) setEndMin(startMin + t.default_duration); }}
+            />
+          </>
+        )}
+        {(kind === 'appointment' || kind === 'out_of_office' || kind === 'focus_time' || kind === 'blocked' || kind === 'task') && (boot?.me.is_scheduler || kind === 'task') && (
+          <StaffSelect value={staffId} onChange={(v: never) => setStaffId(v)} placeholder={kind === 'task' ? 'Assigned to' : 'Staff member'} allowClear={false} />
+        )}
+        {kind === 'task' && <RecordSelect object="member" value={memberId} label={memberName} placeholder="Member (optional)" onChange={(v: never) => setMemberId(v as string | null)} onLabel={(_, name) => setMemberName(name)} />}
+        {kind === 'out_of_office' && <Typography.Text type="secondary" className="cal-note">New invitations during this time are declined for you. {boot?.agency_settings.time_off_needs_approval ? 'Your supervisor is asked to approve it.' : ''}</Typography.Text>}
+        {warnings.length > 0 && (
+          <div className="cal-quick-warn" role="status">
+            <ExclamationCircleOutlined /> <span>{warnings.slice(0, 3).map((w) => w.message).join(' ')}</span>
+          </div>
+        )}
+        {kind === 'appointment' && memberId && <Typography.Text type="secondary" className="cal-note">{shortDate(day)} · Reminders follow the appointment type and the member's contact choices.</Typography.Text>}
+      </div>
+      <div className="cal-quick-foot">
+        {kind !== 'task' && <Button type="link" onClick={more} className="cal-link-button">More options</Button>}
+        <span className="ss-toolbar-spacer" />
+        {phone && <Button onClick={onClose}>Cancel</Button>}
+        <Button type="primary" onClick={() => void save()} loading={saving}>Save</Button>
+      </div>
+    </div>
+  );
+}

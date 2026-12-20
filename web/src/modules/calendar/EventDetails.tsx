@@ -1,4 +1,345 @@
-import type { CalEvent } from './types';
+// What opens when an entry is clicked: when and where, who, the member, guests and their answers,
+// the description, reminders, and every action the person is allowed to take.
+import {
+  BellOutlined, CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EnvironmentOutlined,
+  FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined,
+} from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { Alert, App, Button, Collapse, Divider, Dropdown, Input, Segmented, Space, Tag, Timeline, Tooltip, Typography } from 'antd';
+import { useState, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { API_URL } from '../../config';
+import { formatPhone } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
+import { useRecord } from '../../lib/records';
+import { RichTextView } from '../../lib/richtext';
+import { CLOSED_STATUSES, isLocked, isRepeating, useCalActions } from './actions';
+import { cal, calendarApi, errorText, useCalContext, useEvent } from './api';
+import { cv, cx } from './dyncss';
+import { useReschedule } from './frontdesk/common';
+import { eventColor, memberName } from './grid/appearance';
+import { GroupRosterDrawer } from './GroupRoster';
+import { useCalHost } from './host';
+import { reminderText, StaffAvatar, StatusTag } from './shared';
+import { dayOf, minuteOf, shortDate, timeRange, whenText, zoneLabel } from './time';
+import type { Attendee, CalEvent } from './types';
 
-/** Placeholder until the details panel is built. */
-export function EventDetails(_props: { event: CalEvent; onClose: () => void; onEdit?: () => void }) { return null; }
+const STATUS_FLOW: Record<string, Array<{ action: string; label: string; primary?: boolean }>> = {
+  requested: [{ action: 'approve', label: 'Approve request', primary: true }, { action: 'confirm', label: 'Mark confirmed' }],
+  scheduled: [{ action: 'check_in', label: 'Check in', primary: true }, { action: 'confirm', label: 'Mark confirmed' }, { action: 'start', label: 'Start session' }, { action: 'complete', label: 'Mark completed' }, { action: 'no_show', label: 'No-show' }],
+  confirmed: [{ action: 'check_in', label: 'Check in', primary: true }, { action: 'start', label: 'Start session' }, { action: 'complete', label: 'Mark completed' }, { action: 'no_show', label: 'No-show' }],
+  checked_in: [{ action: 'start', label: 'Start session', primary: true }, { action: 'complete', label: 'Mark completed' }, { action: 'reopen', label: 'Undo check-in' }],
+  in_session: [{ action: 'complete', label: 'Mark completed', primary: true }, { action: 'reopen', label: 'Reopen' }],
+  completed: [{ action: 'reopen', label: 'Reopen' }],
+  no_show: [{ action: 'reopen', label: 'Reopen' }],
+  cancelled_by_member: [{ action: 'reopen', label: 'Reopen' }],
+  cancelled_by_agency: [{ action: 'reopen', label: 'Reopen' }],
+};
+
+const RSVP_TEXT: Record<string, string> = { yes: 'Going', no: 'Not going', maybe: 'Maybe' };
+
+export function EventDetails({ event: initial, onClose }: { event: CalEvent; onClose: () => void }) {
+  const ctx = useCalContext();
+  const { boot, tz, format, typeById, calendarById, staffById } = ctx;
+  const { option, can } = useMeta();
+  const host = useCalHost();
+  const actions = useCalActions();
+  const navigate = useNavigate();
+  const { message } = App.useApp();
+  const reschedule = useReschedule();
+  const [rosterOpen, setRosterOpen] = useState(false);
+  // Fresh copy from the server (series description, labels the list leaves out).
+  const { data, error } = useEvent(initial.access === 'details' ? initial.instance_id : null);
+  const event: CalEvent = data?.event ? { ...initial, ...data.event } : initial;
+  const series = data?.series ?? null;
+  const me = boot?.me.id ?? '';
+  const color = eventColor(event, { typeById, calendarById, calendarColors: boot?.settings.saved_filters.calendar_colors ?? {} });
+  const calendar = calendarById.get(event.calendar_id);
+  const type = event.appointment_type_id ? typeById.get(event.appointment_type_id) : undefined;
+  const isAppointment = event.kind === 'appointment';
+  const amGuest = event.attendees?.find((a) => a.type === 'staff' && a.user_id === me);
+  const isOrganizer = event.organizer_id === me || event.staff_id === me || (!event.organizer_id && event.can_edit);
+  const locked = isLocked(event);
+  const closed = CLOSED_STATUSES.includes(event.status);
+
+  if (event.access === 'busy') {
+    return (
+      <div className="cal-details">
+        <div className="cal-details-bar"><span className="ss-toolbar-spacer" /><Button type="text" icon={<CloseOutlined />} aria-label="Close" onClick={onClose} /></div>
+        <div className="cal-details-title-row"><span className={cx('cal-details-swatch', cv.color('#8c8c8c'))} aria-hidden /><Typography.Title level={4} className="cal-details-title">{event.title || 'Busy'}</Typography.Title></div>
+        <Typography.Paragraph className="cal-details-when">{whenText(event, tz, format)}</Typography.Paragraph>
+        {event._labels?.staff_id && <Row icon={<UserOutlined />}>{event._labels.staff_id}</Row>}
+        <Typography.Paragraph type="secondary" className="cal-note">You can see that this time is taken, but not what it is. The owner of the calendar decides who sees details.</Typography.Paragraph>
+      </div>
+    );
+  }
+
+  const statusActions = isAppointment && event.can_edit ? (STATUS_FLOW[event.status] ?? []).filter((a) => boot?.status_actions.includes(a.action) ?? true) : [];
+  const primary = statusActions.find((a) => a.primary);
+  const writable = (boot?.calendars ?? []).filter((c) => c.id !== event.calendar_id && (c.level === 'edit' || c.level === 'manage' || c.is_mine) && c.type !== 'external' && c.type !== 'holiday');
+  const guestEmails = (event.attendees ?? []).map((a) => a.email).filter(Boolean) as string[];
+
+  const more = [
+    ...(event.can_edit && isAppointment && !locked && !closed ? [{ key: 'reschedule', icon: <ClockCircleOutlined />, label: 'Reschedule with a reason' }] : []),
+    ...(boot?.permissions.calendar_event.create ? [{ key: 'duplicate', icon: <CopyOutlined />, label: 'Duplicate' }] : []),
+    ...(writable.length && boot?.permissions.calendar_event.create ? [{ key: 'copyto', icon: <CalendarOutlined />, label: 'Copy to another calendar', children: writable.map((c) => ({ key: `copy-${c.id}`, label: c.name })) }] : []),
+    ...(statusActions.length > 1 ? [{ key: 'status', icon: <CheckCircleOutlined />, label: 'Change status', children: statusActions.map((a) => ({ key: `status-${a.action}`, label: a.label })) }] : []),
+    ...(isAppointment && event.member_id && event.can_edit && !closed ? [{ key: 'confirm-request', icon: <MessageOutlined />, label: 'Ask the member to confirm' }] : []),
+    ...(guestEmails.length ? [{ key: 'email', icon: <MailOutlined />, label: 'Email guests' }] : []),
+    { key: 'ics', icon: <DownloadOutlined />, label: 'Download calendar file' },
+    { key: 'print', icon: <PrinterOutlined />, label: 'Print' },
+    ...(can('calendar_event.view') ? [{ key: 'history', icon: <HistoryOutlined />, label: 'History of changes' }] : []),
+    ...(event.can_edit && isAppointment && event.member_id && !closed ? [{ type: 'divider' as const }, { key: 'cancel', icon: <CloseOutlined />, label: 'Cancel appointment', danger: true }] : []),
+  ];
+  const onMore = async (key: string) => {
+    if (key === 'reschedule') reschedule.open(event);
+    else if (key === 'duplicate') host.duplicateInEditor(event.instance_id);
+    else if (key.startsWith('copy-')) { await actions.duplicateEvent(event, key.slice(5)); }
+    else if (key.startsWith('status-')) await actions.setStatus(event, key.slice(7));
+    else if (key === 'confirm-request') {
+      try {
+        const r = await calendarApi.requestConfirmation(event.instance_id);
+        const why: Record<string, string> = { no_permission: 'The member has not agreed to be contacted that way.', no_contact_details: 'The member has no phone number or email on file.', safety_hold: 'The member is on a safety hold, so no messages are sent.', quiet_hours: 'It is the member\'s quiet hours. The message will go out after they end.', member_not_found: 'The member record was not found.' };
+        if (r.queued) void message.success(`A confirmation request will be sent by ${r.channel === 'sms' ? 'text' : 'email'}.`);
+        else void message.warning(why[r.reason ?? ''] ?? 'The request was not sent.');
+      } catch (e) { void message.error(errorText(e)); }
+    }
+    else if (key === 'email') window.location.href = `mailto:${guestEmails.join(',')}?subject=${encodeURIComponent(event.title)}`;
+    else if (key === 'ics') window.open(`${API_URL}/api/calendar/events/${encodeURIComponent(event.instance_id)}/ics`, '_blank', 'noopener');
+    else if (key === 'print') window.print();
+    else if (key === 'history') { onClose(); navigate(`/calendar_event/${event.id}?tab=history`); }
+    else if (key === 'cancel') actions.cancelEvent(event);
+  };
+
+  const where = (() => {
+    const bits: ReactNode[] = [];
+    const labels = event._labels ?? {};
+    if (event.location_type === 'telehealth') {
+      const join = event.telehealth_url ?? (event.telehealth_room ? `/telehealth/${event.telehealth_room}` : null);
+      bits.push(
+        <Row key="tele" icon={<VideoCameraOutlined />}>
+          <Space wrap>
+            {join ? <Button type="primary" icon={<VideoCameraOutlined />} href={join} target={join.startsWith('http') ? '_blank' : undefined} rel="noopener noreferrer">Join video visit</Button> : <Typography.Text>Video visit</Typography.Text>}
+            {event.telehealth_url && <Tooltip title="Copy the link"><Button icon={<LinkOutlined />} aria-label="Copy the video link" onClick={() => { void navigator.clipboard.writeText(event.telehealth_url!); void message.success('Link copied'); }} /></Tooltip>}
+          </Space>
+        </Row>,
+      );
+    }
+    if (event.location_type === 'phone') bits.push(<Row key="phone" icon={<PhoneOutlined />}>Phone call</Row>);
+    if (labels.site_id || labels.room_id) bits.push(<Row key="site" icon={<EnvironmentOutlined />}>{[labels.site_id, labels.room_id].filter(Boolean).join(' · ')}</Row>);
+    if (event.address) bits.push(<Row key="addr" icon={<EnvironmentOutlined />}><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.address)}`} target="_blank" rel="noopener noreferrer">{event.address}</a>{event.location_type === 'member_home' && <Typography.Text type="secondary"> · home visit</Typography.Text>}</Row>);
+    else if (event.location_type === 'member_home') bits.push(<Row key="home" icon={<EnvironmentOutlined />}>Home visit</Row>);
+    if (event.location_notes) bits.push(<Row key="notes" icon={<span />}><Typography.Text type="secondary">{event.location_notes}</Typography.Text></Row>);
+    if (event.travel_minutes_before || event.travel_minutes_after) bits.push(<Row key="travel" icon={<span />}><Typography.Text type="secondary">Travel: {event.travel_minutes_before ?? 0} min before, {event.travel_minutes_after ?? 0} min after</Typography.Text></Row>);
+    return bits;
+  })();
+
+  return (
+    <div className="cal-details" role="dialog" aria-label={event.title || 'Entry'}>
+      <div className="cal-details-bar">
+        {event.can_edit && !event.external_source && <Tooltip title="Edit"><Button type="text" icon={<EditOutlined />} aria-label="Edit" onClick={() => host.editEvent(event.instance_id)} /></Tooltip>}
+        {event.can_edit && (boot?.permissions.calendar_event.delete || event.organizer_id === me) && <Tooltip title={locked ? 'Change the status before deleting' : 'Delete'}><Button type="text" icon={<DeleteOutlined />} aria-label="Delete" disabled={locked} onClick={() => { onClose(); void actions.deleteEvent(event); }} /></Tooltip>}
+        {guestEmails.length > 0 && <Tooltip title="Email guests"><Button type="text" icon={<MailOutlined />} aria-label="Email guests" onClick={() => void onMore('email')} /></Tooltip>}
+        <Dropdown trigger={['click']} menu={{ items: more, onClick: ({ key }) => void onMore(key) }}><Button type="text" icon={<MoreOutlined />} aria-label="More actions" /></Dropdown>
+        <span className="ss-toolbar-spacer" />
+        <Button type="text" icon={<CloseOutlined />} aria-label="Close" onClick={onClose} />
+      </div>
+
+      <div className="cal-details-title-row">
+        <span className={cx('cal-details-swatch', cv.color(color))} aria-hidden />
+        <div className="cal-details-headtext">
+          <Typography.Title level={4} className={cx('cal-details-title', ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(event.status) && 'is-struck')}>
+            {event.visibility === 'private' && <LockOutlined className="cal-details-lock" aria-label="Private" />} {event.title || '(No title)'}
+          </Typography.Title>
+          <Typography.Text className="cal-details-when">{whenText(event, tz, format)}</Typography.Text>
+          {series && <Typography.Text type="secondary" className="cal-details-repeat"><RetweetOutlined /> {series.description}</Typography.Text>}
+          {!series && isRepeating(event) && <Typography.Text type="secondary" className="cal-details-repeat"><RetweetOutlined /> Repeats</Typography.Text>}
+          {event.is_exception && <Typography.Text type="secondary" className="cal-details-repeat">This date was changed on its own.</Typography.Text>}
+          {event.time_zone && event.time_zone !== tz && !event.all_day && (
+            <Typography.Text type="secondary" className="cal-details-repeat">In {zoneLabel(event.time_zone, event.start_at)}: {timeRange(event.start_at, event.end_at, event.time_zone, format)}</Typography.Text>
+          )}
+          <Space size={4} wrap className="cal-details-tags">
+            {isAppointment && <StatusTag status={event.status} />}
+            {event.kind !== 'appointment' && event.kind !== 'event' && <Tag>{option('event_kind', event.kind)?.label ?? event.kind}</Tag>}
+            {event.approval_status === 'pending' && <Tag color="gold">Waiting for approval</Tag>}
+            {event.approval_status === 'declined' && <Tag color="red">Time off declined</Tag>}
+            {event.late_cancel && <Tag color="volcano">Late cancel</Tag>}
+            {event.booked_online && <Tag color="blue">Booked online</Tag>}
+            {event.confirmation_status === 'confirmed' && <Tag color="green">Member confirmed</Tag>}
+            {event.external_source && <Tag>From {event.external_source === 'google' ? 'Google Calendar' : event.external_source === 'microsoft' ? 'Outlook' : 'a subscribed calendar'}</Tag>}
+            {event.show_as === 'free' && <Tag>Shows as free</Tag>}
+          </Space>
+        </div>
+      </div>
+
+      {error && <Alert type="warning" showIcon className="ss-gap-top" title="Some details could not be loaded." description={errorText(error)} />}
+
+      {(primary || (event.status === 'completed' && isAppointment)) && event.can_edit && (
+        <div className="cal-details-flow">
+          {primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button>}
+          {statusActions.filter((a) => !a.primary && ['confirm', 'complete', 'no_show'].includes(a.action)).slice(0, 2).map((a) => <Button key={a.action} onClick={() => void actions.setStatus(event, a.action)} danger={a.action === 'no_show'}>{a.label}</Button>)}
+          {event.status === 'completed' && (event.note_id
+            ? <Button icon={<FileTextOutlined />} onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
+            : can('note.create') && <Button type="primary" icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write the note</Button>)}
+        </div>
+      )}
+
+      <div className="cal-details-body">
+        {where}
+        {event.member_id && <MemberRow event={event} onClose={onClose} />}
+        {event.staff_id && <Row icon={<UserOutlined />}><Space size={6}><StaffAvatar person={staffById.get(event.staff_id)} size={20} /><span>{event._labels?.staff_id ?? staffById.get(event.staff_id)?.name}</span>{event.organizer_id && event.organizer_id !== event.staff_id && <Typography.Text type="secondary">· booked by {event._labels?.organizer_id ?? staffById.get(event.organizer_id)?.name}</Typography.Text>}</Space></Row>}
+        {event.is_group && (
+          <Row icon={<TeamOutlined />}>
+            <Space wrap>
+              <span>Group: {(event.roster ?? []).filter((r) => r.status === 'enrolled').length}{event.capacity ? ` of ${event.capacity}` : ''} enrolled{(event.roster ?? []).some((r) => r.status === 'waitlisted') ? `, ${(event.roster ?? []).filter((r) => r.status === 'waitlisted').length} waiting` : ''}</span>
+              <Button size="small" onClick={() => setRosterOpen(true)}>{event.can_edit ? 'Roster and roll call' : 'See roster'}</Button>
+            </Space>
+          </Row>
+        )}
+        {(event.attendees?.length ?? 0) > 0 && (event.guest_permissions?.see_guests !== false || isOrganizer) && <Guests event={event} isOrganizer={isOrganizer} />}
+        {type && <Row icon={<CalendarOutlined />}>{type.name}{event.service_code && <Typography.Text type="secondary"> · service code {event.service_code}</Typography.Text>}</Row>}
+        {event.authorization_id && <Row icon={<CheckCircleOutlined />}><Link to={`/authorizations/${event.authorization_id}`} onClick={onClose}>Authorization</Link></Row>}
+        {event.program_id && event._labels?.program_id && <Row icon={<span />}><Typography.Text type="secondary">Program: {event._labels.program_id}</Typography.Text></Row>}
+        {(event.interpreter_needed || event.transportation_needed) && <Row icon={<span />}><Space wrap>{event.interpreter_needed && <Tag color="purple">Interpreter{event.language ? `: ${event.language}` : ''}</Tag>}{event.transportation_needed && <Tag color="cyan">Transportation needed</Tag>}</Space></Row>}
+        {event.description && <div className="cal-details-desc"><RichTextView html={event.description} /></div>}
+        {event.out_of_office_message && <Row icon={<MessageOutlined />}><Typography.Text type="secondary">Auto-reply: {event.out_of_office_message}</Typography.Text></Row>}
+        {(event.reminders?.length ?? 0) > 0 && <Row icon={<BellOutlined />}><span>{event.reminders!.map(reminderText).join('; ')}</span></Row>}
+        {(!event.reminders || event.reminders.length === 0) && event.use_default_reminders !== false && calendar?.default_reminders?.length ? <Row icon={<BellOutlined />}><Typography.Text type="secondary">{calendar.default_reminders.map(reminderText).join('; ')} (calendar default)</Typography.Text></Row> : null}
+        {(event.attachments?.length ?? 0) > 0 && <Row icon={<FileTextOutlined />}><Space orientation="vertical" size={2}>{event.attachments!.map((a, i) => (a.url ? <a key={i} href={a.url} target="_blank" rel="noopener noreferrer">{a.name ?? a.url}</a> : a.document_id ? <Link key={i} to={`/documents/${a.document_id}`} onClick={onClose}>{a.name ?? 'Document'}</Link> : <span key={i}>{a.name}</span>))}</Space></Row>}
+        {calendar && <Row icon={<CalendarOutlined />}><Typography.Text type="secondary">{calendar.name}</Typography.Text></Row>}
+        {(event.cancel_reason || event.no_show_reason) && (
+          <Alert type="info" showIcon className="ss-gap-top" title={event.no_show_reason ? `No-show: ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Cancelled${event.cancelled_by ? ` by ${event.cancelled_by === 'member' ? 'the member' : 'the agency'}` : ''}: ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}`} description={event.cancel_note ?? undefined} />
+        )}
+        {event.rescheduled_to_id && <Alert type="info" showIcon className="ss-gap-top" title="This appointment was moved to a new time." action={<Button size="small" onClick={() => void fetchAndShow(event.rescheduled_to_id!, host)}>Open the new one</Button>} />}
+        {event.rescheduled_from_id && <Typography.Paragraph type="secondary" className="cal-note">Rescheduled from an earlier time{event.reschedule_reason ? ` (${option('appointment_reschedule_reason', event.reschedule_reason)?.label ?? event.reschedule_reason})` : ''}. <a onClick={() => void fetchAndShow(event.rescheduled_from_id!, host)}>Open the earlier one</a></Typography.Paragraph>}
+        {event.conflict_override_reason && <Typography.Paragraph type="secondary" className="cal-note">Booked over a scheduling warning: {event.conflict_override_reason}</Typography.Paragraph>}
+        {event.booking_answers && Object.keys(event.booking_answers).length > 0 && (
+          <Collapse size="small" ghost items={[{ key: 'a', label: 'Answers from the booking page', children: <dl className="cal-dl">{Object.entries(event.booking_answers).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{String(v)}</dd></div>)}</dl> }]} />
+        )}
+        {amGuest && <RsvpBar event={event} guest={amGuest} />}
+        {isAppointment && event.member_id && event.can_edit && <Delivery event={event} />}
+        <Typography.Text type="secondary" className="cal-details-meta">
+          {event.created_at ? `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}` : ''}{event.booked_online ? ' from a booking page' : ''}
+        </Typography.Text>
+      </div>
+      {reschedule.dialog}
+      {rosterOpen && <GroupRosterDrawer event={event} onClose={() => setRosterOpen(false)} />}
+    </div>
+  );
+}
+
+async function fetchAndShow(id: string, host: ReturnType<typeof useCalHost>) {
+  try { const r = await cal<{ event: CalEvent }>(`/api/calendar/events/${encodeURIComponent(id)}`); host.showEvent(r.event); } catch { /* the link stays */ }
+}
+
+function Row({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return <div className="cal-details-row"><span className="cal-details-icon" aria-hidden>{icon}</span><div className="cal-details-cell">{children}</div></div>;
+}
+
+/** The member, with phone numbers for people allowed to see them. */
+function MemberRow({ event, onClose }: { event: CalEvent; onClose: () => void }) {
+  const { can } = useMeta();
+  const allowed = can('member.view');
+  const { data } = useRecord(allowed ? 'member' : '__none__', allowed ? event.member_id ?? undefined : undefined);
+  const name = memberName(event);
+  const record = data as Record<string, unknown> | undefined;
+  const phones = record ? [record.phone, record.phone_alt].filter(Boolean) as string[] : [];
+  const others = (event.member_ids ?? []).filter((m) => m !== event.member_id);
+  return (
+    <Row icon={<UserOutlined />}>
+      <div>
+        {name ? <Link to={`/members/${event.member_id}`} onClick={onClose} className="cal-details-member">{name}</Link> : <Typography.Text type="secondary">A member (you do not have access to member details)</Typography.Text>}
+        {phones.length > 0 && <div className="cal-details-phones">{phones.map((p) => <a key={p} href={`tel:${p}`}><PhoneOutlined /> {formatPhone(p)}</a>)}</div>}
+        {others.length > 0 && <div className="cal-note">Also: {others.map((m) => event._labels?.members?.[m] ?? 'a member').join(', ')}</div>}
+      </div>
+    </Row>
+  );
+}
+
+function Guests({ event, isOrganizer }: { event: CalEvent; isOrganizer: boolean }) {
+  const { tz, format, staffById } = useCalContext();
+  const actions = useCalActions();
+  const attendees = event.attendees ?? [];
+  const count = (r: Attendee['rsvp']) => attendees.filter((a) => a.rsvp === r).length;
+  const summary = [count('yes') && `${count('yes')} yes`, count('maybe') && `${count('maybe')} maybe`, count('no') && `${count('no')} no`, attendees.filter((a) => !a.rsvp).length && `${attendees.filter((a) => !a.rsvp).length} awaiting`].filter(Boolean).join(', ');
+  return (
+    <Row icon={<TeamOutlined />}>
+      <div className="cal-guests">
+        <Typography.Text>{attendees.length} {attendees.length === 1 ? 'guest' : 'guests'}</Typography.Text> <Typography.Text type="secondary">{summary}</Typography.Text>
+        <ul className="cal-guest-list">
+          {attendees.map((a, i) => {
+            const name = a.name ?? (a.user_id ? staffById.get(a.user_id)?.name ?? event._labels?.users?.[a.user_id] : null) ?? (a.member_id ? event._labels?.members?.[a.member_id] : null) ?? a.email ?? 'Guest';
+            return (
+              <li key={`${a.user_id ?? a.member_id ?? a.email}-${i}`} className={cx('cal-guest', a.rsvp && `is-${a.rsvp}`)}>
+                {a.user_id ? <StaffAvatar person={staffById.get(a.user_id)} size={22} /> : <span className="cal-guest-initial" aria-hidden>{name.slice(0, 1).toUpperCase()}</span>}
+                <span className="cal-guest-name">{name}{a.optional && <Typography.Text type="secondary"> · optional</Typography.Text>}{a.user_id === event.organizer_id && <Typography.Text type="secondary"> · organizer</Typography.Text>}</span>
+                <Typography.Text type="secondary" className="cal-guest-rsvp">{a.rsvp ? RSVP_TEXT[a.rsvp] : 'Awaiting'}</Typography.Text>
+                {a.rsvp_note && <div className="cal-guest-note">“{a.rsvp_note}”</div>}
+                {a.proposed_start && (
+                  <div className="cal-guest-note">
+                    Proposed {shortDate(dayOf(a.proposed_start, tz))}, {timeRange(a.proposed_start, a.proposed_end ?? a.proposed_start, tz, format)}
+                    {isOrganizer && a.user_id && <Button size="small" type="link" onClick={() => void actions.run({ request: (extra) => calendarApi.acceptProposal(event.instance_id, a.user_id!, extra), done: 'Moved to the proposed time' })}>Accept</Button>}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </Row>
+  );
+}
+
+/** "Going?" for a staff member invited as a guest: Yes, No, Maybe, a note, or another time. */
+function RsvpBar({ event, guest }: { event: CalEvent; guest: Attendee }) {
+  const { tz, format } = useCalContext();
+  const actions = useCalActions();
+  const [note, setNote] = useState(guest.rsvp_note ?? '');
+  const [proposing, setProposing] = useState(false);
+  const [proposeMin, setProposeMin] = useState(() => minuteOf(event.start_at, tz));
+  const answer = (response: 'yes' | 'no' | 'maybe', extra: Record<string, unknown> = {}) => actions.run({
+    request: () => calendarApi.rsvp(event.instance_id, { response, note: note.trim() || undefined, scope: isRepeating(event) ? 'all' : undefined, ...extra }),
+    optimistic: (events) => events.map((e) => (e.instance_id === event.instance_id ? { ...e, attendees: (e.attendees ?? []).map((a) => (a.user_id === guest.user_id ? { ...a, rsvp: response } : a)) } : e)),
+    done: response === 'yes' ? 'You are going' : response === 'no' ? 'You declined' : 'You said maybe',
+  });
+  const length = Math.round((new Date(event.end_at).getTime() - new Date(event.start_at).getTime()) / 60000);
+  return (
+    <div className="cal-rsvp">
+      <Divider className="cal-rsvp-divider" />
+      <Typography.Text strong>Going?</Typography.Text>
+      <Segmented value={guest.rsvp ?? undefined} onChange={(v) => void answer(v as 'yes' | 'no' | 'maybe')} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'maybe', label: 'Maybe' }]} aria-label="Your answer" />
+      <Input size="small" placeholder="Add a note for the organizer" value={note} onChange={(e) => setNote(e.target.value)} onPressEnter={() => guest.rsvp && void answer(guest.rsvp)} maxLength={300} aria-label="Note for the organizer" className="ss-gap-top" />
+      {proposing ? (
+        <Space className="ss-gap-top" wrap>
+          <Typography.Text type="secondary">Propose:</Typography.Text>
+          <Input size="small" type="time" value={`${String(Math.floor(proposeMin / 60)).padStart(2, '0')}:${String(proposeMin % 60).padStart(2, '0')}`} onChange={(e) => { const [h, m] = e.target.value.split(':').map(Number); if (h !== undefined && m !== undefined) setProposeMin(h * 60 + m); }} aria-label="Proposed start time" className="cal-propose-time" />
+          <Button size="small" type="primary" onClick={() => {
+            const day = dayOf(event.start_at, tz);
+            const start = new Date(new Date(event.start_at).getTime() + (proposeMin - minuteOf(event.start_at, tz)) * 60_000);
+            void answer(guest.rsvp ?? 'maybe', { proposed_start: start.toISOString(), proposed_end: new Date(start.getTime() + length * 60_000).toISOString() }).then(() => setProposing(false));
+            void day; void format;
+          }}>Send</Button>
+          <Button size="small" onClick={() => setProposing(false)}>Cancel</Button>
+        </Space>
+      ) : <Button type="link" size="small" className="cal-link-button" onClick={() => setProposing(true)}>Propose a new time</Button>}
+      <Typography.Paragraph type="secondary" className="cal-note">Your answer tells the organizer your plans. It is not a record of attendance.</Typography.Paragraph>
+    </div>
+  );
+}
+
+/** Reminder and message delivery for an appointment. */
+function Delivery({ event }: { event: CalEvent }) {
+  const { tz, format } = useCalContext();
+  const [open, setOpen] = useState(false);
+  const { data, isFetching, error } = useQuery({ queryKey: ['cal', 'event', event.instance_id, 'messages'], queryFn: () => cal<{ messages: Array<{ channel: string; kind: string; status: string; subject: string | null; send_after: string | null; created_at: string; sent_at: string | null; error: string | null; to_member: boolean }>; reminders: Array<{ occurrence: string | null; reminder: string; recipient: string; outcome: string; created_at: string }> }>(`/api/calendar/events/${encodeURIComponent(event.instance_id)}/messages`), enabled: open });
+  const items = [...(data?.messages ?? []).map((m) => ({ at: m.sent_at ?? m.send_after ?? m.created_at, text: `${m.to_member ? 'Member' : 'Staff'} ${m.channel === 'sms' ? 'text' : m.channel}: ${m.kind.replace(/_/g, ' ')} · ${m.status}${m.error ? ` (${m.error})` : ''}`, color: m.status === 'failed' ? 'red' : m.status === 'sent' ? 'green' : 'gray' })),
+    ...(data?.reminders ?? []).map((r) => ({ at: r.created_at, text: `Reminder to ${r.recipient}: ${r.outcome.replace(/_/g, ' ')}`, color: r.outcome === 'sent' || r.outcome === 'queued' ? 'green' : 'gray' }))].sort((a, b) => b.at.localeCompare(a.at));
+  return (
+    <Collapse size="small" ghost className="cal-details-delivery" onChange={(keys) => setOpen(keys.length > 0)} items={[{
+      key: 'd', label: <span><BellOutlined /> Reminders and messages</span>,
+      children: error ? <Typography.Text type="danger">{errorText(error)}</Typography.Text> : isFetching && !data ? <Typography.Text type="secondary">Loading…</Typography.Text> : items.length ? (
+        <Timeline items={items.map((i) => ({ color: i.color, content: <span><Typography.Text type="secondary">{shortDate(dayOf(i.at, tz))} {timeRange(i.at, i.at, tz, format).split(' – ')[0]}</Typography.Text> · {i.text}</span> }))} />
+      ) : <Typography.Text type="secondary">Nothing has been sent for this appointment yet.</Typography.Text>,
+    }]} />
+  );
+}

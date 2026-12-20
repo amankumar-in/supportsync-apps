@@ -71,7 +71,9 @@ export interface EventsParams {
   statuses?: string[]; kinds?: string[]; appointment_type_ids?: string[]; include?: string[]; hide_declined?: boolean;
 }
 export const EVENTS_KEY = ['cal', 'events'] as const;
-export const fetchEvents = (params: EventsParams, signal?: AbortSignal) => cal<EventsResult>(`/api/calendar/events${qs({ ...params, hide_declined: params.hide_declined ? 'true' : undefined })}`, { signal });
+/** Tasks come back without the grid's keys; give them the same shape as entries. */
+const asTask = (t: CalEvent): CalEvent => ({ ...t, instance_id: t.instance_id ?? t.id, series_id: null, occurrence: null, is_recurring: false, is_exception: false, access: 'details', can_edit: false, calendar_id: t.calendar_id ?? '', start_at: t.start_at ?? `${t.start_date}T12:00:00.000Z`, end_at: t.end_at ?? t.start_at ?? `${t.start_date}T12:00:00.000Z` });
+export const fetchEvents = (params: EventsParams, signal?: AbortSignal) => cal<EventsResult>(`/api/calendar/events${qs({ ...params, hide_declined: params.hide_declined ? 'true' : undefined })}`, { signal }).then((r) => ({ ...r, tasks: r.tasks?.map(asTask) }));
 export function useEvents(params: EventsParams | null) {
   return useQuery({
     queryKey: [...EVENTS_KEY, params], queryFn: ({ signal }) => fetchEvents(params!, signal), enabled: Boolean(params), placeholderData: keepPreviousData,
