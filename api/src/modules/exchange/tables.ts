@@ -59,6 +59,17 @@ registerDdl(
    )`,
   `create index if not exists exchange_event_file on exchange_event (file_id, at)`,
   `create index if not exists exchange_event_agency on exchange_event (agency_id, at desc)`,
+  // The last value each plan file gave for a member field. A field still holding the plan's own earlier value was
+  // never changed by staff, so the plan's newer value replaces it; a field staff changed is only reported.
+  `create table if not exists exchange_plan_value (
+     agency_id uuid not null,
+     member_id uuid not null,
+     field text not null,
+     value text not null,
+     file_id uuid,
+     updated_at timestamptz not null default now(),
+     primary key (agency_id, member_id, field)
+   )`,
   `create table if not exists exchange_settings (
      agency_id uuid primary key,
      settings jsonb not null default '{}',

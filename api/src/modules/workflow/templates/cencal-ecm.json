@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 5",
+ "version": "1.0 (16 December 2026), revision 6",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -1395,7 +1395,16 @@
      {
       "to": "b_elem",
       "label": "Yes",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "member.cin",
+         "op": "is_not_empty"
+        }
+       ]
+      }
      },
      {
       "to": "b_duprev",
@@ -1422,7 +1431,8 @@
       "Clear result, or review task"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Answered Yes when the member record carries a Medi-Cal ID (matched on it); otherwise a person decides."
     },
     "layout": {
      "col": 2,
@@ -1855,7 +1865,20 @@
      {
       "to": "b_excl",
       "label": "Yes",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.eligibility_verified_on",
+         "op": "is_not_empty"
+        },
+        {
+         "field": "member.date_of_birth",
+         "op": "is_not_empty"
+        }
+       ]
+      }
      },
      {
       "to": "b_hold",
@@ -1883,7 +1906,8 @@
       "Continue, or hold"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Answered Yes when an active eligibility answer is on the episode and the member’s date of birth is recorded; otherwise a person decides."
     },
     "layout": {
      "col": 6,
@@ -2020,12 +2044,38 @@
     "description": "The reviewer records whether the member is in other programs that may overlap with ECM and, for CenCal, may complete the optional Exclusionary Screening Checklist (Form B).",
     "kind": "action",
     "lane": "agency",
-    "role": "qualified_reviewer",
+    "role": "intake",
     "roleLabel": "Qualified reviewer",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.exclusion_screened_on",
+        "op": "is_not_empty"
+       }
+      ]
+     }
     },
+    "evidence": [
+     {
+      "key": "duplicative",
+      "label": "Does the member already get care management from another program that duplicates ECM?",
+      "type": "yes_no",
+      "required": true,
+      "saveTo": "duplicative_program",
+      "help": "Check the eligibility answer and the plan’s file, and ask the member."
+     },
+     {
+      "key": "program",
+      "label": "Which program (if any)",
+      "type": "text",
+      "required": false,
+      "saveTo": "duplicative_program_name"
+     }
+    ],
     "source": {
      "labels": [
       "LAW",
@@ -2056,6 +2106,23 @@
       "kind": "flow"
      }
     ],
+    "onComplete": [
+     {
+      "type": "update_fields",
+      "values": {
+       "exclusion_screened_on": "{{today}}"
+      },
+      "onlyIf": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.exclusion_screened_on",
+         "op": "is_empty"
+        }
+       ]
+      }
+     }
+    ],
     "guidance": {
      "datasetId": "b_excl",
      "shape": "action",
@@ -2077,7 +2144,8 @@
       "Optional Form B"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "A person answers the screening question; the answer is saved on the episode (Intake screening)."
     },
     "layout": {
      "col": 7,
@@ -3084,12 +3152,32 @@
      {
       "to": "c_eng",
       "label": "Yes",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.engagement_status",
+         "op": "eq",
+         "value": "accepted"
+        }
+       ]
+      }
      },
      {
       "to": "c_decl",
       "label": "No",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.engagement_status",
+         "op": "eq",
+         "value": "declined"
+        }
+       ]
+      }
      }
     ],
     "guidance": {
@@ -3111,7 +3199,8 @@
       "Engaged, or declined"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Answered from the episode’s engagement status (Accepted or Declined)."
     },
     "layout": {
      "col": 5,
@@ -3569,9 +3658,49 @@
     ],
     "roleLabel": "Intake Coordinator or Lead Care Manager",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.ab133_managed_care",
+        "op": "is_not_empty"
+       },
+       {
+        "field": "subject.ab133_bh_services",
+        "op": "is_not_empty"
+       },
+       {
+        "field": "subject.ab133_ji_prerelease",
+        "op": "is_not_empty"
+       }
+      ]
+     }
     },
+    "evidence": [
+     {
+      "key": "managed_care",
+      "label": "Is the member enrolled in a Medi-Cal managed care plan?",
+      "type": "yes_no",
+      "required": true,
+      "saveTo": "ab133_managed_care"
+     },
+     {
+      "key": "bh_services",
+      "label": "Is the member receiving behavioral health services under Medi-Cal?",
+      "type": "yes_no",
+      "required": true,
+      "saveTo": "ab133_bh_services"
+     },
+     {
+      "key": "ji_prerelease",
+      "label": "Is the member involved in the criminal legal system and qualifying for pre-release Medi-Cal benefits?",
+      "type": "yes_no",
+      "required": true,
+      "saveTo": "ab133_ji_prerelease"
+     }
+    ],
     "source": {
      "labels": [
       "LAW",
@@ -3620,7 +3749,8 @@
       "Recorded answers"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "The three answers are saved on the episode and decide the ASCMI form (any Yes: DHCS 0303; all No: DHCS 0309). The consent screen starts from them."
     },
     "layout": {
      "col": 2,
@@ -14693,6 +14823,14 @@
        "field": "subject.stage",
        "op": "eq",
        "value": "outreach"
+      },
+      {
+       "field": "subject.exclusion_screened_on",
+       "op": "is_not_empty"
+      },
+      {
+       "field": "subject.care_manager_id",
+       "op": "is_not_empty"
       }
      ]
     },

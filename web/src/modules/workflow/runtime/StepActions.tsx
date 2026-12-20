@@ -37,7 +37,7 @@ function ActionModal({ open, canOverride, onClose }: { open: Open; canOverride: 
     let path = kind as string;
     let body: Record<string, unknown> = {};
     if (kind === 'complete') {
-      const evidence = Object.fromEntries(step.evidence.map((e) => [e.key, v[`ev_${e.key}`]]).filter(([, value]) => value !== undefined && value !== null && value !== '' && value !== false));
+      const evidence = Object.fromEntries(step.evidence.map((e) => [e.key, v[`ev_${e.key}`], e.type] as const).filter(([, value, type]) => value !== undefined && value !== null && value !== '' && (type === 'yes_no' || value !== false)).map(([k, value]) => [k, value]));
       body = { outcome: v.outcome || undefined, evidence: Object.keys(evidence).length ? evidence : undefined, note: text('note'), ...(needsOverride ? { override: true, reason: text('reason') } : {}) };
     } else if (kind === 'skip') body = { reason: text('reason'), outcome: v.outcome || undefined };
     else if (kind === 'reopen') body = { reason: text('reason') };
@@ -77,7 +77,11 @@ function ActionModal({ open, canOverride, onClose }: { open: Open; canOverride: 
               </Form.Item>
             )}
             {step.evidence.map((e) => (
-              e.type === 'checkbox' ? (
+              e.type === 'yes_no' ? (
+                <Form.Item key={e.key} name={`ev_${e.key}`} label={e.label} extra={e.help} rules={[{ validator: (_, value) => (typeof value === 'boolean' || !e.required || needsOverride ? Promise.resolve() : Promise.reject(new Error('Answer Yes or No.'))) }]}>
+                  <Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} />
+                </Form.Item>
+              ) : e.type === 'checkbox' ? (
                 <Form.Item key={e.key} name={`ev_${e.key}`} valuePropName="checked" rules={e.required && !needsOverride ? [{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error('Confirm this to complete the step.'))) }] : undefined}>
                   <Checkbox>{e.label}</Checkbox>
                 </Form.Item>

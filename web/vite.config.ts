@@ -6,7 +6,7 @@ export default defineConfig({
   server: {
     port: 5183,
     strictPort: true,
-    // In development the API runs on :3100 and is reached through this proxy, so cookies stay same-origin.
-    proxy: { '/api': process.env.API_PROXY ?? 'http://localhost:3100' },
+    // In development the API runs on :4310 and is reached through this proxy, so cookies stay same-origin.
+    proxy: { '/api': process.env.API_PROXY ?? 'http://127.0.0.1:4310' },
   },
 });

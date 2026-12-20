@@ -15,7 +15,8 @@ import { isUuid } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
 import { agencyObjects, agencyPicklists, nameExpr, relativeRange, type ResolvedObject } from '../../platform/engine.js';
-import type { FieldDef, PicklistOption } from '../../platform/types.js';
+import { careTeamClause } from '../../platform/care-access.js';
+import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
 import { compileSql, evaluate, formulaRefs, parseFormula, type Node, type Scalar, type ValueType } from './formula.js';
 import { bucketEnd, bucketLabel, bucketSql, fiscalStartMonth, GRAINS, namedRange, todayIn, type Grain } from './period.js';
 import { isSmall, suppressGrid } from './suppress.js';
@@ -131,14 +132,16 @@ class Builder {
   };
 
   /** The same record access rule lists use, for any table alias. */
-  accessSql(alias: string): string | null {
+  accessSql(alias: string, def?: Pick<ObjectDef, 'key' | 'fields'>): string | null {
     const { ctx } = this;
     if (this.options.system || ctx.role.record_access === 'all') return null;
     const me = this.p(ctx.user.id);
-    if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
-      return `(${alias}.owner_id is null or ${alias}.owner_id = ${me} or ${alias}.created_by = ${me} or ${alias}.owner_id in (select user_id from membership where agency_id = ${this.p(ctx.agency.id)} and team_id = ${this.p(ctx.membership.team_id)}))`;
-    }
-    return `(${alias}.owner_id = ${me} or ${alias}.created_by = ${me})`;
+    const agency = this.p(ctx.agency.id);
+    const team = ctx.role.record_access === 'team' && ctx.membership.team_id ? this.p(ctx.membership.team_id) : null;
+    const users = team ? `select user_id from membership where agency_id = ${agency} and team_id = ${team}` : `select ${me}::text`;
+    const care = def ? careTeamClause(def, alias, agency, users) : null;
+    const own = team ? `${alias}.owner_id is null or ${alias}.owner_id = ${me} or ${alias}.created_by = ${me} or ${alias}.owner_id in (${users})` : `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`;
+    return `(${own}${care ? ` or ${care}` : ''})`;
   }
 
   private join(path: string, from: string, field: FieldDef, target: ResolvedObject): string {
@@ -148,7 +151,7 @@ class Builder {
     const alias = `j${this.aliases.size + 1}`;
     this.aliases.set(path, alias);
     const on = [`${alias}.id = ${columnExpr(field, from)}`, `${alias}.agency_id = ${this.p(this.ctx.agency.id)}`, `${alias}.deleted_at is null`];
-    const access = this.accessSql(alias);
+    const access = this.accessSql(alias, target.base);
     if (access) on.push(access);
     this.joins.push(`left join ${tableOf(target.base)} ${alias} on ${on.join(' and ')}`);
     return alias;
@@ -362,7 +365,7 @@ class Builder {
 
   where(extra: string[] = []): string {
     const where = [`t.agency_id = ${this.p(this.ctx.agency.id)}`, 't.deleted_at is null'];
-    const access = this.accessSql('t');
+    const access = this.accessSql('t', this.root.base);
     if (access) where.push(access);
     const own = this.filters(this.def.filters ?? [], this.def.match, this.def.logic);
     if (own) where.push(own);

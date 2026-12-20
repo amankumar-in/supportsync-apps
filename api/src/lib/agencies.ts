@@ -3,7 +3,7 @@ import { query } from '../db/client.js';
 import { auth } from '../auth/auth.js';
 import { now } from './clock.js';
 import { conflict } from './errors.js';
-import { permissionsFor, roleTemplates } from '../platform/default-roles.js';
+import { permissionsFor, roleGrants, roleTemplates } from '../platform/default-roles.js';
 import { allObjects } from '../platform/registry.js';
 
 export async function createAgency(input: { name: string; slug: string; timezone?: string; legalName?: string; npi?: string }): Promise<{ id: string; roles: Record<string, string> }> {
@@ -48,8 +48,16 @@ export async function addUserToAgency(input: { agencyId: string; roleId: string;
 /** When the software gains new record types, standard roles get their template's access to them. Custom roles are left alone. */
 export async function syncRolePermissions(): Promise<void> {
   const keys = allObjects().map((o) => o.key);
-  const agencies = await query<{ id: string; settings: { knownObjects?: string[] } }>(`select id, settings from agency`);
+  const agencies = await query<{ id: string; settings: { knownObjects?: string[]; roleGrantsVersion?: number } }>(`select id, settings from agency`);
+  const latest = Math.max(0, ...roleGrants.map((g) => g.version));
   for (const agency of agencies) {
+    const applied = agency.settings.roleGrantsVersion ?? 0;
+    if (applied < latest) {
+      for (const grant of roleGrants.filter((g) => g.version > applied)) {
+        await query(`update role set permissions = (select array_agg(distinct p) from unnest(permissions || $3::text[]) p) where agency_id = $1 and key = $2 and system`, [agency.id, grant.role, grant.permissions]);
+      }
+      await query(`update agency set settings = jsonb_set(settings, '{roleGrantsVersion}', to_jsonb($2::int)) where id = $1`, [agency.id, latest]);
+    }
     const known = new Set(agency.settings.knownObjects ?? []);
     const fresh = keys.filter((k) => !known.has(k));
     if (!fresh.length) continue;

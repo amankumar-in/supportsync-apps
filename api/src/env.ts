@@ -8,7 +8,7 @@ const list = (fallback: string) =>
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().positive().default(3100),
+  PORT: z.coerce.number().int().positive().default(4310),
   HOST: z.string().default('0.0.0.0'),
   DATABASE_URL: z.string().min(1),
   BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters'),

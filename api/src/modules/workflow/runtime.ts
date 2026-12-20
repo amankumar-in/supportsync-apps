@@ -682,8 +682,13 @@ export class Run {
     if (row.status === 'blocked' && !override) throw badRequest(row.blocked_reason ?? 'This step is blocked.');
     const manualAllowed = def.completion.allowManual ?? def.completion.mode === 'manual';
     if (!manualAllowed && !override) throw badRequest(def.completion.mode === 'timer' ? 'This step completes by itself when its date arrives.' : 'This step completes by itself when the record shows it. A supervisor can override.');
-    const missing = (def.evidence ?? []).filter((e) => e.required && (input.evidence?.[e.key] === undefined || input.evidence[e.key] === null || input.evidence[e.key] === '' || input.evidence[e.key] === false));
+    const blank = (e: { type: string }, value: unknown) => value === undefined || value === null || value === '' || (e.type !== 'yes_no' && value === false);
+    const missing = (def.evidence ?? []).filter((e) => e.required && blank(e, input.evidence?.[e.key]));
     if (missing.length && !override) throw badRequest(`Add what is needed to finish: ${missing.map((e) => e.label).join('; ')}.`);
+    for (const e of def.evidence ?? []) if (e.type === 'yes_no' && !blank(e, input.evidence?.[e.key]) && typeof input.evidence?.[e.key] !== 'boolean') throw badRequest(`Answer Yes or No: ${e.label}`);
+    // Answers that belong on the record are written there first, so the steps that follow (and every screen) see them.
+    const saves = Object.fromEntries((def.evidence ?? []).filter((e) => e.saveTo && !blank(e, input.evidence?.[e.key])).map((e) => [e.saveTo!, input.evidence![e.key]]));
+    if (Object.keys(saves).length) await updateRecord(ctx, this.inst.subject_object, this.inst.subject_id, saves, { system: true, reason: `Answered in the workflow step “${def.title}”` });
     if (row.status === 'not_started') { row.iteration = Math.max(1, row.iteration); row.available_at = now(); await this.activatePhase(this.def.phases.get(def.phase)!); }
     await this.complete(row, def, { via: override ? 'override' : 'manual', outcome: input.outcome ?? null, evidence: input.evidence ?? null, note: override ? `Override: ${input.reason}${input.note ? `. ${input.note}` : ''}` : input.note ?? null, actor: actorOf(ctx) });
   }

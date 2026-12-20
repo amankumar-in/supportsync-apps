@@ -77,7 +77,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     const settings = eligibilitySettings(ctx);
     const [row] = await query<Record<string, number>>(
       `with cov as (
-         select c.* from o_coverage c join o_member m on m.id = c.member_id and m.deleted_at is null and m.status = 'active'
+         select c.* from o_coverage c join o_member m on m.id = c.member_id and m.deleted_at is null and m.status in ('active', 'prospect')
           where c.agency_id = $1 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and (c.end_date is null or c.end_date >= $3::date)
        )
        select (select count(*)::int from cov) as coverages,

@@ -1,6 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { careTeamClause } from './care-access.js';
 import { query, transaction } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import type { Ctx } from '../lib/context.js';
@@ -297,13 +298,18 @@ function restrictedSql(ctx: Ctx, def: ObjectDef, sql: Sql): string | null {
   return parts.length ? parts.join(' and ') : null;
 }
 
-function accessSql(ctx: Ctx, sql: Sql): string | null {
+function accessSql(ctx: Ctx, sql: Sql, def?: Pick<ObjectDef, 'key' | 'fields'>): string | null {
   if (ctx.role.record_access === 'all') return null;
   const me = sql.p(ctx.user.id);
-  if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
-    return `(t.owner_id is null or t.owner_id = ${me} or t.created_by = ${me} or t.owner_id in (select user_id from membership where agency_id = ${sql.p(ctx.agency.id)} and team_id = ${sql.p(ctx.membership.team_id)}))`;
-  }
-  return `(t.owner_id = ${me} or t.created_by = ${me})`;
+  const agency = sql.p(ctx.agency.id);
+  const team = ctx.role.record_access === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
+  // Whose caseload counts as mine: me, or everyone on my team.
+  const users = team ? `select user_id from membership where agency_id = ${agency} and team_id = ${team}` : `select ${me}::text`;
+  const care = def ? careTeamClause(def, 't', agency, users) : null;
+  const own = team
+    ? `t.owner_id is null or t.owner_id = ${me} or t.created_by = ${me} or t.owner_id in (${users})`
+    : `t.owner_id = ${me} or t.created_by = ${me}`;
+  return `(${own}${care ? ` or ${care}` : ''})`;
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {
@@ -327,7 +333,7 @@ export interface ListOptions {
 
 function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: Sql): string {
   const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, options.deleted ? 't.deleted_at is not null' : 't.deleted_at is null'];
-  const access = options.system ? null : accessSql(ctx, sql);
+  const access = options.system ? null : accessSql(ctx, sql, object.base);
   if (access) where.push(access);
   const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
   if (restricted) where.push(restricted);
@@ -449,7 +455,7 @@ export async function getRecord(ctx: Ctx, key: string, id: string, options: { sy
   const sql = new Sql();
   const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, `t.id = ${sql.p(id)}`];
   if (!options.deleted) where.push('t.deleted_at is null');
-  const access = options.system ? null : accessSql(ctx, sql);
+  const access = options.system ? null : accessSql(ctx, sql, object.base);
   if (access) where.push(access);
   const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
   if (restricted) where.push(restricted);
@@ -689,7 +695,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
     if (id) {
       const sql = new Sql();
       const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, `t.id = ${sql.p(id)}`, 't.deleted_at is null'];
-      const access = options.system ? null : accessSql(ctx, sql);
+      const access = options.system ? null : accessSql(ctx, sql, def);
       if (access) where.push(access);
       const restricted = options.system ? null : restrictedSql(ctx, def, sql);
       if (restricted) where.push(restricted);

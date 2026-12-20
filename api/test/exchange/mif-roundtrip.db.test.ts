@@ -1,0 +1,238 @@
+// The member file round trip, end to end, with the two synthetic CenCal member files a reviewer built
+// (fixtures/: November and December 2026, every person ZZFRESH and fictional). It follows the members from the
+// plan's file to the member record, the case, the care manager's access, the workflow's intake, and back out in
+// the monthly return file, including the edge cases: a homeless member, a dual with a skilled nursing facility,
+// a minor with a guardian, the same member twice, a person already referred by a hospital, a non-standard ID,
+// a row with no ID, a row of bad formats, a move, a termination, a dropped member and a returning one.
+//   TEST_DATABASE_URL=postgres://localhost:5432/supportsync_test_main npx vitest run test/exchange/mif-roundtrip.db.test.ts
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Ctx } from '../../src/lib/context.js';
+import type { RecordRow } from '../../src/platform/types.js';
+
+const url = process.env.TEST_DATABASE_URL;
+const NOV = 'MIF_1245319599_HARBOR_M_112026_11302026080000.csv';
+const DEC = 'MIF_1245319599_HARBOR_M_122026_12182026080000.csv';
+const fixture = (name: string) => readFileSync(path.join(import.meta.dirname, 'fixtures', name));
+
+describe.skipIf(!url)('member file round trip with the synthetic CenCal files', () => {
+  let db: typeof import('../../src/db/client.js');
+  let engine: typeof import('../../src/platform/engine.js');
+  let inbound: typeof import('../../src/modules/exchange/inbound.js');
+  let outbound: typeof import('../../src/modules/exchange/outbound.js');
+  let profiles: typeof import('../../src/modules/exchange/profiles.js');
+  let packaging: typeof import('../../src/modules/exchange/packaging.js');
+  let store: typeof import('../../src/modules/exchange/store.js');
+  let admin: Ctx; let casey: Ctx; let intake: Ctx;
+  let payer: RecordRow;
+  let hospitalReferral: RecordRow;
+
+  const ctxFor = async (agencyId: string, userId: string): Promise<Ctx> => {
+    const [row] = await db.query<Record<string, unknown>>(
+      `select m.id as m_id, m.role_id, m.team_id, m.credentials, m.preferences, r.key, r.name as r_name, r.record_access, r.permissions, u.name, u.email, row_to_json(a) as agency
+         from membership m join role r on r.id = m.role_id join agency a on a.id = m.agency_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [agencyId, userId]);
+    const permissions = new Set(row!.permissions as string[]);
+    return {
+      user: { id: userId, name: String(row!.name), email: String(row!.email) }, agency: row!.agency as Ctx['agency'],
+      membership: { id: String(row!.m_id), role_id: String(row!.role_id), team_id: (row!.team_id as string | null) ?? null, title: null, credentials: null, preferences: {} },
+      role: { id: String(row!.role_id), key: String(row!.key), name: String(row!.r_name), record_access: row!.record_access as 'all' | 'team' | 'own' }, permissions, can: (p) => permissions.has(p), ip: 'test', userAgent: 'test',
+    };
+  };
+  const member = async (first: string) => (await db.query<Record<string, any>>(`select * from o_member where agency_id = $1 and first_name = $2 and last_name = 'ZZFRESH' and deleted_at is null`, [admin.agency.id, first]))[0]!;
+  const recordsOf = (table: string, memberId: string, extra = '') => db.query<Record<string, any>>(`select * from ${table} where agency_id = $1 and member_id = $2 and deleted_at is null ${extra}`, [admin.agency.id, memberId]);
+  const rowsOf = (fileId: string) => db.query<Record<string, any>>(`select * from exchange_file_row where file_id = $1 order by row_index`, [fileId]);
+  const receive = (name: string, data: Buffer, as: Ctx = intake) => inbound.receiveInbound(as, { kind: 'MIF', payerId: payer.id, fileName: name, data, source: 'upload' });
+
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:4310', NODE_ENV: 'test', DISABLE_JOBS: 'true', UPLOAD_DIR: mkdtempSync(path.join(tmpdir(), 'zzfresh-mif-')) });
+    await import('../../src/objects/index.js');
+    db = await import('../../src/db/client.js');
+    engine = await import('../../src/platform/engine.js');
+    inbound = await import('../../src/modules/exchange/inbound.js');
+    outbound = await import('../../src/modules/exchange/outbound.js');
+    profiles = await import('../../src/modules/exchange/profiles.js');
+    packaging = await import('../../src/modules/exchange/packaging.js');
+    store = await import('../../src/modules/exchange/store.js');
+    const { runMigrations } = await import('../../src/db/migrate.js');
+    const { syncObjectTables } = await import('../../src/platform/ddl.js');
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    const { installCasework } = await import('../../src/modules/casework/engine.js');
+    await runMigrations();
+    await syncObjectTables();
+    installCasework();
+    const slug = `zzfresh-mif-${Date.now()}`;
+    const agency = await createAgency({ name: 'Harbor Community Care (demo)', slug, legalName: 'Harbor Community Care Services (fictional)', npi: '1245319599' });
+    await db.query(`update agency set phone = '8055550199' where id = $1`, [agency.id]);
+    const pw = 'zztest-Password-1!';
+    const adminId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `admin@${slug}.test`, password: pw });
+    const caseyId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.care_manager!, name: 'Casey Caremanager', email: `cm@${slug}.test`, password: pw });
+    const intakeId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.intake_coordinator!, name: 'Indy Intake', email: `intake@${slug}.test`, password: pw });
+    [admin, casey, intake] = await Promise.all([ctxFor(agency.id, adminId), ctxFor(agency.id, caseyId), ctxFor(agency.id, intakeId)]);
+    payer = await engine.createRecord(admin, 'payer', { name: 'CenCal Health', short_name: 'CenCal', type: 'medi_cal_mcp', status: 'active' }, { system: true });
+    const ecm = await engine.createRecord(admin, 'program', { name: 'Enhanced Care Management', code: 'ECM', type: 'ecm', status: 'active' }, { system: true });
+    await profiles.ensureDefaults(admin);
+    // Felix was referred by a hospital before the plan assigned him: a referral with his name and birth date, no member yet.
+    hospitalReferral = await engine.createRecord(intake, 'referral', { direction: 'in', status: 'new', origin: 'hospital', program_id: ecm.id, person_first_name: 'Felix', person_last_name: 'ZZFRESH', person_dob: '1966-02-28', received_at: '2026-11-10T17:00:00Z' }, { system: true });
+  }, 180_000);
+
+  afterAll(async () => { await db?.pool.end(); });
+
+  let novId = '';
+  it('intake staff receive the November file; repeated, unreadable and ID-less rows are handled, and the totals match the rows', async () => {
+    expect(intake.can('exchange_file.create') && intake.can('exchange_file.edit')).toBe(true);
+    const { file } = await receive(NOV, fixture(NOV));
+    novId = file.id;
+    expect(file).toMatchObject({ status: 'checked', row_count: 10, scope: 'full' });
+    const rows = await rowsOf(file.id);
+    const byName = (first: string) => rows.filter((r) => r.raw['Member First Name'] === first);
+    // Elena is on the file twice: the first row is used, the second kept and not applied.
+    expect(byName('Elena').map((r) => r.match_status)).toEqual(['new', 'skipped']);
+    expect(byName('Elena')[1]!.problems.some((p: { code: string }) => p.code === 'repeated')).toBe(true);
+    expect(byName('Nocin')[0]!.match_status).toBe('invalid');
+    expect(byName('Badrow')[0]!.match_status).toBe('invalid');
+    const warnings = rows.reduce((n, r) => n + r.problems.filter((p: { level: string }) => p.level === 'warning').length, 0);
+    const errors = rows.reduce((n, r) => n + r.problems.filter((p: { level: string }) => p.level === 'error').length, 0);
+    expect(Number(file.warning_count)).toBe(warnings + (file.header_problems as Array<{ level: string }>).filter((p) => p.level === 'warning').length);
+    expect(Number(file.error_count)).toBe(errors + (file.header_problems as Array<{ level: string }>).filter((p) => p.level === 'error').length);
+  });
+
+  it('applying puts the plan’s data on the member record: languages, sex, state, race code as sent, primary care clinic', async () => {
+    const outcome = await inbound.applyInbound(intake, novId, { acknowledgeNotConfirmed: true });
+    expect(outcome.summary.failed).toBe(0);
+    const alma = await member('Alma');
+    expect(alma).toMatchObject({ spoken_language: 'spanish', written_language: 'english', sex_at_birth: 'F', state: 'CA', zip: '93454', plan_race_code: '7', cin: '91000001A' });
+    const [pcp] = await db.query<Record<string, any>>(`select name, npi from o_organization where id = $1`, [alma.pcp_organization_id]);
+    expect(pcp).toEqual({ name: 'ZZ Fictional Community Clinic', npi: '1234567893' });
+    // The homeless member: no fixed address and unsheltered, never the 99999 placeholder ZIP.
+    expect(await member('Bruno')).toMatchObject({ no_fixed_address: true, housing_status: 'unsheltered', zip: null, phone: null });
+    // A non-standard plan ID is kept as the plan member ID, not as a Medi-Cal ID.
+    expect(await member('Gil')).toMatchObject({ cin: null, plan_member_id: 'CC7700123' });
+  });
+
+  it('…and its health facts as records marked as coming from the plan: conditions, emergency and hospital use, medications', async () => {
+    const alma = await member('Alma');
+    expect((await recordsOf('o_diagnosis', alma.id)).map((d) => [d.description, d.source, d.status]).sort()).toEqual([['Diabetes', 'plan', 'active'], ['Hypertension', 'plan', 'active']]);
+    const stays = await recordsOf('o_transition_event', alma.id, 'order by admit_date');
+    expect(stays.map((s) => [s.type, String(s.admit_date).slice(0, 10), s.facility, s.source])).toEqual([
+      ['hospital_admission', '2026-08-02', 'ZZ Marian Fictional Medical Center', 'plan'], ['ed_visit', '2026-09-14', 'ZZ Marian Fictional Medical Center', 'plan'],
+    ]);
+    expect(stays.every((s) => s.follow_up_due === null)).toBe(true); // past stays from the plan do not open follow-ups
+    expect((await recordsOf('o_medication', alma.id, 'order by name')).map((m) => [m.name, m.dose, m.prescriber, m.source])).toEqual([
+      ['lisinopril', '10mg', 'ZZ Dr. Fictional Prescriber', 'plan'], ['metformin', '500mg', 'ZZ Dr. Fictional Prescriber', 'plan'],
+    ]);
+    // The minor: the guardian is a family contact marked as guardian; the emergency contact is the same person, so not added twice.
+    const dario = await member('Dario');
+    expect((await recordsOf('o_member_contact', dario.id)).map((c) => [c.first_name, c.last_name, c.relationship, c.is_guardian, c.phone])).toEqual([['Gina', 'ZZFRESH', 'legal_guardian', true, '+18055550144']]);
+  });
+
+  it('the person already referred by a hospital is linked, not referred twice; plan tasks go to the queue, not to whoever applied', async () => {
+    const felix = await member('Felix');
+    const referrals = await recordsOf('o_referral', felix.id);
+    expect(referrals.map((r) => r.id)).toEqual([hospitalReferral.id]);
+    expect(referrals[0]).toMatchObject({ payer_id: payer.id, person_cin: '91000006F' });
+    const tasks = await db.query<{ assignee_id: string | null; owner_id: string | null }>(`select assignee_id, owner_id from o_task where agency_id = $1 and source = 'Plan data files'`, [admin.agency.id]);
+    expect(tasks.length).toBeGreaterThan(0);
+    expect(tasks.every((t) => t.assignee_id === null)).toBe(true);
+    const alma = await member('Alma');
+    const [ref] = await recordsOf('o_referral', alma.id);
+    expect(ref!.owner_id).toBeNull();
+  });
+
+  let almaEpisode: RecordRow;
+  it('intake work joins the case when it opens: the plan’s authorization and the eligibility answer', async () => {
+    const alma = await member('Alma');
+    await engine.createRecord(intake, 'eligibility_check', { member_id: alma.id, payer_id: payer.id, service_date: '2026-12-15', status: 'complete', active: true, run_at: '2026-12-15T18:00:00Z', method: 'manual' }, { system: true });
+    const [ref] = await recordsOf('o_referral', alma.id);
+    await engine.updateRecord(intake, 'referral', ref!.id, { status: 'converted' }, { system: true });
+    const [episode] = await recordsOf('o_episode', alma.id);
+    almaEpisode = episode as RecordRow;
+    expect(episode).toMatchObject({ referral_id: ref!.id, care_manager_id: null, populations: ['avoidable_utilization'] });
+    expect(String(episode!.eligibility_verified_on).slice(0, 10)).toBe('2026-12-15');
+    const [auth] = await recordsOf('o_authorization', alma.id);
+    expect(auth!.episode_id).toBe(episode!.id);
+    expect(String(episode!.benefit_start).slice(0, 10)).toBe('2026-11-01');
+  });
+
+  it('the care manager a supervisor assigns can open the member and everything recorded about them', async () => {
+    const alma = await member('Alma');
+    await expect(engine.getRecord(casey, 'member', alma.id)).rejects.toThrow(/not found/i);
+    await engine.updateRecord(admin, 'episode', String(almaEpisode.id), { care_manager_id: casey.user.id }, { system: true });
+    expect((await engine.getRecord(casey, 'member', alma.id)).id).toBe(alma.id);
+    expect((await engine.getRecord(casey, 'episode', String(almaEpisode.id))).id).toBe(almaEpisode.id);
+    const [dx] = await recordsOf('o_diagnosis', alma.id);
+    expect((await engine.getRecord(casey, 'diagnosis', dx!.id)).id).toBe(dx!.id);
+    const listed = await engine.listRecords(casey, 'member', {});
+    expect(listed.records.map((r) => r.id)).toEqual([alma.id]); // only the caseload, not every member the plan sent
+  });
+
+  it('enrollment starts when the member agrees, never back-dated to the authorization, so outreach stays in the tracker', async () => {
+    const alma = await member('Alma');
+    await engine.createRecord(casey, 'outreach_attempt', { member_id: alma.id, episode_id: almaEpisode.id, attempted_at: '2026-12-02T18:00:00Z', method: 'phone', outcome: 'no_answer', staff_id: casey.user.id }, { system: true });
+    await engine.createRecord(casey, 'outreach_attempt', { member_id: alma.id, episode_id: almaEpisode.id, attempted_at: '2026-12-09T18:00:00Z', method: 'in_person', outcome: 'reached', staff_id: casey.user.id }, { system: true });
+    await engine.updateRecord(casey, 'episode', String(almaEpisode.id), { engagement_status: 'accepted', engagement_status_date: '2026-12-09' }, { system: true });
+    const episode = await engine.getRecord(admin, 'episode', String(almaEpisode.id), { system: true });
+    expect(episode.stage).toBe('enrolled');
+    expect(String(episode.enrolled_on).slice(0, 10)).toBe('2026-12-09');
+    expect((await member('Alma')).status).toBe('active');
+  });
+
+  it('a homeless member needs four outreach attempts, as CenCal requires for hard-to-reach members', async () => {
+    const bruno = await member('Bruno');
+    const [ref] = await recordsOf('o_referral', bruno.id);
+    await engine.updateRecord(intake, 'referral', ref!.id, { status: 'converted' }, { system: true });
+    const [episode] = await recordsOf('o_episode', bruno.id);
+    expect(episode!.populations).toContain('homeless_adult');
+    expect(episode!.outreach_attempts_required).toBe(4);
+  });
+
+  let decId = '';
+  it('the December file: a move updates the member with a task to confirm; Continuing is not a change; only usable members are reported as gone', async () => {
+    const { file } = await receive(DEC, fixture(DEC));
+    decId = file.id;
+    const changes = file.changes as { new: number; changed: number; same: number; dropped: Array<{ name: string }> };
+    expect(changes.dropped.map((d) => d.name)).toEqual(['ZZFRESH, Dario']); // not the unreadable rows of November
+    const rows = await rowsOf(file.id);
+    const change = (first: string) => rows.find((r) => r.raw['Member First Name'] === first)!.change;
+    expect(change('Bruno')).toBe('same'); // New → Continuing only
+    expect(change('Alma')).toBe('changed');
+    expect(change('Carmen')).toBe('changed'); // Termed is a change
+    await inbound.applyInbound(intake, file.id, { acknowledgeNotConfirmed: true });
+    expect(await member('Alma')).toMatchObject({ street: '800 Moved Fictional Blvd', city: 'Lompoc', phone: '+18055550901' });
+    const [task] = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where agency_id = $1 and subject like 'Plan reports new contact details for ZZFRESH, Alma%'`, [admin.agency.id]);
+    expect(task!.description).toContain('101 Fictional Ave → 800 Moved Fictional Blvd');
+    expect(await db.query(`select 1 from o_task where agency_id = $1 and subject like '%ZZFRESH, Carmen%Termed%'`, [admin.agency.id])).toHaveLength(1);
+  });
+
+  it('a weekly additions file never reports members as gone', async () => {
+    const text = fixture(DEC).toString('utf8').split('\n');
+    const additions = Buffer.from([text[0], text.find((l) => l.startsWith('91000010K'))].join('\n') + '\n');
+    const { file } = await receive('MIF_1245319599_HARBOR_W_122026_12192026080000.csv', additions);
+    expect(file.scope).toBe('additions');
+    expect((file.changes as { dropped: unknown[] } | null)?.dropped ?? []).toEqual([]);
+  });
+
+  it('the December return file has a row for every member on the plan’s list, with ID and name, and does not send old details as new', async () => {
+    const file = await outbound.startOutbound(admin, { kind: 'ECM_RTF', payerId: payer.id, periodStart: '2026-12-01', periodEnd: '2026-12-31' });
+    const rows = await rowsOf(file.id);
+    const names = await db.query<{ first_name: string }>(`select first_name from o_member where id = any($1::uuid[]) order by first_name`, [rows.map((r) => r.member_id)]);
+    // Everyone on the December list (Dario left), including those still waiting for outreach and Carmen, Termed this month.
+    expect(names.map((n) => n.first_name)).toEqual(['Alma', 'Bruno', 'Carmen', 'Elena', 'Felix', 'Gil', 'Ines']);
+    const row = (first: string) => rows.find((r) => r.member_label?.endsWith(first))!;
+    expect(row('Alma').values).toMatchObject({ 'ECM_RTF.T5.02': '0', 'ECM_RTF.T5.06': '0', 'ECM_RTF.T5.27': '3', 'ECM_RTF.T5.29': 'Casey Caremanager' });
+    expect(row('Elena').values['ECM_RTF.T5.27']).toBe('1'); // Pending Outreach
+    expect(row('Alma').extras).toMatchObject({ 'Medi-Cal Member Client Index Number (CIN)': '91000001A', 'Member Last Name': 'ZZFRESH', 'Member First Name': 'Alma', 'Member Date of Birth (MM/DD/YYYY)': '03/14/1971' });
+    // The written file starts with the proposed identity columns.
+    const profile = profiles.toProfile((await profiles.profileForPayer(admin, payer.id))!);
+    const header = packaging.headerSlots(profile, 'ECM_RTF').map((s) => s.header);
+    expect(header.slice(0, 4)).toEqual(['Medi-Cal Member Client Index Number (CIN)', 'Member Last Name', 'Member First Name', 'Member Date of Birth (MM/DD/YYYY)']);
+    void store;
+  });
+
+  it('the outreach tracker keeps Alma’s attempts, made before she enrolled', async () => {
+    const file = await outbound.startOutbound(admin, { kind: 'OUTREACH', payerId: payer.id, periodStart: '2026-12-01', periodEnd: '2026-12-31' });
+    const rows = await rowsOf(file.id);
+    expect(rows.filter((r) => r.member_label === 'ZZFRESH, Alma').map((r) => r.values['OUTREACH.T1.03'] ?? Object.values(r.values)[2])).toHaveLength(2);
+  });
+});

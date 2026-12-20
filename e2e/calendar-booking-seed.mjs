@@ -1,6 +1,6 @@
 // Fictional data for the online booking screens. Safe to run again: everything is looked up by name first.
 // Usage: node --env-file=../api/.env calendar-booking-seed.mjs
-const API = process.env.API ?? 'http://localhost:3100';
+const API = process.env.API ?? 'http://localhost:4310';
 const ORIGIN = process.env.BASE_URL ?? 'http://localhost:5183';
 
 export async function signIn(email = process.env.SEED_ADMIN_EMAIL, password = process.env.SEED_ADMIN_PASSWORD) {

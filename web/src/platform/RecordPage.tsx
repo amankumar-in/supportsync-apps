@@ -177,13 +177,18 @@ export function RecordPage({ object: objectProp, extras }: { object?: string; ex
     },
   });
 
+  const memberId = object === 'member' ? id : typeof record.member_id === 'string' ? record.member_id : null;
+  const memberLabel = object === 'member' ? String(record._name ?? '') : String((record._labels as Record<string, string | null> | undefined)?.member_id ?? '');
+  const inherited = (other: { fields: Array<{ key: string }> }): Record<string, string> => (memberId && other.fields.some((f) => f.key === 'member_id') ? { member_id: memberId } : {});
+  const inheritedLabels = (other: { fields: Array<{ key: string }> }): Record<string, string> => (memberId && other.fields.some((f) => f.key === 'member_id') ? { member_id: memberLabel } : {});
   const relatedTabs = (def.related ?? []).filter((rel) => can(`${rel.object}.view`) && getObject(rel.object)).map((rel) => {
     const other = getObject(rel.object)!;
     const count = counts.data?.counts[`${rel.object}.${rel.field}`];
     return {
       key: `rel-${rel.object}-${rel.field}`,
       label: <span>{rel.label ?? other.plural} {count ? <Badge count={count} color="var(--ant-color-text-quaternary)" size="small" /> : null}</span>,
-      children: <ObjectListPage object={rel.object} embedded fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} defaults={{ [rel.field]: id }} defaultLabels={{ [rel.field]: String(record._name ?? '') }} />,
+      // A record made from here also gets this record's member (for example a form started from an episode), so nobody re-picks them.
+      children: <ObjectListPage object={rel.object} embedded fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} defaults={{ [rel.field]: id, ...inherited(other) }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />,
     };
   });
 

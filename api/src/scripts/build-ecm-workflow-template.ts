@@ -40,8 +40,8 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * The research dataset names the first customer and cites internal documents. A template any agency installs
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
-/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. */
-const TEMPLATE_REVISION = 5;
+/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. */
+const TEMPLATE_REVISION = 6;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -189,8 +189,29 @@ interface Override {
 }
 
 const overrides: Record<string, Override> = {
-  b_dup: { role: 'intake' },
-  b_eligdec: { role: 'intake' },
+  b_dup: { role: 'intake', branchWhen: { Yes: all({ field: 'member.cin', op: 'is_not_empty' }) }, note: 'Answered Yes when the member record carries a Medi-Cal ID (matched on it); otherwise a person decides.' },
+  b_eligdec: { role: 'intake', branchWhen: { Yes: all({ field: 'subject.eligibility_verified_on', op: 'is_not_empty' }, { field: 'member.date_of_birth', op: 'is_not_empty' }) }, note: 'Answered Yes when an active eligibility answer is on the episode and the member’s date of birth is recorded; otherwise a person decides.' },
+  b_excl: {
+    role: 'intake',
+    evidence: [
+      { key: 'duplicative', label: 'Does the member already get care management from another program that duplicates ECM?', type: 'yes_no', required: true, saveTo: 'duplicative_program', help: 'Check the eligibility answer and the plan’s file, and ask the member.' },
+      { key: 'program', label: 'Which program (if any)', type: 'text', required: false, saveTo: 'duplicative_program_name' },
+    ],
+    onComplete: [{ type: 'update_fields', values: { exclusion_screened_on: '{{today}}' }, onlyIf: all({ field: 'subject.exclusion_screened_on', op: 'is_empty' }) }],
+    completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.exclusion_screened_on', op: 'is_not_empty' }) },
+    note: 'A person answers the screening question; the answer is saved on the episode (Intake screening).',
+  },
+  d_crit: {
+    role: 'intake',
+    evidence: [
+      { key: 'managed_care', label: 'Is the member enrolled in a Medi-Cal managed care plan?', type: 'yes_no', required: true, saveTo: 'ab133_managed_care' },
+      { key: 'bh_services', label: 'Is the member receiving behavioral health services under Medi-Cal?', type: 'yes_no', required: true, saveTo: 'ab133_bh_services' },
+      { key: 'ji_prerelease', label: 'Is the member involved in the criminal legal system and qualifying for pre-release Medi-Cal benefits?', type: 'yes_no', required: true, saveTo: 'ab133_ji_prerelease' },
+    ],
+    completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.ab133_managed_care', op: 'is_not_empty' }, { field: 'subject.ab133_bh_services', op: 'is_not_empty' }, { field: 'subject.ab133_ji_prerelease', op: 'is_not_empty' }) },
+    note: 'The three answers are saved on the episode and decide the ASCMI form (any Yes: DHCS 0303; all No: DHCS 0309). The consent screen starts from them.',
+  },
+  c_d2: { branchWhen: { Yes: all({ field: 'subject.engagement_status', op: 'eq', value: 'accepted' }), No: all({ field: 'subject.engagement_status', op: 'eq', value: 'declined' }) }, note: 'Answered from the episode’s engagement status (Accepted or Declined).' },
   b_hold: { role: 'intake', completion: manual, exclusive: true, note: 'Made a step a person answers (resolved or unresolved). The dataset draws only the unresolved path; the "resolved" path back to the eligibility check was added by SupportSync.' },
   b_endx: { ends: 'instance' },
   b_assign: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.care_manager_id', op: 'is_not_empty' }) }, onComplete: [{ type: 'update_fields', values: { assigned_on: '{{today}}' }, onlyIf: all({ field: 'subject.assigned_on', op: 'is_empty' }) }], note: 'Completes when the episode has a Lead Care Manager. The assignment date is filled in if it is empty.' },
@@ -373,7 +394,10 @@ const body: WorkflowBody = {
     { when: all({ field: 'subject.stage', op: 'eq', value: 'enrolled' }, { field: 'subject.assessment_done', op: 'is_not_empty' }), step: 'g_timer' },
     { when: all({ field: 'subject.stage', op: 'eq', value: 'enrolled' }, { field: 'authorization.status', op: 'in', value: ['approved', 'partial'] }), step: 'f_task' },
     { when: all({ field: 'subject.stage', op: 'eq', value: 'enrolled' }), step: 'e_packet' },
-    { when: all({ field: 'subject.stage', op: 'eq', value: 'outreach' }), step: 'c_plan' },
+    // Intake review comes first unless it is already on record (screening done and a care manager assigned): a new
+    // episode starts at the referral and runs through intake review, where steps the data already satisfies (member
+    // linked, eligibility verified, care manager assigned) complete themselves at once.
+    { when: all({ field: 'subject.stage', op: 'eq', value: 'outreach' }, { field: 'subject.exclusion_screened_on', op: 'is_not_empty' }, { field: 'subject.care_manager_id', op: 'is_not_empty' }), step: 'c_plan' },
     { step: 'a_inbox' },
   ],
   sources: raw.sources,

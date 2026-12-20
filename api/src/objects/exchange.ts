@@ -9,6 +9,7 @@ import { area, bool, date, datetime, json, num, pick, ref, text, user } from './
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
 // Locked: the software acts on these values.
+definePicklist('exchange_file_scope', 'Covers', [c('full', 'Full list'), c('additions', 'Additions only')], true);
 definePicklist('exchange_file_kind', 'Kind of file', [
   c('MIF', 'Member Information File (plan to you)'), c('ECM_RTF', 'ECM Return Transmission File (you to plan)'), c('OUTREACH', 'Initial Outreach Tracker (you to plan)'),
   c('CS_AUTH', 'Community Supports Authorization Status File (plan to you)'), c('CS_RTF', 'Community Supports Return Transmission File (you to plan)'), c('CUSTOM', 'Other file (your own column map)'),
@@ -51,7 +52,7 @@ defineObject({
   fields: [
     pick('kind', 'Kind of file', 'exchange_file_kind', { required: true, readOnly: true }), pick('direction', 'Direction', 'exchange_direction', { required: true, readOnly: true }),
     pick('status', 'Status', 'exchange_file_status', { required: true, readOnly: true }), ref('payer_id', 'Plan', 'payer', { readOnly: true }), ref('profile_id', 'Plan file setup', 'exchange_profile', { readOnly: true }),
-    ref('mapping_id', 'Column map', 'exchange_mapping', { readOnly: true }), text('schema_version', 'Statewide layout version', { readOnly: true }), bool('practice', 'Practice file (plan layout not confirmed)', { readOnly: true }),
+    ref('mapping_id', 'Column map', 'exchange_mapping', { readOnly: true }), text('schema_version', 'Statewide layout version', { readOnly: true }), bool('practice', 'Practice file (plan layout not confirmed)', { readOnly: true }), pick('scope', 'Covers', 'exchange_file_scope', { readOnly: true, help: 'A full list of every member the plan assigns, or only members added since the last full list.' }),
     date('period_start', 'Period from', { readOnly: true }), date('period_end', 'Period to', { readOnly: true }),
     text('file_name', 'File name', { readOnly: true, searchable: true }), text('sha256', 'Fingerprint (SHA-256)', { readOnly: true, searchable: true }), num('size_bytes', 'Size in bytes', { readOnly: true }), text('content_type', 'File type', { readOnly: true }),
     pick('source', 'How it arrived or left', 'exchange_route', { readOnly: true }), text('remote_path', 'Remote path', { readOnly: true }),

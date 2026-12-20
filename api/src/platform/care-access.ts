@@ -1,0 +1,22 @@
+// Record access follows the care team. A person who is a member's lead or backup care manager, the care
+// manager, backup or supervisor on one of the member's episodes, or an active staff member of the member's
+// care team can open that member and everything recorded about them (any record with a member_id),
+// whoever created the records. Without this, records that arrive from a health plan file or are entered by
+// intake staff belong to whoever entered them, and the care manager assigned later sees "not found".
+import type { ObjectDef } from './types.js';
+
+/** Member ids whose care team includes the user (or, with a team, anyone on that team). */
+export function careTeamMembersSql(agencyParam: string, usersSql: string): string {
+  return `(select m.id from o_member m where m.agency_id = ${agencyParam} and m.deleted_at is null and (m.care_manager_id in (${usersSql}) or m.backup_care_manager_id in (${usersSql}))
+    union select e.member_id from o_episode e where e.agency_id = ${agencyParam} and e.deleted_at is null and (e.care_manager_id in (${usersSql}) or e.backup_care_manager_id in (${usersSql}) or e.supervisor_id in (${usersSql}))
+    union select c.member_id from o_care_team_member c where c.agency_id = ${agencyParam} and c.deleted_at is null and c.user_id in (${usersSql}) and coalesce(c.active, true) and (c.end_date is null or c.end_date >= current_date))`;
+}
+
+/** An extra "or" clause for the access filter: the record is about a member on the user's care team. Null when the object is not about a member. */
+export function careTeamClause(def: Pick<ObjectDef, 'key' | 'fields'>, alias: string, agencyParam: string, usersSql: string): string | null {
+  const members = careTeamMembersSql(agencyParam, usersSql);
+  if (def.key === 'member') return `${alias}.id in ${members}`;
+  const memberField = def.fields.find((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member' && !f.custom);
+  if (def.key === 'episode') return `(${alias}.care_manager_id in (${usersSql}) or ${alias}.backup_care_manager_id in (${usersSql}) or ${alias}.supervisor_id in (${usersSql}) or ${alias}.member_id in ${members})`;
+  return memberField ? `${alias}.member_id in ${members}` : null;
+}

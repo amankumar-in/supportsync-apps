@@ -94,7 +94,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, definitions, rec
               <ul className="wf-plain-list">
                 {step.evidence.map((e) => {
                   const given = step.evidenceGiven?.[e.key];
-                  return <li key={e.key}><Typography.Text strong>{e.label}</Typography.Text>{e.required && <Tag className="wf-inline-tag">Needed</Tag>}: {given === undefined || given === null || given === '' ? <span className="ss-empty">not given yet</span> : given === true ? 'Confirmed' : e.type === 'date' ? formatDate(given) : String(given)}</li>;
+                  return <li key={e.key}><Typography.Text strong>{e.label}</Typography.Text>{e.required && <Tag className="wf-inline-tag">Needed</Tag>}: {given === undefined || given === null || given === '' || (given === false && e.type !== 'yes_no') ? <span className="ss-empty">not given yet</span> : e.type === 'yes_no' ? (given === true ? 'Yes' : given === false ? 'No' : String(given)) : given === true ? 'Confirmed' : e.type === 'date' ? formatDate(given) : String(given)}</li>;
                 })}
               </ul>
             </Section>

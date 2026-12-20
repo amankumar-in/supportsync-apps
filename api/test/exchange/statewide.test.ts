@@ -142,8 +142,11 @@ describe('plan packaging', () => {
     expect(checkProfile(dropped)[0]).toContain('may not drop');
     const twice = zz(); twice.files.MIF!.order = [...twice.files.MIF!.order!, 'MIF.T1.01'];
     expect(checkProfile(twice).join(' ')).toContain('listed twice');
+    // A proposed column may stand while the setup is unconfirmed (files are practice copies); a confirmed setup refuses it.
     const extra = zz(); extra.files.MIF!.extraColumns = [{ header: 'Region', mutuallyAgreed: false }];
-    expect(checkProfile(extra)[0]).toContain('not marked as agreed');
+    expect(checkProfile(extra)).toEqual([]);
+    extra.status = 'confirmed'; extra.confirmationRef = 'ZZTEST email';
+    expect(checkProfile(extra).join(' ')).toContain('not marked as agreed');
     const sameHeader = zz(); sameHeader.files.MIF!.rename = { 'MIF.T1.03': 'Name', 'MIF.T1.04': 'Name' };
     expect(checkProfile(sameHeader).join(' ')).toContain('same header');
   });

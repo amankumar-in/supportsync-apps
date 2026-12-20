@@ -165,7 +165,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(rows.get('b_pof')!.owner_id).toBe(supervisor.user.id);
     const pofTask = await engine.getRecord(admin, 'task', rows.get('b_pof')!.task_id!, { system: true });
     expect(String(pofTask.description)).toContain('Nobody is named as Qualified reviewer yet');
-    await done('b_pof'); await done('b_elig'); await done('b_eligdec', { outcome: 'Yes' }); await done('b_excl');
+    await done('b_pof'); await done('b_elig'); await done('b_eligdec', { outcome: 'Yes' }); await done('b_excl', { evidence: { duplicative: false } });
     rows = await steps(instance.id);
     // The episode already has a Lead Care Manager, so "assign" completes from the record; the referral came from a hospital, so the plan did not assign it.
     expect(rows.get('b_assign')!.status).toBe('done');
@@ -215,7 +215,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
   });
 
   it('starts part-way for a case already under way, and loops back for another outreach attempt', async () => {
-    const { episode, member, instance } = await newCase('outreach');
+    const { episode, member, instance } = await newCase('outreach', { exclusion_screened_on: '2026-11-01' });
     let rows = await steps(instance.id);
     expect(rows.get('b_ident')!.status).toBe('skipped');
     expect(rows.get('c_plan')).toMatchObject({ status: 'available', owner_id: careManager.user.id });
@@ -242,11 +242,17 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     rows = await steps(instance.id);
     expect(rows.get('d_crit')!.status).toBe('available');
     expect((await instanceOf(episode.id))!.data.phases?.p3?.status).toBe('done');
+    // The three AB 133 questions are answered Yes or No (No is an answer), and the answers are kept on the episode.
+    await expect(finish(instance.id, careManager, 'd_crit', { evidence: { managed_care: true } })).rejects.toThrow(/Add what is needed/);
+    await finish(instance.id, careManager, 'd_crit', { evidence: { managed_care: true, bh_services: false, ji_prerelease: false } });
+    const [answers] = await db.query<Record<string, unknown>>(`select ab133_managed_care, ab133_bh_services, ab133_ji_prerelease from o_episode where id = $1`, [episode.id]);
+    expect(answers).toEqual({ ab133_managed_care: true, ab133_bh_services: false, ab133_ji_prerelease: false });
+    expect((await steps(instance.id)).get('d_crit')!.status).toBe('done');
     expect(rows.get('c_utr')!.status).toBe('skipped');
   });
 
   it('lets only a supervisor override, with a reason, and writes who did what', async () => {
-    const { instance } = await newCase('outreach');
+    const { instance } = await newCase('outreach', { exclusion_screened_on: '2026-11-01' });
     await expect(act(instance.id, careManager, (run) => run.skipByPerson(careManager, 'c_plan', 'Not needed'))).rejects.toThrow(/Only a supervisor/);
     await expect(act(instance.id, supervisor, (run) => run.skipByPerson(supervisor, 'c_plan', ' '))).rejects.toThrow(/reason/);
     await act(instance.id, supervisor, (run) => run.skipByPerson(supervisor, 'c_plan', 'Outreach plan agreed at intake'));
@@ -268,7 +274,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
   });
 
   it('reminds and escalates once, however often the clock runs', async () => {
-    const { instance } = await newCase('outreach');
+    const { instance } = await newCase('outreach', { exclusion_screened_on: '2026-11-01' });
     const today = calendar.dateInZone(new Date(), 'America/Los_Angeles');
     await act(instance.id, supervisor, (run) => run.changeDueDate(supervisor, 'c_plan', calendar.addCalendarDays(today, 1), 'Test: due tomorrow'));
     const count = async (userId: string, kind: string) => (await db.query<{ count: number }>(`select count(*)::int as count from notification where agency_id = $1 and user_id = $2 and kind = $3`, [agencyId, userId, kind]))[0]!.count;
@@ -288,7 +294,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
   });
 
   it('keeps running instances on their version until a new one is applied on purpose', async () => {
-    const { episode, instance } = await newCase('outreach');
+    const { episode, instance } = await newCase('outreach', { exclusion_screened_on: '2026-11-01' });
     const actor = runtime.actorOf(admin);
     await definitions.patchDraft(agencyId, definitionId, actor, (body) => {
       body.steps.find((s) => s.key === 'c_plan')!.title = 'Plan outreach with the member’s safe contact details';
@@ -300,7 +306,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect((await instanceOf(episode.id))!.version).toBe(1);
     expect((await steps(instance.id)).get('c_plan')!.title).toBe('Plan outreach: safe contact, language, best time');
     // A new episode starts on the new version.
-    const later = await newCase('outreach');
+    const later = await newCase('outreach', { exclusion_screened_on: '2026-11-01' });
     expect(later.instance.version).toBe(2);
     expect((await steps(later.instance.id)).get('c_plan')!.title).toContain('safe contact details');
     const diff = definitions.diffBodies((await definitions.getVersion(definitionId, 1)).body, (await definitions.getVersion(definitionId, 2)).body);

@@ -1,0 +1,125 @@
+// What a plan's Member Information File says about a member beyond who they are: languages, sex, guardian and
+// emergency contact, chronic conditions, emergency and inpatient use, recent medications and the assigned primary
+// care provider. Each fact becomes an ordinary record on the member, marked as coming from the health plan, so it
+// shows on the member's Problems, Medications, Transitions and Family tabs. Each is added once: applying the same
+// or a later file never adds a second copy. Codes the layout does not define for us (race or ethnicity) are kept
+// as the plan sent them and never guessed.
+import { query } from '../../db/client.js';
+import type { Ctx } from '../../lib/context.js';
+import { createRecord, normalizePhone } from '../../platform/engine.js';
+import type { RecordRow } from '../../platform/types.js';
+import { statewideToIso } from './packaging.js';
+import { codeMeaning, col, columnsOf } from './schema.js';
+
+const M = (label: string) => col('MIF', label);
+
+/** ISO 639-2 language codes (X12 834 "code834") for the languages on the agency's list. Anything else is reported, not guessed. */
+export const LANGUAGE_BY_CODE: Record<string, string> = {
+  ENG: 'english', SPA: 'spanish', VIE: 'vietnamese', ARM: 'armenian', HYE: 'armenian', RUS: 'russian', PER: 'farsi', FAS: 'farsi', KOR: 'korean', ARA: 'arabic',
+  TGL: 'tagalog', HMN: 'hmong', KHM: 'khmer', PAN: 'punjabi', ASE: 'american_sign_language', SGN: 'american_sign_language',
+};
+/** The relation codes of the layout's relation10 list, on the agency's relationship list. */
+const RELATION_BY_CODE: Record<string, string> = { '1': 'spouse_or_partner', '2': 'spouse_or_partner', '3': 'parent', '4': 'sibling', '5': 'legal_guardian', '6': 'other_relative', '7': 'child', '8': 'other_relative', '9': 'friend', '10': 'other' };
+
+const CONDITION_PREFIX = 'Clinical chronic condition indicator: ';
+
+export interface PlanFacts { language: { spoken: string | null; written: string | null; unknown: string[] }; sex: string | null; raceCode: string | null }
+
+/** Demographic values for the member record, and codes that could not be placed. */
+export function planDemographics(v: (id: string) => string): PlanFacts {
+  const unknown: string[] = [];
+  const lang = (label: string) => {
+    const code = v(M(label)).toUpperCase();
+    if (!code) return null;
+    const value = LANGUAGE_BY_CODE[code];
+    if (!value) unknown.push(`${label}: ${code}`);
+    return value ?? null;
+  };
+  const sexCode = v(M('Member Gender Code')).toUpperCase();
+  return {
+    language: { spoken: lang('Member Preferred Language (Spoken)'), written: lang('Member Preferred Language (Written)'), unknown },
+    sex: ['F', 'M', 'U'].includes(sexCode) ? sexCode : null,
+    raceCode: v(M('Member Race or Ethnicity Code')) || null,
+  };
+}
+
+export interface PlanApply { ctx: Ctx; reason: string; fileNo: string; linkFor: (key: string) => Promise<unknown>; setLink: (key: string, object: string, id: string) => Promise<void> }
+
+/** Adds the plan's clinical facts as records once each. Returns how many records were added. */
+export async function applyPlanClinical(a: PlanApply, member: RecordRow, v: (id: string) => string): Promise<{ added: number; notes: string[] }> {
+  const notes: string[] = [];
+  let added = 0;
+  const once = async (key: string, object: string, data: Record<string, unknown>) => {
+    const full = `MIF-${object}:${member.id}:${key}`.slice(0, 400);
+    if (await a.linkFor(full)) return;
+    const created = await createRecord(a.ctx, object, data, { system: true, reason: a.reason });
+    await a.setLink(full, object, created.id);
+    added += 1;
+  };
+  const from = `From the health plan’s member file ${a.fileNo}. Confirm with the member or their doctor.`;
+
+  // Chronic conditions the plan flags (1 = yes) and its free-text conditions of concern.
+  const conditionColumns = columnsOf('MIF').map((c) => c.label).filter((l) => l.startsWith(CONDITION_PREFIX) && v(M(l)) === '1');
+  for (const label of conditionColumns) {
+    const name = label.slice(CONDITION_PREFIX.length);
+    await once(`condition:${name}`, 'diagnosis', { member_id: member.id, kind: 'problem', description: name, status: 'active', source: 'plan', notes: from });
+  }
+  const other = v(M('Other clinical chronic conditions or conditions of concern'));
+  if (other) await once(`other:${other.toLowerCase()}`, 'diagnosis', { member_id: member.id, kind: 'problem', description: other.slice(0, 250), status: 'active', source: 'plan', notes: from });
+
+  // Emergency and inpatient use in the six months before the file.
+  const erCount = v(M('Emergency Room admissions in previous six (6) months, count'));
+  const erDate = statewideToIso(v(M('Emergency Room admission, last date (MM/DD/YYYY)')));
+  if (erDate) await once(`ed:${erDate}`, 'transition_event', {
+    member_id: member.id, type: 'ed_visit', facility: v(M('Emergency Room admission, facility name')) || null, admit_date: erDate, source: 'plan', owner_user_id: member.care_manager_id ?? null,
+    notes: `${from} The plan counts ${erCount || 'an unknown number of'} emergency visits in the six months before the file; this is the most recent.`,
+  });
+  const ipDays = v(M('Inpatient days in previous six (6) months, count'));
+  const ipDate = statewideToIso(v(M('Inpatient admission, last date (MM/DD/YYYY)')));
+  if (ipDate) await once(`ip:${ipDate}`, 'transition_event', {
+    member_id: member.id, type: 'hospital_admission', facility: v(M('Inpatient admission, facility name')) || null, admit_date: ipDate, source: 'plan', owner_user_id: member.care_manager_id ?? null,
+    notes: `${from} The plan counts ${ipDays || 'an unknown number of'} inpatient days in the six months before the file; this is the most recent admission.`,
+  });
+
+  // Medications filled in the prior 90 days: one record per item, as listed.
+  const prescriber = v(M('Prescribing provider (most recent)')) || null;
+  for (const item of v(M('Pharmacy/drug listing from the prior 90 days')).split(/[;\n|]+/).map((s) => s.trim()).filter(Boolean).slice(0, 40)) {
+    const m = /^(.*?)\s+(\d[\d.,]*\s*(?:mg|mcg|g|ml|units?|iu|%)\b.*)$/i.exec(item);
+    await once(`med:${item.toLowerCase()}`, 'medication', { member_id: member.id, name: (m ? m[1]! : item).slice(0, 200), dose: m ? m[2]!.slice(0, 100) : null, prescriber, status: 'active', source: 'plan', notes: `${from} Listed by the plan as filled in the 90 days before the file.` });
+  }
+
+  // Guardian or conservator, and the emergency or alternate contact.
+  const gFirst = v(M('Member Guardian or Conservator First Name (if applicable)'));
+  const gLast = v(M('Member Guardian or Conservator Last Name (if applicable)'));
+  const gPhone = normalizePhone(v(M('Member Guardian or Conservator Phone Number (if applicable)'))) || null;
+  if (gFirst && gLast) await once(`guardian:${gLast.toLowerCase()}:${gFirst.toLowerCase()}`, 'member_contact', {
+    member_id: member.id, first_name: gFirst, last_name: gLast, relationship: 'legal_guardian', phone: gPhone, is_guardian: true,
+    notes: `${from} The plan lists this person as guardian or conservator. Check their legal authority before they sign anything.`,
+  });
+  const eName = v(M('Emergency/Alternate Contact Name'));
+  if (eName) {
+    // The layout writes names last, first (and an optional title).
+    const [last, first] = eName.split(',').map((s) => s.trim());
+    const relation = v(M('Emergency/Alternate Contact Relation'));
+    const sameAsGuardian = gLast && last?.toLowerCase() === gLast.toLowerCase() && first?.toLowerCase() === gFirst.toLowerCase();
+    if (last && first && !sameAsGuardian) await once(`contact:${last.toLowerCase()}:${first.toLowerCase()}`, 'member_contact', {
+      member_id: member.id, first_name: first, last_name: last, relationship: RELATION_BY_CODE[relation] ?? null, phone: normalizePhone(v(M('Emergency/Alternate Contact Phone Number'))) || null, is_emergency: true,
+      notes: `${from}${relation ? ` Relation as sent: ${codeMeaning('relation10', relation)}.` : ''}`,
+    });
+    else if (sameAsGuardian) notes.push('The emergency contact is the same person as the guardian.');
+  }
+  return { added, notes };
+}
+
+/** The last value a plan file gave for each member field. */
+export async function planValues(agencyId: string, memberId: string): Promise<Map<string, string>> {
+  const rows = await query<{ field: string; value: string }>(`select field, value from exchange_plan_value where agency_id = $1 and member_id = $2`, [agencyId, memberId]);
+  return new Map(rows.map((r) => [r.field, r.value]));
+}
+export async function rememberPlanValues(agencyId: string, memberId: string, fileId: string, values: Record<string, unknown>): Promise<void> {
+  for (const [field, value] of Object.entries(values)) {
+    if (value === null || value === undefined || value === '') continue;
+    await query(`insert into exchange_plan_value (agency_id, member_id, field, value, file_id, updated_at) values ($1,$2,$3,$4,$5, now())
+                 on conflict (agency_id, member_id, field) do update set value = excluded.value, file_id = excluded.file_id, updated_at = now()`, [agencyId, memberId, field, String(value), fileId]);
+  }
+}

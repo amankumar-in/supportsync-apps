@@ -217,7 +217,9 @@ export interface Completion {
   approval?: string;
 }
 
-export interface EvidenceDef { key: string; label: string; type: 'text' | 'date' | 'attachment' | 'record' | 'checkbox'; required: boolean }
+/** Something a person gives to finish a step. A yes_no is a question answered Yes or No (No is an answer, not a blank).
+ *  saveTo names a field on the workflow's record that the answer is written to, so later steps and screens use it. */
+export interface EvidenceDef { key: string; label: string; type: 'text' | 'date' | 'attachment' | 'record' | 'checkbox' | 'yes_no'; required: boolean; saveTo?: string; help?: string }
 
 export interface Branch {
   to: string;
@@ -345,7 +347,7 @@ export const stepSchema = z.object({
   key: keySchema, phase: z.string(), title: text(300), description: z.string().max(5000).default(''), kind: z.enum(stepKinds), lane: z.string(),
   role: z.string().optional(), alsoInvolves: z.array(z.string()).optional(), roleLabel: z.string().max(200).optional(), informational: z.boolean().optional(), routine: z.boolean().optional(),
   entryConditions: conditionGroupSchema.optional(), completion: completionSchema,
-  evidence: z.array(z.object({ key: keySchema, label: text(200), type: z.enum(['text', 'date', 'attachment', 'record', 'checkbox']), required: z.boolean() })).max(20).optional(),
+  evidence: z.array(z.object({ key: keySchema, label: text(200), type: z.enum(['text', 'date', 'attachment', 'record', 'checkbox', 'yes_no']), required: z.boolean(), saveTo: z.string().max(60).regex(/^[a-z][a-z0-9_]*$/).optional(), help: text(500).optional() })).max(20).optional(),
   deadline: deadlineSchema.optional(), reminders: z.array(z.number().int().min(0).max(365)).max(10).optional(), escalation: z.object({ afterDays: z.number().min(0).max(365), to: z.string() }).optional(),
   source: z.object({ labels: z.array(sourceLabelSchema), confirmed: z.boolean(), citations: z.array(z.object({ label: sourceLabelSchema, by: z.string().optional(), text: z.string() })), sources: z.array(z.string()), bestPractice: z.string().optional(), humanSignature: z.boolean().optional(), openItems: z.array(z.string()).optional() }),
   next: z.array(branchSchema).max(20), onEnter: z.array(actionSchema).max(20).optional(), onComplete: z.array(actionSchema).max(20).optional(),

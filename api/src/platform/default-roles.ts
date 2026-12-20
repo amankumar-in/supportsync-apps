@@ -20,12 +20,12 @@ export const roleTemplates: RoleTemplate[] = [
     groups: { crm: 'full', care: 'full', work: 'full', clinical: 'full', scheduling: 'full', documents: 'full', billing: 'full', compliance: 'full', workforce: 'full', setup: 'full', exchange: 'full', messaging: 'full', reports: 'full' },
     special: specialPermissions.map((p) => p.key) },
   { key: 'supervisor', name: 'Supervisor', description: 'Assigns work, reviews and approves assessments, care plans and closures, co-signs notes.', recordAccess: 'all',
-    groups: { ...clinicalGroups, care: 'full', clinical: 'full', workforce: 'edit', billing: 'view', exchange: 'view' },
+    groups: { ...clinicalGroups, care: 'full', clinical: 'full', workforce: 'edit', billing: 'view', exchange: 'edit' }, objects: { exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' },
     special: ['scheduling.override_conflicts', 'scheduling.manage_others', 'phi.sensitive', 'phi.break_glass', 'data.export', 'data.bulk_edit', 'data.restore', 'notes.sign', 'notes.cosign', 'notes.amend_signed', 'eligibility.run', 'reports.view', 'reports.build', 'audit.view', 'safety.lift_hold'] },
   { key: 'care_manager', name: 'Care Manager', description: 'Owns cases: outreach, assessment, care plan, notes, tasks, referrals out and closure requests.', recordAccess: 'team',
     groups: clinicalGroups, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit' }, special: ['notes.sign', 'notes.amend_signed', 'eligibility.run', 'reports.view'] },
   { key: 'intake_coordinator', name: 'Intake Coordinator', description: 'Receives referrals, checks for duplicates and eligibility, opens cases and collects first consents.', recordAccess: 'all',
-    groups: { ...clinicalGroups, clinical: 'view' }, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit' }, special: ['eligibility.run', 'notes.sign', 'reports.view', 'data.import', 'scheduling.override_conflicts', 'scheduling.manage_others'] },
+    groups: { ...clinicalGroups, clinical: 'view', exchange: 'edit' }, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' }, special: ['eligibility.run', 'notes.sign', 'reports.view', 'data.import', 'scheduling.override_conflicts', 'scheduling.manage_others'] },
   { key: 'clinician', name: 'Clinician', description: 'Clinical parts of assessments, screening tools, care plan review. Holds access to sensitive records by default.', recordAccess: 'team',
     groups: { ...clinicalGroups, clinical: 'full' }, objects: { payer: 'view', coverage: 'view' }, special: ['phi.sensitive', 'notes.sign', 'notes.cosign', 'notes.amend_signed', 'reports.view', 'compliance.review_withheld'] },
   { key: 'billing_specialist', name: 'Billing Specialist', description: 'Prepares, checks and sends claims, posts payments, works denials. Sees billing facts, not clinical narrative.', recordAccess: 'all',
@@ -51,3 +51,10 @@ export function permissionsFor(template: RoleTemplate): string[] {
   }
   return [...out];
 }
+
+/** Access added to standard roles after agencies were created. Each grant is applied once to every agency's
+ *  standard role of that key (custom roles and anything an agency removed later are left alone). */
+export const roleGrants: Array<{ version: number; role: string; permissions: string[]; why: string }> = [
+  { version: 1, role: 'intake_coordinator', permissions: ['exchange_file.view', 'exchange_file.create', 'exchange_file.edit', 'exchange_profile.view', 'exchange_connection.view', 'exchange_mapping.view'], why: 'Intake staff receive and apply the plan’s member files.' },
+  { version: 1, role: 'supervisor', permissions: ['exchange_file.create', 'exchange_file.edit'], why: 'Supervisors approve the monthly return file as the second person.' },
+];

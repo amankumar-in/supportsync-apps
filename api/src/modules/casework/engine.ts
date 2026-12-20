@@ -61,7 +61,10 @@ async function maybeEnroll(ctx: Ctx, episode: RecordRow) {
   const [auth] = await query<{ start_date: string | null }>(
     `select to_char(start_date, 'YYYY-MM-DD') as start_date from o_authorization where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('approved', 'partial') order by start_date desc nulls last limit 1`, [ctx.agency.id, episode.id]);
   if (!auth) return;
-  const enrolled = auth.start_date ?? todayIn(ctx);
+  // Enrollment starts when the member agreed, never before the authorization starts. The authorization date alone
+  // would backdate enrollment to before the member was ever reached and push outreach out of the outreach tracker.
+  const accepted = day(episode.engagement_status_date) ?? todayIn(ctx);
+  const enrolled = maxDay(accepted, auth.start_date)!;
   await patchEpisode(ctx, episode, { stage: 'enrolled', enrolled_on: day(episode.enrolled_on) ?? enrolled }, 'Enrolled: the member accepted and the authorization is approved');
   if (typeof episode.member_id === 'string') {
     const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(() => null);
@@ -80,7 +83,21 @@ async function attemptsRequired(ctx: Ctx, episode: RecordRow): Promise<number> {
   return hard ? 4 : 3;
 }
 
+async function memberCareManager(ctx: Ctx, memberId: string): Promise<string | null> {
+  const [m] = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_member where id = $1 and agency_id = $2`, [memberId, ctx.agency.id]);
+  return m?.care_manager_id ?? null;
+}
+
+/** Tasks that asked for this work are finished when the work is: the plan's "acknowledge and start outreach"
+ *  task once the referral is decided, the "review for closure" task once the episode closes. */
+async function closeTasks(ctx: Ctx, where: string, params: unknown[], why: string) {
+  const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and status in ('open','in_progress','waiting') and ${where}`, [ctx.agency.id, ...params]);
+  for (const t of open) await updateRecord(ctx, 'task', t.id, { status: 'done' }, { ...SYS, reason: why });
+}
+
 export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
+  const decided = changes.status && ['converted', 'declined', 'closed', 'withdrawn'].includes(String(changes.status.to));
+  if (decided) await closeTasks(ctx, `referral_id = $2 and source = 'Plan data files'`, [referral.id], `Done: the referral was ${String(changes.status!.to) === 'converted' ? 'accepted' : String(changes.status!.to)}`);
   if (changes.status?.to !== 'converted') return;
   const patch: Record<string, unknown> = {};
   if (!referral.decided_at) patch.decided_at = now().toISOString();
@@ -88,11 +105,26 @@ export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<
     const open = await openEpisodes(ctx, referral.member_id, typeof referral.program_id === 'string' ? referral.program_id : null);
     const episodeId = open[0]?.id ?? (await createRecord(ctx, 'episode', {
       member_id: referral.member_id, program_id: referral.program_id ?? null, payer_id: referral.payer_id ?? null, referral_id: referral.id, stage: 'referral', engagement_status: 'pending',
-      care_manager_id: referral.owner_id ?? null,
+      // The care manager is whoever already leads the member's care; otherwise a supervisor assigns one (the workflow's assignment step).
+      // The referral's owner is the person handling intake, not necessarily the care manager.
+      care_manager_id: await memberCareManager(ctx, referral.member_id), populations: Array.isArray(referral.populations) ? referral.populations : null,
     }, { ...SYS, reason: 'Opened when the referral was accepted' })).id;
     patch.episode_id = episodeId;
   }
   if (Object.keys(patch).length) await updateRecord(ctx, 'referral', String(referral.id), patch, { ...SYS, reason: 'Referral accepted' });
+}
+
+/** Work done during intake, before the episode existed, joins the episode when it opens: the plan's approved
+ *  authorization for the program and the latest active eligibility answer. */
+async function adoptIntakeWork(ctx: Ctx, episode: RecordRow, patch: Record<string, unknown>) {
+  const auths = await query<{ id: string }>(
+    `select id from o_authorization where agency_id = $1 and member_id = $2 and episode_id is null and deleted_at is null and status in ('approved','partial','pending','submitted')
+       and (program_id is null or program_id = $3) and (end_date is null or end_date >= current_date - 30)`, [ctx.agency.id, episode.member_id, episode.program_id ?? null]);
+  for (const a of auths) await updateRecord(ctx, 'authorization', a.id, { episode_id: episode.id }, { ...SYS, reason: 'Joined the episode opened for this member' });
+  const [check] = await query<{ run_at: string }>(
+    `select to_char(coalesce(run_at, created_at) at time zone $3, 'YYYY-MM-DD') as run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and active is true
+       order by coalesce(run_at, created_at) desc limit 1`, [ctx.agency.id, episode.member_id, ctx.agency.timezone]);
+  if (check && !episode.eligibility_verified_on) patch.eligibility_verified_on = check.run_at;
 }
 
 export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<string, { from: unknown; to: unknown }>, created: boolean) {
@@ -110,17 +142,20 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
     const referral = await getRecord(ctx, 'referral', episode.referral_id, SYS).catch(() => null);
     if (referral && !referral.episode_id) await updateRecord(ctx, 'referral', episode.referral_id, { episode_id: episode.id }, { ...SYS, reason: 'Episode opened from this referral' });
   }
+  if (created && typeof episode.member_id === 'string') await adoptIntakeWork(ctx, episode, patch);
   if (created || changes.populations || changes.hard_to_reach) {
     const required = await attemptsRequired(ctx, episode);
     patch.outreach_attempts_required = required;
     patch.outreach_minimum_met = Number(episode.outreach_attempts ?? 0) >= required && Number(episode.outreach_in_person ?? 0) >= 1;
   }
+  if (changes.engagement_status?.to === 'accepted' && !episode.engagement_status_date) patch.engagement_status_date = todayIn(ctx);
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, 'Case milestones');
   if (changes.engagement_status?.to === 'accepted') await maybeEnroll(ctx, { ...episode, ...patch });
   if (changes.stage?.to === 'enrolled' && typeof episode.member_id === 'string') {
     const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(() => null);
     if (member?.status === 'prospect') await updateRecord(ctx, 'member', episode.member_id, { status: 'active' }, { ...SYS, reason: 'Enrolled in an episode' });
   }
+  if (changes.stage?.to === 'closed' && typeof episode.member_id === 'string') await closeTasks(ctx, `member_id = $2 and source_key like 'MIF-termed:%'`, [episode.member_id], 'Done: the episode was closed');
   if (changes.stage?.to === 'closed' && typeof episode.member_id === 'string' && (await openEpisodes(ctx, episode.member_id)).length === 0) {
     const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(() => null);
     if (member?.status === 'active') await updateRecord(ctx, 'member', episode.member_id, { status: 'inactive' }, { ...SYS, reason: 'No open episodes' });

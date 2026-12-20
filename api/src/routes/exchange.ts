@@ -261,8 +261,8 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_file.create');
     const { data, fileName, fields } = await upload(request);
-    const body = z.object({ kind: z.string().refine(isInboundKind, 'Choose which kind of file this is.'), payerId: uuid('the plan that sent it') }).parse(fields);
-    const { file, duplicate } = await receiveInbound(ctx, { kind: body.kind as 'MIF' | 'CS_AUTH', payerId: body.payerId, fileName, data, source: 'upload' });
+    const body = z.object({ kind: z.string().refine(isInboundKind, 'Choose which kind of file this is.'), payerId: uuid('the plan that sent it'), scope: z.enum(['full', 'additions', 'auto']).optional() }).parse(fields);
+    const { file, duplicate } = await receiveInbound(ctx, { kind: body.kind as 'MIF' | 'CS_AUTH', payerId: body.payerId, fileName, data, source: 'upload', scope: body.scope === 'full' || body.scope === 'additions' ? body.scope : null });
     reply.code(duplicate ? 200 : 201);
     return { ...(await fileView(ctx, file.id)), duplicate };
   });

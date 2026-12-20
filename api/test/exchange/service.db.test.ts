@@ -35,7 +35,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
   const make = (object: string, data: Record<string, unknown>) => engine.createRecord(ctx, object, data, { system: true });
   const count = async (table: string, where = '') => Number((await db.query<{ n: number }>(`select count(*)::int as n from ${table} where agency_id = $1 and deleted_at is null ${where}`, [ctx.agency.id]))[0]!.n);
   const mifFile = async (rows: ReturnType<typeof mifRow>[]) => (await packaging.writePlanFile(profiles.toProfile(profile), 'MIF', rows)).buffer;
-  const receive = async (rows: ReturnType<typeof mifRow>[], name = 'MIF_ZZTEST.csv') => inbound.receiveInbound(ctx, { kind: 'MIF', payerId: payer.id, fileName: name, data: await mifFile(rows), source: 'upload' });
+  const receive = async (rows: ReturnType<typeof mifRow>[], name = 'MIF_ZZTEST.csv', scope?: 'full' | 'additions') => inbound.receiveInbound(ctx, { kind: 'MIF', payerId: payer.id, fileName: name, data: await mifFile(rows), source: 'upload', scope });
   const fileRows = (fileId: string) => db.query<Record<string, any>>(`select * from exchange_file_row where file_id = $1 order by row_index`, [fileId]);
 
   beforeAll(async () => {
@@ -143,18 +143,22 @@ describe.skipIf(!url)('plan data files with a database', () => {
     // A person already on file under no Medi-Cal ID, with the same name and date of birth as a row in the next file.
     const lookalike = mifRow(5);
     await make('member', { first_name: lookalike[col('MIF', 'Member First Name')], last_name: lookalike[col('MIF', 'Member Last Name')], date_of_birth: packaging.statewideToIso(lookalike[col('MIF', 'Member Date of Birth (MM/DD/YYYY)')]), status: 'active' });
-    const { file } = await receive([mifRow(1, { 'Member Primary Phone Number': '8055559999', 'ECM Member Record: New/Continuing/Returned/Termed (final report)': 'Continuing' }), mifRow(4), lookalike], 'MIF_ZZTEST_2.csv');
+    const { file } = await receive([mifRow(1, { 'Member Primary Phone Number': '8055559999', 'ECM Member Record: New/Continuing/Returned/Termed (final report)': 'Continuing' }), mifRow(4), lookalike], 'MIF_ZZTEST_2.csv', 'full');
     secondFileId = file.id;
     const rows = await fileRows(file.id);
     expect(rows.map((r) => [r.match_status, r.change])).toEqual([['matched', 'changed'], ['new', 'new'], ['review', 'new']]);
     expect(rows[0]!.change_cells.map((c: { column: string }) => c.column)).toEqual(['MIF.T1.12', 'MIF.T4.10']);
     expect(rows[2]!.candidates[0].reasons.join(' ')).toMatch(/date of birth/i);
-    expect(file.changes).toMatchObject({ new: 2, changed: 1, dropped: [{ key: '90000002A' }, { key: '90000003A' }] });
+    // The first file's unreadable row (90000003A) was never a usable member, so it is not reported as having left.
+    expect(file.changes).toMatchObject({ new: 2, changed: 1, dropped: [{ key: '90000002A' }] });
 
     const outcome = await inbound.applyInbound(ctx, file.id, { acknowledgeNotConfirmed: true });
     expect(outcome.summary).toMatchObject({ membersCreated: 1, waitingForReview: 1, referralsCreated: 1 });
-    // The plan's different phone number is reported, never written over what is on the member.
-    expect((await fileRows(file.id))[0]!.result.differences).toMatchObject([{ field: 'phone', ours: '+18055551001', plan: '+18055559999' }]);
+    // The phone on the member came from the plan's last file and nobody here changed it, so the plan's new number is
+    // used, with a task to confirm it with the member.
+    expect((await fileRows(file.id))[0]!.result.differences ?? []).toEqual([]);
+    expect((await db.query<{ phone: string }>(`select phone from o_member where agency_id = $1 and cin = '90000001A'`, [ctx.agency.id]))[0]!.phone).toBe('+18055559999');
+    expect(await count('o_task', `and subject like 'Plan reports new contact details%'`)).toBe(1);
     expect(await count('o_member')).toBe(4);
     expect(await count('o_task', `and subject like '%no longer in the plan%'`)).toBe(1);
   });
@@ -212,9 +216,14 @@ describe.skipIf(!url)('plan data files with a database', () => {
     rtfId = file.id;
     expect(file).toMatchObject({ status: 'draft', direction: 'outbound', practice: true, version: 1 });
     const rows = await fileRows(file.id);
-    expect(rows).toHaveLength(2);
+    // Every member on the plan's current list has a row: the two with episodes, and 90000005A, assigned but not yet
+    // reached (Pending Outreach). 90000002A left the plan's list, so it has none.
+    const m5 = await memberId('90000005A');
+    expect(rows.map((r) => r.member_id).sort()).toEqual([m1, m4, m5].sort());
     const first = rows.find((r) => r.member_id === m1)!;
     const second = rows.find((r) => r.member_id === m4)!;
+    const waiting = rows.find((r) => r.member_id === m5)!;
+    expect(waiting.values).toMatchObject({ 'ECM_RTF.T5.27': '1', 'ECM_RTF.T7.06': '3' });
     expect(first.values).toMatchObject({
       'ECM_RTF.T5.06': '1', 'ECM_RTF.T5.07': '8055557777', 'ECM_RTF.T5.02': '0', 'ECM_RTF.T5.12': '0', 'ECM_RTF.T5.13': '1', 'ECM_RTF.T5.26': '01/20/2026', 'ECM_RTF.T5.27': '3',
       'ECM_RTF.T6.01': '1', 'ECM_RTF.T6.02': '1', 'ECM_RTF.T6.03': '0', 'ECM_RTF.T6.04': '0', 'ECM_RTF.T5.29': 'Casey Caremanager', 'ECM_RTF.T5.30': '8055550199', 'ECM_RTF.T7.02': '02/01/2026.02/28/2026', 'ECM_RTF.T7.03': 'ZZTEST Community Care', 'ECM_RTF.T7.04': '1234567893',
@@ -232,6 +241,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     // Fix the records, rebuild, and set one value by hand.
     await engine.updateRecord(ctx, 'referral', ref1!.id, { loop_status: 'loop_closed', loop_status_date: '2026-01-20' }, { system: true });
     await engine.updateRecord(ctx, 'episode', pending.id, { care_manager_id: careManagerId, engagement_status: 'outreach_initiated', engagement_status_date: '2026-02-10' }, { system: true });
+    await engine.updateRecord(ctx, 'member', m5, { care_manager_id: careManagerId }, { system: true });
     await outbound.refreshOutbound(ctx, file.id);
     const after = await fileRows(file.id);
     const closed = after.find((r) => r.member_id === m1)!;
@@ -239,7 +249,8 @@ describe.skipIf(!url)('plan data files with a database', () => {
     await expect(outbound.editRow(ctx, closed.id, { column: 'ECM_RTF.T7.08', value: '1' })).rejects.toThrow(/why/);
     const edited = await outbound.editRow(ctx, closed.id, { column: 'ECM_RTF.T7.08', value: '1', reason: 'First ECM service delivered 01/20/2026' });
     expect(edited.row.problems.filter((p) => p.level === 'error')).toEqual([]);
-    expect((await outbound.outboundSummary(file.id))).toMatchObject({ rows: 2, errors: 0, changedByHand: 1 });
+    expect(problems(after.find((r) => r.member_id === m5)!, 'error')).toEqual([]);
+    expect((await outbound.outboundSummary(file.id))).toMatchObject({ rows: 3, errors: 0, changedByHand: 1 });
   });
 
   it('needs the warnings acknowledged, a second person to approve, and makes a practice file that cannot be sent', async () => {
@@ -256,6 +267,10 @@ describe.skipIf(!url)('plan data files with a database', () => {
 
   it('after the plan confirms its layout the file is made again, round-trips cleanly, and is sent exactly once', async () => {
     await expect(profiles.confirmProfile(ctx, profile.id, { confirmationRef: '' })).rejects.toThrow();
+    // The proposed member identity columns must be agreed with the plan before its setup can be confirmed.
+    await expect(profiles.confirmProfile(ctx, profile.id, { confirmationRef: 'ZZTEST: email' })).rejects.toThrow(/not marked as agreed/);
+    const rtfSpec = profiles.toProfile(profile).files.ECM_RTF!;
+    profile = await profiles.updateProfile(ctx, profile.id, { files: { ECM_RTF: { ...rtfSpec, extraColumns: (rtfSpec.extraColumns ?? []).map((x) => ({ ...x, mutuallyAgreed: true, agreementRef: 'ZZTEST: agreed by email 02/20/2026' })) } } });
     profile = await profiles.confirmProfile(ctx, profile.id, { confirmationRef: 'ZZTEST: email from the plan’s ECM data team, 02/20/2026' });
     const made = await outbound.generateOutbound(ctx, rtfId);
     expect(made.practice).toBe(false);
@@ -263,7 +278,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const bytes = await store.readKept(ctx.agency.id, String(made.sha256));
     expect(store.sha256Of(bytes)).toBe(made.sha256);
     const back = await packaging.readPlanFile(profiles.toProfile(profile), 'ECM_RTF', bytes, String(made.file_name));
-    expect(back.rows).toHaveLength(2);
+    expect(back.rows).toHaveLength(3);
     expect(back.missingHeaders).toEqual([]);
     expect(validate.validateRows('ECM_RTF', back.rows).filter((p) => p.level === 'error' && p.column !== 'ECM_RTF.T5.26')).toEqual([]);
     expect(back.rows.find((r) => r['ECM_RTF.T7.06'] === '5')!['ECM_RTF.T7.08']).toBe('1');

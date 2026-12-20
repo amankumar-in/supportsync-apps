@@ -11,7 +11,7 @@ Read this before changing anything. Research digests are in `docs/research/` (01
 - Never invent a rule, rate, deadline or route. Where research marks something unconfirmed, the product stores it as a setting marked "not confirmed" instead of a fact.
 
 ## Layout
-- `api/` Node 22+, Fastify 5, Postgres, zod, Better Auth. `npm run dev` (port 3100), `npm run typecheck`, `npm test` (vitest).
+- `api/` Node 22+, Fastify 5, Postgres, zod, Better Auth. `npm run dev` (port 4310; 3100 is often taken by other local projects), `npm run typecheck`, `npm test` (vitest).
 - `web/` React 19, Vite, Ant Design 6, TanStack Query, react-router 7. Port 5183, proxies `/api` to the API.
 
 ## API: the record engine

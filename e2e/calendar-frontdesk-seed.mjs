@@ -1,7 +1,7 @@
 // Fictional data for the front-desk calendar screens (day sheet, waitlist, recall list, requests,
 // member appointments, group roster). Safe to run again: it removes what it made last time first.
 // Usage (from e2e/): node --env-file=../api/.env calendar-frontdesk-seed.mjs
-const base = process.env.API ?? 'http://localhost:3100';
+const base = process.env.API ?? 'http://localhost:4310';
 const TAG = 'zz-frontdesk-seed';
 const NOTE = 'ZZTEST front desk demo';
 

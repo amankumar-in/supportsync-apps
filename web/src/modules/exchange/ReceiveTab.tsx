@@ -87,6 +87,7 @@ function UploadStep({ options, go, initialKind, initialPayer }: { options: Optio
   const [kind, setKind] = useState(initialKind && inboundFiles.some((f) => f.id === initialKind) ? initialKind : 'MIF');
   const [payer, setPayer] = useState<string | undefined>(initialPayer ?? options.profiles.find((p) => p.payer_id)?.payer_id ?? undefined);
   const [busy, setBusy] = useState(false);
+  const [scope, setScope] = useState<'auto' | 'full' | 'additions'>('auto');
   const [error, setError] = useState<string | null>(null);
   const profile = options.profiles.find((p) => p.payer_id === payer);
   const connection = options.connections.find((c) => c.payer_id === payer && c.status !== 'inactive');
@@ -96,7 +97,7 @@ function UploadStep({ options, go, initialKind, initialPayer }: { options: Optio
     if (!payer) { setError('Choose the plan that sent the file.'); return; }
     setBusy(true); setError(null);
     try {
-      const view = await uploadFile<FileView>('/api/exchange/inbound', file, { kind, payerId: payer });
+      const view = await uploadFile<FileView>('/api/exchange/inbound', file, { kind, payerId: payer, ...(kind === 'MIF' ? { scope } : {}) });
       if (view.duplicate) message.info(`This exact file was already received as ${view.file.number}. Nothing new was created.`);
       refresh();
       go({ file: view.file.id });
@@ -123,6 +124,11 @@ function UploadStep({ options, go, initialKind, initialPayer }: { options: Optio
         <div className="exch-row ss-gap-bottom">
           <Form.Item label="Kind of file"><Select value={kind} onChange={setKind} options={inboundFiles.map((f) => ({ value: f.id, label: f.name }))} /></Form.Item>
           <Form.Item label="Plan that sent it"><Select value={payer} onChange={setPayer} placeholder="Choose a plan" showSearch={{ optionFilterProp: 'label' }} options={options.payers.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+          {kind === 'MIF' && (
+            <Form.Item label="What the file lists" extra="Only a full list can tell that a member is no longer assigned. A weekly additions file never does.">
+              <Select value={scope} onChange={setScope} options={[{ value: 'auto', label: 'Tell from the file name and date' }, { value: 'full', label: 'Everyone the plan assigns (monthly)' }, { value: 'additions', label: 'Only members added since (weekly)' }]} />
+            </Form.Item>
+          )}
         </div>
       </Form>
       {payer && !profile && <Alert type="warning" showIcon className="ss-gap-bottom" title="This plan has no file setup yet" description="Create one first. It starts as a copy of the statewide layout." action={<Button onClick={() => go({ tab: 'setup', file: null, newFor: payer })}>Create the setup</Button>} />}

@@ -109,10 +109,45 @@ const EPISODE_SQL = (programType: string) => `
      and (e.closed_on is null or e.closed_on >= $3::date) and coalesce(e.assigned_on, e.created_at::date) <= $4::date
    order by m.last_name, m.first_name, e.created_at`;
 
+/** Members the plan assigned in its member files who have no ECM episode yet: DHCS wants a row for every assigned
+ *  member, including those still waiting for outreach (engagement 1) and those the plan marked Termed in the period. */
+const ASSIGNED_SQL = `
+  with files as (
+    select f.id, f.created_at, f.period_start, f.period_end, coalesce(f.scope, 'full') as scope from o_exchange_file f
+     where f.agency_id = $1 and f.payer_id = $2 and f.kind = 'MIF' and f.direction = 'inbound' and f.status = 'applied' and f.deleted_at is null
+       and coalesce(f.period_start, f.created_at::date) <= $4::date),
+  -- The current roster: the latest full list, plus members added by additions files received after it.
+  roster as (
+    select * from files where created_at >= coalesce((select max(created_at) from files where scope = 'full'), '-infinity'::timestamptz)),
+  latest as (
+    select distinct on (r.member_id) r.member_id, r."values"->>$5 as record_type, f.period_start, f.period_end, r.file_id
+      from exchange_file_row r join roster f on f.id = r.file_id
+     where r.member_id is not null and r.applied_at is not null
+     order by r.member_id, f.created_at desc, r.row_index)
+  select null::uuid as id, null::text as number, 'referral' as stage, null::text as engagement_status, null::date as engagement_status_date, coalesce(rf.populations, '{}'::text[]) as populations,
+         null::date as enrolled_on, null::date as benefit_start, null::date as benefit_end, null::date as closing_started_on, null::date as closed_on, null::text as closure_reason,
+         m.care_manager_id, rf.id as referral_id, null::uuid as program_id, '{}'::jsonb as e_custom, null::text as program_name,
+         m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, m.phone, m.street, m.unit, m.city, m.zip, m.no_fixed_address, m.housing_status, m.household_size, m.custom as m_custom,
+         coalesce(rf.loop_status, case when rf.status in ('new','in_review','waiting') then 'pending' when rf.status = 'declined' then 'declined' end) as loop_status,
+         coalesce(rf.loop_status_date, (rf.received_at at time zone $6)::date) as loop_status_date, rf.custom as r_custom, u.name as cm_name, u.email as cm_email,
+         (select a.plan_reference from o_authorization a where a.member_id = m.id and a.payer_id = $2 and a.deleted_at is null and a.plan_reference is not null order by a.start_date desc nulls last limit 1) as auth_reference,
+         l.record_type
+    from latest l join o_member m on m.id = l.member_id and m.deleted_at is null
+    left join lateral (select * from o_referral x where x.member_id = m.id and x.payer_id = $2 and x.deleted_at is null order by x.created_at desc limit 1) rf on true
+    left join "user" u on u.id = m.care_manager_id
+   where (l.record_type is distinct from 'Termed' or coalesce(l.period_end, $3::date) >= $3::date)
+     and not exists (select 1 from o_episode e join o_program p on p.id = e.program_id where e.member_id = m.id and e.payer_id = $2 and e.deleted_at is null and p.type = 'ecm'
+                       and (e.closed_on is null or e.closed_on >= $3::date))
+   order by m.last_name, m.first_name`;
+
 async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
-  const episodes = await query<Record<string, unknown>>(EPISODE_SQL('ecm'), [b.ctx.agency.id, b.payer.id, b.periodStart, b.periodEnd]);
-  const ids = episodes.map((e) => String(e.id));
-  const tz = b.ctx.agency.timezone || 'America/Los_Angeles';
+  const tzName = b.ctx.agency.timezone || 'America/Los_Angeles';
+  const episodes = [
+    ...await query<Record<string, unknown>>(EPISODE_SQL('ecm'), [b.ctx.agency.id, b.payer.id, b.periodStart, b.periodEnd]),
+    ...await query<Record<string, unknown>>(ASSIGNED_SQL, [b.ctx.agency.id, b.payer.id, b.periodStart, b.periodEnd, col('MIF', 'ECM Member Record: New/Continuing/Returned/Termed (final report)'), tzName]),
+  ].sort((x, y) => `${String(x.last_name)} ${String(x.first_name)}`.localeCompare(`${String(y.last_name)} ${String(y.first_name)}`));
+  const ids = episodes.filter((e) => e.id).map((e) => String(e.id));
+  const tz = tzName;
   const notes = ids.length ? await query<{ episode_id: string; contact_method: string | null; n: number }>(
     `select episode_id, contact_method, count(*)::int as n from o_note where agency_id = $1 and episode_id = any($2::uuid[]) and deleted_at is null and coalesce(status, 'draft') <> 'draft' and service_date between $3::date and $4::date group by 1, 2`,
     [b.ctx.agency.id, ids, b.periodStart, b.periodEnd]) : [];
@@ -128,8 +163,9 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
   for (const e of episodes) {
     const hints: Record<string, Hint> = {};
     const extraNotes: OutProblem[] = [];
-    const episodeLink: Link = { object: 'episode', id: String(e.id), label: `Open episode ${String(e.number ?? '')}`.trim() };
     const memberLink: Link = { object: 'member', id: String(e.member_id), label: 'Open the member' };
+    const episodeLink: Link = e.id ? { object: 'episode', id: String(e.id), label: `Open episode ${String(e.number ?? '')}`.trim() }
+      : e.referral_id ? { object: 'referral', id: String(e.referral_id), label: 'Open the referral' } : memberLink;
     const cin = String(e.cin ?? e.plan_member_id ?? '').toUpperCase();
     const plan = mif.get(cin) ?? null;
     const values: Row = {};
@@ -170,7 +206,8 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
       const closedRule = x.ecmEngagementWhenClosed as { enrolled: string; declinedReasons: string[]; declined: string };
       engagement = enrolled ? closedRule.enrolled : closedRule.declinedReasons.includes(String(e.closure_reason ?? '')) ? closedRule.declined : '';
       if (!engagement) hints[R('Status of Member Engagement')] = { message: 'This episode was closed before the member enrolled, and the reason does not say whether the member declined (4) or was excluded (5). Choose the status here.', fix: null };
-    } else engagement = (x.ecmEngagementByStage as Record<string, string>)[String(e.stage)] ?? '';
+    } else if (!e.id) engagement = '1';
+    else engagement = (x.ecmEngagementByStage as Record<string, string>)[String(e.stage)] ?? '';
     values[R('Status of Member Engagement')] = engagement;
     if (!start) {
       hints[R('ECM Benefit Start Date (MM/DD/YYYY)')] = engagement === '3'
@@ -207,7 +244,7 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     Object.assign(values, agencyColumns(b, { name: R('ECM Provider Name'), npi: R('ECM Provider National Provider Identifier (NPI)'), phone: R('ECM Provider Phone Number'), produced: R('Member Information Return Transmission File Production Date (MM/DD/YYYY)'), period: R('Member Information Return Transmission File Reporting Period') }, hints));
     Object.assign(values, referralColumns(b, { status: R('Referral Status'), date: R('Date of Referral Status (MM/DD/YYYY)'), reason: R('Reason for Referral Loop Closure') }, e, episodeLink, hints));
 
-    out.push({ key: `episode:${String(e.id)}`, memberId: String(e.member_id), memberLabel: `${String(e.last_name)}, ${String(e.first_name)}`, values, extras: await extrasFor(b, 'ECM_RTF', e), links: [episodeLink, memberLink], hints, notes: extraNotes });
+    out.push({ key: e.id ? `episode:${String(e.id)}` : `member:${String(e.member_id)}`, memberId: String(e.member_id), memberLabel: `${String(e.last_name)}, ${String(e.first_name)}`, values, extras: await extrasFor(b, 'ECM_RTF', e), links: [episodeLink, memberLink], hints, notes: extraNotes });
   }
   return out;
 }
@@ -293,7 +330,7 @@ async function buildCsRtf(b: BuildContext): Promise<Built[]> {
       if (!values[C('Transitional Rent Population of Focus (POF)')]) hints[C('Transitional Rent Population of Focus (POF)')] = { message: 'Transitional Rent needs the population of focus (0 to 4). Choose it here.', fix: null };
     }
     Object.assign(values, agencyColumns(b, { name: C('Community Supports Provider Name'), npi: C('Community Supports Provider National Provider Identifier (NPI)'), phone: C('Community Supports Provider Phone Number'), produced: C('Community Supports Provider Return Transmission File Production Date (MM/DD/YYYY)'), period: C('Community Supports Provider Return Transmission File Reporting Period') }, hints));
-    out.push({ key: `episode:${String(e.id)}`, memberId: String(e.member_id), memberLabel: `${String(e.last_name)}, ${String(e.first_name)}`, values, extras: await extrasFor(b, 'CS_RTF', e), links: [episodeLink, memberLink], hints, notes: [] });
+    out.push({ key: e.id ? `episode:${String(e.id)}` : `member:${String(e.member_id)}`, memberId: String(e.member_id), memberLabel: `${String(e.last_name)}, ${String(e.first_name)}`, values, extras: await extrasFor(b, 'CS_RTF', e), links: [episodeLink, memberLink], hints, notes: [] });
   }
   return out;
 }

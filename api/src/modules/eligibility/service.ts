@@ -491,7 +491,7 @@ async function chooseMembers(ctx: Ctx, input: BatchInput, settings: EligibilityS
     if (input.payerId) { params.push(input.payerId); where += ` and c.payer_id = $${params.length}`; }
     const rows = await query<{ id: string }>(
       `select distinct m.id from o_member m join o_coverage c on c.member_id = m.id and c.agency_id = m.agency_id and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and (c.end_date is null or c.end_date >= $2::date)
-        where m.agency_id = $1 and m.deleted_at is null and m.status = 'active' ${where}`,
+        where m.agency_id = $1 and m.deleted_at is null and m.status in ('active', 'prospect') ${where}`,
       params,
     );
     ids = rows.map((r) => r.id);

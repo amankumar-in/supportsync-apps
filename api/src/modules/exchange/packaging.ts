@@ -182,7 +182,8 @@ export function checkProfile(profile: Profile): string[] {
     if (unknown.length) problems.push(`${kind}: the column order names something that is not a DHCS element (${unknown.slice(0, 3).join(', ')}). Add it as an agreed extra column instead.`);
     for (const extra of spec.extraColumns ?? []) {
       if (!extra.header?.trim()) problems.push(`${kind}: an extra column has no header.`);
-      else if (extra.mutuallyAgreed !== true) problems.push(`${kind}: the extra column "${extra.header}" is not marked as agreed with the plan. DHCS allows extra columns only when both sides agree.`);
+      // While the plan's setup is not confirmed, a proposed column may stand (files are practice copies); it must be agreed before the setup is confirmed.
+      else if (extra.mutuallyAgreed !== true && profile.status === 'confirmed') problems.push(`${kind}: the extra column "${extra.header}" is not marked as agreed with the plan. DHCS allows extra columns only when both sides agree.`);
       else if (profile.status === 'confirmed' && !extra.agreementRef?.trim()) problems.push(`${kind}: the extra column "${extra.header}" needs a note of where it was agreed.`);
     }
     const heads = headerSlots({ ...profile, files: { ...profile.files, [kind]: { ...spec, order } } }, kind).map((s) => normalizeHeader(s.header));
@@ -348,6 +349,13 @@ export function statewideDefault(): Profile {
  * column order and any extra columns are NOT known, so DHCS's layout stands in and the profile is
  * "not confirmed". Form G predates the three closed-loop referral columns.
  */
+const IDENTITY_COLUMNS = (): ExtraColumn[] => [
+  { header: 'Medi-Cal Member Client Index Number (CIN)', source: 'member.cin', position: 'start', mutuallyAgreed: false, agreementRef: 'Proposed: confirm the header with the plan' },
+  { header: 'Member Last Name', source: 'member.last_name', position: 'start', mutuallyAgreed: false, agreementRef: 'Proposed: confirm the header with the plan' },
+  { header: 'Member First Name', source: 'member.first_name', position: 'start', mutuallyAgreed: false, agreementRef: 'Proposed: confirm the header with the plan' },
+  { header: 'Member Date of Birth (MM/DD/YYYY)', source: 'member.date_of_birth', position: 'start', mutuallyAgreed: false, agreementRef: 'Proposed: confirm the header with the plan' },
+];
+
 export function cencalStarter(): Profile {
   const basis = 'CenCal Health ECM Data Sharing Quick Reference Guide (Form G). Not confirmed with CenCal for this agency.';
   const base = (fileName: string, cadences: Cadence[]): FilePackaging => ({ enabled: true, format: 'csv', delimiter: ',', header: 'label', dateFormat: STATEWIDE_DATE, route: 'sftp', fileName, cadences, extraColumns: [], notes: 'Column headers and order are not known. DHCS’s statewide layout is used until CenCal sends its template.' });
@@ -358,7 +366,10 @@ export function cencalStarter(): Profile {
         { every: 'month', due: { kind: 'business_day', n: 1 }, label: 'Monthly file', basis, confirmed: false },
         { every: 'week', due: { kind: 'weekday', weekday: 5 }, label: 'Weekly additions', basis, confirmed: false },
       ]),
-      ECM_RTF: base('PRTF_{NPI}_{PROVIDER}_{MMYYYY}_{MMDDYYYY}.csv', [{ every: 'month', due: { kind: 'last_business_week' }, reports: 'same_month', label: 'Monthly return file', basis, confirmed: false }]),
+      // DHCS's return file layout starts at the homelessness indicator and carries no member identity, so the plan
+      // could not tell whose row is whose. Every plan template seen adds the member's Medi-Cal ID and name; these are
+      // proposed here and must be agreed with CenCal (with its exact headers) before the setup is confirmed.
+      ECM_RTF: { ...base('PRTF_{NPI}_{PROVIDER}_{MMYYYY}_{MMDDYYYY}.csv', [{ every: 'month', due: { kind: 'last_business_week' }, reports: 'same_month', label: 'Monthly return file', basis, confirmed: false }]), extraColumns: IDENTITY_COLUMNS() },
       OUTREACH: base('PIOTF_{NPI}_{PROVIDER}_{MMYYYY}_{MMDDYYYY}.csv', [{ every: 'month', due: { kind: 'last_business_week' }, reports: 'same_month', label: 'Monthly outreach tracker', basis, confirmed: false }]),
       CS_AUTH: { enabled: false, format: 'csv', header: 'label', dateFormat: STATEWIDE_DATE, route: 'not_set', cadences: [], extraColumns: [], notes: 'CenCal’s Community Supports file names, timing and route are not known.' },
       CS_RTF: { enabled: false, format: 'csv', header: 'label', dateFormat: STATEWIDE_DATE, route: 'not_set', cadences: [], extraColumns: [], notes: 'CenCal’s Community Supports file names, timing and route are not known.' },
