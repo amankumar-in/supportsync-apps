@@ -332,7 +332,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
               </div>
             )}
             {['address', 'community', 'member_home'].includes(v.location_type ?? '') && <Input placeholder={v.location_type === 'member_home' ? "Member's address (from their record if left empty)" : 'Address'} value={v.address} onChange={(e) => set('address', e.target.value)} maxLength={300} aria-label="Address" className="ss-gap-top" />}
-            {v.location_type === 'telehealth' && <Input prefix={<VideoCameraOutlined />} placeholder="Video link (leave empty to use the agency's video visits)" value={v.telehealth_url} onChange={(e) => set('telehealth_url', e.target.value)} maxLength={500} aria-label="Video link" className="ss-gap-top" />}
+            {v.location_type === 'telehealth' && <Input prefix={<VideoCameraOutlined />} placeholder="Paste the video link (SupportSync does not host video visits yet)" value={v.telehealth_url} onChange={(e) => set('telehealth_url', e.target.value)} maxLength={500} aria-label="Video link" className="ss-gap-top" />}
             {(boot?.resources ?? []).length > 0 && (
               <Select mode="multiple" className="ss-full ss-gap-top" allowClear placeholder="Equipment or vehicles (optional)" value={v.resource_ids} onChange={(ids) => set('resource_ids', ids)} options={(boot?.resources ?? []).filter((r) => r.id !== v.room_id).map((r) => ({ value: r.id, label: `${r.name}${r.type ? ` · ${r.type}` : ''}` }))} aria-label="Equipment or vehicles" maxTagCount="responsive" />
             )}

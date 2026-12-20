@@ -28,6 +28,13 @@ export async function ensureDefaults(ctx: Ctx): Promise<void> {
     }, { system: true });
   }
   const cencal = await query<{ id: string; name: string }>(`select id, name from o_payer where agency_id = $1 and deleted_at is null and name ilike '%cencal%' order by created_at limit 1`, [ctx.agency.id]);
+  // A CenCal setup made before the return file carried member identity gets the proposed identity columns, once,
+  // while it is still unconfirmed and nobody has added extra columns of their own.
+  const older = cencal[0] ? await query<{ id: string; files: Profile['files'] }>(`select id, files from o_exchange_profile where agency_id = $1 and payer_id = $2 and deleted_at is null and status = 'not_confirmed'`, [ctx.agency.id, cencal[0].id]) : [];
+  for (const p of older) {
+    const rtf = p.files?.ECM_RTF;
+    if (rtf && !(rtf.extraColumns ?? []).length) await updateRecord(ctx, 'exchange_profile', p.id, { files: { ...p.files, ECM_RTF: { ...rtf, extraColumns: cencalStarter().files.ECM_RTF!.extraColumns } } }, { system: true, reason: 'Proposed member identity columns for the return file' });
+  }
   if (cencal[0] && !existing.some((p) => p.payer_id === cencal[0]!.id)) {
     const starter = cencalStarter();
     await createRecord(ctx, 'exchange_profile', {
