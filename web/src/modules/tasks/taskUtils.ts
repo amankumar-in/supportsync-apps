@@ -1,10 +1,13 @@
-// Small helpers for the task list: dates in the agency's zone, due-date groups and quick-add parsing.
+// Small helpers for the task list: dates in the agency's zone, due-date groups, ordering, where a task came from,
+// and the repeat rules (the same format the server reads, see api/src/modules/tasks/recurrence.ts).
 import type { RecordRow } from '../../lib/types';
 
 export interface TaskRow extends RecordRow {
   id: string; subject: string; status: string; priority: string | null; type: string | null; due_date: string | null; due_time: string | null; assignee_id: string | null;
   member_id: string | null; episode_id: string | null; source: string | null; source_key: string | null; description: string | null; checklist: unknown; labels: string[] | null;
-  parent_task_id: string | null; completed_at: string | null; completed_by: string | null; created_by: string | null;
+  parent_task_id: string | null; completed_at: string | null; completed_by: string | null; created_by: string | null; remind_at: string | null; recurrence: string | null;
+  backup_assignee_id: string | null; team_queue: string | null; start_date: string | null; estimate_minutes: number | null; blocked_by_id: string | null; watcher_ids: string[] | null;
+  referral_id: string | null; lead_id: string | null; organization_id: string | null; contact_id: string | null; opportunity_id: string | null;
 }
 
 export function todayIso(tz: string): string {
@@ -14,10 +17,9 @@ export function todayIso(tz: string): string {
 export function addDaysIso(day: string, n: number): string {
   const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10);
 }
-const weekdayOf = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
 
 export const DUE_GROUPS = [
-  { key: 'overdue', label: 'Overdue' }, { key: 'today', label: 'Today' }, { key: 'tomorrow', label: 'Tomorrow' }, { key: 'week', label: 'This week' },
+  { key: 'overdue', label: 'Overdue' }, { key: 'today', label: 'Today' }, { key: 'tomorrow', label: 'Tomorrow' }, { key: 'week', label: 'Next 7 days' },
   { key: 'later', label: 'Later' }, { key: 'none', label: 'No due date' },
 ];
 export function dueGroup(due: string | null, today: string): string {
@@ -29,30 +31,52 @@ export function dueGroup(due: string | null, today: string): string {
   return 'later';
 }
 
-const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-/**
- * Reads "Call Maria tomorrow !high", "Send form fri", "Review by 3/14", "Renewal in 2 weeks".
- * Recognised words are taken out of the subject.
- */
-export function parseQuickAdd(text: string, today: string): { subject: string; due: string | null; priority: string | null } {
-  let s = ` ${text.trim()} `;
-  let due: string | null = null;
-  let priority: string | null = null;
-  const take = (re: RegExp, fn: (m: RegExpMatchArray) => void) => { const m = s.match(re); if (m) { fn(m); s = s.replace(m[0], ' '); } };
-  take(/\s!(urgent|high|low|normal)\b/i, (m) => { priority = m[1]!.toLowerCase(); });
-  take(/\s(?:due\s|by\s)?today\b/i, () => { due = today; });
-  if (!due) take(/\s(?:due\s|by\s)?tomorrow\b/i, () => { due = addDaysIso(today, 1); });
-  if (!due) take(/\s(?:due\s|by\s)?in\s(\d{1,3})\s(day|days|week|weeks)\b/i, (m) => { due = addDaysIso(today, Number(m[1]) * (m[2]!.startsWith('week') ? 7 : 1)); });
-  if (!due) take(/\s(?:due\s|by\s|on\s)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/, (m) => {
-    const y = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : Number(today.slice(0, 4));
-    let d = `${y}-${String(m[1]).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`;
-    if (!m[3] && d < today) d = `${y + 1}${d.slice(4)}`;
-    if (!Number.isNaN(Date.parse(`${d}T00:00:00Z`))) due = d;
-  });
-  if (!due) take(/\s(?:due\s|by\s|on\s)?(?:next\s)?(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|rsday|urday)?\b/i, (m) => {
-    const target = DAYS.findIndex((d) => d.startsWith(m[1]!.toLowerCase().slice(0, 3)));
-    const diff = ((target - weekdayOf(today) + 7) % 7) || 7;
-    due = addDaysIso(today, diff);
-  });
-  return { subject: s.replace(/\s+/g, ' ').trim(), due, priority };
+const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
+/** Due date, then priority (urgent first, not alphabetical), then time, then title. */
+export function compareTasks(a: TaskRow, b: TaskRow): number {
+  const due = (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999');
+  if (due) return due;
+  const p = (PRIORITY_RANK[a.priority ?? 'normal'] ?? 2) - (PRIORITY_RANK[b.priority ?? 'normal'] ?? 2);
+  if (p) return p;
+  const time = (a.due_time ?? '99').localeCompare(b.due_time ?? '99');
+  return time || a.subject.localeCompare(b.subject);
 }
+
+/** Where a task came from, in words. Empty for tasks a person added. */
+const SOURCE_NAMES: Record<string, string> = {
+  workflow: 'Workflow', automation: 'Automation rule', approval: 'Approval', calendar: 'Calendar', eligibility: 'Eligibility', cosign: 'Co-signature', co_signature: 'Co-signature',
+  transition: 'Transition of care', billing: 'Billing', portal: 'Member app', member_app: 'Member app', 'plan data files': 'Health plan file', exchange: 'Health plan file', clinical: 'Clinical', documents: 'Documents',
+};
+export function sourceLabel(source: string | null | undefined): string | null {
+  if (!source) return null;
+  const key = source.trim().toLowerCase();
+  return SOURCE_NAMES[key] ?? SOURCE_NAMES[key.replace(/\s+/g, '_')] ?? source.charAt(0).toUpperCase() + source.slice(1);
+}
+
+// ----- Repeat rules -----
+export interface RepeatRule { freq: 'DAILY' | 'WEEKDAYS' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'; interval: number; byDay: number[]; byMonthDay: number | null; from: 'DUE' | 'DONE'; until: string | null }
+const CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+const NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export function parseRepeat(text: string | null | undefined): RepeatRule | null {
+  if (!text) return null;
+  const parts = Object.fromEntries(text.split(';').map((p) => p.split('=')).filter((p) => p.length === 2).map(([k, v]) => [k!.toUpperCase(), v!.toUpperCase()]));
+  if (!['DAILY', 'WEEKDAYS', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(parts.FREQ ?? '')) return null;
+  const md = Number(parts.BYMONTHDAY);
+  return { freq: parts.FREQ as RepeatRule['freq'], interval: Math.max(1, Number(parts.INTERVAL ?? 1) || 1), byDay: (parts.BYDAY ?? '').split(',').map((d) => CODES.indexOf(d)).filter((d) => d >= 0), byMonthDay: md >= 1 && md <= 31 ? md : null, from: parts.FROM === 'DONE' ? 'DONE' : 'DUE', until: parts.UNTIL ? parts.UNTIL.toLowerCase() : null };
+}
+export function formatRepeat(r: RepeatRule): string {
+  return [`FREQ=${r.freq}`, `INTERVAL=${r.interval}`, r.freq === 'WEEKLY' && r.byDay.length ? `BYDAY=${r.byDay.map((d) => CODES[d]).join(',')}` : null, r.freq === 'MONTHLY' && r.byMonthDay ? `BYMONTHDAY=${r.byMonthDay}` : null, r.from === 'DONE' ? 'FROM=DONE' : null, r.until ? `UNTIL=${r.until}` : null].filter(Boolean).join(';');
+}
+export function describeRepeat(text: string | null | undefined): string {
+  const r = parseRepeat(text);
+  if (!r) return 'Does not repeat';
+  const unit = { DAILY: 'day', WEEKDAYS: 'weekday', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' }[r.freq];
+  if (r.from === 'DONE') return `${r.interval} ${unit}${r.interval === 1 ? '' : 's'} after completion`;
+  let s = r.freq === 'WEEKDAYS' ? 'Every weekday' : r.interval === 1 ? `Every ${unit}` : `Every ${r.interval} ${unit}s`;
+  if (r.freq === 'WEEKLY' && r.byDay.length) s += ` on ${r.byDay.map((d) => NAMES[d]!.slice(0, 3)).join(', ')}`;
+  if (r.freq === 'MONTHLY' && r.byMonthDay) s += ` on day ${r.byMonthDay}`;
+  if (r.until) s += ` until ${r.until}`;
+  return s;
+}
+export const WEEKDAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+export const WEEKDAY_NAMES = NAMES;

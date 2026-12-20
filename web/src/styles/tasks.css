@@ -23,7 +23,7 @@
 .tk-group-title.ant-typography { display: block; padding: 10px 12px 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ant-color-text-secondary); }
 .tk-group-title.is-bad { color: var(--ant-color-error-text); }
 .tk-group-count { font-weight: 400; margin-inline-start: 4px; }
-.tk-row { display: grid; grid-template-columns: 20px 24px minmax(0, 1fr) 76px 104px 150px; align-items: center; gap: 8px; padding: 4px 12px; min-height: 44px; }
+.tk-row { display: grid; grid-template-columns: 24px 24px minmax(220px, 1fr) auto 100px minmax(120px, 170px); align-items: center; gap: 8px; padding: 4px 12px; min-height: 48px; }
 .tk-row:hover, .tk-row.is-open { background: var(--ant-color-fill-quaternary); }
 .tk-row.is-selected { background: var(--ant-color-primary-bg); }
 .tk-check { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ant-color-border); background: var(--ant-color-bg-container); display: grid; place-items: center; cursor: pointer; padding: 0; color: var(--ant-color-white); font-size: 11px; }
@@ -67,7 +67,62 @@
 }
 @media (max-width: 767px) {
   .tk-row { grid-template-columns: 20px 24px minmax(0, 1fr) 90px; }
-  .tk-row .tk-assignee, .tk-row .tk-priority-cell { display: none; }
+  .tk-row .tk-priority-cell { display: none; }
   .tk-due.ant-picker { width: 90px; }
   .tk-board { grid-template-columns: repeat(4, 80vw); }
+}
+
+/* Rework (Dec 2026): bigger touch targets, assignee shown on every width, chips under quick add, board move menu. */
+.tk-row .tk-select .ant-checkbox, .tk-list-head .ant-checkbox { transform: scale(1.15); }
+.tk-check { width: 24px; height: 24px; }
+.tk-check::after { content: ''; position: absolute; inset: -10px; }
+.tk-check { position: relative; }
+.tk-assignee.ant-select { width: 100%; }
+.tk-assignee-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.tk-assignee-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-claim.ant-btn { justify-self: start; padding-inline: 0; }
+.tk-label { color: var(--ant-color-primary-text); }
+.tk-quick-wrap { display: grid; gap: 4px; }
+.tk-quick-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 22px; font-size: 12px; padding-inline: 4px; }
+.tk-quick-chips .ant-tag { margin: 0; }
+.tk-search.ant-input-affix-wrapper, .tk-search.ant-input { width: 260px; }
+.tk-board { grid-template-columns: repeat(5, minmax(220px, 1fr)); }
+.tk-card-top { display: flex; justify-content: space-between; gap: 4px; align-items: start; }
+.tk-clickable { cursor: pointer; }
+.tk-deleted-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.tk-overdue, .tk-due.is-overdue input, .tk-group-title.is-bad, .tk-count.is-bad { color: var(--ant-color-error-text-active); }
+.tk-fields > div { grid-template-columns: 96px minmax(0, 1fr); }
+.tk-due-cell { display: flex; flex-wrap: wrap; gap: 6px; }
+.tk-date.ant-picker { min-width: 190px; }
+.tk-time.ant-picker { width: 120px; }
+.tk-number.ant-input-number { width: 110px; }
+.tk-lookup { width: 100%; }
+.tk-lookup .tk-field.ant-select { min-width: 220px; }
+.tk-link.ant-btn { padding-inline: 0; }
+.tk-item-text { border: 0; background: none; padding: 2px 4px; font: inherit; color: var(--ant-color-text); text-align: start; cursor: pointer; flex: 1; min-width: 0; border-radius: 4px; }
+.tk-item-text:hover { background: var(--ant-color-fill-tertiary); }
+.tk-check-item { display: flex; align-items: center; gap: 6px; }
+.tk-subtasks { display: grid; gap: 2px; }
+.tk-subtask { display: flex; align-items: center; gap: 6px; }
+.tk-subtask-meta { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ant-color-text-secondary); }
+.tk-comments { display: grid; gap: 10px; }
+.tk-post.ant-btn { justify-self: end; }
+.tk-comment-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; }
+.tk-mention { color: var(--ant-color-primary-text); font-weight: 500; }
+.tk-history { display: grid; gap: 6px; }
+.tk-history-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px; font-size: 13px; }
+.tk-repeat { display: grid; gap: 10px; max-width: 320px; }
+.tk-weekdays { display: flex; gap: 4px; }
+@media (max-width: 1199px) {
+  .tk-layout { grid-template-columns: 180px minmax(0, 1fr); gap: 12px; }
+  .tk-row { grid-template-columns: 24px 24px minmax(160px, 1fr) 92px 120px; }
+  .tk-row .tk-priority-cell { display: none; }
+}
+@media (max-width: 767px) {
+  .tk-row { grid-template-columns: 24px 24px minmax(0, 1fr) 84px; grid-template-areas: 'sel chk main due' 'sel chk who who'; row-gap: 0; }
+  .tk-row .tk-select { grid-area: sel; } .tk-row .tk-check { grid-area: chk; } .tk-row .tk-main { grid-area: main; } .tk-row .tk-due { grid-area: due; }
+  .tk-row .tk-assignee, .tk-row .tk-claim { display: inline-flex; grid-area: who; justify-self: start; width: auto; }
+  .tk-search.ant-input-affix-wrapper, .tk-search.ant-input { width: 100%; }
+  .tk-history-row { grid-template-columns: 1fr; }
+  .tk-fields > div { grid-template-columns: 1fr; gap: 2px; }
 }
