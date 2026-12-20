@@ -6,7 +6,16 @@ dayjs.extend(relativeTime);
 dayjs.extend(customParseFormat);
 
 export const formatDate = (value: unknown) => (value ? dayjs(String(value).slice(0, 10)).format('MMM D, YYYY') : '');
-export const formatDateTime = (value: unknown) => (value ? dayjs(String(value)).format('MMM D, YYYY h:mm A') : '');
+/** Times are shown in the agency's time zone everywhere (set once the agency is known), so the same visit reads the same on every screen. */
+let displayZone: string | undefined;
+export const setDisplayTimeZone = (tz: string | undefined) => { displayZone = tz; };
+const dateTimeFormat = () => new Intl.DateTimeFormat('en-US', { timeZone: displayZone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+export const formatDateTime = (value: unknown) => {
+  if (!value) return '';
+  const d = new Date(String(value));
+  if (Number.isNaN(d.getTime())) return '';
+  return dateTimeFormat().format(d).replace(/, (\d{1,2}:\d{2})/, ' $1').replace(' at ', ' ');
+};
 export const formatTime = (value: unknown) => (value ? dayjs(String(value), 'HH:mm').format('h:mm A') : '');
 export const fromNow = (value: unknown) => (value ? dayjs(String(value)).fromNow() : '');
 export const formatMoney = (value: unknown) => (value === null || value === undefined || value === '' ? '' : Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD' }));

@@ -11,3 +11,4 @@ import './calendar';
 import './messaging';
 import './reports';
 import './exchange';
+import './members';

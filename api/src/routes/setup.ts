@@ -13,7 +13,7 @@ import { assertCan, isUuid, requireMember, requireUser } from '../lib/context.js
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { tableOf } from '../platform/ddl.js';
-import { invalidateAgencySetup, resolveObject } from '../platform/engine.js';
+import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/engine.js';
 import { allPermissionKeys } from '../platform/permissions.js';
 import { getObject, getPicklist, slug } from '../platform/registry.js';
 
@@ -445,6 +445,15 @@ export async function setupRoutes(app: FastifyInstance) {
       await query(`update membership set preferences = preferences || jsonb_build_object('profile', $2::jsonb), updated_at = $3 where id = $1`, [ctx.membership.id, JSON.stringify({ ...current, ...rest }), now()]);
     }
     return { ok: true };
+  });
+
+  // ----- A member's whole story (Overview tab) -----
+  app.get<{ Params: { id: string }; Querystring: { before?: string; objects?: string } }>('/api/members/:id/timeline', async (request) => {
+    const ctx = await requireMember(request);
+    if (!isUuid(request.params.id)) throw notFound('Member');
+    await getRecord(ctx, 'member', request.params.id);
+    const { memberTimeline } = await import('../modules/casework/timeline.js');
+    return memberTimeline(ctx, request.params.id, { before: request.query.before ?? null, objects: request.query.objects ? request.query.objects.split(',') : undefined });
   });
 
   /** Global search across the record types the person can see. */

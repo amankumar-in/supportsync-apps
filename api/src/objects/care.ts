@@ -114,7 +114,7 @@ defineObject({
   related: [
     { object: 'episode', field: 'member_id', label: 'Program episodes' }, { object: 'referral', field: 'member_id' }, { object: 'coverage', field: 'member_id', label: 'Coverage' },
     { object: 'authorization', field: 'member_id' }, { object: 'outreach_attempt', field: 'member_id', label: 'Outreach' }, { object: 'note', field: 'member_id' },
-    { object: 'task', field: 'member_id' }, { object: 'member_contact', field: 'member_id', label: 'Family and helpers' },
+    { object: 'task', field: 'member_id' }, { object: 'member_contact', field: 'member_id', label: 'Family and helpers' }, { object: 'document', field: 'member_id', label: 'Documents' },
   ],
   defaultSort: { field: 'last_name', dir: 'asc' },
   hooks: {

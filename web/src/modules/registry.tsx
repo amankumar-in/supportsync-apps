@@ -10,6 +10,13 @@ const recordExtras = new Map<string, ExtrasFn[]>();
 export function registerRecordExtras(object: string, fn: ExtrasFn) {
   recordExtras.set(object, [...(recordExtras.get(object) ?? []), fn]);
 }
+/** Groups a record page's tabs into a few top-level sections (like Epic or Salesforce): each group lists tab keys
+ *  ("details", "history", "rel-<object>-<field>" for related lists, or a module's tab key). Tabs left out of every
+ *  group are hidden, so a module's duplicate list can be retired here. */
+export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string> }
+const recordLayouts = new Map<string, RecordGroup[]>();
+export function registerRecordLayout(object: string, groups: RecordGroup[]) { recordLayouts.set(object, groups); }
+export const layoutFor = (object: string): RecordGroup[] | undefined => recordLayouts.get(object);
 export const extrasFor = (object: string): ExtrasFn[] => [...(recordExtras.get('*') ?? []), ...(recordExtras.get(object) ?? [])];
 
 export interface NavItem { key: string; label: string; path: string; group: string; icon?: ReactNode; permission?: string; order?: number }

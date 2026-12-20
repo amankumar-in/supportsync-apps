@@ -103,5 +103,11 @@ describe.skipIf(!url)('case engine', () => {
     // A note takes the episode, program, authorization and codes.
     const note = await engine.createRecord(admin, 'note', { member_id: member.id, type: 'care_coordination', service_date: '2027-03-10', status: 'draft' }, { system: true });
     expect(note).toMatchObject({ episode_id: episode.id, program_id: program.id, authorization_id: auth.id, service_code: 'G9008', modifiers: 'U1', diagnosis_code: 'Z59.00' });
+    // The member's timeline shows what happened across the linked records, newest first, in words.
+    const { memberTimeline } = await import('../../src/modules/casework/timeline.js');
+    const story = await memberTimeline(admin, member.id);
+    expect(story.entries.map((e) => e.object)).toEqual(expect.arrayContaining(['member', 'coverage', 'referral', 'episode', 'authorization', 'note']));
+    expect(story.entries.find((e) => e.object === 'note')!.summary).toMatch(/Note created|→/);
+    expect([...story.entries].sort((a, b) => b.at.localeCompare(a.at)).map((e) => e.id)).toEqual(story.entries.map((e) => e.id));
   });
 });

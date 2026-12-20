@@ -1,6 +1,7 @@
 // The strip across the top of a member's chart: who they are at a glance, and what must not be missed
 // (allergies, safety flags, an interpreter, alerts from screenings, a recent hospital stay).
 import { AlertOutlined, MedicineBoxOutlined, SafetyOutlined, TranslationOutlined, WarningOutlined } from '@ant-design/icons';
+import { formatDate } from '../../../lib/format';
 import { Space, Tag, Tooltip, Typography } from 'antd';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
@@ -35,7 +36,7 @@ export function MemberBanner({ member }: { member: RecordRow }) {
           ? <Tooltip title={allergies.list.map((a) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ')}><Tag color="red" icon={<MedicineBoxOutlined />}>Allergies: {allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}{allergies.list.length > 3 ? ` +${allergies.list.length - 3}` : ''}</Tag></Tooltip>
           : allergies.noKnownAllergies ? <Tag color="green">No known allergies</Tag> : <Tag>Allergies not recorded</Tag>)}
         {(chart.data?.flags ?? []).slice(0, 3).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><Tag color={f.severity === 'critical' ? 'red' : 'orange'} icon={<AlertOutlined />}>{f.label ?? f.flag ?? f.key}</Tag></Tooltip>)}
-        {recentStay && <Tag color="gold">Hospital follow-up due{recentStay.follow_up_due ? ` by ${String(recentStay.follow_up_due)}` : ''}</Tag>}
+        {recentStay && <Tag color="gold">Hospital follow-up due{recentStay.follow_up_due ? ` by ${formatDate(recentStay.follow_up_due)}` : ''}</Tag>}
         {chart.data?.problems.primary && <Tag>{String(chart.data.problems.primary.code ?? '')} {String(chart.data.problems.primary.description ?? '')}</Tag>}
       </Space>
     </div>

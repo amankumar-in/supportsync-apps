@@ -1,0 +1,11 @@
+/* Member record: timeline and grouped sub-tabs. Tokens only. */
+.mb-timeline { display: grid; gap: 12px; }
+.mb-timeline-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.mb-timeline-filter.ant-select { min-width: 260px; }
+.mb-entry { display: grid; gap: 2px; }
+.mb-day.ant-typography { display: block; margin: 4px 0 2px; }
+.mb-entry-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mb-entry-line .ant-tag { margin: 0; }
+.mb-time.ant-typography { font-variant-numeric: tabular-nums; min-width: 64px; }
+.mb-entry-text { color: var(--ant-color-text); font-size: 13px; }
+.ss-subtabs.ant-tabs > .ant-tabs-nav { margin-bottom: 12px; }

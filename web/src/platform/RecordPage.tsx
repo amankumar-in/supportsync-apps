@@ -8,7 +8,7 @@ import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { useDeleteRecord, useRecord, useSaveRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
-import { extrasFor } from '../modules/registry';
+import { extrasFor, layoutFor } from '../modules/registry';
 import { ActivityTimeline } from './ActivityTimeline';
 import { FieldValue } from './FieldValue';
 import { ObjectListPage } from './ObjectListPage';
@@ -226,9 +226,9 @@ export function RecordPage({ object: objectProp, extras }: { object?: string; ex
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={16}>
           <Card className="ss-record-card">
-            <Tabs
-              activeKey={tabKey ?? 'details'}
-              onChange={(key) => { const next = new URLSearchParams(searchParams); if (key === 'details') next.delete('tab'); else next.set('tab', key); setSearchParams(next, { replace: true }); }}
+            <GroupedTabs
+              object={object} tabKey={tabKey} subKey={searchParams.get('sub')}
+              onChange={(tab, sub) => { const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
               items={[
                 { key: 'details', label: 'Details', children: <Details def={def} record={record} /> },
                 ...(extra.tabs ?? []),
@@ -245,5 +245,31 @@ export function RecordPage({ object: objectProp, extras }: { object?: string; ex
       <RecordForm object={object} open={editOpen} record={record} onClose={() => setEditOpen(false)} />
       <RecordForm object={object} open={cloneOpen} defaults={cloneDefaults} defaultLabels={record._labels} title={`Copy of ${def.label.toLowerCase()}`} onClose={() => setCloneOpen(false)} onSaved={(saved) => navigate(`/o/${object}/${saved.id}`)} />
     </div>
+  );
+}
+
+type TabItem = { key: string; label: ReactNode; children: ReactNode };
+
+/** Plain tabs, or (when the record type has a layout) a few top-level groups with their own sub-tabs. Old links that
+ *  name a single tab (?tab=chart-notes) open the group that holds it. */
+function GroupedTabs({ object, tabKey, subKey, onChange, items }: { object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[] }) {
+  const groups = layoutFor(object);
+  if (!groups) return <Tabs activeKey={tabKey ?? 'details'} onChange={(key) => onChange(key, null)} items={items} />;
+  const byKey = new Map(items.map((i) => [i.key, i]));
+  const filled = groups.map((g) => ({ ...g, items: g.tabs.map((k) => byKey.get(k)).filter((i): i is TabItem => Boolean(i)).map((i) => (g.labels?.[i.key] ? { ...i, label: g.labels[i.key] } : i)) })).filter((g) => g.items.length);
+  const holding = (key: string | null) => filled.find((g) => g.key === key) ?? filled.find((g) => g.items.some((i) => i.key === key));
+  const group = holding(tabKey) ?? filled[0]!;
+  const sub = group.items.find((i) => i.key === (subKey ?? (group.key !== tabKey ? tabKey : null))) ?? group.items[0]!;
+  return (
+    <Tabs
+      activeKey={group.key}
+      onChange={(key) => onChange(key === filled[0]!.key ? null : key, null)}
+      items={filled.map((g) => ({
+        key: g.key, label: g.label,
+        children: g.items.length === 1 ? g.items[0]!.children : (
+          <Tabs size="small" type="card" className="ss-subtabs" activeKey={g.key === group.key ? sub.key : g.items[0]!.key} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key === g.items[0]!.key ? null : key)} items={g.items} destroyOnHidden />
+        ),
+      }))}
+    />
   );
 }
