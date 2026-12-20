@@ -22,6 +22,10 @@ import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../plat
 import type { RecordRow } from '../../platform/types.js';
 
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
+/** CenCal Health ECM FAQ (P-CS-ECMFAQ-0125 E, page 7): at least three attempts, one of them in person; at least four for
+ *  homeless or other hard-to-reach members (literacy or language barriers, addiction or serious mental illness, remote locations). */
+const HARD_TO_REACH_POPULATIONS = ['homeless_adult', 'homeless_child', 'smi_sud_adult', 'smi_sud_child'];
+const IN_PERSON_METHODS = ['in_person', 'street'];
 const NEXT_CONTACT_DAYS = 30;
 /** Medi-Cal county codes (as returned in 271 answers) for the counties in the agency's county list. */
 const COUNTY_BY_CODE: Record<string, string> = { '42': 'santa_barbara', '40': 'san_luis_obispo', '56': 'ventura', '15': 'kern', '19': 'los_angeles', '33': 'riverside', '36': 'san_bernardino', '30': 'orange', '37': 'san_diego', '27': 'monterey', '10': 'fresno' };
@@ -65,6 +69,17 @@ async function maybeEnroll(ctx: Ctx, episode: RecordRow) {
   }
 }
 
+/** Three attempts, or four for hard-to-reach members (see HARD_TO_REACH_POPULATIONS). */
+async function attemptsRequired(ctx: Ctx, episode: RecordRow): Promise<number> {
+  const populations = Array.isArray(episode.populations) ? (episode.populations as string[]) : [];
+  let hard = episode.hard_to_reach === true || populations.some((p) => HARD_TO_REACH_POPULATIONS.includes(p));
+  if (!hard && typeof episode.member_id === 'string') {
+    const [m] = await query<{ interpreter_needed: boolean | null }>(`select interpreter_needed from o_member where id = $1 and agency_id = $2`, [episode.member_id, ctx.agency.id]);
+    hard = m?.interpreter_needed === true;
+  }
+  return hard ? 4 : 3;
+}
+
 export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
   if (changes.status?.to !== 'converted') return;
   const patch: Record<string, unknown> = {};
@@ -95,6 +110,11 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
     const referral = await getRecord(ctx, 'referral', episode.referral_id, SYS).catch(() => null);
     if (referral && !referral.episode_id) await updateRecord(ctx, 'referral', episode.referral_id, { episode_id: episode.id }, { ...SYS, reason: 'Episode opened from this referral' });
   }
+  if (created || changes.populations || changes.hard_to_reach) {
+    const required = await attemptsRequired(ctx, episode);
+    patch.outreach_attempts_required = required;
+    patch.outreach_minimum_met = Number(episode.outreach_attempts ?? 0) >= required && Number(episode.outreach_in_person ?? 0) >= 1;
+  }
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, 'Case milestones');
   if (changes.engagement_status?.to === 'accepted') await maybeEnroll(ctx, { ...episode, ...patch });
   if (changes.stage?.to === 'enrolled' && typeof episode.member_id === 'string') {
@@ -112,11 +132,12 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   if (!episode) return;
   // Link first, so the count below includes this attempt.
   if (!attempt.episode_id) await updateRecord(ctx, 'outreach_attempt', String(attempt.id), { episode_id: episode.id }, { ...SYS, reason: 'Linked to the member’s open episode' });
-  const [stats] = await query<{ n: number; first: string | null; reached: string | null }>(
-    `select count(*)::int as n, to_char(min(attempted_at at time zone $3), 'YYYY-MM-DD') as first,
+  const [stats] = await query<{ n: number; in_person: number; first: string | null; reached: string | null }>(
+    `select count(*)::int as n, count(*) filter (where method = any($4::text[]))::int as in_person, to_char(min(attempted_at at time zone $3), 'YYYY-MM-DD') as first,
             to_char(max(attempted_at at time zone $3) filter (where outcome in ('reached', 'reached_helper', 'booked')), 'YYYY-MM-DD') as reached
-       from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and corrects_id is null`, [ctx.agency.id, episode.id, ctx.agency.timezone]);
-  const patch: Record<string, unknown> = { outreach_attempts: stats?.n ?? 0, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
+       from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and corrects_id is null`, [ctx.agency.id, episode.id, ctx.agency.timezone, IN_PERSON_METHODS]);
+  const required = await attemptsRequired(ctx, episode);
+  const patch: Record<string, unknown> = { outreach_attempts: stats?.n ?? 0, outreach_in_person: stats?.in_person ?? 0, outreach_attempts_required: required, outreach_minimum_met: (stats?.n ?? 0) >= required && (stats?.in_person ?? 0) >= 1, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
   if (stats?.reached) patch.last_contact_on = maxDay(day(episode.last_contact_on), stats.reached);
   if (String(episode.stage ?? 'referral') === 'referral') patch.stage = 'outreach';
   if (!episode.engagement_status || episode.engagement_status === 'pending') patch.engagement_status = 'outreach_initiated';

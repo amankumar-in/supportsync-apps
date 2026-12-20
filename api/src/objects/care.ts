@@ -249,7 +249,7 @@ defineObject({
     pick('stage', 'Stage', 'episode_stage', { required: true, default: 'referral' }), pick('engagement_status', 'Engagement status', 'engagement_status'), date('engagement_status_date', 'Engagement status date'),
     multi('populations', 'ECM populations of focus', 'ecm_population'), pick('acuity', 'Acuity', 'priority'),
     user('care_manager_id', 'Lead care manager'), user('backup_care_manager_id', 'Backup care manager'), user('supervisor_id', 'Supervisor'),
-    date('assigned_on', 'Assigned on'), date('outreach_started_on', 'Outreach started'), date('eligibility_verified_on', 'Eligibility verified on', { readOnly: true }), date('enrolled_on', 'Enrolled on'), date('benefit_start', 'Benefit start'), date('benefit_end', 'Benefit end'),
+    date('assigned_on', 'Assigned on'), date('outreach_started_on', 'Outreach started'), date('eligibility_verified_on', 'Eligibility verified on', { readOnly: true }), bool('hard_to_reach', 'Hard to reach', { help: 'Remote location, literacy barrier or other reason the plan’s higher attempt count applies. Homelessness, serious mental illness or substance use, and needing an interpreter count automatically.' }), num('outreach_in_person', 'In-person attempts', { readOnly: true }), num('outreach_attempts_required', 'Attempts required', { readOnly: true }), bool('outreach_minimum_met', 'Outreach minimum met', { readOnly: true }), date('enrolled_on', 'Enrolled on'), date('benefit_start', 'Benefit start'), date('benefit_end', 'Benefit end'),
     date('assessment_due', 'Assessment due'), date('assessment_done', 'Assessment completed'), date('care_plan_due', 'Care plan due'), date('care_plan_done', 'Care plan completed'), date('next_reassessment_due', 'Next reassessment due'),
     date('last_contact_on', 'Last contact', { readOnly: true }), date('next_contact_due', 'Next contact due'), num('outreach_attempts', 'Outreach attempts', { readOnly: true, default: 0 }),
     date('closing_started_on', 'Closing started'), date('closed_on', 'Closed on'), pick('closure_reason', 'Reason services ended', 'closure_reason'), area('closure_notes', 'Closure notes'), user('closure_approved_by', 'Closure approved by'),
@@ -258,7 +258,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Episode', columns: 3, fields: ['number', 'member_id', 'program_id', 'payer_id', 'site_id', 'stage', 'engagement_status', 'engagement_status_date', 'acuity', 'populations'] },
     { key: 'team', label: 'Team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'supervisor_id', 'assigned_on'] },
-    { key: 'dates', label: 'Key dates', columns: 3, fields: ['eligibility_verified_on', 'outreach_started_on', 'enrolled_on', 'benefit_start', 'benefit_end', 'assessment_due', 'assessment_done', 'care_plan_due', 'care_plan_done', 'next_reassessment_due', 'last_contact_on', 'next_contact_due', 'outreach_attempts'] },
+    { key: 'dates', label: 'Key dates', columns: 3, fields: ['eligibility_verified_on', 'outreach_attempts_required', 'outreach_in_person', 'outreach_minimum_met', 'hard_to_reach', 'outreach_started_on', 'enrolled_on', 'benefit_start', 'benefit_end', 'assessment_due', 'assessment_done', 'care_plan_due', 'care_plan_done', 'next_reassessment_due', 'last_contact_on', 'next_contact_due', 'outreach_attempts'] },
     { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'closed_on', 'closure_reason', 'closure_approved_by', 'closure_notes'] },
     { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary'] },
   ],

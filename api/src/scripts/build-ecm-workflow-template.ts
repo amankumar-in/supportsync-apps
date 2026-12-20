@@ -40,8 +40,8 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * The research dataset names the first customer and cites internal documents. A template any agency installs
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
-/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. */
-const TEMPLATE_REVISION = 3;
+/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. */
+const TEMPLATE_REVISION = 4;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -165,6 +165,13 @@ for (const step of raw.steps) {
   });
 }
 // The expedited half of "5 working days routine; 72 hours expedited" is its own clock so a step can switch to it.
+// Confirmed from CenCal Health's public ECM FAQ (P-CS-ECMFAQ-0125 E, rev. 12/2024), read 20 Dec 2026.
+const FAQ = 'CenCal Health ECM FAQ (P-CS-ECMFAQ-0125 E)';
+for (const c of clocks) {
+  if (c.key === 'outreach_period') Object.assign(c, { confirmed: true, label: 'PLAN', text: `Outreach authorizations run in six-week increments; ask the plan for an extension if more time is needed (${FAQ}, pages 3 and 7).` });
+  if (c.key === 'outreach_attempts') Object.assign(c, { amount: 3, confirmed: true, label: 'PLAN', text: `At least three attempts, one of them in person; at least four for homeless or other hard-to-reach members (${FAQ}, page 7).` });
+  if (c.key === 'reauthorization_lead') Object.assign(c, { confirmed: true, label: 'PLAN', text: `Submit the reauthorization at least ten days before the current approval ends (${FAQ}, page 3).` });
+}
 clocks.push({ key: 'authorization_decision_due_expedited', name: 'Plan decision due (expedited request)', amount: 72, unit: 'hours', direction: 'after', anchor: { type: 'step_done', step: 'e_req' }, label: 'LAW', text: '5 working days routine; 72 hours expedited.', sources: rawById.get('e_timer')?.links ?? [], confirmed: true, party: 'plan', step: 'e_timer' });
 clocks.push({ key: 'authorization_period_renewal', name: 'Renewal authorization period', amount: 6, unit: 'months', direction: 'after', anchor: { type: 'date_field', path: 'authorization.start_date' }, label: 'LAW', text: '12 months initial; 6 months renewal (DHCS).', sources: rawById.get('e_period')?.links ?? [], confirmed: true, party: 'plan', step: 'e_period' });
 
@@ -194,7 +201,7 @@ const overrides: Record<string, Override> = {
   },
   b_refsend: { evidence: confirmation },
   c_plan: { completion: { mode: 'record_event', allowManual: true, event: { object: 'outreach_attempt', on: 'created' } }, onEnter: [{ type: 'change_stage', stage: 'outreach', onlyIf: all({ field: 'subject.stage', op: 'eq', value: 'referral' }) }], note: 'Moves the episode to the Outreach stage (scope stage model: a case leaves Referral when eligibility is recorded and a Lead Care Manager is assigned).' },
-  c_attempt: { completion: { mode: 'record_event', allowManual: false, event: { object: 'outreach_attempt', on: 'created' } }, note: 'Completes when an outreach attempt is logged for the episode.' },
+  c_attempt: { deadline: { clock: 'outreach_period' }, completion: { mode: 'record_event', allowManual: false, event: { object: 'outreach_attempt', on: 'created' } }, note: 'Completes when an outreach attempt is logged for the episode.' },
   c_member: { completion: auto },
   c_log: { completion: auto, task: { create: false }, note: 'Logging the attempt is what completes "Attempt contact", so this step passes straight through.' },
   c_clock: { clock: 'outreach_period' },
@@ -251,7 +258,7 @@ const overrides: Record<string, Override> = {
   m_rec: { completion: { mode: 'record_event', allowManual: true, event: { object: 'transition_event', on: 'created' } }, note: 'Completes when a hospital stay or other transition is recorded for the member.' },
   b_elem: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'referral.person_first_name', op: 'is_not_empty' }, { field: 'referral.person_last_name', op: 'is_not_empty' }, { field: 'referral.person_dob', op: 'is_not_empty' }, { field: 'referral.program_id', op: 'is_not_empty' }, { field: 'referral.received_at', op: 'is_not_empty' }) }, note: 'Completes when the referral has the person’s name and date of birth, the program and the date received.' },
   b_pof: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.populations', op: 'is_not_empty' }) }, note: 'Completes when the episode lists at least one ECM population of focus.' },
-  c_d3: { branchWhen: { Yes: all({ field: 'subject.outreach_attempts', op: 'gte', value: 4 }), 'No: try again': all({ field: 'subject.outreach_attempts', op: 'lt', value: 4 }) }, note: 'Answered from the episode’s attempt count against four attempts, the agency policy default. Change the number if the agency’s policy differs.' },
+  c_d3: { branchWhen: { Yes: all({ field: 'subject.outreach_minimum_met', op: 'eq', value: true }), 'No: try again': all({ field: 'subject.outreach_minimum_met', op: 'ne', value: true }) }, note: 'Answered from the episode: CenCal asks for at least three attempts with one in person, and at least four for homeless or other hard-to-reach members (CenCal Health ECM FAQ, page 7).' },
   c_sup: { branchWhen: { Yes: all({ field: 'utr_review.status', op: 'eq', value: 'approved' }), No: all({ field: 'utr_review.status', op: 'in', value: ['returned', 'cancelled'] }) }, note: 'Answered when the supervisor decides the unable-to-reach proposal in the review queue.' },
   f_assess: { completion: { mode: 'record_event', allowManual: true, event: { object: 'form_response', on: 'any', conditions: all({ field: 'category', op: 'eq', value: 'assessment' }, { field: 'status', op: 'in', value: ['completed', 'signed', 'amended'] }) } }, note: 'Completes when an assessment form is completed for the member.' },
   f_tool: { completion: { mode: 'record_event', allowManual: true, event: { object: 'form_response', on: 'any', conditions: all({ field: 'category', op: 'eq', value: 'instrument' }, { field: 'status', op: 'in', value: ['completed', 'signed', 'amended'] }) } }, note: 'Completes when a screening tool is completed for the member.' },

@@ -58,6 +58,12 @@ describe.skipIf(!url)('case engine', () => {
     await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, attempted_at: '2027-03-02T18:00:00Z', method: 'phone', outcome: 'reached' });
     episode = await get('episode', episodeId);
     expect(episode).toMatchObject({ outreach_attempts: 2, outreach_started_on: '2027-03-01', last_contact_on: '2027-03-02', engagement_status: 'outreach_initiated' });
+    // CenCal's minimum: three attempts with one in person (four for hard-to-reach members). Two phone calls are not enough.
+    expect(episode).toMatchObject({ outreach_attempts_required: 3, outreach_in_person: 0, outreach_minimum_met: false });
+    await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, attempted_at: '2027-03-03T18:00:00Z', method: 'in_person', outcome: 'not_home' });
+    expect(await get('episode', episodeId)).toMatchObject({ outreach_attempts: 3, outreach_in_person: 1, outreach_minimum_met: true });
+    await engine.updateRecord(admin, 'episode', episodeId, { populations: ['homeless_adult'] });
+    expect(await get('episode', episodeId)).toMatchObject({ outreach_attempts_required: 4, outreach_minimum_met: false });
 
     // An active eligibility answer: coverage dates and county, member county, episode milestone.
     const coverage = await engine.createRecord(admin, 'coverage', { member_id: member.id, payer_id: payer.id, effective_date: '2026-12-01', status: 'active' }, { system: true });

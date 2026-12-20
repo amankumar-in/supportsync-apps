@@ -200,8 +200,11 @@ describe('template library', () => {
     for (const clock of ecm.body.clocks) if (clock.label === 'TV' || /proposed/i.test(clock.text)) expect(clock.confirmed, clock.key).toBe(false);
     expect(ecm.body.clocks.find((c) => c.key === 'assessment_due')).toMatchObject({ amount: 30, unit: 'calendar_days', label: 'PLAN', confirmed: true });
     expect(ecm.body.clocks.find((c) => c.key === 'care_plan_due')).toMatchObject({ amount: 60, label: 'PLAN', confirmed: true });
-    expect(ecm.body.clocks.find((c) => c.key === 'outreach_period')).toMatchObject({ label: 'TV', confirmed: false });
-    expect(ecm.body.clocks.find((c) => c.key === 'reauthorization_lead')).toMatchObject({ amount: 10, direction: 'before', confirmed: false });
+    // Confirmed from CenCal Health's public ECM FAQ: six-week outreach authorizations, three attempts (four if hard to reach), ten days' notice for renewals.
+    expect(ecm.body.clocks.find((c) => c.key === 'outreach_period')).toMatchObject({ amount: 6, unit: 'weeks', label: 'PLAN', confirmed: true });
+    expect(ecm.body.clocks.find((c) => c.key === 'outreach_attempts')).toMatchObject({ amount: 3, label: 'PLAN', confirmed: true });
+    expect(ecm.body.clocks.find((c) => c.key === 'reauthorization_alert')).toMatchObject({ confirmed: false });
+    expect(ecm.body.clocks.find((c) => c.key === 'reauthorization_lead')).toMatchObject({ amount: 10, direction: 'before', confirmed: true });
     expect(ecm.body.clocks.find((c) => c.key === 'closure_notice')).toMatchObject({ amount: 10, direction: 'before', label: 'PLAN' });
     // Steps flagged "to verify" in the dataset stay flagged.
     expect(ecm.body.steps.filter((s) => !s.source.confirmed)).toHaveLength(39);

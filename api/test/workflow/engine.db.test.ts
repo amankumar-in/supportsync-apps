@@ -210,7 +210,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(view.current.map((s) => s.key)).toEqual(expect.arrayContaining(['f_up', 'g_draft']));
     expect(view.upcoming.find((d) => d.stepKey === 'f_up')).toMatchObject({ date: '2026-12-31', confirmed: true });
     // Unconfirmed clocks are listed as "not confirmed" with no date; confirmed ones carry their date.
-    expect(view.clocks.find((c) => c.key === 'outreach_period')).toMatchObject({ display: 'not_confirmed', date: null });
+    expect(view.clocks.find((c) => c.key === 'reauthorization_alert')).toMatchObject({ display: 'not_confirmed', date: null });
     expect(view.clocks.find((c) => c.key === 'assessment_due')).toMatchObject({ display: 'rule', date: '2026-12-31' });
   });
 

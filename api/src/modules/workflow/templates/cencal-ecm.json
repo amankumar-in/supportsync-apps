@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 3",
+ "version": "1.0 (16 December 2026), revision 4",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -2606,6 +2606,9 @@
       "on": "created"
      }
     },
+    "deadline": {
+     "clock": "outreach_period"
+    },
     "source": {
      "labels": [
       "LAW"
@@ -3307,9 +3310,9 @@
        "match": "all",
        "conditions": [
         {
-         "field": "subject.outreach_attempts",
-         "op": "gte",
-         "value": 4
+         "field": "subject.outreach_minimum_met",
+         "op": "eq",
+         "value": true
         }
        ]
       }
@@ -3322,9 +3325,9 @@
        "match": "all",
        "conditions": [
         {
-         "field": "subject.outreach_attempts",
-         "op": "lt",
-         "value": 4
+         "field": "subject.outreach_minimum_met",
+         "op": "ne",
+         "value": true
         }
        ]
       }
@@ -3351,7 +3354,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered from the episode’s attempt count against four attempts, the agency policy default. Change the number if the agency’s policy differs."
+     "conversionNote": "Answered from the episode: CenCal asks for at least three attempts with one in person, and at least four for homeless or other hard-to-reach members (CenCal Health ECM FAQ, page 7)."
     },
     "layout": {
      "col": 4,
@@ -13837,30 +13840,30 @@
      "type": "named",
      "name": "assignment"
     },
-    "label": "TV",
-    "text": "Six weeks (CenCal public guide).",
+    "label": "PLAN",
+    "text": "Outreach authorizations run in six-week increments; ask the plan for an extension if more time is needed (CenCal Health ECM FAQ (P-CS-ECMFAQ-0125 E), pages 3 and 7).",
     "sources": [
      "PG",
      "CCGUIDE"
     ],
-    "confirmed": false,
+    "confirmed": true,
     "party": "agency",
     "step": "c_clock"
    },
    {
     "key": "outreach_attempts",
     "name": "Outreach attempts before “unable to reach”",
-    "amount": 4,
+    "amount": 3,
     "unit": "attempts",
     "direction": "after",
     "anchor": null,
-    "label": "TV",
-    "text": "At least four attempts (agency policy).",
+    "label": "PLAN",
+    "text": "At least three attempts, one of them in person; at least four for homeless or other hard-to-reach members (CenCal Health ECM FAQ (P-CS-ECMFAQ-0125 E), page 7).",
     "sources": [
      "PG",
      "CCGUIDE"
     ],
-    "confirmed": false,
+    "confirmed": true,
     "party": "agency",
     "step": "c_clock"
    },
@@ -14234,12 +14237,12 @@
      "type": "date_field",
      "path": "authorization.end_date"
     },
-    "label": "TV",
-    "text": "At least 10 days before expiration (CenCal public guide).",
+    "label": "PLAN",
+    "text": "Submit the reauthorization at least ten days before the current approval ends (CenCal Health ECM FAQ (P-CS-ECMFAQ-0125 E), page 3).",
     "sources": [
      "CCGUIDE"
     ],
-    "confirmed": false,
+    "confirmed": true,
     "party": "agency",
     "step": "l_start"
    },
