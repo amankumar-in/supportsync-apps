@@ -59,7 +59,12 @@ const definitionSchema = z.object({
   showSubtotals: z.boolean().default(true),
   showTotals: z.boolean().default(true),
   chart: z.object({ type: chartType, measure: z.string().max(60).optional(), measure2: z.string().max(60).optional(), target: z.number().optional(), showLabels: z.boolean().optional() }).default({ type: 'table' }),
-  dashboardFields: z.record(z.enum(['date', 'program', 'payer', 'careManager']), z.union([ref, z.literal('none')])).optional(),
+  // A null value means "work it out automatically", the same as leaving the dimension out. Screens echo
+  // back the resolved fields (null where none applies), so nulls are dropped here rather than refused.
+  dashboardFields: z.preprocess(
+    (v) => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== null && x !== undefined)) : v),
+    z.partialRecord(z.enum(['date', 'program', 'payer', 'careManager']), z.union([ref, z.literal('none')])).optional(),
+  ),
 });
 const packSchema = z.object({ object: z.literal('pack'), period: z.string().max(40).default('last_month'), items: z.array(z.string().uuid()).max(40) });
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter the date as YYYY-MM-DD.');
