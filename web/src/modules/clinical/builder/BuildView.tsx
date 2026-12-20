@@ -12,9 +12,9 @@ import { FieldProperties, PageProperties, SectionProperties, type Mutate } from 
 export type Selection = { kind: 'field'; key: string } | { kind: 'section'; page: string; key: string } | { kind: 'page'; key: string } | null;
 
 function PaletteItem({ type, label, hint, onAdd, disabled, draggable }: { type: FormFieldType; label: string; hint: string; onAdd: () => void; disabled?: boolean; draggable: boolean }) {
-  const drag = useDraggable({ id: `new:${type}`, disabled: disabled || !draggable });
+  const { setNodeRef: setDragNode, isDragging: dragging, listeners: dragListeners, attributes: dragAttributes } = useDraggable({ id: `new:${type}`, disabled: disabled || !draggable });
   return (
-    <button ref={drag.setNodeRef} type="button" className={`clb-palette-item${drag.isDragging ? ' clb-dragging' : ''}`} disabled={disabled} title={hint} onClick={onAdd} {...drag.listeners} {...drag.attributes} aria-roledescription={draggable ? 'Draggable question kind. Press Enter to add it.' : undefined}>
+    <button ref={setDragNode} type="button" className={`clb-palette-item${dragging ? ' clb-dragging' : ''}`} disabled={disabled} title={hint} onClick={onAdd} {...dragListeners} {...dragAttributes} aria-roledescription={draggable ? 'Draggable question kind. Press Enter to add it.' : undefined}>
       <span className="clb-palette-label">{label}</span><span className="clb-palette-hint">{hint}</span>
     </button>
   );
@@ -63,12 +63,12 @@ function FieldSummary({ field }: { field: FormField }) {
 
 interface CardActions { select: (s: Selection) => void; move: (key: string, by: -1 | 1) => void; duplicate: (key: string) => void; remove: (key: string) => void }
 function FieldCard({ def, field, selected, overId, activeId, disabled, actions, first, last }: { def: FormDefinition; field: FormField; selected: boolean; overId: string | null; activeId: string | null; disabled?: boolean; actions: CardActions; first: boolean; last: boolean }) {
-  const sortable = useSortable({ id: field.key, disabled });
+  const { setNodeRef: setSortNode, setActivatorNodeRef: setHandle, isDragging: sorting, listeners: sortListeners, attributes: sortAttributes } = useSortable({ id: field.key, disabled });
   const isStatic = field.type === 'heading' || field.type === 'instructions';
   const dropHere = overId === field.key && activeId !== null && activeId !== field.key;
   return (
-    <div ref={sortable.setNodeRef} className={`clb-field${selected ? ' clb-selected' : ''}${sortable.isDragging ? ' clb-dragging' : ''}${dropHere ? ' clb-drop-before' : ''}`}>
-      {!disabled && <button type="button" ref={sortable.setActivatorNodeRef} className="clb-handle" aria-label={`Drag to move: ${text(field.label) || field.key}`} {...sortable.listeners} {...sortable.attributes}><HolderOutlined /></button>}
+    <div ref={setSortNode} className={`clb-field${selected ? ' clb-selected' : ''}${sorting ? ' clb-dragging' : ''}${dropHere ? ' clb-drop-before' : ''}`}>
+      {!disabled && <button type="button" ref={setHandle} className="clb-handle" aria-label={`Drag to move: ${text(field.label) || field.key}`} {...sortListeners} {...sortAttributes}><HolderOutlined /></button>}
       <button type="button" className="clb-field-main" aria-pressed={selected} onClick={() => actions.select({ kind: 'field', key: field.key })}>
         <span className="clb-field-top"><span className="clb-field-kind">{typeLabel(field.type)}</span>{!isStatic && <span className="clb-field-key clb-mono">{field.key}</span>}</span>
         <span className={`clb-field-label${field.type === 'heading' ? ' clb-field-heading' : ''}`}>{field.number ? `${field.number}. ` : ''}{text(field.label) || <em>No wording yet</em>}</span>
@@ -90,7 +90,7 @@ function FieldCard({ def, field, selected, overId, activeId, disabled, actions, 
 function SectionBlock({ def, page, section, selection, overId, activeId, disabled, actions, mutate, firstKey, lastKey }: { def: FormDefinition; page: FormPage; section: FormSection; selection: Selection; overId: string | null; activeId: string | null; disabled?: boolean; actions: CardActions; mutate: Mutate; firstKey?: string; lastKey?: string }) {
   const { modal } = App.useApp();
   const id = sectionId(page, section);
-  const drop = useDroppable({ id, disabled });
+  const { setNodeRef: setDropNode } = useDroppable({ id, disabled });
   const index = page.sections.indexOf(section);
   const selected = selection?.kind === 'section' && selection.key === section.key && selection.page === page.key;
   const setSection = (change: (s: FormSection, p: FormPage) => void) => mutate((draft) => { const p = draft.pages.find((x) => x.key === page.key); const s = p?.sections.find((x) => x.key === section.key); if (p && s) change(s, p); });
@@ -114,7 +114,7 @@ function SectionBlock({ def, page, section, selection, overId, activeId, disable
         )}
       </div>
       <SortableContext items={section.fields.map((f) => f.key)} strategy={() => null}>
-        <div ref={drop.setNodeRef} className={`clb-fields${overId === id ? ' clb-drop-end' : ''}`}>
+        <div ref={setDropNode} className={`clb-fields${overId === id ? ' clb-drop-end' : ''}`}>
           {section.fields.map((field) => <FieldCard key={field.key} def={def} field={field} selected={selection?.kind === 'field' && selection.key === field.key} overId={overId} activeId={activeId} disabled={disabled} actions={actions} first={field.key === firstKey} last={field.key === lastKey} />)}
           {!section.fields.length && <div className="clb-empty-section">{disabled ? 'No questions in this section.' : 'Drag a kind of question here, or pick one from the list.'}</div>}
         </div>

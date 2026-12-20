@@ -40,8 +40,8 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * The research dataset names the first customer and cites internal documents. A template any agency installs
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
-/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. */
-const TEMPLATE_REVISION = 4;
+/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. */
+const TEMPLATE_REVISION = 5;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -272,6 +272,14 @@ const overrides: Record<string, Override> = {
   l_dec: { role: 'named_user', branchWhen: { Yes: all({ field: 'renewal.status', op: 'in', value: ['approved', 'partial'] }), No: all({ field: 'renewal.status', op: 'eq', value: 'denied' }) }, note: 'Answered from the renewal authorization’s status.' },
   l_rec: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'renewal.status', op: 'in', value: ['approved', 'partial'] }, { field: 'renewal.decision_on', op: 'is_not_empty' }) }, note: 'Completes when the renewal authorization shows the approval and its decision date.' },
   n_reason: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.closure_reason', op: 'is_not_empty' }) }, onEnter: [{ type: 'change_stage', stage: 'closing', onlyIf: all({ field: 'subject.stage', op: 'not_in', value: ['closing', 'closed'] }) }, { type: 'update_fields', values: { closing_started_on: '{{today}}' }, onlyIf: all({ field: 'subject.closing_started_on', op: 'is_empty' }) }], note: 'Completes when the episode has the reason services ended.' },
+  // Billing (see docs/api/billing.md, "Events other modules can listen for").
+  j_check: { branchWhen: { Yes: all({ field: 'latest_charge.status', op: 'in', value: ['ready', 'encounter_only', 'on_claim', 'paid', 'denied', 'written_off'] }), No: all({ field: 'latest_charge.status', op: 'eq', value: 'held' }) }, note: 'Answered from the latest charge: ready to bill means the pre-release checks passed; on hold means a check failed.' },
+  j_queue: { completion: { mode: 'record_event', allowManual: true, event: { object: 'claim', on: 'created' } }, note: 'Completes when a claim is built for the member.' },
+  j_release: { completion: { mode: 'record_event', allowManual: true, event: { object: 'claim', on: 'any', conditions: all({ field: 'status', op: 'in', value: ['approved', 'submitted', 'accepted'] }) } }, note: 'Completes when a claim is approved for release.' },
+  j_submit: { completion: { mode: 'record_event', allowManual: true, event: { object: 'claim', on: 'any', conditions: all({ field: 'status', op: 'in', value: ['submitted', 'accepted'] }) } }, note: 'Completes when the claim is submitted (batch sent, or a portal, paper or invoice submission recorded).' },
+  j_post: { completion: { mode: 'record_event', allowManual: true, event: { object: 'service_line', on: 'any', conditions: all({ field: 'status', op: 'in', value: ['paid', 'denied', 'written_off'] }) } }, note: 'Completes when a payment posting sets the charge’s result.' },
+  j_res: { branchWhen: { Yes: all({ field: 'latest_charge.result', op: 'in', value: ['paid', 'patient_responsibility', 'zero_pay_encounter'] }), No: all({ field: 'latest_charge.result', op: 'in', value: ['denied', 'underpaid', 'overpaid'] }) }, note: 'Answered from the charge’s payer result after posting.' },
+  j_res2: { branchWhen: { 'Denied or underpaid': all({ field: 'latest_charge.result', op: 'in', value: ['denied', 'underpaid'] }), Overpaid: all({ field: 'latest_charge.result', op: 'eq', value: 'overpaid' }) }, note: 'Answered from the charge’s payer result.' },
 };
 
 const kindOfShape: Record<string, StepDef['kind']> = { action: 'action', decision: 'decision', doc: 'document', timer: 'timer', start: 'milestone', end: 'milestone' };
@@ -356,6 +364,7 @@ const body: WorkflowBody = {
     { alias: 'utr_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'unable_to_reach' }], sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'reauth_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'reauthorization' }], sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'renewal', object: 'authorization', linkField: 'episode_id', filters: [{ field: 'type', op: 'in', value: ['reauthorization', 'extension'] }], sort: { field: 'created_at', dir: 'desc' } },
+    { alias: 'latest_charge', object: 'service_line', linkField: 'episode_id', filters: [{ field: 'status', op: 'ne', value: 'non_billable' }], sort: { field: 'created_at', dir: 'desc' } },
   ],
   start: [
     { when: all({ field: 'subject.stage', op: 'eq', value: 'closed' }), skip: true, note: 'The episode is already closed.' },

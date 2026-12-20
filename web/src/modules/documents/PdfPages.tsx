@@ -42,7 +42,7 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom = 1 }: {
   const [pages, setPages] = useState<PageInfo[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const loadedRef = useRef(onLoaded);
-  loadedRef.current = onLoaded;
+  useEffect(() => { loadedRef.current = onLoaded; }, [onLoaded]);
 
   useEffect(() => {
     setPdf(null);

@@ -46,8 +46,8 @@ const AREAS: AreaDef[] = [
     { label: 'Consents', object: 'consent' }, { label: 'E-prescribing', path: '/clinical/e-prescribing' },
   ] },
   { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, pages: [
-    { label: 'Work queue', path: '/billing' }, { label: 'Charges', path: '/billing/charges' }, { label: 'Claims', path: '/billing/claims' }, { label: 'Batches', path: '/billing/batches' },
-    { label: 'Remittances', path: '/billing/remittances' }, { label: 'Denials', path: '/billing/follow-up' }, { label: 'Eligibility', path: '/eligibility' }, { label: 'Overpayments', object: 'overpayment_case' }, { label: 'Payers', object: 'payer' }, { label: 'Service codes', object: 'service_code' }, { label: 'Grants', object: 'grant' },
+    { label: 'Billing home', path: '/billing' }, { label: 'Charges', path: '/billing/charges' }, { label: 'Claims', path: '/billing/claims' }, { label: 'Batches and payer files', path: '/billing/batches' },
+    { label: 'Remittances', path: '/billing/remittances' }, { label: 'Denials and follow-up', path: '/billing/follow-up' }, { label: 'Eligibility', path: '/eligibility' }, { label: 'Overpayments', object: 'overpayment_case' }, { label: 'Payers', object: 'payer' }, { label: 'Service codes', object: 'service_code' }, { label: 'Grants', object: 'grant' },
     { label: 'Billing reports', path: '/billing/reports' },
   ] },
   { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, pages: [{ label: 'Library', object: 'document' }, { label: 'Signature requests', object: 'signature_request' }, { label: 'Sent', object: 'document_send' }] },

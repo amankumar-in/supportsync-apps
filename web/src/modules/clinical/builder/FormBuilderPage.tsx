@@ -45,7 +45,7 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
   const version = useRef(initial.form.updated_at);
   const lastEdit = useRef(0);
   const defRef = useRef(def);
-  defRef.current = def;
+  useEffect(() => { defRef.current = def; }, [def]);
   const saving = useRef<Promise<boolean> | null>(null);
 
   const form = detail.form;
@@ -171,7 +171,8 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
         : state === 'error' ? <span className="clb-save clb-save-bad" role="alert"><ExclamationCircleOutlined /> Not saved. {saveError} <Button type="link" size="small" onClick={() => void save()}>Try again</Button></span>
           : <span className="clb-save" role="status"><CloudSyncOutlined spin={state === 'saving'} /> {state === 'saving' ? 'Saving…' : 'Changes not saved yet'}</span>;
 
-  const unpublished = !form.published_version || !sameDef(def, saved.current) || state !== 'saved' || new Date(form.updated_at) > new Date(form.published_at ?? 0);
+  // "saved" means the working copy equals the last saved version, so it also covers unsaved edits.
+  const unpublished = !form.published_version || state !== 'saved' || new Date(form.updated_at) > new Date(form.published_at ?? 0);
   const canPublish = manage && !pending.length && fieldCount > 0 && !problems.length && form.status !== 'retired';
   const menu = [
     ...(manage ? [{ key: 'copy', label: 'Make a copy', onClick: () => setCopyOpen(true) }] : []),
