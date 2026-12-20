@@ -23,9 +23,9 @@ export function AuthLayout({ children }: { children: ReactNode }) {
       <aside className="ss-auth-panel" aria-label="About SupportSync">
         <img src={mapUrl} alt="" className="ss-auth-map" />
         <div className="ss-auth-statement">
-          <p className="ss-auth-eyebrow">Care management and claims for Medi&#8209;Cal</p>
+          <p className="ss-auth-eyebrow">Care management for Medi&#8209;Cal</p>
           <p className="ss-auth-headline">One record for every member you&nbsp;serve.</p>
-          <p className="ss-auth-sub">Referral intake, care planning, scheduling, eligibility verification (X12 270/271) and claims (837/835) for community-based organizations contracted with Medi&#8209;Cal managed care plans.</p>
+          <p className="ss-auth-sub">Referral intake, member records, care planning, scheduling and case notes for community-based organizations contracted with Medi&#8209;Cal managed care plans.</p>
         </div>
         <p className="ss-auth-caption">Central Coast, California. Land elevation from USGS 3DEP and SRTM, ocean depth from NOAA ETOPO1, via Mapzen Terrain Tiles.</p>
       </aside>

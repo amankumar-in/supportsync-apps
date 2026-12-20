@@ -20,7 +20,7 @@ export function SecurityPage() {
         <p>Administrators assign each user a role. Roles set create, read, update and delete permissions per record type, and record-level visibility (all records, team records or owned records only). Fields marked sensitive are masked for roles without the corresponding permission.</p>
 
         <h2>Audit logging</h2>
-        <p>Every view of a record containing PHI is logged with the user, timestamp, IP address and browser. Every create, update, delete and restore is logged with field-level before and after values.</p>
+        <p>Opening any record that contains PHI is logged with the user, timestamp, IP address and browser. Changes to records are logged with before and after values.</p>
 
         <h2>Session management</h2>
         <p>Automatic logoff after 30 minutes of inactivity, and an absolute session limit of 12 hours from sign-in (HIPAA Security Rule, 45 CFR 164.312(a)(2)(iii)).</p>
