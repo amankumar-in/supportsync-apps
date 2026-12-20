@@ -127,7 +127,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
   });
 
   it('warns outside working hours, on a holiday and during approved time off', async () => {
-    const codes = async (event: Record<string, unknown>) => (await actions.createEvent(ana, { kind: 'appointment', title: 'Visit', ...event }).catch((e) => e)).warnings?.map((w: { code: string }) => w.code);
+    const codes = async (event: Record<string, unknown>) => (await actions.createEvent(ana, { kind: 'appointment', title: 'Visit', member_id: memberId, ...event }).catch((e) => e)).warnings?.map((w: { code: string }) => w.code);
     expect(await codes({ start_at: at(2, 18), end_at: at(2, 19) })).toEqual(['outside_working_hours']);
     expect(await codes({ start_at: at(19, 10), end_at: at(19, 11) })).toEqual(['holiday']);
     const off = await actions.createEvent(ana, { kind: 'out_of_office', all_day: true, start_date: '2027-03-25', end_date: '2027-03-26', time_off_type: 'vacation' });
@@ -196,8 +196,8 @@ describe.skipIf(!url)('scheduling with a database', () => {
   });
 
   it('lets a scheduler book on a colleague’s calendar but not a peer with view-only sharing', async () => {
-    await expect(actions.createEvent(ben, { kind: 'appointment', title: 'Visit', calendar_id: anaCalendar, start_at: at(5, 9), end_at: at(5, 10) })).rejects.toThrow(/look at, not to change/);
-    const booked = await actions.createEvent(admin, { kind: 'appointment', title: 'Visit', staff_id: ana.user.id, start_at: at(5, 9), end_at: at(5, 10) });
+    await expect(actions.createEvent(ben, { kind: 'appointment', title: 'Visit', member_id: memberId, calendar_id: anaCalendar, start_at: at(5, 9), end_at: at(5, 10) })).rejects.toThrow(/look at, not to change/);
+    const booked = await actions.createEvent(admin, { kind: 'appointment', title: 'Visit', member_id: memberId, staff_id: ana.user.id, start_at: at(5, 9), end_at: at(5, 10) });
     expect(booked.event).toMatchObject({ calendar_id: anaCalendar, staff_id: ana.user.id });
     const told = await db.query<{ title: string }>(`select title from notification where user_id = $1 order by created_at desc limit 1`, [ana.user.id]);
     expect(told[0]!.title).toBe('Avery Admin added "Visit" to your calendar');
@@ -270,7 +270,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
 
   it('reschedules by keeping the old appointment as history, and suggests waitlist members for the freed time', async () => {
     await make('waitlist_entry', { member_id: memberId, appointment_type_id: typeId, preferred_days: ['thu'], urgency: 'high' });
-    const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Follow-up', appointment_type_id: typeId, start_at: at(11, 13), end_at: at(11, 14) });
+    const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Follow-up', member_id: memberId, appointment_type_id: typeId, start_at: at(11, 13), end_at: at(11, 14) });
     const moved = await actions.rescheduleEvent(ana, String(visit.event!.id), { start_at: at(12, 9), reason: 'member_request', rescheduled_by: 'member' });
     expect(moved.event).toMatchObject({ status: 'scheduled', rescheduled_from_id: visit.event!.id });
     expect(local(moved.event!.end_at)).toBe('3/12, 10:00');
