@@ -1,6 +1,9 @@
 /* Tasks. Tokens only. */
 .tk-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; align-items: start; }
-.tk-views { display: grid; gap: 2px; position: sticky; top: 72px; }
+.tk-views { display: grid; gap: 16px; position: sticky; top: 72px; align-content: start; }
+.tk-view-group { display: grid; gap: 2px; }
+.tk-view-title { padding: 0 12px 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.tk-view-minor { color: var(--ant-color-text-secondary); font-size: 13px; }
 .tk-view { display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 0; background: none; text-align: start; padding: 7px 12px; border-radius: 16px; font: inherit; color: var(--ant-color-text); cursor: pointer; }
 .tk-view:hover { background: var(--ant-color-fill-tertiary); }
 .tk-view.is-on { background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-weight: 600; }
@@ -63,6 +66,8 @@
 @media (max-width: 991px) {
   .tk-layout { grid-template-columns: 1fr; }
   .tk-views { position: static; display: flex; overflow-x: auto; gap: 4px; }
+  .tk-view-group { display: contents; }
+  .tk-view-title { display: none; }
   .tk-view { white-space: nowrap; }
 }
 @media (max-width: 767px) {
@@ -113,7 +118,7 @@
 .tk-history-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px; font-size: 13px; }
 .tk-repeat { display: grid; gap: 10px; max-width: 320px; }
 .tk-weekdays { display: flex; gap: 4px; }
-@media (max-width: 1199px) {
+@media (min-width: 992px) and (max-width: 1199px) {
   .tk-layout { grid-template-columns: 180px minmax(0, 1fr); gap: 12px; }
   .tk-row { grid-template-columns: 24px 24px minmax(160px, 1fr) 92px 120px; }
   .tk-row .tk-priority-cell { display: none; }
@@ -126,3 +131,8 @@
   .tk-history-row { grid-template-columns: 1fr; }
   .tk-fields > div { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* In your own lists your name on every row is noise: show only the avatar (the picker still reassigns). */
+.tk-assignee.is-me.ant-select { width: 64px; }
+.tk-assignee.is-me .tk-assignee-name { display: none; }
+.tk-quick-wrap:not(:focus-within) .tk-quick-hint { display: none; }

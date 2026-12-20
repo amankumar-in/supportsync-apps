@@ -45,12 +45,25 @@ export function TasksPage() {
   const activePeople = meta.people.filter((p) => p.status === 'active');
   const set = (patch: Record<string, string | null>) => { const n = new URLSearchParams(params); for (const [k, v] of Object.entries(patch)) { if (v === null) n.delete(k); else n.set(k, v); } setParams(n, { replace: true }); };
 
-  const VIEWS: Array<{ key: ViewKey; label: string }> = [
-    { key: 'mine', label: 'My tasks' }, { key: 'today', label: 'Due today' }, { key: 'overdue', label: 'Overdue' }, { key: 'upcoming', label: 'Next 7 days' },
-    { key: 'team', label: myTeam ? 'My team' : 'My team (no team set)' }, { key: 'unassigned', label: 'Unassigned and queues' }, { key: 'created', label: 'Assigned by me' }, { key: 'following', label: 'Following' },
-    { key: 'done', label: 'Completed' }, { key: 'all', label: 'Everything I can see' },
-    ...(supervisor ? [{ key: 'workload' as const, label: 'Team workload' }] : []), { key: 'deleted', label: 'Recently deleted' },
+  // Two groups, like Asana's My tasks and Todoist's Today/Upcoming: my own work first, other people's work after.
+  // Each view says in one line what it holds, so no list is mistaken for "mine".
+  const VIEW_GROUPS: Array<{ title: string; views: Array<{ key: ViewKey; label: string; about: string }> }> = [
+    { title: 'My work', views: [
+      { key: 'mine', label: 'My tasks', about: 'Open tasks assigned to you, including workflow steps and tasks you took from a queue.' },
+      { key: 'today', label: 'Today', about: 'Your open tasks due today.' },
+      { key: 'overdue', label: 'Overdue', about: 'Your open tasks past their due date.' },
+      { key: 'upcoming', label: 'Upcoming', about: 'Your open tasks due in the next 7 days.' },
+      { key: 'done', label: 'Completed', about: 'Tasks you completed, newest first.' },
+    ] },
+    { title: 'Other people’s work', views: [
+      { key: 'unassigned', label: 'Unassigned', about: 'Open tasks with nobody assigned yet. Take one to make it yours.' },
+      { key: 'created', label: 'I assigned to others', about: 'Open tasks you created for someone else.' },
+      { key: 'following', label: 'Following', about: 'Open tasks you follow; you are told when they change.' },
+      ...(myTeam ? [{ key: 'team' as const, label: 'My team', about: 'Open tasks assigned to anyone on your team.' }] : []),
+      ...(supervisor ? [{ key: 'all' as const, label: 'All tasks', about: 'Every task you have access to, whoever it is assigned to.' }, { key: 'workload' as const, label: 'Team workload', about: 'Open, overdue and due-today counts for each person. Pick a person to see their tasks.' }] : []),
+    ] },
   ];
+  const VIEWS = [...VIEW_GROUPS.flatMap((g) => g.views), { key: 'deleted' as const, label: 'Recently deleted', about: 'Tasks deleted in the last 30 days. Restore one to bring it back.' }];
 
   // Who and when. Status is added for the list (open, or completed); the board shows every status.
   const scope = useMemo<Filter[]>(() => {
@@ -59,7 +72,8 @@ export function TasksPage() {
     if (view === 'person' && personId) f.push({ field: 'assignee_id', op: 'eq', value: personId });
     if (view === 'team') f.push({ field: 'assignee_id', op: 'in', value: teamIds });
     if (view === 'unassigned') f.push({ field: 'assignee_id', op: 'is_empty' });
-    if (view === 'created') f.push({ field: 'created_by', op: 'eq', value: me });
+    if (view === 'created') f.push({ field: 'created_by', op: 'eq', value: me }, { field: 'assignee_id', op: 'ne', value: me });
+    if (view === 'done') f.push({ field: 'assignee_id', op: 'eq', value: me });
     if (view === 'overdue') f.push({ field: 'due_date', op: 'lt', value: today });
     if (view === 'today') f.push({ field: 'due_date', op: 'eq', value: today });
     if (view === 'upcoming') f.push({ field: 'due_date', op: 'between', value: [today, addDaysIso(today, 7)] });
@@ -69,6 +83,7 @@ export function TasksPage() {
     return f;
   }, [view, me, personId, teamIds, today, type, priority, memberId]);
   const listing = !['workload', 'deleted'].includes(view);
+  const about = view === 'person' && personId !== null ? `Open tasks assigned to ${personName(personId)}.` : VIEWS.find((v) => v.key === view)?.about ?? '';
   const query = useQuery({
     queryKey: ['records', 'task', 'tasks-page', view, scope, layout],
     queryFn: () => listRecords('task', { filters: [...scope, ...(view === 'done' ? [{ field: 'status', op: 'eq' as const, value: 'done' }] : view === 'all' && layout === 'list' ? [] : [{ field: 'status', op: 'in' as const, value: OPEN }])], sort: view === 'done' ? [{ field: 'completed_at', dir: 'desc' }] : [{ field: 'due_date', dir: 'asc' }], pageSize: 500 }),
@@ -85,11 +100,12 @@ export function TasksPage() {
     queryKey: ['records', 'task', 'tasks-counts', me, today],
     queryFn: async () => {
       const base: Filter[] = [{ field: 'status', op: 'in', value: OPEN }, { field: 'assignee_id', op: 'eq', value: me }];
-      const [mine, overdue, dueToday, unassigned] = await Promise.all([
+      const [mine, overdue, dueToday, unassigned, others] = await Promise.all([
         listRecords('task', { filters: base, pageSize: 1 }), listRecords('task', { filters: [...base, { field: 'due_date', op: 'lt', value: today }], pageSize: 1 }),
         listRecords('task', { filters: [...base, { field: 'due_date', op: 'eq', value: today }], pageSize: 1 }), listRecords('task', { filters: [{ field: 'status', op: 'in', value: OPEN }, { field: 'assignee_id', op: 'is_empty' }], pageSize: 1 }),
+        listRecords('task', { filters: [{ field: 'status', op: 'in', value: OPEN }, { field: 'assignee_id', op: 'ne', value: me }, { field: 'assignee_id', op: 'is_not_empty' }], pageSize: 1 }),
       ]);
-      return { mine: mine.total, overdue: overdue.total, today: dueToday.total, unassigned: unassigned.total };
+      return { mine: mine.total, overdue: overdue.total, today: dueToday.total, unassigned: unassigned.total, others: others.total };
     },
     staleTime: 30_000,
   });
@@ -195,7 +211,7 @@ export function TasksPage() {
         />
         {t.assignee_id ? (
           <Select
-            size="small" variant="borderless" className="tk-assignee" value={t.assignee_id} allowClear showSearch={{ optionFilterProp: 'label' }} labelRender={() => <span className="tk-assignee-label"><Avatar size={20} className="ss-avatar">{initials(personName(t.assignee_id))}</Avatar><span className="tk-assignee-name">{personName(t.assignee_id)}</span></span>}
+            size="small" variant="borderless" className={`tk-assignee${t.assignee_id === me && ['mine', 'today', 'overdue', 'upcoming', 'done'].includes(view) ? ' is-me' : ''}`} value={t.assignee_id} allowClear showSearch={{ optionFilterProp: 'label' }} labelRender={() => <span className="tk-assignee-label"><Avatar size={20} className="ss-avatar">{initials(personName(t.assignee_id))}</Avatar><span className="tk-assignee-name">{personName(t.assignee_id)}</span></span>}
             options={people} onChange={(v) => void patch(t, { assignee_id: v ?? null }, v ? `Assigned to ${personName(v)}` : 'Unassigned')} aria-label={`Assigned to, for ${t.subject}`} popupMatchSelectWidth={240}
           />
         ) : <Button size="small" type="link" className="tk-claim" onClick={() => void patch(t, { assignee_id: me }, 'Assigned to you')}>Assign to me</Button>}
@@ -239,7 +255,7 @@ export function TasksPage() {
       <header className="ss-page-head">
         <div>
           <Typography.Title level={3} className="ss-page-title">Tasks</Typography.Title>
-          <Typography.Text type="secondary">All open work assigned to you and your team, from any source.</Typography.Text>
+          <Typography.Text type="secondary">{about}</Typography.Text>
         </div>
         <Space>
           {listing && <Segmented value={layout} onChange={(v) => set({ layout: v === 'board' ? 'board' : null })} options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'board', icon: <AppstoreOutlined />, label: 'Board' }]} aria-label="Layout" />}
@@ -248,15 +264,21 @@ export function TasksPage() {
       </header>
       <div className="tk-layout">
         <nav className="tk-views" aria-label="Task views">
-          {VIEWS.map((v) => (
-            <button type="button" key={v.key} className={`tk-view${view === v.key ? ' is-on' : ''}`} onClick={() => { set({ view: v.key === 'mine' ? null : v.key, person: null }); setSelected([]); }} aria-current={view === v.key ? 'page' : undefined}>
-              <span>{v.label}</span>
-              {v.key === 'mine' && counts.data ? <span className="tk-count">{counts.data.mine}</span> : null}
-              {v.key === 'overdue' && counts.data?.overdue ? <span className="tk-count is-bad">{counts.data.overdue}</span> : null}
-              {v.key === 'today' && counts.data?.today ? <span className="tk-count">{counts.data.today}</span> : null}
-              {v.key === 'unassigned' && counts.data?.unassigned ? <span className="tk-count">{counts.data.unassigned}</span> : null}
-            </button>
+          {VIEW_GROUPS.map((g) => (
+            <div key={g.title} className="tk-view-group" role="group" aria-label={g.title}>
+              <Typography.Text type="secondary" className="tk-view-title">{g.title}</Typography.Text>
+              {g.views.map((v) => (
+                <button type="button" key={v.key} className={`tk-view${view === v.key ? ' is-on' : ''}`} onClick={() => { set({ view: v.key === 'mine' ? null : v.key, person: null }); setSelected([]); }} aria-current={view === v.key ? 'page' : undefined}>
+                  <span>{v.label}</span>
+                  {v.key === 'mine' && counts.data ? <span className="tk-count">{counts.data.mine}</span> : null}
+                  {v.key === 'overdue' && counts.data?.overdue ? <span className="tk-count is-bad">{counts.data.overdue}</span> : null}
+                  {v.key === 'today' && counts.data?.today ? <span className="tk-count">{counts.data.today}</span> : null}
+                  {v.key === 'unassigned' && counts.data?.unassigned ? <span className="tk-count">{counts.data.unassigned}</span> : null}
+                </button>
+              ))}
+            </div>
           ))}
+          <button type="button" className={`tk-view tk-view-minor${view === 'deleted' ? ' is-on' : ''}`} onClick={() => { set({ view: 'deleted', person: null }); setSelected([]); }} aria-current={view === 'deleted' ? 'page' : undefined}><span>Recently deleted</span></button>
           {view === 'person' && personId && <span className="tk-view is-on" aria-current="page">{personName(personId)}</span>}
         </nav>
         <section className="tk-content">
@@ -281,7 +303,7 @@ export function TasksPage() {
                         {parsed.warnings.map((w) => <Typography.Text key={w} type="warning">{w}</Typography.Text>)}
                         <Typography.Text type="secondary">Enter to add{parsed.tokens.length ? '. Put words in "quotes" to keep them as typed.' : ''}</Typography.Text>
                       </>
-                    ) : <Typography.Text type="secondary">Understands dates (tomorrow, fri, Dec 28, in 2 weeks), times (at 3pm), !high or p1, @person, #label and repeats (every monday).</Typography.Text>}
+                    ) : <Typography.Text type="secondary" className="tk-quick-hint">Understands dates (tomorrow, fri, Dec 28, in 2 weeks), times (at 3pm), !high or p1, @person, #label and repeats (every monday).</Typography.Text>}
                   </div>
                 </div>
               )}
@@ -298,7 +320,14 @@ export function TasksPage() {
                 </div>
               )}
               {query.error ? <Alert type="error" showIcon title={query.error instanceof Error ? query.error.message : 'Tasks did not load.'} action={<Button size="small" onClick={() => void query.refetch()}>Try again</Button>} /> : query.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : rows.length === 0 && layout === 'list' ? (
-                <Empty description={term ? 'No tasks match the search.' : view === 'overdue' ? 'Nothing overdue.' : view === 'done' ? 'Nothing completed yet.' : 'No tasks here.'} />
+                <Empty description={term ? 'No tasks match the search.' : view === 'overdue' ? 'Nothing overdue.' : view === 'done' ? 'Nothing completed yet.' : view === 'mine' ? 'Nothing is assigned to you right now.' : 'No tasks here.'}>
+                  {!term && view === 'mine' && (counts.data?.others || counts.data?.unassigned) ? (
+                    <Space direction="vertical" size={4}>
+                      {counts.data.unassigned ? <Button type="link" onClick={() => set({ view: 'unassigned' })}>{counts.data.unassigned} unassigned {counts.data.unassigned === 1 ? 'task is' : 'tasks are'} waiting for someone to take</Button> : null}
+                      {counts.data.others && supervisor ? <Button type="link" onClick={() => set({ view: 'all' })}>{counts.data.others} open {counts.data.others === 1 ? 'task is' : 'tasks are'} assigned to other people</Button> : null}
+                    </Space>
+                  ) : null}
+                </Empty>
               ) : layout === 'board' ? board() : (
                 <div className="tk-list">
                   <div className="tk-list-head"><Checkbox checked={rows.length > 0 && selected.length === rows.length} indeterminate={selected.length > 0 && selected.length < rows.length} onChange={(e) => setSelected(e.target.checked ? rows.map((r) => r.id) : [])} aria-label="Select all" /><span className="tk-list-count">{rows.length} {rows.length === 1 ? 'task' : 'tasks'}{(query.data?.total ?? 0) > 500 ? ` (first 500 of ${query.data!.total})` : ''}</span></div>
