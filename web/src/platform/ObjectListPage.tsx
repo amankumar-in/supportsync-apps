@@ -169,6 +169,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const dirty = JSON.stringify({ f: completeFilters, m: match, s: sort, c: columns, l: layout }) !== JSON.stringify({ f: activeView.config.filters ?? [], m: activeView.config.match ?? 'and', s: activeView.config.sort ?? [], c: activeView.config.columns ?? def.listColumns, l: activeView.config.layout === 'board' && def.stageField ? 'board' : 'table' });
   const currentConfig = (): ViewConfig => ({ filters: completeFilters, match, sort, columns, layout, pageSize });
 
+  // When the first column is not the record's name (a member number, say), phone cards add the name as their title.
+  const cardTitled = Boolean(columns[0] && def.nameField !== columns[0]);
   const tableColumns: ColumnsType<RecordRow> = columns.map((key, index) => {
     const field = fieldOf(def, key);
     if (!field) return null;
@@ -184,10 +186,14 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       width: index === 0 && wide ? 220 : undefined,
       fixed: index === 0 && wide ? 'left' : undefined,
       // The column name rides on each cell so phones can show every row as a labelled card.
-      onCell: () => ({ 'data-label': field.label, className: index === 0 ? 'ss-cell-primary' : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
+      onCell: () => ({ 'data-label': field.label, className: index === 0 ? (cardTitled ? 'ss-cell-primary ss-has-card-title' : 'ss-cell-primary') : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
       render: (_: unknown, record: RecordRow) =>
         index === 0 && field.type !== 'lookup'
-          ? <Link to={recordPath(object, record.id)} className="ss-row-link">{record[key] === null || record[key] === undefined || record[key] === '' ? (record._name || 'Open') : <FieldValue field={field} record={record} compact />}</Link>
+          ? <>
+              {/* On phones each row is a card titled with the record's name (a person's name, not their number). */}
+              {cardTitled && record._name ? <span className="ss-card-title" aria-hidden="true">{record._name}</span> : null}
+              <Link to={recordPath(object, record.id)} className="ss-row-link">{record[key] === null || record[key] === undefined || record[key] === '' ? (record._name || 'Open') : <FieldValue field={field} record={record} compact />}</Link>
+            </>
           : <FieldValue field={field} record={record} compact />,
     };
   }).filter(Boolean) as ColumnsType<RecordRow>;

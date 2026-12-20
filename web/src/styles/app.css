@@ -487,8 +487,8 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 
 /* Touch screens: a 44px target around every row checkbox. */
 @media (pointer: coarse) {
-  .ant-table-wrapper .ant-table-selection-column .ant-checkbox-wrapper { position: relative; }
-  .ant-table-wrapper .ant-table-selection-column .ant-checkbox-wrapper::after { content: ''; position: absolute; inset: -14px; }
+  /* The label itself is the target: padding grows the tappable area to 44px without changing the box. */
+  .ant-table-wrapper .ant-table-selection-column .ant-checkbox-wrapper { padding: 14px !important; margin: -14px !important; }
 }
 
 /* Dropdown menus: roomier options, a check mark on the chosen one, no blue wash. */
@@ -533,3 +533,38 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
   /* A card shows the name and the first five facts; the full record is one tap away. */
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]:not(.ss-cell-primary):nth-child(n+8) { display: none; }
 }
+
+.ss-card-title { display: none; }
+@media (max-width: 600px) {
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-has-card-title { flex-wrap: wrap; font-size: 13px; padding-bottom: 2px !important; }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-has-card-title::before { display: block; }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-has-card-title .ss-row-link { font-weight: 500; font-size: 13px; }
+  .ss-card-title { display: block; order: -1; flex-basis: 100%; margin-bottom: 4px; font-family: var(--ss-font-display); font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--ant-color-text); }
+}
+
+/* Date picker, our layout: the month as a heading on the left, all navigation grouped on the right,
+   single-letter weekday row, generous day squares, today marked with a coral dot, and a full-width Today button. */
+.ant-picker-dropdown .ant-picker-panel-container { border-radius: 10px; overflow: hidden; }
+.ant-picker-dropdown .ant-picker-header { display: flex; align-items: center; gap: 2px; padding: 12px 12px 8px; border-bottom: 0; }
+.ant-picker-dropdown .ant-picker-header-view { order: -1; flex: 1; text-align: start; padding-inline-start: 4px; font-size: 16px; line-height: 28px; }
+.ant-picker-dropdown .ant-picker-header-view button { font-weight: 700; }
+.ant-picker-dropdown .ant-picker-header-view button:not(:first-child) { margin-inline-start: 6px; color: var(--ant-color-text-secondary); font-weight: 600; }
+.ant-picker-dropdown .ant-picker-header > button { order: 1; width: 28px; height: 28px; min-width: 28px; line-height: 26px; border-radius: 6px; color: var(--ant-color-text-secondary); }
+.ant-picker-dropdown .ant-picker-header > button:hover { background: var(--ant-color-fill-tertiary); color: var(--ant-color-text); }
+.ant-picker-dropdown .ant-picker-header > .ant-picker-header-super-prev-btn { order: 1; }
+.ant-picker-dropdown .ant-picker-header > .ant-picker-header-prev-btn { order: 2; }
+.ant-picker-dropdown .ant-picker-header > .ant-picker-header-next-btn { order: 3; }
+.ant-picker-dropdown .ant-picker-header > .ant-picker-header-super-next-btn { order: 4; }
+.ant-picker-dropdown .ant-picker-date-panel .ant-picker-body { padding: 4px 12px 10px; }
+.ant-picker-dropdown .ant-picker-date-panel .ant-picker-content { width: 266px; }
+.ant-picker-dropdown .ant-picker-date-panel .ant-picker-content th { height: 28px; font-size: 0; }
+.ant-picker-dropdown .ant-picker-date-panel .ant-picker-content th::first-letter { font-size: 11px; }
+.ant-picker-dropdown .ant-picker-date-panel .ant-picker-cell { padding: 2px 0; }
+.ant-picker-dropdown .ant-picker-date-panel .ant-picker-cell .ant-picker-cell-inner { min-width: 34px; height: 34px; line-height: 34px; border-radius: 8px; font-weight: 500; }
+.ant-picker-dropdown .ant-picker-cell:not(.ant-picker-cell-in-view) .ant-picker-cell-inner { color: var(--ant-color-text-quaternary); font-weight: 400; }
+.ant-picker-dropdown .ant-picker-cell-in-view.ant-picker-cell-today .ant-picker-cell-inner::before { inset: auto 0 4px 0; width: 4px; height: 4px; margin: 0 auto; border: 0; border-radius: 50%; background: var(--ss-accent); }
+.ant-picker-dropdown .ant-picker-cell-in-view.ant-picker-cell-selected .ant-picker-cell-inner::before { background: #fff; }
+.ant-picker-dropdown .ant-picker-footer { border-top: 1px solid var(--ant-color-border-secondary); }
+.ant-picker-dropdown .ant-picker-footer-extra + .ant-picker-ranges, .ant-picker-dropdown .ant-picker-footer > a { display: block; }
+.ant-picker-dropdown .ant-picker-today-btn { display: block; margin: 8px 12px; padding: 6px 0; border-radius: 6px; background: var(--ss-surface-sunken); color: var(--ant-color-text); text-align: center; font-weight: 600; }
+.ant-picker-dropdown .ant-picker-today-btn:hover { background: var(--ant-color-fill-secondary); color: var(--ant-color-text); }
