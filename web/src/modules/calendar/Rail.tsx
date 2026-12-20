@@ -29,7 +29,7 @@ export function MiniMonth({ value, rangeFirst, rangeLast, weekStart, tz, onPick,
           <Button type="text" size="small" icon={<RightOutlined />} aria-label="Next month" onClick={() => setShown(addMonths(shown, 1))} />
         </Space>
       </div>
-      <div className="cal-mini-grid" role="grid">
+      <div className="cal-mini-grid">
         {Array.from({ length: 7 }, (_, i) => <span key={i} className="cal-mini-wd" aria-hidden>{weekdayName((i + weekStart) % 7, true).slice(0, 1)}</span>)}
         {days.map((d) => (
           <button
@@ -136,7 +136,7 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
       <MiniMonth value={date} rangeFirst={rangeFirst} rangeLast={rangeLast} weekStart={boot?.settings.week_start ?? 0} tz={tz} onPick={onPick} />
 
       <div className="cal-rail-people">
-        <StaffSelect value={null} onChange={(v: never) => addPerson(v)} placeholder="Add a colleague's calendar" exclude={me ? [me.id] : []} className="cal-rail-people-select" />
+        <StaffSelect value={null} onChange={(v: never) => addPerson(v)} ariaLabel="Add a colleague's calendar" placeholder="Add a colleague's calendar" exclude={me ? [me.id] : []} className="cal-rail-people-select" />
       </div>
 
       <Collapse

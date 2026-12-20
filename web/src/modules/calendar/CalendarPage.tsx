@@ -20,7 +20,8 @@ import { CalHost, useCalHost } from './host';
 import { QuickCreate, type QuickDraft, type QuickKind } from './QuickCreate';
 import { Rail, useListedCalendars } from './Rail';
 import { ColorDot, StaffAvatar, StatusTag } from './shared';
-import { addDays, dayOf, instantAt, isDay, isView, longDate, minuteOf, parseTypedDate, rangeTitle, shortDate, stepDate, timeRange, today as todayIn, viewRange, VIEW_LABELS, whenText, zoneCity } from './time';
+import { zoneLongName } from './time';
+import { addDays, dayOf, instantAt, isDay, isView, longDate, minuteOf, monthName, parseTypedDate, rangeTitle, shortDate, stepDate, timeRange, today as todayIn, viewRange, VIEW_LABELS, whenText } from './time';
 import type { CalEvent, Holiday, ViewKey } from './types';
 
 const ZOOMS = [28, 36, 48, 64, 88, 120];
@@ -28,6 +29,15 @@ const VIEW_KEYS: Array<{ view: ViewKey; key: string }> = [
   { view: 'day', key: 'D' }, { view: 'week', key: 'W' }, { view: 'work_week', key: '' }, { view: 'month', key: 'M' }, { view: 'year', key: 'Y' },
   { view: 'schedule', key: 'A' }, { view: 'custom', key: 'X' }, { view: 'staff', key: '' }, { view: 'rooms', key: '' },
 ];
+
+/** Short headings for a phone: "Dec 22", "Dec 20 – 22", "Dec 2026". */
+function phoneTitle(view: ViewKey, range: { days: string[]; first: string; last: string }, date: string): string {
+  const md = (d: string) => `${monthName(d, true)} ${Number(d.slice(8, 10))}`;
+  if (view === 'month' || view === 'schedule') return `${monthName(date, true)} ${date.slice(0, 4)}`;
+  if (view === 'year') return date.slice(0, 4);
+  const a = range.days[0] ?? range.first; const b = range.days[range.days.length - 1] ?? range.last;
+  return a === b ? md(a) : a.slice(0, 7) === b.slice(0, 7) ? `${md(a)} – ${Number(b.slice(8, 10))}` : `${md(a)} – ${md(b)}`;
+}
 
 export function CalendarPage() {
   return <CalHost><CalendarScreen /></CalHost>;
@@ -65,9 +75,12 @@ function Calendar() {
   const date = isDay(params.date) ? params.date : today;
   const go = useCallback((nextView: ViewKey, nextDate: string, replace = false) => navigate(`/calendar/${nextView}/${nextDate}${search.toString() ? `?${search}` : ''}`, { replace }), [navigate, search]);
   useEffect(() => { if (!isView(params.view) || !isDay(params.date)) go(view, date, true); }, [params.view, params.date, view, date, go]);
-  const range = useMemo(() => viewRange(view, date, settings), [view, date, settings]);
-  const title = rangeTitle(view, range, date, phone);
-  const step = (dir: 1 | -1) => go(view, stepDate(view, date, dir, settings));
+  // On a phone, Week and Custom show three days (as Google Calendar does); seven columns do not fit.
+  const shown: ViewKey = phone && ['week', 'work_week', 'custom'].includes(view) ? 'custom' : view;
+  const viewSettings = useMemo(() => (phone && shown === 'custom' ? { ...settings, custom_view: { unit: 'days' as const, count: 3 } } : settings), [phone, shown, settings]);
+  const range = useMemo(() => viewRange(shown, date, viewSettings), [shown, date, viewSettings]);
+  const title = phone ? phoneTitle(shown, range, date) : rangeTitle(shown, range, date, false);
+  const step = (dir: 1 | -1) => go(view, stepDate(shown, date, dir, viewSettings));
 
   const [railOpen, setRailOpen] = useState<boolean>(filters.rail_open !== false);
   const [railDrawer, setRailDrawer] = useState(false);
@@ -162,7 +175,15 @@ function Calendar() {
     setQuick({ draft: { start_at: instantAt(day, 0, tz).toISOString(), end_at: instantAt(addDays(day, 1), 0, tz).toISOString(), all_day: true, start_date: day, end_date: day, staff_id: boot!.me.id }, anchor: phone ? null : { columnKey: day, startMin: 0, endMin: 0, allDay: true, day } });
   }, [tz, boot, phone]);
   const closeQuick = useCallback(() => setQuick(null), []);
-  const quickBox = quick ? <QuickCreate key={`${quick.draft.start_at}-${quick.draft.all_day}-${quick.draft.kind ?? ''}`} draft={quick.draft} phone={phone} onClose={closeQuick} onMore={(draft) => { setQuick(null); host.newEntry(draft); }} /> : null;
+  const onQuickTimes = useCallback((day: string, startMin: number, endMin: number, allDay: boolean) => {
+    setQuick((q) => {
+      // Only the times move: changing the column or switching to all-day would rebuild the box and lose what was typed.
+      if (!q?.anchor || q.anchor.allDay || allDay || q.anchor.day !== day) return q;
+      if (q.anchor.startMin === startMin && q.anchor.endMin === Math.min(endMin, 1440)) return q;
+      return { ...q, anchor: { ...q.anchor, startMin, endMin: Math.min(endMin, 1440) } };
+    });
+  }, []);
+  const quickBox = quick ? <QuickCreate key={`${quick.draft.start_at}-${quick.draft.all_day}-${quick.draft.kind ?? ''}`} draft={quick.draft} phone={phone} onTimes={onQuickTimes} onClose={closeQuick} onMore={(draft) => { setQuick(null); host.newEntry(draft); }} /> : null;
 
   // ----- Moving -----
   const onMove = useCallback((event: CalEvent, change: Record<string, unknown>, copy: boolean) => { void actions.moveEvent(event, change, { copy }); }, [actions]);
@@ -230,6 +251,18 @@ function Calendar() {
     return () => window.removeEventListener('keydown', handler);
   });
 
+  // "/" searches the calendar here (it is caught before the app-wide search box takes it).
+  useEffect(() => {
+    if (!settings.keyboard_shortcuts) return;
+    const slash = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable) return;
+      e.preventDefault(); e.stopPropagation(); setSearchOpen(true);
+    };
+    window.addEventListener('keydown', slash, true);
+    return () => window.removeEventListener('keydown', slash, true);
+  }, [settings.keyboard_shortcuts]);
+
   // ----- Swipe between ranges on touch screens -----
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
   const onTouchStart = (e: React.TouchEvent) => { if (e.touches.length === 1) swipe.current = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, t: Date.now() }; };
@@ -248,7 +281,7 @@ function Calendar() {
   const toggleRail = () => { if (phone) { setRailDrawer(true); return; } setRailOpen(!railOpen); void saveFilters({ rail_open: !railOpen }); };
 
   const viewMenu = VIEW_KEYS.filter((v) => !phone || ['day', 'custom', 'week', 'month', 'schedule'].includes(v.view)).filter((v) => (v.view === 'rooms' ? (boot!.resources ?? []).length > 0 : true)).map((v) => ({
-    key: v.view, label: <span className="cal-view-item"><span>{v.view === 'custom' ? (settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} weeks` : `${settings.custom_view.count} days`) : VIEW_LABELS[v.view]}</span>{v.key && !phone && <kbd className="ss-kbd">{v.key}</kbd>}</span>,
+    key: v.view, label: <span className="cal-view-item"><span>{v.view === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} weeks` : `${settings.custom_view.count} days`) : VIEW_LABELS[v.view]}</span>{v.key && !phone && <kbd className="ss-kbd">{v.key}</kbd>}</span>,
   }));
 
   const loading = events.isFetching && !events.data;
@@ -328,7 +361,7 @@ function Calendar() {
           )
         ) : null}
         <Dropdown trigger={['click']} menu={{ items: viewMenu, selectable: true, selectedKeys: [view], onClick: ({ key }) => go(key as ViewKey, date) }}>
-          <Button className="cal-view-button">{view === 'custom' ? (settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} weeks` : `${settings.custom_view.count} days`) : VIEW_LABELS[view]} ▾</Button>
+          <Button className="cal-view-button">{shown === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} weeks` : `${settings.custom_view.count} days`) : VIEW_LABELS[view]} ▾</Button>
         </Dropdown>
         <Dropdown
           trigger={['click']}
@@ -365,7 +398,7 @@ function Calendar() {
       {settings.time_zone === null && !filters.tz_prompt_dismissed && boot!.time_zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
         <Alert
           type="info" showIcon closable className="cal-banner-alert" onClose={() => void saveFilters({ tz_prompt_dismissed: Intl.DateTimeFormat().resolvedOptions().timeZone })}
-          title={`Your device is set to ${zoneCity(Intl.DateTimeFormat().resolvedOptions().timeZone)} time, but the calendar shows ${zoneCity(tz)} time.`}
+          title={`Your device is set to ${zoneLongName(Intl.DateTimeFormat().resolvedOptions().timeZone)}, but the calendar shows ${zoneLongName(tz)}.`}
           action={<Button size="small" onClick={() => void saveSettings({ time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}>Use my device's time zone</Button>}
         />
       )}

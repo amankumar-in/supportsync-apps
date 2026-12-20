@@ -19,7 +19,7 @@ export interface QuickDraft { start_at: string; end_at: string; all_day: boolean
 
 const KIND_LABELS: Record<QuickKind, string> = { appointment: 'Appointment', event: 'Event', task: 'Task', out_of_office: 'Out of office', focus_time: 'Focus time', blocked: 'Blocked time' };
 
-export function QuickCreate({ draft, onClose, onMore, phone }: { draft: QuickDraft; onClose: () => void; onMore: (draft: Partial<Draft>) => void; phone?: boolean }) {
+export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft: QuickDraft; onClose: () => void; onMore: (draft: Partial<Draft>) => void; phone?: boolean; onTimes?: (day: Day, startMin: number, endMin: number, allDay: boolean) => void }) {
   const { boot, tz, format, typeById } = useCalContext();
   const { can } = useMeta();
   const actions = useCalActions();
@@ -45,12 +45,18 @@ export function QuickCreate({ draft, onClose, onMore, phone }: { draft: QuickDra
     return minuteOf(draft.start_at, tz) + (length > 0 ? length : defaultLength);
   });
   const [saving, setSaving] = useState(false);
+  const [memberMissing, setMemberMissing] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   useEffect(() => { const t = window.setTimeout(() => titleRef.current?.focus({ preventScroll: true }), 180); return () => window.clearTimeout(t); }, [kind]);
 
   const timed = !allDay || kind === 'appointment';
+  // Keep the block drawn on the calendar in step with the times in the box.
+  useEffect(() => { onTimes?.(day, startMin, Math.max(endMin, startMin + 15), !timed); }, [day, startMin, endMin, timed, onTimes]);
   const startAt = instantAt(day, startMin, tz);
-  const endAt = new Date(startAt.getTime() + Math.max(15, endMin - startMin) * 60_000);
+  // End by the clock time chosen (so a daylight-saving night keeps the times people typed). An end at
+  // or past midnight belongs to the next day.
+  const endClock = Math.max(endMin, startMin + 15);
+  const endAt = instantAt(addDays(day, Math.floor(endClock / 1440)), endClock % 1440, tz);
   const type = typeId ? typeById.get(typeId) : undefined;
   const types = (boot?.appointment_types ?? []).filter((t) => !t.allowed_staff?.length || !staffId || t.allowed_staff.includes(staffId));
 
@@ -73,6 +79,7 @@ export function QuickCreate({ draft, onClose, onMore, phone }: { draft: QuickDra
     if (saving) return;
     if (kind === 'event' && !title.trim()) { titleRef.current?.focus(); void message.warning('Add a title.'); return; }
     if (kind === 'task' && !title.trim()) { titleRef.current?.focus(); void message.warning('Add a title for the task.'); return; }
+    if (kind === 'appointment' && !memberId) { setMemberMissing(true); void message.warning('Choose the member. For a meeting without a member, choose Event.'); return; }
     setSaving(true);
     try {
       if (kind === 'task') {
@@ -111,9 +118,9 @@ export function QuickCreate({ draft, onClose, onMore, phone }: { draft: QuickDra
           <DayPicker value={day} onChange={(d) => { if (d) { setDay(d); if (endDay < d) setEndDay(d); } }} className="cal-quick-date" />
           {timed ? (
             <Space size={4} wrap>
-              <TimeSelect label="Start time" format={format} value={startMin} onChange={(m) => { const len = endMin - startMin; setStartMin(m); setEndMin(m + len); }} />
+              <TimeSelect label="Start time" format={format} day={day} tz={tz} value={startMin} onChange={(m) => { const len = endMin - startMin; setStartMin(m); setEndMin(m + len); }} />
               <span aria-hidden>–</span>
-              <TimeSelect label="End time" format={format} value={endMin} from={startMin} onChange={setEndMin} />
+              <TimeSelect label="End time" format={format} day={day} tz={tz} value={endMin} from={startMin} onChange={setEndMin} />{endMin >= 1440 && <Typography.Text type="secondary" className="cal-note">ends the next day</Typography.Text>}
             </Space>
           ) : (
             <Space size={4}><span aria-hidden>to</span><DayPicker value={endDay} min={day} onChange={(d) => d && setEndDay(d)} className="cal-quick-date" /></Space>
@@ -122,7 +129,10 @@ export function QuickCreate({ draft, onClose, onMore, phone }: { draft: QuickDra
         </div>
         {kind === 'appointment' && (
           <>
-            <RecordSelect object="member" value={memberId} label={memberName} placeholder="Member (name or record number)" onChange={(v: never) => setMemberId(v as string | null)} onLabel={(_, name) => setMemberName(name)} />
+            <div className={memberMissing && !memberId ? 'cal-field-error' : undefined}>
+              <RecordSelect object="member" value={memberId} label={memberName} placeholder="Member (name or record number)" ariaLabel="Member" onChange={(v: never) => { setMemberId(v as string | null); setMemberMissing(false); }} onLabel={(_, name) => setMemberName(name)} />
+              {memberMissing && !memberId && <Typography.Text type="danger" className="cal-note">Choose the member this appointment is for.</Typography.Text>}
+            </div>
             <Select
               className="ss-full" allowClear placeholder="Appointment type" value={typeId ?? undefined} showSearch={{ optionFilterProp: 'label' }} aria-label="Appointment type"
               options={types.map((t) => ({ value: t.id, label: `${t.name} · ${t.default_duration} min` }))}

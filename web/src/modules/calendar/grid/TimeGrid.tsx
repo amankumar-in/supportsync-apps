@@ -5,7 +5,7 @@
 // Pointer handling: a press on an empty slot starts "create"; a press on an entry starts "move" once
 // the pointer travels a few pixels (a plain click opens the entry); the bottom handle starts
 // "resize". On touch screens a long press arms the drag so normal scrolling keeps working.
-import { CalendarOutlined, CheckCircleFilled, CheckSquareOutlined, LockOutlined, RetweetOutlined, VideoCameraOutlined, PhoneOutlined, HomeOutlined, StopOutlined, ClockCircleOutlined } from '@ant-design/icons';
+import { CalendarOutlined, CheckCircleFilled, LoginOutlined, PlayCircleFilled, CheckSquareOutlined, LockOutlined, RetweetOutlined, VideoCameraOutlined, PhoneOutlined, HomeOutlined, StopOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { Popover, Typography } from 'antd';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { canDrag } from '../actions';
@@ -14,7 +14,7 @@ import { StaffAvatar } from '../shared';
 import { addDays, clock, dayName, dayNumber, dayOf, diffDays, instantAt, minuteOf, minutesBetween, today as todayIn, weekNumber, zoneLabel, type Day } from '../time';
 import type { CalEvent, Holiday, Resource, StaffInfo, WorkingBlock } from '../types';
 import { chipDetail, chipTime, eventClasses, eventLabel, type LookContext } from './appearance';
-import { clamp, layoutColumn, packBanners, snap, snapDown } from './layout';
+import { clamp, layoutColumnCapped, packBanners, snap, snapDown } from './layout';
 
 export interface GridColumn {
   key: string; day: Day; title: string; sub?: string;
@@ -84,6 +84,19 @@ export function TimeGrid(props: Props) {
   const today = todayIn(tz);
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
 
+  // How many entries fit side by side in a column before the rest are gathered into "+N".
+  const [colWidth, setColWidth] = useState(200);
+  useEffect(() => {
+    const el = colsRef.current;
+    if (!el) return;
+    const measure = () => setColWidth(el.clientWidth / Math.max(1, columns.length));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [columns.length]);
+  const maxLanes = Math.max(2, Math.floor(colWidth / 56));
+
   // ----- Which entries go where -----
   const columnDays = columns.map((c) => c.day);
   const firstDay = columnDays[0] ?? today;
@@ -102,8 +115,9 @@ export function TimeGrid(props: Props) {
       const end = en >= dayEnd ? DAY : Math.max(minuteOf(en, tz), start + 1);
       return { start, end, clippedStart: s > new Date(e.start_at).getTime(), clippedEnd: en < new Date(e.end_at).getTime() };
     };
-    return layoutColumn(list, (e) => span(e)).map((p) => ({ ...p, ...span(p.item) }));
-  }), [columns, events, tasks, tz, mode]);
+    const { placed, overflow } = layoutColumnCapped(list, (e) => span(e), maxLanes);
+    return { placed: placed.map((p) => ({ ...p, ...span(p.item) })), overflow };
+  }), [columns, events, tasks, tz, mode, maxLanes]);
 
   // All-day row: all-day entries, timed entries of a day or longer, holidays and all-day tasks.
   type BannerItem = { kind: 'event'; event: CalEvent } | { kind: 'holiday'; holiday: Holiday };
@@ -153,7 +167,8 @@ export function TimeGrid(props: Props) {
     const keepMinute = scrolledFor.current ? (el.scrollTop + el.clientHeight / 2) / (hourHeight / 60) : null;
     scrolledFor.current = key;
     const showsToday = columns.some((c) => c.day === today);
-    const minute = keepMinute ?? (showsToday ? Math.max(0, minuteOf(Date.now(), tz) - 90) : 7 * 60);
+    // Open on the hour before now (or 7 am), so an hour label and the first entries are not cut off.
+    const minute = keepMinute ?? (showsToday ? Math.max(0, Math.floor((minuteOf(Date.now(), tz) - 90) / 60) * 60 - 10) : 7 * 60 - 10);
     el.scrollTop = keepMinute !== null ? Math.max(0, minute * (hourHeight / 60) - el.clientHeight / 2) : minute * (hourHeight / 60);
   }, [columns, firstDay, hourHeight, today, tz]);
 
@@ -369,7 +384,7 @@ export function TimeGrid(props: Props) {
     const isToday = column.day === today;
     if (mode === 'days') {
       return (
-        <div key={column.key} className={cx('cal-tg-colhead', isToday && 'is-today')} role="columnheader">
+        <div key={column.key} className={cx('cal-tg-colhead', isToday && 'is-today')} >
           <span className="cal-tg-dayname">{dayName(column.day, true).toUpperCase()}</span>
           <button type="button" className="cal-tg-daynum" onClick={() => props.onDayClick?.(column.day)} aria-label={`Open ${dayName(column.day)} ${column.day} in Day view`}>{dayNumber(column.day)}</button>
           {props.showWeekNumbers && index === 0 && <span className="cal-tg-weeknum">W{weekNumber(column.day)}</span>}
@@ -377,7 +392,7 @@ export function TimeGrid(props: Props) {
       );
     }
     return (
-      <div key={column.key} className="cal-tg-colhead cal-tg-colhead-entity" role="columnheader">
+      <div key={column.key} className="cal-tg-colhead cal-tg-colhead-entity" >
         {mode === 'staff' ? <StaffAvatar person={column.person} size={28} /> : <span className={cx('cal-room-dot', column.resource?.color ? cv.color(column.resource.color) : cv.token('neutral'))} aria-hidden />}
         <span className="cal-tg-entity">
           <Typography.Text strong ellipsis className="cal-tg-entity-name">{column.title}</Typography.Text>
@@ -393,19 +408,25 @@ export function TimeGrid(props: Props) {
     if (e.access === 'busy') return null;
     if (e.visibility === 'private') return <LockOutlined />;
     if (e.status === 'no_show' || ['cancelled_by_member', 'cancelled_by_agency'].includes(e.status)) return <StopOutlined />;
+    if (e.status === 'completed') return <CheckCircleFilled />;
+    if (e.status === 'in_session') return <PlayCircleFilled />;
+    if (e.status === 'checked_in') return <LoginOutlined />;
     if (e.location_type === 'telehealth') return <VideoCameraOutlined />;
     if (e.location_type === 'phone') return <PhoneOutlined />;
     if (e.location_type === 'member_home') return <HomeOutlined />;
     if (e.status === 'requested' || e.approval_status === 'pending') return <ClockCircleOutlined />;
+    if (e.status === 'completed') return <CheckCircleFilled />;
+    if (e.status === 'in_session') return <PlayCircleFilled />;
+    if (e.status === 'checked_in') return <LoginOutlined />;
     return null;
   };
 
   return (
-    <div className={cx('cal-tg', `cal-tg-${mode}`, cv.cols(columns.length), hh, rows, secondaryTz && 'has-second-zone', drag && 'is-dragging')} role="grid" aria-label="Calendar">
-      <div className="cal-tg-head" role="row">
+    <div className={cx('cal-tg', `cal-tg-${mode}`, cv.cols(columns.length), hh, rows, secondaryTz && 'has-second-zone', drag && 'is-dragging')} role="region" aria-label="Calendar">
+      <div className="cal-tg-head">
         <div className="cal-tg-corner">
-          {secondaryTz && <span className="cal-tg-zone">{zoneLabel(secondaryTz)}</span>}
-          <span className="cal-tg-zone">{zoneLabel(tz)}</span>
+          {secondaryTz && <span className="cal-tg-zone">{zoneLabel(secondaryTz, instantAt(firstDay, 720, tz))}</span>}
+          <span className="cal-tg-zone">{zoneLabel(tz, instantAt(firstDay, 720, tz))}</span>
         </div>
         <div className="cal-tg-colheads">{columns.map(header)}</div>
       </div>
@@ -481,22 +502,23 @@ export function TimeGrid(props: Props) {
                 <div
                   key={column.key} data-col={colIndex} className={cx('cal-tg-col', isToday && 'is-today', dayIndex(column.day) >= 0 && 'is-shown')}
                   onPointerDown={(ev) => onColumnPointerDown(ev, colIndex)}
-                  role="gridcell" aria-label={`${mode === 'days' ? `${dayName(column.day)} ${column.day}` : column.title}. Press Enter on a time to add an entry.`}
+                  role="group" aria-label={`${mode === 'days' ? `${dayName(column.day)} ${column.day}` : column.title}. Press Enter on a time to add an entry.`}
                 >
                   {work(column)}
-                  {segments[colIndex]!.map((p) => {
+                  {segments[colIndex]!.placed.map((p) => {
                     const e = p.item;
                     const draggable = canDrag(e);
                     const resizing = drag?.kind === 'resize' && drag.event.instance_id === e.instance_id && drag.moved && drag.col === colIndex;
                     const moving = drag?.kind === 'move' && drag.event.instance_id === e.instance_id && drag.moved;
                     const end = resizing ? drag.end : p.end;
                     const length = end - p.start;
-                    const short = length < 40;
+                    const pixels = (length * hourHeight) / 60;
+                    const short = pixels < 34;
                     const detail = chipDetail(e);
                     return (
                       <div
                         key={`${e.instance_id}-${colIndex}`} id={`ev-${e.instance_id}`} role="button" tabIndex={0} aria-label={eventLabel(e, look)} data-ev={e.instance_id}
-                        className={cx('cal-ev', eventClasses(e, look), cv.top(p.start), cv.dur(length), cv.left(p.left), cv.width(p.width), cv.z(p.lane + 1), short && 'is-short', length < 75 && 'is-oneline', moving && !drag.copy && 'is-moving', draggable && 'is-draggable', p.clippedStart && 'clip-start', p.clippedEnd && 'clip-end')}
+                        className={cx('cal-ev', eventClasses(e, look), cv.top(p.start), cv.dur(length), cv.left(p.left), cv.width(p.width), cv.z(p.lane + 1), short && 'is-short', pixels < 60 && 'is-oneline', moving && !drag.copy && 'is-moving', draggable && 'is-draggable', p.clippedStart && 'clip-start', p.clippedEnd && 'clip-end')}
                         onPointerDown={(ev) => {
                           if (!draggable) return;
                           if ((ev.target as HTMLElement).closest('.cal-ev-resize')) return;
@@ -509,7 +531,7 @@ export function TimeGrid(props: Props) {
                       >
                         <span className="cal-ev-title">{eventIcon(e)} {e.access === 'busy' ? e.title : e.title || '(No title)'}{short && <span className="cal-ev-time-inline">, {clock(minuteOf(e.start_at, tz), format, true)}</span>}</span>
                         {!short && <span className="cal-ev-time">{chipTime(e, tz, format)}{(e.is_recurring || e.occurrence) && <RetweetOutlined className="cal-ev-repeat" aria-hidden />}</span>}
-                        {!short && length >= 60 && detail && <span className="cal-ev-detail">{detail}</span>}
+                        {!short && pixels >= 64 && detail && <span className="cal-ev-detail">{detail}</span>}
                         {draggable && !p.clippedEnd && (
                           <span
                             className="cal-ev-resize" aria-hidden
@@ -519,6 +541,19 @@ export function TimeGrid(props: Props) {
                       </div>
                     );
                   })}
+                  {segments[colIndex]!.overflow.map((o) => (
+                    <Popover key={`more-${o.start}`} trigger="click" placement="right" classNames={{ root: 'cal-mv-more-pop' }} content={(
+                      <div className="cal-mv-daylist">
+                        {o.items.map((e) => (
+                          <button type="button" key={e.instance_id} className={cx('cal-yv-item', eventClasses(e, look))} onClick={() => onOpen(e)} aria-label={eventLabel(e, look)}>
+                            <span className="cal-mv-dot" aria-hidden /><span className="cal-yv-time">{clock(minuteOf(e.start_at, tz), format, true)}</span><span className="cal-yv-title">{e.title || '(No title)'}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}>
+                      <button type="button" className={cx('cal-ev-more', cv.top(o.start), cv.dur(Math.max(o.end - o.start, 30)), cv.left(Math.round(((maxLanes - 1) / maxLanes) * 1000)), cv.width(Math.round(1000 / maxLanes)))} aria-label={`${o.items.length} more entries at this time`}>+{o.items.length}</button>
+                    </Popover>
+                  ))}
                   {isToday && (
                     <div className={cx('cal-now', cv.top(nowMinute))} aria-hidden><span className="cal-now-dot" /></div>
                   )}

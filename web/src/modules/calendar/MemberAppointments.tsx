@@ -14,7 +14,7 @@ import { dayOf, shortDate, timeRange, whenText } from './time';
 import type { CalEvent } from './types';
 
 interface Result { next: CalEvent | null; previous: CalEvent | null; upcoming: CalEvent[]; past: CalEvent[]; counts: { completed: number; no_show: number; cancelled: number; late_cancel: number } }
-const useAppointments = (memberId: string | undefined) => useQuery({ queryKey: ['cal', 'member-appointments', memberId], queryFn: () => cal<Result>(`/api/calendar/o/member/${memberId}/appointments`), enabled: Boolean(memberId), staleTime: 30_000 });
+const useAppointments = (memberId: string | undefined) => useQuery({ queryKey: ['cal', 'member-appointments', memberId], queryFn: () => cal<Result>(`/api/calendar/members/${memberId}/appointments`), enabled: Boolean(memberId), staleTime: 30_000 });
 
 export function NextAppointmentBanner({ member }: { member: RecordRow }) {
   const { can } = useMeta();

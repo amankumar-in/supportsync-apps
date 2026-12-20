@@ -92,7 +92,7 @@ export interface RowAction { key: string; label: string; icon: ReactNode; onClic
 export function useEventActions(options: { onReschedule: (event: CalEvent) => void }): (event: CalEvent) => { primary: RowAction | null; more: RowAction[] } {
   const actions = useCalActions();
   const host = useCalHost();
-  const { boot } = useCalContext();
+  const { boot, tz } = useCalContext();
   const { can } = useMeta();
   return (event) => {
     const more: RowAction[] = [];
@@ -103,16 +103,18 @@ export function useEventActions(options: { onReschedule: (event: CalEvent) => vo
     const status = (key: string, label: string, icon: ReactNode, danger?: boolean): RowAction => ({ key, label, icon, danger, onClick: () => void actions.setStatus(event, key) });
     if (event.kind === 'appointment' && details) {
       const s = event.status;
+      // Arrival and session steps only from the visit's own day.
+      const future = dayOf(event.start_at, tz) > today(tz);
       const list: RowAction[] = [];
       if (s === 'requested' && allowed('approve')) list.push(status('approve', 'Approve', <CheckOutlined />));
-      if (['scheduled', 'confirmed'].includes(s) && allowed('check_in')) list.push(status('check_in', 'Check in', <LoginOutlined />));
-      if (['scheduled', 'confirmed', 'checked_in'].includes(s) && allowed('start')) list.push(status('start', 'Start', <PlayCircleOutlined />));
-      if (['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(s) && allowed('complete')) list.push(status('complete', 'Complete', <CheckCircleOutlined />));
+      if (!future && ['scheduled', 'confirmed'].includes(s) && allowed('check_in')) list.push(status('check_in', 'Check in', <LoginOutlined />));
+      if (!future && ['scheduled', 'confirmed', 'checked_in'].includes(s) && allowed('start')) list.push(status('start', 'Start', <PlayCircleOutlined />));
+      if (!future && ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(s) && allowed('complete')) list.push(status('complete', 'Complete', <CheckCircleOutlined />));
       if (s === 'completed' && (event.note_id || (mayEdit && can('note.create'))) && (event.member_id || event.note_id)) {
         list.push({ key: 'note', label: event.note_id ? 'Open note' : 'Write note', icon: <FileTextOutlined />, onClick: () => void actions.startNote(event) });
       }
       if (s === 'scheduled' && allowed('confirm')) list.push(status('confirm', 'Mark confirmed', <CheckOutlined />));
-      if (['scheduled', 'confirmed'].includes(s) && allowed('no_show')) list.push(status('no_show', 'No-show', <UserDeleteOutlined />));
+      if (!future && ['scheduled', 'confirmed'].includes(s) && allowed('no_show')) list.push(status('no_show', 'No-show', <UserDeleteOutlined />));
       if (OPEN_STATUSES.includes(s) && mayEdit) {
         list.push({ key: 'reschedule', label: s === 'requested' ? 'Propose another time' : 'Reschedule', icon: <CalendarOutlined />, onClick: () => options.onReschedule(event) });
         list.push({ key: 'cancel', label: s === 'requested' ? 'Decline' : 'Cancel', icon: <CloseCircleOutlined />, danger: true, onClick: () => actions.cancelEvent(event) });
@@ -135,7 +137,7 @@ export function RowActions({ event, get, label, size = 'small' }: { event: CalEv
   const items: MenuProps['items'] = more.map((a) => ({ key: a.key, label: a.label, icon: a.icon, danger: a.danger }));
   return (
     <span className="calf-actions" onClick={(e) => e.stopPropagation()} role="presentation">
-      {primary && <Button size={size} type={primary.key === 'note' ? 'default' : 'primary'} ghost={primary.key !== 'note'} icon={primary.icon} onClick={primary.onClick}>{primary.label}</Button>}
+      {primary && <Button size={size} type={primary.key === 'note' ? 'default' : 'primary'} icon={primary.icon} onClick={primary.onClick}>{primary.label}</Button>}
       {more.length > 0 && (
         <Dropdown trigger={['click']} placement="bottomRight" menu={{ items, onClick: ({ key, domEvent }) => { domEvent.stopPropagation(); more.find((a) => a.key === key)?.onClick(); } }}>
           <Button size={size} type="text" icon={<MoreOutlined />} aria-label={`More actions for ${label}`} />

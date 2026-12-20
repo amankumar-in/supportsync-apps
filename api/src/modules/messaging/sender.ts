@@ -24,6 +24,10 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
     `update outbox_message set status = $2, error = $3, provider_id = coalesce($4, provider_id), sent_at = case when $5 then $6 else sent_at end, delivered_at = case when $2 = 'delivered' then $6 else delivered_at end,
             meta = meta || $7::jsonb, body = coalesce($8, body), subject = coalesce($9, subject), next_attempt_at = null where id = $1`,
     [row.id, status, fields.error ?? null, fields.providerId ?? null, good, at, JSON.stringify(fields.simulated ? { simulated: true } : {}), fields.body ?? null, fields.subject ?? null]);
+  // A password reset link is a key to the account: once the email has gone (or failed for good), do not keep it.
+  if (row.kind === 'password_reset' && good) {
+    await query(`update outbox_message set body = $2 where id = $1`, [row.id, 'Password reset link (removed from the record after sending).']);
+  }
   const messageId = typeof row.meta.message_id === 'string' ? row.meta.message_id : null;
   if (messageId) {
     await query(

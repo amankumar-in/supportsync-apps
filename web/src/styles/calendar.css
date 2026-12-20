@@ -514,3 +514,14 @@
 .cal-booking-answers { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
 .cal-booking-answers .cal-dl { grid-template-columns: max-content 1fr; column-gap: 12px; }
 .cal-booking-answers .cal-dl > div { display: contents; }
+.cal-ev-more { position: absolute; top: calc(var(--t) * var(--hh) * 1px / 60); height: calc(var(--d) * var(--hh) * 1px / 60 - 2px); left: calc(var(--l) * 0.1% + 1px); width: calc(var(--w) * 0.1% - 4px); z-index: 20; border: 1px solid var(--ant-color-border); border-radius: 4px; background: var(--ant-color-bg-container); color: var(--ant-color-text); font-size: 12px; font-weight: 600; cursor: pointer; display: grid; place-items: start center; padding-top: 2px; }
+.cal-ev-more:hover, .cal-ev-more:focus-visible { background: var(--ant-color-fill-secondary); outline: none; }
+.cal-option { display: grid; line-height: 1.3; } .cal-option-sub.ant-typography { font-size: 12px; }
+.cal-page.is-phone .cal-tg-body { padding-bottom: 80px; box-sizing: content-box; }
+.cal-mini-day.is-outside { color: var(--ant-color-text-secondary); opacity: 0.75; }
+@media (max-width: 767px) {
+  .calf-waiting-item { grid-template-columns: 1fr; gap: 4px; }
+  .cal-banner-alert.ant-alert { padding: 6px 10px; font-size: 12px; }
+  .cal-quick-kinds.ant-segmented .ant-segmented-group { flex-wrap: wrap; }
+}
+.cal-quick-kinds.ant-segmented .ant-segmented-group { flex-wrap: wrap; row-gap: 2px; }

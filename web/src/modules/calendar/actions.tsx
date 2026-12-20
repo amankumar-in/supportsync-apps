@@ -212,7 +212,8 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
 
 function ConflictDialog({ state, tz }: { state: ConflictState; tz: string }) {
   const { picklist } = useMeta();
-  const reasons = (picklist('schedule_override_reason')?.options ?? []).filter((o) => o.active !== false);
+  // One entry per wording, even if the list holds the same reason twice.
+  const reasons = (picklist('schedule_override_reason')?.options ?? []).filter((o, i, all) => o.active !== false && all.findIndex((x) => x.label.trim().toLowerCase() === o.label.trim().toLowerCase()) === i);
   const [reason, setReason] = useState<string>();
   const [other, setOther] = useState('');
   const [tried, setTried] = useState(false);
@@ -304,7 +305,7 @@ function ReasonDialog({ state, run, onSuggestions }: { state: ReasonState; run: 
   return (
     <Modal open centered width={480} title={mode === 'no_show' ? 'Mark as a no-show' : event.member_id ? 'Cancel or delete this appointment' : 'Cancel this entry'} okText={mode === 'no_show' ? 'Mark no-show' : what === 'delete' ? 'Delete' : 'Cancel appointment'} okButtonProps={{ danger: true, loading: busy }} cancelText="Keep it" onOk={() => void submit()} onCancel={state.resolve} destroyOnHidden>
       <Typography.Paragraph type="secondary">{event.title}</Typography.Paragraph>
-      <Form form={form} layout="vertical" initialValues={{ what: 'cancel', cancelled_by: 'member', scope: 'this', notify: false }} requiredMark="optional">
+      <Form form={form} layout="vertical" initialValues={{ what: 'cancel', scope: 'this', notify: false }} requiredMark={false}>
         {mode === 'cancel' && (
           <Form.Item name="what" label="What do you want to do?">
             <Radio.Group className="cal-scope">
@@ -315,7 +316,7 @@ function ReasonDialog({ state, run, onSuggestions }: { state: ReasonState; run: 
         )}
         <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Choose a reason.' }]}><Select options={reasons} placeholder="Choose a reason" showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
         {mode === 'cancel' && what === 'cancel' && (
-          <Form.Item name="cancelled_by" label="Who cancelled?"><Radio.Group options={[{ value: 'member', label: 'The member' }, { value: 'agency', label: 'The agency or staff' }]} /></Form.Item>
+          <Form.Item name="cancelled_by" label="Who cancelled?" rules={[{ required: true, message: 'Choose who cancelled. It matters for reports.' }]}><Radio.Group options={[{ value: 'member', label: 'The member' }, { value: 'agency', label: 'The agency or staff' }]} /></Form.Item>
         )}
         <Form.Item name="note" label="Note"><Input.TextArea maxLength={800} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
         {mode === 'cancel' && repeating && (

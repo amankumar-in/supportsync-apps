@@ -220,3 +220,9 @@ export function rangeTitle(view: ViewKey, range: ViewRange, date: Day, narrow = 
 /** Occurrence key of a series date: its original local start as YYYYMMDDTHHMMSS. */
 export const sameDayEvent = (startDay: Day, endDay: Day) => startDay === endDay;
 export const isoDay = (date: Date): Day => fromUtc(date);
+
+/** The zone's everyday name, such as "Pacific Standard Time" or "India Standard Time". */
+export function zoneLongName(tz: string, at: Date | string | number = Date.now()): string {
+  try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'long' }).formatToParts(new Date(at)).find((p) => p.type === 'timeZoneName')?.value ?? zoneCity(tz); }
+  catch { return zoneCity(tz); }
+}

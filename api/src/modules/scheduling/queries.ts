@@ -275,7 +275,7 @@ export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: str
 
 /** Deleted entries from the last 30 days that the viewer could change. */
 export async function trash(ctx: Ctx): Promise<Array<Record<string, unknown>>> {
-  const rows = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is not null and deleted_at > $2 order by deleted_at desc limit 500`, [ctx.agency.id, new Date(now().getTime() - 30 * 86_400_000)]);
+  const rows = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is not null and deleted_at > $2 and coalesce((custom->>'_undone')::boolean, false) = false order by deleted_at desc limit 500`, [ctx.agency.id, new Date(now().getTime() - 30 * 86_400_000)]);
   const calendars = new Map((await loadCalendars(ctx.agency.id)).map((c) => [c.id, c]));
   const mine = rows.filter((r) => { const c = calendars.get(r.calendar_id); return c && eventAccess(ctx, calendarLevel(ctx, c), r).edit; });
   const shown = await presentAll(ctx, mine.map((row) => ({ row, start: row.start_at, end: row.end_at, key: null, seriesId: row.series_id, exception: Boolean(row.original_start) })));

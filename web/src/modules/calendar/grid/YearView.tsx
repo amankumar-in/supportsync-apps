@@ -66,7 +66,7 @@ export function YearView({ year, weekStart, events, holidays, look, onOpen, onDa
   };
 
   return (
-    <div className="cal-yv" role="grid" aria-label={`Year ${year}`}>
+    <div className="cal-yv" role="region" aria-label={`Year ${year}`}>
       {Array.from({ length: 12 }, (_, m) => {
         const first = `${year}-${String(m + 1).padStart(2, '0')}-01`;
         const lead = (weekday(first) - weekStart + 7) % 7;

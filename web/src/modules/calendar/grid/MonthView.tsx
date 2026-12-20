@@ -59,7 +59,7 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
     const measure = () => {
       const cell = el.querySelector<HTMLElement>('.cal-mv-week');
       if (!cell) return;
-      const usable = cell.clientHeight - 28;
+      const usable = cell.clientHeight - 28 - 22;
       setMaxRows(Math.max(1, Math.floor(usable / 22)));
     };
     measure();
@@ -147,7 +147,7 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
         onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onOpen(e); } }}
       >
         {!bar && (e.kind === 'task' ? (e.done ? <CheckCircleFilled className="cal-mv-taskicon" /> : <CheckSquareOutlined className="cal-mv-taskicon" />) : <span className="cal-mv-dot" aria-hidden />)}
-        {!bar && !e.all_day && <span className="cal-mv-time">{clock(minuteOf(e.start_at, tz), format, true)}</span>}
+        {!bar && !e.all_day && <span className="cal-mv-time">{clock(minuteOf(e.start_at, tz), format)}</span>}
         <span className="cal-mv-title">{e.title || '(No title)'}</span>
       </div>
     );
@@ -167,10 +167,10 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
   };
 
   return (
-    <div className={cx('cal-mv', cv.cols(width), showWeekNumbers && 'has-weeknums')} role="grid" aria-label={month ? `${monthName(`${month}-01`)} ${month.slice(0, 4)}` : 'Calendar'}>
-      <div className="cal-mv-head" role="row">
+    <div className={cx('cal-mv', cv.cols(width), showWeekNumbers && 'has-weeknums')} role="region" aria-label={month ? `${monthName(`${month}-01`)} ${month.slice(0, 4)}` : 'Calendar'}>
+      <div className="cal-mv-head" aria-hidden>
         {showWeekNumbers && <span className="cal-mv-wkhead" aria-hidden />}
-        {perWeek[0]?.map((d) => <div key={d} className="cal-mv-headcell" role="columnheader">{weekdayName(new Date(`${d}T12:00:00Z`).getUTCDay(), true).toUpperCase()}</div>)}
+        {perWeek[0]?.map((d) => <div key={d} className="cal-mv-headcell">{weekdayName(new Date(`${d}T12:00:00Z`).getUTCDay(), true).toUpperCase()}</div>)}
       </div>
       <div ref={bodyRef} className={cx('cal-mv-body', cv.num('weeks', perWeek.length))}>
         {perWeek.map((week) => {
@@ -184,14 +184,14 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
           }, week.length, order);
           const { shown, hidden } = visibleBanners(packed, week.length, maxRows);
           return (
-            <div key={week[0]} className="cal-mv-week" role="row">
+            <div key={week[0]} className="cal-mv-week">
               {showWeekNumbers && <span className="cal-mv-wknum" aria-label={`Week ${weekNumber(week[0]!)}`}>{weekNumber(week[0]!)}</span>}
               {week.map((day, i) => {
                 const outside = month !== null && day.slice(0, 7) !== month;
                 const isQuick = quickDay === day;
                 const cell = (
                   <div
-                    key={day} data-day={day} role="gridcell" tabIndex={-1}
+                    key={day} data-day={day}
                     className={cx('cal-mv-cell', cv.col(i + 1), outside && 'is-outside', day === today && 'is-today', drag?.moved && drag.to === day && 'is-drop', isQuick && 'is-quick')}
                     onClick={(ev) => { if (!(ev.currentTarget as HTMLElement).contains(ev.target as Node) || (ev.target as HTMLElement).closest('.cal-mv-chip, .cal-mv-num, .cal-mv-more')) return; onCreateDay(day); }}
                     aria-label={longDate(day)}

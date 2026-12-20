@@ -33,7 +33,7 @@ const W = {
   en: {
     notAvailable: 'This booking page is not available', notAvailableSub: 'It may have been turned off. Please contact the organization directly.', linkUsed: 'This personal link was already used or has expired.',
     minutes: 'minutes', video: 'Video visit', held: 'Your time is held until the staff confirm it.', what: 'What would you like to book?', nothing: 'Nothing can be booked online right now.',
-    pick: 'Pick a day and time', chooseDot: 'Choose a day with a dot.', noTimes: (m: string) => `No open times in ${m}. Try the next month.`, nextMonth: 'Next month', shownIn: (z: string) => `Times are shown in ${z} time.`,
+    pick: 'Pick a day and time', chooseDot: 'Choose a highlighted day.', noTimes: (m: string) => `No open times in ${m}. Try the next month.`, nextMonth: 'Next month', shownIn: (z: string) => `Times are shown in ${z} time.`,
     details: 'Your details', first: 'First name', last: 'Last name', email: 'Email', phone: 'Mobile phone', phoneCall: 'Phone number we can call', dob: 'Date of birth', cin: 'Medi-Cal ID (CIN)', cinHelp: 'On your Medi-Cal card: 8 numbers and a letter.', plan: 'Health plan',
     okText: 'You may text me about this appointment. Message and data rates may apply. Reply STOP to stop.', noHealth: 'Please do not include health details here. We use your contact details only about this appointment.',
     book: 'Book', send: 'Send request', requestSent: 'Request sent', booked: 'You are booked', willConfirm: 'We will confirm the time with you soon.', confirmation: 'A confirmation is on its way.',
@@ -42,7 +42,7 @@ const W = {
   es: {
     notAvailable: 'Esta página de citas no está disponible', notAvailableSub: 'Puede que se haya desactivado. Comuníquese directamente con la organización.', linkUsed: 'Este enlace personal ya se usó o venció.',
     minutes: 'minutos', video: 'Visita por video', held: 'Su horario queda reservado hasta que el personal lo confirme.', what: '¿Qué desea programar?', nothing: 'Por ahora no se pueden hacer citas en línea.',
-    pick: 'Elija un día y una hora', chooseDot: 'Elija un día con punto.', noTimes: (m: string) => `No hay horarios disponibles en ${m}. Pruebe el mes siguiente.`, nextMonth: 'Mes siguiente', shownIn: (z: string) => `Los horarios se muestran en la hora de ${z}.`,
+    pick: 'Elija un día y una hora', chooseDot: 'Elija un día resaltado.', noTimes: (m: string) => `No hay horarios disponibles en ${m}. Pruebe el mes siguiente.`, nextMonth: 'Mes siguiente', shownIn: (z: string) => `Los horarios se muestran en la hora de ${z}.`,
     details: 'Sus datos', first: 'Nombre', last: 'Apellido', email: 'Correo electrónico', phone: 'Teléfono celular', phoneCall: 'Teléfono para devolverle la llamada', dob: 'Fecha de nacimiento', cin: 'Número de Medi-Cal (CIN)', cinHelp: 'En su tarjeta de Medi-Cal: 8 números y una letra.', plan: 'Plan de salud',
     okText: 'Pueden enviarme mensajes de texto sobre esta cita. Pueden aplicarse tarifas de mensajes y datos. Responda STOP para dejar de recibirlos.', noHealth: 'No incluya información de salud aquí. Usamos sus datos de contacto solo para esta cita.',
     book: 'Programar', send: 'Enviar solicitud', requestSent: 'Solicitud enviada', booked: 'Su cita está programada', willConfirm: 'Pronto le confirmaremos la hora.', confirmation: 'Le enviaremos una confirmación.',
@@ -155,7 +155,14 @@ export function BookingPublicPage() {
         </div>
         <div className="calp-pick-body">
           <AntCalendar
-            fullscreen={false} value={day ? dayjs(day) : month} onPanelChange={(d) => setMonth(d)}
+            fullscreen={false} value={day ? dayjs(day) : month} onPanelChange={(d) => setMonth(d)} mode="month"
+            headerRender={({ value, onChange }) => (
+              <div className="calp-cal-head">
+                <Button type="text" aria-label="Previous month" disabled={value.isSame(dayjs(), 'month')} onClick={() => { const n = value.subtract(1, 'month'); onChange(n); setMonth(n); }}>‹</Button>
+                <strong>{value.toDate().toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { month: 'long', year: 'numeric' })}</strong>
+                <Button type="text" aria-label="Next month" onClick={() => { const n = value.add(1, 'month'); onChange(n); setMonth(n); }}>›</Button>
+              </div>
+            )}
             disabledDate={(d) => d.isBefore(dayjs(), 'day') || d.isAfter(dayjs().add(page.window_days, 'day'), 'day') || (!slots.isPending && !daySet.has(d.format('YYYY-MM-DD')))}
             onSelect={(d, i) => { if (i.source === 'date' && daySet.has(d.format('YYYY-MM-DD'))) setDay(d.format('YYYY-MM-DD')); }}
             fullCellRender={(d, i) => (i.type === 'date' ? <div className={cx('calp-day', daySet.has(d.format('YYYY-MM-DD')) && 'has-times', day === d.format('YYYY-MM-DD') && 'is-picked')}>{d.date()}</div> : i.originNode)}

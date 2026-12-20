@@ -104,7 +104,8 @@ export async function undoAction(ctx: Ctx, undoId: string): Promise<{ summary: s
   const fields = fieldDefs().filter((f) => f.type !== 'autonumber');
   for (const op of [...entry.ops].reverse()) {
     if (op.before === null) {
-      await query(`update ${TABLE} set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [op.id, ctx.agency.id, at, ctx.user.id]);
+      // The action created this row; undoing it removes it. It is marked so it does not show up in the trash as if someone had deleted it.
+      await query(`update ${TABLE} set deleted_at = $3, updated_at = $3, updated_by = $4, custom = coalesce(custom, '{}'::jsonb) || '{"_undone": true}'::jsonb where id = $1 and agency_id = $2`, [op.id, ctx.agency.id, at, ctx.user.id]);
       continue;
     }
     const params: unknown[] = [op.id, ctx.agency.id, at, ctx.user.id, op.before.deleted_at ?? null, op.before.owner_id ?? null];
@@ -217,6 +218,11 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   const data = clean(input);
   const kind = String(data.kind ?? 'appointment');
   data.kind = kind;
+  // An appointment is a visit with a member: it leads to a note and a claim. Group sessions list their
+  // members on the roster; online bookings start from a lead until the person becomes a member.
+  if (kind === 'appointment' && !data.member_id && !data.is_group && !data.lead_id) {
+    throw badRequest('Choose the member this appointment is for. For a meeting without a member, choose "Event" instead.');
+  }
 
   let calendar: CalendarRow;
   if (data.calendar_id) calendar = (await calendarOf(ctx, String(data.calendar_id))).calendar;

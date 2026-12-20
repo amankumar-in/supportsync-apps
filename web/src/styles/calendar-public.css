@@ -43,3 +43,7 @@
   .calp-main { padding: 16px 0 0; }
   .calp-pick-body { grid-template-columns: 1fr; }
 }
+.calp-cal-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 0 8px; }
+.calp-calendar .ant-picker-cell-disabled::before { background: transparent; }
+.calp-calendar .ant-picker-cell-disabled .calp-day { color: var(--ant-color-text-quaternary); }
+@media (prefers-color-scheme: dark) { .calp-shell { color-scheme: dark; } }

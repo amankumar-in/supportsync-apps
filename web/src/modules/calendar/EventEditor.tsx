@@ -166,7 +166,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
     setError(null);
     if (backwards) { setError('The end must be after the start.'); return; }
     if (v.kind === 'event' && !v.title.trim()) { setError('Add a title.'); titleRef.current?.focus(); return; }
-    if (isAppt && type?.requires_authorization && !v.authorization_id) { /* the server warns; let it */ }
+    if (isAppt && !v.member_id && !v.is_group) { setError('Choose the member this appointment is for. For a meeting without a member, choose Event.'); return; }
     setSaving(true);
     try {
       let scope: Scope | undefined;
@@ -230,9 +230,9 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
         <Field icon={<CalendarOutlined />} label="When">
           <div className="cal-editor-when">
             <DayPicker value={v.start_day} onChange={(d) => d && (v.all_day ? patch({ start_day: d, end_day: v.end_day < d ? d : v.end_day }) : setStart(d, v.start_min))} className="cal-editor-date" />
-            {!v.all_day && <TimeSelect label="Start time" format={format} value={v.start_min} onChange={(m) => setStart(v.start_day, m)} />}
+            {!v.all_day && <TimeSelect label="Start time" format={format} day={v.start_day} tz={shownTz} value={v.start_min} onChange={(m) => setStart(v.start_day, m)} />}
             <span className="cal-editor-to">to</span>
-            {!v.all_day && <TimeSelect label="End time" format={format} value={v.end_day === v.start_day ? v.end_min : v.end_min + 1440} from={v.end_day === v.start_day ? v.start_min : undefined} onChange={(m) => patch({ end_min: m % 1440, end_day: m >= 1440 ? addDays(v.start_day, 1) : v.end_day === v.start_day ? v.start_day : v.end_day })} />}
+            {!v.all_day && <TimeSelect label="End time" format={format} day={v.start_day} tz={v.end_time_zone ?? shownTz} value={v.end_day === v.start_day ? v.end_min : v.end_min + 1440} from={v.end_day === v.start_day ? v.start_min : undefined} onChange={(m) => patch({ end_min: m % 1440, end_day: m >= 1440 ? addDays(v.start_day, 1) : v.end_day === v.start_day ? v.start_day : v.end_day })} />}
             <DayPicker value={v.end_day} min={v.start_day} onChange={(d) => d && set('end_day', d)} className="cal-editor-date" />
           </div>
           <Space wrap className="cal-editor-when-opts">
@@ -471,7 +471,7 @@ function Field({ icon, label, children, compact }: { icon: ReactNode; label: str
 /** While booking: the member's other appointments that day, and their upcoming, missed and cancelled ones. */
 function MemberContext({ memberId, eventId, day }: { memberId: string; eventId?: string; day: Day }) {
   const { tz, format } = useCalContext();
-  const { data } = useQuery({ queryKey: ['cal', 'member-appointments', memberId], queryFn: () => import('./api').then((m) => m.cal<{ next: CalEvent | null; upcoming: CalEvent[]; past: CalEvent[]; counts: { completed: number; no_show: number; cancelled: number; late_cancel: number } }>(`/api/calendar/o/member/${memberId}/appointments`)), staleTime: 30_000 });
+  const { data } = useQuery({ queryKey: ['cal', 'member-appointments', memberId], queryFn: () => import('./api').then((m) => m.cal<{ next: CalEvent | null; upcoming: CalEvent[]; past: CalEvent[]; counts: { completed: number; no_show: number; cancelled: number; late_cancel: number } }>(`/api/calendar/members/${memberId}/appointments`)), staleTime: 30_000 });
   if (!data) return null;
   const sameDay = data.upcoming.filter((e) => e.id !== eventId && dayOf(e.start_at, tz) === day);
   const missed = data.past.filter((e) => e.status === 'no_show');

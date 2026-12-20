@@ -21,7 +21,7 @@ import { eventColor, memberName } from './grid/appearance';
 import { GroupRosterDrawer } from './GroupRoster';
 import { useCalHost } from './host';
 import { reminderText, StaffAvatar, StatusTag } from './shared';
-import { dayOf, minuteOf, shortDate, timeRange, whenText, zoneLabel } from './time';
+import { dayOf, minuteOf, shortDate, timeRange, today as todayIn, whenText, zoneLabel } from './time';
 import type { Attendee, CalEvent } from './types';
 
 const STATUS_FLOW: Record<string, Array<{ action: string; label: string; primary?: boolean }>> = {
@@ -74,7 +74,10 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     );
   }
 
-  const statusActions = isAppointment && event.can_edit ? (STATUS_FLOW[event.status] ?? []).filter((a) => boot?.status_actions.includes(a.action) ?? true) : [];
+  // Arrival and session steps are offered only from the visit's own day, so a future visit cannot be marked done by mistake.
+  const visitDay = dayOf(event.start_at, tz);
+  const notYet = visitDay > todayIn(tz);
+  const statusActions = isAppointment && event.can_edit ? (STATUS_FLOW[event.status] ?? []).filter((a) => (boot?.status_actions.includes(a.action) ?? true) && !(notYet && ['check_in', 'start', 'complete', 'no_show'].includes(a.action))) : [];
   const primary = statusActions.find((a) => a.primary);
   const writable = (boot?.calendars ?? []).filter((c) => c.id !== event.calendar_id && (c.level === 'edit' || c.level === 'manage' || c.is_mine) && c.type !== 'external' && c.type !== 'holiday');
   const guestEmails = (event.attendees ?? []).map((a) => a.email).filter(Boolean) as string[];

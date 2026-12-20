@@ -9,7 +9,7 @@ import { initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { lookup, useBootstrap } from './api';
 import { cv, cx, PALETTE, toHex } from './dyncss';
-import { clock, zoneOptions, type Day, type TimeFormat } from './time';
+import { addDays, clock, instantAt, minuteOf, zoneOptions, type Day, type TimeFormat } from './time';
 import type { HoursBlock, Reminder, StaffInfo, WeekHours } from './types';
 
 export function ColorDot({ color, className }: { color: string | null | undefined; className?: string }) {
@@ -46,12 +46,12 @@ export function StatusTag({ status }: { status: string | null | undefined }) {
 }
 
 /** Pick people from the agency. */
-export function StaffSelect({ value, onChange, multiple, placeholder = 'Choose staff', allowClear = true, exclude, id, disabled, className }: { value?: string | string[] | null; onChange?: (value: never) => void; multiple?: boolean; placeholder?: string; allowClear?: boolean; exclude?: string[]; id?: string; disabled?: boolean; className?: string }) {
+export function StaffSelect({ value, onChange, multiple, placeholder = 'Choose staff', allowClear = true, exclude, id, disabled, className, ariaLabel }: { value?: string | string[] | null; onChange?: (value: never) => void; multiple?: boolean; placeholder?: string; allowClear?: boolean; exclude?: string[]; id?: string; disabled?: boolean; className?: string; ariaLabel?: string }) {
   const { data } = useBootstrap();
   const options = (data?.staff ?? []).filter((s) => !exclude?.includes(s.id)).map((s) => ({ value: s.id, label: s.name, person: s }));
   return (
     <Select
-      id={id} disabled={disabled} className={className ?? 'ss-full'} mode={multiple ? 'multiple' : undefined} value={value ?? undefined} onChange={(v) => onChange?.((v ?? (multiple ? [] : null)) as never)} allowClear={allowClear} placeholder={placeholder}
+      id={id} aria-label={ariaLabel ?? placeholder} disabled={disabled} className={className ?? 'ss-full'} mode={multiple ? 'multiple' : undefined} value={value ?? undefined} onChange={(v) => onChange?.((v ?? (multiple ? [] : null)) as never)} allowClear={allowClear} placeholder={placeholder}
       showSearch={{ optionFilterProp: 'label' }} options={options} maxTagCount="responsive"
       optionRender={(o) => <Space size={8}><StaffAvatar person={(o.data as { person: StaffInfo }).person} size={20} /><span>{o.label}</span>{(o.data as { person: StaffInfo }).person.title && <Typography.Text type="secondary">{(o.data as { person: StaffInfo }).person.title}</Typography.Text>}</Space>}
     />
@@ -59,7 +59,8 @@ export function StaffSelect({ value, onChange, multiple, placeholder = 'Choose s
 }
 
 /** Type-ahead on any record type (members by name or record number, programs, sites…). */
-export function RecordSelect({ object, value, onChange, label, placeholder, filters, id, disabled, multiple, labels, onLabel }: {
+export function RecordSelect({ object, value, onChange, label, placeholder, filters, id, disabled, multiple, labels, onLabel, ariaLabel }: {
+  ariaLabel?: string;
   object: string; value?: string | string[] | null; onChange?: (value: never) => void; label?: string | null; placeholder?: string; filters?: Array<{ field: string; op: string; value?: unknown }>;
   id?: string; disabled?: boolean; multiple?: boolean; labels?: Record<string, string | null | undefined>; onLabel?: (id: string, name: string) => void;
 }) {
@@ -69,14 +70,15 @@ export function RecordSelect({ object, value, onChange, label, placeholder, filt
   useEffect(() => { const t = window.setTimeout(() => setTerm(search.trim()), 200); return () => window.clearTimeout(t); }, [search]);
   const { data, isFetching } = useQuery({ queryKey: ['cal', 'lookup', object, term, filters], queryFn: () => lookup(object, term, filters), staleTime: 30_000 });
   const options = useMemo(() => {
-    const found = (data?.options ?? []).map((o) => ({ value: o.id, label: o.name }));
+    const found = (data?.options ?? []).map((o) => ({ value: o.id, label: o.name, subtitle: o.subtitle ?? null }));
     const ids = (Array.isArray(value) ? value : value ? [value] : []).filter((v) => !found.some((f) => f.value === v));
     return [...ids.map((v) => ({ value: v, label: known[v] ?? labels?.[v] ?? (v === value ? label : null) ?? 'Loading…' })), ...found];
   }, [data, value, label, labels, known]);
   return (
     <Select
-      id={id} disabled={disabled} className="ss-full" mode={multiple ? 'multiple' : undefined} value={value ?? undefined} allowClear placeholder={placeholder ?? 'Type to search'}
-      showSearch={{ filterOption: false, onSearch: setSearch }} loading={isFetching} options={options} notFoundContent={isFetching ? 'Searching…' : term ? 'No matches' : 'Type to search'}
+      id={id} aria-label={ariaLabel ?? placeholder ?? label ?? 'Search'} disabled={disabled} className="ss-full" mode={multiple ? 'multiple' : undefined} value={value ?? undefined} allowClear placeholder={placeholder ?? 'Type to search'}
+      showSearch={{ filterOption: false, onSearch: setSearch }} loading={isFetching} options={options}
+      optionRender={(o) => <span className="cal-option"><span>{o.label}</span>{(o.data as { subtitle?: string | null }).subtitle && <Typography.Text type="secondary" className="cal-option-sub">{(o.data as { subtitle?: string | null }).subtitle}</Typography.Text>}</span>} notFoundContent={isFetching ? 'Searching…' : term ? 'No matches' : 'Type to search'}
       onChange={(v, picked) => {
         const list = (Array.isArray(picked) ? picked : picked ? [picked] : []) as Array<{ value: string; label: string }>;
         setKnown((k) => ({ ...k, ...Object.fromEntries(list.map((p) => [p.value, p.label])) }));
@@ -101,16 +103,18 @@ const parseClock = (text: string): number | null => {
   return h * 60 + mi;
 };
 /** A time of day in minutes after midnight. Pick from the list or type one ("2:30p", "14:30"). */
-export function TimeSelect({ value, onChange, format, step = 15, from, id, disabled, label }: { value: number; onChange: (minutes: number) => void; format: TimeFormat; step?: number; from?: number; id?: string; disabled?: boolean; label: string }) {
+export function TimeSelect({ value, onChange, format, step = 15, from, id, disabled, label, day, tz }: { value: number; onChange: (minutes: number) => void; format: TimeFormat; step?: number; from?: number; id?: string; disabled?: boolean; label: string; day?: Day; tz?: string }) {
   const [text, setText] = useState<string | null>(null);
   const options = useMemo(() => {
     const out: Array<{ value: string; label: ReactNode }> = [];
     for (let m = from !== undefined ? from + step : 0; m < (from !== undefined ? from + 1440 : 1440); m += step) {
+      // Leave out clock times that do not exist that day (the hour skipped when daylight saving starts).
+      if (day && tz) { const d = m >= 1440 ? addDays(day, 1) : day; if (minuteOf(instantAt(d, m % 1440, tz), tz) !== m % 1440) continue; }
       const span = from !== undefined ? m - from : 0;
-      out.push({ value: clock(m, format), label: from !== undefined ? <span>{clock(m, format)} <Typography.Text type="secondary">({span < 60 ? `${span} min` : `${Math.round((span / 60) * 100) / 100} hr`})</Typography.Text></span> : clock(m, format) });
+      out.push({ value: clock(m, format), label: from !== undefined ? <span>{clock(m, format)} <Typography.Text type="secondary">({span < 60 ? `${span} min` : `${Math.round((span / 60) * 100) / 100} hr`}{m >= 1440 ? ', next day' : ''})</Typography.Text></span> : clock(m, format) });
     }
     return out;
-  }, [format, step, from]);
+  }, [format, step, from, day, tz]);
   const commit = (raw: string) => { const parsed = parseClock(raw); setText(null); if (parsed !== null) onChange(from !== undefined && parsed <= from % 1440 && from < 1440 ? parsed + (parsed < from ? 1440 : 0) : parsed); };
   return <AutoComplete id={id} disabled={disabled} aria-label={label} className="cal-time-select" value={text ?? clock(value, format)} options={options} onChange={(v) => setText(v)} onSelect={(v) => commit(String(v))} onBlur={() => { if (text !== null) commit(text); }} popupMatchSelectWidth={170} />;
 }

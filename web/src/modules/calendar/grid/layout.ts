@@ -26,6 +26,41 @@ export interface Placed<T> {
  * column's midnight (end exclusive). Very short entries are treated as at least `minLength` minutes
  * long so their titles stay readable and they do not sit on top of the next entry.
  */
+export interface Overflow<T> { start: number; end: number; items: T[] }
+
+/**
+ * Like layoutColumn, but when a cluster needs more than maxLanes side by side, only the first
+ * maxLanes - 1 lanes are drawn and the rest are gathered into an overflow ("+N") for that cluster,
+ * so entries never shrink to unreadable slivers.
+ */
+export function layoutColumnCapped<T>(items: T[], span: (item: T) => Span, maxLanes: number, minLength = 20): { placed: Array<Placed<T>>; overflow: Array<Overflow<T>> } {
+  const all = layoutColumn(items, span, minLength);
+  const placed: Array<Placed<T>> = [];
+  const groups = new Map<string, Overflow<T>>();
+  // Lanes are numbered per cluster; group by the cluster's lane count and overlap to find each cluster.
+  const clusters: Array<{ start: number; end: number; members: Array<Placed<T>> }> = [];
+  for (const p of all) {
+    const s = span(p.item); const end = Math.max(s.end, s.start + minLength);
+    const c = clusters.find((x) => x.start < end && s.start < x.end && x.members[0]!.lanes === p.lanes);
+    if (c) { c.members.push(p); c.start = Math.min(c.start, s.start); c.end = Math.max(c.end, end); } else clusters.push({ start: s.start, end, members: [p] });
+  }
+  for (const c of clusters) {
+    const lanes = c.members[0]!.lanes;
+    if (lanes <= maxLanes) { placed.push(...c.members); continue; }
+    const keep = Math.max(1, maxLanes - 1);
+    const width = 1000 / maxLanes;
+    for (const p of c.members) {
+      if (p.lane < keep) placed.push({ ...p, lanes: maxLanes, spanLanes: 1, left: Math.round(p.lane * width), width: Math.round(width) });
+      else {
+        const key = `${c.start}-${c.end}`;
+        const g = groups.get(key) ?? { start: c.start, end: c.end, items: [] };
+        g.items.push(p.item); groups.set(key, g);
+      }
+    }
+  }
+  return { placed, overflow: [...groups.values()] };
+}
+
 export function layoutColumn<T>(items: T[], span: (item: T) => Span, minLength = 20): Array<Placed<T>> {
   const rows = items
     .map((item) => { const s = span(item); return { item, start: s.start, end: Math.max(s.end, s.start + minLength) }; })

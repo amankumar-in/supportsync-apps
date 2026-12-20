@@ -335,10 +335,15 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
   if (filters.length) where.push(`(${filters.join(options.match === 'or' ? ' or ' : ' and ')})`);
   const q = options.q?.trim();
   if (q) {
-    const like = sql.p(`%${escapeLike(q)}%`);
-    const searchable = object.fields.filter((f) => f.searchable && !f.sensitive).map((f) => `${columnExpr(f)}::text ilike ${like}`);
-    searchable.push(`${nameExpr(object.base)} ilike ${like}`);
-    where.push(`(${searchable.join(' or ')})`);
+    // Every word must match some searchable field, in any order: "eli brooks", "Brooks, Eli" and
+    // "brooks eli" all find ZZTEST Eli Brooks. Commas and extra spaces are ignored.
+    const words = q.split(/[\s,]+/).map((w) => w.trim()).filter(Boolean).slice(0, 8);
+    const fields = object.fields.filter((f) => f.searchable && !f.sensitive).map((f) => `${columnExpr(f)}::text`);
+    fields.push(nameExpr(object.base));
+    for (const word of words) {
+      const like = sql.p(`%${escapeLike(word)}%`);
+      where.push(`(${fields.map((f) => `${f} ilike ${like}`).join(' or ')})`);
+    }
   }
   return where.join(' and ');
 }
@@ -462,11 +467,14 @@ export async function lookupSearch(ctx: Ctx, key: string, q: string, limit = 20,
   // Choosing a linked record only needs its name, so "view" on the target is not required beyond being a member.
   const sql = new Sql();
   const where = whereSql(ctx, object, { q, filters, system }, sql);
-  const rows = await query<{ id: string; name: string | null }>(
-    `select t.id, ${nameExpr(object.base)} as name from ${tableOf(object.base)} t where ${where} order by ${nameExpr(object.base)} asc nulls last limit ${Math.min(limit, 50)}`,
+  // A second line that tells similar names apart: record number and date of birth when the record has them.
+  const extras = ['number', 'date_of_birth'].filter((k) => object.fieldMap.has(k));
+  const rows = await query<{ id: string; name: string | null; number?: string | null; date_of_birth?: string | Date | null }>(
+    `select t.id, ${nameExpr(object.base)} as name${extras.map((k) => `, t."${k}"`).join('')} from ${tableOf(object.base)} t where ${where} order by ${nameExpr(object.base)} asc nulls last limit ${Math.min(limit, 50)}`,
     sql.params,
   );
-  return rows.map((r) => ({ id: r.id, name: r.name ?? 'Untitled' }));
+  const dob = (v: unknown) => { if (!v) return null; const d = typeof v === 'string' ? v.slice(0, 10) : (v as Date).toISOString().slice(0, 10); return `born ${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}/${d.slice(0, 4)}`; };
+  return rows.map((r) => ({ id: r.id, name: r.name ?? 'Untitled', subtitle: [r.number, dob(r.date_of_birth)].filter(Boolean).join(' · ') || null }));
 }
 
 export async function aggregate(ctx: Ctx, key: string, options: ListOptions & { groupBy?: string[]; metric?: string; dateGrain?: 'day' | 'week' | 'month' | 'quarter' | 'year' }) {

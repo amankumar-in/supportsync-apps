@@ -83,8 +83,8 @@ function General() {
         </Space.Compact>
       </Row>
       <Row label="Default length of new entries" htmlFor="set-dur"><Select id="set-dur" className="cal-set-select" value={s.default_duration} onChange={(v) => save({ default_duration: v })} options={[15, 20, 30, 45, 50, 60, 90, 120].map((m) => ({ value: m, label: `${m} minutes` }))} /></Row>
-      <Row label="Time format" htmlFor="set-fmt"><Radio.Group id="set-fmt" value={s.time_format} onChange={(e) => save({ time_format: e.target.value })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} optionType="button" /></Row>
-      <Row label="Week starts on" htmlFor="set-ws"><Radio.Group id="set-ws" value={s.week_start} onChange={(e) => save({ week_start: e.target.value })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} optionType="button" /></Row>
+      <Row label="Time format" htmlFor="set-fmt"><Radio.Group id="set-fmt" value={s.time_format} onChange={(e) => save({ time_format: e.target.value })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} optionType="button" buttonStyle="solid" /></Row>
+      <Row label="Week starts on" htmlFor="set-ws"><Radio.Group id="set-ws" value={s.week_start} onChange={(e) => save({ week_start: e.target.value })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} optionType="button" buttonStyle="solid" /></Row>
       <SwitchRow label="Keyboard shortcuts" help="Single keys such as C to create and T for today. Press ? on the calendar for the full list." checked={s.keyboard_shortcuts} onChange={(on) => save({ keyboard_shortcuts: on })} />
     </Section>
   );
@@ -99,7 +99,7 @@ function ViewOptions() {
       <SwitchRow label="Show weekends" checked={s.show_weekends} onChange={(on) => save({ show_weekends: on })} />
       <SwitchRow label="Show entries you declined" checked={s.show_declined} onChange={(on) => save({ show_declined: on })} />
       <SwitchRow label="Show week numbers" checked={s.show_week_numbers} onChange={(on) => save({ show_week_numbers: on })} />
-      <Row label="Rows per hour" help="How finely the time grid is divided." htmlFor="set-den"><Radio.Group id="set-den" value={s.density} onChange={(e) => save({ density: e.target.value })} options={[{ value: 60, label: '1' }, { value: 30, label: '2' }, { value: 15, label: '4' }]} optionType="button" /></Row>
+      <Row label="Rows per hour" help="How finely the time grid is divided." htmlFor="set-den"><Radio.Group id="set-den" value={s.density} onChange={(e) => save({ density: e.target.value })} options={[{ value: 60, label: '1' }, { value: 30, label: '2' }, { value: 15, label: '4' }]} optionType="button" buttonStyle="solid" /></Row>
     </Section>
   );
 }
@@ -302,7 +302,7 @@ function AddCalendars({ onCreated }: { onCreated: (id: string) => void }) {
         <Section title="Create a calendar" description="For a team, program, site, room or vehicle, or the agency's holidays.">
           <Form form={form} layout="vertical" className="cals-form" initialValues={{ type: 'team', color: '#039be5' }} requiredMark="optional">
             <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Give the calendar a name.' }]}><Input maxLength={120} /></Form.Item>
-            <Form.Item name="type" label="Kind"><Radio.Group options={[{ value: 'team', label: 'Team or program' }, { value: 'resource', label: 'Room or resource' }, { value: 'holiday', label: 'Holidays' }]} optionType="button" /></Form.Item>
+            <Form.Item name="type" label="Kind"><Radio.Group options={[{ value: 'team', label: 'Team or program' }, { value: 'resource', label: 'Room or resource' }, { value: 'holiday', label: 'Holidays' }]} optionType="button" buttonStyle="solid" /></Form.Item>
             <Form.Item name="description" label="Description"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
             <Form.Item name="color" label="Color"><ColorSwatches /></Form.Item>
             <Form.Item name="agency_access" label="Everyone at the agency can"><Select options={AGENCY_ACCESS_OPTIONS} placeholder="See all details" /></Form.Item>
@@ -361,10 +361,11 @@ function AgencyRules() {
   const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'agency-settings'], queryFn: () => cal<AgencySchedulingSettings & { merge_fields: string[]; lists: Array<{ key: string; label: string }> }>('/api/calendar/settings/agency') });
   const save = async (patch: Partial<AgencySchedulingSettings>) => { await track(cal('/api/calendar/settings/agency', { method: 'PUT', json: patch })); void refetch(); };
   const [lang, setLang] = useState('en');
-  const languages = useMemo(() => Object.keys(data?.reminder_templates ?? { en: {} }), [data]);
+  const languages = useMemo(() => Object.keys(data?.reminder_templates ?? {}), [data]);
   if (isPending) return <Loading />;
   if (error) return <Failed error={error} retry={() => void refetch()} />;
-  const d = data!;
+  // Older agencies may have no saved values for some of these; fall back to empty ones.
+  const d = { ...data!, reminder_templates: data!.reminder_templates ?? {}, merge_fields: data!.merge_fields ?? [], not_confirmed: data!.not_confirmed ?? [], lists: data!.lists ?? [], notify_member: data!.notify_member ?? { created: false, changed: false, cancelled: false }, member_reminders: data!.member_reminders ?? [] };
   const unconfirmed = (key: string) => (d.not_confirmed.includes(key) ? <Tag color="gold">Proposed default, not confirmed</Tag> : null);
   const tpl = d.reminder_templates[lang] ?? {};
   const setTpl = (patch: Record<string, string>) => void save({ reminder_templates: { ...d.reminder_templates, [lang]: { ...tpl, ...patch } } });

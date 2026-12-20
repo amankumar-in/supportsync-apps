@@ -19,7 +19,12 @@ export const auth = betterAuth({
     // A reset link works once and for 30 minutes. The email goes through the agency's outbox, like
     // every other message, so it is logged and sent by the messaging module.
     resetPasswordTokenExpiresIn: 30 * 60,
-    sendResetPassword: async ({ user, url }) => {
+    sendResetPassword: async ({ user, url, token }) => {
+      // Only the newest link works: earlier ones for this person stop working.
+      await query(`delete from verification where value = $1 and identifier like 'reset-password:%' and identifier <> $2`, [user.id, `reset-password:${token}`]);
+      // At most three reset emails an hour per person, whoever asks.
+      const [recent] = await query<{ n: number }>(`select count(*)::int as n from outbox_message where user_id = $1 and kind = 'password_reset' and created_at > now() - interval '1 hour'`, [user.id]);
+      if ((recent?.n ?? 0) >= 3) return;
       const [membership] = await query<{ agency_id: string; name: string }>(`select m.agency_id, a.name from membership m join agency a on a.id = m.agency_id where m.user_id = $1 order by m.status = 'active' desc, m.created_at limit 1`, [user.id]);
       if (!membership) return;
       await query(
@@ -28,6 +33,13 @@ export const auth = betterAuth({
       );
     },
   },
+  // Limits per network address: sign-in attempts and reset requests cannot be repeated rapidly.
+  rateLimit: {
+    enabled: true,
+    window: 60,
+    max: 100,
+    customRules: { '/sign-in/email': { window: 60, max: 10 }, '/request-password-reset': { window: 3600, max: 5 }, '/reset-password': { window: 600, max: 10 } },
+  },
   session: {
     // Health records: every session also ends 12 hours after sign-in and after 30 minutes without the
     // person using the app. Both limits are enforced in auth/sessions.ts on every signed-in request,
@@ -35,7 +47,8 @@ export const auth = betterAuth({
     expiresIn: 60 * 60 * 12,
     updateAge: 60 * 5,
   },
-  advanced: { database: { generateId: () => crypto.randomUUID() } },
+  // Behind Cloudflare and Coolify's proxy the visitor's address arrives in these headers.
+  advanced: { database: { generateId: () => crypto.randomUUID() }, ipAddress: { ipAddressHeaders: ['cf-connecting-ip', 'x-forwarded-for', 'x-real-ip'] } },
 });
 
 export type Auth = typeof auth;

@@ -31,8 +31,10 @@ export function IdleGuard() {
   return (
     <Modal open={left !== null} closable={false} maskClosable={false} keyboard={false} title="Are you still there?" footer={<Button type="primary" onClick={stay} autoFocus>Stay signed in</Button>} destroyOnHidden>
       <Typography.Paragraph>
-        For privacy, you will be signed out in <strong className="ss-num" aria-live="polite">{minutes}:{String(seconds).padStart(2, '0')}</strong> because the app has not been used for a while. Anything not saved yet may be lost.
+        For privacy, you will be signed out in <strong className="ss-num">{minutes}:{String(seconds).padStart(2, '0')}</strong> because the app has not been used for a while. Anything not saved yet may be lost.
       </Typography.Paragraph>
+      {/* Screen readers hear this twice: when the warning opens and when 30 seconds are left, not every second. */}
+      <span className="ss-sr-only" role="status" aria-live="assertive">{left === null ? '' : left > 30 ? 'You will be signed out in two minutes unless you choose Stay signed in.' : 'Thirty seconds left before you are signed out.'}</span>
     </Modal>
   );
 }

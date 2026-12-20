@@ -433,7 +433,10 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
         unitBudget.committed += these;
       }
     }
-    for (const w of found) out.push(c.occurrence ? { ...w, occurrence: c.occurrence } : w);
+    // Meetings and other internal events only warn about double bookings. Working hours, holidays,
+    // time off, buffers, limits and authorizations are about visits with members.
+    const relevant = c.kind === 'appointment' ? found : found.filter((w) => ['staff_double_booked', 'room_double_booked', 'member_double_booked', 'room_over_capacity'].includes(w.code));
+    for (const w of relevant) out.push(c.occurrence ? { ...w, occurrence: c.occurrence } : w);
   }
   if (type && first.kind === 'appointment') {
     if (type.requires_authorization && !first.authorization_id) out.push({ code: 'authorization', message: `"${type.name}" needs a service authorization, and none is linked.` });
