@@ -1,12 +1,14 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { IDLE_MINUTES, MAX_HOURS } from '../auth/sessions.js';
+import { publicBaseUrl } from '../modules/scheduling/access.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { auth } from '../auth/auth.js';
 import { query } from '../db/client.js';
 import { now } from '../lib/clock.js';
-import { assertCan, isUuid, requireMember } from '../lib/context.js';
+import { assertCan, isUuid, requireMember, requireUser } from '../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { tableOf } from '../platform/ddl.js';
@@ -38,6 +40,12 @@ export async function setupRoutes(app: FastifyInstance) {
     );
     await audit({ agencyId: current.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: 'Changed agency details', ip: ctx.ip });
     return { ok: true };
+  });
+
+  // The signed-in person's session: also used by the web app to record activity after "Stay signed in".
+  app.get('/api/session', async (request) => {
+    const user = await requireUser(request);
+    return { ok: true, user_id: user.id, idle_minutes: IDLE_MINUTES, max_hours: MAX_HOURS };
   });
 
   // ----- People -----
@@ -109,6 +117,19 @@ export async function setupRoutes(app: FastifyInstance) {
     await query(`update invitation set accepted_at = $2 where id = $1`, [inv.id, at]);
     await audit({ agencyId: inv.agency_id, userId: user.id, userName: body.name ?? inv.name, action: 'setup', summary: 'Accepted invitation' });
     return { ok: true, email: inv.email };
+  });
+
+  // An administrator sends someone a password reset link (they choose the new password themselves).
+  app.post<{ Params: { id: string } }>('/api/setup/users/:id/reset-password', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.users');
+    const body = z.object({ signOutEverywhere: z.boolean().default(true) }).parse(request.body ?? {});
+    const [target] = await query<{ user_id: string; email: string; name: string }>(`select m.user_id, u.email, u.name from membership m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
+    if (!target) throw notFound('Person');
+    await auth.api.requestPasswordReset({ body: { email: target.email, redirectTo: `${publicBaseUrl()}/reset-password` } });
+    if (body.signOutEverywhere) await query(`delete from session where user_id = $1`, [target.user_id]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Sent a password reset link to ${target.name}${body.signOutEverywhere ? ' and signed them out everywhere' : ''}`, ip: ctx.ip });
+    return { ok: true, email: target.email };
   });
 
   app.patch<{ Params: { id: string } }>('/api/setup/users/:id', async (request) => {

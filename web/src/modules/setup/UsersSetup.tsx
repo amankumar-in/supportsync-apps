@@ -1,4 +1,4 @@
-import { CopyOutlined, DeleteOutlined, PlusOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
+import { CopyOutlined, DeleteOutlined, KeyOutlined, PlusOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Card, Drawer, Form, Input, Modal, Select, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
@@ -47,6 +47,12 @@ export function UsersSetup() {
     okText: status === 'deactivated' ? 'Deactivate' : 'Reactivate', okButtonProps: { danger: status === 'deactivated' },
     onOk: async () => { try { await api(`/api/setup/users/${user.id}`, { method: 'PATCH', json: { status } }); await reload(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not change.'); } },
   });
+  const sendReset = (user: UserRow) => modal.confirm({
+    title: `Send ${user.name} a password reset link?`,
+    content: `An email goes to ${user.email} with a link that works once, for 30 minutes. They choose the new password themselves; you never see it. They are also signed out everywhere now.`,
+    okText: 'Send link',
+    onOk: async () => { try { await api(`/api/setup/users/${user.id}/reset-password`, { json: { signOutEverywhere: true } }); message.success(`Reset link sent to ${user.email}`); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not send the link.'); } },
+  });
   const addTeam = async (values: { name: string; leadUserId?: string }) => { await api('/api/setup/teams', { json: values }); setTeamOpen(false); await refresh(); message.success('Team added'); };
   const removeTeam = (id: string, name: string) => modal.confirm({ title: `Delete the team “${name}”?`, content: 'People in it stay; they just no longer belong to a team.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/setup/teams/${id}`, { method: 'DELETE' }); await reload(); } });
 
@@ -72,6 +78,7 @@ export function UsersSetup() {
                 { title: '', key: 'actions', fixed: 'right', render: (_, row) => (
                   <Space>
                     <Button size="small" onClick={() => { setEditing(row); form.setFieldsValue({ roleId: row.role_id, teamId: row.team_id, supervisorUserId: row.supervisor_user_id, title: row.title, credentials: row.credentials, npi: row.npi, phone: row.phone, staffClassification: row.staff_classification }); }}>Edit</Button>
+                    {row.status === 'active' && <Tooltip title="Send a password reset link"><Button size="small" icon={<KeyOutlined />} aria-label={`Send ${row.name} a password reset link`} onClick={() => sendReset(row)} /></Tooltip>}
                     {row.user_id !== meta.user.id && (row.status === 'active'
                       ? <Tooltip title="Deactivate"><Button size="small" danger icon={<StopOutlined />} aria-label={`Deactivate ${row.name}`} onClick={() => setStatus(row, 'deactivated')} /></Tooltip>
                       : <Button size="small" onClick={() => setStatus(row, 'active')}>Reactivate</Button>)}

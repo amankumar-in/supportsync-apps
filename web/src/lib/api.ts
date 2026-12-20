@@ -1,4 +1,5 @@
 import { API_URL } from '../config';
+import { activityHeader, signInUrl } from './activity';
 
 const AGENCY_KEY = 'supportsync.agencyId';
 export const activeAgency = {
@@ -20,7 +21,7 @@ export class ApiError extends Error {
 
 function headers(json: boolean, extra?: HeadersInit): HeadersInit {
   const agencyId = activeAgency.get();
-  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(agencyId ? { 'x-agency-id': agencyId } : {}), ...extra };
+  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(agencyId ? { 'x-agency-id': agencyId } : {}), ...activityHeader(), ...extra };
 }
 
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
@@ -40,7 +41,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
-      location.assign(`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`);
+      location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
     }
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? []);
   }

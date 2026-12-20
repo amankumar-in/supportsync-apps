@@ -1,3 +1,4 @@
+import { checkSession } from '../auth/sessions.js';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
 import { auth } from '../auth/auth.js';
@@ -30,6 +31,8 @@ export const isUuid = (value: unknown): value is string => typeof value === 'str
 export async function requireUser(request: FastifyRequest): Promise<SessionUser> {
   const result = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!result) throw unauthenticated();
+  const verdict = await checkSession(result.session, request.headers['x-activity-at']);
+  if (!verdict.ok) throw new HttpError(401, verdict.code, verdict.message);
   return result.user;
 }
 

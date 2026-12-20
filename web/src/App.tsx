@@ -7,6 +7,7 @@ import { buildTheme } from './theme';
 import './console/staff';
 import './portal/staff';
 
+import { IdleGuard } from './lib/IdleGuard';
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
 const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
@@ -15,6 +16,8 @@ const PublicSignPage = lazy(() => import('./modules/documents/sign/PublicSignPag
 const AcceptInvitePage = lazy(() => import('./pages/AcceptInvitePage').then((m) => ({ default: m.AcceptInvitePage })));
 const BookingPublicPage = lazy(() => import('./modules/calendar/public/BookingPublicPage').then((m) => ({ default: m.BookingPublicPage })));
 const AppointmentPublicPage = lazy(() => import('./modules/calendar/public/AppointmentPublicPage').then((m) => ({ default: m.AppointmentPublicPage })));
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
 const PublicFormPage = lazy(() => import('./modules/clinical/forms/PublicFormPage').then((m) => ({ default: m.PublicFormPage })));
 const OfferPublicPage = lazy(() => import('./modules/calendar/public/OfferPublicPage').then((m) => ({ default: m.OfferPublicPage })));
 const PublicSite = lazy(() => import('./public/PublicSite').then((m) => ({ default: m.PublicSite })));
@@ -59,6 +62,7 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   }
   return (
     <MetaProvider meta={data}>
+      <IdleGuard />
       <AppShell appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} />
     </MetaProvider>
   );
@@ -88,6 +92,8 @@ export function App() {
             <Route path="/appointment/:token" element={<AppointmentPublicPage />} />
             <Route path="/offer/:token" element={<OfferPublicPage />} />
             <Route path="/form/:token" element={<PublicFormPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/welcome" element={<PublicSite />} />
             <Route path="/demo/*" element={<PublicSite />} />
             <Route path="/console/*" element={<ConsoleApp />} />

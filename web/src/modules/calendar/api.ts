@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useMemo } from 'react';
 import { API_URL } from '../../config';
 import { activeAgency, ApiError } from '../../lib/api';
+import { activityHeader, signInUrl } from '../../lib/activity';
 import type { ActionResult, Bootstrap, CalEvent, CalSettings, EventsResult, SavedFilters, SeriesInfo, Warning } from './types';
 
 /** A save the server held back because of scheduling warnings (409 schedule_conflict). */
@@ -16,7 +17,7 @@ export async function cal<T>(path: string, init: { method?: string; json?: unkno
   try {
     response = await fetch(`${API_URL}${path}`, {
       credentials: 'include', method: init.method ?? (init.json !== undefined ? 'POST' : 'GET'), signal: init.signal,
-      headers: { ...(init.json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(agency ? { 'x-agency-id': agency } : {}) },
+      headers: { ...(init.json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(agency ? { 'x-agency-id': agency } : {}), ...activityHeader() },
       ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
     });
   } catch (error) {
@@ -26,7 +27,7 @@ export async function cal<T>(path: string, init: { method?: string; json?: unkno
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    if (response.status === 401 && !location.pathname.startsWith('/sign-in')) location.assign(`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`);
+    if (response.status === 401 && !location.pathname.startsWith('/sign-in')) location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
     if (response.status === 409 && body?.code === 'schedule_conflict') throw new ConflictError(body.message, body.warnings ?? [], body.can_override !== false);
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? []);
   }
