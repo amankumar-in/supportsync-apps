@@ -3,13 +3,13 @@ export function BrandMark({ className }: { className?: string }) {
   return <img src="/brand/mark-reversed.svg" alt="" className={className} />;
 }
 
-/** tone "auto" follows light and dark mode: the navy logo on light pages, the white one on dark. */
+/** tone "auto" follows light and dark mode: the navy logo on light pages, the white one on dark. The hidden one is display:none, so screen readers announce only the visible one. */
 export function BrandLogo({ tone, className }: { tone: 'default' | 'reversed' | 'auto'; className?: string }) {
   if (tone === 'auto') {
     return (
       <span className={['ss-logo-auto', className].filter(Boolean).join(' ')}>
         <img src="/brand/logo.svg" alt="SupportSync" className="ss-logo-on-light" />
-        <img src="/brand/logo-reversed.svg" alt="" aria-hidden="true" className="ss-logo-on-dark" />
+        <img src="/brand/logo-reversed.svg" alt="SupportSync" className="ss-logo-on-dark" />
       </span>
     );
   }

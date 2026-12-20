@@ -333,14 +333,14 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 /* Status: a colored dot and plain words, readable in light and dark. */
 .ant-tag { border-color: transparent; font-weight: 500; border-radius: 4px; }
 .ant-tag:is(.ant-tag-green, .ant-tag-success, .ant-tag-blue, .ant-tag-processing, .ant-tag-gold, .ant-tag-warning, .ant-tag-orange, .ant-tag-red, .ant-tag-error, .ant-tag-volcano, .ant-tag-cyan, .ant-tag-purple, .ant-tag-geekblue, .ant-tag-magenta, .ant-tag-lime)::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
-.ant-tag:is(.ant-tag-green, .ant-tag-success) { color: #1f5f39; background: #e5f1e9; }
-.ant-tag:is(.ant-tag-gold, .ant-tag-warning, .ant-tag-orange) { color: #7a4a05; background: #fbf0dc; }
-.ant-tag:is(.ant-tag-red, .ant-tag-error, .ant-tag-volcano) { color: #9a2a1b; background: #fbe8e4; }
-.ant-tag:is(.ant-tag-blue, .ant-tag-processing, .ant-tag-geekblue) { color: #1d4578; background: #e6eef8; }
-:root[data-theme='dark'] .ant-tag:is(.ant-tag-green, .ant-tag-success) { color: #8fd3a6; background: #15281d; }
-:root[data-theme='dark'] .ant-tag:is(.ant-tag-gold, .ant-tag-warning, .ant-tag-orange) { color: #f0c37a; background: #2b2110; }
-:root[data-theme='dark'] .ant-tag:is(.ant-tag-red, .ant-tag-error, .ant-tag-volcano) { color: #f3a093; background: #2e1714; }
-:root[data-theme='dark'] .ant-tag:is(.ant-tag-blue, .ant-tag-processing, .ant-tag-geekblue) { color: #9fc0ec; background: #142338; }
+.ant-tag:is(.ant-tag-green, .ant-tag-success) { color: #1f5f39 !important; background: #e5f1e9 !important; }
+.ant-tag:is(.ant-tag-gold, .ant-tag-warning, .ant-tag-orange) { color: #7a4a05 !important; background: #fbf0dc !important; }
+.ant-tag:is(.ant-tag-red, .ant-tag-error, .ant-tag-volcano) { color: #9a2a1b !important; background: #fbe8e4 !important; }
+.ant-tag:is(.ant-tag-blue, .ant-tag-processing, .ant-tag-geekblue) { color: #1d4578 !important; background: #e6eef8 !important; }
+:root[data-theme='dark'] .ant-tag:is(.ant-tag-green, .ant-tag-success) { color: #8fd3a6 !important; background: #15281d !important; }
+:root[data-theme='dark'] .ant-tag:is(.ant-tag-gold, .ant-tag-warning, .ant-tag-orange) { color: #f0c37a !important; background: #2b2110 !important; }
+:root[data-theme='dark'] .ant-tag:is(.ant-tag-red, .ant-tag-error, .ant-tag-volcano) { color: #f3a093 !important; background: #2e1714 !important; }
+:root[data-theme='dark'] .ant-tag:is(.ant-tag-blue, .ant-tag-processing, .ant-tag-geekblue) { color: #9fc0ec !important; background: #142338 !important; }
 
 /* Buttons: firmer labels. */
 .ant-btn { font-weight: 500; }
