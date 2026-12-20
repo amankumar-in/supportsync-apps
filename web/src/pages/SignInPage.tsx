@@ -7,8 +7,8 @@ import { AuthLayout } from './AuthLayout';
 
 /** Why the person was sent back here. The codes come from the server's automatic sign-out (auth/sessions.ts). */
 const SIGNED_OUT: Record<string, string> = {
-  session_idle: 'For privacy, you were signed out after 30 minutes without activity. Sign in to pick up where you left off.',
-  session_expired: 'For privacy, you were signed out 12 hours after signing in. Sign in again to continue.',
+  session_idle: 'Your session expired after 30 minutes of inactivity. Sign in again to continue.',
+  session_expired: 'Your session reached its 12-hour limit. Sign in again to continue.',
 };
 
 export function SignInPage() {
@@ -37,7 +37,7 @@ export function SignInPage() {
   return (
     <AuthLayout>
       <h1 className="ss-auth-title">Sign in</h1>
-      <p className="ss-auth-lede">Use the work email your agency set up for you.</p>
+      <p className="ss-auth-lede">Sign in with your organization email address.</p>
       {notice && !error && <Alert type="info" showIcon title={notice} className="ss-gap-bottom" />}
       {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}
       <Form layout="vertical" onFinish={submit} requiredMark={false} autoComplete="on" className="ss-auth-form">
@@ -52,7 +52,7 @@ export function SignInPage() {
         </div>
         <Button type="primary" htmlType="submit" block size="large" loading={busy}>Sign in</Button>
       </Form>
-      <p className="ss-auth-note">New to your agency? Your administrator will email you an invitation.</p>
+      <p className="ss-auth-note">Need an account? Ask your organization’s SupportSync administrator to send you an invitation.</p>
     </AuthLayout>
   );
 }

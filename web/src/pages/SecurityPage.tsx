@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { BrandLogo } from '../shell/Brand';
 
-/** Public page: how SupportSync protects member information. Only controls that exist in the product are listed here. */
+/** Public page: SupportSync's security controls. Lists only controls that exist in the product today. */
 export function SecurityPage() {
   return (
     <div className="ss-doc">
@@ -11,24 +11,25 @@ export function SecurityPage() {
       </header>
       <main className="ss-doc-body">
         <h1>Security</h1>
-        <p className="ss-doc-lede">How SupportSync protects the member information your agency keeps in it.</p>
+        <p className="ss-doc-lede">Technical safeguards SupportSync applies to protected health information (PHI).</p>
 
-        <h2>Each agency’s records are kept apart</h2>
-        <p>Every record belongs to one agency. Searches, lists, reports and exports only ever return records from the agency you are signed in to.</p>
+        <h2>Tenant isolation</h2>
+        <p>Every record is scoped to a single organization. Search, list views, reports and exports return only records belonging to the organization the user is signed in to.</p>
 
-        <h2>People see only what their role allows</h2>
-        <p>Your administrator gives each person a role. The role decides which kinds of records they can open, change or delete, and whether they see all records, their team’s, or only their own. Sensitive details are hidden from anyone whose role doesn’t include them.</p>
+        <h2>Role-based access control</h2>
+        <p>Administrators assign each user a role. Roles set create, read, update and delete permissions per record type, and record-level visibility (all records, team records or owned records only). Fields marked sensitive are masked for roles without the corresponding permission.</p>
 
-        <h2>Opening a member’s record is logged</h2>
-        <p>When someone opens a record that holds health information, SupportSync records who opened it, when, and from where. Changes to records are logged with the old and new values.</p>
+        <h2>Audit logging</h2>
+        <p>Every view of a record containing PHI is logged with the user, timestamp, IP address and browser. Every create, update, delete and restore is logged with field-level before and after values.</p>
 
-        <h2>Sign-in</h2>
-        <p>Accounts are created only by invitation from your agency’s administrator. Passwords must be at least 12 characters.</p>
-        <p>For privacy, SupportSync signs you out after 30 minutes without activity, and every sign-in ends 12 hours after it started, however busy you are.</p>
-        <p>If you forget your password, you can ask for a reset link from the sign-in page. The link works once, for 30 minutes. Changing your password signs you out everywhere else.</p>
+        <h2>Session management</h2>
+        <p>Automatic logoff after 30 minutes of inactivity, and an absolute session limit of 12 hours from sign-in (HIPAA Security Rule, 45 CFR 164.312(a)(2)(iii)).</p>
 
-        <h2>Report a concern</h2>
-        <p>If you think someone has seen information they shouldn’t have, tell your agency’s administrator or privacy officer straight away.</p>
+        <h2>Authentication and password policy</h2>
+        <p>Accounts are provisioned by invitation from an organization administrator. Passwords must be at least 12 characters. Password resets use a single-use link that expires after 30 minutes, and a reset revokes all of the user’s active sessions.</p>
+
+        <h2>Reporting a security incident</h2>
+        <p>Report suspected unauthorized access or disclosure of PHI to your organization’s privacy or security officer immediately.</p>
       </main>
     </div>
   );
