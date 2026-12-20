@@ -43,6 +43,8 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     if (response.status === 401 && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
       location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
     }
+    // The agency requires two-step verification and this person has not set it up: send them to set it up.
+    if (response.status === 403 && body?.code === 'two_step_required' && location.pathname !== '/settings/security') location.assign('/settings/security?required=1');
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? []);
   }
   return body as T;

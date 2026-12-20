@@ -23,9 +23,11 @@ export function SignInPage() {
     setBusy(true);
     setError(null);
     try {
-      await api('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password } });
-      client.clear();
+      const result = await api<{ twoFactorRedirect?: boolean }>('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password } });
       const next = params.get('next');
+      // Two-step verification is on: the code is asked for on the next page.
+      if (result && typeof result === 'object' && result.twoFactorRedirect) { navigate(`/sign-in/verify${next ? `?next=${encodeURIComponent(next)}` : ''}`, { replace: true }); return; }
+      client.clear();
       navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : '/', { replace: true });
     } catch (e) {
       setError(e instanceof ApiError && e.status === 401 ? 'That email and password don’t match an account. Check them and try again.' : e instanceof ApiError && e.status === 429 ? 'Too many attempts. Wait a minute, then try again.' : e instanceof Error ? e.message : 'We couldn’t sign you in. Try again.');

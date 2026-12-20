@@ -7,6 +7,7 @@
 import { query } from '../db/client.js';
 import { clockStatus, now } from '../lib/clock.js';
 import { registerDdl } from '../platform/ddl.js';
+import { sessionLimitsFor } from './policy.js';
 
 export const IDLE_MINUTES = 30;
 export const MAX_HOURS = 12;
@@ -16,19 +17,21 @@ registerDdl(`create table if not exists session_activity (session_id text primar
 export type SessionVerdict = { ok: true } | { ok: false; code: 'session_idle' | 'session_expired'; message: string };
 
 /** Decides whether a session may continue, and records the latest use. */
-export async function checkSession(session: { id: string; createdAt: Date | string }, activityHeader: string | string[] | undefined): Promise<SessionVerdict> {
+export async function checkSession(session: { id: string; createdAt: Date | string; userId?: string }, activityHeader: string | string[] | undefined): Promise<SessionVerdict> {
   const at = now();
+  // The agency can only shorten these limits (Admin › Security).
+  const limits = session.userId ? await sessionLimitsFor(session.userId) : { idleMinutes: IDLE_MINUTES, maxHours: MAX_HOURS };
   // Better Auth stamps sessions with the server's own clock; move that onto the corrected clock before comparing.
   const created = fromServerClock(session.createdAt);
-  if (at.getTime() - created.getTime() > MAX_HOURS * 3_600_000) {
+  if (at.getTime() - created.getTime() > limits.maxHours * 3_600_000) {
     await endSession(session.id);
-    return { ok: false, code: 'session_expired', message: `For privacy you were signed out ${MAX_HOURS} hours after signing in. Please sign in again.` };
+    return { ok: false, code: 'session_expired', message: `For privacy you were signed out ${limits.maxHours} hours after signing in. Please sign in again.` };
   }
   const [row] = await query<{ last_active_at: Date }>(`select last_active_at from session_activity where session_id = $1`, [session.id]);
   const last = row ? new Date(row.last_active_at) : created;
-  if (at.getTime() - last.getTime() > IDLE_MINUTES * 60_000) {
+  if (at.getTime() - last.getTime() > limits.idleMinutes * 60_000) {
     await endSession(session.id);
-    return { ok: false, code: 'session_idle', message: `For privacy you were signed out after ${IDLE_MINUTES} minutes without activity. Please sign in again.` };
+    return { ok: false, code: 'session_idle', message: `For privacy you were signed out after ${limits.idleMinutes} minutes without activity. Please sign in again.` };
   }
   const raw = Array.isArray(activityHeader) ? activityHeader[0] : activityHeader;
   const reported = raw ? new Date(raw) : at;
@@ -59,6 +62,19 @@ export async function liveSessions(userId: string): Promise<Array<{ id: string; 
     live.push({ id: r.id, token: r.token, ipAddress: r.ip_address, userAgent: r.user_agent, createdAt: new Date(created).toISOString(), lastActiveAt: new Date(last).toISOString(), expiresAt: new Date(expires).toISOString() });
   }
   return live.sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt));
+}
+
+/** Ends every session a person has (Admin › Users › Sign out everywhere). Returns how many were ended. */
+export async function endAllSessions(userId: string): Promise<number> {
+  const ended = await query<{ id: string }>(`delete from session where user_id = $1 returning id`, [userId]);
+  if (ended.length) await query(`delete from session_activity where session_id = any($1::text[])`, [ended.map((r) => r.id)]);
+  return ended.length;
+}
+
+/** Removes a person's authenticator app and backup codes, so they set up two-step verification again. */
+export async function resetTwoStep(userId: string): Promise<void> {
+  await query(`delete from two_factor where user_id = $1`, [userId]);
+  await query(`update "user" set two_factor_enabled = false where id = $1`, [userId]);
 }
 
 async function endSession(id: string) {

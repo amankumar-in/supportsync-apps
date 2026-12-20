@@ -1,6 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
-import { IDLE_MINUTES, liveSessions, MAX_HOURS } from '../auth/sessions.js';
+import { endAllSessions, IDLE_MINUTES, liveSessions, MAX_HOURS, resetTwoStep } from '../auth/sessions.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
@@ -397,6 +397,62 @@ export async function setupRoutes(app: FastifyInstance) {
     const body = z.record(z.string(), z.unknown()).parse(request.body ?? {});
     delete body.staff_classification;
     await query(`update membership set preferences = preferences || $2::jsonb, updated_at = $3 where id = $1`, [ctx.membership.id, JSON.stringify(body), now()]);
+    return { ok: true };
+  });
+
+  // ----- Admin › Security: policy, sign-in history, signing people out, resetting two-step verification -----
+  app.get('/api/admin/security', async (request) => {
+    const ctx = await requireMember(request);
+    if (!ctx.can('setup.customize') && !ctx.can('setup.users')) throw forbidden();
+    const { policyOf, DEFAULT_POLICY } = await import('../auth/policy.js');
+    const people = await query<{ id: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: Date | null }>(
+      `select u.id, u.two_factor_enabled, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
+              (select max(at) from auth_event e where e.user_id = u.id and e.outcome = 'success') as last_sign_in
+         from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active'`, [ctx.agency.id]).catch(() => []);
+    return { policy: policyOf(ctx.agency as unknown as { settings: Record<string, unknown> }), defaults: DEFAULT_POLICY, people, canEdit: ctx.can('setup.customize') };
+  });
+  app.put('/api/admin/security', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    const { policySchema, policyOf, forgetSessionLimits } = await import('../auth/policy.js');
+    const patch = policySchema.parse(request.body ?? {});
+    const next = { ...policyOf(ctx.agency as unknown as { settings: Record<string, unknown> }), ...patch };
+    await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{security}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
+    forgetSessionLimits();
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed the security policy: ${Object.entries(patch).map(([k, v]) => `${k} ${String(v)}`).join(', ')}`, ip: ctx.ip });
+    return { policy: next };
+  });
+  app.get<{ Querystring: { outcome?: string; userId?: string; before?: string } }>('/api/admin/sign-ins', async (request) => {
+    const ctx = await requireMember(request);
+    if (!ctx.can('setup.users') && !ctx.can('audit.view')) throw forbidden();
+    const params: unknown[] = [ctx.agency.id];
+    let where = '';
+    if (request.query.outcome) { params.push(request.query.outcome); where += ` and e.outcome = $${params.length}`; }
+    if (request.query.userId) { params.push(request.query.userId); where += ` and e.user_id = $${params.length}`; }
+    if (request.query.before) { params.push(request.query.before); where += ` and e.at < $${params.length}::timestamptz`; }
+    const rows = await query(
+      `select e.id, e.at, e.email, e.user_id, u.name as user_name, e.outcome, e.method, e.ip, e.user_agent
+         from auth_event e join membership m on m.user_id = e.user_id and m.agency_id = $1 left join "user" u on u.id = e.user_id
+        where true ${where} order by e.at desc limit 200`, params).catch(() => []);
+    return { events: rows };
+  });
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/sign-out', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.users');
+    const [member] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, request.params.id]);
+    if (!member) throw notFound('User');
+    const ended = await endAllSessions(request.params.id);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Signed ${member.name} out everywhere (${ended} ${ended === 1 ? 'session' : 'sessions'})`, ip: ctx.ip });
+    return { ended };
+  });
+  app.post<{ Params: { id: string } }>('/api/admin/users/:id/reset-two-step', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.users');
+    const [member] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, request.params.id]);
+    if (!member) throw notFound('User');
+    await resetTwoStep(request.params.id);
+    await endAllSessions(request.params.id);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Reset two-step verification for ${member.name}; they set it up again at next sign-in`, ip: ctx.ip });
     return { ok: true };
   });
 

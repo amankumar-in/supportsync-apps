@@ -1,5 +1,9 @@
 import { now } from '../lib/clock.js';
 import { betterAuth } from 'better-auth';
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
+import { policyOf } from './policy.js';
+import { twoFactor } from 'better-auth/plugins';
+import { recordSignIn } from './events.js';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { db, query } from '../db/client.js';
 import * as schema from '../db/schema/auth.js';
@@ -39,7 +43,7 @@ export const auth = betterAuth({
     enabled: true,
     window: 60,
     max: 100,
-    customRules: { '/sign-in/email': { window: 60, max: 10 }, '/request-password-reset': { window: 3600, max: 5 }, '/reset-password': { window: 600, max: 10 } },
+    customRules: { '/sign-in/email': { window: 60, max: 10 }, '/request-password-reset': { window: 3600, max: 5 }, '/reset-password': { window: 600, max: 10 }, '/two-factor/verify-totp': { window: 300, max: 10 }, '/two-factor/verify-backup-code': { window: 300, max: 10 } },
   },
   session: {
     // Health records: every session also ends 12 hours after sign-in and after 30 minutes without the
@@ -47,6 +51,36 @@ export const auth = betterAuth({
     // because Better Auth renews a session whenever requests keep arriving.
     expiresIn: 60 * 60 * 12,
     updateAge: 60 * 5,
+  },
+  // Two-step verification: an authenticator app (TOTP) with one-time backup codes. Agencies can require it (Admin › Security).
+  plugins: [twoFactor({ issuer: 'SupportSync', skipVerificationOnEnable: false })],
+  // Every sign-in attempt, success or failure, goes to the agency's sign-in history (Admin › Security).
+  hooks: {
+    // An agency may require longer passwords than the 12-character minimum (Admin › Security).
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== '/change-password' && ctx.path !== '/reset-password') return;
+      const body = (ctx.body ?? {}) as { newPassword?: string; token?: string };
+      if (typeof body.newPassword !== 'string') return;
+      let userId: string | null = null;
+      if (ctx.path === '/reset-password' && body.token) userId = (await query<{ value: string }>(`select value from verification where identifier = $1`, [`reset-password:${body.token}`]))[0]?.value ?? null;
+      else userId = (await getSessionFromCtx(ctx).catch(() => null))?.user.id ?? null;
+      if (!userId) return;
+      const rows = await query<{ settings: Record<string, unknown> | null }>(`select a.settings from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active'`, [userId]);
+      const min = Math.max(12, ...rows.map((r) => policyOf({ settings: r.settings }).minPasswordLength));
+      if (body.newPassword.length < min) throw new APIError('BAD_REQUEST', { message: `Your agency requires passwords of at least ${min} characters.` });
+    }),
+    after: createAuthMiddleware(async (ctx) => {
+      if (!['/sign-in/email', '/two-factor/verify-totp', '/two-factor/verify-backup-code'].includes(ctx.path)) return;
+      const returned = ctx.context.returned as unknown;
+      const failed = returned instanceof Error || (returned && typeof returned === 'object' && 'status' in returned && typeof (returned as { status: unknown }).status === 'number' && Number((returned as { status: number }).status) >= 400);
+      const body = (ctx.body ?? {}) as { email?: string };
+      const session = ctx.context.newSession;
+      const secondStep = !failed && returned && typeof returned === 'object' && 'twoFactorRedirect' in (returned as object);
+      await recordSignIn({
+        email: body.email ?? session?.user.email ?? null, userId: session?.user.id ?? null, ip: ctx.request?.headers.get('cf-connecting-ip') ?? ctx.request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null, userAgent: ctx.request?.headers.get('user-agent') ?? null,
+        outcome: failed ? 'failed' : secondStep ? 'second_step' : 'success', method: ctx.path === '/sign-in/email' ? 'password' : ctx.path.endsWith('backup-code') ? 'backup_code' : 'authenticator',
+      }).catch(() => undefined);
+    }),
   },
   // Behind Cloudflare and Coolify's proxy the visitor's address arrives in these headers.
   advanced: { database: { generateId: () => crypto.randomUUID() }, ipAddress: { ipAddressHeaders: ['cf-connecting-ip', 'x-forwarded-for', 'x-real-ip'] } },

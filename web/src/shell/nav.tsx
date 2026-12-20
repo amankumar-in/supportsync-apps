@@ -81,8 +81,8 @@ const ADMIN: AdminGroupDef[] = [
   { key: 'data', label: 'Data', icon: <Icons.DatabaseOutlined />, description: 'Record types and fields, picklists, health plan file setup.', pages: [
     { label: 'Record types and fields', path: '/setup/objects', keywords: 'objects custom fields layouts' }, { label: 'Picklists', path: '/setup/lists', keywords: 'dropdown lists values options' }, { label: 'Health plan file setup', path: '/exchange?tab=setup', object: 'exchange_profile', keywords: 'MIF 834 member file return file RTF exchange layouts CenCal' },
   ] },
-  { key: 'security', label: 'Security and compliance', icon: <Icons.SafetyOutlined />, description: 'Audit trail and disclosure log.', pages: [
-    { label: 'Audit trail', path: '/setup/audit', keywords: 'logs history HIPAA access log' }, { label: 'Disclosure log', object: 'disclosure', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures' },
+  { key: 'security', label: 'Security and compliance', icon: <Icons.SafetyOutlined />, description: 'Security policy, two-step verification, sign-in history, audit trail and disclosure log.', pages: [
+    { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Audit trail', path: '/setup/audit', keywords: 'logs history HIPAA access log' }, { label: 'Disclosure log', object: 'disclosure', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures' },
   ] },
 ];
 

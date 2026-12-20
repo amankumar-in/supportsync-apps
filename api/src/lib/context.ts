@@ -1,3 +1,4 @@
+import { policyOf } from '../auth/policy.js';
 import { checkSession } from '../auth/sessions.js';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
@@ -25,6 +26,8 @@ export interface Ctx {
 }
 
 export const AGENCY_HEADER = 'x-agency-id';
+/** What stays open while a person has not yet set up required two-step verification. */
+const TWO_STEP_OPEN = ['/api/meta', '/api/me/', '/api/session', '/api/notifications'];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (value: unknown): value is string => typeof value === 'string' && uuidPattern.test(value);
 
@@ -58,6 +61,12 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
   const agency = row.agency as AgencyRow;
   if (agency.status === 'suspended') throw new HttpError(403, 'agency_suspended', 'This agency’s access is paused. Contact SupportSync.');
   const permissions = new Set(row.permissions as string[]);
+  // Two-step verification required by the agency: until it is set up, only the screens needed to set it up work.
+  const policy = policyOf(agency as unknown as { settings: Record<string, unknown> });
+  const needsTwoStep = policy.requireTwoStep === 'everyone' || (policy.requireTwoStep === 'admins' && ['setup.customize', 'setup.users', 'setup.roles', 'setup.agency'].some((p) => permissions.has(p)));
+  if (needsTwoStep && !(user as SessionUser & { twoFactorEnabled?: boolean | null }).twoFactorEnabled && !TWO_STEP_OPEN.some((path) => request.url.startsWith(path))) {
+    throw new HttpError(403, 'two_step_required', 'Your agency requires two-step verification. Set it up in Settings › Password and security to continue.');
+  }
   return {
     user,
     agency,

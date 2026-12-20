@@ -11,6 +11,7 @@ import { useAppearance } from '../../lib/appearance';
 import { formatDateTime, fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { SETTINGS_SECTIONS } from '../../shell/nav';
+import { TwoStepCard } from './TwoStepCard';
 
 const NotificationPreferences = lazy(() => import('../messaging/NotificationsPage').then((m) => ({ default: m.NotificationPreferences })));
 const MySettings = lazy(() => import('../messaging/MySettings').then((m) => ({ default: m.MySettings })));
@@ -144,6 +145,7 @@ function Security() {
           <Button type="primary" htmlType="submit" loading={busy}>Change password</Button>
         </Form>
       </Card>
+      <TwoStepCard />
       <Card title="Where you're signed in" extra={list.length > 1 ? <Button icon={<LogoutOutlined />} onClick={revokeOthers}>Sign out other devices</Button> : null}>
         {sessions.isPending ? <Skeleton active /> : sessions.error ? <Alert type="error" showIcon title="Active sessions could not be loaded." /> : (
           <List dataSource={list} renderItem={(s) => (
