@@ -9,6 +9,10 @@ export function ensureSchedulingTables(): Promise<void> {
 }
 
 async function create(): Promise<void> {
+  // Calendars made with the old library colors move to the theme's muted hues (same order, so each keeps its place).
+  await query(`do $$ begin if exists (select 1 from information_schema.tables where table_name = 'o_calendar') then
+    update o_calendar set color = m.to_color from (values ('#1677ff','#2b5c9a'),('#13c2c2','#2a8383'),('#52c41a','#3c7d52'),('#fa8c16','#c47426'),('#eb2f96','#9a4a78'),('#722ed1','#6a5a96'),('#2f54eb','#3e5294'),('#a0d911','#76903a'),('#fa541c','#c4553b'),('#faad14','#b8861f')) as m(from_color, to_color)
+     where lower(o_calendar.color) = m.from_color; end if; end $$`);
   // Messages waiting to be sent by the messaging module. Scheduling only ever adds rows with status "queued".
   await query(`create table if not exists outbox_message (
     id uuid primary key default gen_random_uuid(),

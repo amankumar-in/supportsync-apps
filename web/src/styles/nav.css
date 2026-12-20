@@ -30,3 +30,7 @@
 .ss-nav-empty { margin: 8px 16px; font-size: 13px; color: rgba(255, 255, 255, 0.72); }
 .ss-area-tab-link { color: inherit; }
 .ss-area-tab-link:hover { color: inherit; }
+
+/* Full-height screens (the calendar) leave room for the area tabs above them, so the app itself never scrolls. */
+.ss-area-tabs { height: 48px; box-sizing: border-box; }
+.ss-content:has(> .ss-area-tabs) .cal-page { height: calc(100dvh - 56px - 49px); }

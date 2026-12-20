@@ -19,21 +19,26 @@ function rule(name: string, body: string): string {
 }
 
 const PRESETS: Record<string, string> = {
-  // Named colors stored by older records, mapped to the same palette people pick from (Google's set).
-  red: '#d50000', volcano: '#f4511e', orange: '#f4511e', gold: '#f6bf26', yellow: '#f6bf26', lime: '#33b679', green: '#0b8043', cyan: '#039be5', teal: '#0b8043',
-  blue: '#3f51b5', geekblue: '#3f51b5', purple: '#8e24aa', magenta: '#e67c73', pink: '#e67c73', gray: '#616161', grey: '#616161',
+  // Named colors stored by older records, and the old library and Google hex values, mapped onto the theme palette.
+  red: '#c4553b', volcano: '#c4553b', orange: '#c47426', gold: '#b8861f', yellow: '#b8861f', lime: '#76903a', green: '#3c7d52', cyan: '#2a8383', teal: '#2a8383',
+  blue: '#2b5c9a', geekblue: '#3e5294', purple: '#6a5a96', magenta: '#9a4a78', pink: '#9a4a78', gray: '#5b6577', grey: '#5b6577',
+  '#1677ff': '#2b5c9a', '#13c2c2': '#2a8383', '#52c41a': '#3c7d52', '#fa8c16': '#c47426', '#eb2f96': '#9a4a78', '#722ed1': '#6a5a96', '#2f54eb': '#3e5294', '#a0d911': '#76903a', '#fa541c': '#c4553b', '#faad14': '#b8861f',
+  '#d50000': '#c4553b', '#e67c73': '#9a4a78', '#f4511e': '#c47426', '#f6bf26': '#b8861f', '#33b679': '#3c7d52', '#0b8043': '#3c7d52', '#039be5': '#2a8383', '#3f51b5': '#3e5294', '#7986cb': '#6a5a96', '#8e24aa': '#9a4a78', '#616161': '#5b6577',
 };
-/** The palette offered wherever a color is picked (Google Calendar's set, in Ant Design's hues). */
+/** The palette offered wherever a color is picked. */
 export const PALETTE: Array<{ value: string; label: string }> = [
-  { value: '#d50000', label: 'Tomato' }, { value: '#e67c73', label: 'Flamingo' }, { value: '#f4511e', label: 'Tangerine' }, { value: '#f6bf26', label: 'Banana' },
-  { value: '#33b679', label: 'Sage' }, { value: '#0b8043', label: 'Basil' }, { value: '#039be5', label: 'Peacock' }, { value: '#3f51b5', label: 'Blueberry' },
-  { value: '#7986cb', label: 'Lavender' }, { value: '#8e24aa', label: 'Grape' }, { value: '#616161', label: 'Graphite' },
+  // The app theme's muted hues (theme.ts presets), so entries match tags, charts and the brand instead of stock library colors.
+  { value: '#1f4e8c', label: 'Navy' }, { value: '#2b5c9a', label: 'Blue' }, { value: '#3e5294', label: 'Indigo' }, { value: '#2a8383', label: 'Teal' },
+  { value: '#3c7d52', label: 'Green' }, { value: '#76903a', label: 'Olive' }, { value: '#b8861f', label: 'Gold' }, { value: '#c47426', label: 'Orange' },
+  { value: '#c4553b', label: 'Brick' }, { value: '#9a4a78', label: 'Plum' }, { value: '#6a5a96', label: 'Violet' }, { value: '#5b6577', label: 'Slate' },
 ];
 
 export function toHex(color: string | null | undefined): string | null {
   if (!color) return null;
-  if (/^#[0-9a-f]{6}$/i.test(color)) return color.toLowerCase();
-  return PRESETS[color.toLowerCase()] ?? null;
+  const key = color.toLowerCase();
+  if (PRESETS[key]) return PRESETS[key]!;
+  if (/^#[0-9a-f]{6}$/i.test(color)) return key;
+  return null;
 }
 /** Dark or light text, whichever has the higher contrast on this color (WCAG 2.2 contrast ratio). */
 function readableOn(hex: string): string {

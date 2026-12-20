@@ -104,7 +104,8 @@ export async function requireCalendar(ctx: Ctx, id: string, wanted: Level): Prom
   return { ...calendar, level };
 }
 
-const COLORS = ['#1677ff', '#13c2c2', '#52c41a', '#fa8c16', '#eb2f96', '#722ed1', '#2f54eb', '#a0d911', '#fa541c', '#faad14'];
+// The app theme's muted hues (web/src/theme.ts), so calendars read as one calm palette, not library defaults.
+const COLORS = ['#2b5c9a', '#2a8383', '#3c7d52', '#c47426', '#9a4a78', '#6a5a96', '#3e5294', '#76903a', '#c4553b', '#b8861f'];
 
 /** Everyone has one personal calendar; it is made the first time it is needed. */
 export async function ensurePersonalCalendar(ctx: Ctx, userId: string = ctx.user.id): Promise<CalendarRow> {

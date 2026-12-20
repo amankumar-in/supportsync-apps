@@ -398,8 +398,8 @@ function Calendar() {
       {settings.time_zone === null && !filters.tz_prompt_dismissed && boot!.time_zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
         <Alert
           type="info" showIcon closable className="cal-banner-alert" onClose={() => void saveFilters({ tz_prompt_dismissed: Intl.DateTimeFormat().resolvedOptions().timeZone })}
-          title={`Your device is set to ${zoneLongName(Intl.DateTimeFormat().resolvedOptions().timeZone)}, but the calendar shows ${zoneLongName(tz)}.`}
-          action={<Button size="small" onClick={() => void saveSettings({ time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}>Use my device's time zone</Button>}
+          title={phone ? `Times in ${zoneLongName(tz)}` : `Your device is set to ${zoneLongName(Intl.DateTimeFormat().resolvedOptions().timeZone)}, but the calendar shows ${zoneLongName(tz)}.`}
+          action={<Button size="small" type="link" onClick={() => void saveSettings({ time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}>{phone ? 'Use mine' : 'Use my device’s time zone'}</Button>}
         />
       )}
 
