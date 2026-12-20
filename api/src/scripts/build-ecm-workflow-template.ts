@@ -40,8 +40,8 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * The research dataset names the first customer and cites internal documents. A template any agency installs
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
-/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. */
-const TEMPLATE_REVISION = 2;
+/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. */
+const TEMPLATE_REVISION = 3;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -225,17 +225,13 @@ const overrides: Record<string, Override> = {
   g_timer: { clock: 'care_plan_due' },
   g_sign: { evidence: signedCopy, completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.care_plan_done', op: 'is_not_empty' }) }, onComplete: [{ type: 'update_fields', values: { care_plan_done: '{{today}}' }, onlyIf: all({ field: 'subject.care_plan_done', op: 'is_empty' }) }] },
   g_up: { evidence: confirmation, deadline: { clock: 'care_plan_due' } },
-  i_ask: { role: 'lead_care_manager', completion: manual },
   i_timer: { clock: 'referral_loop_stale' },
   i_end: { ends: 'phase' },
   j_over: { deadline: { clock: 'overpayment_return' } },
   j_end: { ends: 'phase' }, j_endo: { ends: 'phase' }, k_end: { ends: 'phase' },
   l_start: { clock: 'reauthorization_alert' },
-  l_submit: { evidence: confirmation, deadline: { clock: 'reauthorization_lead' } },
-  l_dec: { role: 'named_user' },
   l_lapse: { completion: { mode: 'timer' }, deadline: { amount: 1, unit: 'calendar_days', direction: 'after', anchor: { type: 'date_field', path: 'authorization.end_date' }, label: 'SS', text: 'The day after the authorization’s end date.', confirmed: true }, note: 'Waits until the day after the authorization ends. It is dropped if the renewal is recorded first.' },
   m_dec: { role: 'lead_care_manager', note: 'The Lead Care Manager answers “Yes” to acknowledge the alert. An unanswered alert is escalated like any overdue step.' },
-  n_reason: { onEnter: [{ type: 'change_stage', stage: 'closing', onlyIf: all({ field: 'subject.stage', op: 'not_in', value: ['closing', 'closed'] }) }, { type: 'update_fields', values: { closing_started_on: '{{today}}' }, onlyIf: all({ field: 'subject.closing_started_on', op: 'is_empty' }) }] },
   n_sup: { completion: { mode: 'manual', allowManual: true, approval: 'episode_closure' }, note: 'Also answered when a “Closing an episode” approval request for the episode is approved or rejected.' },
   n_notice: { clock: 'closure_notice' },
   n_send: { evidence: confirmation, deadline: { clock: 'closure_notice' } },
@@ -253,6 +249,22 @@ const overrides: Record<string, Override> = {
   i_create: { completion: { mode: 'record_event', allowManual: true, event: { object: 'referral_out', on: 'created' } }, note: 'Completes when an outgoing referral is created for the member.' },
   i_close: { completion: { mode: 'record_event', allowManual: true, event: { object: 'referral_out', on: 'any', conditions: all({ field: 'loop_status', op: 'eq', value: 'loop_closed' }) } }, note: 'Completes when the outgoing referral’s loop is closed.' },
   m_rec: { completion: { mode: 'record_event', allowManual: true, event: { object: 'transition_event', on: 'created' } }, note: 'Completes when a hospital stay or other transition is recorded for the member.' },
+  b_elem: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'referral.person_first_name', op: 'is_not_empty' }, { field: 'referral.person_last_name', op: 'is_not_empty' }, { field: 'referral.person_dob', op: 'is_not_empty' }, { field: 'referral.program_id', op: 'is_not_empty' }, { field: 'referral.received_at', op: 'is_not_empty' }) }, note: 'Completes when the referral has the person’s name and date of birth, the program and the date received.' },
+  b_pof: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.populations', op: 'is_not_empty' }) }, note: 'Completes when the episode lists at least one ECM population of focus.' },
+  c_d3: { branchWhen: { Yes: all({ field: 'subject.outreach_attempts', op: 'gte', value: 4 }), 'No: try again': all({ field: 'subject.outreach_attempts', op: 'lt', value: 4 }) }, note: 'Answered from the episode’s attempt count against four attempts, the agency policy default. Change the number if the agency’s policy differs.' },
+  c_sup: { branchWhen: { Yes: all({ field: 'utr_review.status', op: 'eq', value: 'approved' }), No: all({ field: 'utr_review.status', op: 'in', value: ['returned', 'cancelled'] }) }, note: 'Answered when the supervisor decides the unable-to-reach proposal in the review queue.' },
+  f_assess: { completion: { mode: 'record_event', allowManual: true, event: { object: 'form_response', on: 'any', conditions: all({ field: 'category', op: 'eq', value: 'assessment' }, { field: 'status', op: 'in', value: ['completed', 'signed', 'amended'] }) } }, note: 'Completes when an assessment form is completed for the member.' },
+  f_tool: { completion: { mode: 'record_event', allowManual: true, event: { object: 'form_response', on: 'any', conditions: all({ field: 'category', op: 'eq', value: 'instrument' }, { field: 'status', op: 'in', value: ['completed', 'signed', 'amended'] }) } }, note: 'Completes when a screening tool is completed for the member.' },
+  f_rev: { branchWhen: { Yes: all({ field: 'assessment_review.status', op: 'eq', value: 'approved' }), No: all({ field: 'assessment_review.status', op: 'eq', value: 'returned' }) }, note: 'Answered when the reviewer approves or returns the assessment in the review queue.' },
+  g_rev: { branchWhen: { Yes: all({ field: 'care_plan_review.status', op: 'eq', value: 'approved' }), No: all({ field: 'care_plan_review.status', op: 'eq', value: 'returned' }) }, note: 'Answered when clinical oversight approves or returns the care plan in the review queue.' },
+  i_ask: { role: 'lead_care_manager', completion: { mode: 'record_event', allowManual: true, event: { object: 'consent', on: 'created' } }, note: 'Completes when the member’s permission is recorded as a consent.' },
+  i_status: { completion: { mode: 'record_event', allowManual: true, event: { object: 'referral_out', on: 'updated' } }, note: 'Completes when the outgoing referral’s status is updated.' },
+  m_care: { completion: { mode: 'record_event', allowManual: true, event: { object: 'care_plan', on: 'updated' } }, note: 'Completes when the care plan is updated after the transition.' },
+  l_rev: { branchWhen: { Yes: all({ field: 'reauth_review.status', op: 'eq', value: 'approved' }), No: all({ field: 'reauth_review.status', op: 'eq', value: 'returned' }) }, note: 'Answered when the supervisor decides the reauthorization packet in the review queue.' },
+  l_submit: { evidence: confirmation, deadline: { clock: 'reauthorization_lead' }, completion: { mode: 'field_value', allowManual: true, field: all({ field: 'renewal.status', op: 'in', value: ['submitted', 'pended', 'approved', 'partial', 'denied'] }) }, note: 'Completes when the renewal authorization is recorded as sent, or when checked off with the confirmation.' },
+  l_dec: { role: 'named_user', branchWhen: { Yes: all({ field: 'renewal.status', op: 'in', value: ['approved', 'partial'] }), No: all({ field: 'renewal.status', op: 'eq', value: 'denied' }) }, note: 'Answered from the renewal authorization’s status.' },
+  l_rec: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'renewal.status', op: 'in', value: ['approved', 'partial'] }, { field: 'renewal.decision_on', op: 'is_not_empty' }) }, note: 'Completes when the renewal authorization shows the approval and its decision date.' },
+  n_reason: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.closure_reason', op: 'is_not_empty' }) }, onEnter: [{ type: 'change_stage', stage: 'closing', onlyIf: all({ field: 'subject.stage', op: 'not_in', value: ['closing', 'closed'] }) }, { type: 'update_fields', values: { closing_started_on: '{{today}}' }, onlyIf: all({ field: 'subject.closing_started_on', op: 'is_empty' }) }], note: 'Completes when the episode has the reason services ended.' },
 };
 
 const kindOfShape: Record<string, StepDef['kind']> = { action: 'action', decision: 'decision', doc: 'document', timer: 'timer', start: 'milestone', end: 'milestone' };
@@ -332,6 +344,11 @@ const body: WorkflowBody = {
   context: [
     { alias: 'authorization', object: 'authorization', linkField: 'episode_id', sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'last_outreach', object: 'outreach_attempt', linkField: 'episode_id', sort: { field: 'attempted_at', dir: 'desc' } },
+    { alias: 'assessment_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'assessment' }], sort: { field: 'created_at', dir: 'desc' } },
+    { alias: 'care_plan_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'care_plan' }], sort: { field: 'created_at', dir: 'desc' } },
+    { alias: 'utr_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'unable_to_reach' }], sort: { field: 'created_at', dir: 'desc' } },
+    { alias: 'reauth_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'reauthorization' }], sort: { field: 'created_at', dir: 'desc' } },
+    { alias: 'renewal', object: 'authorization', linkField: 'episode_id', filters: [{ field: 'type', op: 'in', value: ['reauthorization', 'extension'] }], sort: { field: 'created_at', dir: 'desc' } },
   ],
   start: [
     { when: all({ field: 'subject.stage', op: 'eq', value: 'closed' }), skip: true, note: 'The episode is already closed.' },

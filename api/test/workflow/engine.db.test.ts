@@ -225,11 +225,9 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await make('outreach_attempt', { member_id: member.id, episode_id: episode.id, method: 'phone', outcome: 'left_message', staff_id: careManager.user.id }, careManager);
     await settle();
     rows = await steps(instance.id);
-    expect(rows.get('c_attempt')).toMatchObject({ status: 'done', iteration: 1 });
     expect(rows.get('c_d1')).toMatchObject({ status: 'done', outcome: 'No' });
-    expect(rows.get('c_d3')!.status).toBe('available');
-    await finish(instance.id, careManager, 'c_d3', { outcome: 'No: try again' });
-    rows = await steps(instance.id);
+    // One attempt of the four the policy asks for: "attempts used up?" answers itself and loops back.
+    expect(rows.get('c_d3')).toMatchObject({ status: 'done', outcome: 'No: try again' });
     expect(rows.get('c_attempt')).toMatchObject({ status: 'available', iteration: 2 });
     expect(rows.get('c_d1')!.status).toBe('done'); // from the first pass, until the loop reaches it again
     await make('outreach_attempt', { member_id: member.id, episode_id: episode.id, method: 'in_person', outcome: 'reached', staff_id: careManager.user.id }, careManager);
