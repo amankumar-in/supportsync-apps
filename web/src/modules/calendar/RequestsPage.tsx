@@ -1,6 +1,109 @@
-import { Skeleton } from 'antd';
+// What is waiting for someone to decide: online booking requests, time off waiting for approval, and
+// completed appointments that still have no signed note.
+import { CheckOutlined, CloseOutlined, FileTextOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { Alert, App, Badge, Button, Empty, Input, List, Modal, Select, Skeleton, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { useState } from 'react';
+import { useNavigate } from 'react-router';
+import { useMeta } from '../../lib/meta';
+import { useCalActions } from './actions';
+import { cal, calendarApi, errorText, useCalContext } from './api';
+import { EventTime, EventWho, useEventActions, useReschedule, RowActions } from './frontdesk/common';
+import { CalHost, useCalHost } from './host';
+import { CalPage, StaffAvatar } from './shared';
+import { dayOf, shortDate, whenText } from './time';
+import type { CalEvent } from './types';
 
-/** Placeholder until this screen is built. */
 export function RequestsPage() {
-  return <div className="ss-page"><Skeleton active /></div>;
+  return <CalHost><Requests /></CalHost>;
+}
+
+function Requests() {
+  const { tz, format, staffById, boot } = useCalContext();
+  const { option, can } = useMeta();
+  const host = useCalHost();
+  const actions = useCalActions();
+  const navigate = useNavigate();
+  const { message } = App.useApp();
+  const reschedule = useReschedule();
+  const get = useEventActions({ onReschedule: reschedule.open });
+  const [notesFor, setNotesFor] = useState<string>('me');
+  const [decline, setDecline] = useState<CalEvent | null>(null);
+  const [declineNote, setDeclineNote] = useState('');
+  const requests = useQuery({ queryKey: ['cal', 'requests'], queryFn: () => cal<{ booking_requests: CalEvent[]; time_off: Array<CalEvent & { affected?: CalEvent[] }> }>('/api/calendar/requests'), refetchInterval: 60_000 });
+  const notes = useQuery({ queryKey: ['cal', 'missing-notes', notesFor], queryFn: () => cal<{ after_days: number; not_confirmed: boolean; events: Array<CalEvent & { days_since: number }> }>(`/api/calendar/missing-notes?staff_id=${notesFor}`) });
+
+  const decide = async (event: CalEvent, approve: boolean, note?: string) => {
+    const result = await actions.run({ request: () => calendarApi.timeOffDecision(event.instance_id, approve, note), done: approve ? 'Time off approved' : 'Time off declined' });
+    if (result?.affected?.length) void message.warning(`${result.affected.length} ${result.affected.length === 1 ? 'appointment falls' : 'appointments fall'} in this time off. Reassign them from the calendar's By staff view.`);
+    void requests.refetch();
+  };
+
+  const bookingTab = requests.isPending ? <Skeleton active /> : requests.error ? <Alert type="error" showIcon title={errorText(requests.error)} /> : requests.data!.booking_requests.length === 0 ? <Empty description="No booking requests are waiting." /> : (
+    <Table
+      rowKey="instance_id" dataSource={requests.data!.booking_requests} pagination={false} scroll={{ x: 760 }}
+      columns={[
+        { title: 'Requested time', key: 't', render: (_, e: CalEvent) => <EventTime event={e} tz={tz} format={format} withDate /> },
+        { title: 'Who', key: 'w', render: (_, e: CalEvent) => <button type="button" className="calf-linklike" onClick={() => host.showEvent(e)}><EventWho event={e} link={false} /></button> },
+        { title: 'With', key: 's', render: (_, e: CalEvent) => e._labels?.staff_id ?? '' },
+        { title: 'Booked', key: 'b', render: (_, e: CalEvent) => (e.created_at ? shortDate(dayOf(e.created_at, tz)) : '') },
+        { title: '', key: 'a', width: 200, render: (_, e: CalEvent) => <RowActions event={e} get={get} label={e.title} /> },
+      ]}
+    />
+  );
+
+  const timeOffTab = requests.isPending ? <Skeleton active /> : requests.data!.time_off.length === 0 ? <Empty description="No time off is waiting for approval." /> : (
+    <List
+      dataSource={requests.data!.time_off}
+      renderItem={(e) => (
+        <List.Item actions={e.can_edit || boot?.me.can_manage_others ? [
+          <Button key="a" type="primary" icon={<CheckOutlined />} onClick={() => void decide(e, true)}>Approve</Button>,
+          <Button key="d" danger icon={<CloseOutlined />} onClick={() => { setDecline(e); setDeclineNote(''); }}>Decline</Button>,
+        ] : [<Tag key="w">Waiting for the supervisor</Tag>]}>
+          <List.Item.Meta
+            avatar={<StaffAvatar person={staffById.get(e.staff_id ?? '')} size={32} />}
+            title={<Space>{e._labels?.staff_id ?? staffById.get(e.staff_id ?? '')?.name}<Tag>{option('time_off_type', e.time_off_type)?.label ?? 'Time off'}</Tag></Space>}
+            description={<span>{whenText(e, tz, format)}{e.description ? ` · ${e.description.replace(/<[^>]+>/g, '')}` : ''}</span>}
+          />
+        </List.Item>
+      )}
+    />
+  );
+
+  const notesTab = (
+    <>
+      <Space wrap className="ss-gap-bottom">
+        <Select value={notesFor} onChange={setNotesFor} className="calf-staff-select" aria-label="Whose appointments" options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler ? [{ value: 'all', label: 'Everyone' }] : []), ...(boot?.me.is_scheduler ? (boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name })) : [])]} />
+        {notes.data && <Typography.Text type="secondary">Appointments completed more than {notes.data.after_days} {notes.data.after_days === 1 ? 'day' : 'days'} ago with no signed note.{notes.data.not_confirmed ? ' (This number of days is a proposed default the agency has not confirmed.)' : ''}</Typography.Text>}
+      </Space>
+      {notes.isPending ? <Skeleton active /> : notes.error ? <Alert type="error" showIcon title={errorText(notes.error)} /> : notes.data!.events.length === 0 ? <Empty description="Every completed appointment has its note." /> : (
+        <Table
+          rowKey="instance_id" dataSource={notes.data!.events} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 720 }}
+          columns={[
+            { title: 'Visit', key: 't', render: (_, e: CalEvent) => <EventTime event={e} tz={tz} format={format} withDate /> },
+            { title: 'Member', key: 'm', render: (_, e: CalEvent) => <EventWho event={e} /> },
+            { title: 'Staff', key: 's', render: (_, e: CalEvent) => e._labels?.staff_id ?? '' },
+            { title: 'Days since', key: 'd', render: (_, e: CalEvent) => <Tag color={(e.days_since ?? 0) > 7 ? 'red' : (e.days_since ?? 0) > 3 ? 'orange' : undefined}>{e.days_since}</Tag>, sorter: (a: CalEvent, b: CalEvent) => (a.days_since ?? 0) - (b.days_since ?? 0), defaultSortOrder: 'descend' as const },
+            { title: '', key: 'a', render: (_, e: CalEvent) => (e.note_id ? <Button icon={<FileTextOutlined />} onClick={() => navigate(`/notes/${e.note_id}`)}>Open draft</Button> : can('note.create') ? <Button type="primary" icon={<FileTextOutlined />} onClick={() => void actions.startNote(e)}>Write note</Button> : null) },
+          ]}
+        />
+      )}
+    </>
+  );
+
+  const pending = (requests.data?.booking_requests.length ?? 0) + (requests.data?.time_off.length ?? 0);
+  return (
+    <CalPage title="Requests and approvals" subtitle={pending ? `${pending} waiting for a decision` : 'Nothing is waiting for a decision'}>
+      <Tabs items={[
+        { key: 'booking', label: <Badge count={requests.data?.booking_requests.length ?? 0} offset={[10, 0]} size="small">Booking requests</Badge>, children: bookingTab },
+        { key: 'timeoff', label: <Badge count={requests.data?.time_off.length ?? 0} offset={[10, 0]} size="small">Time off</Badge>, children: timeOffTab },
+        { key: 'notes', label: <Badge count={notes.data?.events.length ?? 0} offset={[10, 0]} size="small" color="orange">Notes not written</Badge>, children: notesTab },
+      ]} />
+      <Modal open={Boolean(decline)} title="Decline time off" okText="Decline" okButtonProps={{ danger: true }} onCancel={() => setDecline(null)} onOk={() => { if (decline) void decide(decline, false, declineNote); setDecline(null); }} destroyOnHidden>
+        <Typography.Paragraph type="secondary">{decline ? whenText(decline, tz, format) : ''}</Typography.Paragraph>
+        <Input.TextArea placeholder="Reason, shown to the staff member" value={declineNote} onChange={(e) => setDeclineNote(e.target.value)} autoSize={{ minRows: 2, maxRows: 4 }} maxLength={400} aria-label="Reason" />
+      </Modal>
+      {reschedule.dialog}
+    </CalPage>
+  );
 }

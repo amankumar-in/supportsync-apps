@@ -107,7 +107,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     else if (key === 'email') window.location.href = `mailto:${guestEmails.join(',')}?subject=${encodeURIComponent(event.title)}`;
     else if (key === 'ics') window.open(`${API_URL}/api/calendar/events/${encodeURIComponent(event.instance_id)}/ics`, '_blank', 'noopener');
     else if (key === 'print') window.print();
-    else if (key === 'history') { onClose(); navigate(`/calendar_event/${event.id}?tab=history`); }
+    else if (key === 'history') { onClose(); navigate(`/o/calendar_event/${event.id}`); }
     else if (key === 'cancel') actions.cancelEvent(event);
   };
 
@@ -198,14 +198,14 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         )}
         {(event.attendees?.length ?? 0) > 0 && (event.guest_permissions?.see_guests !== false || isOrganizer) && <Guests event={event} isOrganizer={isOrganizer} />}
         {type && <Row icon={<CalendarOutlined />}>{type.name}{event.service_code && <Typography.Text type="secondary"> · service code {event.service_code}</Typography.Text>}</Row>}
-        {event.authorization_id && <Row icon={<CheckCircleOutlined />}><Link to={`/authorizations/${event.authorization_id}`} onClick={onClose}>Authorization</Link></Row>}
+        {event.authorization_id && <Row icon={<CheckCircleOutlined />}><Link to={`/o/authorization/${event.authorization_id}`} onClick={onClose}>Authorization</Link></Row>}
         {event.program_id && event._labels?.program_id && <Row icon={<span />}><Typography.Text type="secondary">Program: {event._labels.program_id}</Typography.Text></Row>}
         {(event.interpreter_needed || event.transportation_needed) && <Row icon={<span />}><Space wrap>{event.interpreter_needed && <Tag color="purple">Interpreter{event.language ? `: ${event.language}` : ''}</Tag>}{event.transportation_needed && <Tag color="cyan">Transportation needed</Tag>}</Space></Row>}
         {event.description && <div className="cal-details-desc"><RichTextView html={event.description} /></div>}
         {event.out_of_office_message && <Row icon={<MessageOutlined />}><Typography.Text type="secondary">Auto-reply: {event.out_of_office_message}</Typography.Text></Row>}
         {(event.reminders?.length ?? 0) > 0 && <Row icon={<BellOutlined />}><span>{event.reminders!.map(reminderText).join('; ')}</span></Row>}
         {(!event.reminders || event.reminders.length === 0) && event.use_default_reminders !== false && calendar?.default_reminders?.length ? <Row icon={<BellOutlined />}><Typography.Text type="secondary">{calendar.default_reminders.map(reminderText).join('; ')} (calendar default)</Typography.Text></Row> : null}
-        {(event.attachments?.length ?? 0) > 0 && <Row icon={<FileTextOutlined />}><Space orientation="vertical" size={2}>{event.attachments!.map((a, i) => (a.url ? <a key={i} href={a.url} target="_blank" rel="noopener noreferrer">{a.name ?? a.url}</a> : a.document_id ? <Link key={i} to={`/documents/${a.document_id}`} onClick={onClose}>{a.name ?? 'Document'}</Link> : <span key={i}>{a.name}</span>))}</Space></Row>}
+        {(event.attachments?.length ?? 0) > 0 && <Row icon={<FileTextOutlined />}><Space orientation="vertical" size={2}>{event.attachments!.map((a, i) => (a.url ? <a key={i} href={a.url} target="_blank" rel="noopener noreferrer">{a.name ?? a.url}</a> : a.document_id ? <Link key={i} to={`/o/document/${a.document_id}`} onClick={onClose}>{a.name ?? 'Document'}</Link> : <span key={i}>{a.name}</span>))}</Space></Row>}
         {calendar && <Row icon={<CalendarOutlined />}><Typography.Text type="secondary">{calendar.name}</Typography.Text></Row>}
         {(event.cancel_reason || event.no_show_reason) && (
           <Alert type="info" showIcon className="ss-gap-top" title={event.no_show_reason ? `No-show: ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Cancelled${event.cancelled_by ? ` by ${event.cancelled_by === 'member' ? 'the member' : 'the agency'}` : ''}: ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}`} description={event.cancel_note ?? undefined} />
@@ -248,7 +248,7 @@ function MemberRow({ event, onClose }: { event: CalEvent; onClose: () => void })
   return (
     <Row icon={<UserOutlined />}>
       <div>
-        {name ? <Link to={`/members/${event.member_id}`} onClick={onClose} className="cal-details-member">{name}</Link> : <Typography.Text type="secondary">A member (you do not have access to member details)</Typography.Text>}
+        {name ? <Link to={`/o/member/${event.member_id}`} onClick={onClose} className="cal-details-member">{name}</Link> : <Typography.Text type="secondary">A member (you do not have access to member details)</Typography.Text>}
         {phones.length > 0 && <div className="cal-details-phones">{phones.map((p) => <a key={p} href={`tel:${p}`}><PhoneOutlined /> {formatPhone(p)}</a>)}</div>}
         {others.length > 0 && <div className="cal-note">Also: {others.map((m) => event._labels?.members?.[m] ?? 'a member').join(', ')}</div>}
       </div>

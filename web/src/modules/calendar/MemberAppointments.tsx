@@ -14,7 +14,7 @@ import { dayOf, shortDate, timeRange, whenText } from './time';
 import type { CalEvent } from './types';
 
 interface Result { next: CalEvent | null; previous: CalEvent | null; upcoming: CalEvent[]; past: CalEvent[]; counts: { completed: number; no_show: number; cancelled: number; late_cancel: number } }
-const useAppointments = (memberId: string | undefined) => useQuery({ queryKey: ['cal', 'member-appointments', memberId], queryFn: () => cal<Result>(`/api/calendar/members/${memberId}/appointments`), enabled: Boolean(memberId), staleTime: 30_000 });
+const useAppointments = (memberId: string | undefined) => useQuery({ queryKey: ['cal', 'member-appointments', memberId], queryFn: () => cal<Result>(`/api/calendar/o/member/${memberId}/appointments`), enabled: Boolean(memberId), staleTime: 30_000 });
 
 export function NextAppointmentBanner({ member }: { member: RecordRow }) {
   const { can } = useMeta();
@@ -48,7 +48,7 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
         <Statistic title="Cancelled" value={data!.counts.cancelled} suffix={data!.counts.late_cancel ? <Typography.Text type="secondary">({data!.counts.late_cancel} late)</Typography.Text> : null} />
         <span className="ss-toolbar-spacer" />
         <Segmented value={which} onChange={(w) => setWhich(w as 'upcoming' | 'past')} options={[{ value: 'upcoming', label: `Upcoming (${data!.upcoming.length})` }, { value: 'past', label: `Past (${data!.past.length})` }]} />
-        {boot?.permissions.calendar_event.create && <Button type="primary" icon={<PlusOutlined />} onClick={() => host.newEntry({ kind: 'appointment', member_id: memberId, episode_id: episode?.id as string | undefined, _memberName: member?.name ?? episode?.member_id_label } as never)}>Book appointment</Button>}
+        {boot?.permissions.calendar_event.create && <Button type="primary" icon={<PlusOutlined />} onClick={() => host.newEntry({ kind: 'appointment', member_id: memberId, episode_id: episode?.id as string | undefined, _memberName: member?._name ?? (episode?._labels as Record<string, string> | undefined)?.member_id } as never)}>Book appointment</Button>}
       </Space>
       <Table
         size="small" rowKey="instance_id" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 720 }}

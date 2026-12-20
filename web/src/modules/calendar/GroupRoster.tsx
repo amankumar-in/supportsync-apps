@@ -44,7 +44,7 @@ export function GroupRosterDrawer({ event, onClose }: { event: CalEvent; onClose
       ].filter(Boolean) : undefined}
     >
       <List.Item.Meta
-        title={<Link to={`/members/${r.member_id}`}>{names[r.member_id] ?? 'Member'}</Link>}
+        title={<Link to={`/o/member/${r.member_id}`}>{names[r.member_id] ?? 'Member'}</Link>}
         description={event.can_edit && r.status === 'enrolled' ? <Input size="small" placeholder="Attendance note (optional)" value={notes[r.member_id] ?? r.attendance_note ?? ''} onChange={(e) => setNotes({ ...notes, [r.member_id]: e.target.value })} maxLength={300} aria-label="Attendance note" /> : r.attendance_note}
       />
     </List.Item>

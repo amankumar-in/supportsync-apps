@@ -1,6 +1,150 @@
-import { Skeleton } from 'antd';
+// The day sheet: everyone's appointments for a day, for the front desk and supervisors. Who has
+// arrived and how long they have waited, who is in session, who has not been seen yet, and one-click
+// check-in, start, complete, no-show, reschedule and cancel. Prints and downloads as a file.
+import { DownloadOutlined, LeftOutlined, PrinterOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { Alert, Button, Card, Empty, Input, Segmented, Select, Skeleton, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { API_URL } from '../../config';
+import { useMeta } from '../../lib/meta';
+import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
+import { EventCard, EventTime, EventType, EventWho, isAppointment, isCancelled, minutesSince, RowActions, useEventActions, useNow, usePhone, useReschedule, useWhere, waitText } from './frontdesk/common';
+import { CalHost, useCalHost } from './host';
+import { CalPage, DayPicker, StaffAvatar, StatusTag } from './shared';
+import { addDays, isDay, longDate, today as todayIn, type Day } from './time';
+import type { CalEvent, Holiday } from './types';
 
-/** Placeholder until this screen is built. */
+interface Agenda { time_zone: string; days: Array<{ date: Day; events: CalEvent[]; tasks: CalEvent[]; holidays: Holiday[] }> }
+
 export function DaySheetPage() {
-  return <div className="ss-page"><Skeleton active /></div>;
+  return <CalHost><DaySheet /></CalHost>;
+}
+
+function DaySheet() {
+  const { tz, format, boot, staffById } = useCalContext();
+  const { can } = useMeta();
+  const [params, setParams] = useSearchParams();
+  const today = todayIn(tz);
+  const date: Day = isDay(params.get('date')) ? params.get('date')! : today;
+  const who = params.get('staff') ?? (boot?.me.is_scheduler ? 'all' : 'me');
+  const [group, setGroup] = useState<'time' | 'staff'>('time');
+  const [filter, setFilter] = useState<'all' | 'waiting' | 'not_arrived' | 'in_session' | 'done' | 'cancelled'>('all');
+  const [q, setQ] = useState('');
+  const phone = usePhone();
+  const now = useNow();
+  const host = useCalHost();
+  const refresh = useRefreshCalendar();
+  const reschedule = useReschedule();
+  const get = useEventActions({ onReschedule: reschedule.open });
+  const where = useWhere();
+  const set = (patch: Record<string, string | null>) => { const next = new URLSearchParams(params); for (const [k, v] of Object.entries(patch)) { if (v === null) next.delete(k); else next.set(k, v); } setParams(next, { replace: true }); };
+  const staffIds = who === 'all' ? (boot?.staff ?? []).map((s) => s.id) : who === 'me' ? [boot?.me.id ?? ''] : [who];
+  const { data, isPending, error, refetch, isFetching } = useQuery({
+    queryKey: ['cal', 'agenda', 'day-sheet', date, staffIds],
+    queryFn: () => cal<Agenda>(`/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}`),
+    enabled: Boolean(boot), refetchInterval: date === today ? 30_000 : false,
+  });
+  const day = data?.days[0];
+  const all = useMemo(() => (day?.events ?? []).filter((e) => e.kind === 'appointment' || e.kind === 'event').sort((a, b) => a.start_at.localeCompare(b.start_at)), [day]);
+  const counts = {
+    total: all.filter((e) => isAppointment(e) && !isCancelled(e)).length,
+    waiting: all.filter((e) => e.status === 'checked_in').length,
+    in_session: all.filter((e) => e.status === 'in_session').length,
+    not_arrived: all.filter((e) => ['scheduled', 'confirmed', 'requested'].includes(e.status) && e.kind === 'appointment').length,
+    done: all.filter((e) => e.status === 'completed').length,
+    no_show: all.filter((e) => e.status === 'no_show').length,
+    cancelled: all.filter((e) => isCancelled(e) || e.status === 'rescheduled').length,
+  };
+  const late = (e: CalEvent) => ['scheduled', 'confirmed'].includes(e.status) && new Date(e.start_at).getTime() < now - 10 * 60_000 && date === today;
+  const shown = all.filter((e) => {
+    if (filter === 'waiting' && e.status !== 'checked_in') return false;
+    if (filter === 'not_arrived' && !['scheduled', 'confirmed', 'requested'].includes(e.status)) return false;
+    if (filter === 'in_session' && e.status !== 'in_session') return false;
+    if (filter === 'done' && !['completed', 'no_show'].includes(e.status)) return false;
+    if (filter === 'cancelled' && !(isCancelled(e) || e.status === 'rescheduled')) return false;
+    if (q.trim()) { const t = q.trim().toLowerCase(); return [e.title, e._labels?.member_id, e._labels?.staff_id, e._labels?.appointment_type_id].some((x) => x?.toLowerCase().includes(t)); }
+    return true;
+  });
+  const waitingRoom = all.filter((e) => e.status === 'checked_in').sort((a, b) => (a.checked_in_at ?? '').localeCompare(b.checked_in_at ?? ''));
+
+  const columns = [
+    { title: 'Time', key: 'time', width: 150, render: (_: unknown, e: CalEvent) => <span className={late(e) ? 'calf-late' : undefined}><EventTime event={e} tz={tz} format={format} />{late(e) && <Tag color="orange" className="calf-late-tag">Late</Tag>}</span> },
+    { title: 'Member', key: 'who', render: (_: unknown, e: CalEvent) => <button type="button" className="calf-linklike" onClick={() => host.showEvent(e)}><EventWho event={e} link={false} /></button> },
+    { title: 'Type', key: 'type', render: (_: unknown, e: CalEvent) => <EventType event={e} /> },
+    ...(who !== 'me' && group === 'time' ? [{ title: 'With', key: 'staff', render: (_: unknown, e: CalEvent) => (e.staff_id ? <Space size={6}><StaffAvatar person={staffById.get(e.staff_id)} size={20} />{e._labels?.staff_id ?? staffById.get(e.staff_id)?.name}</Space> : null) }] : []),
+    { title: 'Where', key: 'where', render: (_: unknown, e: CalEvent) => where(e) },
+    { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="calf-wait">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
+    { title: '', key: 'actions', width: 170, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
+  ];
+
+  const byStaff = useMemo(() => {
+    const map = new Map<string, CalEvent[]>();
+    for (const e of shown) { const k = e.staff_id ?? 'none'; map.set(k, [...(map.get(k) ?? []), e]); }
+    return [...map.entries()].sort(([a], [b]) => (staffById.get(a)?.name ?? '').localeCompare(staffById.get(b)?.name ?? ''));
+  }, [shown, staffById]);
+
+  return (
+    <CalPage
+      title="Day sheet" subtitle={longDate(date)} wide back={`/calendar/day/${date}`}
+      extra={<>
+        <Space.Compact>
+          <Button icon={<LeftOutlined />} aria-label="Previous day" onClick={() => set({ date: addDays(date, -1) })} />
+          <Button onClick={() => set({ date: null })} disabled={date === today}>Today</Button>
+          <Button icon={<RightOutlined />} aria-label="Next day" onClick={() => set({ date: addDays(date, 1) })} />
+        </Space.Compact>
+        <DayPicker value={date} onChange={(d) => d && set({ date: d })} />
+        <Select
+          className="calf-staff-select" value={who} onChange={(v) => set({ staff: v })} showSearch={{ optionFilterProp: 'label' }} aria-label="Whose appointments"
+          options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'Everyone' }] : []), ...(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]}
+        />
+        <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={isFetching} onClick={() => { refresh(); void refetch(); }} />
+        <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>
+        {can('data.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv`}>Download</Button>}
+      </>}
+    >
+      {day?.holidays?.length ? <Alert type={day.holidays.some((h) => h.closed) ? 'warning' : 'info'} showIcon className="ss-gap-bottom" title={`${day.holidays.map((h) => h.title).join(', ')}${day.holidays.some((h) => h.closed) ? ': the agency is closed.' : ''}`} /> : null}
+      <div className="calf-stats">
+        {([['total', 'Appointments', 'all'], ['not_arrived', 'Not arrived', 'not_arrived'], ['waiting', 'Waiting', 'waiting'], ['in_session', 'In session', 'in_session'], ['done', 'Done', 'done'], ['no_show', 'No-shows', 'done'], ['cancelled', 'Cancelled', 'cancelled']] as const).map(([key, label, f]) => (
+          <Card key={key} size="small" hoverable className={filter === f && key !== 'no_show' ? 'calf-stat is-on' : 'calf-stat'} onClick={() => setFilter(filter === f ? 'all' : f)} role="button" aria-pressed={filter === f} tabIndex={0}>
+            <Statistic title={label} value={counts[key]} />
+          </Card>
+        ))}
+      </div>
+      {waitingRoom.length > 0 && date === today && (
+        <Card size="small" title={`Waiting room (${waitingRoom.length})`} className="calf-waiting ss-gap-bottom">
+          <div className="calf-waiting-list">
+            {waitingRoom.map((e) => (
+              <div key={e.instance_id} className={minutesSince(e.checked_in_at ?? e.start_at, now) > 15 ? 'calf-waiting-item is-long' : 'calf-waiting-item'}>
+                <EventWho event={e} />
+                <Typography.Text type="secondary">{waitText(minutesSince(e.checked_in_at ?? e.start_at, now))} · for {e._labels?.staff_id ?? 'staff'} at <EventTime event={e} tz={tz} format={format} /></Typography.Text>
+                <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} />
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+      <Space wrap className="calf-toolbar">
+        <Input.Search allowClear placeholder="Find a member, staff or type" value={q} onChange={(e) => setQ(e.target.value)} className="calf-search" aria-label="Find on the day sheet" />
+        {who !== 'me' && <Segmented value={group} onChange={(v) => setGroup(v as 'time' | 'staff')} options={[{ value: 'time', label: 'By time' }, { value: 'staff', label: 'By staff' }]} aria-label="Group by" />}
+        {filter !== 'all' && <Button onClick={() => setFilter('all')}>Show all</Button>}
+      </Space>
+      {error ? <Alert type="error" showIcon title="The day sheet did not load." description={errorText(error)} action={<Button onClick={() => void refetch()}>Try again</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? (
+        <Empty description={all.length ? 'Nothing matches the filter.' : `No appointments on ${longDate(date)}.`}><Button type="primary" onClick={() => host.newEntry({ kind: 'appointment', start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600_000).toISOString() })}>Book an appointment</Button></Empty>
+      ) : phone ? (
+        <div className="calf-cards">{shown.map((e) => <EventCard key={e.instance_id} event={e} tz={tz} format={format} get={get} staffName={who !== 'me' ? e._labels?.staff_id : null} onOpen={host.showEvent} extra={<StatusTag status={e.status} />} />)}</div>
+      ) : group === 'staff' && who !== 'me' ? (
+        <div className="calf-groups">
+          {byStaff.map(([staffId, list]) => (
+            <Card key={staffId} size="small" title={<Space><StaffAvatar person={staffById.get(staffId)} size={22} />{staffById.get(staffId)?.name ?? 'No staff member'}<Typography.Text type="secondary">{list.length}</Typography.Text></Space>} className="calf-group">
+              <Table size="small" rowKey="instance_id" dataSource={list} pagination={false} columns={columns} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : '')} />
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <Table size="middle" rowKey="instance_id" dataSource={shown} pagination={false} columns={columns} scroll={{ x: 900 }} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : late(e) ? 'calf-row-late' : '')} />
+      )}
+      {reschedule.dialog}
+    </CalPage>
+  );
 }

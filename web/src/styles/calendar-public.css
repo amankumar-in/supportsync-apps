@@ -1,0 +1,45 @@
+/* Public calendar pages (booking, a member's appointment link, waitlist offers). Tokens only. */
+.calp-shell { min-height: 100dvh; display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px; background: var(--ant-color-bg-layout); }
+.calp-card.ant-card { width: 100%; max-width: 1020px; box-shadow: var(--ant-box-shadow-tertiary); }
+.calp-card.calp-narrow { max-width: 520px; }
+.calp-layout { display: grid; grid-template-columns: 300px 1fr; min-height: 460px; }
+.calp-side { display: grid; gap: 8px; align-content: start; padding: 8px 24px 8px 4px; border-inline-end: 1px solid var(--ant-color-border-secondary); }
+.calp-main { padding: 8px 4px 8px 24px; min-width: 0; }
+.calp-logo { max-height: 40px; max-width: 180px; object-fit: contain; }
+.calp-title.ant-typography { margin: 0 0 4px; }
+.calp-fact { display: flex; gap: 8px; align-items: center; color: var(--ant-color-text-secondary); }
+.calp-desc.ant-typography { margin-top: 8px; white-space: pre-line; }
+.calp-types { display: grid; gap: 10px; }
+.calp-type { display: grid; gap: 2px; text-align: start; padding: 14px 16px; border-radius: var(--ant-border-radius-lg); border: 1px solid var(--ant-color-border); background: var(--ant-color-bg-container); cursor: pointer; font: inherit; color: var(--ant-color-text); }
+.calp-type:hover, .calp-type:focus-visible { border-color: var(--ant-color-primary); outline: none; box-shadow: 0 0 0 2px var(--ant-color-primary-bg); }
+.calp-type-meta { color: var(--ant-color-text-secondary); font-size: 13px; }
+.calp-type-desc { color: var(--ant-color-text-secondary); font-size: 13px; }
+.calp-pick-head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.calp-pick-title.ant-typography { margin: 0; }
+.calp-pick-body { display: grid; grid-template-columns: minmax(280px, 1fr) 220px; gap: 16px; }
+.calp-calendar.ant-picker-calendar { border: 0; }
+.calp-day { width: 36px; height: 36px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; }
+.calp-day.has-times { background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-weight: 600; }
+.calp-day.is-picked { background: var(--ant-color-primary); color: var(--ant-color-white); }
+.calp-times { display: grid; gap: 8px; align-content: start; max-height: 420px; overflow-y: auto; }
+.calp-time-list { display: grid; gap: 6px; }
+.calp-time.ant-btn { border-color: var(--ant-color-primary-border); color: var(--ant-color-primary-text); font-weight: 600; height: 40px; }
+.calp-zone.ant-select { width: 300px; max-width: 100%; margin-top: 8px; }
+.calp-foot.ant-typography { display: block; margin-top: 8px; font-size: 12px; }
+.calp-form { max-width: 460px; }
+.calp-name { gap: 8px; }
+.calp-grow { flex: 1; }
+.calp-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.calp-note.ant-typography { font-size: 12px; }
+.calp-when.ant-typography { font-size: 17px; margin: 4px 0; display: flex; gap: 8px; align-items: center; }
+.calp-actions { margin-top: 20px; }
+.calp-move { margin-top: 20px; display: grid; gap: 8px; }
+.calp-move .calp-time-list { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+@media (max-width: 767px) {
+  .calp-shell { padding: 0; }
+  .calp-card.ant-card { border-radius: 0; min-height: 100dvh; }
+  .calp-layout { grid-template-columns: 1fr; }
+  .calp-side { border-inline-end: 0; border-bottom: 1px solid var(--ant-color-border-secondary); padding: 0 0 16px; }
+  .calp-main { padding: 16px 0 0; }
+  .calp-pick-body { grid-template-columns: 1fr; }
+}

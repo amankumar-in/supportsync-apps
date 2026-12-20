@@ -463,3 +463,51 @@
 .cal-mv-bar.cal-k-task.is-done .cal-mv-title { text-decoration: line-through; color: var(--ant-color-text-tertiary); }
 .cal-ev.is-oneline .cal-ev-title { display: block; white-space: nowrap; -webkit-line-clamp: unset; }
 .cal-editor-kindtag.ant-tag { font-size: 13px; padding: 2px 10px; }
+
+/* ===================== Front desk screens (day sheet, requests, waitlist, booking pages) ===================== */
+.calf-who { display: inline-flex; gap: 4px; align-items: baseline; flex-wrap: wrap; }
+.calf-quiet { opacity: 0.7; }
+.calf-linklike { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: start; }
+.calf-linklike:hover strong, .calf-linklike:focus-visible strong { color: var(--ant-color-primary); text-decoration: underline; }
+.calf-staff-select.ant-select { min-width: 200px; }
+.calf-status-select.ant-select { min-width: 220px; }
+.calf-search.ant-input-search { width: 280px; }
+.calf-channel.ant-select { width: 120px; }
+.calf-toolbar { margin: 12px 0; }
+.calf-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.calf-stat.ant-card { cursor: pointer; }
+.calf-stat.is-on { border-color: var(--ant-color-primary); box-shadow: 0 0 0 1px var(--ant-color-primary); }
+.calf-waiting-list { display: grid; gap: 6px; }
+.calf-waiting-item { display: grid; grid-template-columns: minmax(160px, 1fr) 2fr auto; gap: 12px; align-items: center; padding: 6px 8px; border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
+.calf-waiting-item.is-long { background: var(--ant-color-warning-bg); }
+.calf-wait { font-size: 12px; }
+.calf-late { display: inline-flex; gap: 6px; align-items: center; color: var(--ant-color-warning-text); }
+.calf-late-tag.ant-tag { margin: 0; }
+.calf-row-quiet td { opacity: 0.55; }
+.calf-row-late td:first-child { box-shadow: inset 3px 0 0 var(--ant-color-warning); }
+.calf-groups { display: grid; gap: 12px; }
+.calf-cards { display: grid; gap: 8px; }
+.calf-card { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 10px 12px; display: grid; gap: 6px; background: var(--ant-color-bg-container); }
+.calf-card-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.calf-card-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--ant-color-text-secondary); }
+.calf-card-foot { display: flex; justify-content: flex-end; }
+.calf-form-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.calf-grow { flex: 1; min-width: 180px; }
+.calf-hint.ant-typography { font-size: 12px; margin: -8px 0 12px; }
+.calf-match { margin-bottom: 16px; }
+.calf-match-head { margin-bottom: 6px; }
+.calf-match-slots { display: grid; gap: 4px; }
+.calf-match-slot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
+.calf-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.calf-page-url.ant-typography { margin-bottom: 8px; }
+.calf-questions { display: grid; gap: 8px; }
+.calf-question-label.ant-input { width: 280px; }
+@media print { .calf-toolbar, .calf-stats { display: none; } }
+.calf-time { display: inline-grid; line-height: 1.3; }
+.calf-time-date { font-size: 12px; color: var(--ant-color-text-secondary); }
+.calf-time-len.ant-typography { font-size: 12px; }
+.calf-type { display: inline-flex; align-items: center; gap: 6px; }
+.calf-waiting-item .calf-time { display: inline; }
+.calf-waiting-item .calf-time-len { display: none; }
+.cal-set-select.ant-select { width: 260px; max-width: 100%; }
+.calf-page-url { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 8px; font-size: 13px; }

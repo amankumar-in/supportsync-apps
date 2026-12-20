@@ -169,7 +169,7 @@ function Calendar() {
   const [focused, setFocused] = useState<CalEvent | null>(null);
   const openEvent = useCallback((event: CalEvent) => {
     setQuick(null);
-    if (event.kind === 'task' && event.task_id) { navigate(`/tasks/${event.task_id}`); return; }
+    if (event.kind === 'task' && event.task_id) { navigate(`/o/task/${event.task_id}`); return; }
     host.showEvent(event);
   }, [host, navigate]);
   const [holiday, setHoliday] = useState<Holiday | null>(null);
@@ -258,7 +258,7 @@ function Calendar() {
     if (searchTerm.length >= 2) return <SearchResults results={searchResults.data?.events ?? []} total={searchResults.data?.total ?? 0} loading={searchResults.isFetching} error={searchResults.error} look={look} term={searchTerm} onOpen={(e) => { go('day', e.all_day ? e.start_date ?? dayOf(e.start_at, tz) : dayOf(e.start_at, tz)); openEvent(e); }} />;
     if (mode === 'days' && visibleIds.length === 0) return <Empty className="cal-empty" description="No calendars are switched on. Switch one on in the side panel." />;
     if (mode === 'staff' && columns.length === 0) return <Empty className="cal-empty" description="Choose the staff to show side by side."><Button type="primary" onClick={() => setColumnsOpen(true)}>Choose staff</Button></Empty>;
-    if (mode === 'rooms' && columns.length === 0) return <Empty className="cal-empty" description="No rooms or resources are set up yet."><Button onClick={() => navigate('/schedule-resources')}>Set up rooms</Button></Empty>;
+    if (mode === 'rooms' && columns.length === 0) return <Empty className="cal-empty" description="No rooms or resources are set up yet."><Button onClick={() => navigate('/o/schedule_resource')}>Set up rooms</Button></Empty>;
     if (range.kind === 'month') return <MonthView days={range.days} month={view === 'month' ? date.slice(0, 7) : null} events={shownEvents} holidays={holidays} tasks={tasks} look={look} showWeekNumbers={settings.show_week_numbers} quickDay={quick?.anchor?.allDay ? quick.anchor.day : null} quickContent={quickBox} onQuickClose={closeQuick} onCreateDay={createDay} onOpen={openEvent} onHolidayOpen={setHoliday} onDayClick={(d) => go('day', d)} onMove={(e, change) => onMove(e, change, false)} />;
     if (range.kind === 'year') return <YearView year={Number(date.slice(0, 4))} weekStart={settings.week_start} events={shownEvents} holidays={holidays} look={look} onOpen={openEvent} onDayClick={(d) => go('day', d)} onCreateDay={createDay} />;
     if (range.kind === 'schedule') return <ScheduleView start={date} params={{ ...baseParams, include: baseParams.include?.filter((i) => i !== 'working_hours') }} look={look} showTasks={showTasks} hideDeclined={settings.show_declined === false} filter={filterEvents} onOpen={openEvent} onDayClick={(d) => go('day', d)} onCreateDay={createDay} />;
@@ -388,7 +388,7 @@ function Calendar() {
         <Modal open centered width={420} footer={null} closable={false} onCancel={closeQuick} destroyOnHidden className="cal-quick-modal">{quickBox}</Modal>
       )}
 
-      <Modal open={Boolean(holiday)} onCancel={() => setHoliday(null)} title={holiday?.title} footer={can('agency_holiday.edit') ? <Button onClick={() => navigate(`/agency-holidays/${holiday?.holiday_id}`)}>Open holiday</Button> : null} width={380} destroyOnHidden>
+      <Modal open={Boolean(holiday)} onCancel={() => setHoliday(null)} title={holiday?.title} footer={can('agency_holiday.edit') ? <Button onClick={() => navigate(`/o/agency_holiday/${holiday?.holiday_id}`)}>Open holiday</Button> : null} width={380} destroyOnHidden>
         {holiday && <Typography.Paragraph>{holiday.start_date === holiday.end_date ? longDate(holiday.start_date) : `${shortDate(holiday.start_date)} – ${shortDate(holiday.end_date, true)}`}. {holiday.closed ? 'The agency is closed: these dates are skipped by repeating appointments that skip holidays, and online booking is not offered.' : 'The agency is open.'}</Typography.Paragraph>}
       </Modal>
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} enabled={settings.keyboard_shortcuts} onToggle={(on) => void saveSettings({ keyboard_shortcuts: on })} />

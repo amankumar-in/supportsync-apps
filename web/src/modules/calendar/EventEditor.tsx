@@ -471,7 +471,7 @@ function Field({ icon, label, children, compact }: { icon: ReactNode; label: str
 /** While booking: the member's other appointments that day, and their upcoming, missed and cancelled ones. */
 function MemberContext({ memberId, eventId, day }: { memberId: string; eventId?: string; day: Day }) {
   const { tz, format } = useCalContext();
-  const { data } = useQuery({ queryKey: ['cal', 'member-appointments', memberId], queryFn: () => import('./api').then((m) => m.cal<{ next: CalEvent | null; upcoming: CalEvent[]; past: CalEvent[]; counts: { completed: number; no_show: number; cancelled: number; late_cancel: number } }>(`/api/calendar/members/${memberId}/appointments`)), staleTime: 30_000 });
+  const { data } = useQuery({ queryKey: ['cal', 'member-appointments', memberId], queryFn: () => import('./api').then((m) => m.cal<{ next: CalEvent | null; upcoming: CalEvent[]; past: CalEvent[]; counts: { completed: number; no_show: number; cancelled: number; late_cancel: number } }>(`/api/calendar/o/member/${memberId}/appointments`)), staleTime: 30_000 });
   if (!data) return null;
   const sameDay = data.upcoming.filter((e) => e.id !== eventId && dayOf(e.start_at, tz) === day);
   const missed = data.past.filter((e) => e.status === 'no_show');
