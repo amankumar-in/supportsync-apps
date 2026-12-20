@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import mapUrl from '../assets/brand/central-coast.svg';
 import { BrandLogo } from '../shell/Brand';
 
 const YEAR = new Date().getFullYear();
@@ -20,7 +21,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
       </main>
 
       <aside className="ss-auth-panel" aria-label="About SupportSync">
-        <img src="/brand/central-coast.svg" alt="" className="ss-auth-map" />
+        <img src={mapUrl} alt="" className="ss-auth-map" />
         <div className="ss-auth-statement">
           <p className="ss-auth-eyebrow">For community care agencies</p>
           <p className="ss-auth-headline">One record for every member you&nbsp;serve.</p>

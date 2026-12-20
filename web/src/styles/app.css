@@ -36,7 +36,7 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected > td:first-child { box-shadow: inset 3px 0 0 var(--ant-color-primary); }
 .ant-empty .ant-empty-image { display: flex; justify-content: center; }
 .ant-empty .ant-empty-image > svg { display: none; }
-.ant-empty .ant-empty-image::before { content: ''; display: block; width: 112px; height: 80px; background-color: var(--ant-color-text-quaternary); -webkit-mask: url('/brand/empty.svg') center / contain no-repeat; mask: url('/brand/empty.svg') center / contain no-repeat; }
+.ant-empty .ant-empty-image::before { content: ''; display: block; width: 112px; height: 80px; background-color: var(--ant-color-text-quaternary); -webkit-mask: url('../assets/brand/empty.svg') center / contain no-repeat; mask: url('../assets/brand/empty.svg') center / contain no-repeat; }
 .ant-empty-small .ant-empty-image::before, .ant-empty-normal .ant-empty-image::before { width: 72px; height: 52px; }
 .ant-empty .ant-empty-description { color: var(--ant-color-text-secondary); }
 
@@ -61,18 +61,19 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ss-auth-links a { font-weight: 500; }
 .ss-auth-panel { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 48px 56px 28px; background: var(--ss-navy); color: #fff; }
 .ss-auth-map { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 70% 30%; pointer-events: none; user-select: none; }
-.ss-auth-statement { position: relative; max-width: 440px; margin-bottom: 8vh; }
+.ss-auth-statement { position: relative; max-width: 500px; margin: 0 0 8vh -56px; padding: 28px 36px 30px 56px; background: var(--ss-navy); border-radius: 0 10px 10px 0; }
 .ss-auth-eyebrow { margin: 0 0 14px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ss-accent-on-dark); }
 .ss-auth-headline { margin: 0; font-family: var(--ss-font-display); font-weight: 700; font-size: clamp(32px, 3.2vw, 48px); line-height: 1.08; letter-spacing: -0.025em; color: #fff; }
 .ss-auth-sub { margin: 18px 0 0; max-width: 44ch; font-size: 16px; line-height: 1.55; color: rgba(255, 255, 255, 0.78); }
-.ss-auth-caption { position: relative; margin: 0; font-size: 11px; color: rgba(255, 255, 255, 0.62); }
+.ss-auth-caption { position: relative; align-self: flex-start; margin: 0 0 0 -56px; padding: 8px 16px 8px 56px; font-size: 11px; color: rgba(255, 255, 255, 0.7); background: var(--ss-navy); border-radius: 0 6px 6px 0; }
 @media (max-width: 1100px) {
   .ss-auth { grid-template-columns: minmax(380px, 1fr) minmax(0, 1fr); }
   .ss-auth-main { padding: 32px 40px 24px; }
   .ss-auth-panel { padding: 40px 36px 24px; }
   /* Narrower panel: keep the statement in the open ocean below Point Conception. */
   .ss-auth-map { object-position: 18% 22%; }
-  .ss-auth-statement { margin-bottom: 2vh; }
+  .ss-auth-statement { margin: 0 0 2vh -36px; padding-left: 36px; }
+  .ss-auth-caption { margin-left: -36px; padding-left: 36px; }
   .ss-auth-headline { font-size: 32px; }
   .ss-auth-sub { font-size: 14px; }
 }
@@ -81,7 +82,7 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
   .ss-auth { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .ss-auth-panel { order: -1; min-height: 300px; padding: 28px 40px 24px; justify-content: flex-end; }
   .ss-auth-map { object-position: 30% 62%; }
-  .ss-auth-statement { max-width: 560px; margin-bottom: 0; }
+  .ss-auth-statement { max-width: 600px; margin: 0 0 0 -40px; padding: 20px 28px 22px 40px; }
   .ss-auth-headline { font-size: 34px; }
   .ss-auth-sub, .ss-auth-caption { display: none; }
   .ss-auth-main { align-items: center; padding: 40px 40px 24px; }
@@ -353,3 +354,18 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 }
 .ss-page > .ss-page-head:has(+ .ss-view-tabs), .ss-page > .ss-page-head:has(+ .ant-tabs) { border-bottom: 0; padding-bottom: 8px; }
 .ss-auth-note a { font-weight: 500; }
+
+/* Result pages (not found, no access, could not load): original contour drawings instead of the library's stock art. */
+.ant-result .ant-result-image { width: 280px; max-width: 100%; height: 187px; background: center / contain no-repeat; }
+.ant-result .ant-result-image > svg { display: none; }
+.ant-result-404 .ant-result-image { background-image: url('../assets/brand/results/404.svg'); }
+.ant-result-403 .ant-result-image { background-image: url('../assets/brand/results/403.svg'); }
+.ant-result-500 .ant-result-image { background-image: url('../assets/brand/results/500.svg'); }
+:root[data-theme='dark'] .ant-result-404 .ant-result-image { background-image: url('../assets/brand/results/404-dark.svg'); }
+:root[data-theme='dark'] .ant-result-403 .ant-result-image { background-image: url('../assets/brand/results/403-dark.svg'); }
+:root[data-theme='dark'] .ant-result-500 .ant-result-image { background-image: url('../assets/brand/results/500-dark.svg'); }
+.ant-result:is(.ant-result-warning, .ant-result-error) .ant-result-icon { width: 220px; height: 147px; margin: 0 auto 20px; background: url('../assets/brand/results/500.svg') center / contain no-repeat; }
+:root[data-theme='dark'] .ant-result:is(.ant-result-warning, .ant-result-error) .ant-result-icon { background-image: url('../assets/brand/results/500-dark.svg'); }
+.ant-result:is(.ant-result-warning, .ant-result-error) .ant-result-icon > .anticon { display: none; }
+.ant-result .ant-result-title { font-family: var(--ss-font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.015em; }
+.ant-result .ant-result-subtitle { max-width: 52ch; margin-inline: auto; color: var(--ant-color-text-secondary); }
