@@ -34,7 +34,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     origin: env.WEB_ORIGINS,
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER],
+    allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-activity-at'],
     exposedHeaders: ['Content-Disposition'],
     maxAge: 86400,
   });

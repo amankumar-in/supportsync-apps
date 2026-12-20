@@ -1,7 +1,11 @@
 // Quick visual check script: signs in with the seeded demo admin and saves screenshots.
 // Usage: node --env-file=../api/.env look.mjs /path1 /path2 ...   (optional WIDTH=390 for a phone)
+//        node --env-file=../.env look.mjs --live /path ...         (the live site, with LIVE_ADMIN_* from product/.env)
 import { chromium } from 'playwright';
-const base = process.env.BASE_URL ?? 'http://localhost:5183';
+const live = process.argv.includes('--live');
+const base = live ? process.env.LIVE_WEB_URL : process.env.BASE_URL ?? 'http://localhost:5183';
+const email = live ? process.env.LIVE_ADMIN_EMAIL : process.env.SEED_ADMIN_EMAIL;
+const password = live ? process.env.LIVE_ADMIN_PASSWORD : process.env.SEED_ADMIN_PASSWORD;
 const width = Number(process.env.WIDTH ?? 1440);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width, height: width < 600 ? 844 : 900 } });
@@ -9,11 +13,11 @@ const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
 page.on('pageerror', (e) => errors.push('PAGEERROR ' + String(e.stack).slice(0, 900)));
 await page.goto(base + '/sign-in');
-await page.getByLabel('Work email').fill(process.env.SEED_ADMIN_EMAIL);
-await page.getByLabel('Password').fill(process.env.SEED_ADMIN_PASSWORD);
+await page.getByLabel('Work email').fill(email);
+await page.getByLabel('Password').fill(password);
 await page.getByRole('button', { name: 'Sign in' }).click();
 await page.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 15000 });
-for (const path of process.argv.slice(2)) {
+for (const path of process.argv.slice(2).filter((a) => a !== '--live')) {
   await page.goto(base + path);
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(500);

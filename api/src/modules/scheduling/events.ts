@@ -1,5 +1,6 @@
 // Reading the calendar: events in a range with repeating entries expanded on the server,
 // what each viewer may see of them, who is busy when, working hours, and conflict checks.
+import { computeUnits, isUnitRule, type UnitRule } from '../billing/units.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { calendarLevel, eventAccess, loadCalendars, personalCalendarIds, type CalendarRow, type Level } from './access.js';
@@ -380,8 +381,25 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   const typeId = first.appointment_type_id ?? null;
   const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null }>(
     `select name, buffer_before, buffer_after, requires_authorization, allowed_staff from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
-  const [auth] = first.authorization_id ? await query<{ status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null }>(
-    `select status, start_date, end_date, units_authorized, units_used from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, first.authorization_id]) : [];
+  const [auth] = first.authorization_id ? await query<{ status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; service_code: string | null }>(
+    `select status, start_date, end_date, units_authorized, units_used, service_code from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, first.authorization_id]) : [];
+  // Units count what is already used and what is already booked against the authorization, so it
+  // cannot be overbooked. A visit's units follow the service code's unit rule (one per visit when none is set).
+  let unitBudget: { rule: UnitRule; committed: number; booked: number } | null = null;
+  if (auth && auth.units_authorized !== null) {
+    const code = (first as { service_code?: string | null }).service_code ?? auth.service_code;
+    const [codeRow] = code ? await query<{ unit_rule: string | null }>(`select unit_rule from o_service_code where agency_id = $1 and code = $2 and deleted_at is null order by status = 'active' desc limit 1`, [agencyId, code]) : [];
+    const rule: UnitRule = isUnitRule(codeRow?.unit_rule) ? codeRow!.unit_rule as UnitRule : 'encounter';
+    const ids = list.map((c) => c.id).filter(Boolean) as string[];
+    // Every booked visit on the authorization, repeating ones expanded, within the authorization's dates.
+    const from = auth.start_date ? new Date(`${auth.start_date}T00:00:00Z`) : new Date(Date.now() - 400 * 86_400_000);
+    const to = auth.end_date ? new Date(new Date(`${auth.end_date}T00:00:00Z`).getTime() + 2 * 86_400_000) : new Date(Date.now() + 400 * 86_400_000);
+    const rows = (await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and kind = 'appointment' and authorization_id = $2 and not (id = any($3::uuid[]))`, [agencyId, first.authorization_id, ids]));
+    const { instances } = await expandRows(agencyId, rows, from, to, tz, { perSeriesLimit: 500 });
+    const open = instances.filter((i) => ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'].includes(String(i.row.status)));
+    const bookedUnits = open.reduce((sum, i) => sum + computeUnits(rule, Math.round((new Date(i.end).getTime() - new Date(i.start).getTime()) / 60000)).units, 0);
+    unitBudget = { rule, committed: Number(auth.units_used ?? 0) + bookedUnits, booked: bookedUnits };
+  }
 
   const appointments = others.filter((o) => o.kind === 'appointment');
   const out: ConflictWarning[] = [];
@@ -406,7 +424,14 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
       const day = localDate(c.start, tz);
       if (!['approved', 'partial'].includes(auth.status ?? '')) found.push({ code: 'authorization', message: 'The authorization linked to this appointment is not approved.' });
       else if ((auth.start_date && day < auth.start_date) || (auth.end_date && day > auth.end_date)) found.push({ code: 'authorization', message: `This date is outside the authorization (${auth.start_date ?? 'no start'} to ${auth.end_date ?? 'no end'}).` });
-      else if (auth.units_authorized !== null && Number(auth.units_used ?? 0) >= Number(auth.units_authorized)) found.push({ code: 'authorization', message: `The authorization has no units left (${auth.units_used ?? 0} of ${auth.units_authorized} used).` });
+      else if (unitBudget && auth.units_authorized !== null) {
+        const these = computeUnits(unitBudget.rule, Math.round((c.end.getTime() - c.start.getTime()) / 60000)).units;
+        if (unitBudget.committed + these > Number(auth.units_authorized)) {
+          found.push({ code: 'authorization', message: `Not enough units left on the authorization: ${auth.units_used ?? 0} used and ${unitBudget.booked} already booked of ${auth.units_authorized} approved; this visit needs ${these}.` });
+        }
+        // Each occurrence of a series uses up units for the ones after it.
+        unitBudget.committed += these;
+      }
     }
     for (const w of found) out.push(c.occurrence ? { ...w, occurrence: c.occurrence } : w);
   }

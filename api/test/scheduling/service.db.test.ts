@@ -243,6 +243,31 @@ describe.skipIf(!url)('scheduling with a database', () => {
     setNow('2027-02-25T18:00:00Z');
   });
 
+  it('counts booked visits against an authorization, so it cannot be overbooked, including repeating ones', async () => {
+    const payer = await make('payer', { name: 'ZZTEST Plan', payer_id: 'ZZ001', type: 'medi_cal_mcp' });
+    const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-06-30', units_authorized: 3, service_code: 'G9008' });
+    const base = { kind: 'appointment', title: 'Authorized visit', member_id: memberId, authorization_id: auth.id };
+    // Tries to book; returns the authorization warnings (none means it would save).
+    const check = async (event: Record<string, unknown>) => {
+      const error = await actions.createEvent(admin, { ...base, ...event }).then((r) => { void actions.deleteEvent(admin, String(r.event!.id)); return null; }, (e) => e);
+      return ((error?.warnings ?? []) as any[]).filter((w) => w.code === 'authorization');
+    };
+    expect(await check({ start_at: at(15, 8), end_at: at(15, 9) })).toHaveLength(0);
+    const a = await actions.createEvent(admin, { ...base, start_at: at(15, 8), end_at: at(15, 9) }, { override_reason: 'Test' });
+    const b = await actions.createEvent(admin, { ...base, start_at: at(16, 8), end_at: at(16, 9) }, { override_reason: 'Test' });
+    expect(await check({ start_at: at(17, 8), end_at: at(17, 9) })).toHaveLength(0);
+    const c = await actions.createEvent(admin, { ...base, start_at: at(17, 8), end_at: at(17, 9) }, { override_reason: 'Test' });
+    const over = await check({ start_at: at(18, 8), end_at: at(18, 9) });
+    expect(over[0].message).toMatch(/0 used and 3 already booked of 3 approved/);
+    // A weekly series: with one unit freed, only the first date fits.
+    await actions.deleteEvent(admin, String(c.event!.id));
+    const series = await check({ start_at: at(22, 8), end_at: at(22, 9), rrule: 'FREQ=WEEKLY;COUNT=3' });
+    expect(series.length).toBe(2);
+    expect(series.every((w: any) => w.occurrence)).toBe(true);
+    for (const e of [a, b]) await db.query(`delete from o_calendar_event where id = $1`, [e.event!.id]);
+    await db.query(`delete from o_calendar_event where id = $1`, [c.event!.id]);
+  });
+
   it('reschedules by keeping the old appointment as history, and suggests waitlist members for the freed time', async () => {
     await make('waitlist_entry', { member_id: memberId, appointment_type_id: typeId, preferred_days: ['thu'], urgency: 'high' });
     const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Follow-up', appointment_type_id: typeId, start_at: at(11, 13), end_at: at(11, 14) });
