@@ -369,3 +369,42 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ant-result:is(.ant-result-warning, .ant-result-error) .ant-result-icon > .anticon { display: none; }
 .ant-result .ant-result-title { font-family: var(--ss-font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.015em; }
 .ant-result .ant-result-subtitle { max-width: 52ch; margin-inline: auto; color: var(--ant-color-text-secondary); }
+
+/* Billing's screen links become the page's tab row, inside the header band (same as every other page). */
+.ss-page.bl-page > .bl-subnav { margin: -20px -24px 0; padding: 0 24px; gap: 24px; background: var(--ant-color-bg-container); border-bottom: 1px solid var(--ant-color-border-secondary); }
+.ss-page.bl-page > .bl-subnav .bl-subnav-link { padding: 12px 0 10px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; font-size: 13.5px; font-weight: 500; color: var(--ant-color-text-secondary); }
+.ss-page.bl-page > .bl-subnav .bl-subnav-link:hover { color: var(--ant-color-text); background: transparent; }
+.ss-page.bl-page > .bl-subnav .bl-subnav-active { color: var(--ant-color-text); border-bottom-color: var(--ant-color-primary); font-weight: 600; }
+.ss-page.bl-page > .bl-subnav + .ss-page-head { margin-top: 0; }
+
+/* Lists: the search and filter bar is the top of the data panel, joined to the table beneath it. */
+.ss-page.ss-list > .ss-list-toolbar { margin-bottom: 0; padding: 10px 12px; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-bottom: 0; border-radius: var(--ant-border-radius-lg) var(--ant-border-radius-lg) 0 0; }
+.ss-page.ss-list > .ss-list-toolbar ~ .ant-table-wrapper { border-top-left-radius: 0; border-top-right-radius: 0; }
+.ss-page.ss-list > .ss-bulk-bar { margin: 0; padding: 8px 12px; background: var(--ant-color-primary-bg); border: 1px solid var(--ant-color-border-secondary); border-bottom: 0; }
+
+/* Pager: page numbers as quiet squares; the current page is filled and bold. */
+.ant-pagination .ant-pagination-item { border-radius: 6px; font-variant-numeric: tabular-nums; }
+.ant-pagination .ant-pagination-item-active { font-weight: 700; border-color: transparent; }
+.ant-pagination .ant-pagination-total-text { color: var(--ant-color-text-secondary); font-size: 13px; }
+
+/* Dropdowns and filters: open menus get a hairline edge and a tinted, bold selected row. */
+.ant-select-dropdown, .ant-dropdown .ant-dropdown-menu, .ant-picker-dropdown .ant-picker-panel-container, .ant-popover .ant-popover-inner { border: 1px solid var(--ant-color-border-secondary); }
+.ant-select-dropdown .ant-select-item-option-selected:not(.ant-select-item-option-disabled) { font-weight: 600; }
+.ant-select-dropdown .ant-select-item-group { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+.ant-dropdown .ant-dropdown-menu-item-group-title { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+
+/* Forms in drawers: section headers in small capitals, sections divided by hairlines. */
+.ant-drawer .ant-collapse { background: transparent; border: 0; }
+.ant-drawer .ant-collapse > .ant-collapse-item { border-bottom: 1px solid var(--ant-color-border-secondary); }
+.ant-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-header { padding: 14px 0 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+.ant-drawer .ant-collapse .ant-collapse-content > .ant-collapse-content-box { padding: 4px 0 12px; }
+.ant-drawer .ant-drawer-body { padding-top: 8px; }
+
+/* Record page: section cards read as labelled panels; field labels are quiet, values firm. */
+.ss-record-card .ant-card-head-title, .ss-details .ant-collapse-header { font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+.ss-details .ant-collapse { background: transparent; border: 0; }
+.ss-details .ant-collapse > .ant-collapse-item { border-bottom: 1px solid var(--ant-color-border-secondary); }
+.ss-details .ant-descriptions-item-content, .ss-details .ss-field-value { font-weight: 500; }
+@media (max-width: 767px) {
+  .ss-page.bl-page > .bl-subnav { margin: -16px -12px 0; padding: 0 12px; gap: 18px; }
+}
