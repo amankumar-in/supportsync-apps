@@ -158,6 +158,8 @@ defineObject({
     num('cancel_cutoff_hours', 'Changes allowed until (hours before)', { default: 24, min: 0 }), bool('allow_reschedule', 'Let people reschedule', { default: true }), bool('allow_cancel', 'Let people cancel', { default: true }),
     bool('show_staff_names', 'Show staff names', { default: false }), tags('languages', 'Languages'), json('branding', 'Look'), json('translations', 'Translations'),
     pick('location_type', 'Where', 'event_location_type'), ref('site_id', 'Site', 'site'), ref('calendar_id', 'Put bookings on calendar', 'calendar'),
+    bool('ask_date_of_birth', 'Ask for date of birth'), bool('ask_medi_cal_id', 'Ask for the Medi-Cal ID (CIN)'), bool('ask_health_plan', 'Ask for the health plan'),
+    bool('require_phone', 'Phone number required (for call-back pages)'), bool('offer_text_consent', 'Offer "OK to text me" consent', { default: true }),
     bool('active', 'Open for booking', { default: true }),
   ],
   sections: [

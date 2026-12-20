@@ -230,6 +230,19 @@ describe.skipIf(!url)('scheduling with a database', () => {
     setNow('2027-02-25T18:00:00Z');
   });
 
+  it('a visit written up days later keeps its booked date and times, and gets a place of service', async () => {
+    const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Home visit', appointment_type_id: typeId, member_id: memberId, start_at: at(8, 14), end_at: at(8, 15), location_type: 'member_home', override_reason: 'Test' }, { override_reason: 'Test' });
+    const id = String(visit.event!.id);
+    setNow(at(12, 21, 58));
+    await actions.changeStatus(ana, id, 'complete');
+    const { note } = await actions.startNote(ana, id);
+    expect(note).toMatchObject({ service_date: '2027-03-08', start_time: '14:00:00', end_time: '15:00:00', duration_minutes: 60, place_of_service: '12' });
+    // Leave the member's visit counts as the later tests expect them.
+    await db.query(`delete from o_calendar_event where id = $1`, [id]);
+    await db.query(`delete from o_note where id = $1`, [note.id]);
+    setNow('2027-02-25T18:00:00Z');
+  });
+
   it('reschedules by keeping the old appointment as history, and suggests waitlist members for the freed time', async () => {
     await make('waitlist_entry', { member_id: memberId, appointment_type_id: typeId, preferred_days: ['thu'], urgency: 'high' });
     const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Follow-up', appointment_type_id: typeId, start_at: at(11, 13), end_at: at(11, 14) });

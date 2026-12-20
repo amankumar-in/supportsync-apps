@@ -511,3 +511,6 @@
 .calf-waiting-item .calf-time-len { display: none; }
 .cal-set-select.ant-select { width: 260px; max-width: 100%; }
 .calf-page-url { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 8px; font-size: 13px; }
+.cal-booking-answers { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
+.cal-booking-answers .cal-dl { grid-template-columns: max-content 1fr; column-gap: 12px; }
+.cal-booking-answers .cal-dl > div { display: contents; }

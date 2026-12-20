@@ -640,7 +640,8 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.post<{ Params: { agency: string; slug: string } }>('/api/public/booking/:agency/:slug/book', async (request, reply) => {
     limit(request, 'booking-write', 8, 10 * 60_000);
     const body = z.object({ appointment_type_id: z.string().uuid().optional(), start: instant, first_name: z.string().max(80).optional(), last_name: z.string().max(80).optional(), email: z.string().max(200).optional(), phone: z.string().max(30).optional(),
-      answers: z.record(z.string(), z.unknown()).optional(), time_zone: z.string().max(60).optional(), language: z.string().max(20).optional(), link: z.string().max(100).optional(), website: z.string().max(200).optional() }).parse(request.body);
+      answers: z.record(z.string(), z.unknown()).optional(), time_zone: z.string().max(60).optional(), language: z.string().max(20).optional(), link: z.string().max(100).optional(), website: z.string().max(200).optional(),
+      ok_text: z.boolean().optional(), date_of_birth: z.string().max(10).optional(), cin: z.string().max(20).optional(), health_plan: z.string().max(120).optional(), elapsed_ms: z.number().optional() }).parse(request.body);
     reply.code(201);
     return publicBook(request.params.agency, request.params.slug, body, request.ip);
   });

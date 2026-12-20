@@ -5,7 +5,7 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
-import { DEFAULT_TEMPLATES, publicBaseUrl, schedulingSettings } from './access.js';
+import { DEFAULT_TEMPLATES, DEFAULT_TEMPLATES_ES, publicBaseUrl, schedulingSettings } from './access.js';
 import type { EventRow } from './events.js';
 import { buildIcs, type IcsEvent } from './ics.js';
 import { queueOutbox } from './tables.js';
@@ -21,11 +21,8 @@ export async function notifyUsers(agencyId: string, userIds: Array<string | null
   );
 }
 
-export function formatWhen(start: Date, tz: string, allDay = false): { date: string; time: string; text: string } {
-  const date = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric' }).format(start);
-  const time = allDay ? 'all day' : new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(start);
-  return { date, time, text: allDay ? date : `${date} at ${time}` };
-}
+export { formatWhen, messageLanguage } from './message-language.js';
+import { formatWhen, messageLanguage } from './message-language.js';
 
 export const renderTemplate = (template: string, fields: Record<string, string>) => template.replace(/\{(\w+)\}/g, (whole, key: string) => (key in fields ? fields[key]! : whole));
 
@@ -125,28 +122,45 @@ export async function messageMember(agency: AgencyRow, row: EventRow, memberId: 
   if (sendAfter && options.notAfter && sendAfter >= options.notAfter) return { queued: false, reason: 'quiet_hours' };
   const tz = agency.timezone;
   const start = options.start ?? row.start_at;
-  const when = formatWhen(start, tz, row.all_day === true);
+  const lang = messageLanguage(member.written_language);
+  const when = formatWhen(start, tz, row.all_day === true, lang);
   const settings = schedulingSettings(agency);
-  const language = (member.written_language ?? 'english').slice(0, 2).toLowerCase();
-  const templates = { ...DEFAULT_TEMPLATES, ...settings.reminder_templates.en, ...(settings.reminder_templates[language] ?? {}), ...(settings.reminder_templates[member.written_language ?? ''] ?? {}) };
+  const templates = { ...(lang === 'es' ? DEFAULT_TEMPLATES_ES : DEFAULT_TEMPLATES), ...settings.reminder_templates[lang] };
   const link = options.link ?? `${publicBaseUrl()}/appointment/${row.confirm_token}`;
   const fields = { first_name: member.preferred_name || member.first_name, date: when.date, time: when.time, agency: agency.name, link, staff: options.staffName ?? '', location: locationText(row) ?? '' };
-  const lead = purpose === 'created' ? 'New appointment' : purpose === 'changed' ? 'Your appointment changed' : purpose === 'cancelled' ? 'Your appointment was cancelled' : purpose === 'slot_offer' ? 'An appointment time has opened' : purpose === 'slot_filled' ? 'The appointment time has been taken' : null;
+  const w = lang === 'es' ? {
+    created: 'Nueva cita', changed: 'Su cita cambió', cancelled: 'Su cita fue cancelada', slot_offer: 'Se abrió un horario para una cita', slot_filled: 'El horario ya fue tomado',
+    smsCancelled: `${agency.name}: su cita del ${when.date} a las ${when.time} fue cancelada. Llámenos para programar otra.`,
+    smsOffer: `${agency.name}: se abrió un horario el ${when.date} a las ${when.time}. Para tomarlo: ${link}`,
+    smsFilled: `${agency.name}: el horario del ${when.date} a las ${when.time} ya fue tomado. Sigue en nuestra lista de espera.`,
+    smsOther: (lead: string) => `${agency.name}: ${lead.toLowerCase()}: ${when.date} a las ${when.time}. Detalles: ${link}`,
+    hello: `Hola ${fields.first_name}:`, thanks: 'Gracias.',
+    mailCancelled: `Su cita con ${agency.name} del ${when.date} a las ${when.time} fue cancelada. Comuníquese con nosotros para programar otra.`,
+    mailFilled: `El horario del ${when.date} a las ${when.time} ya fue tomado por otra persona. Sigue en nuestra lista de espera y le avisaremos cuando se abra otro.`,
+    mailOffer: `Se abrió un horario con ${agency.name} el ${when.date} a las ${when.time}. La primera persona que lo acepte se lo queda.\n\nPara tomarlo, abra este enlace: ${link}`,
+    mailOther: (lead: string) => `${lead}: ${when.date} a las ${when.time} con ${agency.name}.\n\nPara confirmar o cancelar, abra este enlace: ${link}`,
+  } : {
+    created: 'New appointment', changed: 'Your appointment changed', cancelled: 'Your appointment was cancelled', slot_offer: 'An appointment time has opened', slot_filled: 'The appointment time has been taken',
+    smsCancelled: `${agency.name}: your appointment on ${when.date} at ${when.time} was cancelled. Please call us to rebook.`,
+    smsOffer: `${agency.name}: a time has opened on ${when.date} at ${when.time}. To take it: ${link}`,
+    smsFilled: `${agency.name}: the time on ${when.date} at ${when.time} has been taken. You are still on our waitlist.`,
+    smsOther: (lead: string) => `${agency.name}: ${lead.toLowerCase()}: ${when.date} at ${when.time}. Details: ${link}`,
+    hello: `Hello ${fields.first_name},`, thanks: 'Thank you.',
+    mailCancelled: `Your appointment with ${agency.name} on ${when.date} at ${when.time} was cancelled. Please contact us to rebook.`,
+    mailFilled: `The appointment time on ${when.date} at ${when.time} has been taken by someone else. You are still on our waitlist and we will contact you when another time opens.`,
+    mailOffer: `An appointment time has opened with ${agency.name} on ${when.date} at ${when.time}. The first person to accept gets it.\n\nTo take it, open this link: ${link}`,
+    mailOther: (lead: string) => `${lead}: ${when.date} at ${when.time} with ${agency.name}.\n\nTo confirm or cancel, open this link: ${link}`,
+  };
+  const lead = purpose === 'created' ? w.created : purpose === 'changed' ? w.changed : purpose === 'cancelled' ? w.cancelled : purpose === 'slot_offer' ? w.slot_offer : purpose === 'slot_filled' ? w.slot_filled : null;
   let subject: string | null = null;
   let body: string;
   if (channel === 'sms') {
     body = purpose === 'reminder' ? renderTemplate(templates.sms, fields) : purpose === 'confirm' ? renderTemplate(templates.confirm_sms, fields)
-      : purpose === 'cancelled' ? `${agency.name}: your appointment on ${when.date} at ${when.time} was cancelled. Please call us to rebook.`
-      : purpose === 'slot_offer' ? `${agency.name}: a time has opened on ${when.date} at ${when.time}. To take it: ${link}`
-      : purpose === 'slot_filled' ? `${agency.name}: the time on ${when.date} at ${when.time} has been taken. You are still on our waitlist.`
-      : `${agency.name}: ${lead!.toLowerCase()}: ${when.date} at ${when.time}. Details: ${link}`;
+      : purpose === 'cancelled' ? w.smsCancelled : purpose === 'slot_offer' ? w.smsOffer : purpose === 'slot_filled' ? w.smsFilled : w.smsOther(lead ?? '');
   } else {
     subject = purpose === 'reminder' || purpose === 'confirm' ? renderTemplate(templates.email_subject, fields) : `${lead} — ${agency.name}`;
     body = purpose === 'reminder' || purpose === 'confirm' ? renderTemplate(templates.email_body, fields)
-      : purpose === 'cancelled' ? `Hello ${fields.first_name},\n\nYour appointment with ${agency.name} on ${when.date} at ${when.time} was cancelled. Please contact us to rebook.\n\nThank you.`
-      : purpose === 'slot_filled' ? `Hello ${fields.first_name},\n\nThe appointment time on ${when.date} at ${when.time} has been taken by someone else. You are still on our waitlist and we will contact you when another time opens.\n\nThank you.`
-      : purpose === 'slot_offer' ? `Hello ${fields.first_name},\n\nAn appointment time has opened with ${agency.name} on ${when.date} at ${when.time}. The first person to accept gets it.\n\nTo take it, open this link: ${link}\n\nThank you.`
-      : `Hello ${fields.first_name},\n\n${lead}: ${when.date} at ${when.time} with ${agency.name}.\n\nTo confirm or cancel, open this link: ${link}\n\nThank you.`;
+      : `${w.hello}\n\n${purpose === 'cancelled' ? w.mailCancelled : purpose === 'slot_filled' ? w.mailFilled : purpose === 'slot_offer' ? w.mailOffer : w.mailOther(lead ?? '')}\n\n${w.thanks}`;
   }
   await queueOutbox({ agencyId: agency.id, channel, to: channel === 'sms' ? member.phone! : member.email!, subject, body, eventId: row.id, memberId, kind: `member_${purpose}`, sendAfter, at });
   return { queued: true, channel, send_after: sendAfter };

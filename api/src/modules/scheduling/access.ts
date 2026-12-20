@@ -196,6 +196,14 @@ export const DEFAULT_TEMPLATES = {
   confirm_sms: '{agency}: please confirm your appointment on {date} at {time}: {link}',
 };
 
+/** Spanish wording shipped with the product (Spanish is a Medi-Cal threshold language across California). Agencies can change it in Setup. */
+export const DEFAULT_TEMPLATES_ES = {
+  sms: '{agency}: le recordamos su cita el {date} a las {time}. Para confirmar o cancelar: {link}',
+  email_subject: 'Recordatorio de cita de {agency}',
+  email_body: 'Hola {first_name}:\n\nLe recordamos su cita con {agency} el {date} a las {time}.\n\nPara confirmar o cancelar, abra este enlace: {link}\n\nGracias.',
+  confirm_sms: '{agency}: por favor confirme su cita el {date} a las {time}: {link}',
+};
+
 export function schedulingSettings(agency: { settings: Record<string, unknown> }): SchedulingSettings {
   const saved = ((agency.settings ?? {}).scheduling ?? {}) as Partial<SchedulingSettings>;
   const defaults = { late_cancel_hours: 24, time_off_needs_approval: false, follow_up_task_on_no_show: true, follow_up_task_on_late_cancel: false, missing_note_days: 3 };
@@ -205,7 +213,7 @@ export function schedulingSettings(agency: { settings: Record<string, unknown> }
     ...Object.fromEntries(Object.entries(saved).filter(([k, v]) => k in defaults && v !== null && v !== undefined)),
     notify_member: { created: notify.created === true, changed: notify.changed === true, cancelled: notify.cancelled === true },
     member_reminders: Array.isArray(saved.member_reminders) ? saved.member_reminders : [],
-    reminder_templates: { ...(saved.reminder_templates ?? {}), en: { ...DEFAULT_TEMPLATES, ...(saved.reminder_templates?.en ?? {}) } },
+    reminder_templates: { ...(saved.reminder_templates ?? {}), en: { ...DEFAULT_TEMPLATES, ...(saved.reminder_templates?.en ?? {}) }, es: { ...DEFAULT_TEMPLATES_ES, ...(saved.reminder_templates?.es ?? {}) } },
     not_confirmed: ['late_cancel_hours', 'missing_note_days'].filter((k) => (saved as Record<string, unknown>)[k] === undefined || (saved as Record<string, unknown>)[k] === null),
   };
 }

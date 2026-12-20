@@ -695,16 +695,25 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
     if (note) return { note, created: false, event: (await presentAll(ctx, [asInstance(row)]))[0] ?? null };
   }
   const tz = tzOf(row, ctx.agency.timezone);
-  const start = toLocal(row.started_at instanceof Date ? row.started_at : row.start_at, tz);
-  const endInstant = row.completed_at instanceof Date && row.started_at instanceof Date ? row.completed_at : row.end_at;
-  const startInstant = row.started_at instanceof Date ? row.started_at : row.start_at;
-  const [type] = row.appointment_type_id ? await query<{ note_type: string | null; service_code: string | null }>(`select note_type, service_code from o_appointment_type where agency_id = $1 and id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];
+  // The note describes the visit as it was booked. The moments someone pressed Start and Complete are
+  // used only when they look like the real session: both pressed, on the visit's own day, in order.
+  // Visits are often written up later, and button presses then would give a wrong date of service.
+  const started = row.started_at instanceof Date ? row.started_at : null;
+  const completed = row.completed_at instanceof Date ? row.completed_at : null;
+  const actual = Boolean(started && completed && completed.getTime() > started.getTime() && localDate(started, tz) === localDate(row.start_at, tz) && completed.getTime() - started.getTime() <= 16 * 3_600_000);
+  const startInstant = actual ? started! : row.start_at;
+  const endInstant = actual ? completed! : row.end_at;
+  const start = toLocal(startInstant, tz);
+  const [type] = row.appointment_type_id ? await query<{ note_type: string | null; service_code: string | null; place_of_service: string | null }>(`select note_type, service_code, place_of_service from o_appointment_type where agency_id = $1 and id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];
+  // CMS place-of-service codes for where the visit happened, when the visit or its type does not say.
+  const POS_BY_LOCATION: Record<string, string> = { site: '11', member_home: '12', telehealth: '10', phone: '10', community: '99', address: '99' };
+  const placeOfService = row.place_of_service ?? type?.place_of_service ?? POS_BY_LOCATION[row.location_type ?? ''] ?? null;
   const staffNames = (await query<{ name: string }>(`select name from "user" where id = any($1::text[])`, [[row.staff_id, ...(row.attendees ?? []).filter((a) => a.user_id && a.rsvp !== 'no').map((a) => a.user_id)].filter(Boolean)])).map((u) => u.name);
   // Created as the signed-in person, so their own permission to write notes applies.
   const note = await createRecord(ctx, 'note', {
     member_id: memberId, episode_id: row.episode_id, program_id: row.program_id, type: type?.note_type ?? (row.is_group ? 'group_session' : row.location_type === 'member_home' ? 'home_visit' : row.location_type === 'phone' ? 'phone_contact' : 'care_coordination'),
     service_date: localDate(startInstant, tz), start_time: timeOf(start), end_time: timeOf(toLocal(endInstant, tz)), duration_minutes: Math.max(0, Math.round((endInstant.getTime() - startInstant.getTime()) / 60000)),
-    contact_method: NOTE_CONTACT[row.location_type ?? ''] ?? null, place_of_service: row.place_of_service ?? null, site_id: row.site_id, service_code: row.service_code ?? type?.service_code ?? null,
+    contact_method: NOTE_CONTACT[row.location_type ?? ''] ?? null, place_of_service: placeOfService, site_id: row.site_id, service_code: row.service_code ?? type?.service_code ?? null,
     authorization_id: row.authorization_id, participants: staffNames.join(', ') || null,
   });
   await undo.touch(row.id);

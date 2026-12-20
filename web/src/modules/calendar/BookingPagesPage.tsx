@@ -84,7 +84,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
   };
   const remove = () => modal.confirm({ title: 'Delete this booking page?', content: 'Its link stops working. Appointments already booked stay.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/o/booking_page/${id}`, { method: 'DELETE' }); invalidate(); onSaved(); } });
   if (id && (record.isPending || !loaded)) return <Drawer open onClose={onClose} size={720}><Skeleton active /></Drawer>;
-  const initial = { mode: 'instant', assignment: 'one', client_rule: 'anyone', window_days: 30, min_notice_minutes: 240, slot_increment: 30, allow_reschedule: true, allow_cancel: true, show_staff_names: true, active: true, cancel_cutoff_hours: 24, ...loaded };
+  const initial = { mode: 'instant', assignment: 'one', client_rule: 'anyone', window_days: 30, min_notice_minutes: 240, slot_increment: 30, allow_reschedule: true, allow_cancel: true, show_staff_names: true, active: true, cancel_cutoff_hours: 24, offer_text_consent: true, languages: ['en', 'es'], ...loaded };
   return (
     <Drawer open onClose={onClose} size={760} title={id ? 'Edit booking page' : 'New booking page'} destroyOnHidden
       extra={<Space>{id && <Button danger icon={<DeleteOutlined />} onClick={remove}>Delete</Button>}<Button type="primary" loading={saving} onClick={() => void save()}>Save</Button></Space>}>
@@ -126,6 +126,14 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
         </Row>
         <Typography.Title level={5}>Questions for the visitor</Typography.Title>
         <Typography.Paragraph type="secondary">Name, email and phone are always asked. Do not ask for diagnoses or other health details here.</Typography.Paragraph>
+        <Space wrap className="ss-gap-bottom">
+          <Form.Item name="ask_date_of_birth" valuePropName="checked" noStyle><Checkbox>Ask for date of birth</Checkbox></Form.Item>
+          <Form.Item name="ask_medi_cal_id" valuePropName="checked" noStyle><Checkbox>Ask for the Medi-Cal ID (CIN)</Checkbox></Form.Item>
+          <Form.Item name="ask_health_plan" valuePropName="checked" noStyle><Checkbox>Ask for the health plan</Checkbox></Form.Item>
+          <Form.Item name="require_phone" valuePropName="checked" noStyle><Checkbox>Phone number required (we call back)</Checkbox></Form.Item>
+          <Form.Item name="offer_text_consent" valuePropName="checked" noStyle><Checkbox>Offer "OK to text me"</Checkbox></Form.Item>
+        </Space>
+        <Form.Item name="languages" label="Languages the page is offered in" extra="Spanish shows the page's own wording in Spanish. Add Spanish titles and questions under translations if you want your own wording."><Select mode="multiple" options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }]} /></Form.Item>
         <QuestionsEditor value={qs} onChange={setQuestions} />
         <Typography.Title level={5} className="ss-gap-top">After booking</Typography.Title>
         <Form.Item name="confirmation_message" label="Thank-you message"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder="Thanks! We will see you then. Call us if anything changes." /></Form.Item>

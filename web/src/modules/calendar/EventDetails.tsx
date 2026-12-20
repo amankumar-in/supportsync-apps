@@ -115,11 +115,12 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     const bits: ReactNode[] = [];
     const labels = event._labels ?? {};
     if (event.location_type === 'telehealth') {
-      const join = event.telehealth_url ?? (event.telehealth_room ? `/telehealth/${event.telehealth_room}` : null);
+      // Only a real link is offered. Without one, say so plainly instead of sending people to a page that does not exist.
+      const join = event.telehealth_url ?? null;
       bits.push(
         <Row key="tele" icon={<VideoCameraOutlined />}>
           <Space wrap>
-            {join ? <Button type="primary" icon={<VideoCameraOutlined />} href={join} target={join.startsWith('http') ? '_blank' : undefined} rel="noopener noreferrer">Join video visit</Button> : <Typography.Text>Video visit</Typography.Text>}
+            {join ? <Button type="primary" icon={<VideoCameraOutlined />} href={join} target="_blank" rel="noopener noreferrer">Join video visit</Button> : <span>Video visit · <Typography.Text type="warning">no video link yet</Typography.Text>{event.can_edit && <Button type="link" size="small" onClick={() => host.editEvent(event.instance_id)}>Add a link</Button>}</span>}
             {event.telehealth_url && <Tooltip title="Copy the link"><Button icon={<LinkOutlined />} aria-label="Copy the video link" onClick={() => { void navigator.clipboard.writeText(event.telehealth_url!); void message.success('Link copied'); }} /></Tooltip>}
           </Space>
         </Row>,
@@ -213,17 +214,46 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         {event.rescheduled_to_id && <Alert type="info" showIcon className="ss-gap-top" title="This appointment was moved to a new time." action={<Button size="small" onClick={() => void fetchAndShow(event.rescheduled_to_id!, host)}>Open the new one</Button>} />}
         {event.rescheduled_from_id && <Typography.Paragraph type="secondary" className="cal-note">Rescheduled from an earlier time{event.reschedule_reason ? ` (${option('appointment_reschedule_reason', event.reschedule_reason)?.label ?? event.reschedule_reason})` : ''}. <a onClick={() => void fetchAndShow(event.rescheduled_from_id!, host)}>Open the earlier one</a></Typography.Paragraph>}
         {event.conflict_override_reason && <Typography.Paragraph type="secondary" className="cal-note">Booked over a scheduling warning: {event.conflict_override_reason}</Typography.Paragraph>}
-        {event.booking_answers && Object.keys(event.booking_answers).length > 0 && (
-          <Collapse size="small" ghost items={[{ key: 'a', label: 'Answers from the booking page', children: <dl className="cal-dl">{Object.entries(event.booking_answers).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{String(v)}</dd></div>)}</dl> }]} />
-        )}
+        {event.booked_online && event.booking_answers ? <BookingAnswers answers={event.booking_answers as BookingAnswerData} /> : null}
+        {typeof event.lead_id === 'string' && <Row icon={<UserOutlined />}><Link to={`/o/lead/${event.lead_id}`} onClick={onClose}>Open the lead created by this booking</Link></Row>}
         {amGuest && <RsvpBar event={event} guest={amGuest} />}
         {isAppointment && event.member_id && event.can_edit && <Delivery event={event} />}
         <Typography.Text type="secondary" className="cal-details-meta">
-          {event.created_at ? `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}` : ''}{event.booked_online ? ' from a booking page' : ''}
+          {event.created_at ? (event.booked_online
+            ? `Booked online ${shortDate(dayOf(event.created_at, tz), true)}${bookerName(event.booking_answers as BookingAnswerData | null) ? ` by ${bookerName(event.booking_answers as BookingAnswerData)}` : ''}`
+            : `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}`) : ''}
         </Typography.Text>
       </div>
       {reschedule.dialog}
       {rosterOpen && <GroupRosterDrawer event={event} onClose={() => setRosterOpen(false)} />}
+    </div>
+  );
+}
+
+interface BookingAnswerData {
+  answers?: Record<string, unknown>; labelled?: Array<{ key: string; label: string; value: unknown }>; ok_text?: boolean; language?: string | null; time_zone?: string | null;
+  contact?: { first_name?: string; last_name?: string; email?: string; phone?: string; date_of_birth?: string | null; cin?: string | null; health_plan?: string | null } | null;
+}
+const bookerName = (a: BookingAnswerData | null | undefined) => [a?.contact?.first_name, a?.contact?.last_name].filter(Boolean).join(' ') || null;
+const show = (v: unknown) => (v === true ? 'Yes' : v === false ? 'No' : v === null || v === undefined || v === '' ? '—' : String(v));
+
+/** What the person typed on the booking page: their contact details and answers, with the questions' own wording. */
+function BookingAnswers({ answers }: { answers: BookingAnswerData }) {
+  const c = answers.contact;
+  const list = answers.labelled ?? Object.entries(answers.answers ?? {}).map(([key, value]) => ({ key, label: key, value }));
+  return (
+    <div className="cal-booking-answers">
+      <Typography.Text strong>From the booking page</Typography.Text>
+      <dl className="cal-dl">
+        {c && <div><dt>Name</dt><dd>{bookerName(answers) ?? '—'}</dd></div>}
+        {c?.phone && <div><dt>Phone</dt><dd><a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a>{answers.ok_text ? ' · OK to text' : ' · no texts'}</dd></div>}
+        {c?.email && <div><dt>Email</dt><dd><a href={`mailto:${c.email}`}>{c.email}</a></dd></div>}
+        {c?.date_of_birth && <div><dt>Date of birth</dt><dd>{c.date_of_birth}</dd></div>}
+        {c?.cin && <div><dt>Medi-Cal ID</dt><dd>{c.cin}</dd></div>}
+        {c?.health_plan && <div><dt>Health plan</dt><dd>{c.health_plan}</dd></div>}
+        {answers.language && <div><dt>Language</dt><dd>{answers.language === 'es' ? 'Spanish' : answers.language === 'en' ? 'English' : answers.language}</dd></div>}
+        {list.map((q) => <div key={q.key}><dt>{q.label}</dt><dd>{show(q.value)}</dd></div>)}
+      </dl>
     </div>
   );
 }

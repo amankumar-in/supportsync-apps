@@ -1,3 +1,4 @@
+import { seedFederalHolidays } from './us-holidays.js';
 import { query } from '../db/client.js';
 import { auth } from '../auth/auth.js';
 import { now } from './clock.js';
@@ -21,6 +22,8 @@ export async function createAgency(input: { name: string; slug: string; timezone
     );
     roles[template.key] = row!.id;
   }
+  // A holiday list to start from, so closed days are not offered for booking before anyone sets them up.
+  await seedFederalHolidays(agency!.id, at.getUTCFullYear()).catch(() => 0);
   return { id: agency!.id, roles };
 }
 
