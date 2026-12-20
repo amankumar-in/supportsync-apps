@@ -1,0 +1,14 @@
+// Tasks: the one to-do list. Manual tasks and the tasks workflows make for their steps live together.
+import { lazy } from 'react';
+import { Navigate } from 'react-router';
+import { registerModule } from '../registry';
+
+function OldWorkPage() { return <Navigate to="/tasks" replace />; }
+
+registerModule({
+  routes: [
+    { path: '/tasks', element: lazy(() => import('./TasksPage').then((m) => ({ default: m.TasksPage }))) },
+    // The former "Workflow work" page now lives inside Tasks.
+    { path: 'work', element: OldWorkPage },
+  ],
+});

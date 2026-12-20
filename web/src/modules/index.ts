@@ -3,6 +3,7 @@ import './setup';
 import './crm';
 import './eligibility';
 import './workflow';
+import './tasks';
 import './billing';
 import './compliance'; import './workforce';
 import './clinical';

@@ -375,6 +375,15 @@ export async function workflowRoutes(app: FastifyInstance) {
 
   // ---------- Steps ----------
 
+  // The workflow step behind a task (tasks made by a workflow carry the step's work), so the task list can open it.
+  app.get<{ Params: { taskId: string } }>('/api/workflow/steps/by-task/:taskId', async (request) => {
+    const ctx = await requireMember(request);
+    const [row] = await query<{ id: string; instance_id: string; subject_object: string; subject_id: string }>(
+      `select s.id, s.instance_id, i.subject_object, i.subject_id from wf_step s join wf_instance i on i.id = s.instance_id where i.agency_id = $1 and s.task_id = $2 order by s.iteration desc limit 1`, [ctx.agency.id, request.params.taskId]);
+    if (!row) return { stepId: null };
+    return { stepId: row.id, instanceId: row.instance_id, subject: { object: row.subject_object, id: row.subject_id } };
+  });
+
   app.get<{ Params: { id: string } }>('/api/workflow/steps/:id', async (request) => {
     const ctx = await requireMember(request);
     const { inst, row } = await stepFor(ctx, request.params.id);
