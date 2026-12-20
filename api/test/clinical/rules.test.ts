@@ -77,6 +77,12 @@ describe('note signing, lock and amendment', () => {
     expect(signingProblems({ ...draft, encounter_status: 'no_show' })).toEqual(['A visit that did not happen cannot be billed. Clear “Billable” or change the outcome.']);
     expect(signingProblems({ ...draft, encounter_status: 'no_show', billable: false })).toEqual([]);
   });
+  it('an outreach attempt that reached no one can be signed as billable; other unreached contacts cannot', () => {
+    expect(signingProblems({ ...draft, type: 'outreach', encounter_status: 'attempted' })).toEqual([]);
+    expect(signingProblems({ ...draft, encounter_status: 'attempted' }, { billableAttempt: true })).toEqual([]);
+    expect(signingProblems({ ...draft, encounter_status: 'attempted' })).toEqual(['A contact attempt that reached no one is billable only as an outreach attempt. Use an outreach note, or clear “Billable”.']);
+    expect(signingProblems({ ...draft, type: 'outreach', encounter_status: 'no_show' })).toHaveLength(1);
+  });
   it('signed, amended and waiting-for-co-signature notes are locked; drafts are not', () => {
     expect(['draft', 'pending_cosign', 'signed', 'amended'].map(noteIsLocked)).toEqual([false, true, true, true]);
   });

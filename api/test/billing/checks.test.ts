@@ -149,3 +149,18 @@ describe('charge checks and holds', () => {
     expect(timesOverlap('09:00', null, '09:15', '10:00')).toBe(false);
   });
 });
+
+describe('CenCal timely filing (six months after the month of service, reduced in months 7 to 12)', () => {
+  const terms = filingTerms({ filing_rule: 'months_after_service_month', filing_months: 6, reduction_tiers: [{ through: 9, reduce_percent: 25 }, { through: 12, reduce_percent: 50 }], timely_filing_days: 180 }, { timely_filing_days: 180 });
+  it('counts months, not 180 days, and ends on the last day of the sixth month', () => {
+    expect(terms.rule).toBe('months_after_service_month');
+    expect(filingStatus('2026-03-03', terms, '2026-04-01')).toMatchObject({ deadline: '2026-09-30', finalDeadline: '2027-03-31', state: 'on_time', reducePercent: 0 });
+    expect(filingStatus('2026-03-31', terms, '2026-09-30').state).toBe('due_soon');
+  });
+  it('pays 25% less in months 7 to 9, 50% less in months 10 to 12, then expects a denial', () => {
+    expect(filingStatus('2026-03-03', terms, '2026-10-01')).toMatchObject({ state: 'reduced', reducePercent: 25 });
+    expect(filingStatus('2026-03-03', terms, '2026-12-31')).toMatchObject({ state: 'reduced', reducePercent: 25 });
+    expect(filingStatus('2026-03-03', terms, '2027-01-01')).toMatchObject({ state: 'reduced', reducePercent: 50 });
+    expect(filingStatus('2026-03-03', terms, '2027-04-01')).toMatchObject({ state: 'past', reducePercent: 100 });
+  });
+});

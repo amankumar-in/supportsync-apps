@@ -13,7 +13,7 @@ import type { Claim, ClaimDetail, Remittance } from './types';
 
 interface AdjustmentDraft { key: number; group: string; reason: string; amount: number | null }
 interface LineDraft { serviceLineId: string; number: string; date: string; code: string; billed: number; paid: number | null; allowed: number | null; adjustments: AdjustmentDraft[]; denied: boolean; remarks: string }
-interface ClaimDraft { claimId: string; number: string; member: string; payerClaimNumber: string; received: number | null; lines: LineDraft[] }
+interface ClaimDraft { claimId: string; number: string; member: string; payerClaimNumber: string; received: number | null; lines: LineDraft[]; reversal: boolean; status: string }
 interface Header { payerId?: string; paymentDate?: string; reference?: string; method?: string; total?: number | null; notes?: string }
 interface Saved { remittance: Remittance; problems: string[]; posting: { posted: number; denials: number; underpayments: number } | null }
 
@@ -55,7 +55,7 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
   const [saved, setSaved] = useState<Saved | null>(null);
 
   const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] });
-  const open = useAll<Claim>('claim', { filters: [{ field: 'payer_id', op: 'eq', value: payerId }, { field: 'status', op: 'in', value: ['submitted', 'accepted', 'adjudicated'] }], sort: [{ field: 'number', dir: 'desc' }] }, Boolean(payerId));
+  const open = useAll<Claim>('claim', { filters: [{ field: 'payer_id', op: 'eq', value: payerId }, { field: 'status', op: 'in', value: ['submitted', 'accepted', 'adjudicated', 'closed', 'superseded', 'voided'] }], sort: [{ field: 'number', dir: 'desc' }] }, Boolean(payerId));
 
   const setLine = (claimId: string, lineId: string, change: (line: LineDraft) => LineDraft) =>
     setClaims((all) => all.map((c) => (c.claimId === claimId ? { ...c, lines: c.lines.map((l) => (l.serviceLineId === lineId ? change(l) : l)) } : c)));
@@ -67,7 +67,9 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
     try {
       const detail = await billingGet<ClaimDetail>(`/claims/${claimId}`);
       setClaims((all) => [...all, {
-        claimId, number: detail.claim.number, member: label(open.data?.find((c) => c.id === claimId), 'member_id', ''), payerClaimNumber: detail.claim.payer_claim_number ?? '', received: null,
+        claimId, number: detail.claim.number, member: label(open.data?.find((c) => c.id === claimId), 'member_id', ''), payerClaimNumber: detail.claim.payer_claim_number ?? '', received: null, status: detail.claim.status,
+        // A payment on a claim that was since corrected or voided is most often the payer taking it back.
+        reversal: ['superseded', 'voided'].includes(detail.claim.status),
         lines: detail.lines.map((l) => ({ serviceLineId: l.id, number: l.number, date: l.service_date, code: codeText(l), billed: Number(l.charge ?? 0), paid: null, allowed: null, adjustments: [], denied: false, remarks: '' })),
       }]);
     } catch (e) { setError(errorText(e, 'The claim could not be loaded.')); }
@@ -76,7 +78,7 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
   /** Fills the paid amounts from the first line down until the amount received runs out. */
   const spread = (claim: ClaimDraft) => {
     let left = Number(claim.received ?? 0);
-    setClaim(claim.claimId, { lines: claim.lines.map((line) => { const paid = Math.min(line.billed, Math.max(0, left)); left = sum([left, -paid]); return { ...line, paid, denied: false }; }) });
+    setClaim(claim.claimId, { lines: claim.lines.map((line) => { const paid = claim.reversal ? (line === claim.lines[0] ? left : 0) : Math.min(line.billed, Math.max(0, left)); left = sum([left, -paid]); return { ...line, paid, denied: false }; }) });
   };
   const writeDown = (claimId: string, line: LineDraft) => {
     const rest = unexplained(line);
@@ -102,7 +104,7 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
       const result = await billingPost<Saved>('/remittances', {
         payerId: header.payerId, paymentDate: header.paymentDate, paymentReference: header.reference?.trim() || null, paymentMethod: header.method ?? null, totalPaid: Number(header.total ?? 0), notes: header.notes?.trim() || null, post: postNow,
         lines: claims.flatMap((c) => c.lines.filter(touched).map((l) => ({
-          claimId: c.claimId, serviceLineId: l.serviceLineId, paid: Number(l.paid ?? 0), allowed: l.allowed, payerClaimNumber: c.payerClaimNumber.trim() || null, denied: l.denied || undefined,
+          claimId: c.claimId, serviceLineId: l.serviceLineId, paid: Number(l.paid ?? 0), allowed: l.allowed, payerClaimNumber: c.payerClaimNumber.trim() || null, denied: l.denied || undefined, reversal: c.reversal || undefined,
           adjustments: l.adjustments.filter((a) => a.amount).map((a) => ({ group: a.group, reason: a.reason, amount: Number(a.amount) })),
           remarkCodes: l.remarks.split(/[\s,]+/).map((r) => r.trim().toUpperCase()).filter(Boolean),
         }))),
@@ -157,7 +159,8 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
           <div className="bl-rem-claim-head">
             <span><Typography.Text strong>{claim.number}</Typography.Text> {claim.member && <Typography.Text type="secondary">{claim.member}</Typography.Text>}</span>
             <label className="bl-rem-field"><span className="bl-hint">Payer’s claim number</span><Input size="small" maxLength={50} value={claim.payerClaimNumber} onChange={(e) => setClaim(claim.claimId, { payerClaimNumber: e.target.value })} /></label>
-            <label className="bl-rem-field"><span className="bl-hint">Paid on this claim</span><InputNumber size="small" precision={2} prefix="$" min={0} value={claim.received} onChange={(v) => setClaim(claim.claimId, { received: v })} /></label>
+            <label className="bl-rem-field"><span className="bl-hint">{claim.reversal ? 'Taken back on this claim' : 'Paid on this claim'}</span><InputNumber size="small" precision={2} prefix="$" min={claim.reversal ? undefined : 0} max={claim.reversal ? 0 : undefined} placeholder={claim.reversal ? '-0.00' : undefined} value={claim.received} onChange={(v) => setClaim(claim.claimId, { received: v })} /></label>
+            <Tooltip title="Tick when the remittance takes back money paid earlier on this claim, for example after a corrected claim. Amounts are entered as negative numbers, as the payer prints them."><Checkbox checked={claim.reversal} onChange={(e) => setClaim(claim.claimId, { reversal: e.target.checked })}>Reversal of an earlier payment</Checkbox></Tooltip>
             <Button size="small" disabled={claim.received === null} onClick={() => spread(claim)}>Spread down the lines</Button>
             <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={`Remove claim ${claim.number}`} onClick={() => setClaims((all) => all.filter((c) => c.claimId !== claim.claimId))} />
           </div>
@@ -174,7 +177,7 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
                   <span className="bl-hint">Billed <Money value={line.billed} /></span>
                 </div>
                 <label className="bl-rem-field"><span className="bl-hint">Paid</span>
-                  <InputNumber id={`bl-rem-paid-${index}`} precision={2} prefix="$" min={0} value={line.paid} onChange={(v) => set({ paid: v })} onPressEnter={() => focusPaid(index + 1)} />
+                  <InputNumber id={`bl-rem-paid-${index}`} precision={2} prefix="$" min={claim.reversal ? undefined : 0} max={claim.reversal ? 0 : undefined} value={line.paid} onChange={(v) => set({ paid: v })} onPressEnter={() => focusPaid(index + 1)} />
                 </label>
                 <label className="bl-rem-field"><span className="bl-hint">Allowed</span>
                   <InputNumber precision={2} prefix="$" min={0} value={line.allowed} onChange={(v) => set({ allowed: v })} />
@@ -197,7 +200,7 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
                 <div className="bl-rem-entry-more">
                   <Checkbox checked={line.denied} onChange={(e) => set({ denied: e.target.checked, ...(e.target.checked ? { paid: 0 } : {}) })}>Denied</Checkbox>
                   <label className="bl-rem-field"><span className="bl-hint">Remark codes</span><Input maxLength={60} placeholder="N130 MA04" value={line.remarks} onChange={(e) => set({ remarks: e.target.value })} /></label>
-                  {touched(line) && (rest === 0
+                  {touched(line) && !claim.reversal && (rest === 0
                     ? <Tag color="green" variant="filled">Adds up</Tag>
                     : <Tooltip title="Billed less paid less adjustments. This amount stays on the charge’s balance until it is paid, adjusted, corrected or written off."><Tag color="orange" variant="filled">{money(Math.abs(rest))} {rest > 0 ? 'not explained' : 'over the billed amount'}</Tag></Tooltip>)}
                 </div>

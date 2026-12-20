@@ -26,6 +26,17 @@ export async function loadClaimLines(ctx: Ctx, claim: Row): Promise<Row[]> {
   return rows(ctx, 'service_line', 't.claim_id = $2', [claim.id], 'order by t.service_date asc, t.number asc');
 }
 
+/**
+ * The charges a claim billed when it was sent. A replaced claim's charges have moved to the replacement,
+ * so for it they are read from the copy frozen at approval. A payer's reversal of the original is matched with these.
+ */
+export async function linesAsSent(ctx: Ctx, claim: Row): Promise<Row[]> {
+  const current = await loadClaimLines(ctx, claim);
+  if (current.length || !['superseded', 'voided'].includes(String(claim.status))) return current;
+  const ids = (((claim.snapshot as Row | null)?.lines ?? []) as Row[]).map((l) => l.serviceLineId).filter(Boolean);
+  return ids.length ? rows(ctx, 'service_line', 't.id = any($2::uuid[])', [ids], 'order by t.service_date asc, t.number asc') : [];
+}
+
 async function defaultProvider(ctx: Ctx, contract: Row | null): Promise<Row | null> {
   if (contract?.billing_provider_id) return raw(ctx, 'billing_provider', contract.billing_provider_id);
   const list = await rows(ctx, 'billing_provider', 'true', [], 'order by coalesce(t.is_default, false) desc, t.created_at asc limit 2');
@@ -112,6 +123,13 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
 export async function recomputeClaim(ctx: Ctx, claimId: string): Promise<RecordRow> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.frequency === '8') return claim;
+  const tx0 = await query<{ type: string; total: number }>(`select type, coalesce(sum(amount), 0)::float as total from o_billing_transaction where agency_id = $1 and deleted_at is null and claim_id = $2 and status = 'posted' group by type`, [ctx.agency.id, claimId]);
+  if (['superseded', 'voided'].includes(String(claim.status))) {
+    // A replaced or voided claim keeps what it billed as sent; its charges now belong to the replacement (or are not billable),
+    // so it carries no balance of its own. Its ledger totals still show what was posted to it, reversals included.
+    const s0 = (...types: string[]) => round2(tx0.filter((t) => types.includes(t.type)).reduce((sum, t) => sum + t.total, 0));
+    return update(ctx, 'claim', claimId, { total_paid: s0('payment', 'recoupment'), total_adjusted: s0('adjustment', 'other_adjustment'), written_off: s0('write_off'), patient_responsibility: s0('patient_responsibility'), balance: 0 });
+  }
   const lines = await loadClaimLines(ctx, claim);
   const tx = await query<{ type: string; total: number }>(`select type, coalesce(sum(amount), 0)::float as total from o_billing_transaction where agency_id = $1 and deleted_at is null and claim_id = $2 and status = 'posted' group by type`, [ctx.agency.id, claimId]);
   const sum = (...types: string[]) => round2(tx.filter((t) => types.includes(t.type)).reduce((s, t) => s + t.total, 0));
@@ -535,7 +553,7 @@ export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string): Pr
 export async function claimDetail(ctx: Ctx, claimId: string) {
   const claim = await get(ctx, 'claim', claimId);
   const [doc, lines, submissions, transactions, workItems, remittanceLines, related] = await Promise.all([
-    buildClaimDoc(ctx, claim), loadClaimLines(ctx, claim), rows(ctx, 'claim_submission', 't.claim_id = $2', [claimId], 'order by t.created_at desc'),
+    buildClaimDoc(ctx, claim), linesAsSent(ctx, claim), rows(ctx, 'claim_submission', 't.claim_id = $2', [claimId], 'order by t.created_at desc'),
     rows(ctx, 'billing_transaction', 't.claim_id = $2', [claimId], 'order by t.posted_on asc, t.created_at asc'), rows(ctx, 'work_item', 't.claim_id = $2', [claimId], 'order by t.created_at desc'),
     rows(ctx, 'remittance_line', 't.claim_id = $2', [claimId], 'order by t.created_at asc'), rows(ctx, 'claim', '(t.original_claim_id = $2 or t.primary_claim_id = $2 or t.id = $3 or t.id = $4)', [claimId, claim.original_claim_id ?? null, claim.primary_claim_id ?? null]),
   ]);

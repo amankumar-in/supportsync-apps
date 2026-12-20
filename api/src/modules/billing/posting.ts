@@ -6,7 +6,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { agencyPicklists } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { createSecondaryClaim, loadClaimLines, recomputeClaim } from './claims.js';
+import { createSecondaryClaim, linesAsSent, loadClaimLines, recomputeClaim } from './claims.js';
 import { addDays } from './deadlines.js';
 import type { Remit835, RemitClaim } from './edi835.js';
 import type { Adjustment } from './edi837.js';
@@ -87,8 +87,11 @@ async function postLine(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): P
   }
   if (n(lineRow.interest)) await postEntry(ctx, { type: 'interest', amount: n(lineRow.interest), posted_on: postedOn, claim_id: claim.id, member_id: claim.member_id, payer_id: remit.payer_id, remittance_id: remit.id, remittance_line_id: lineRow.id, reference: remit.payment_reference ?? null });
   await update(ctx, 'remittance_line', lineRow.id, { posted: true, posted_at: now().toISOString(), posted_by: ctx.user.id, result: plan.result, is_denial: plan.isDenial, expected: line.expected ?? null, patient_responsibility: plan.patientResponsibility });
-  await recomputeLine(ctx, line.id, plan.result);
+  const after = await recomputeLine(ctx, line.id, plan.result);
   if (n(lineRow.allowed)) await update(ctx, 'service_line', line.id, { allowed: n(lineRow.allowed) });
+  if (['paid', 'overpaid', 'zero_pay_encounter', 'patient_responsibility'].includes(plan.result) && n(after.balance) <= 0.005) {
+    await settleFollowUp(ctx, claim, line.id, claim.frequency === '7' ? `Paid on corrected claim ${claim.number}` : `Paid on claim ${claim.number}`);
+  }
 
   if (plan.workItem) {
     const contract = await find(ctx, 'payer_contract', claim.contract_id);
@@ -177,7 +180,7 @@ export async function matchRemittanceLine(ctx: Ctx, remittanceLineId: string, cl
   const lineRow = await get(ctx, 'remittance_line', remittanceLineId);
   if (lineRow.posted) throw badRequest('This line is already posted.');
   const claim = await get(ctx, 'claim', claimId);
-  const lines = await loadClaimLines(ctx, claim);
+  const lines = await linesAsSent(ctx, claim);
   if (!lines.some((l) => l.id === serviceLineId)) throw badRequest('That charge is not on that claim.');
   return update(ctx, 'remittance_line', remittanceLineId, { claim_id: claimId, service_line_id: serviceLineId, member_id: claim.member_id, match_note: `Matched by ${ctx.user.name}` });
 }
@@ -200,7 +203,7 @@ export async function createManualRemittance(ctx: Ctx, input: ManualRemittance) 
   const problems: string[] = [];
   for (const [i, entry] of input.lines.entries()) {
     const claim = await get(ctx, 'claim', entry.claimId);
-    const claimLines = await loadClaimLines(ctx, claim);
+    const claimLines = await linesAsSent(ctx, claim);
     const adjustments = (entry.adjustments ?? []).map((a) => ({ group: String(a.group).toUpperCase(), reason: String(a.reason).toUpperCase(), amount: Number(a.amount) }));
     const targets = entry.serviceLineId ? claimLines.filter((l) => l.id === entry.serviceLineId) : claimLines;
     if (!targets.length) throw badRequest(`Line ${i + 1}: that charge is not on claim ${claim.number}.`);
@@ -233,6 +236,30 @@ async function findPayer(ctx: Ctx, remit: Remit835, fallback?: string | null): P
   return byName[0] ?? null;
 }
 
+/** Every claim in a correction chain: this claim and the claims it replaced. */
+async function claimChain(ctx: Ctx, claim: Row): Promise<string[]> {
+  const ids = [String(claim.id)];
+  let next = claim.original_claim_id as string | null;
+  for (let i = 0; next && i < 10 && !ids.includes(next); i++) {
+    ids.push(next);
+    next = ((await rows(ctx, 'claim', 't.id = $2', [next], 'limit 1'))[0]?.original_claim_id as string | null) ?? null;
+  }
+  return ids;
+}
+
+/**
+ * Closes the follow-up that a payment answers: when a charge is paid in full, open rejections, denials,
+ * underpayments and no-response items on that charge, on its claim or on the claims it corrected are resolved.
+ */
+export async function settleFollowUp(ctx: Ctx, claim: Row, lineId: string | null, outcome: string, types = ['rejection', 'denial', 'underpayment', 'no_response']): Promise<number> {
+  const chain = await claimChain(ctx, claim);
+  const open = await rows(ctx, 'work_item', `t.status not in ('resolved', 'written_off') and t.type = any($2::text[]) and (t.claim_id = any($3::uuid[])) and ($4::uuid is null or t.service_line_id is null or t.service_line_id = $4)`, [types, chain, lineId]);
+  for (const item of open) {
+    await update(ctx, 'work_item', item.id, { status: 'resolved', outcome: outcome.slice(0, 250), resolved_at: now().toISOString(), recovered: item.type === 'rejection' ? item.recovered ?? null : n(item.amount) || null }, outcome);
+  }
+  return open.length;
+}
+
 async function matchClaim(ctx: Ctx, c: RemitClaim): Promise<Row | null> {
   const byNumber = c.patientControlNumber ? await rows(ctx, 'claim', 't.number = $2', [c.patientControlNumber], 'limit 1') : [];
   if (byNumber[0]) return byNumber[0];
@@ -263,7 +290,7 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
   let unmatched = 0;
   for (const { source: c, claim } of matched) {
     const isReversal = c.status === '22';
-    const claimLines = claim ? await loadClaimLines(ctx, claim) : [];
+    const claimLines = claim ? await linesAsSent(ctx, claim) : [];
     const patientName = [c.patient.lastName, c.patient.firstName].filter(Boolean).join(', ') || null;
     const base: Row = {
       remittance_id: record.id, claim_id: claim?.id ?? null, member_id: claim?.member_id ?? null, payer_claim_number: c.payerClaimNumber || null, claim_status_code: c.status, is_reversal: isReversal, claim_number_on_file: c.patientControlNumber || null, patient_name: patientName, posted: false,

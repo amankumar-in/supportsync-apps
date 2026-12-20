@@ -7,7 +7,7 @@ import { badRequest, conflict } from '../../lib/errors.js';
 import type { RecordRow } from '../../platform/types.js';
 import { describe999Error, parse277CA, parse999, statusRejects, type Ack277, type Ack999 } from './edi-acks.js';
 import { parse835 } from './edi835.js';
-import { importRemit, openWorkItem } from './posting.js';
+import { importRemit, openWorkItem, settleFollowUp } from './posting.js';
 import { create, find, get, logBilling, n, rows, sha256, today, update, type Row } from './store.js';
 import { parseX12 } from './x12.js';
 
@@ -92,6 +92,8 @@ async function apply277(ctx: Ctx, acks: Ack277[]) {
         if (SENT.includes(String(claim.status)) || claim.status === 'approved') patch.status = 'accepted';
         if (c.payerClaimNumber && !claim.payer_claim_number) patch.payer_claim_number = c.payerClaimNumber;
         if (Object.keys(patch).length) await update(ctx, 'claim', claim.id, patch);
+        // An earlier rejection of this claim (or of the claim it corrects) is answered by this acceptance.
+        await settleFollowUp(ctx, claim, null, `Accepted for processing after correction (277CA)`, ['rejection']);
       } else if (submission) await rejectClaim(ctx, submission, '277CA', codes, c.summary);
       else exceptions.push(`Claim ${claim.number} was rejected by the payer, but no record shows it was sent. ${c.summary}`);
       results.push({ claimId: claim.id, claimNumber: claim.number, accepted: c.accepted, payerClaimNumber: c.payerClaimNumber, codes, message: c.summary });

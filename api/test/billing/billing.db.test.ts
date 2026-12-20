@@ -412,6 +412,62 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(await read('service_line', line!.id)).toMatchObject({ status: 'ready', claim_id: null });
   });
 
+  it('posts the payer’s reversal of a corrected claim against the original and closes the follow-up the payment answers', async () => {
+    const s = await sentClaim();
+    // First answer: underpaid (60 of 75), which opens an underpayment follow-up item on the original claim.
+    await inbound.importEdi(ctx, remit('EFT-CORR-1', 60, [`CLP*${s.number}*1*75*60*0*MC*PCN-C1*11*1~`, 'SVC*HC:G9008:U1*75*60**3~', 'DTM*472*20261103~', 'CAS*CO*45*15~', `REF*6R*${s.lineNumber}~`]));
+    expect(await read('service_line', s.lineId)).toMatchObject({ paid: 60, adjusted: 15, balance: 0, result: 'underpaid' });
+    const [item] = await sql(`select id, status from o_work_item where claim_id = $1 and type = 'underpayment'`, [s.claimId]);
+    expect(item!.status).toBe('open');
+
+    // The agency corrects the claim and sends a replacement.
+    const replacement = await claims.replaceClaim(approver, s.claimId, 'Payer applied the wrong rate');
+    await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true });
+    const batch = await claims.createBatch(ctx, { claimIds: [replacement.id] });
+    await claims.transmitBatch(ctx, batch.id);
+
+    // The payer takes back its first payment on the original (status 22) and pays the corrected claim in full.
+    const result = await inbound.importEdi(ctx, remit('EFT-CORR-2', 15, [
+      `CLP*${s.number}*22*-75*-60**MC*PCN-C1*11*1~`, 'SVC*HC:G9008:U1*-75*-60**-3~', 'DTM*472*20261103~', 'CAS*CO*45*-15~', `REF*6R*${s.lineNumber}~`,
+      `CLP*${replacement.number}*1*75*75*0*MC*PCN-C2*11*7~`, 'SVC*HC:G9008:U1*75*75**3~', 'DTM*472*20261103~', `REF*6R*${s.lineNumber}~`,
+    ]));
+    expect(result.summary.remittances[0]).toMatchObject({ balanced: true, unmatched: 0, posted: 2 });
+    expect(await read('service_line', s.lineId)).toMatchObject({ status: 'paid', paid: 75, adjusted: 0, balance: 0, claim_id: replacement.id });
+    expect(await read('claim', replacement.id)).toMatchObject({ status: 'closed', total_paid: 75, balance: 0 });
+    // The original stays as sent, with its payment and the reversal both on its ledger and nothing left open.
+    expect(await read('claim', s.claimId)).toMatchObject({ status: 'superseded', total_charge: 75, total_paid: 0, total_adjusted: 0, balance: 0 });
+    const ledger = await sql(`select claim_id, type, amount::float from o_billing_transaction where service_line_id = $1 order by created_at`, [s.lineId]);
+    expect(ledger.map((r) => [r.claim_id === s.claimId ? 'original' : 'replacement', r.type, r.amount])).toEqual([
+      ['original', 'payment', 60], ['original', 'adjustment', 15], ['original', 'payment', -60], ['original', 'adjustment', -15], ['replacement', 'payment', 75],
+    ]);
+    const [closed] = await sql(`select status, outcome from o_work_item where id = $1`, [item!.id]);
+    expect(closed).toMatchObject({ status: 'resolved', outcome: `Paid on corrected claim ${replacement.number}` });
+    // The claim page lists the original's charges even though they moved to the replacement.
+    expect((await claims.claimDetail(ctx, s.claimId)).lines.map((l) => l.id)).toEqual([s.lineId]);
+  });
+
+  it('closes a rejection when the corrected claim is accepted for processing', async () => {
+    const s = await sentClaim();
+    const [sub] = await sql(`select set_control, group_control from o_claim_submission where claim_id = $1`, [s.claimId]);
+    const ack = (accepted: boolean, control: string) => ['ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000201*0*T*:~', 'GS*HN*953865941*ZZTESTSENDER*20261218*0900*201*X*005010X214~', 'ST*277*0001*005010X214~', 'BHT*0085*08*ZZ1*20261218*0900*TH~',
+      'HL*1**20*1~', 'NM1*PR*2*ZZTEST HEALTH PLAN*****PI*95386~', 'TRN*1*ZZBATCH~', 'DTP*050*D8*20261218~', 'DTP*009*D8*20261218~', 'HL*2*1*21*1~', 'NM1*41*2*ZZTEST COMMUNITY CARE*****46*ZZTESTSENDER~', 'TRN*2*ZZ1~', 'STC*A1:19*20261218*WQ*75~', 'QTY*90*1~', 'AMT*YU*75~',
+      'HL*3*2*19*1~', 'NM1*85*2*ZZTEST COMMUNITY CARE*****XX*1234567893~', 'HL*4*3*PT~', 'NM1*QC*1*ZZTEST*ALMA****MI*90000001A~', `TRN*2*${s.number}~`, accepted ? `STC*A2:20*20261218*WQ*75~` : 'STC*A7:164*20261218*U*75~', `REF*1K*${control}~`, 'DTP*472*RD8*20261103-20261103~',
+      'SE*20*0001~', 'GE*1*201~', 'IEA*1*000000201~'].join('\n');
+    await inbound.importEdi(ctx, ack(false, 'PCN-R0'));
+    expect((await read('claim', s.claimId)).status).toBe('rejected');
+    const [rej] = await sql(`select id, status from o_work_item where claim_id = $1 and type = 'rejection'`, [s.claimId]);
+    expect(rej!.status).toBe('open');
+    await claims.returnToDraft(approver, s.claimId, 'Fix the member ID');
+    await claims.approveClaim(approver, s.claimId, { acknowledgeWarnings: true });
+    const batch = await claims.createBatch(approver, { claimIds: [s.claimId] });
+    await claims.transmitBatch(approver, batch.id);
+    await inbound.importEdi(ctx, ack(true, 'PCN-R1').replace(/000000201/g, '000000202').replace('*201*X*', '*202*X*').replace('GE*1*201', 'GE*1*202'));
+    expect((await read('claim', s.claimId)).status).toBe('accepted');
+    const [after] = await sql(`select status, outcome from o_work_item where id = $1`, [rej!.id]);
+    expect(after).toMatchObject({ status: 'resolved' });
+    void sub;
+  });
+
   it('writes off a balance only after a second person approves', async () => {
     const s = await sentClaim();
     await inbound.importEdi(ctx, remit('EFT-WO', 0, [`CLP*${s.number}*4*75*0*0*MC*PCN-W*11*1~`, 'SVC*HC:G9008:U1*75*0**3~', 'DTM*472*20261103~', 'CAS*CO*29*75~', `REF*6R*${s.lineNumber}~`]));

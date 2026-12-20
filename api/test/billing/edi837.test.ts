@@ -155,6 +155,13 @@ describe('claim checks before approval', () => {
     expect(codes).toEqual(expect.arrayContaining(['billing_provider_npi', 'billing_provider_tax_id', 'member_id', 'no_diagnosis', 'authorization_number', 'line_units', 'line_future', 'line_pointer', 'line_held', 'duplicate_claim', 'past_timely_filing']));
   });
 
+  it('refuses an electronic claim whose billing provider has a 5-digit ZIP (837P loop 2010AA needs ZIP+4)', () => {
+    const doc = claimDoc();
+    doc.billingProvider.zip = '93454';
+    expect(scrubClaim(doc, facts()).errors.map((e) => e.code)).toContain('billing_provider_zip9');
+    expect(scrubClaim(doc, facts({ route: 'paper' })).errors.map((e) => e.code)).not.toContain('billing_provider_zip9');
+  });
+
   it('holds more than 50 lines, a replacement without the original number, and unconfirmed terms as a warning', () => {
     const doc = claimDoc({ frequency: '7' });
     doc.lines = Array.from({ length: 51 }, (_, i) => ({ ...doc.lines[0]!, lineNumber: i + 1, controlNumber: `CHG-${i}`, serviceDate: `2026-11-${String((i % 28) + 1).padStart(2, '0')}`, charge: 1 }));

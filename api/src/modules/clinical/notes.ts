@@ -7,6 +7,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { billingSettings } from '../billing/store.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { allFields, displayValue, evaluateForm, isEmpty, isInput, tr, type Answers, type FormDefinition } from './forms-eval.js';
@@ -200,6 +201,15 @@ async function cosignPerson(ctx: Ctx, userId: string | null | undefined): Promis
   return { id: rows[0].user_id, name: rows[0].name };
 }
 
+/** Whether a "reached no one" contact on this note counts as an outreach attempt, which billing may charge for. Mirrors billing's charge capture. */
+async function outreachAttempt(ctx: Ctx, note: Record<string, unknown>): Promise<boolean> {
+  const billing = billingSettings(ctx);
+  if (billing.billUnreachedAttempts || billing.outreachNoteTypes.includes(String(note.type ?? ''))) return true;
+  if (!note.episode_id) return false;
+  const [episode] = await query<{ stage: string | null; enrolled_on: string | null }>(`select stage, enrolled_on::text from o_episode where id = $1 and agency_id = $2 and deleted_at is null`, [note.episode_id, ctx.agency.id]);
+  return Boolean(episode) && ['referral', 'outreach'].includes(String(episode!.stage)) && (!episode!.enrolled_on || episode!.enrolled_on > String(note.service_date ?? '').slice(0, 10));
+}
+
 export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: string | null; lateEntryReason?: string | null } = {}) {
   const note = await loadNote(ctx, id);
   if (note.author_id !== ctx.user.id) throw forbidden('Only the person who wrote a note can sign it.');
@@ -208,7 +218,7 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   const decision = cosignRequirement({ roleKey: ctx.role.key, noteType: note.type as string | null, personFlag, requested: note.cosign_requested === true || Boolean(input.cosignerId) }, settings);
   // People whose notes always go to a supervisor sign as the author even when their role cannot sign notes on its own.
   if (!ctx.can('notes.sign') && !decision.required) throw forbidden('Your role does not allow you to sign notes.');
-  const problems = signingProblems(note);
+  const problems = signingProblems(note, { billableAttempt: await outreachAttempt(ctx, note) });
   const template = await templateOf(ctx, note);
   if (template) {
     const evaluation = evaluateForm(template.def, (note.content ?? {}) as Answers, { today: todayOf(ctx) });

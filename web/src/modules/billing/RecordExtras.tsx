@@ -68,7 +68,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
         ...(seeCharges ? [{ label: 'Charges', value: charges.data?.total ?? '…', hint: `${ready} ready to bill, ${held} on hold` }] : []),
         ...(seeClaims ? [{ label: 'Claims', value: claims.data?.total ?? '…' }] : []),
         ...(seeClaims && showMoney ? [
-          { label: 'Billed to payers', value: <Money value={sum(open, 'total_charge')} /> }, { label: 'Paid by payers', value: <Money value={sum(open, 'total_paid')} /> },
+          { label: 'Billed to payers', value: <Money value={sum(open, 'total_charge')} /> }, { label: 'Paid by payers', value: <Money value={sum(claimRows, 'total_paid')} />, hint: 'Includes payments on claims later corrected, less what payers took back.' },
           { label: 'Still owed by payers', value: <Money value={sum(open, 'balance')} strong /> },
         ] : []),
         ...(balance.data ? [{ label: 'Owed by the member', value: <Money value={balance.data.balance} />, hint: balance.data.paid ? <>Member has paid <Money value={balance.data.paid} /></> : undefined }] : []),

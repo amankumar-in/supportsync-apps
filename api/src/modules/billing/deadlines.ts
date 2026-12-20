@@ -65,6 +65,6 @@ export function filingStatus(serviceDate: string, terms: FilingTerms, today: str
     return { deadline, finalDeadline, daysLeft, reducePercent: 0, state: soon ? 'due_soon' : 'on_time', message: soon ? `File by ${deadline}: ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left.` : `File by ${deadline}.` };
   }
   const tier = tiers.find((t) => today <= t.until);
-  if (tier) return { deadline, finalDeadline, daysLeft, reducePercent: tier.percent, state: 'reduced', message: `The filing date (${deadline}) has passed. Claims received by ${tier.until} are paid ${tier.percent}% less.` };
+  if (tier) return { deadline, finalDeadline, daysLeft, reducePercent: tier.percent, state: 'reduced', message: `The filing date (${deadline}) has passed. Claims received by ${tier.until} are paid ${tier.percent}% less, unless the payer accepts a delay reason code on the claim.` };
   return { deadline, finalDeadline, daysLeft, reducePercent: 100, state: 'past', message: `The filing deadline passed on ${finalDeadline}. The payer is expected to deny this claim as late.` };
 }

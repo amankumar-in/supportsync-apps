@@ -103,7 +103,9 @@ export function DiagnosisInput({ value, onChange, id, disabled }: { value: strin
 }
 
 export function BillingSection({ note, set, disabled, marks }: { note: NoteRow; set: (patch: Partial<NoteRow>) => void; disabled?: boolean; marks: Record<string, ReactNode> }) {
-  const notHappened = (note.encounter_status ?? 'completed') !== 'completed';
+  const status = note.encounter_status ?? 'completed';
+  const notHappened = !['completed', 'attempted'].includes(status);
+  const attempt = status === 'attempted';
   return (
     <div className="cl-stack-sm">
       <div className="cln-switch-row">
@@ -111,6 +113,7 @@ export function BillingSection({ note, set, disabled, marks }: { note: NoteRow; 
         <label htmlFor="cln-billable">This contact can be billed</label>
       </div>
       {notHappened && note.billable && <Alert type="warning" showIcon title="A contact that did not happen cannot be billed. Turn billing off or change the outcome above." />}
+      {attempt && note.billable && <Alert type="info" showIcon title="Billed as an outreach attempt" description={note.type === 'outreach' ? 'An attempt that reached no one is billed as outreach (code with modifier U8), as DHCS allows for ECM.' : 'An attempt that reached no one can be billed only as outreach. Use an outreach note, or turn billing off.'} />}
       {note.billable && (
         <div className="cln-grid">
           <Field label="Procedure code" id="cln-code" mark={marks.service_code} hint="For example G9008."><Input id="cln-code" disabled={disabled} maxLength={10} value={note.service_code ?? ''} onChange={(e) => set({ service_code: e.target.value.toUpperCase() || null })} /></Field>

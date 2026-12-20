@@ -120,7 +120,8 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
     }
     const hasText = [note.narrative, note.shared_section].some((v) => typeof v === 'string' && v.trim()) || Object.values(content).some((v) => v !== null && v !== '' && !(Array.isArray(v) && !v.length));
     if (!hasText && !(template && evaluation?.errors.length)) list.push({ message: 'Write what happened before signing.', go: () => (template ? undefined : focusId('cln-narrative')) });
-    if ((note.encounter_status ?? 'completed') !== 'completed' && note.billable === true) list.push({ message: 'A contact that did not happen cannot be billed. Turn billing off or change the outcome.', go: () => focusId('cln-billable') });
+    // An attempt that reached no one can be billed as outreach (the server decides from the agency's outreach note types).
+    if (!['completed', 'attempted'].includes(note.encounter_status ?? 'completed') && note.billable === true) list.push({ message: 'A contact that did not happen cannot be billed. Turn billing off or change the outcome.', go: () => focusId('cln-billable') });
     if (note.sensitive && !note.restriction_reason) list.push({ message: 'Say why this note is restricted.', go: () => focusId('cln-restriction') });
     return list;
   }, [note, template, evaluation, content]);

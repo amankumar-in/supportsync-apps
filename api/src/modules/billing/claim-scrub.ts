@@ -49,7 +49,7 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
   if (!validNpi(bp.npi)) err('billing_provider_npi', 'The billing provider’s NPI is missing or not valid.', 'billing_provider');
   if (!/^\d{9}$/.test(bp.taxId ?? '')) err('billing_provider_tax_id', 'The billing provider’s tax ID (EIN) is missing. Enter all 9 digits.', 'billing_provider');
   if (!bp.street || !bp.city || !bp.state || !bp.zip) err('billing_provider_address', 'The billing provider’s street address, city, state and ZIP code are needed.', 'billing_provider');
-  else if (electronic && (bp.zip ?? '').replace(/\D/g, '').length !== 9) warn('billing_provider_zip9', 'Electronic claims expect the billing provider’s 9-digit ZIP code.', 'billing_provider');
+  else if (electronic && (bp.zip ?? '').replace(/\D/g, '').length !== 9) err('billing_provider_zip9', 'Electronic claims need the billing provider’s 9-digit ZIP code (ZIP+4). Enter it under Billing setup, Billing providers.', 'billing_provider');
   if (/^p\.?\s*o\.?\s*box/i.test(bp.street ?? '')) warn('billing_provider_po_box', 'The billing provider address should be a street address, not a PO box.', 'billing_provider');
   if (!bp.taxonomy) warn('billing_provider_taxonomy', 'The billing provider has no taxonomy code. Many payers require it.', 'billing_provider');
 

@@ -204,7 +204,7 @@ export function cosignRequirement(input: { roleKey: string; noteType: string | n
 export const noteIsLocked = (status: unknown) => ['pending_cosign', 'signed', 'amended'].includes(String(status));
 
 /** What must be true before a note can be signed. Returns plain-language problems; empty means ready. */
-export function signingProblems(note: Record<string, unknown>, options: { requireNarrative?: boolean } = {}): string[] {
+export function signingProblems(note: Record<string, unknown>, options: { requireNarrative?: boolean; billableAttempt?: boolean } = {}): string[] {
   const problems: string[] = [];
   if (note.status && note.status !== 'draft') problems.push('This note is already signed.');
   if (!note.member_id) problems.push('Choose the member.');
@@ -213,7 +213,9 @@ export function signingProblems(note: Record<string, unknown>, options: { requir
   const hasText = [note.narrative, note.shared_section].some((v) => typeof v === 'string' && v.trim() !== '') || (note.content && typeof note.content === 'object' && Object.values(note.content as object).some((v) => v !== null && v !== '' && !(Array.isArray(v) && !v.length)));
   if (options.requireNarrative !== false && !hasText) problems.push('Write what happened before signing.');
   const status = String(note.encounter_status ?? 'completed');
-  if (status !== 'completed' && note.billable === true) problems.push('A visit that did not happen cannot be billed. Clear “Billable” or change the outcome.');
+  // An outreach attempt that reached no one is still a billable service (DHCS pays for ECM outreach attempts, successful or not).
+  const attemptOk = status === 'attempted' && (options.billableAttempt ?? note.type === 'outreach');
+  if (status !== 'completed' && note.billable === true && !attemptOk) problems.push(status === 'attempted' ? 'A contact attempt that reached no one is billable only as an outreach attempt. Use an outreach note, or clear “Billable”.' : 'A visit that did not happen cannot be billed. Clear “Billable” or change the outcome.');
   return problems;
 }
 
