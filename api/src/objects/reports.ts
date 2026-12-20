@@ -1,11 +1,11 @@
 // Reporting keeps most of its data in its own tables (see modules/reports/store.ts). The one record
 // type here is the approval a report needs before it leaves the agency. Making it a record type
-// gives it permissions an agency can hand to any role ("Outside-sharing approvals: edit" is the
+// gives it permissions an agency can hand to any role ("Report release approvals: edit" is the
 // approver), an audit history and a place in Setup like everything else.
 import { defineObject, definePicklist } from '../platform/registry.js';
 import { area, date, datetime, num, pick, text, user } from './helpers.js';
 
-definePicklist('report_release_status', 'Outside-sharing approval status', [
+definePicklist('report_release_status', 'Report release status', [
   { value: 'requested', label: 'Waiting for approval', color: 'gold' },
   { value: 'approved', label: 'Approved', color: 'green' },
   { value: 'declined', label: 'Declined', color: 'red', closed: true },
@@ -15,15 +15,15 @@ definePicklist('report_release_status', 'Outside-sharing approval status', [
 
 defineObject({
   key: 'report_release',
-  label: 'Outside-sharing approval',
-  plural: 'Outside-sharing approvals',
-  description: 'A request to export a report that will be shared outside the agency, and the approver’s decision.',
+  label: 'Report release approval',
+  plural: 'Report release approvals',
+  description: 'Request to export a report outside the agency, with the approver’s decision.',
   group: 'reports',
   icon: 'safety-certificate',
   nameTemplate: '{number} {report_name}',
   numberPrefix: 'RPA',
   hidden: true,
-  route: '/reports/approvals',
+  route: '/approvals',
   fields: [
     text('report_id', 'Report', { readOnly: true }),
     text('report_name', 'Report name', { readOnly: true, searchable: true }),

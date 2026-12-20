@@ -115,7 +115,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
       />
       <div className="cal-quick-body">
         <div className="cal-quick-when">
-          <DayPicker value={day} onChange={(d) => { if (d) { setDay(d); if (endDay < d) setEndDay(d); } }} className="cal-quick-date" />
+          <DayPicker ariaLabel="Start date" value={day} onChange={(d) => { if (d) { setDay(d); if (endDay < d) setEndDay(d); } }} className="cal-quick-date" />
           {timed ? (
             <Space size={4} wrap>
               <TimeSelect label="Start time" format={format} day={day} tz={tz} value={startMin} onChange={(m) => { const len = endMin - startMin; setStartMin(m); setEndMin(m + len); }} />
@@ -123,7 +123,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
               <TimeSelect label="End time" format={format} day={day} tz={tz} value={endMin} from={startMin} onChange={setEndMin} />{endMin >= 1440 && <Typography.Text type="secondary" className="cal-note">ends the next day</Typography.Text>}
             </Space>
           ) : (
-            <Space size={4}><span aria-hidden>to</span><DayPicker value={endDay} min={day} onChange={(d) => d && setEndDay(d)} className="cal-quick-date" /></Space>
+            <Space size={4}><span aria-hidden>to</span><DayPicker ariaLabel="End date" value={endDay} min={day} onChange={(d) => d && setEndDay(d)} className="cal-quick-date" /></Space>
           )}
           {kind !== 'appointment' && <Checkbox checked={allDay} onChange={(e) => setAllDay(e.target.checked)}>All day</Checkbox>}
         </div>

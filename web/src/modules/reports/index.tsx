@@ -18,6 +18,5 @@ registerModule({
     { key: 'reports-home', label: 'Reports and dashboards', path: '/reports', group: 'reports', permission: 'reports.view', order: 1 },
     { key: 'reports-schedules', label: 'Scheduled reports', path: '/reports/schedules', group: 'reports', permission: 'reports.view', order: 2 },
     { key: 'reports-ecm', label: 'ECM provider summary', path: '/reports/ecm-summary', group: 'reports', permission: 'reports.view', order: 3 },
-    { key: 'reports-approvals', label: 'Outside-sharing approvals', path: '/reports/approvals', group: 'reports', permission: 'reports.view', order: 4 },
   ],
 });

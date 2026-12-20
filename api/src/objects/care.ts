@@ -204,7 +204,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'referral', label: 'Referral', plural: 'Referrals', group: 'care', icon: 'inbox', numberPrefix: 'REF', phi: true, stageField: 'status', dateField: 'received_at',
+  key: 'referral', label: 'Incoming referral', plural: 'Incoming referrals', group: 'care', icon: 'inbox', numberPrefix: 'REF', phi: true, stageField: 'status', dateField: 'received_at',
   description: 'A request for services, kept exactly as received, from the day it arrives to the day the loop is closed.',
   nameTemplate: '{number} {person_last_name} {person_first_name}',
   fields: [
@@ -351,7 +351,7 @@ async function stampNoteTiming(ctx: HookContext, next: Record<string, unknown>, 
 }
 
 defineObject({
-  key: 'note', label: 'Note', plural: 'Notes', group: 'care', icon: 'file-text', numberPrefix: 'N', phi: true, stageField: 'status', dateField: 'service_date', route: '/notes',
+  key: 'note', label: 'Note', plural: 'Notes', group: 'clinical', icon: 'file-text', numberPrefix: 'N', phi: true, stageField: 'status', dateField: 'service_date', route: '/notes',
   description: 'The record of a contact or service. Signed notes are locked; changes are added as amendments.',
   nameTemplate: '{number} {type}',
   fields: [

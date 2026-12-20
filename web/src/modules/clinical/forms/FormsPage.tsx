@@ -26,7 +26,7 @@ export function FormsPage() {
   const overdue = items.filter((i) => i.overdue).length;
   return (
     <div className="ss-page">
-      <PageHead title="Forms and screening tools" sub="Start a screening, assessment, consent or intake form for a member, or send them a link to fill it themselves."
+      <PageHead title="Assessments and screenings" sub="Assessments due across your caseload, and the form library for screenings, assessments, consents and intake."
         extra={<Space>{can('setup.customize') && <Button onClick={() => navigate('/setup/forms')}>Manage forms</Button>}<Button onClick={() => navigate('/forms/responses')}>Completed forms</Button>{can('form_response.create') && <Button type="primary" icon={<FileAddOutlined />} onClick={() => setStart({})}>Start a form</Button>}</Space>} />
       <div className="cl-tiles">
         <StatTile label="Due in the next 30 days" value={items.length} />

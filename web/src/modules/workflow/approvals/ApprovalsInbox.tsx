@@ -1,8 +1,9 @@
-// Approvals: what is waiting for me, what I sent, and what has been decided.
+// Approvals: one place for everything waiting on a decision. Record approvals (from approval rules), scheduling requests
+// (online booking requests and time off) and report release requests.
 import { ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Badge, Button, Drawer, Empty, Grid, Result, Skeleton, Space, Table, Tabs, Tooltip, Typography } from 'antd';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDateTime, fromNow } from '../../../lib/format';
@@ -13,6 +14,9 @@ import type { ApprovalRequest } from '../types';
 import { ApprovalChain, currentStep, DecisionModal, iCanDecide, RequestStatusTag, SIGNATURE_NOTE, useApprovalsRefresh } from './common';
 
 type Scope = 'to_me' | 'mine' | 'all';
+type Tab = 'to_me' | 'mine' | 'history' | 'scheduling' | 'releases';
+const SchedulingRequests = lazy(() => import('../../calendar/RequestsPage').then((m) => ({ default: m.SchedulingRequests })));
+const ReportReleases = lazy(() => import('../../reports/Approvals').then((m) => ({ default: m.ReportReleases })));
 const useRequests = (scope: Scope, enabled = true) => useQuery({ queryKey: ['approvals', 'requests', scope], queryFn: () => api<{ requests: ApprovalRequest[] }>(`/api/approvals/requests?scope=${scope}`).then((r) => r.requests), enabled });
 
 function RequestDrawer({ id, onClose, onDecide, onRecall }: { id: string | null; onClose: () => void; onDecide: (request: ApprovalRequest, decision: 'approve' | 'reject') => void; onRecall: (request: ApprovalRequest) => void }) {
@@ -57,10 +61,11 @@ export function ApprovalsInbox() {
   const screens = Grid.useBreakpoint();
   const [urlParams, setUrlParams] = useSearchParams();
   const admin = can('setup.customize');
-  const tab = (['to_me', 'mine', 'history'].includes(urlParams.get('tab') ?? '') ? urlParams.get('tab') : 'to_me') as 'to_me' | 'mine' | 'history';
+  const allowed: Tab[] = ['to_me', 'mine', 'history', ...(can('calendar_event.view') ? ['scheduling' as const] : []), ...(can('reports.view') ? ['releases' as const] : [])];
+  const tab = (allowed.includes(urlParams.get('tab') as Tab) ? urlParams.get('tab') : 'to_me') as Tab;
   const openId = urlParams.get('request');
   const toMe = useRequests('to_me');
-  const mine = useRequests('mine', tab !== 'to_me');
+  const mine = useRequests('mine', tab === 'mine' || tab === 'history');
   const all = useRequests('all', tab === 'history' && admin);
   const [deciding, setDeciding] = useState<{ request: ApprovalRequest; decision: 'approve' | 'reject' } | null>(null);
   const set = (patch: Record<string, string | undefined>) => {
@@ -78,7 +83,7 @@ export function ApprovalsInbox() {
 
   const query = tab === 'to_me' ? toMe : tab === 'mine' ? mine : admin ? all : mine;
   const rows = (query.data ?? []).filter((r) => (tab === 'mine' ? r.status === 'pending' : tab === 'history' ? r.status !== 'pending' : true));
-  const emptyText = tab === 'to_me' ? 'Nothing is waiting for your approval.' : tab === 'mine' ? 'You have no requests waiting on someone else.' : 'No finished requests yet.';
+  const emptyText = tab === 'to_me' ? 'No items pending your approval.' : tab === 'mine' ? 'You have no pending submissions.' : 'No completed requests.';
   const waitingOn = (r: ApprovalRequest) => { const step = currentStep(r); return r.status === 'pending' && step ? step.approverIds.map((id) => meta.people.find((p) => p.id === id)?.name ?? 'Someone').join(', ') : ''; };
   const actions = (r: ApprovalRequest) => (
     <Space wrap size={6}>
@@ -125,7 +130,7 @@ export function ApprovalsInbox() {
       <header className="ss-page-head">
         <div>
           <Typography.Title level={3} className="ss-page-title">Approvals</Typography.Title>
-          <Typography.Text type="secondary">Requests that need a second person to agree before something goes ahead.</Typography.Text>
+          <Typography.Text type="secondary">Pending approvals for records, scheduling requests and report releases.</Typography.Text>
         </div>
         <Space>
           {admin && <Link to="/setup/approvals"><Button>Approval rules</Button></Link>}
@@ -135,13 +140,17 @@ export function ApprovalsInbox() {
       <Tabs
         activeKey={tab} onChange={(key) => set({ tab: key === 'to_me' ? undefined : key })}
         items={[
-          { key: 'to_me', label: <span>Waiting for me <Badge count={toMe.data?.length ?? 0} size="small" /></span> },
-          { key: 'mine', label: 'Sent by me' },
+          { key: 'to_me', label: <span>Pending my approval <Badge count={toMe.data?.length ?? 0} size="small" /></span> },
+          { key: 'mine', label: 'Submitted by me' },
           { key: 'history', label: 'History' },
+          ...(allowed.includes('scheduling') ? [{ key: 'scheduling', label: 'Scheduling requests' }] : []),
+          ...(allowed.includes('releases') ? [{ key: 'releases', label: 'Report releases' }] : []),
         ]}
       />
-      {tab === 'history' && <Typography.Paragraph type="secondary">{admin ? 'Every finished request in the agency.' : 'Finished requests that you sent.'}</Typography.Paragraph>}
-      {body}
+      {tab === 'history' && <Typography.Paragraph type="secondary">{admin ? 'All completed requests in the agency.' : 'Completed requests you submitted.'}</Typography.Paragraph>}
+      {tab === 'scheduling' ? <Suspense fallback={<Skeleton active />}><SchedulingRequests /></Suspense>
+        : tab === 'releases' ? <Suspense fallback={<Skeleton active />}><ReportReleases /></Suspense>
+        : body}
       <RequestDrawer id={openId} onClose={() => set({ request: undefined })} onDecide={(request, decision) => setDeciding({ request, decision })} onRecall={recall} />
       <DecisionModal request={deciding?.request ?? null} decision={deciding?.decision ?? 'approve'} onClose={() => setDeciding(null)} />
     </div>

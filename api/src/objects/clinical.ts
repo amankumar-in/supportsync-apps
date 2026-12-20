@@ -400,7 +400,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'care_plan_template', label: 'Goal or action template', plural: 'Goal and action library', group: 'clinical', icon: 'book',
+  key: 'care_plan_template', label: 'Goal or action template', plural: 'Goal and action library', group: 'clinical', icon: 'book', route: '/care-plans/library',
   description: 'Reusable goals and actions the agency’s staff can pick from when writing a care plan.',
   nameField: 'title',
   fields: [
@@ -536,7 +536,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'transition_event', label: 'Hospital stay or transition', plural: 'Hospital stays and transitions', group: 'clinical', icon: 'swap', numberPrefix: 'TR', phi: true, dateField: 'admit_date',
+  key: 'transition_event', label: 'Hospital stay or transition', plural: 'Transitions of care', group: 'clinical', icon: 'swap', numberPrefix: 'TR', phi: true, dateField: 'admit_date', route: '/clinical/hospital-follow-ups',
   description: 'Emergency visits, hospital stays, releases from custody and other moves between settings, with the follow-up after each.',
   nameTemplate: '{number} {facility}',
   fields: [
@@ -730,7 +730,7 @@ defineObject({
 
 // ----- Referrals out -----
 defineObject({
-  key: 'referral_out', label: 'Referral out', plural: 'Referrals out', group: 'clinical', icon: 'send', numberPrefix: 'RO', phi: true, stageField: 'loop_status', dateField: 'follow_up_date', route: '/referrals-out',
+  key: 'referral_out', label: 'Outgoing referral', plural: 'Outgoing referrals', group: 'clinical', icon: 'send', numberPrefix: 'RO', phi: true, stageField: 'loop_status', dateField: 'follow_up_date', route: '/referrals-out',
   description: 'A referral the agency made to another service, tracked until the outcome is known.',
   nameTemplate: '{number} {service}',
   fields: [
@@ -793,7 +793,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'supervision_session', label: 'Supervision session', plural: 'Supervision sessions', group: 'clinical', icon: 'solution', numberPrefix: 'SUP', dateField: 'session_date',
+  key: 'supervision_session', label: 'Supervision session', plural: 'Supervision sessions', group: 'clinical', icon: 'solution', numberPrefix: 'SUP', dateField: 'session_date', route: '/supervision',
   description: 'Notes from supervision between a supervisor and a staff member.',
   nameTemplate: '{number}',
   fields: [

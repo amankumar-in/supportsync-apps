@@ -23,7 +23,7 @@ export function MissingModule({ result }: { result: ReportResult }) {
 export function ResultNotes({ result }: { result: ReportResult }) {
   return (
     <>
-      {result.suppressed && <Alert className="ss-tight" type="info" showIcon icon={<EyeInvisibleOutlined />} title={`For outside sharing: numbers from 1 to ${(result.threshold ?? 11) - 1} are hidden, and one more beside each so totals do not give them away. Individual records are not shown.`} />}
+      {result.suppressed && <Alert className="ss-tight" type="info" showIcon icon={<EyeInvisibleOutlined />} title={`External release: small cell suppression is on. Counts from 1 to ${(result.threshold ?? 11) - 1} are hidden, with complementary suppression so totals cannot reveal them. Record-level rows are not shown.`} />}
       {result.warnings.map((warning) => <Alert key={warning} className="ss-tight" type="warning" showIcon title={warning} />)}
     </>
   );

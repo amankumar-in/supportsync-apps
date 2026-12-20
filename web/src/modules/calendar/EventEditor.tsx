@@ -229,11 +229,11 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
       <div className="cal-editor-main">
         <Field icon={<CalendarOutlined />} label="When">
           <div className="cal-editor-when">
-            <DayPicker value={v.start_day} onChange={(d) => d && (v.all_day ? patch({ start_day: d, end_day: v.end_day < d ? d : v.end_day }) : setStart(d, v.start_min))} className="cal-editor-date" />
+            <DayPicker value={v.start_day} onChange={(d) => d && (v.all_day ? patch({ start_day: d, end_day: v.end_day < d ? d : v.end_day }) : setStart(d, v.start_min))} className="cal-editor-date" ariaLabel="Start date" />
             {!v.all_day && <TimeSelect label="Start time" format={format} day={v.start_day} tz={shownTz} value={v.start_min} onChange={(m) => setStart(v.start_day, m)} />}
             <span className="cal-editor-to">to</span>
             {!v.all_day && <TimeSelect label="End time" format={format} day={v.start_day} tz={v.end_time_zone ?? shownTz} value={v.end_day === v.start_day ? v.end_min : v.end_min + 1440} from={v.end_day === v.start_day ? v.start_min : undefined} onChange={(m) => patch({ end_min: m % 1440, end_day: m >= 1440 ? addDays(v.start_day, 1) : v.end_day === v.start_day ? v.start_day : v.end_day })} />}
-            <DayPicker value={v.end_day} min={v.start_day} onChange={(d) => d && set('end_day', d)} className="cal-editor-date" />
+            <DayPicker value={v.end_day} min={v.start_day} onChange={(d) => d && set('end_day', d)} className="cal-editor-date" ariaLabel="End date" />
           </div>
           <Space wrap className="cal-editor-when-opts">
             {v.kind !== 'appointment' && <Checkbox checked={v.all_day} onChange={(e) => patch(e.target.checked ? { all_day: true } : { all_day: false, start_min: 9 * 60, end_min: 10 * 60, end_day: v.start_day })}>All day</Checkbox>}
@@ -533,7 +533,7 @@ function CustomRepeat({ day, value, onClose, onSave }: { day: Day; value: string
         <Form.Item label="Ends">
           <Radio.Group value={rule.ends} onChange={(e) => setRule({ ...rule, ends: e.target.value })} className="cal-scope">
             <Radio value="never">Never</Radio>
-            <Radio value="until"><Space>On <DayPicker value={rule.until ?? addDays(day, 90)} min={day} onChange={(d) => setRule({ ...rule, ends: 'until', until: d })} /></Space></Radio>
+            <Radio value="until"><Space>On <DayPicker ariaLabel="Repeat until" value={rule.until ?? addDays(day, 90)} min={day} onChange={(d) => setRule({ ...rule, ends: 'until', until: d })} /></Space></Radio>
             <Radio value="count"><Space>After <InputNumber min={1} max={730} value={rule.count ?? 10} onChange={(n) => setRule({ ...rule, ends: 'count', count: Number(n ?? 1) })} aria-label="Number of times" /> times</Space></Radio>
           </Radio.Group>
         </Form.Item>
@@ -568,7 +568,7 @@ function FindTime({ day, startAt, endAt, staffIds, optional, resourceIds, appoin
     <div className="cal-ft">
       <Space wrap className="cal-ft-head">
         <Button size="small" onClick={() => onDay(addDays(day, -1))} aria-label="Previous day">‹</Button>
-        <DayPicker value={day} onChange={(d) => d && onDay(d)} />
+        <DayPicker ariaLabel="Day" value={day} onChange={(d) => d && onDay(d)} />
         <Button size="small" onClick={() => onDay(addDays(day, 1))} aria-label="Next day">›</Button>
         <Typography.Text type="secondary">{length} minutes · times in {zoneLabel(tz)}</Typography.Text>
       </Space>

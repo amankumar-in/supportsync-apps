@@ -33,7 +33,6 @@ registerModule({
     { key: 'calendar', label: 'Calendar', path: '/calendar', group: 'scheduling', permission: 'calendar_event.view', order: 1 },
     { key: 'calendar-day-sheet', label: 'Day sheet', path: '/calendar/day-sheet', group: 'scheduling', permission: 'calendar_event.view', order: 2 },
     { key: 'calendar-waitlist', label: 'Waitlist', path: '/calendar/waitlist', group: 'scheduling', permission: 'waitlist_entry.view', order: 3 },
-    { key: 'calendar-requests', label: 'Requests and approvals', path: '/calendar/requests', group: 'scheduling', permission: 'calendar_event.view', order: 4 },
     { key: 'calendar-booking-pages', label: 'Booking pages', path: '/calendar/booking-pages', group: 'scheduling', permission: 'booking_page.view', order: 5 },
     { key: 'calendar-availability', label: 'Working hours and time off', path: '/calendar/availability', group: 'scheduling', permission: 'calendar_event.view', order: 6 },
     { key: 'calendar-settings', label: 'Calendar settings', path: '/calendar/settings', group: 'scheduling', permission: 'calendar_event.view', order: 90 },

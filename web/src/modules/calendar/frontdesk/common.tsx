@@ -187,7 +187,7 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
       </Typography.Paragraph>
       <Form layout="vertical" requiredMark="optional">
         <div className="calf-form-row">
-          <Form.Item label="New date" htmlFor="calf-resched-date" className="calf-grow"><DayPicker id="calf-resched-date" className="ss-full" value={day} onChange={(d) => d && setDay(d)} min={today(tz)} /></Form.Item>
+          <Form.Item label="New date" htmlFor="calf-resched-date" className="calf-grow"><DayPicker id="calf-resched-date" ariaLabel="New date" className="ss-full" value={day} onChange={(d) => d && setDay(d)} min={today(tz)} /></Form.Item>
           <Form.Item label="Start time" htmlFor="calf-resched-time"><TimeSelect id="calf-resched-time" label="Start time" format={format} value={minute} onChange={setMinute} /></Form.Item>
         </div>
         <Typography.Paragraph type="secondary" className="calf-hint">

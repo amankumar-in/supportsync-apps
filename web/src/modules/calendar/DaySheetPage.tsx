@@ -93,7 +93,7 @@ function DaySheet() {
           <Button onClick={() => set({ date: null })} disabled={date === today}>Today</Button>
           <Button icon={<RightOutlined />} aria-label="Next day" onClick={() => set({ date: addDays(date, 1) })} />
         </Space.Compact>
-        <DayPicker value={date} onChange={(d) => d && set({ date: d })} />
+        <DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} />
         <Select
           className="calf-staff-select" value={who} onChange={(v) => set({ staff: v })} showSearch={{ optionFilterProp: 'label' }} aria-label="Whose appointments"
           options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'Everyone' }] : []), ...(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]}

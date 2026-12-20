@@ -37,7 +37,7 @@ function SettingsDialog({ open, onClose }: { open: boolean; onClose: () => void 
         <Form.Item name="fiscalStart" label="The fiscal year starts in" help="Quarters and years in every report, dashboard and schedule follow this month.">
           <Select options={MONTHS.map((label, i) => ({ value: i + 1, label }))} />
         </Form.Item>
-        <Form.Item name="suppressThreshold" label="In reports for outside sharing, hide numbers smaller than" help={`Can be raised but not set below ${settings.minSuppressThreshold}.`}>
+        <Form.Item name="suppressThreshold" label="Small cell suppression threshold for external release reports" help={`Can be raised but not set below ${settings.minSuppressThreshold}.`}>
           <InputNumber min={settings.minSuppressThreshold} max={1000} />
         </Form.Item>
         {!settings.thresholdConfirmed && <Alert type="warning" showIcon title="Not confirmed" description={`${settings.minSuppressThreshold} is the product’s starting value. Check with your privacy officer or counsel that it meets your contracts before sharing reports outside the agency.`} />}
@@ -145,7 +145,7 @@ export function ReportsHomePage() {
   const starButton = (item: Item) => <Button type="text" size="small" icon={item.favorite ? <StarFilled className="ss-star-on" /> : <StarOutlined />} onClick={() => void star(item)} aria-label={item.favorite ? `Remove ${item.name} from favorites` : `Add ${item.name} to favorites`} aria-pressed={item.favorite} />;
   const tags = (item: Item) => (
     <>
-      {item.outside && <Tag color="gold" icon={<SafetyCertificateOutlined />}>Outside sharing</Tag>}
+      {item.outside && <Tag color="gold" icon={<SafetyCertificateOutlined />}>External release</Tag>}
       {item.isHome && <Tag color="blue" icon={<HomeOutlined />}>My home page</Tag>}
       {(item.roles ?? []).map((role) => <Tag key={role}>Home for {data.roles.find((r) => r.key === role)?.name ?? role}</Tag>)}
     </>
@@ -176,7 +176,7 @@ export function ReportsHomePage() {
         <Space wrap>
           <Dropdown menu={{ items: [
             { key: 'schedules', label: 'Scheduled reports', icon: <ClockCircleOutlined />, onClick: () => navigate('/reports/schedules') },
-            { key: 'approvals', label: <span>Outside-sharing approvals {data.pendingApprovals > 0 && <Badge count={data.pendingApprovals} size="small" />}</span>, icon: <SafetyCertificateOutlined />, onClick: () => navigate('/reports/approvals') },
+            { key: 'approvals', label: <span>Release approvals {data.pendingApprovals > 0 && <Badge count={data.pendingApprovals} size="small" />}</span>, icon: <SafetyCertificateOutlined />, onClick: () => navigate('/approvals?tab=releases') },
             { key: 'ecm', label: 'ECM provider summary', icon: <FileTextOutlined />, onClick: () => navigate('/reports/ecm-summary') },
             { type: 'divider' },
             { key: 'library', label: 'Ready-made reports', icon: <AppstoreAddOutlined />, onClick: () => setDialog('library') },

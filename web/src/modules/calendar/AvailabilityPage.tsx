@@ -94,8 +94,8 @@ function ScheduleCard({ schedule, format, weekStart, onSave, onDelete }: { sched
       </Space>}
     >
       <div className="cals-schedule-fields">
-        <label className="cals-field"><span className="cals-small">Starts</span><DayPicker allowClear placeholder="Already in effect" value={draft.effective_from} onChange={(d) => setDraft({ ...draft, effective_from: d })} /></label>
-        <label className="cals-field"><span className="cals-small">Ends</span><DayPicker allowClear placeholder="No end" value={draft.effective_to} min={draft.effective_from ?? undefined} onChange={(d) => setDraft({ ...draft, effective_to: d })} /></label>
+        <label className="cals-field"><span className="cals-small">Starts</span><DayPicker ariaLabel="Starts" allowClear placeholder="Already in effect" value={draft.effective_from} onChange={(d) => setDraft({ ...draft, effective_from: d })} /></label>
+        <label className="cals-field"><span className="cals-small">Ends</span><DayPicker ariaLabel="Ends" allowClear placeholder="No end" value={draft.effective_to} min={draft.effective_from ?? undefined} onChange={(d) => setDraft({ ...draft, effective_to: d })} /></label>
         <label className="cals-field"><span className="cals-small">Time zone</span><ZoneSelect allowClear placeholder="The agency's" value={draft.time_zone} onChange={(z) => setDraft({ ...draft, time_zone: z })} /></label>
         <label className="cals-field"><span className="cals-small">Most appointments a day</span><InputNumber min={1} max={50} value={draft.max_per_day ?? undefined} onChange={(n) => setDraft({ ...draft, max_per_day: n ?? null })} placeholder="No limit" /></label>
         <label className="cals-field"><span className="cals-small">Most a week</span><InputNumber min={1} max={200} value={draft.max_per_week ?? undefined} onChange={(n) => setDraft({ ...draft, max_per_week: n ?? null })} placeholder="No limit" /></label>
@@ -153,7 +153,7 @@ function TemplateDialog({ templates, onClose, onApplied }: { templates: NonNulla
         <Select className="ss-full" value={templateId} onChange={setTemplateId} options={templates.map((x) => ({ value: x.id, label: x.name }))} aria-label="Template" />
         {t && <Typography.Text type="secondary">{hoursSummary(t.hours, format)}</Typography.Text>}
         <StaffSelect multiple value={staff} onChange={(v: never) => setStaff(v)} placeholder="Apply to" />
-        <DayPicker allowClear placeholder="Starting now" value={from} onChange={setFrom} />
+        <DayPicker ariaLabel="Starting from" allowClear placeholder="Starting now" value={from} onChange={setFrom} />
         <Collapse ghost size="small" items={[{ key: 'r', label: 'Options', children: <Select value={replace ? 'replace' : 'add'} onChange={(v) => setReplace(v === 'replace')} options={[{ value: 'replace', label: 'Replace their current hours from that date' }, { value: 'add', label: 'Add as another schedule' }]} className="ss-full" aria-label="How to apply" /> }]} />
       </Space>
     </Modal>

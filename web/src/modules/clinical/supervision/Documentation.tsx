@@ -1,12 +1,14 @@
 // Documentation that is due: unsigned and aging notes, assessments due and care plan reviews due.
-import { Card, Segmented, Table, Tag, Typography } from 'antd';
+import { Card, Segmented, Skeleton, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useClinical } from '../api';
 import { Blank, Loadable, MemberLink, PickTag, StatTile } from '../shared';
+
+const MissingNotes = lazy(() => import('../../calendar/RequestsPage').then((m) => ({ default: m.MissingNotes })));
 
 interface Aging { bucket: string; hoursLeft: number; daysOverdue: number }
 interface UnsignedNote { id: string; number: string; type: string; status: string; service_date: string; member_id: string; first_name: string | null; last_name: string | null; author_id: string; author_name: string | null; late_entry: boolean | null; sign_due_at: string | null; cosigner_name: string | null; returned_at: string | null; return_comment: string | null; aging: Aging | null; days_waiting_for_cosign: number | null }
@@ -122,6 +124,11 @@ export function Documentation() {
               );
             }}
           </Loadable>
+        </Card>
+      )}
+      {can('calendar_event.view') && (
+        <Card size="small" title="Completed visits without a note" className="cl-card">
+          <Suspense fallback={<Skeleton active />}><MissingNotes /></Suspense>
         </Card>
       )}
     </div>

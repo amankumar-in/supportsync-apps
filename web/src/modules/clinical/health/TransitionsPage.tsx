@@ -1,4 +1,4 @@
-// Hospital follow-ups: emergency visits, hospital stays and other transitions, with the follow-up after each.
+// Transitions of care: ED visits, admissions, discharges and other transitions, with the follow-up after each.
 import { CheckOutlined, PlusOutlined } from '@ant-design/icons';
 import { App, Button, Form, Modal, Segmented, Select, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -85,7 +85,7 @@ export function TransitionsPage() {
   return (
     <div className="ss-page">
       <PageHead
-        title="Hospital follow-ups" sub="Emergency visits, hospital stays and other moves between settings, and the follow-up after each."
+        title="Transitions of care" sub="ED visits, admissions and discharges, with post-discharge follow-up tracking."
         extra={can('transition_event.create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>Record a hospital stay or transition</Button> : undefined}
       />
       <div className="cl-toolbar">

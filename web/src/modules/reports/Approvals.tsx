@@ -1,9 +1,9 @@
-// Outside-sharing approvals: requests to export a report that will leave the agency, and the decisions.
+// Report release requests: approval to export a report outside the agency, and the decisions. Shown as a tab of Approvals.
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, DatePicker, Empty, Form, Input, List, Modal, Result, Skeleton, Space, Tag, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, Navigate } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -11,7 +11,12 @@ import type { Release } from './api';
 
 const STATUS: Record<string, { color: string; label: string }> = { requested: { color: 'gold', label: 'Waiting for approval' }, approved: { color: 'green', label: 'Approved' }, declined: { color: 'red', label: 'Declined' }, withdrawn: { color: 'default', label: 'Withdrawn' }, expired: { color: 'default', label: 'Out of date' } };
 
+/** The old Reports, Outside-sharing approvals address (now Approvals, Report releases). */
 export function ApprovalsPage() {
+  return <Navigate to="/approvals?tab=releases" replace />;
+}
+
+export function ReportReleases() {
   const { message } = App.useApp();
   const { can } = useMeta();
   const client = useQueryClient();
@@ -31,17 +36,11 @@ export function ApprovalsPage() {
     } catch (error) { message.error((error as Error).message); } finally { setSaving(false); }
   };
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div>
-          <Typography.Title level={3} className="ss-page-title">Outside-sharing approvals</Typography.Title>
-          <Typography.Text type="secondary">A report marked “for outside sharing” can only be exported after someone other than the person asking approves that version of it.</Typography.Text>
-        </div>
-        <Link to="/reports"><Button>Back to reports</Button></Link>
-      </header>
-      {list.data && !list.data.canApprove && <Alert className="ss-gap-bottom" type="info" showIcon title="You see your own requests here. People whose role can change “Outside-sharing approvals” decide them; an administrator sets that under Setup, Roles and permissions." />}
+    <div className="cl-stack">
+      <Typography.Paragraph type="secondary">A report flagged for external release can be exported only after a second person approves that version.</Typography.Paragraph>
+      {list.data && !list.data.canApprove && <Alert className="ss-gap-bottom" type="info" showIcon title="You see your own requests. Approvers need the Report release approval permission (Setup, Roles and permissions)." />}
       <Card size="small">
-        {list.isLoading ? <Skeleton active /> : list.error ? <Alert type="error" showIcon title={(list.error as Error).message} /> : !list.data?.releases.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No requests yet" /> : (
+        {list.isLoading ? <Skeleton active /> : list.error ? <Alert type="error" showIcon title={(list.error as Error).message} /> : !list.data?.releases.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No report release requests" /> : (
           <List
             itemLayout="vertical" dataSource={list.data.releases}
             renderItem={(release) => {

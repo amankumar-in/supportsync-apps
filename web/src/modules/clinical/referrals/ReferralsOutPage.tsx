@@ -39,7 +39,7 @@ export function ReferralsOutPage() {
 
   return (
     <div className="ss-page">
-      <PageHead title="Referrals out" sub="Referrals the agency made to other services, followed until the outcome is known."
+      <PageHead title="Outgoing referrals" sub="Referrals to outside providers and community resources, tracked to closed loop."
         extra={can('referral_out.create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral out</Button> : undefined} />
       {worklist.error ? <LoadError error={worklist.error} onRetry={() => void worklist.refetch()} /> : (
         <>

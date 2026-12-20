@@ -27,7 +27,7 @@ registerRecordExtras('member', (record) => ({
     { key: 'chart-care-plan', label: 'Care plan', children: <MemberCarePlanTab member={record} /> },
     { key: 'chart-health', label: 'Health record', children: <HealthRecordTab member={record} /> },
     { key: 'chart-consents', label: 'Consents and disclosures', children: <MemberConsentsTab member={record} /> },
-    { key: 'chart-referrals', label: 'Referrals out', children: <MemberReferralsTab member={record} /> },
+    { key: 'chart-referrals', label: 'Outgoing referrals', children: <MemberReferralsTab member={record} /> },
   ],
 }));
 
@@ -63,10 +63,10 @@ registerModule({
   ],
   nav: [
     { key: 'clinical-notes', label: 'Notes', path: '/notes', group: 'clinical', permission: 'note.view', order: 10 },
-    { key: 'clinical-forms', label: 'Forms and screening tools', path: '/forms', group: 'clinical', permission: 'form_response.view', order: 20 },
+    { key: 'clinical-forms', label: 'Assessments and screenings', path: '/forms', group: 'clinical', permission: 'form_response.view', order: 20 },
     { key: 'clinical-responses', label: 'Completed forms', path: '/forms/responses', group: 'clinical', permission: 'form_response.view', order: 21 },
-    { key: 'clinical-referrals-out', label: 'Referrals out', path: '/referrals-out', group: 'clinical', permission: 'referral_out.view', order: 30 },
-    { key: 'clinical-transitions', label: 'Hospital follow-ups', path: '/clinical/hospital-follow-ups', group: 'clinical', permission: 'transition_event.view', order: 32 },
+    { key: 'clinical-referrals-out', label: 'Outgoing referrals', path: '/referrals-out', group: 'clinical', permission: 'referral_out.view', order: 30 },
+    { key: 'clinical-transitions', label: 'Transitions of care', path: '/clinical/hospital-follow-ups', group: 'clinical', permission: 'transition_event.view', order: 32 },
     { key: 'clinical-supervision', label: 'Supervision and review', path: '/supervision', group: 'clinical', permission: 'review_item.view', order: 40 },
     { key: 'clinical-goal-library', label: 'Goal and action library', path: '/care-plans/library', group: 'clinical', permission: 'care_plan_template.view', order: 45 },
     { key: 'clinical-erx', label: 'E-prescribing', path: '/clinical/e-prescribing', group: 'clinical', permission: 'medication.view', order: 60 },

@@ -61,7 +61,7 @@ function OutsideSharing({ report }: { report: SavedReport }) {
     <>
       <Alert
         className="ss-tight" showIcon icon={<SafetyCertificateOutlined />} type={report.approved ? 'success' : pending ? 'info' : 'warning'}
-        title={report.approved ? 'Approved for outside sharing. It can be exported.' : pending ? `Waiting for approval (${pending.number}). It cannot be exported yet.` : 'For outside sharing. An approver has to approve this version before it can be exported.'}
+        title={report.approved ? 'Approved for external release. It can be exported.' : pending ? `Waiting for approval (${pending.number}). It cannot be exported yet.` : 'External release report. This version needs approval before export.'}
         description={`Numbers from 1 to ${(report.threshold ?? 11) - 1} are hidden and individual records are never included.${latest && latest.status === 'declined' && latest.report_version === report.version ? ` The last request was declined: ${latest.decision_note ?? 'no reason given'}.` : ''}${latest && latest.report_version !== report.version && !pending && !report.approved ? ' The report changed after its last approval, so it needs a new one.' : ''}`}
         action={!report.approved && !pending && can('data.export') ? <Button size="small" type="primary" onClick={() => setOpen(true)}>Ask for approval</Button> : <Link to="/reports/approvals"><Button size="small">Approvals</Button></Link>}
       />
@@ -163,7 +163,7 @@ export function ReportViewPage() {
             <Space wrap size={[6, 4]}>
               {isPack && <Tag color="purple">Report pack</Tag>}
               <Tag>{report.visibility === 'shared' ? 'Shared' : 'Only me'}</Tag>
-              {report.outside_sharing && <Tag color="gold" icon={<SafetyCertificateOutlined />}>For outside sharing</Tag>}
+              {report.outside_sharing && <Tag color="gold" icon={<SafetyCertificateOutlined />}>External release</Tag>}
               <Typography.Text type="secondary">Version {report.version} · changed {fromNow(report.updated_at)}</Typography.Text>
             </Space>
             {report.description && <Typography.Paragraph type="secondary" className="ss-report-description">{report.description}</Typography.Paragraph>}

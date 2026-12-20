@@ -59,7 +59,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'calendar', label: 'Calendar', plural: 'Calendars', group: 'scheduling', icon: 'calendar',
+  key: 'calendar', label: 'Calendar', plural: 'Calendars', group: 'scheduling', icon: 'calendar', route: '/calendar/settings',
   description: 'A calendar holds events. Each person has their own; teams, programs, sites and rooms can have shared ones.',
   nameField: 'name',
   fields: [
