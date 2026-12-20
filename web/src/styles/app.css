@@ -570,18 +570,27 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ant-picker-dropdown .ant-picker-today-btn:hover { background: var(--ant-color-fill-secondary); color: var(--ant-color-text); }
 
 /* Date picker navigation: month steps as plain arrows; year jumps happen by clicking the year in the heading. */
-.ant-picker-dropdown .ant-picker-header > :is(.ant-picker-header-super-prev-btn, .ant-picker-header-super-next-btn) { display: none; }
-.ant-picker-dropdown .ant-picker-header :is(.ant-picker-prev-icon, .ant-picker-next-icon) { display: none; }
-.ant-picker-dropdown .ant-picker-header :is(.ant-picker-header-prev-btn, .ant-picker-header-next-btn)::after { font-size: 16px; line-height: 1; }
-.ant-picker-dropdown .ant-picker-header .ant-picker-header-prev-btn::after { content: '←'; }
-.ant-picker-dropdown .ant-picker-header .ant-picker-header-next-btn::after { content: '→'; }
+/* In the day view the year jump is the clickable year; in the month, year and decade views the arrows step a year, a decade or a century. */
+.ant-picker-dropdown .ant-picker-date-panel .ant-picker-header > :is(.ant-picker-header-super-prev-btn, .ant-picker-header-super-next-btn) { display: none; }
+.ant-picker-dropdown .ant-picker-header :is(.ant-picker-prev-icon, .ant-picker-next-icon, .ant-picker-super-prev-icon, .ant-picker-super-next-icon) { display: none; }
+.ant-picker-dropdown .ant-picker-header :is(.ant-picker-header-prev-btn, .ant-picker-header-next-btn, .ant-picker-header-super-prev-btn, .ant-picker-header-super-next-btn)::after { font-size: 16px; line-height: 1; }
+.ant-picker-dropdown .ant-picker-header :is(.ant-picker-header-prev-btn, .ant-picker-header-super-prev-btn)::after { content: '←'; }
+.ant-picker-dropdown .ant-picker-header :is(.ant-picker-header-next-btn, .ant-picker-header-super-next-btn)::after { content: '→'; }
+.ant-picker-dropdown .ant-picker-header-view button:hover { color: var(--ant-color-primary-text); text-decoration: underline; text-underline-offset: 3px; }
 
 /* Phones: date pickers open as a sheet from the bottom of the screen, always fully visible. */
 @media (max-width: 600px) {
   .ant-picker-dropdown { position: fixed !important; inset: auto 0 0 0 !important; width: 100% !important; padding: 0 !important; z-index: 1100 !important; }
   .ant-picker-dropdown .ant-picker-panel-container { width: 100%; border-radius: 14px 14px 0 0; box-shadow: 0 -8px 32px rgba(11, 31, 58, 0.18); padding-bottom: env(safe-area-inset-bottom); }
-  .ant-picker-dropdown .ant-picker-panel-layout, .ant-picker-dropdown .ant-picker-panel, .ant-picker-dropdown .ant-picker-date-panel { width: 100%; }
+  .ant-picker-dropdown :is(.ant-picker-panel-layout, .ant-picker-panel, .ant-picker-date-panel, .ant-picker-month-panel, .ant-picker-year-panel, .ant-picker-decade-panel, .ant-picker-quarter-panel, .ant-picker-week-panel) { width: 100%; }
+  .ant-picker-dropdown :is(.ant-picker-month-panel, .ant-picker-year-panel, .ant-picker-decade-panel) .ant-picker-content { width: 100%; }
   .ant-picker-dropdown .ant-picker-date-panel .ant-picker-content { width: 100%; }
   .ant-picker-dropdown .ant-picker-date-panel .ant-picker-cell .ant-picker-cell-inner { min-width: 40px; height: 40px; line-height: 40px; }
-  .ant-picker-dropdown .ant-picker-range-arrow, .ant-picker-dropdown .ant-picker-panel-container::before { display: none; }
+  .ant-picker-dropdown .ant-picker-range-arrow { display: none; }
+  /* A dimmed backdrop behind the sheet; it lets taps through, so tapping it closes the picker. */
+  .ant-picker-dropdown::before { content: ''; position: fixed; inset: 0; z-index: -1; background: rgba(8, 23, 41, 0.45); pointer-events: none; }
+  .ant-picker-dropdown.ant-picker-dropdown-hidden::before { display: none; }
+  /* A grab handle at the top of the sheet. */
+  .ant-picker-dropdown .ant-picker-panel-container { position: relative; padding-top: 14px; }
+  .ant-picker-dropdown .ant-picker-panel-container::before { content: ''; position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--ant-color-border); }
 }
