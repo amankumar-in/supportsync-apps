@@ -9,6 +9,7 @@ import './portal/staff';
 
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
+const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
 const PublicLeadFormPage = lazy(() => import('./pages/PublicLeadFormPage').then((m) => ({ default: m.PublicLeadFormPage })));
 const PublicSignPage = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
 const AcceptInvitePage = lazy(() => import('./pages/AcceptInvitePage').then((m) => ({ default: m.AcceptInvitePage })));
@@ -79,6 +80,7 @@ export function App() {
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="/sign-in" element={<SignInPage />} />
+            <Route path="/security" element={<SecurityPage />} />
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
             <Route path="/f/:token" element={<PublicLeadFormPage />} />
             <Route path="/sign/:token" element={<PublicSignPage />} />
