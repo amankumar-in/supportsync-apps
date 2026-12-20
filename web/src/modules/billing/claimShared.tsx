@@ -1,0 +1,102 @@
+// Claims: tags, the release statement, the four delivery levels and the actions shared by the claim list and the claim page.
+import { CheckCircleFilled, CloseCircleFilled, ClockCircleOutlined, MinusCircleOutlined } from '@ant-design/icons';
+import { Alert, App, Checkbox, Modal, Steps, Tag, Tooltip, Typography } from 'antd';
+import { useState } from 'react';
+import { formatDateTime } from '../../lib/format';
+import { billingPost, useBillingRefresh } from './data';
+import { count, errorText, PickTag } from './shared';
+import type { Claim, ScrubIssue, Submission } from './types';
+
+/** "Replacement" and "Void" are shown beside the status; an original claim shows its status alone. */
+export function ClaimTags({ claim }: { claim: Pick<Claim, 'status' | 'frequency' | 'payer_rank'> }) {
+  return (
+    <span className="bl-row">
+      <PickTag list="claim_status" value={claim.status} />
+      {claim.frequency === '7' && <Tooltip title="Claim frequency code 7: replaces a claim the payer already has."><Tag color="purple" variant="filled">Replacement (7)</Tag></Tooltip>}
+      {claim.frequency === '8' && <Tooltip title="Claim frequency code 8: tells the payer to cancel a claim it already has."><Tag color="magenta" variant="filled">Void (8)</Tag></Tooltip>}
+      {Number(claim.payer_rank ?? 1) > 1 && <Tooltip title="Billed to the member’s next payer after the first one decided."><Tag variant="filled">{Number(claim.payer_rank) === 2 ? 'Secondary' : 'Tertiary'}</Tag></Tooltip>}
+    </span>
+  );
+}
+
+export function ScrubTag({ claim }: { claim: Pick<Claim, 'scrub_passed' | 'scrub_results' | 'status'> }) {
+  const r = claim.scrub_results;
+  if (!r) return <Tag variant="filled">Not checked yet</Tag>;
+  if (r.errors?.length) return <Tooltip title={r.errors.map((e) => e.message).join(' ')}><Tag color="red" variant="filled">{count(r.errors.length, 'error')}</Tag></Tooltip>;
+  if (r.warnings?.length) return <Tooltip title={r.warnings.map((e) => e.message).join(' ')}><Tag color="gold" variant="filled">{count(r.warnings.length, 'warning')}</Tag></Tooltip>;
+  return <Tag color="green" variant="filled">Clean</Tag>;
+}
+
+export const RELEASE_STATEMENT = 'I reviewed these claims; they reflect documented services.';
+
+/** Approving runs the checks once more, shows the warnings to accept, and asks for the release statement. One claim or many. */
+export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<Claim, 'id' | 'number' | 'scrub_results'>> | null; onClose: () => void; onDone?: () => void }) {
+  const { message } = App.useApp();
+  const refresh = useBillingRefresh();
+  const [agreed, setAgreed] = useState(false);
+  const [acceptWarnings, setAcceptWarnings] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failures, setFailures] = useState<Array<{ number: string; message: string }>>([]);
+  const warnings = (claims ?? []).flatMap((c) => (c.scrub_results?.warnings ?? []).map((w: ScrubIssue) => ({ number: c.number, message: w.message })));
+  const close = () => { setAgreed(false); setAcceptWarnings(false); setFailures([]); onClose(); };
+  const submit = async () => {
+    if (!claims) return;
+    setBusy(true); setFailures([]);
+    const failed: Array<{ number: string; message: string }> = [];
+    for (const c of claims) {
+      try { await billingPost(`/claims/${c.id}/approve`, { acknowledgeWarnings: acceptWarnings }); }
+      catch (e) { failed.push({ number: c.number, message: errorText(e) }); }
+    }
+    setBusy(false); refresh();
+    const ok = claims.length - failed.length;
+    if (ok) message.success(`${count(ok, 'claim')} approved. ${ok === 1 ? 'It is' : 'They are'} ready to send.`);
+    if (failed.length) setFailures(failed); else { close(); onDone?.(); }
+  };
+  return (
+    <Modal
+      open={Boolean(claims)} title={claims?.length === 1 ? `Approve claim ${claims[0]!.number}` : `Approve ${count(claims?.length ?? 0, 'claim')}`}
+      okText="Approve" okButtonProps={{ disabled: !agreed || (warnings.length > 0 && !acceptWarnings), loading: busy }} onOk={() => void submit()} onCancel={close} destroyOnHidden
+    >
+      <div className="bl-stack">
+        <Typography.Paragraph type="secondary">The checks run once more. Approval stores your name, the time and the checker’s results, and freezes what the claim says. It is a logged approval, not an electronic signature. Nothing is sent until the claim goes into a batch or you record a manual submission.</Typography.Paragraph>
+        {warnings.length > 0 && (
+          <Alert type="warning" showIcon title={`${count(warnings.length, 'warning')} to read`} description={(
+            <div className="bl-stack-tight">
+              <ul className="bl-plain-list">{warnings.slice(0, 12).map((w, i) => <li key={`${w.number}-${i}`}>{claims && claims.length > 1 ? <strong>{w.number}: </strong> : null}{w.message}</li>)}</ul>
+              {warnings.length > 12 && <span className="bl-hint">And {count(warnings.length - 12, 'more warning')}.</span>}
+              <Checkbox checked={acceptWarnings} onChange={(e) => setAcceptWarnings(e.target.checked)}>I read these warnings and the claims can go as they are</Checkbox>
+            </div>
+          )} />
+        )}
+        <Checkbox checked={agreed} onChange={(e) => setAgreed(e.target.checked)}><strong>{RELEASE_STATEMENT}</strong></Checkbox>
+        {failures.length > 0 && <Alert type="error" showIcon title={`${count(failures.length, 'claim')} could not be approved`} description={<ul className="bl-plain-list">{failures.map((f) => <li key={f.number}><strong>{f.number}:</strong> {f.message}</li>)}</ul>} />}
+      </div>
+    </Modal>
+  );
+}
+
+// ----- The four delivery levels -----
+type Level = 'done' | 'bad' | 'waiting' | 'none';
+const ICONS: Record<Level, React.ReactNode> = { done: <CheckCircleFilled />, bad: <CloseCircleFilled />, waiting: <ClockCircleOutlined />, none: <MinusCircleOutlined /> };
+const STEP: Record<Level, 'finish' | 'error' | 'process' | 'wait'> = { done: 'finish', bad: 'error', waiting: 'process', none: 'wait' };
+
+/** Transmission, file acknowledgment (999), claim acknowledgment (277CA) and the payer's decision, each shown separately. */
+export function DeliveryLevels({ claim, submission }: { claim: Claim; submission: Submission | null }) {
+  const electronic = !submission || submission.route === 'edi_837p';
+  const sent: Level = submission?.sent_at ? 'done' : submission?.errors ? 'bad' : submission ? 'waiting' : 'none';
+  const file: Level = !electronic ? 'none' : submission?.ack_999_result ? (/reject|^R$/i.test(submission.ack_999_result) ? 'bad' : 'done') : submission?.sent_at ? 'waiting' : 'none';
+  const claimAck: Level = submission?.ack_277_result ? (/reject/i.test(submission.ack_277_result) || submission.status === 'rejected' ? 'bad' : 'done') : claim.status === 'rejected' ? 'bad' : claim.payer_claim_number || ['accepted', 'adjudicated', 'closed'].includes(claim.status) ? 'done' : submission?.sent_at ? 'waiting' : 'none';
+  const decided: Level = claim.adjudicated_at || ['adjudicated', 'closed'].includes(claim.status) ? 'done' : ['submitted', 'accepted'].includes(claim.status) ? 'waiting' : 'none';
+  const items = [
+    { title: 'Sent', level: sent, text: submission?.sent_at ? `${formatDateTime(submission.sent_at)}${submission.route && submission.route !== 'edi_837p' ? ` (${submission.route === 'portal' ? 'payer website' : submission.route})` : ''}` : submission?.errors ? 'The connection failed' : submission ? 'Prepared, not sent yet' : 'Not sent' },
+    { title: 'File received (999)', level: file, text: !electronic ? 'Not used for this route' : submission?.ack_999_at ? `${submission.ack_999_result ?? ''} · ${formatDateTime(submission.ack_999_at)}` : file === 'waiting' ? 'Waiting for the payer' : '—' },
+    { title: 'Claim acknowledged (277CA)', level: claimAck, text: submission?.ack_277_at ? `${claimAck === 'bad' ? 'Rejected' : 'Accepted for processing'} · ${formatDateTime(submission.ack_277_at)}` : claimAck === 'done' ? `Accepted for processing${claim.payer_claim_number ? ` · payer claim ${claim.payer_claim_number}` : ''}` : claimAck === 'bad' ? 'Rejected' : claimAck === 'waiting' ? 'Waiting' : '—' },
+    { title: 'Payer decided', level: decided, text: claim.adjudicated_at ? formatDateTime(claim.adjudicated_at) : decided === 'waiting' ? 'Waiting for a remittance' : '—' },
+  ];
+  return (
+    <Steps
+      className="bl-levels" size="small" responsive
+      items={items.map((i) => ({ title: i.title, content: i.text, status: STEP[i.level], icon: ICONS[i.level] }))}
+    />
+  );
+}

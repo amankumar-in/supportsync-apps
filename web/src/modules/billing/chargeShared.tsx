@@ -1,0 +1,429 @@
+// Charges: tags, check findings with their fixes, the charge drawer, correcting a charge and entering one by hand.
+import { EditOutlined, ExportOutlined, FileAddOutlined, ReloadOutlined, StopOutlined, UndoOutlined, WarningOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Checkbox, Col, Descriptions, Divider, Drawer, Form, Input, InputNumber, Modal, Row, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
+import dayjs from 'dayjs';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { formatDate, formatDateTime, formatTime } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
+import { listRecords, useRecord } from '../../lib/records';
+import type { RecordRow } from '../../lib/types';
+import { ActivityTimeline } from '../../platform/ActivityTimeline';
+import { DateInput, LookupInput, PicklistInput, TimeInput, UserInput } from '../../platform/FieldInput';
+import { billingPatch, billingPost, useBillingRefresh } from './data';
+import { codeText, count, DeadlineTag, errorText, fixFor, label, levelMeta, LoadError, Money, OVERRIDABLE, paths, PickTag, ReasonModal, usePhone, type ReasonRequest } from './shared';
+import type { Charge, Finding } from './types';
+
+// ----- Words -----
+export const OPEN_STATUSES = ['ready', 'held', 'encounter_only'];
+const VERDICTS: Record<string, { label: string; color: string; about: string }> = {
+  accepted: { label: 'Clean', color: 'green', about: 'Every check passed.' },
+  warn: { label: 'Warnings', color: 'gold', about: 'It can be billed. A person reads and accepts each warning when the claim is approved.' },
+  review: { label: 'Needs a fix', color: 'orange', about: 'Held until what the check names is fixed. The check runs again by itself when the fix is saved.' },
+  refused: { label: 'Cannot be billed', color: 'red', about: 'A rule refuses this line as it is. Correct it or mark it not billable.' },
+};
+export function VerdictTag({ verdict }: { verdict: string | null | undefined }) {
+  if (!verdict) return <Tag variant="filled">Not checked yet</Tag>;
+  const v = VERDICTS[verdict] ?? { label: verdict, color: 'default', about: '' };
+  return <Tooltip title={v.about}><Tag color={v.color} variant="filled">{v.label}</Tag></Tooltip>;
+}
+/** Diagnosis codes as written on screen, with their decimal point. */
+export const diagnosesOf = (row: Pick<Charge, 'diagnosis_1' | 'diagnosis_2' | 'diagnosis_3' | 'diagnosis_4'>) => [row.diagnosis_1, row.diagnosis_2, row.diagnosis_3, row.diagnosis_4].filter(Boolean) as string[];
+export const openFindings = (charge: Charge) => (charge.check_results?.findings ?? []).filter((f) => !f.overridden);
+
+// ----- Findings -----
+/** What the checks found on one charge, each with where to fix it and, for the few checks a person may accept, an accept button. */
+export function ChargeFindings({ charge, onAccept, compact }: { charge: Charge; onAccept?: (finding: Finding) => void; compact?: boolean }) {
+  const findings = charge.check_results?.findings ?? [];
+  if (!findings.length) return <Typography.Text type="secondary">{charge.check_results ? 'Every check passed.' : charge.hold_detail ?? 'Not checked yet.'}</Typography.Text>;
+  return (
+    <ul className="bl-findings">
+      {findings.map((finding) => {
+        const fix = fixFor(finding, charge);
+        const level = finding.overridden ? levelMeta('info') : levelMeta(finding.level);
+        const canAccept = onAccept && !finding.overridden && !charge.claim_id && (finding.overridable || OVERRIDABLE.includes(finding.code));
+        return (
+          <li key={`${finding.code}-${finding.message}`} className="bl-finding">
+            <Tag color={level.color} variant="filled">{level.label}</Tag>
+            <span className="bl-finding-text">
+              <span>{finding.message}</span>
+              {!compact && finding.owner && <span className="bl-hint">Usually fixed by: {finding.owner}.</span>}
+            </span>
+            <span className="bl-finding-actions">
+              {fix && <Link to={fix.to}>{fix.label}</Link>}
+              {canAccept && <Button size="small" onClick={() => onAccept(finding)}>Accept with a reason</Button>}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// ----- Charge drawer -----
+type DrawerTab = 'details' | 'checks' | 'history';
+
+/** Everything about one charge, with the actions a biller takes on it. Opened from any list with ?charge=<id>. */
+export function ChargeDrawer({ chargeId, onClose, onBuild }: { chargeId: string | null; onClose: () => void; onBuild?: (ids: string[]) => void }) {
+  const query = useRecord('service_line', chargeId ?? undefined);
+  const charge = query.data as Charge | undefined;
+  const phone = usePhone();
+  return (
+    <Drawer
+      open={Boolean(chargeId)} onClose={onClose} size={phone ? 'default' : 'large'} destroyOnHidden rootClassName="bl-phone-drawer"
+      title={charge ? <span className="bl-row">Charge {charge.number} <PickTag list="line_status" value={charge.status} /></span> : 'Charge'}
+      extra={chargeId ? <Link to={paths.record('service_line', chargeId)} aria-label="Open the full charge record"><Button icon={<ExportOutlined />}>{phone ? '' : 'Full record'}</Button></Link> : null}
+    >
+      {query.isLoading && <Skeleton active paragraph={{ rows: 10 }} />}
+      {!query.isLoading && (query.error || !charge) && <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this charge" />}
+      {charge && <ChargeDetail key={charge.id} charge={charge} onBuild={onBuild} onClose={onClose} />}
+    </Drawer>
+  );
+}
+
+function ChargeDetail({ charge, onBuild, onClose }: { charge: Charge; onBuild?: (ids: string[]) => void; onClose: () => void }) {
+  const { can } = useMeta();
+  const { message } = App.useApp();
+  const refresh = useBillingRefresh();
+  const navigate = useNavigate();
+  const [tab, setTab] = useState<DrawerTab>('details');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [reason, setReason] = useState<ReasonRequest | null>(null);
+  const [correcting, setCorrecting] = useState(false);
+  const open = OPEN_STATUSES.includes(charge.status) && !charge.claim_id;
+  const canEdit = can('service_line.edit');
+  const run = async (key: string, action: () => Promise<unknown>, done: string) => {
+    setBusy(key);
+    try { await action(); message.success(done); refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); }
+  };
+  const accept = (finding: Finding) => setReason({
+    title: 'Accept this check', okText: 'Accept and check again',
+    about: <>{finding.message} Accepting it is kept in the charge history with your name. Use this only when you know the service is right, for example two real, separate contacts on one day.</>,
+    onSubmit: async (why) => { await billingPost(`/charges/${charge.id}/override`, { code: finding.code, reason: why }); message.success('Accepted. The checks ran again.'); refresh(); },
+  });
+  const nonBillable = () => setReason(nonBillableRequest([charge.id], async () => { refresh(); }));
+  const findings = openFindings(charge);
+  const blocking = findings.filter((f) => f.level === 'hold' || f.level === 'refuse');
+
+  return (
+    <div className="bl-stack">
+      <div className="bl-charge-head">
+        <div className="bl-stack-tight">
+          <Typography.Title level={4} className="bl-charge-code"><span className="bl-code">{codeText(charge) || 'No code yet'}</span> · {count(Number(charge.units ?? 0), 'unit')}</Typography.Title>
+          <span>{formatDate(charge.service_date)}{charge.start_time ? `, ${formatTime(charge.start_time)}${charge.end_time ? `–${formatTime(charge.end_time)}` : ''}` : ''}{charge.minutes ? ` · ${count(Number(charge.minutes), 'minute')}` : ''}</span>
+          <span><Link to={paths.record('member', charge.member_id)}>{label(charge, 'member_id', 'Member')}</Link> · {label(charge, 'payer_id', 'No payer')}</span>
+        </div>
+        <div className="bl-charge-amount">
+          <Money value={charge.charge} strong />
+          <span className="bl-hint">Expected <Money value={charge.expected} /></span>
+        </div>
+      </div>
+
+      {charge.status === 'held' && (
+        <Alert type="warning" showIcon icon={<WarningOutlined />} title={`On hold: ${blocking.length ? count(blocking.length, 'problem') : 'being checked'}`} description={<ChargeFindings charge={{ ...charge, check_results: { ...charge.check_results, findings: blocking } }} onAccept={canEdit && can('billing.submit') ? accept : undefined} compact />} />
+      )}
+      {charge.status === 'non_billable' && <Alert type="info" showIcon title="Not billable" description={charge.non_billable_reason ?? charge.void_reason ?? 'No reason recorded.'} />}
+      {charge.claim_id ? <Alert type="info" showIcon title={<>On claim <Link to={paths.claim(charge.claim_id)}>{label(charge, 'claim_id', 'Open the claim')}</Link></>} description="Changes to a charge on a draft claim are made here or from the claim. After the claim is approved or sent, correct it with a replacement claim." /> : null}
+
+      <Space wrap>
+        {open && charge.status !== 'held' && can('claim.create') && onBuild && <Button type="primary" icon={<FileAddOutlined />} onClick={() => { onBuild([charge.id]); onClose(); }}>Build a claim</Button>}
+        {(open || charge.status === 'held') && canEdit && <Button icon={<ReloadOutlined />} loading={busy === 'recheck'} onClick={() => void run('recheck', () => billingPost(`/charges/${charge.id}/recheck`), 'The checks ran again.')}>Check again</Button>}
+        {canEdit && (open || (charge.claim_id && charge.status === 'on_claim')) && <Button icon={<EditOutlined />} onClick={() => setCorrecting(true)}>Correct</Button>}
+        {open && canEdit && <Button icon={<StopOutlined />} onClick={nonBillable}>Not billable</Button>}
+        {charge.status === 'non_billable' && !charge.voided_at && canEdit && <Button icon={<UndoOutlined />} loading={busy === 'restore'} onClick={() => void run('restore', () => billingPost(`/charges/${charge.id}/restore`), 'Put back. The checks ran again.')}>Make billable again</Button>}
+        {charge.note_id && <Button onClick={() => navigate(paths.record('note', charge.note_id!))}>Open the note</Button>}
+      </Space>
+
+      <Tabs
+        activeKey={tab} onChange={(k) => setTab(k as DrawerTab)}
+        items={[
+          { key: 'details', label: 'Details', children: <ChargeFacts charge={charge} /> },
+          { key: 'checks', label: <span>Checks <VerdictTag verdict={charge.check_status} /></span>, children: (
+            <div className="bl-stack">
+              <ChargeFindings charge={charge} onAccept={canEdit && can('billing.submit') ? accept : undefined} />
+              {charge.check_results?.checked_at && <Typography.Text type="secondary">Last checked {formatDateTime(charge.check_results.checked_at)}.</Typography.Text>}
+              <AcceptedChecks charge={charge} />
+            </div>
+          ) },
+          { key: 'history', label: 'History', children: <ActivityTimeline object="service_line" id={charge.id} canAdd={canEdit} /> },
+        ]}
+      />
+      <ReasonModal request={reason} onClose={() => setReason(null)} />
+      <CorrectChargeModal charge={correcting ? charge : null} onClose={() => setCorrecting(false)} />
+    </div>
+  );
+}
+
+function AcceptedChecks({ charge }: { charge: Charge }) {
+  const list = (charge as RecordRow).overrides as Array<{ code: string; by_name?: string; at?: string; reason?: string }> | null;
+  if (!list?.length) return null;
+  return (
+    <div className="bl-stack-tight">
+      <Typography.Text strong>Accepted by a person</Typography.Text>
+      {list.map((o) => <span key={`${o.code}-${o.at}`} className="bl-hint">{o.reason ?? o.code}{o.by_name ? `, by ${o.by_name}` : ''}{o.at ? `, ${formatDateTime(o.at)}` : ''}</span>)}
+    </div>
+  );
+}
+
+function ChargeFacts({ charge }: { charge: Charge }) {
+  const link = (object: string, field: keyof Charge, fallback = '—') => {
+    const id = charge[field] as string | null;
+    return id ? <Link to={paths.record(object, id)}>{label(charge, String(field), 'Open')}</Link> : <span className="ss-empty">{fallback}</span>;
+  };
+  const dx = diagnosesOf(charge);
+  return (
+    <div className="bl-stack">
+      <Descriptions size="small" column={{ xs: 1, sm: 2 }} bordered title="Service and coding">
+        <Descriptions.Item label="Date of service">{formatDate(charge.service_date)}</Descriptions.Item>
+        <Descriptions.Item label="Procedure code and modifiers"><span className="bl-code">{codeText(charge) || '—'}</span></Descriptions.Item>
+        <Descriptions.Item label="Units">{charge.units}{charge.unit_rule_used ? <span className="bl-hint"> ({charge.unit_rule_used})</span> : null}</Descriptions.Item>
+        <Descriptions.Item label="Minutes recorded">{charge.minutes ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="Diagnoses">{dx.length ? dx.map((d, i) => <Tag key={d} className="bl-code">{String.fromCharCode(65 + i)}. {d}</Tag>) : <Typography.Text type="warning">None</Typography.Text>}</Descriptions.Item>
+        <Descriptions.Item label="Place of service"><PickTag list="place_of_service" value={charge.place_of_service} /></Descriptions.Item>
+        <Descriptions.Item label="How it happened">{[charge.telehealth ? 'By phone or telehealth' : 'In person', charge.is_outreach ? 'Outreach attempt' : null, charge.encounter_only ? 'Reported only (case rate)' : null].filter(Boolean).join(' · ')}</Descriptions.Item>
+        <Descriptions.Item label="Rendering staff">{label(charge, 'rendering_user_id')}{charge.staff_classification ? <span className="bl-hint"> · <PickTag list="staff_classification" value={charge.staff_classification} /></span> : null}</Descriptions.Item>
+      </Descriptions>
+      <Descriptions size="small" column={{ xs: 1, sm: 2 }} bordered title="Payer, authorization and source">
+        <Descriptions.Item label="Member">{link('member', 'member_id')}</Descriptions.Item>
+        <Descriptions.Item label="Episode">{link('episode', 'episode_id' as keyof Charge)}</Descriptions.Item>
+        <Descriptions.Item label="Note">{link('note', 'note_id', 'Entered by hand')}</Descriptions.Item>
+        <Descriptions.Item label="Program">{link('program', 'program_id')}</Descriptions.Item>
+        <Descriptions.Item label="Payer">{link('payer', 'payer_id')}</Descriptions.Item>
+        <Descriptions.Item label="Coverage">{link('coverage', 'coverage_id')}</Descriptions.Item>
+        <Descriptions.Item label="Contract">{charge.contract_id ? <Link to={`${paths.setup}?tab=contracts&contract=${charge.contract_id}`}>{label(charge, 'contract_id', 'Open')}</Link> : <span className="ss-empty">—</span>}</Descriptions.Item>
+        <Descriptions.Item label="Authorization">{link('authorization', 'authorization_id', 'None')}</Descriptions.Item>
+        <Descriptions.Item label="Claim">{charge.claim_id ? <Link to={paths.claim(charge.claim_id)}>{label(charge, 'claim_id', 'Open')}</Link> : <span className="ss-empty">Not on a claim</span>}</Descriptions.Item>
+        <Descriptions.Item label="File by"><DeadlineTag date={charge.filing_deadline} /></Descriptions.Item>
+      </Descriptions>
+      <Descriptions size="small" column={{ xs: 1, sm: 3 }} bordered title="Amounts">
+        <Descriptions.Item label="Charge"><Money value={charge.charge} strong /></Descriptions.Item>
+        <Descriptions.Item label="Expected"><Money value={charge.expected} /></Descriptions.Item>
+        <Descriptions.Item label="Allowed"><Money value={charge.allowed} /></Descriptions.Item>
+        <Descriptions.Item label="Paid"><Money value={charge.paid} /></Descriptions.Item>
+        <Descriptions.Item label="Adjusted"><Money value={charge.adjusted} /></Descriptions.Item>
+        <Descriptions.Item label="Member owes"><Money value={charge.patient_responsibility} /></Descriptions.Item>
+        <Descriptions.Item label="Written off"><Money value={charge.written_off} /></Descriptions.Item>
+        <Descriptions.Item label="Balance"><Money value={charge.balance} strong /></Descriptions.Item>
+        <Descriptions.Item label="Payer result">{charge.result ?? '—'}</Descriptions.Item>
+      </Descriptions>
+    </div>
+  );
+}
+
+// ----- Not billable (one or many) -----
+export function nonBillableRequest(ids: string[], onDone: () => Promise<void> | void): ReasonRequest {
+  return {
+    title: ids.length === 1 ? 'Mark this charge not billable' : `Mark ${ids.length} charges not billable`, okText: 'Mark not billable', danger: true, optionLabel: 'Reason',
+    about: 'The service stays in the member’s record; only the bill is dropped. The reason and your name are kept, and a supervisor can list these decisions by person and month.',
+    options: NON_BILLABLE.map((value) => ({ value, label: value })), label: 'Note (kept in the history)',
+    onSubmit: async (note, option) => {
+      const text = `${option ?? 'Other'}: ${note}`;
+      const failures: string[] = [];
+      for (const id of ids) { try { await billingPost(`/charges/${id}/non-billable`, { reason: text }); } catch (e) { failures.push(errorText(e)); } }
+      await onDone();
+      if (failures.length) throw new Error(`${count(ids.length - failures.length, 'charge')} marked. ${count(failures.length, 'charge')} could not be: ${failures[0]}`);
+    },
+  };
+}
+/** Reasons offered when a charge is dropped. The agency's own list (Setup > Dropdown lists) replaces these when it has one. */
+const NON_BILLABLE = ['Mass communication (not outreach)', 'Entered in error', 'Duplicate of another charge', 'Paid by a grant or county contract', 'Service not covered by the payer', 'Documentation does not support billing', 'Member not eligible on the date', 'Past the filing deadline', 'Other'];
+
+// ----- Correct a charge -----
+interface CorrectValues {
+  service_date: string; service_code: string; modifier_1?: string | null; modifier_2?: string | null; modifier_3?: string | null; modifier_4?: string | null; units: number; minutes?: number | null; charge?: number | null;
+  place_of_service?: string | null; diagnosis_1?: string | null; diagnosis_2?: string | null; diagnosis_3?: string | null; diagnosis_4?: string | null; authorization_id?: string | null; reason: string;
+}
+const MOD = /^[A-Za-z0-9]{2}$/;
+const DX = /^[A-TV-Za-tv-z][0-9][0-9A-Za-z](\.?[0-9A-Za-z]{1,4})?$/;
+
+/** Changes the coding of an unbilled charge or one on a draft claim. The old values and the reason are kept in the history. */
+export function CorrectChargeModal({ charge, onClose }: { charge: Charge | null; onClose: () => void }) {
+  const [form] = Form.useForm<CorrectValues>();
+  const { message } = App.useApp();
+  const refresh = useBillingRefresh();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!charge) return;
+    form.setFieldsValue({
+      service_date: charge.service_date?.slice(0, 10), service_code: charge.service_code, modifier_1: charge.modifier_1, modifier_2: charge.modifier_2, modifier_3: charge.modifier_3, modifier_4: charge.modifier_4,
+      units: Number(charge.units ?? 0), minutes: charge.minutes, charge: charge.charge, place_of_service: charge.place_of_service, diagnosis_1: charge.diagnosis_1, diagnosis_2: charge.diagnosis_2, diagnosis_3: charge.diagnosis_3, diagnosis_4: charge.diagnosis_4,
+      authorization_id: charge.authorization_id, reason: '',
+    });
+    setError(null);
+  }, [charge, form]);
+  const submit = async () => {
+    if (!charge) return;
+    const values = await form.validateFields();
+    const patch: Record<string, unknown> = { reason: values.reason.trim() };
+    const before = charge as unknown as Record<string, unknown>;
+    for (const [key, value] of Object.entries(values)) {
+      if (key === 'reason') continue;
+      const next = typeof value === 'string' ? (value.trim() ? value.trim().toUpperCase() : null) : value ?? null;
+      const was = before[key] ?? null;
+      if (String(next ?? '') !== String(key === 'service_date' && was ? String(was).slice(0, 10) : was ?? '')) patch[key] = key === 'service_date' && typeof next === 'string' ? next.slice(0, 10) : next;
+    }
+    if (Object.keys(patch).length === 1) { setError('Nothing was changed.'); return; }
+    setBusy(true); setError(null);
+    try { await billingPatch(`/charges/${charge.id}/correct`, patch); message.success('Corrected. The checks ran again.'); refresh(); onClose(); }
+    catch (e) { setError(errorText(e)); }
+    finally { setBusy(false); }
+  };
+  const modRule = { pattern: MOD, message: 'Two letters or numbers.' };
+  const dxRule = { pattern: DX, message: 'An ICD-10-CM code, for example Z59.01.' };
+  return (
+    <Modal open={Boolean(charge)} title={charge ? `Correct charge ${charge.number}` : ''} okText="Save the correction" onOk={() => void submit()} okButtonProps={{ loading: busy }} onCancel={onClose} width={760} destroyOnHidden>
+      <Typography.Paragraph type="secondary">The original values stay in the history with your reason. A signed note is never changed by this; if the note is wrong, amend the note.</Typography.Paragraph>
+      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
+      <Form form={form} layout="vertical" requiredMark="optional">
+        <Row gutter={12}>
+          <Col xs={24} sm={8}><Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Enter the date.' }]}><DateInput /></Form.Item></Col>
+          <Col xs={24} sm={8}><Form.Item name="service_code" label="Procedure code" rules={[{ required: true, pattern: /^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, message: 'A 5-character code, for example G9008.' }]}><Input maxLength={5} className="bl-mono" /></Form.Item></Col>
+          <Col xs={12} sm={4}><Form.Item name="units" label="Units" rules={[{ required: true, message: 'Enter units.' }]}><InputNumber min={0} max={999} className="ss-full" /></Form.Item></Col>
+          <Col xs={12} sm={4}><Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={1440} className="ss-full" /></Form.Item></Col>
+        </Row>
+        <Row gutter={12}>
+          {(['modifier_1', 'modifier_2', 'modifier_3', 'modifier_4'] as const).map((key, i) => <Col xs={6} key={key}><Form.Item name={key} label={`Modifier ${i + 1}`} rules={[modRule]}><Input maxLength={2} className="bl-mono" /></Form.Item></Col>)}
+        </Row>
+        <Row gutter={12}>
+          {(['diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4'] as const).map((key, i) => <Col xs={12} sm={6} key={key}><Form.Item name={key} label={`Diagnosis ${String.fromCharCode(65 + i)}`} rules={[dxRule]}><Input maxLength={8} className="bl-mono" placeholder={i === 0 ? 'Z59.01' : undefined} /></Form.Item></Col>)}
+        </Row>
+        <Row gutter={12}>
+          <Col xs={24} sm={8}><Form.Item name="place_of_service" label="Place of service"><PicklistInput picklist="place_of_service" /></Form.Item></Col>
+          <Col xs={24} sm={8}><Form.Item name="charge" label="Billed charge" help="Leave as is to keep the contract’s price."><InputNumber min={0} step={0.01} prefix="$" className="ss-full" /></Form.Item></Col>
+          <Col xs={24} sm={8}><Form.Item name="authorization_id" label="Authorization"><LookupInput object="authorization" initialLabel={charge ? label(charge, 'authorization_id', undefined) : undefined} filters={charge ? [{ field: 'member_id', op: 'eq', value: charge.member_id }] : undefined} placeholder="Search this member’s authorizations" /></Form.Item></Col>
+        </Row>
+        <Form.Item name="reason" label="Why? (kept in the history)" rules={[{ required: true, whitespace: true, min: 3, message: 'Say why, in a few words.' }]}><Input.TextArea rows={2} maxLength={500} showCount /></Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+
+// ----- Enter a charge by hand -----
+interface NewValues {
+  member_id: string; service_date: string; service_code: string; modifiers: string[]; units?: number | null; minutes?: number | null; start_time?: string | null; end_time?: string | null;
+  payer_id?: string | null; program_id?: string | null; episode_id?: string | null; place_of_service?: string | null; diagnoses: string[]; rendering_user_id?: string | null; charge?: number | null;
+  telehealth?: boolean; is_outreach?: boolean; another?: boolean;
+}
+interface CodeRow extends RecordRow { code?: string; modifiers?: string | null; description?: string | null; service_code?: string; modifier_1?: string | null; modifier_2?: string | null }
+
+/** Manual charge entry for services with no note (for example imported or late paper work). The checks run as soon as it is saved. */
+export function NewChargeDrawer({ open, onClose, memberId, onCreated }: { open: boolean; onClose: () => void; memberId?: string | null; onCreated?: (charge: Charge) => void }) {
+  const [form] = Form.useForm<NewValues>();
+  const { message } = App.useApp();
+  const refresh = useBillingRefresh();
+  const phone = usePhone();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [duplicates, setDuplicates] = useState<Charge[]>([]);
+  const [codeSearch, setCodeSearch] = useState('');
+  const [codes, setCodes] = useState<CodeRow[]>([]);
+  const memberValue = Form.useWatch('member_id', form);
+  const dateValue = Form.useWatch('service_date', form);
+  const codeValue = Form.useWatch('service_code', form);
+
+  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ member_id: memberId ?? undefined, service_date: dayjs().format('YYYY-MM-DD'), modifiers: [], diagnoses: [] } as Partial<NewValues>); setError(null); setDuplicates([]); } }, [open, memberId, form]);
+
+  // Code library search by code or description.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      listRecords('service_code', { q: codeSearch || undefined, pageSize: 30, sort: [{ field: 'code', dir: 'asc' }] })
+        .then((r) => { if (live) setCodes(r.records as CodeRow[]); }).catch(() => { if (live) setCodes([]); });
+    }, 200);
+    return () => { live = false; clearTimeout(timer); };
+  }, [codeSearch, open]);
+
+  // Warns when the same member already has this code on this date.
+  useEffect(() => {
+    if (!memberValue || !dateValue || !codeValue || codeValue.length !== 5) { setDuplicates([]); return; }
+    let live = true;
+    listRecords('service_line', { filters: [{ field: 'member_id', op: 'eq', value: memberValue }, { field: 'service_date', op: 'eq', value: dateValue }, { field: 'service_code', op: 'eq', value: codeValue.toUpperCase() }, { field: 'status', op: 'ne', value: 'non_billable' }], pageSize: 5 })
+      .then((r) => { if (live) setDuplicates(r.records as Charge[]); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [memberValue, dateValue, codeValue]);
+
+  const codeOptions = useMemo(() => {
+    const seen = new Set<string>();
+    return codes.map((c) => {
+      const code = String(c.code ?? c.service_code ?? '');
+      const mods = String(c.modifiers ?? [c.modifier_1, c.modifier_2].filter(Boolean).join(' ')).trim();
+      const value = `${code}|${mods}`;
+      if (!code || seen.has(value)) return null;
+      seen.add(value);
+      return { value, label: <span><span className="bl-code">{[code, mods].filter(Boolean).join(' ')}</span> <span className="bl-hint">{c.description ?? ''}</span></span>, search: `${code} ${mods} ${c.description ?? ''}` };
+    }).filter(Boolean) as Array<{ value: string; label: React.ReactNode; search: string }>;
+  }, [codes]);
+
+  const submit = async () => {
+    const values = await form.validateFields();
+    setBusy(true); setError(null);
+    try {
+      const body = {
+        member_id: values.member_id, service_date: values.service_date, service_code: values.service_code.toUpperCase(), modifiers: (values.modifiers ?? []).map((m) => m.toUpperCase()).filter(Boolean).slice(0, 4),
+        ...(values.units !== null && values.units !== undefined ? { units: values.units } : {}), minutes: values.minutes ?? null, payer_id: values.payer_id ?? null, program_id: values.program_id ?? null, episode_id: values.episode_id ?? null,
+        place_of_service: values.place_of_service ?? null, diagnoses: (values.diagnoses ?? []).map((d) => d.toUpperCase()).slice(0, 4), rendering_user_id: values.rendering_user_id ?? null,
+        ...(values.charge !== null && values.charge !== undefined ? { charge: values.charge } : {}), telehealth: Boolean(values.telehealth), is_outreach: Boolean(values.is_outreach), start_time: values.start_time ?? null, end_time: values.end_time ?? null,
+      };
+      const { charge } = await billingPost<{ charge: Charge }>('/charges', body);
+      message.success(`Charge ${charge.number} saved: ${charge.status === 'held' ? 'on hold, see what it needs' : 'ready to bill'}.`);
+      refresh();
+      onCreated?.(charge);
+      if (values.another) form.setFieldsValue({ service_code: undefined as unknown as string, modifiers: [], units: null, minutes: null, charge: null, start_time: null, end_time: null } as Partial<NewValues>);
+      else onClose();
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <Drawer
+      open={open} onClose={onClose} size={phone ? "default" : 720} rootClassName="bl-phone-drawer" title="Enter a charge" destroyOnHidden
+      footer={<div className="bl-row-spread"><Form form={form} component={false}><Form.Item name="another" valuePropName="checked" noStyle><Checkbox>Enter another after this one</Checkbox></Form.Item></Form><Space><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void submit()}>Save the charge</Button></Space></div>}
+    >
+      <Typography.Paragraph type="secondary">Most charges are made when a billable note is signed. Enter one here only for work with no note. The checks run as soon as you save, and the price and units come from the payer’s contract unless you type them.</Typography.Paragraph>
+      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
+      {duplicates.length > 0 && (
+        <Alert type="warning" showIcon className="ss-gap-bottom" title="This member already has this code on this date"
+          description={<span>{duplicates.map((d) => <Link key={d.id} to={`${paths.charges}?charge=${d.id}`} className="bl-gap-right">{d.number} ({codeText(d)})</Link>)} A second charge will be held as a possible duplicate until someone confirms these were separate contacts.</span>} />
+      )}
+      <Form form={form} layout="vertical" requiredMark="optional">
+        <Row gutter={12}>
+          <Col xs={24} sm={16}><Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Choose the member.' }]}><LookupInput object="member" placeholder="Search members by name or ID" /></Form.Item></Col>
+          <Col xs={24} sm={8}><Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Enter the date.' }]}><DateInput /></Form.Item></Col>
+        </Row>
+        <Form.Item label="Procedure code and modifiers" required tooltip="Search the code library by code or description. In California the code and its modifiers together name the service.">
+          <Select
+            showSearch={{ filterOption: false, onSearch: setCodeSearch }} placeholder="Search, for example G9008 or ‘phone’" aria-label="Find a code in the code library" options={codeOptions} notFoundContent="No code in the library matches. Add it under Billing setup, Service codes."
+            onChange={(value: string) => { const [code, mods] = value.split('|'); form.setFieldsValue({ service_code: code, modifiers: (mods ?? '').split(/\s+/).filter(Boolean) }); }}
+          />
+        </Form.Item>
+        <Row gutter={12}>
+          <Col xs={12} sm={6}><Form.Item name="service_code" label="Code" rules={[{ required: true, pattern: /^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, message: 'A 5-character code.' }]}><Input maxLength={5} className="bl-mono" /></Form.Item></Col>
+          <Col xs={12} sm={10}><Form.Item name="modifiers" label="Modifiers (up to 4)" rules={[{ validator: async (_, v: string[] = []) => { if (v.length > 4) throw new Error('Four at most.'); if (v.some((m) => !MOD.test(m))) throw new Error('Each is two letters or numbers.'); } }]}><Select mode="tags" tokenSeparators={[' ', ',']} open={false} className="bl-mono" placeholder="U1 GQ" /></Form.Item></Col>
+          <Col xs={12} sm={4}><Form.Item name="units" label="Units" help="Blank: from the unit rule"><InputNumber min={0} max={999} className="ss-full" /></Form.Item></Col>
+          <Col xs={12} sm={4}><Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={1440} className="ss-full" /></Form.Item></Col>
+        </Row>
+        <Row gutter={12}>
+          <Col xs={12} sm={6}><Form.Item name="start_time" label="Start"><TimeInput /></Form.Item></Col>
+          <Col xs={12} sm={6}><Form.Item name="end_time" label="End"><TimeInput /></Form.Item></Col>
+          <Col xs={24} sm={12}><Form.Item name="diagnoses" label="Diagnoses (up to 4, in pointer order)" rules={[{ validator: async (_, v: string[] = []) => { if (v.length > 4) throw new Error('Four at most.'); if (v.some((d) => !DX.test(d))) throw new Error('Use ICD-10-CM codes, for example Z59.01.'); } }]}><Select mode="tags" tokenSeparators={[' ', ',']} open={false} className="bl-mono" placeholder="Z59.01 Z60.2" /></Form.Item></Col>
+        </Row>
+        <Divider titlePlacement="start" plain>Who and where</Divider>
+        <Row gutter={12}>
+          <Col xs={24} sm={12}><Form.Item name="rendering_user_id" label="Rendering staff" help="Blank: you"><UserInput /></Form.Item></Col>
+          <Col xs={24} sm={12}><Form.Item name="place_of_service" label="Place of service"><PicklistInput picklist="place_of_service" /></Form.Item></Col>
+          <Col xs={24} sm={12}><Form.Item name="payer_id" label="Payer" help="Blank: the member’s coverage on that date"><LookupInput object="payer" /></Form.Item></Col>
+          <Col xs={24} sm={12}><Form.Item name="program_id" label="Program"><LookupInput object="program" /></Form.Item></Col>
+          <Col xs={24} sm={12}><Form.Item name="episode_id" label="Episode"><LookupInput object="episode" filters={memberValue ? [{ field: 'member_id', op: 'eq', value: memberValue }] : undefined} placeholder="Search this member’s episodes" /></Form.Item></Col>
+          <Col xs={24} sm={12}><Form.Item name="charge" label="Billed charge" help="Blank: the contract’s price"><InputNumber min={0} step={0.01} prefix="$" className="ss-full" /></Form.Item></Col>
+        </Row>
+        <Space wrap>
+          <Form.Item name="telehealth" valuePropName="checked" noStyle><Checkbox>By phone or telehealth</Checkbox></Form.Item>
+          <Form.Item name="is_outreach" valuePropName="checked" noStyle><Checkbox>Outreach attempt</Checkbox></Form.Item>
+        </Space>
+      </Form>
+      {phone && <Typography.Paragraph type="secondary" className="ss-gap-top">Charge entry is quicker on a larger screen.</Typography.Paragraph>}
+    </Drawer>
+  );
+}

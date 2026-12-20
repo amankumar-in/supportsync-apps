@@ -11,7 +11,7 @@ export interface Charge extends RecordRow {
   place_of_service: string | null; diagnosis_1: string | null; diagnosis_2: string | null; diagnosis_3: string | null; diagnosis_4: string | null; rendering_user_id: string | null; staff_classification: string | null;
   charge: number | null; expected: number | null; paid: number | null; adjusted: number | null; balance: number | null; allowed: number | null; patient_responsibility: number | null; written_off: number | null;
   status: string; hold_reason: string | null; hold_reasons: string[] | null; hold_detail: string | null; check_status: string | null; check_results: CheckResults | null; claim_id: string | null; filing_deadline: string | null;
-  is_outreach: boolean | null; telehealth: boolean | null; encounter_only: boolean | null; result: string | null; non_billable_reason: string | null; voided_at: string | null;
+  is_outreach: boolean | null; telehealth: boolean | null; encounter_only: boolean | null; result: string | null; non_billable_reason: string | null; voided_at: string | null; void_reason?: string | null; episode_id?: string | null; overrides?: Array<{ code: string; by?: string; by_name?: string; at?: string; reason?: string }> | null;
 }
 
 export interface ScrubIssue { code: string; message: string; field?: string | null; line?: number | string | null }
@@ -19,7 +19,7 @@ export interface ScrubResult { passed: boolean; errors: ScrubIssue[]; warnings: 
 export interface Claim extends RecordRow {
   number: string; member_id: string; payer_id: string; coverage_id: string | null; billing_provider_id: string | null; contract_id: string | null; form: string | null; frequency: string | null;
   original_claim_id: string | null; primary_claim_id: string | null; payer_claim_number: string | null; status: string; service_from: string | null; service_to: string | null; diagnosis_codes: string | null;
-  authorization_number: string | null; total_charge: number | null; total_expected: number | null; total_paid: number | null; total_adjusted: number | null; patient_responsibility: number | null; balance: number | null; written_off: number | null;
+  authorization_number: string | null; place_of_service?: string | null; total_charge: number | null; total_expected: number | null; total_paid: number | null; total_adjusted: number | null; patient_responsibility: number | null; balance: number | null; written_off: number | null;
   line_count: number | null; scrub_results: ScrubResult | null; scrub_passed: boolean | null; prepared_by: string | null; approved_by: string | null; approved_at: string | null; submitted_at: string | null; submitted_by: string | null;
   filing_deadline: string | null; adjudicated_at: string | null; paid_on: string | null; batch_id: string | null; notes: string | null; payer_rank: number | null; delay_reason: string | null; voided_at: string | null; void_reason: string | null;
   warnings_acknowledged: { at: string; by: string; by_name?: string; warnings: ScrubIssue[] } | null;
@@ -59,7 +59,7 @@ export interface Remittance extends RecordRow {
   balanced: boolean | null; issues: string[] | null; payer_name_on_file: string | null; notes: string | null;
 }
 export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; lines: RemitLine[]; unmatched: RemitLine[]; ledger: LedgerEntry[] }
-export interface ClaimDetail { claim: Claim; document: ClaimDoc; lines: Charge[]; submissions: Submission[]; ledger: LedgerEntry[]; workItems: WorkItem[]; remittanceLines: RemitLine[]; related: Claim[] }
+export interface ClaimDetail { claim: Claim; document: ClaimDoc; lines: Charge[]; submissions: Submission[]; ledger: LedgerEntry[]; workItems: WorkItem[]; remittanceLines: RemitLine[]; related: Array<{ id: string; number: string; status: string; frequency: string | null; relation: string }> }
 export interface Batch extends RecordRow {
   number: string; payer_id: string | null; route: string | null; transport: string | null; status: string; claim_count: number | null; total_charge: number | null; usage_indicator: string | null; file_name: string | null; file_sha256: string | null;
   interchange_control: string | null; group_control: string | null; sent_at: string | null; sent_by: string | null; transport_reference: string | null; ack_999_result: string | null; error: string | null;

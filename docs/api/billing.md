@@ -226,6 +226,32 @@ All under `/reports`, with `from` and `to` where a period applies (default: the 
 
 Nothing about any payer is built in. For a contract that says "six months following the month of service, 25 percent less in months 7 to 9, 50 percent less in months 10 to 12, denied after month 12", enter: `filing_rule = months_after_service_month`, `filing_months = 6`, `reduction_tiers = [{ "through": 9, "reduce_percent": 25 }, { "through": 12, "reduce_percent": 50 }]`. Months are never turned into days. Leave `terms_confirmed` off until the signed contract has been checked; every claim then carries a warning.
 
+## Events other modules can listen for
+
+Billing changes its records through the record engine, so every change below sends the engine's normal record event (`onRecordEvent`, with `changes.<field>.from/to`). Workflows hook into these rather than into billing code. These transitions are kept stable.
+
+| What happened | Record and change |
+|---|---|
+| A charge is ready to bill (queued) | `service_line.status` becomes `ready` (or `encounter_only` for a reported-only line) |
+| A hold is released | `service_line.status` goes from `held` to `ready` or `encounter_only` |
+| A charge is put on hold | `service_line.status` becomes `held`; `hold_reason` and `hold_reasons` say why |
+| A claim is built | a `claim` is created with `status` `draft` |
+| A claim is approved | `claim.status` goes from `draft` to `approved` |
+| A claim is submitted | `claim.status` becomes `submitted` (batch sent, or a portal, paper or invoice submission recorded) |
+| A claim is accepted for processing or rejected | `claim.status` becomes `accepted` or `rejected` (from a 999 or 277CA) |
+| A remittance is posted | `remittance_line.posted` becomes true; `remittance.status` moves to `posting` and then `reconciled` |
+| Paid compared with expected | after posting, `service_line.result` is set and `service_line.status` becomes `paid`, `denied` or `written_off`; an underpayment opens a `work_item` of type `underpayment` |
+| The payer has decided a claim | `claim.status` becomes `adjudicated`, then `closed` when the balance reaches zero |
+
+## Screens and the links they accept
+
+Other screens can link straight into billing with these addresses.
+
+- `/billing/charges?show=ready|held|encounter_only|deadline|on_claim|non_billable|all`, plus `member`, `payer`, `program`, `staff`, `hold`, `authorization`, `from`, `to`, `state` (a charge status, on the All tab), `charge=<id>` (opens the charge drawer) and `add=1` (opens charge entry). `status=` is read as `show=`.
+- `/billing/claims?show=draft|approved|submitted|rejected|no_response|balance|all`, plus `member`, `payer`, `prepared`, `frequency` (1, 7 or 8), `batch` (a batch number), `from`, `to`, `state` (a claim status, on the All tab) and `q`. `status=` is read as `show=`.
+- `/billing/claims/<id>?tab=lines|checks|forms|submissions|payments|follow-up|related|history`.
+- `/billing/batches?show=prepared|waiting|acknowledged|problems|all` and `/billing/batches/<id>`.
+
 ## What is real and what is not yet
 
 - Real and tested against a database: capture, checks and holds, the authorization units ledger, claim building, scrubbing, approval, batches, the 837P, 999, 277CA and 835 import and posting, manual remittances, reversals, replacements, voids, write-offs, claims to a later payer, month close and every report.

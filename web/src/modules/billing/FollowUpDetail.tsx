@@ -12,7 +12,7 @@ import { billingPost, useBillingRefresh, useClaim, useReference } from './data';
 import { ACTIONS, isOpen, logAction, OUTCOMES, parseLog, parseReasonCodes, patchItem, type CodeRef, type LetterKind } from './followUpData';
 import { LetterModal } from './FollowUpLetter';
 import { AdjustmentLine, AgeTag, codeText, DeadlineTag, errorText, label, LoadError, Money, money, paths, PickTag, ReasonModal, type ReasonRequest } from './shared';
-import type { Claim, WorkItem } from './types';
+import type { Claim, ClaimDetail, WorkItem } from './types';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
 
 const TYPE_ABOUT: Record<string, string> = {
@@ -39,13 +39,13 @@ function CodeMeaning({ code }: { code: CodeRef }) {
 }
 
 /** What a correction looks like for this claim. A claim the payer has on file is never sent again as a new claim. */
-function correctionFor(claim: Claim | undefined, related: Claim[]): { kind: 'open' | 'return' | 'replace' | 'none'; label: string; about: string; to?: string } {
+function correctionFor(claim: Claim | undefined, related: ClaimDetail['related']): { kind: 'open' | 'return' | 'replace' | 'none'; label: string; about: string; to?: string } {
   if (!claim) return { kind: 'none', label: '', about: '' };
   if (claim.status === 'draft') return { kind: 'open', label: 'Open the draft claim', about: 'The claim is back in draft. Fix it, approve it and put it in a new batch.', to: paths.claim(claim.id) };
   if (claim.status === 'approved') return { kind: 'open', label: 'Open the claim', about: 'The claim is approved and waiting to be sent.', to: paths.claim(claim.id) };
   if (claim.status === 'rejected') return { kind: 'return', label: 'Return the claim to draft and fix it', about: 'A rejected claim never reached the payer’s system, so the same claim is corrected and sent again. Its first submission stays on the history.' };
   if (claim.status === 'superseded') {
-    const next = related.find((c) => c.original_claim_id === claim.id && c.status !== 'voided');
+    const next = related.find((c) => c.relation === 'replacement' && c.status !== 'voided');
     return next ? { kind: 'open', label: `Open the corrected claim ${next.number}`, about: 'This claim was already replaced by a corrected claim.', to: paths.claim(next.id) } : { kind: 'none', label: '', about: 'This claim was already replaced.' };
   }
   if (claim.status === 'voided') return { kind: 'none', label: '', about: 'This claim was voided, so it cannot be corrected.' };

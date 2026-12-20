@@ -1,5 +1,5 @@
 // Words, tags and small building blocks shared by every billing screen.
-import { ClockCircleOutlined, ExclamationCircleFilled, ExperimentOutlined, ReloadOutlined, WarningFilled } from '@ant-design/icons';
+import { ClockCircleOutlined, ExclamationCircleFilled, ExperimentOutlined, FilterOutlined, ReloadOutlined, WarningFilled } from '@ant-design/icons';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Alert, Button, Empty, Form, Grid, Input, Modal, Result, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
@@ -150,6 +150,19 @@ export function NothingHere({ text, children }: { text: string; children?: React
 export function usePhone() {
   const screens = Grid.useBreakpoint();
   return screens.md === false;
+}
+
+/** On a phone the filters fold behind one button so the list is visible; on larger screens they show in a row. */
+export function FilterFold({ active, children }: { active: number; children: ReactNode }) {
+  const phone = usePhone();
+  const [open, setOpen] = useState(false);
+  if (!phone) return <>{children}</>;
+  return (
+    <>
+      <Button icon={<FilterOutlined />} onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide filters' : active ? `Filters (${active})` : 'Filters'}</Button>
+      {open && children}
+    </>
+  );
 }
 
 // ----- Page frame -----
