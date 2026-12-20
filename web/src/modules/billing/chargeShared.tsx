@@ -22,10 +22,12 @@ const VERDICTS: Record<string, { label: string; color: string; about: string }> 
   review: { label: 'Needs a fix', color: 'orange', about: 'Held until what the check names is fixed. The check runs again by itself when the fix is saved.' },
   refused: { label: 'Cannot be billed', color: 'red', about: 'A rule refuses this line as it is. Correct it or mark it not billable.' },
 };
-export function VerdictTag({ verdict }: { verdict: string | null | undefined }) {
+export function VerdictTag({ verdict, plain }: { verdict: string | null | undefined; plain?: boolean }) {
   if (!verdict) return <Tag variant="filled">Not checked yet</Tag>;
   const v = VERDICTS[verdict] ?? { label: verdict, color: 'default', about: '' };
-  return <Tooltip title={v.about}><Tag color={v.color} variant="filled">{v.label}</Tag></Tooltip>;
+  const tag = <Tag color={v.color} variant="filled">{v.label}</Tag>;
+  // Shown below and after a pause, so it never sits over the buttons above it.
+  return plain ? tag : <Tooltip title={v.about} placement="bottom" mouseEnterDelay={0.4}>{tag}</Tooltip>;
 }
 /** Diagnosis codes as written on screen, with their decimal point. */
 export const diagnosesOf = (row: Pick<Charge, 'diagnosis_1' | 'diagnosis_2' | 'diagnosis_3' | 'diagnosis_4'>) => [row.diagnosis_1, row.diagnosis_2, row.diagnosis_3, row.diagnosis_4].filter(Boolean) as string[];
@@ -138,7 +140,7 @@ function ChargeDetail({ charge, onBuild, onClose }: { charge: Charge; onBuild?: 
         activeKey={tab} onChange={(k) => setTab(k as DrawerTab)}
         items={[
           { key: 'details', label: 'Details', children: <ChargeFacts charge={charge} /> },
-          { key: 'checks', label: <span>Checks <VerdictTag verdict={charge.check_status} /></span>, children: (
+          { key: 'checks', label: <span>Checks <VerdictTag verdict={charge.check_status} plain /></span>, children: (
             <div className="bl-stack">
               <ChargeFindings charge={charge} onAccept={canEdit && can('billing.submit') ? accept : undefined} />
               {charge.check_results?.checked_at && <Typography.Text type="secondary">Last checked {formatDateTime(charge.check_results.checked_at)}.</Typography.Text>}

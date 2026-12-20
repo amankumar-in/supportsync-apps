@@ -110,13 +110,13 @@ const LEVELS: Record<string, { label: string; color: string }> = {
   refuse: { label: 'Cannot be billed', color: 'red' }, hold: { label: 'Needs a fix', color: 'orange' }, warning: { label: 'Warning', color: 'gold' }, info: { label: 'Accepted by a person', color: 'blue' },
 };
 export const levelMeta = (level: string) => LEVELS[level] ?? { label: level, color: 'default' };
-export const OVERRIDABLE = ['possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum'];
+export const OVERRIDABLE = ['possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet'];
 
 /** Where a person goes to fix what a check found. Null when the fix is on the charge itself. */
 export function fixFor(finding: Finding, charge: Pick<Charge, 'id' | 'member_id' | 'note_id' | 'authorization_id' | 'contract_id' | 'rendering_user_id'>): { label: string; to: string } | null {
   switch (finding.code) {
     case 'note_not_signed': return charge.note_id ? { label: 'Open the note', to: paths.record('note', charge.note_id) } : null;
-    case 'coverage_inactive': case 'coverage_not_verified': case 'no_payer': case 'other_coverage':
+    case 'coverage_inactive': case 'coverage_not_verified': case 'no_payer': case 'other_coverage': case 'share_of_cost_unmet':
       return { label: finding.code === 'coverage_not_verified' ? 'Check coverage' : 'Open coverage', to: `/eligibility?member=${charge.member_id}` };
     case 'no_authorization': return { label: 'Authorizations for this member', to: paths.record('member', charge.member_id) };
     case 'outside_authorization_dates': case 'authorization_units_used_up':

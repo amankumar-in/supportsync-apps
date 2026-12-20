@@ -149,6 +149,33 @@ describe.skipIf(!url)('billing with a database', () => {
     await engine.updateRecord(ctx, 'rate', rateIds['G9012 U8']!, { amount: 0 }, { system: true });
   });
 
+  it('makes a charge from an outreach attempt that counts toward billing, reached or not, and codes a signer without a staff type once it is set', async () => {
+    const m = await member();
+    const attempt = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-05T17:30:00Z', method: 'phone', outcome: 'no_answer', duration_minutes: 5, staff_id: chwId, billable: true, place_of_service: '02' });
+    const [row] = await sql(`select id from o_service_line where outreach_attempt_id = $1`, [attempt.id]);
+    expect(await read('service_line', row!.id)).toMatchObject({ service_code: 'G9012', modifier_1: 'U8', modifier_2: 'GQ', units: 1, is_outreach: true, telehealth: true, service_date: '2026-11-05' });
+    const notBillable = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-06T17:30:00Z', method: 'mail', outcome: 'no_answer', staff_id: chwId, billable: false });
+    expect(await sql(`select id from o_service_line where outreach_attempt_id = $1`, [notBillable.id])).toEqual([]);
+
+    // A signer with no staff type: the charge is kept on hold with no code, then coded once the type is set.
+    const { line } = await signedNote(m.member.id, { author_id: ctx.user.id, signed_by: ctx.user.id, service_date: '2026-11-07' });
+    expect(line).toMatchObject({ service_code: null, status: 'held', staff_classification: null });
+    expect(findings(line!)).toEqual(expect.arrayContaining(['no_code', 'missing_staff_classification']));
+    await sql(`update membership set preferences = preferences || '{"staff_classification":"clinical"}' where agency_id = $1 and user_id = $2`, [ctx.agency.id, ctx.user.id]);
+    expect(await lines.recheckLine(ctx, line!.id)).toMatchObject({ service_code: 'G9008', modifier_1: 'U1', staff_classification: 'clinical' });
+    await sql(`update membership set preferences = preferences - 'staff_classification' where agency_id = $1 and user_id = $2`, [ctx.agency.id, ctx.user.id]);
+  });
+
+  it('holds a charge while the member has an unmet share of cost, until a person records that it was met', async () => {
+    const m = await member();
+    await engine.updateRecord(ctx, 'coverage', m.coverage.id, { share_of_cost: 250 }, { system: true });
+    const { line } = await signedNote(m.member.id, { service_date: '2026-11-10' });
+    expect(line).toMatchObject({ status: 'held' });
+    expect(findings(line!)).toContain('share_of_cost_unmet');
+    const accepted = await lines.overrideCheck(approver, line!.id, 'share_of_cost_unmet', 'Share of cost certified met on 2026-11-08 (county letter)');
+    expect(accepted.status).toBe('ready');
+  });
+
   it('holds for unverified coverage and releases when an eligibility check is recorded', async () => {
     const m = await member({ verified: false });
     const { line } = await signedNote(m.member.id);

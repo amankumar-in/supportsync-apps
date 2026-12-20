@@ -32,5 +32,9 @@ for (const c of contracts) {
 const demo = await query<{ id: string; agency_id: string }>(`select id, agency_id from o_billing_provider where deleted_at is null and legal_name like '%(fictional)%' and length(regexp_replace(coalesce(zip, ''), '\\D', '', 'g')) = 5`);
 for (const p of demo) await updateRecord(await systemCtx(p.agency_id), 'billing_provider', p.id, { zip: '93454-0001' }, { system: true });
 if (demo.length) console.log(`${demo.length} fictional demo billing provider(s) given a ZIP+4.`);
+// Demo staff with a clinical license or a CHW certificate get their staff type, so their notes can be coded.
+const typed = await query(`update membership m set preferences = m.preferences || jsonb_build_object('staff_classification', case when m.credentials in ('LCSW', 'LMFT') then 'clinical' else 'non_clinical' end)
+  from "user" u where u.id = m.user_id and u.email like '%@demo.supportsync.test' and m.credentials in ('LCSW', 'LMFT', 'CHW') and coalesce(m.preferences->>'staff_classification', '') = '' returning m.id`);
+if (typed.length) console.log(`${typed.length} demo staff member(s) given their staff type.`);
 if (!contracts.length) console.log('No unconfirmed CenCal contract still uses the old 180-day rule; nothing to do.');
 await pool.end();

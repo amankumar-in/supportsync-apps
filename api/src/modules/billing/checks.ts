@@ -98,6 +98,8 @@ export interface LineFacts {
   otherUnitsSameDay: number;
   otherUnitsSameMonth: number;
   filing: FilingStatus;
+  /** Unmet Medi-Cal share of cost for the month of service (0 when none). */
+  shareOfCost?: number;
 }
 
 export interface LineCheckResult {
@@ -112,7 +114,7 @@ export interface LineCheckResult {
   authCounted: boolean;
 }
 
-export const overridableCodes = ['possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum'];
+export const overridableCodes = ['possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet'];
 
 export function checkLine(f: LineFacts): LineCheckResult {
   const out: Finding[] = [];
@@ -132,6 +134,9 @@ export function checkLine(f: LineFacts): LineCheckResult {
   if (!L.staff_classification) add('missing_staff_classification', 'hold', 'missing_staff_classification', 'The staff member has no classification (clinical or non-clinical). Set it on their user record.', 'Supervisor');
   if (!L.diagnoses.length) add('missing_diagnosis', 'hold', 'missing_diagnosis', 'No diagnosis code is on this charge.', 'Billing specialist');
 
+  // A member with a Medi-Cal share of cost must meet it for the month before Medi-Cal pays. Billing holds until a person
+  // records (accepts with a reason) that the share of cost was met or certified for that month.
+  if ((f.shareOfCost ?? 0) > 0) add('share_of_cost_unmet', 'hold', 'coverage_not_verified', `The member has a Medi-Cal share of cost of $${(f.shareOfCost ?? 0).toFixed(2)} for ${L.service_date.slice(0, 7)}. Medi-Cal pays only after it is met. When it is met or certified for the month, accept this check with the date and how you know.`, 'Billing specialist');
   if (!f.payerFound) add('no_payer', 'hold', 'coverage_not_verified', 'No payer was found for this member on the date of service. Add their coverage.', 'Intake coordinator');
   else {
     if (!f.coverage.found || !f.coverage.activeOnDate) add('coverage_inactive', 'hold', 'coverage_inactive_on_date_of_service', f.coverage.detail || `The member has no active coverage with this payer on ${L.service_date}.`, 'Intake coordinator');

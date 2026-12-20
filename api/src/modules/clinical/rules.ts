@@ -212,6 +212,8 @@ export function signingProblems(note: Record<string, unknown>, options: { requir
   if (!toDay(note.service_date)) problems.push('Enter the date of service.');
   const hasText = [note.narrative, note.shared_section].some((v) => typeof v === 'string' && v.trim() !== '') || (note.content && typeof note.content === 'object' && Object.values(note.content as object).some((v) => v !== null && v !== '' && !(Array.isArray(v) && !v.length)));
   if (options.requireNarrative !== false && !hasText) problems.push('Write what happened before signing.');
+  // Place of service 02 and 10 mean telehealth (outside or in the member's home); they cannot describe an in-person contact.
+  if (note.contact_method === 'in_person' && ['02', '10'].includes(String(note.place_of_service ?? ''))) problems.push('The contact was in person, but the place of service is telehealth (02 or 10). Change one of them.');
   const status = String(note.encounter_status ?? 'completed');
   // An outreach attempt that reached no one is still a billable service (DHCS pays for ECM outreach attempts, successful or not).
   const attemptOk = status === 'attempted' && (options.billableAttempt ?? note.type === 'outreach');

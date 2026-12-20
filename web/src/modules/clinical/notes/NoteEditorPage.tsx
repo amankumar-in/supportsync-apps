@@ -122,6 +122,7 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
     if (!hasText && !(template && evaluation?.errors.length)) list.push({ message: 'Write what happened before signing.', go: () => (template ? undefined : focusId('cln-narrative')) });
     // An attempt that reached no one can be billed as outreach (the server decides from the agency's outreach note types).
     if (!['completed', 'attempted'].includes(note.encounter_status ?? 'completed') && note.billable === true) list.push({ message: 'A contact that did not happen cannot be billed. Turn billing off or change the outcome.', go: () => focusId('cln-billable') });
+    if (note.contact_method === 'in_person' && ['02', '10'].includes(String(note.place_of_service ?? ''))) list.push({ message: 'The contact was in person, but the place of service is telehealth (02 or 10). Change one of them.', go: () => focusId('cln-place') });
     if (note.sensitive && !note.restriction_reason) list.push({ message: 'Say why this note is restricted.', go: () => focusId('cln-restriction') });
     return list;
   }, [note, template, evaluation, content]);

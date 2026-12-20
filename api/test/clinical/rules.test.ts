@@ -83,6 +83,10 @@ describe('note signing, lock and amendment', () => {
     expect(signingProblems({ ...draft, encounter_status: 'attempted' })).toEqual(['A contact attempt that reached no one is billable only as an outreach attempt. Use an outreach note, or clear “Billable”.']);
     expect(signingProblems({ ...draft, type: 'outreach', encounter_status: 'no_show' })).toHaveLength(1);
   });
+  it('an in-person contact cannot carry a telehealth place of service', () => {
+    expect(signingProblems({ ...draft, contact_method: 'in_person', place_of_service: '02' })).toEqual(['The contact was in person, but the place of service is telehealth (02 or 10). Change one of them.']);
+    expect(signingProblems({ ...draft, contact_method: 'phone', place_of_service: '02' })).toEqual([]);
+  });
   it('signed, amended and waiting-for-co-signature notes are locked; drafts are not', () => {
     expect(['draft', 'pending_cosign', 'signed', 'amended'].map(noteIsLocked)).toEqual([false, true, true, true]);
   });

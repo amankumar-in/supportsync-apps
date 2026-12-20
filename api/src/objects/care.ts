@@ -297,6 +297,9 @@ defineObject({
   listColumns: ['attempted_at', 'member_id', 'method', 'outcome', 'duration_minutes', 'staff_id', 'next_attempt_on'],
   defaultSort: { field: 'attempted_at', dir: 'desc' },
   hooks: {
+    beforeSave: (_ctx, next) => {
+      if (next.method === 'in_person' && ['02', '10'].includes(String(next.place_of_service ?? ''))) throw badRequest('The attempt was in person, but the place of service is telehealth (02 or 10). Change one of them.');
+    },
     afterSave: async (ctx, saved, existing) => {
       if (existing) return;
       if (saved.episode_id) {

@@ -174,6 +174,9 @@ export function SignDialog({ open, onClose, view, template, problems, cosign, fl
           />
         )}
         {!view.can.sign && <Alert type="warning" showIcon title="Only the person who wrote a note can sign it." />}
+        {note.billable && !['clinical', 'non_clinical'].includes(String(meta.membership.preferences?.staff_classification ?? note.author_classification ?? '')) && (
+          <Alert type="warning" showIcon title="Billing cannot code this note yet" description="Your staff type (clinical or non-clinical) is not set, and the procedure code and modifier depend on it. The note still signs; its charge waits on hold until an administrator sets your staff type under Setup, Users and teams." />
+        )}
         {mayNotSign && view.can.sign && <Alert type="warning" showIcon title="Your role does not allow you to sign notes on your own. Ask for a co-signature below, or ask an administrator." />}
         <Typography.Text type="secondary">This is exactly what you are signing. After signing it cannot be changed; corrections are added as amendments.</Typography.Text>
         <div className="cln-sign-preview" tabIndex={0} aria-label="The note you are signing">

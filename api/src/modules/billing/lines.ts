@@ -97,9 +97,55 @@ export async function recomputeAuthorization(ctx: Ctx, authorizationId: string |
 }
 
 /** Runs every rule on one charge and saves the result. Charges already on a claim are left alone. */
+/** Codes a charge that was captured without a code, from its note and the signer's current staff type. Leaves it as it is if a code still cannot be chosen. */
+async function recodeFromNote(ctx: Ctx, line: RecordRow): Promise<RecordRow> {
+  const note = await find(ctx, 'note', line.note_id);
+  if (!note) return line;
+  const date = String(line.service_date);
+  const staff = await staffFacts(ctx, line.rendering_user_id);
+  const written = note.author_classification === 'clinical' || note.author_classification === 'non_clinical' ? String(note.author_classification) : null;
+  const classification = written ?? staff?.classification ?? null;
+  const program = await find(ctx, 'program', line.program_id);
+  const contract = (await find(ctx, 'payer_contract', line.contract_id)) ?? (line.payer_id ? await resolveContract(ctx, String(line.payer_id), (line.program_id as string) ?? null, date) : null);
+  const codes = await loadCodes(ctx);
+  const coding = { date, classification, telehealth: Boolean(line.telehealth), outreach: Boolean(line.is_outreach), code: (note.service_code as string) ?? null, modifiers: splitModifiers(note.modifiers), programType: (program?.type as string) ?? null };
+  const chosen = selectRate(contract ? await contractRates(ctx, contract.id) : [], coding);
+  const codeRow = chosen.rate ? null : selectCode(codes, coding);
+  const code = chosen.rate?.service_code ?? codeRow?.code ?? coding.code ?? null;
+  if (!code) return line;
+  const modifiers = chosen.rate?.modifiers ?? codeRow?.modifiers ?? coding.modifiers;
+  const minutes = line.minutes === null || line.minutes === undefined ? null : Number(line.minutes);
+  const { rule } = unitRuleFor(contract, chosen.rate, codeRow);
+  const unitResult = rule ? computeUnits(rule, minutes) : null;
+  await update(ctx, 'service_line', String(line.id), {
+    service_code: code, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null, rate_id: chosen.rate?.id ?? null, contract_id: contract?.id ?? null,
+    staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null, ...(unitResult && !unitResult.needsMinutes ? { units: unitResult.units, unit_rule_used: unitResult.explanation.slice(0, 250) } : {}),
+  }, `Coded once the staff type was known: ${[code, ...modifiers].join(' ')}`);
+  return get(ctx, 'service_line', String(line.id));
+}
+
+/** Codes an outreach charge that was captured without a code (staff type unknown at the time). */
+async function recodeOutreach(ctx: Ctx, line: RecordRow): Promise<RecordRow> {
+  const staff = await staffFacts(ctx, line.rendering_user_id);
+  if (!staff?.classification) return line;
+  const date = String(line.service_date);
+  const program = await find(ctx, 'program', line.program_id);
+  const contract = (await find(ctx, 'payer_contract', line.contract_id)) ?? (line.payer_id ? await resolveContract(ctx, String(line.payer_id), (line.program_id as string) ?? null, date) : null);
+  const coding = { date, classification: staff.classification, telehealth: Boolean(line.telehealth), outreach: true, code: null, modifiers: [] as string[], programType: (program?.type as string) ?? null };
+  const chosen = selectRate(contract ? await contractRates(ctx, contract.id) : [], coding);
+  const codeRow = chosen.rate ? null : selectCode(await loadCodes(ctx), coding);
+  const code = chosen.rate?.service_code ?? codeRow?.code ?? null;
+  if (!code) return line;
+  const modifiers = chosen.rate?.modifiers ?? codeRow?.modifiers ?? [];
+  await update(ctx, 'service_line', String(line.id), { service_code: code, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null, rate_id: chosen.rate?.id ?? null, staff_classification: staff.classification }, `Coded once the staff type was known: ${[code, ...modifiers].join(' ')}`);
+  return get(ctx, 'service_line', String(line.id));
+}
+
 export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> {
-  const line = await get(ctx, 'service_line', lineId);
+  let line = await get(ctx, 'service_line', lineId);
   if (!OPEN.includes(String(line.status)) || line.claim_id) return line;
+  if (!line.service_code && line.note_id) line = await recodeFromNote(ctx, line);
+  else if (!line.service_code && line.outreach_attempt_id) line = await recodeOutreach(ctx, line);
   const settings = billingSettings(ctx);
   const date = String(line.service_date);
   const codes = await loadCodes(ctx);
@@ -139,9 +185,13 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const coverageActive = Boolean(coverage && coverage.effective_date <= date && (!coverage.end_date || (coverage.end_date as string) >= date) && coverage.status !== 'inactive');
   const inWindow = (d: string | null) => Boolean(d) && (settings.eligibilityWindow === 'same_day' ? d === date : d!.slice(0, 7) === date.slice(0, 7));
   let verified = false; let verifiedActive: boolean | null = null; let coverageDetail = '';
+  let shareOfCost = n(coverage?.share_of_cost);
   if (payer) {
     const checks = await rows(ctx, 'eligibility_check', 't.member_id = $2 and t.payer_id = $3 and t.active is not null', [line.member_id, payer.id], 'order by t.run_at desc nulls last, t.created_at desc limit 50');
     const check = checks.find((c) => inWindow(isoDate(c.service_date)));
+    // The share of cost for the month of service comes from that month's eligibility answer when there is one.
+    const monthCheck = checks.find((c) => String(isoDate(c.service_date) ?? '').slice(0, 7) === date.slice(0, 7));
+    if (monthCheck && monthCheck.share_of_cost !== null && monthCheck.share_of_cost !== undefined) shareOfCost = n(monthCheck.share_of_cost);
     if (check) {
       verified = true; verifiedActive = Boolean(check.active) && (!check.coverage_end || check.coverage_end >= date) && (!check.coverage_start || check.coverage_start <= date);
       if (!verifiedActive) coverageDetail = `Eligibility check ${check.number ?? ''} says coverage was not active on ${date}.`.replace('  ', ' ');
@@ -185,7 +235,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     units: { needsMinutes: unitsResult.needsMinutes, notReportable: unitsResult.notReportable, ruleKnown: Boolean(rule) || overrides.includes('manual_units') },
     coverage: { found: Boolean(coverage), activeOnDate: coverageActive, verified, verifiedActive, otherCoverage: Boolean(coverage?.other_health_coverage), detail: coverageDetail },
     authorization: { found: Boolean(anyAuth), inDates: Boolean(chosen), number: (anyAuth?.plan_reference as string) ?? (anyAuth?.number as string) ?? null, authorized: chosen?.units_authorized ?? null, usedByOthers, window: anyAuth ? `${anyAuth.start_date ?? 'no start'} to ${anyAuth.end_date ?? 'no end'}` : null },
-    duplicates, overlaps, otherUnitsSameDay, otherUnitsSameMonth: monthRows[0]!.used, filing,
+    duplicates, overlaps, otherUnitsSameDay, otherUnitsSameMonth: monthRows[0]!.used, filing, shareOfCost,
   };
   const result = checkLine(facts);
   const status = result.status === 'ready' && encounterOnly ? 'encounter_only' : result.status;
@@ -260,15 +310,16 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   const code = chosen.rate?.service_code ?? codeRow?.code ?? coding.code ?? null;
   const modifiers = chosen.rate?.modifiers ?? codeRow?.modifiers ?? coding.modifiers;
   if (!code) {
-    const reason = `No charge was created for note ${note.number}: ${chosen.why}`;
+    // The service is still billable work: keep it as a held charge with no code, so it shows in billing with the reason,
+    // instead of disappearing. The code is filled in when what is missing (usually the signer's staff type) is fixed.
+    const reason = !classification ? `The staff type (clinical or non-clinical) of the person who signed note ${note.number} is not set, so the code and modifier cannot be chosen.` : `No code could be chosen for note ${note.number}: ${chosen.why}`;
     try {
-      await create(ctx, 'task', { subject: `Charge needs a code: note ${note.number}`, type: 'billing', priority: 'normal', member_id: memberId, episode_id: note.episode_id ?? null, description: `${reason} Put a procedure code on the note’s billing section or add a matching rate to the contract, then create the charge from the note.`, source: 'Billing' });
+      await create(ctx, 'task', { subject: `Charge needs a code: note ${note.number}`, type: 'billing', priority: 'normal', member_id: memberId, episode_id: note.episode_id ?? null, description: `${reason} ${!classification ? 'Set the staff type under Setup, Users and teams' : 'Put a procedure code on the note’s billing section or add a matching rate to the contract'}; the charge is checked again and coded by itself.`, source: 'Billing' });
     } catch (error) { console.error('Billing: could not create the follow-up task', error); }
     await logBilling(ctx, reason, 'note', noteId);
-    return { created: false, reason };
   }
 
-  const { rule } = unitRuleFor(contract, chosen.rate, codeRow);
+  const { rule } = code ? unitRuleFor(contract, chosen.rate, codeRow) : { rule: null };
   const minutes = note.duration_minutes === null || note.duration_minutes === undefined ? null : Number(note.duration_minutes);
   const unitResult = rule ? computeUnits(rule, minutes) : null;
   const authorization = await find(ctx, 'authorization', note.authorization_id);
@@ -278,7 +329,7 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
     service_date: date, minutes, service_code: code, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
     units: unitResult && !unitResult.needsMinutes ? unitResult.units : n(note.units), unit_rule_used: unitResult ? unitResult.explanation.slice(0, 250) : null,
     place_of_service: pos, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
-    status: 'held', hold_detail: 'Being checked.', is_outreach: outreach, telehealth, contact_method: (note.contact_method as string) ?? null, start_time: note.start_time ?? null, end_time: note.end_time ?? null,
+    status: 'held', hold_detail: code ? 'Being checked.' : 'No procedure code yet.', is_outreach: outreach, telehealth, contact_method: (note.contact_method as string) ?? null, start_time: note.start_time ?? null, end_time: note.end_time ?? null,
     paid: 0, adjusted: 0, owner_id: null,
   });
   try { await update(ctx, 'note', noteId, { service_line_id: line.id }); } catch (error) { console.error('Billing: could not link the charge to its note', error); }
@@ -287,6 +338,53 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
     await logBilling(ctx, `Note ${note.number} says ${note.units} units; the contract’s unit rule gives ${unitResult.units}. The charge uses ${unitResult.units}.`, 'service_line', line.id);
   }
   return { created: true, line: checked };
+}
+
+/**
+ * Creates the charge for an outreach attempt marked "counts toward billing". DHCS pays ECM outreach attempts whether or not
+ * the member was reached; the attempt record is the documentation. A correction of an earlier attempt makes no second charge.
+ */
+export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<CaptureResult> {
+  const attempt = await get(ctx, 'outreach_attempt', attemptId);
+  if (!attempt.billable) return { created: false, reason: 'The attempt is not marked as counting toward billing.' };
+  if (attempt.corrects_id) return { created: false, reason: 'This corrects an earlier attempt, which keeps its own charge.' };
+  const existing = await rows(ctx, 'service_line', 't.outreach_attempt_id = $2 and t.voided_at is null', [attemptId], 'limit 1');
+  if (existing[0]) return { created: false, line: await get(ctx, 'service_line', existing[0].id), reason: 'This attempt already has a charge.' };
+  const settings = billingSettings(ctx);
+  const date = isoDate(attempt.attempted_at) ?? today(ctx);
+  const episode = await find(ctx, 'episode', attempt.episode_id);
+  const programId = (episode?.program_id as string) ?? null;
+  const program = await find(ctx, 'program', programId);
+  const staffId = (attempt.staff_id as string) ?? null;
+  const staff = await staffFacts(ctx, staffId);
+  const memberId = String(attempt.member_id);
+  const coverage = await resolveCoverage(ctx, memberId, date, (episode?.payer_id as string) ?? null) ?? (episode?.payer_id ? null : await resolveCoverage(ctx, memberId, date));
+  const payerId = (episode?.payer_id as string) ?? (coverage?.payer_id as string) ?? null;
+  const contract = payerId ? await resolveContract(ctx, payerId, programId, date) : null;
+  const method = String(attempt.method ?? '');
+  const telehealth = settings.telehealthMethods.includes(method) || ['phone', 'text', 'email', 'video'].includes(method) || ['02', '10'].includes(String(attempt.place_of_service ?? ''));
+  const classification = staff?.classification ?? null;
+  const codes = await loadCodes(ctx);
+  const coding = { date, classification, telehealth, outreach: true, code: null, modifiers: [] as string[], programType: (program?.type as string) ?? null };
+  const chosen = selectRate(contract ? await contractRates(ctx, contract.id) : [], coding);
+  const codeRow = chosen.rate ? null : selectCode(codes, coding);
+  const code = chosen.rate?.service_code ?? codeRow?.code ?? null;
+  const modifiers = chosen.rate?.modifiers ?? codeRow?.modifiers ?? [];
+  const minutes = attempt.duration_minutes === null || attempt.duration_minutes === undefined ? null : Number(attempt.duration_minutes);
+  const { rule } = code ? unitRuleFor(contract, chosen.rate, codeRow) : { rule: null };
+  const unitResult = rule ? computeUnits(rule, minutes) : null;
+  const authorization = (await rows(ctx, 'authorization', `t.member_id = $2 and t.status in ('approved', 'partial') and (t.start_date is null or t.start_date <= $3) and (t.end_date is null or t.end_date >= $3)`, [memberId, date], 'order by t.start_date desc nulls last limit 1'))[0] ?? null;
+  const diagnosis = (authorization?.diagnosis_code as string) ?? (contract?.default_diagnosis as string) ?? null;
+  const time = String(attempt.attempted_at ?? '').match(/T(\d{2}:\d{2})/)?.[1] ?? null;
+  const line = await create(ctx, 'service_line', {
+    member_id: memberId, episode_id: attempt.episode_id ?? null, outreach_attempt_id: attemptId, payer_id: payerId, coverage_id: coverage?.id ?? null, contract_id: contract?.id ?? null, rate_id: chosen.rate?.id ?? null, program_id: programId,
+    service_date: date, minutes, service_code: code, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
+    units: unitResult && !unitResult.needsMinutes ? unitResult.units : 1, unit_rule_used: unitResult ? unitResult.explanation.slice(0, 250) : null,
+    place_of_service: (attempt.place_of_service as string) ?? null, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
+    status: 'held', hold_detail: code ? 'Being checked.' : 'No procedure code yet.', is_outreach: true, telehealth, contact_method: method || null, start_time: time, paid: 0, adjusted: 0, owner_id: null,
+  });
+  await logBilling(ctx, `Charge ${line.number} made from an outreach attempt (${method || 'method not given'}, ${String(attempt.outcome ?? '')})`, 'service_line', line.id);
+  return { created: true, line: await recheckLine(ctx, line.id) };
 }
 
 export interface ManualCharge {
@@ -358,6 +456,9 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
       else if (record.service_line_id && changes.status) await recheckLine(ctx, String(record.service_line_id)).catch(() => undefined);
       break;
     }
+    case 'outreach_attempt':
+      if (record.billable && (type === 'created' || changes.billable)) await captureFromOutreach(ctx, record.id).catch((error) => console.error('Billing: could not make the charge for an outreach attempt', error));
+      break;
     case 'coverage': case 'eligibility_check':
       if (record.member_id) await recheckWhere(ctx, `t.member_id = $2`, [record.member_id]);
       break;

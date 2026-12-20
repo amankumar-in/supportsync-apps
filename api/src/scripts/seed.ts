@@ -34,6 +34,9 @@ const ids: Record<string, string> = { agency_admin: adminId };
 for (const [name, role, title, credentials] of staff) {
   ids[role] = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${role}@demo.supportsync.test`, password, title, credentials });
 }
+// Staff type decides the ECM code and modifier: a license of a listed clinical type is clinical, a certification without a license is not.
+await query(`update membership set preferences = preferences || jsonb_build_object('staff_classification', case when credentials in ('LCSW', 'LMFT') then 'clinical' else 'non_clinical' end)
+  where agency_id = $1 and credentials in ('LCSW', 'LMFT', 'CHW') and coalesce(preferences->>'staff_classification', '') = ''`, [agency.id]);
 
 const [agencyRow] = await query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
 const ctx: Ctx = {

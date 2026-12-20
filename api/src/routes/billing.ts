@@ -401,6 +401,11 @@ export async function billingRoutes(app: FastifyInstance) {
   const range = z.object({ from: date.optional(), to: date.optional() });
   const report = async (request: FastifyRequest) => member(request, 'reports.view', 'claim.view');
 
+  app.get('/api/billing/work-queues', async (request) => {
+    const ctx = await member(request);
+    anyOf(ctx, 'claim.view', 'service_line.view');
+    return reports.workQueues(ctx);
+  });
   app.get('/api/billing/reports/dashboard', async (request) => reports.dashboard(await report(request), range.parse(request.query)));
   app.get('/api/billing/reports/ar-aging', async (request) => reports.arAging(await report(request), z.object({ by: z.enum(['payer', 'program']).optional(), basis: z.enum(['submission', 'service']).optional(), asOf: date.optional() }).parse(request.query)));
   app.get('/api/billing/reports/denials', async (request) => reports.denialReport(await report(request), range.parse(request.query)));

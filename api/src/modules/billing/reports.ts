@@ -215,3 +215,69 @@ export async function dashboard(ctx: Ctx, options: { from?: string; to?: string 
     ediMode: settings.edi.usageIndicator === 'P' ? 'production' : 'test',
   };
 }
+
+// ---------- Work queues ----------
+
+export interface WorkQueue {
+  key: string; stage: 'charges' | 'claims' | 'payer' | 'payments' | 'follow_up'; label: string; about: string; owner: string;
+  count: number; amount: number; oldest: string | null; dueSoon: number; overdue: number; children?: Array<{ key: string; label: string; count: number; amount: number; oldest: string | null }>;
+}
+
+/**
+ * Every billing work queue with its count, the money at stake and its oldest item, in the order money moves
+ * (charges, claims, the payer's answer, payments, follow-up). Modelled on revenue-cycle work queues: one row per queue,
+ * empty queues included so the screen can hide or show them.
+ */
+export async function workQueues(ctx: Ctx): Promise<{ asOf: string; queues: WorkQueue[] }> {
+  const day = today(ctx);
+  const s = billingSettings(ctx);
+  const one = async (sql: string, params: unknown[] = []) => (await q<{ count: number; amount: number; oldest: string | null; due_soon?: number; overdue?: number }>(ctx, sql, params))[0]!;
+  const base = (sql: string) => `select count(*)::int as count, coalesce(sum(${sql}), 0)::float as amount`;
+  const noAnswerBefore = new Date(now().getTime() - s.noResponseDays * 86400000).toISOString();
+  const [held, holdKids, deadline, ready, draft, approved, rejected, noAnswer, toSend, waiting999, toPost, unmatched, deposits, denials, under, appeals, writeOffs, overpay, balance] = await Promise.all([
+    one(`${base('charge')}, min(service_date)::text as oldest from o_service_line where agency_id = $1 and deleted_at is null and status = 'held'`),
+    q<{ key: string; count: number; amount: number; oldest: string | null }>(ctx, `select coalesce(hold_reason, 'other') as key, count(*)::int as count, coalesce(sum(charge), 0)::float as amount, min(service_date)::text as oldest from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' group by 1 order by 2 desc`),
+    one(`${base('coalesce(expected, charge)')}, min(filing_deadline)::text as oldest, count(*) filter (where filing_deadline < $2::date)::int as overdue from o_service_line where agency_id = $1 and deleted_at is null and status in ('ready', 'held', 'encounter_only') and claim_id is null and filing_deadline <= ($2::date + $3::int)`, [day, s.filingWarnDays]),
+    one(`${base('charge')}, min(service_date)::text as oldest from o_service_line where agency_id = $1 and deleted_at is null and status in ('ready', 'encounter_only') and claim_id is null`),
+    one(`${base('total_charge')}, min(created_at)::date::text as oldest from o_claim where agency_id = $1 and deleted_at is null and status = 'draft'`),
+    one(`${base('total_charge')}, min(approved_at)::date::text as oldest from o_claim where agency_id = $1 and deleted_at is null and status = 'approved'`),
+    one(`${base('total_charge')}, min(updated_at)::date::text as oldest from o_claim where agency_id = $1 and deleted_at is null and status = 'rejected'`),
+    one(`${base('total_charge')}, min(submitted_at)::date::text as oldest from o_claim where agency_id = $1 and deleted_at is null and status in ('submitted', 'accepted') and submitted_at < $2::timestamptz`, [noAnswerBefore]),
+    one(`${base('total_charge')}, min(created_at)::date::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status in ('prepared', 'failed')`),
+    one(`${base('total_charge')}, min(sent_at)::date::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status = 'transmitted'`),
+    one(`${base('unposted')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and coalesce(unposted, 0) <> 0`),
+    one(`${base('paid')}, min(created_at)::date::text as oldest from o_remittance_line where agency_id = $1 and deleted_at is null and not coalesce(posted, false) and (claim_id is null or service_line_id is null)`),
+    one(`${base('total_paid')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and coalesce(status, 'new') <> 'reconciled' and coalesce(unposted, 0) = 0`),
+    one(`${base('amount')}, min(received_on)::text as oldest, count(*) filter (where deadline between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where deadline < $2::date)::int as overdue from o_work_item where agency_id = $1 and deleted_at is null and type in ('denial', 'rejection', 'no_response') and status in ('open', 'working', 'resubmitted')`, [day]),
+    one(`${base('amount')}, min(received_on)::text as oldest, count(*) filter (where deadline between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where deadline < $2::date)::int as overdue from o_work_item where agency_id = $1 and deleted_at is null and type = 'underpayment' and status in ('open', 'working', 'resubmitted')`, [day]),
+    one(`${base('amount')}, min(received_on)::text as oldest, count(*) filter (where deadline between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where deadline < $2::date)::int as overdue from o_work_item where agency_id = $1 and deleted_at is null and status = 'appealed' or (agency_id = $1 and deleted_at is null and type in ('appeal', 'dispute') and status not in ('resolved', 'written_off'))`, [day]),
+    one(`${base('abs(amount)')}, min(created_at)::date::text as oldest from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'write_off' and status = 'pending_approval'`),
+    one(`${base('amount')}, min(identified_on)::text as oldest, count(*) filter (where return_by between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where return_by < $2::date)::int as overdue from o_overpayment_case where agency_id = $1 and deleted_at is null and status in ('open', 'confirmed', 'notice_sent')`, [day]),
+    one(`${base('balance')}, min(adjudicated_at)::date::text as oldest from o_claim where agency_id = $1 and deleted_at is null and status = 'adjudicated' and balance > 0.005`),
+  ]);
+  const row = (key: string, stage: WorkQueue['stage'], label: string, about: string, owner: string, r: { count: number; amount: number; oldest: string | null; due_soon?: number; overdue?: number }, extra: Partial<WorkQueue> = {}): WorkQueue =>
+    ({ key, stage, label, about, owner, count: r.count, amount: round2(r.amount), oldest: r.oldest, dueSoon: r.due_soon ?? 0, overdue: r.overdue ?? 0, ...extra });
+  return {
+    asOf: day,
+    queues: [
+      row('held', 'charges', 'Charges on hold', 'Stopped by a check. Most clear by themselves once the owner saves the fix.', 'Billing specialist and the hold’s owner', held, { children: holdKids.map((k) => ({ key: k.key, label: k.key, count: k.count, amount: round2(k.amount), oldest: k.oldest })) }),
+      row('deadline', 'charges', 'Near the filing deadline', `Unbilled charges due within ${s.filingWarnDays} days. Oldest shows the earliest deadline.`, 'Billing specialist', deadline),
+      row('ready', 'charges', 'Ready to bill', 'Passed every check; waiting to be put on a claim.', 'Billing specialist', ready),
+      row('draft', 'claims', 'Draft claims to approve', 'Need a person to read the checks and confirm the release statement.', 'Billing approver', draft),
+      row('approved', 'claims', 'Approved, not sent', 'Waiting for a batch, a website entry or the mail.', 'Billing specialist', approved),
+      row('batches', 'claims', 'Batches not sent', 'Prepared files waiting to be sent or uploaded, and files that failed to send.', 'Billing specialist', toSend),
+      row('waiting999', 'payer', 'Waiting for the file acknowledgment (999)', 'Sent files the payer has not acknowledged.', 'Billing specialist', waiting999),
+      row('rejected', 'payer', 'Rejected claims', 'Turned back before processing. Correct and send again as the same claim.', 'Billing specialist', rejected),
+      row('no_answer', 'payer', `No answer after ${s.noResponseDays} days`, 'Sent claims with no decision. Check status with the payer.', 'Billing specialist', noAnswer),
+      row('to_post', 'payments', 'Remittances to post', 'Payer payments not fully posted to the ledger.', 'Payment poster', toPost),
+      row('unmatched', 'payments', 'Remittance lines with no match', 'Lines the payer sent that did not match a claim and charge.', 'Payment poster', unmatched),
+      row('deposits', 'payments', 'Not matched to a bank deposit', 'Posted remittances still waiting for their deposit.', 'Payment poster', deposits),
+      row('denials', 'follow_up', 'Denials and rejections to work', 'Open follow-up with the payer’s reason, the amount and the deadline.', 'Billing specialist', denials),
+      row('underpaid', 'follow_up', 'Underpayments', 'Paid less than the contract rate.', 'Billing specialist', under),
+      row('appeals', 'follow_up', 'Appeals and disputes in progress', 'Waiting for the payer’s decision on an appeal or dispute.', 'Billing specialist', appeals),
+      row('balance', 'follow_up', 'Processed claims with money open', 'The payer decided, but part of the charge is still unpaid.', 'Billing specialist', balance),
+      row('write_offs', 'follow_up', 'Write-offs waiting for approval', 'Need a second person with write-off rights.', 'Billing manager', writeOffs),
+      row('overpayments', 'follow_up', 'Overpayments to return', 'Money paid in error. Oldest shows when it was found; due counts use the return-by date.', 'Agency administrator', overpay),
+    ],
+  };
+}
