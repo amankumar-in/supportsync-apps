@@ -183,6 +183,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       ellipsis: ['text', 'textarea', 'richtext'].includes(field.type),
       width: index === 0 && wide ? 220 : undefined,
       fixed: index === 0 && wide ? 'left' : undefined,
+      // The column name rides on each cell so phones can show every row as a labelled card.
+      onCell: () => ({ 'data-label': field.label, className: index === 0 ? 'ss-cell-primary' : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
       render: (_: unknown, record: RecordRow) =>
         index === 0 && field.type !== 'lookup'
           ? <Link to={recordPath(object, record.id)} className="ss-row-link">{record[key] === null || record[key] === undefined || record[key] === '' ? (record._name || 'Open') : <FieldValue field={field} record={record} compact />}</Link>
@@ -194,6 +196,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const canDelete = can(`${object}.delete`);
   tableColumns.push({
     key: '__actions', title: <span className="ss-sr-only">Actions</span>, width: 48, fixed: wide ? 'right' : undefined,
+    onCell: () => ({ className: 'ss-cell-actions' }),
     render: (_: unknown, record: RecordRow) => (
       <Dropdown
         trigger={['click']}
@@ -353,7 +356,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           columns={tableColumns}
           onChange={onTableChange}
           scroll={{ x: 'max-content' }}
-          rowSelection={embedded || !can('data.bulk_edit') ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true }}
+          showSorterTooltip={false}
+          rowSelection={embedded || !can('data.bulk_edit') ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
           pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${total.toLocaleString('en-US')}`, hideOnSinglePage: embedded }}
           onRow={(record) => ({ onDoubleClick: () => navigate(recordPath(object, record.id)) })}
           locale={{

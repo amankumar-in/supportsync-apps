@@ -1,5 +1,6 @@
 import { App as AntApp, Button, ConfigProvider, Result, Spin, type ConfigProviderProps } from 'antd';
 import enUS from 'antd/locale/en_US';
+import { CheckOutlined } from '@ant-design/icons';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { ApiError, activeAgency } from './lib/api';
@@ -30,6 +31,7 @@ export type Appearance = 'light' | 'dark' | 'system';
 /** Wording and behavior shared by every component: US English, "25 per page", close buttons on the right of drawers. */
 const LOCALE: ConfigProviderProps['locale'] = { ...enUS, Pagination: { ...enUS.Pagination, items_per_page: ' per page' } };
 const DRAWER: ConfigProviderProps['drawer'] = { closable: { placement: 'end' } };
+const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <CheckOutlined /> };
 const APPEARANCE_KEY = 'supportsync.appearance';
 const DENSITY_KEY = 'supportsync.compact';
 
@@ -84,7 +86,7 @@ export function App() {
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, [dark]);
 
   return (
-    <ConfigProvider theme={buildTheme(brand, dark, compact)} locale={LOCALE} drawer={DRAWER}>
+    <ConfigProvider theme={buildTheme(brand, dark, compact)} locale={LOCALE} drawer={DRAWER} select={SELECT}>
       <AntApp className="ss-app">
         <Suspense fallback={<Loading />}>
           <Routes>

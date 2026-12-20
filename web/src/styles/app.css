@@ -437,13 +437,14 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ant-table-wrapper .ant-table-tbody td.ant-table-column-sort { background: transparent; }
 
 /* Selection: row checkboxes appear on hover, on keyboard focus, or once anything is selected, so a resting list reads as clean rows. */
-.ant-table-wrapper .ant-table-tbody .ant-table-selection-column .ant-checkbox-wrapper { opacity: 0; transition: opacity 0.12s; }
+.ant-table-wrapper .ant-table-selection-column .ant-checkbox-wrapper { opacity: 0.4; transition: opacity 0.12s; }
+.ant-table-wrapper .ant-table:hover .ant-table-thead .ant-table-selection-column .ant-checkbox-wrapper { opacity: 1; }
 .ant-table-wrapper .ant-table-tbody tr:hover .ant-table-selection-column .ant-checkbox-wrapper,
 .ant-table-wrapper .ant-table-tbody tr.ant-table-row-selected .ant-table-selection-column .ant-checkbox-wrapper,
 .ant-table-wrapper .ant-table-tbody .ant-table-selection-column .ant-checkbox-wrapper:focus-within,
 .ant-table-wrapper .ant-table:has(.ant-table-row-selected) .ant-table-selection-column .ant-checkbox-wrapper { opacity: 1; }
-@media (hover: none) { .ant-table-wrapper .ant-table-tbody .ant-table-selection-column .ant-checkbox-wrapper { opacity: 1; } }
-.ant-checkbox .ant-checkbox-inner { border-width: 1.5px; border-radius: 4px; }
+@media (hover: none), (pointer: coarse) { .ant-table-wrapper .ant-table-selection-column .ant-checkbox-wrapper { opacity: 1; } }
+.ant-checkbox { border-radius: 4px; }
 
 /* Toolbar: search and tool buttons sit on a sunken fill instead of outlined boxes; the main action keeps its solid color. */
 .ss-list-toolbar .ant-btn-default:not(.ant-btn-dangerous), .ss-list-toolbar .ant-input-affix-wrapper, .ss-list-toolbar .ant-select .ant-select-selector, .ss-list-toolbar .ant-select { border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
@@ -479,3 +480,56 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ss-sign-foot { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 24px 16px 32px; font-size: 12px; color: var(--ant-color-text-secondary); }
 .ss-sign-foot-logo { height: 18px; }
 .ss-sign-brand { height: 26px; }
+
+/* Every check, radio and switch shows the strong focus ring, not Ant's pale tint. */
+.ant-checkbox:has(> .ant-checkbox-input:focus-visible), .ant-radio:has(> .ant-radio-input:focus-visible), .ant-checkbox-input:focus-visible + .ant-checkbox-inner, .ant-radio-input:focus-visible + .ant-radio-inner, .ant-switch:focus-visible { outline: 2px solid var(--ss-focus) !important; outline-offset: 2px; }
+.ant-table-wrapper .ant-checkbox-wrapper:focus-within { opacity: 1; }
+
+/* Touch screens: a 44px target around every row checkbox. */
+@media (pointer: coarse) {
+  .ant-table-wrapper .ant-table-selection-column .ant-checkbox-wrapper { position: relative; }
+  .ant-table-wrapper .ant-table-selection-column .ant-checkbox-wrapper::after { content: ''; position: absolute; inset: -14px; }
+}
+
+/* Dropdown menus: roomier options, a check mark on the chosen one, no blue wash. */
+.ant-select-dropdown { padding: 6px; }
+.ant-select-dropdown .ant-select-item-option { min-height: 34px; padding: 7px 10px; border-radius: 6px; }
+.ant-select-dropdown .ant-select-item-option-selected:not(.ant-select-item-option-disabled) { background: transparent; color: var(--ant-color-text); }
+.ant-select-dropdown .ant-select-item-option-selected .ant-select-item-option-state { color: var(--ant-color-primary-text); }
+.ant-select-dropdown .ant-select-item-option-active:not(.ant-select-item-option-disabled) { background: var(--ss-surface-sunken); }
+.ant-select .ant-select-arrow { color: var(--ant-color-text-tertiary); }
+
+/* Date picker: headline month in the display face, today ringed, the chosen day a solid square. */
+.ant-picker-dropdown .ant-picker-header { border-bottom-color: var(--ant-color-border-secondary); }
+.ant-picker-dropdown .ant-picker-header-view { font-family: var(--ss-font-display); font-weight: 700; }
+.ant-picker-dropdown .ant-picker-content th { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+.ant-picker-dropdown .ant-picker-cell .ant-picker-cell-inner { border-radius: 6px; font-variant-numeric: tabular-nums; }
+.ant-picker-dropdown .ant-picker-cell-in-view.ant-picker-cell-today .ant-picker-cell-inner::before { border: 1.5px solid var(--ss-accent); border-radius: 6px; }
+.ant-picker-dropdown .ant-picker-cell-in-view.ant-picker-cell-selected .ant-picker-cell-inner { font-weight: 700; }
+.ant-picker-dropdown .ant-picker-footer { border-top-color: var(--ant-color-border-secondary); }
+.ant-picker-dropdown .ant-picker-now-btn, .ant-picker-dropdown .ant-picker-today-btn { font-weight: 600; }
+.ant-picker .ant-picker-suffix { color: var(--ant-color-text-tertiary); }
+
+/* Rows-per-page: plain words on a quiet fill. */
+.ant-pagination .ant-pagination-options .ant-select { min-width: 120px; }
+.ant-pagination .ant-pagination-options .ant-select .ant-select-selection-item { font-weight: 500; }
+
+/* Phones: each row of a list becomes a card with its name on top and labelled facts beneath, instead of a table that scrolls sideways. */
+@media (max-width: 600px) {
+  .ss-list .ant-table-wrapper .ant-table-content { overflow: visible !important; }
+  .ss-list .ant-table-wrapper table { display: block; width: 100% !important; min-width: 0 !important; table-layout: auto !important; }
+  .ss-list .ant-table-wrapper colgroup, .ss-list .ant-table-wrapper .ant-table-thead { display: none; }
+  .ss-list .ant-table-wrapper .ant-table-tbody { display: flex; flex-direction: column; gap: 0; }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; padding: 12px 12px 10px; border-bottom: 1px solid var(--ant-color-border-secondary); }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td { display: flex; gap: 12px; justify-content: space-between; padding: 2px 0 !important; border: 0 !important; background: transparent !important; position: static !important; text-align: start !important; width: auto !important; min-width: 0; grid-column: 2; font-size: 13px; }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]::before { content: attr(data-label); flex: none; max-width: 45%; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary { order: -1; padding-bottom: 6px !important; font-size: 15px; }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary::before { display: none; }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ant-table-selection-column { grid-column: 1; grid-row: 1 / span 20; align-items: flex-start; padding-top: 2px !important; }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-actions { grid-column: 3; grid-row: 1; justify-content: flex-end; }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td :is(.ant-typography, span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row.ant-table-row-selected { background: var(--ant-color-primary-bg); }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary, .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary * { white-space: normal; overflow: visible; }
+  /* A card shows the name and the first five facts; the full record is one tap away. */
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]:not(.ss-cell-primary):nth-child(n+8) { display: none; }
+}
