@@ -397,7 +397,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
 
         <Field icon={<CalendarOutlined />} label="Calendar" compact>
           <Select className="ss-full" value={v.calendar_id ?? undefined} onChange={(id) => set('calendar_id', id)} options={writable.map((c) => ({ value: c.id, label: c.is_mine ? `${c.name} (mine)` : c.name }))} aria-label="Calendar" disabled={Boolean(event?.external_source)} />
-          <ColorSwatches value={v.color} allowNone noneLabel={isAppt ? 'Appointment type or calendar colour' : 'Calendar colour'} onChange={(c) => set('color', c)} />
+          <ColorSwatches value={v.color} allowNone noneLabel={isAppt ? 'Appointment type or calendar color' : 'Calendar color'} onChange={(c) => set('color', c)} />
         </Field>
         <Field icon={<LockOutlined />} label="Privacy" compact>
           <Radio.Group value={v.visibility} onChange={(e) => set('visibility', e.target.value)} className="cal-scope" aria-label="Who sees details">

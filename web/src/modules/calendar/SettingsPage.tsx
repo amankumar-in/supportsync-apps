@@ -148,7 +148,7 @@ function Shortcuts() {
 
 function CalendarList({ calendars, onOpen }: { calendars: CalendarInfo[]; onOpen: (id: string) => void }) {
   return (
-    <Section title="Settings and sharing" description="Calendars you own or manage. Open one to change its name, colour, sharing, default reminders and its private address." flush>
+    <Section title="Settings and sharing" description="Calendars you own or manage. Open one to change its name, color, sharing, default reminders and its private address." flush>
       <List
         dataSource={calendars} locale={{ emptyText: 'No calendars yet.' }}
         renderItem={(c) => (
@@ -182,7 +182,7 @@ function CalendarSettings({ id, onBack }: { id: string; onBack: () => void }) {
       <Section title={c.name} description={`${CALENDAR_TYPE_LABELS[c.type]} calendar${c.is_mine ? ' (yours)' : ''}.`}>
         {c.type !== 'personal' && <Row label="Name" htmlFor="cal-name"><SaveOnBlurInput id="cal-name" value={c.name} required maxLength={120} disabled={!manage} onSave={(name) => void patch({ name })} /></Row>}
         <Row label="Description" htmlFor="cal-desc"><SaveOnBlurInput id="cal-desc" area value={c.description} maxLength={500} disabled={!manage} onSave={(description) => void patch({ description: description || null })} /></Row>
-        <Row label="Colour" help="Everyone sees this colour unless they pick their own."><ColorSwatches value={c.color} onChange={(color) => manage && void patch({ color })} /></Row>
+        <Row label="Color" help="Everyone sees this color unless they pick their own."><ColorSwatches value={c.color} onChange={(color) => manage && void patch({ color })} /></Row>
         <Row label="Time zone" htmlFor="cal-tz"><ZoneSelect id="cal-tz" allowClear placeholder="The agency's" value={c.time_zone} onChange={(time_zone) => manage && void patch({ time_zone })} /></Row>
       </Section>
       {manage && (
@@ -304,7 +304,7 @@ function AddCalendars({ onCreated }: { onCreated: (id: string) => void }) {
             <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Give the calendar a name.' }]}><Input maxLength={120} /></Form.Item>
             <Form.Item name="type" label="Kind"><Radio.Group options={[{ value: 'team', label: 'Team or program' }, { value: 'resource', label: 'Room or resource' }, { value: 'holiday', label: 'Holidays' }]} optionType="button" /></Form.Item>
             <Form.Item name="description" label="Description"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
-            <Form.Item name="color" label="Colour"><ColorSwatches /></Form.Item>
+            <Form.Item name="color" label="Color"><ColorSwatches /></Form.Item>
             <Form.Item name="agency_access" label="Everyone at the agency can"><Select options={AGENCY_ACCESS_OPTIONS} placeholder="See all details" /></Form.Item>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => void create()}>Create calendar</Button>
           </Form>

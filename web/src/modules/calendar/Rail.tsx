@@ -1,5 +1,5 @@
 // The calendar's side panel: Create, the small month, people's calendars, my and other calendars
-// (on/off, colour, "display this only"), saved schedule sets and filters.
+// (on/off, color, "display this only"), saved schedule sets and filters.
 import { CaretDownOutlined, CheckSquareOutlined, DownOutlined, EyeInvisibleOutlined, EyeOutlined, FilterOutlined, LeftOutlined, MoreOutlined, PlusOutlined, RightOutlined, SettingOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Collapse, Divider, Dropdown, Input, Modal, Select, Space, Switch, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
@@ -108,7 +108,7 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
           menu={{ items: [
             { key: 'only', label: 'Display this only', icon: <EyeOutlined />, onClick: () => only(c.id) },
             ...(!c.is_mine ? [{ key: 'hide', label: 'Hide from list', icon: <EyeInvisibleOutlined />, onClick: () => hide(c.id) }] : []),
-            { key: 'color', label: 'Change colour', onClick: () => setColorFor(c) },
+            { key: 'color', label: 'Change color', onClick: () => setColorFor(c) },
             { type: 'divider' as const },
             { key: 'settings', label: c.level === 'manage' ? 'Settings and sharing' : 'Calendar details', icon: <SettingOutlined />, onClick: () => navigate(`/calendar/settings?calendar=${c.id}`) },
           ] }}
@@ -186,16 +186,16 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
       <Divider className="cal-rail-divider" />
       <Typography.Text type="secondary" className="cal-rail-foot">Times in {tz.replace(/_/g, ' ')}</Typography.Text>
 
-      <Modal open={Boolean(colorFor)} title={colorFor ? `Colour for ${colorFor.name}` : ''} footer={null} onCancel={() => setColorFor(null)} width={340} destroyOnHidden>
+      <Modal open={Boolean(colorFor)} title={colorFor ? `Color for ${colorFor.name}` : ''} footer={null} onCancel={() => setColorFor(null)} width={340} destroyOnHidden>
         {colorFor && (
           <>
-            <ColorSwatches value={calendarColor(colorFor.id, colorCtx)} allowNone noneLabel="Use the calendar's own colour" onChange={(color) => {
+            <ColorSwatches value={calendarColor(colorFor.id, colorCtx)} allowNone noneLabel="Use the calendar's own color" onChange={(color) => {
               const next = { ...(filters.calendar_colors ?? {}) };
               if (color) next[colorFor.id] = color; else delete next[colorFor.id];
               void saveFilters({ calendar_colors: next });
               setColorFor(null);
             }} />
-            <Typography.Paragraph type="secondary" className="cal-note">Only you see this colour. {colorFor.level === 'manage' ? 'To change it for everyone, open Settings and sharing.' : ''}</Typography.Paragraph>
+            <Typography.Paragraph type="secondary" className="cal-note">Only you see this color. {colorFor.level === 'manage' ? 'To change it for everyone, open Settings and sharing.' : ''}</Typography.Paragraph>
           </>
         )}
       </Modal>

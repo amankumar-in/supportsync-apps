@@ -1,0 +1,82 @@
+/* Forms, completed forms and the member chart (summary, health record). Tokens only. */
+.cl-search.ant-input-search { width: 260px; }
+.cl-filter.ant-select { min-width: 190px; }
+.cl-stack-radio.ant-radio-group { display: grid; gap: 8px; }
+.cl-prewrap { white-space: pre-wrap; }
+.cl-grow { flex: 1; }
+.cl-code-input { width: 140px; }
+.cl-tag-inline.ant-tag { margin-inline-start: 6px; }
+
+.cl-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.cl-form-card.ant-card { display: flex; flex-direction: column; }
+.cl-form-card .ant-card-body { flex: 1; }
+.cl-form-desc.ant-typography { min-height: 44px; margin-bottom: 8px; }
+
+/* One filled-in form: the form on the left, results on the right. */
+.cl-response-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+.cl-response-main { min-width: 0; display: grid; gap: 12px; }
+.cl-response-side { display: grid; gap: 12px; position: sticky; top: 72px; }
+.cl-response-steps.ant-steps { margin-bottom: 4px; }
+.cl-response-progress.ant-progress { margin: 0; }
+.cl-response-nav { display: flex; gap: 8px; margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--ant-color-border-secondary); }
+.cl-save-state.ant-typography { font-size: 13px; }
+.cl-score-row { display: grid; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.cl-score-row:last-of-type { border-bottom: 0; }
+.cl-verify-list.ant-checkbox-group { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
+.cl-public-head { justify-content: space-between; width: 100%; }
+
+/* Small bar charts for scores and vital signs over time (heights in tenths). */
+.cl-trend { display: flex; align-items: flex-end; gap: 6px; height: 110px; padding: 18px 2px 4px; }
+.cl-trend-wide { height: 140px; margin-top: 12px; }
+.cl-trend-bar { flex: 1; min-width: 14px; max-width: 48px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
+.cl-trend-fill { width: 100%; border-radius: 3px 3px 0 0; background: var(--ant-color-primary-border); }
+.cl-trend-bar.is-current .cl-trend-fill { background: var(--ant-color-primary); }
+.cl-trend-value { position: absolute; top: -16px; font-size: 11px; color: var(--ant-color-text-secondary); }
+.cl-h-0 { height: 2%; } .cl-h-1 { height: 10%; } .cl-h-2 { height: 20%; } .cl-h-3 { height: 30%; } .cl-h-4 { height: 40%; } .cl-h-5 { height: 50%; }
+.cl-h-6 { height: 60%; } .cl-h-7 { height: 70%; } .cl-h-8 { height: 80%; } .cl-h-9 { height: 90%; } .cl-h-10 { height: 100%; }
+
+/* Chart banner */
+.cl-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 14px; margin-bottom: 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); }
+.cl-banner-facts.ant-typography { font-weight: 500; }
+.cl-banner-tags .ant-tag { margin: 0; }
+
+/* Summary */
+.cl-summary .ant-card { height: 100%; }
+.cl-flag-list { margin: 4px 0 0; padding-inline-start: 18px; }
+.cl-mini-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 0; }
+.cl-mini-facts dt { font-size: 12px; color: var(--ant-color-text-secondary); }
+.cl-mini-facts dd { margin: 0; font-weight: 600; }
+.cl-latest-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.cl-latest-score { display: flex; align-items: baseline; gap: 8px; font-size: 22px; }
+.cl-latest-score span { font-size: 13px; color: var(--ant-color-text-secondary); }
+
+/* Health record */
+.cl-health-tabs.ant-tabs { min-height: 420px; }
+.cl-section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.cl-section-title.ant-typography { margin: 0; }
+.cl-vitals { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.cl-vital { display: grid; gap: 2px; text-align: start; padding: 10px 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); cursor: pointer; font: inherit; color: var(--ant-color-text); }
+.cl-vital.is-on { border-color: var(--ant-color-primary); box-shadow: 0 0 0 1px var(--ant-color-primary); }
+.cl-vital-label { font-size: 12px; color: var(--ant-color-text-secondary); }
+.cl-vital-value { font-size: 20px; font-weight: 600; }
+.cl-vital-value small { font-size: 12px; font-weight: 400; color: var(--ant-color-text-secondary); }
+
+/* Printed form */
+.cl-print-header { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 16px; margin: 0 0 16px; }
+.cl-print-header dt { font-size: 11px; color: var(--ant-color-text-secondary); }
+.cl-print-header dd { margin: 0; }
+.cl-print-section { margin-top: 16px; break-inside: avoid-page; }
+.cl-print-table { width: 100%; border-collapse: collapse; }
+.cl-print-table td { border-bottom: 1px solid var(--ant-color-border-secondary); padding: 6px 8px; vertical-align: top; }
+.cl-print-num { width: 36px; color: var(--ant-color-text-secondary); }
+.cl-print-a { width: 38%; font-weight: 600; }
+.cl-print-subhead { font-weight: 600; background: var(--ant-color-fill-quaternary); }
+.cl-print-stop { color: var(--ant-color-error-text); }
+.cl-print-amend { margin-bottom: 8px; }
+.cl-print-source { margin-top: 16px; font-size: 11px; }
+
+@media (max-width: 991px) {
+  .cl-response-grid { grid-template-columns: 1fr; }
+  .cl-response-side { position: static; }
+  .cl-health-tabs.ant-tabs { flex-direction: column; }
+}

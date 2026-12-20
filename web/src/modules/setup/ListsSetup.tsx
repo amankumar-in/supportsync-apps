@@ -29,12 +29,12 @@ export function ListsSetup() {
     try { await api(`/api/setup/picklists/${encodeURIComponent(current.key)}`, { method: 'PUT', json: { options } }); await refresh(); setDirty(false); message.success('Dropdown list saved'); }
     catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
   };
-  const reset = () => modal.confirm({ title: 'Go back to the standard list?', content: 'Your added options are retired and names, colours and order return to the standard.', okText: 'Reset', onOk: async () => { await api(`/api/setup/picklists/${encodeURIComponent(current!.key)}`, { method: 'DELETE' }); await refresh(); } });
+  const reset = () => modal.confirm({ title: 'Go back to the standard list?', content: 'Your added options are retired and names, colors and order return to the standard.', okText: 'Reset', onOk: async () => { await api(`/api/setup/picklists/${encodeURIComponent(current!.key)}`, { method: 'DELETE' }); await refresh(); } });
   const pick = (next: string) => { if (dirty) modal.confirm({ title: 'Leave without saving?', okText: 'Leave', onOk: () => setKey(next) }); else setKey(next); };
 
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Dropdown lists</Typography.Title><Typography.Text type="secondary">Change the choices your staff see in dropdowns: rename, recolour, reorder, add or retire options.</Typography.Text></div></header>
+      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Dropdown lists</Typography.Title><Typography.Text type="secondary">Change the choices your staff see in dropdowns: rename, recolor, reorder, add or retire options.</Typography.Text></div></header>
       <div className="ss-setup">
         <Card size="small" className="ss-setup-nav">
           <Input allowClear placeholder="Find a list" value={search} onChange={(e) => setSearch(e.target.value)} className="ss-gap-bottom" />
@@ -54,7 +54,7 @@ export function ListsSetup() {
               <div className="ss-option-row" key={option.value || `new-${index}`}>
                 <Tag color={option.color && option.color !== 'default' ? option.color : undefined}>{index + 1}</Tag>
                 <Input value={option.label} disabled={current.locked} maxLength={120} aria-label={`Option ${index + 1} name`} onChange={(e) => change(index, { label: e.target.value })} />
-                <Select className="ss-hide-mobile" value={option.color ?? 'default'} disabled={current.locked} aria-label="Colour" onChange={(color) => change(index, { color })} options={COLORS.map((c) => ({ value: c, label: c === 'default' ? 'No colour' : c[0]!.toUpperCase() + c.slice(1) }))} />
+                <Select className="ss-hide-mobile" value={option.color ?? 'default'} disabled={current.locked} aria-label="Color" onChange={(color) => change(index, { color })} options={COLORS.map((c) => ({ value: c, label: c === 'default' ? 'No color' : c[0]!.toUpperCase() + c.slice(1) }))} />
                 <Switch checked={option.active !== false} disabled={current.locked} checkedChildren="In use" unCheckedChildren="Retired" onChange={(active) => change(index, { active })} />
                 <Space.Compact className="ss-hide-mobile"><Button icon={<ArrowUpOutlined />} disabled={current.locked || index === 0} aria-label="Move up" onClick={() => move(index, -1)} /><Button icon={<ArrowDownOutlined />} disabled={current.locked || index === options.length - 1} aria-label="Move down" onClick={() => move(index, 1)} /></Space.Compact>
                 <span />

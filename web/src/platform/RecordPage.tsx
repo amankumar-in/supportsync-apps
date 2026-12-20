@@ -2,7 +2,7 @@ import { ArrowLeftOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutl
 import { useQuery } from '@tanstack/react-query';
 import { App, Badge, Breadcrumb, Button, Card, Col, Collapse, Descriptions, Dropdown, Empty, Result, Row, Skeleton, Steps, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { Fragment, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
@@ -132,6 +132,8 @@ export function RecordPage({ object: objectProp, extras }: { object?: string; ex
   const params = useParams();
   const object = objectProp ?? params.object!;
   const id = params.id!;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabKey = searchParams.get('tab');
   const { object: getObject, can } = useMeta();
   const navigate = useNavigate();
   const { message, modal } = App.useApp();
@@ -225,6 +227,8 @@ export function RecordPage({ object: objectProp, extras }: { object?: string; ex
         <Col xs={24} xl={16}>
           <Card className="ss-record-card">
             <Tabs
+              activeKey={tabKey ?? 'details'}
+              onChange={(key) => { const next = new URLSearchParams(searchParams); if (key === 'details') next.delete('tab'); else next.set('tab', key); setSearchParams(next, { replace: true }); }}
               items={[
                 { key: 'details', label: 'Details', children: <Details def={def} record={record} /> },
                 ...(extra.tabs ?? []),

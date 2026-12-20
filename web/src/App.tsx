@@ -14,6 +14,7 @@ const PublicSignPage = lazy(() => import('./modules/documents/sign/PublicSignPag
 const AcceptInvitePage = lazy(() => import('./pages/AcceptInvitePage').then((m) => ({ default: m.AcceptInvitePage })));
 const BookingPublicPage = lazy(() => import('./modules/calendar/public/BookingPublicPage').then((m) => ({ default: m.BookingPublicPage })));
 const AppointmentPublicPage = lazy(() => import('./modules/calendar/public/AppointmentPublicPage').then((m) => ({ default: m.AppointmentPublicPage })));
+const PublicFormPage = lazy(() => import('./modules/clinical/forms/PublicFormPage').then((m) => ({ default: m.PublicFormPage })));
 const OfferPublicPage = lazy(() => import('./modules/calendar/public/OfferPublicPage').then((m) => ({ default: m.OfferPublicPage })));
 const PublicSite = lazy(() => import('./public/PublicSite').then((m) => ({ default: m.PublicSite })));
 const ConsoleApp = lazy(() => import('./console/ConsoleApp').then((m) => ({ default: m.ConsoleApp })));
@@ -84,6 +85,7 @@ export function App() {
             <Route path="/book/:agency/:slug" element={<BookingPublicPage />} />
             <Route path="/appointment/:token" element={<AppointmentPublicPage />} />
             <Route path="/offer/:token" element={<OfferPublicPage />} />
+            <Route path="/form/:token" element={<PublicFormPage />} />
             <Route path="/welcome" element={<PublicSite />} />
             <Route path="/demo/*" element={<PublicSite />} />
             <Route path="/console/*" element={<ConsoleApp />} />

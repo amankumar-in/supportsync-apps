@@ -37,7 +37,7 @@ export const paths = {
 };
 
 // ----- Tags -----
-/** A dropdown value shown with the agency's own label and colour. */
+/** A dropdown value shown with the agency's own label and color. */
 export function PickTag({ list, value, fallback }: { list: string; value: unknown; fallback?: string }) {
   const { option } = useMeta();
   if (value === null || value === undefined || value === '') return fallback ? <Tag variant="filled">{fallback}</Tag> : <span className="ss-empty">—</span>;
@@ -62,7 +62,7 @@ export function TestModeTag({ mode }: { mode: string | null | undefined }) {
     : <Tag color="green" variant="filled">Production files</Tag>;
 }
 
-/** Days left to a date, in words and colour (never colour alone). */
+/** Days left to a date, in words and color (never color alone). */
 export function deadlineInfo(date: string | null | undefined, warnDays = 30): { text: string; tone: 'none' | 'ok' | 'warn' | 'late'; days: number | null } {
   if (!date) return { text: 'Deadline not entered', tone: 'none', days: null };
   const days = dayjs(String(date).slice(0, 10)).startOf('day').diff(dayjs().startOf('day'), 'day');
@@ -81,7 +81,7 @@ export function DeadlineTag({ date, warnDays, showDate = true }: { date: string 
     </span>
   );
 }
-/** Age of an open item, with the colour bands billers use (0–30, 31–60, 61–90, over 90 days). */
+/** Age of an open item, with the color bands billers use (0–30, 31–60, 61–90, over 90 days). */
 export function AgeTag({ since }: { since: string | null | undefined }) {
   if (!since) return <span className="ss-empty">—</span>;
   const days = Math.max(0, dayjs().startOf('day').diff(dayjs(String(since).slice(0, 10)).startOf('day'), 'day'));

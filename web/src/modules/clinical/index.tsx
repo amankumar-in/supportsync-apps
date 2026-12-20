@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { Button } from 'antd';
 import { registerModule, registerRecordExtras } from '../registry';
 import '../../styles/clinical.css';
+import './_styles/forms-chart.css';
 import { MemberBanner } from './chart/MemberBanner';
 import { SummaryTab } from './chart/SummaryTab';
 import { HealthRecordTab } from './chart/HealthRecordTab';
@@ -50,7 +51,6 @@ registerModule({
     { path: '/forms/responses', element: page(() => import('./forms/ResponsesPage'), 'ResponsesPage') },
     { path: '/forms/responses/:id', element: page(() => import('./forms/ResponsePage'), 'ResponsePage') },
     { path: '/forms/responses/:id/print', element: page(() => import('./forms/ResponsePrintPage'), 'ResponsePrintPage') },
-    { path: '/form/:token', element: page(() => import('./forms/PublicFormPage'), 'PublicFormPage') },
     { path: '/setup/forms', element: page(() => import('./builder/FormLibraryPage'), 'FormLibraryPage') },
     { path: '/setup/forms/:id', element: page(() => import('./builder/FormBuilderPage'), 'FormBuilderPage') },
     { path: '/care-plans/library', element: page(() => import('./careplan/GoalLibraryPage'), 'GoalLibraryPage') },

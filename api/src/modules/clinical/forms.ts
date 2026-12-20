@@ -545,7 +545,7 @@ export async function createMemberLink(ctx: Ctx, id: string, days = 7) {
   await sysUpdate(ctx, 'form_response', id, { link_token_hash: sha(token), link_expires_at: expires.toISOString(), fill_source: 'member', link_used_at: null });
   await logEvent(ctx, 'form_response', response, 'member_link', 'Created a link for the member to fill in this form');
   // The token is shown once. Only its hash is stored. It goes in the path of the link, never with member details.
-  return { token, path: `/f/${token}`, expiresAt: expires.toISOString() };
+  return { token, path: `/form/${token}`, expiresAt: expires.toISOString() };
 }
 
 interface LinkRow { id: string; agency_id: string; member_id: string; episode_id: string | null; form_version_id: string; form_name: string; number: string; language: string; status: string; answers: Answers; history: Array<Snapshot & { source?: string }>; link_expires_at: string; link_used_at: string | null; created_by: string; practice_mode: boolean }

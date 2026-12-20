@@ -1,4 +1,4 @@
-// Words, colours and small pieces shared by the eligibility screens.
+// Words, colors and small pieces shared by the eligibility screens.
 import { CheckCircleFilled, ClockCircleFilled, CloseCircleFilled, ExclamationCircleFilled, QuestionCircleFilled } from '@ant-design/icons';
 import { Tag } from 'antd';
 import type { ReactNode } from 'react';

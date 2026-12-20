@@ -16,11 +16,11 @@ export function ColorDot({ color, className }: { color: string | null | undefine
   return <span className={cx('cal-dot', cv.color(color), className)} aria-hidden />;
 }
 
-/** A row of colour swatches (the same set wherever a colour is chosen). */
-export function ColorSwatches({ value, onChange, allowNone, noneLabel = 'Calendar colour' }: { value?: string | null; onChange?: (color: string | null) => void; allowNone?: boolean; noneLabel?: string }) {
+/** A row of color swatches (the same set wherever a color is chosen). */
+export function ColorSwatches({ value, onChange, allowNone, noneLabel = 'Calendar color' }: { value?: string | null; onChange?: (color: string | null) => void; allowNone?: boolean; noneLabel?: string }) {
   const current = value ? toHex(value) : null;
   return (
-    <div className="cal-swatches" role="radiogroup" aria-label="Colour">
+    <div className="cal-swatches" role="radiogroup" aria-label="Color">
       {allowNone && (
         <Tooltip title={noneLabel}><button type="button" role="radio" aria-checked={!current} aria-label={noneLabel} className={cx('cal-swatch cal-swatch-none', !current && 'is-on')} onClick={() => onChange?.(null)}>{!current && <CheckOutlined />}</button></Tooltip>
       )}

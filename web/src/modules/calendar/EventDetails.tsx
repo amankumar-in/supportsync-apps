@@ -66,7 +66,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     return (
       <div className="cal-details">
         <div className="cal-details-bar"><span className="ss-toolbar-spacer" /><Button type="text" icon={<CloseOutlined />} aria-label="Close" onClick={onClose} /></div>
-        <div className="cal-details-title-row"><span className={cx('cal-details-swatch', cv.color('#8c8c8c'))} aria-hidden /><Typography.Title level={4} className="cal-details-title">{event.title || 'Busy'}</Typography.Title></div>
+        <div className="cal-details-title-row"><span className={cx('cal-details-swatch', cv.token('neutral'))} aria-hidden /><Typography.Title level={4} className="cal-details-title">{event.title || 'Busy'}</Typography.Title></div>
         <Typography.Paragraph className="cal-details-when">{whenText(event, tz, format)}</Typography.Paragraph>
         {event._labels?.staff_id && <Row icon={<UserOutlined />}>{event._labels.staff_id}</Row>}
         <Typography.Paragraph type="secondary" className="cal-note">You can see that this time is taken, but not what it is. The owner of the calendar decides who sees details.</Typography.Paragraph>

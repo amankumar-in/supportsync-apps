@@ -130,7 +130,7 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
   const chip = (item: Item, multi: boolean, key: string, extraClass?: string) => {
     if (item.kind === 'holiday') {
       return (
-        <button type="button" key={key} className={cx('cal-mv-chip cal-mv-bar cal-banner-holiday', cv.color('#0b8043'), extraClass)} onClick={(ev) => { ev.stopPropagation(); onHolidayOpen?.(item.holiday); }} aria-label={`Holiday: ${item.holiday.title}`}>
+        <button type="button" key={key} className={cx('cal-mv-chip cal-mv-bar cal-banner-holiday', cv.token('success'), extraClass)} onClick={(ev) => { ev.stopPropagation(); onHolidayOpen?.(item.holiday); }} aria-label={`Holiday: ${item.holiday.title}`}>
           <span className="cal-mv-title">{item.holiday.title}{item.holiday.closed ? ' (closed)' : ''}</span>
         </button>
       );

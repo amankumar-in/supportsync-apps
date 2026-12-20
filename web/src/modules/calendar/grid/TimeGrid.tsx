@@ -378,7 +378,7 @@ export function TimeGrid(props: Props) {
     }
     return (
       <div key={column.key} className="cal-tg-colhead cal-tg-colhead-entity" role="columnheader">
-        {mode === 'staff' ? <StaffAvatar person={column.person} size={28} /> : <span className={cx('cal-room-dot', cv.color(column.resource?.color ?? '#8c8c8c'))} aria-hidden />}
+        {mode === 'staff' ? <StaffAvatar person={column.person} size={28} /> : <span className={cx('cal-room-dot', column.resource?.color ? cv.color(column.resource.color) : cv.token('neutral'))} aria-hidden />}
         <span className="cal-tg-entity">
           <Typography.Text strong ellipsis className="cal-tg-entity-name">{column.title}</Typography.Text>
           {column.sub && <Typography.Text type="secondary" ellipsis className="cal-tg-entity-sub">{column.sub}</Typography.Text>}
@@ -436,7 +436,7 @@ export function TimeGrid(props: Props) {
             const first = clamp(b.first + shift, 0, columns.length - 1); const last = clamp(b.last + shift, 0, columns.length - 1);
             if (item.kind === 'holiday') {
               return (
-                <button type="button" key={`h-${item.holiday.id}`} className={cx('cal-banner cal-banner-holiday', cv.color('#0b8043'), cv.col(first + 1), cv.span(last - first + 1), cv.row(b.row + 1))} onClick={() => props.onHolidayOpen?.(item.holiday)} aria-label={`Holiday: ${item.holiday.title}${item.holiday.closed ? ', closed' : ''}`}>
+                <button type="button" key={`h-${item.holiday.id}`} className={cx('cal-banner cal-banner-holiday', cv.token('success'), cv.col(first + 1), cv.span(last - first + 1), cv.row(b.row + 1))} onClick={() => props.onHolidayOpen?.(item.holiday)} aria-label={`Holiday: ${item.holiday.title}${item.holiday.closed ? ', closed' : ''}`}>
                   <CalendarOutlined /> <span className="cal-banner-title">{item.holiday.title}{item.holiday.closed ? ' (closed)' : ''}</span>
                 </button>
               );

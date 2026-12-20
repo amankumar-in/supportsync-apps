@@ -344,13 +344,13 @@ export function PropertiesPanel({ definition, onChange }: PanelProps) {
                       options={[{ value: 'gt', label: 'more than' }, { value: 'gte', label: 'at least' }, { value: 'lt', label: 'less than' }, { value: 'lte', label: 'at most' }, { value: 'eq', label: 'exactly' }, { value: 'between', label: 'between' }]} />
                     <InputNumber size="small" value={rule.value} onChange={(value) => onChange({ highlights: replaced(definition.highlights, index, { value: value ?? 0 }) })} aria-label="Value" />
                     {rule.op === 'between' && <InputNumber size="small" value={rule.value2} onChange={(value2) => onChange({ highlights: replaced(definition.highlights, index, { value2: value2 ?? undefined }) })} aria-label="Second value" />}
-                    <Select size="small" className="ss-rb-color" value={rule.color} onChange={(color) => onChange({ highlights: replaced(definition.highlights, index, { color }) })} aria-label="Colour"
+                    <Select size="small" className="ss-rb-color" value={rule.color} onChange={(color) => onChange({ highlights: replaced(definition.highlights, index, { color }) })} aria-label="Color"
                       options={(['green', 'gold', 'red', 'blue'] as const).map((color) => ({ value: color, label: <span className={`ss-hl ss-hl-${color}`}>{color === 'gold' ? 'Amber' : color[0]!.toUpperCase() + color.slice(1)}</span> }))} />
                   </div>
                 </div>
               ))}
               <Button size="small" icon={<PlusOutlined />} disabled={!targets.length} onClick={() => onChange({ highlights: [...definition.highlights, { target: targets[0]!.value, op: 'gt', value: 0, color: 'gold' } as Highlight] })}>Add a highlight</Button>
-              <Typography.Text type="secondary" className="ss-rb-hint">Colours a number when it passes a value. The first rule that matches wins.</Typography.Text>
+              <Typography.Text type="secondary" className="ss-rb-hint">Colors a number when it passes a value. The first rule that matches wins.</Typography.Text>
             </>
           )),
           section('options', 'Sort, limit and totals', (

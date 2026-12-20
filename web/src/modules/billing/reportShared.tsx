@@ -111,7 +111,7 @@ export function StackBar({ parts, total, name }: { parts: BarPart[]; total?: num
 }
 export function Legend({ items }: { items: Array<{ tone: string; label: string }> }) {
   return (
-    <ul className="bl-rep-legend" aria-label="What the colours mean">
+    <ul className="bl-rep-legend" aria-label="What the colors mean">
       {items.map((item) => <li key={item.label}><svg viewBox="0 0 10 10" className="bl-rep-swatch" aria-hidden="true"><rect className={`bl-rep-fill-${item.tone}`} width="10" height="10" rx="2" /></svg>{item.label}</li>)}
     </ul>
   );

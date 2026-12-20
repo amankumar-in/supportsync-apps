@@ -51,7 +51,7 @@ export function AgencySetup() {
             <Card title="Branding">
               <Form.Item name="appName" label="Name shown in the menu" extra="Leave empty to show SupportSync."><Input maxLength={40} /></Form.Item>
               <Form.Item name="logoUrl" label="Logo web address" extra="A square image works best."><Input maxLength={500} placeholder="https://" /></Form.Item>
-              <Form.Item name="primaryColor" label="Brand colour" getValueFromEvent={(color: { toHexString: () => string }) => color.toHexString()}><ColorPicker showText disabledAlpha presets={[{ label: 'Suggested', colors: [DEFAULT_BRAND, '#1d4ed8', '#0369a1', '#15803d', '#b45309', '#be123c', '#334155'] }]} /></Form.Item>
+              <Form.Item name="primaryColor" label="Brand color" getValueFromEvent={(color: { toHexString: () => string }) => color.toHexString()}><ColorPicker showText disabledAlpha presets={[{ label: 'Suggested', colors: [DEFAULT_BRAND, '#1d4ed8', '#0369a1', '#15803d', '#b45309', '#be123c', '#334155'] }]} /></Form.Item>
             </Card>
           </Col>
         </Row>

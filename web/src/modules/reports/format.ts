@@ -19,7 +19,7 @@ export function formatCompact(value: number, format: ValueFormat | undefined): s
   return format === 'currency' ? `$${text}` : format === 'percent' ? `${text}%` : text;
 }
 
-/** The colour class a value gets from the report's highlight rules (the first rule that matches wins). */
+/** The color class a value gets from the report's highlight rules (the first rule that matches wins). */
 export function highlightClass(highlights: Highlight[] | undefined, target: string, value: unknown): string {
   if (typeof value !== 'number' || !highlights?.length) return '';
   for (const rule of highlights) {

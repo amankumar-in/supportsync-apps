@@ -1,4 +1,4 @@
-// Words, colours and small pieces shared by the plan data file screens.
+// Words, colors and small pieces shared by the plan data file screens.
 import { CheckCircleFilled, ClockCircleOutlined, ExclamationCircleFilled, WarningFilled } from '@ant-design/icons';
 import { Alert, Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';

@@ -10,7 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { errorText } from './api';
 import '../../styles/clinical.css';
 
-/** A dropdown value shown as a coloured tag with the agency's own label. */
+/** A dropdown value shown as a colored tag with the agency's own label. */
 export function PickTag({ list, value, fallback }: { list: string; value: unknown; fallback?: string }) {
   const { option } = useMeta();
   if (value === null || value === undefined || value === '') return fallback ? <Typography.Text type="secondary">{fallback}</Typography.Text> : null;

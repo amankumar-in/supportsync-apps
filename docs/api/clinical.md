@@ -102,7 +102,7 @@ Publishing creates an immutable numbered version. A standard form with `locked_c
 | `POST /api/clinical/responses/:id/amend` | `{ reason, text }` | `ResponseView` |
 | `GET /api/clinical/responses/:id/signature` | | `{ signed, intact, signedAt, signerName }` |
 | `GET /api/clinical/responses/:id/print` | | PDF-ready payload `{ title, version, watermark, header[], pages[{ sections[{ rows[{ number, label, value, note }] }] }], scores[], alerts[], stop, resultNote, signatures[], amendments[], source, license }` |
-| `POST /api/clinical/responses/:id/member-link` | `{ days? }` | `{ token, path: "/f/<token>", expiresAt }` (token shown once) |
+| `POST /api/clinical/responses/:id/member-link` | `{ days? }` | `{ token, path: "/form/<token>" (a public page, no sign-in), expiresAt }` (token shown once) |
 | `POST /api/clinical/responses/:id/submit-for-review` | `{ reviewerId? }` | `{ response, reviewItem }` |
 | `POST /api/clinical/responses/:id/review` | `{ decision: approved|returned, comment? }` | `{ response }` |
 | `POST /api/clinical/responses/:id/reassess` | | `201 ResponseView & { prior }` (a new record; nothing copied in) |

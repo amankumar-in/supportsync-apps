@@ -1,7 +1,7 @@
 // The calendar. Views: Day, Week, Work week, Custom, Month, Year, Schedule, By staff and By room.
 // The address holds the view and date (/calendar/week/2027-03-15) and never any member data.
-// Everything the person chooses (view, calendars, colours, filters, zoom) is saved to their settings.
-import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, LeftOutlined, MenuOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined, ScheduleOutlined } from '@ant-design/icons';
+// Everything the person chooses (view, calendars, colors, filters, zoom) is saved to their settings.
+import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined, ScheduleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Result, Segmented, Select, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
@@ -285,7 +285,7 @@ function Calendar() {
   return (
     <div ref={pageRef} className={cx('cal-page', railOpen && !phone && 'rail-open', phone && 'is-phone')} onTouchStart={phone ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
       <header className="cal-toolbar">
-        <Tooltip title={phone ? 'Calendars and filters' : railOpen ? 'Hide side panel' : 'Show side panel'}><Button type="text" icon={<MenuOutlined />} aria-label="Side panel" onClick={toggleRail} /></Tooltip>
+        <Tooltip title={phone ? 'Calendars and filters' : railOpen ? 'Hide calendars and filters' : 'Show calendars and filters'}><Button type="text" icon={railOpen && !phone ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />} aria-label={railOpen && !phone ? 'Hide calendars and filters' : 'Show calendars and filters'} aria-expanded={phone ? railDrawer : railOpen} onClick={toggleRail} /></Tooltip>
         {!phone && <Typography.Title level={4} className="cal-brand"><CalendarOutlined /> Calendar</Typography.Title>}
         <Tooltip title={longDate(today)}><Button onClick={() => go(view, today)} className="cal-today">Today</Button></Tooltip>
         <Space.Compact>
@@ -314,7 +314,7 @@ function Calendar() {
         ) : <Tooltip title="Search (/)"><Button type="text" icon={<SearchOutlined />} aria-label="Search" onClick={() => setSearchOpen(true)} /></Tooltip>}
         {searchTerm && <Button onClick={closeSearch}>Close search</Button>}
         {!phone && (
-          <Popover trigger="click" placement="bottomRight" content={<Legend />} title="What the colours and icons mean">
+          <Popover trigger="click" placement="bottomRight" content={<Legend />} title="What the colors and icons mean">
             <Tooltip title="Legend"><Button type="text" icon={<BgColorsOutlined />} aria-label="Legend" /></Tooltip>
           </Popover>
         )}
@@ -442,13 +442,13 @@ function Legend() {
       <ul className="cal-legend-list">{(picklist('appointment_status')?.options ?? []).filter((o) => o.active !== false).map((o) => <li key={o.value}><Tag color={o.color && o.color !== 'default' ? o.color : undefined}>{o.label}</Tag></li>)}</ul>
       <Typography.Text strong>How entries are drawn</Typography.Text>
       <ul className="cal-legend-list cal-legend-samples">
-        <li><span className={cx('cal-legend-sample', cv.color('#039be5'))} /> Confirmed or accepted</li>
-        <li><span className={cx('cal-legend-sample is-unanswered', cv.color('#039be5'))} /> Invitation you have not answered</li>
-        <li><span className={cx('cal-legend-sample is-maybe', cv.color('#039be5'))} /> You said maybe</li>
-        <li><span className={cx('cal-legend-sample is-declined', cv.color('#039be5'))} /> You declined</li>
-        <li><span className={cx('cal-legend-sample is-pending', cv.color('#039be5'))} /> Waiting for approval</li>
-        <li><span className={cx('cal-legend-sample is-cancelled', cv.color('#039be5'))} /> Cancelled or rescheduled</li>
-        <li><span className={cx('cal-legend-sample is-busy', cv.color('#8c8c8c'))} /> Busy (no details shared with you)</li>
+        <li><span className={cx('cal-legend-sample', cv.token('primary'))} /> Confirmed or accepted</li>
+        <li><span className={cx('cal-legend-sample is-unanswered', cv.token('primary'))} /> Invitation you have not answered</li>
+        <li><span className={cx('cal-legend-sample is-maybe', cv.token('primary'))} /> You said maybe</li>
+        <li><span className={cx('cal-legend-sample is-declined', cv.token('primary'))} /> You declined</li>
+        <li><span className={cx('cal-legend-sample is-pending', cv.token('primary'))} /> Waiting for approval</li>
+        <li><span className={cx('cal-legend-sample is-cancelled', cv.token('primary'))} /> Cancelled or rescheduled</li>
+        <li><span className={cx('cal-legend-sample is-busy', cv.token('neutral'))} /> Busy (no details shared with you)</li>
       </ul>
     </div>
   );

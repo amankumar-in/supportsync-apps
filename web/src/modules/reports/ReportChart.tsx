@@ -1,4 +1,4 @@
-// Charts for a report result. Loaded on demand (the chart library is large), coloured from the
+// Charts for a report result. Loaded on demand (the chart library is large), colored from the
 // Ant Design theme so light and dark both work, and clickable: a bar or slice drills to its records.
 import { Area, Bar, Column, Funnel, Line, Pie, Scatter } from '@ant-design/plots';
 import { theme } from 'antd';
@@ -12,7 +12,7 @@ interface Point { x: string; y: number; series: string; row: GridRow; column: Gr
 function usePalette() {
   const { token } = theme.useToken();
   return useMemo(() => ({
-    colors: [token.blue6, token.cyan6, token.gold6, token.purple6, token.green6, token.volcano6, token.geekblue6, token.magenta6, token.lime7, token.orange6, token.blue4, token.cyan4],
+    colors: [token.colorPrimary, token.cyan6, token.gold6, token.purple6, token.green6, token.volcano6, token.geekblue6, token.magenta6, token.lime7, token.orange6, token.blue4, token.cyan4],
     text: token.colorTextSecondary, grid: token.colorBorderSecondary, bg: token.colorBgContainer, font: token.fontFamily,
     dark: token.colorBgBase.toLowerCase() === '#000' || token.colorBgBase.toLowerCase() === '#000000' || parseInt(token.colorBgContainer.replace('#', '').slice(0, 2), 16) < 80,
   }), [token]);
@@ -83,14 +83,17 @@ export default function ReportChart({ result, type, measure, measure2, height, s
     };
   }, [data, height, palette, many, type, meta, showLabels, onDrill, points, result.suppressed]);
 
+  // One series takes the theme's first palette color; several series take the palette in order.
   const color = many ? { colorField: 'series' } : {};
+  const fill = many ? {} : { style: { fill: palette.colors[0] } };
+  const stroke = many ? {} : { style: { stroke: palette.colors[0] } };
   switch (type) {
-    case 'bar': return <Bar {...common} xField="x" yField="y" {...color} group={many} />;
+    case 'bar': return <Bar {...common} xField="x" yField="y" {...color} {...fill} group={many} />;
     case 'stacked_bar': return <Bar {...common} xField="x" yField="y" colorField="series" stack />;
-    case 'column': return <Column {...common} xField="x" yField="y" {...color} group={many} />;
+    case 'column': return <Column {...common} xField="x" yField="y" {...color} {...fill} group={many} />;
     case 'stacked_column': return <Column {...common} xField="x" yField="y" colorField="series" stack />;
-    case 'line': return <Line {...common} xField="x" yField="y" {...color} point={{ shapeField: 'circle', sizeField: 3 }} />;
-    case 'area': return <Area {...common} xField="x" yField="y" {...color} stack={many} />;
+    case 'line': return <Line {...common} xField="x" yField="y" {...color} {...stroke} point={{ shapeField: 'circle', sizeField: 3 }} />;
+    case 'area': return <Area {...common} xField="x" yField="y" {...color} {...fill} stack={many} />;
     case 'pie': case 'donut':
       return <Pie {...common} axis={undefined} angleField="y" colorField="x" innerRadius={type === 'donut' ? 0.6 : 0} label={showLabels === false ? undefined : { text: (d: { y: number }) => formatCompact(d.y, meta?.format), position: 'outside', fill: palette.text, fillOpacity: 1, fontSize: 11 }} tooltip={{ items: [(d: { x: string; y: number }) => ({ name: d.x, value: formatMeasure(d.y, meta) })] }} />;
     case 'funnel':

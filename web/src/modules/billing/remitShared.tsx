@@ -25,7 +25,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export const sum = (values: Array<number | null | undefined>) => round2(values.reduce<number>((total, v) => total + Number(v ?? 0), 0));
 export const isMatched = (line: RemitLine) => Boolean(line.claim_id && line.service_line_id);
 
-/** Where a line stands, in words and colour. */
+/** Where a line stands, in words and color. */
 export function lineState(line: RemitLine): { key: 'unmatched' | 'reversed' | 'posted' | 'waiting'; label: string; color?: string } {
   if (!isMatched(line)) return { key: 'unmatched', label: 'Not matched', color: 'orange' };
   if (line.reversed) return { key: 'reversed', label: 'Posting undone' };

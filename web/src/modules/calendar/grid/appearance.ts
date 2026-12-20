@@ -1,4 +1,4 @@
-// How an entry looks on the calendar: its colour, the state classes and the words a screen reader hears.
+// How an entry looks on the calendar: its color, the state classes and the words a screen reader hears.
 import { htmlToText } from '../../../lib/richtext';
 import { cv, cx } from '../dyncss';
 import { timeRange, whenText, type TimeFormat } from '../time';
@@ -10,7 +10,7 @@ export interface LookContext {
   format: TimeFormat;
   typeById: Map<string, AppointmentType>;
   calendarById: Map<string, CalendarInfo>;
-  /** The person's own colour choices for calendars (saved filters). */
+  /** The person's own color choices for calendars (saved filters). */
   calendarColors: Record<string, string>;
   statusLabel: (status: string) => string;
 }
@@ -22,11 +22,9 @@ export function calendarColor(calendarId: string, ctx: Pick<LookContext, 'calend
   return ctx.calendarColors[calendarId] ?? ctx.calendarById.get(calendarId)?.color ?? fallback ?? null;
 }
 
-/** The entry's own colour, else its appointment type's, else its calendar's. */
+/** The entry's own color, else its appointment type's, else its calendar's. */
 export function eventColor(event: CalEvent, ctx: Pick<LookContext, 'typeById' | 'calendarById' | 'calendarColors'>): string | null {
-  if (event.kind === 'holiday') return '#0b8043';
-  if (event.kind === 'task') return event.color ?? '#039be5';
-  if (event.kind === 'out_of_office') return event.color ?? '#616161';
+  if (event.kind === 'holiday' || event.kind === 'task' || event.kind === 'out_of_office') return event.color ?? null;
   return event.color ?? (event.appointment_type_id ? ctx.typeById.get(event.appointment_type_id)?.color : null) ?? calendarColor(event.calendar_id, ctx, event.calendar_color);
 }
 
@@ -38,8 +36,10 @@ export function myResponse(event: CalEvent, meId: string): 'yes' | 'no' | 'maybe
 /** State classes: cancelled, done, needs a reply, declined, maybe, waiting for approval, busy-only, being saved. */
 export function eventClasses(event: CalEvent, ctx: LookContext): string {
   const response = myResponse(event, ctx.meId);
+  const own = eventColor(event, ctx);
+  const themed = !own && (event.kind === 'holiday' ? cv.token('success') : event.kind === 'task' ? cv.token('info') : event.kind === 'out_of_office' ? cv.token('neutral') : null);
   return cx(
-    cv.color(eventColor(event, ctx)),
+    themed || cv.color(own),
     `cal-k-${event.kind}`,
     event.access === 'busy' && 'is-busy',
     CANCELLED.includes(event.status) && 'is-cancelled',

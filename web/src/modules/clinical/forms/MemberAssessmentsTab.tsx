@@ -1,7 +1,64 @@
-import { Empty } from 'antd';
+// On the member chart: every form given to this member, newest first, with scores and alerts, the
+// latest result for each screening tool, and starting a new one.
+import { FileAddOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { Button, Card, Segmented, Space, Table, Tag, Typography } from 'antd';
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { formatDate } from '../../../lib/format';
+import { useMeta } from '../../../lib/meta';
+import { listRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
+import type { ResponseRow } from '../api';
+import { CATEGORY_LABELS } from '../builder/defs';
+import { LoadError, SeverityTag } from '../shared';
+import { StartFormModal } from './StartForm';
 
-/** Placeholder until this screen is built. */
-export function MemberAssessmentsTab(_props: { member?: RecordRow }) {
-  return <Empty description="This screen is being built." />;
+export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
+  const navigate = useNavigate();
+  const { can } = useMeta();
+  const [start, setStart] = useState(false);
+  const [category, setCategory] = useState('all');
+  const memberId = member?.id ? String(member.id) : undefined;
+  const q = useQuery({ queryKey: ['records', 'form_response', 'member', memberId], queryFn: () => listRecords('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 200 }), enabled: Boolean(memberId) });
+  const rows = useMemo(() => ((q.data?.records ?? []) as unknown as ResponseRow[]).filter((r) => category === 'all' || r.category === category), [q.data, category]);
+  const latestByTool = useMemo(() => {
+    const map = new Map<string, ResponseRow>();
+    for (const r of (q.data?.records ?? []) as unknown as ResponseRow[]) if (r.category === 'instrument' && r.status !== 'draft' && !map.has(r.form_key)) map.set(r.form_key, r);
+    return [...map.values()];
+  }, [q.data]);
+  if (!memberId) return null;
+  if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
+  return (
+    <div className="cl-member-forms">
+      {latestByTool.length > 0 && (
+        <div className="cl-latest-tools">
+          {latestByTool.map((r) => (
+            <Card key={r.form_key} size="small" hoverable className="cl-latest-tool" onClick={() => navigate(`/forms/responses/${r.id}`)}>
+              <Typography.Text type="secondary">{r.form_name}</Typography.Text>
+              <div className="cl-latest-score"><strong className="ss-num">{r.total_score ?? r.outcome ?? '—'}</strong>{r.score_band && <span>{r.score_band}</span>}</div>
+              <Typography.Text type="secondary" className="cl-muted">{formatDate(r.administered_on)}</Typography.Text>
+            </Card>
+          ))}
+        </div>
+      )}
+      <Space wrap className="cl-toolbar">
+        <Segmented value={category} onChange={(v) => setCategory(String(v))} options={[{ value: 'all', label: 'All' }, ...Object.entries(CATEGORY_LABELS).filter(([k]) => k !== 'note_template').map(([value, label]) => ({ value, label }))]} />
+        <span className="ss-toolbar-spacer" />
+        {can('form_response.create') && <Button type="primary" icon={<FileAddOutlined />} onClick={() => setStart(true)}>Start a form</Button>}
+      </Space>
+      <Table
+        size="small" rowKey="id" loading={q.isLoading} dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 760 }} locale={{ emptyText: 'No forms yet.' }}
+        onRow={(r) => ({ onDoubleClick: () => navigate(`/forms/responses/${r.id}`) })}
+        columns={[
+          { title: 'Form', key: 'f', render: (_, r: ResponseRow) => <a onClick={() => navigate(`/forms/responses/${r.id}`)}>{r.form_name}</a> },
+          { title: 'Given', key: 'd', render: (_, r: ResponseRow) => formatDate(r.administered_on) },
+          { title: 'Result', key: 's', render: (_, r: ResponseRow) => (r.total_score !== null && r.total_score !== undefined ? <span><strong className="ss-num">{r.total_score}</strong> {r.score_band}</span> : r.outcome ?? '') },
+          { title: 'Alerts', key: 'a', render: (_, r: ResponseRow) => (r.alerts?.length ? <Space size={4} wrap>{r.alerts.slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity} />)}</Space> : null) },
+          { title: 'Status', key: 'st', render: (_, r: ResponseRow) => <Space size={4}><Tag>{({ draft: 'In progress', completed: 'Completed', signed: 'Signed', amended: 'Amended' } as Record<string, string>)[r.status] ?? r.status}</Tag>{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Tag color="orange">Member-reported</Tag>}</Space> },
+        ]}
+      />
+      {start && <StartFormModal open memberId={memberId} memberName={member?._name as string | undefined} onClose={() => setStart(false)} />}
+    </div>
+  );
 }
