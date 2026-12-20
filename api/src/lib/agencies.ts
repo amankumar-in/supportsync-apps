@@ -1,0 +1,63 @@
+import { query } from '../db/client.js';
+import { auth } from '../auth/auth.js';
+import { now } from './clock.js';
+import { conflict } from './errors.js';
+import { permissionsFor, roleTemplates } from '../platform/default-roles.js';
+import { allObjects } from '../platform/registry.js';
+
+export async function createAgency(input: { name: string; slug: string; timezone?: string; legalName?: string; npi?: string }): Promise<{ id: string; roles: Record<string, string> }> {
+  const exists = await query(`select 1 from agency where slug = $1`, [input.slug]);
+  if (exists.length) throw conflict('An agency with this web address name already exists.');
+  const at = now();
+  const [agency] = await query<{ id: string }>(
+    `insert into agency (name, slug, legal_name, npi, timezone, settings, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$7) returning id`,
+    [input.name, input.slug, input.legalName ?? null, input.npi ?? null, input.timezone ?? 'America/Los_Angeles', JSON.stringify({ knownObjects: allObjects().map((o) => o.key) }), at],
+  );
+  const roles: Record<string, string> = {};
+  for (const template of roleTemplates) {
+    const [row] = await query<{ id: string }>(
+      `insert into role (agency_id, key, name, description, permissions, record_access, system, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,true,$7,$7) returning id`,
+      [agency!.id, template.key, template.name, template.description, permissionsFor(template), template.recordAccess, at],
+    );
+    roles[template.key] = row!.id;
+  }
+  return { id: agency!.id, roles };
+}
+
+/** Creates the sign-in for a person (or finds it) and links them to an agency with a role. */
+export async function addUserToAgency(input: { agencyId: string; roleId: string; name: string; email: string; password?: string; title?: string; credentials?: string }): Promise<string> {
+  const email = input.email.trim().toLowerCase();
+  let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
+  if (!user) {
+    if (!input.password) throw conflict('A password is needed for a new person.');
+    const created = await auth.api.signUpEmail({ body: { name: input.name, email, password: input.password } });
+    user = { id: created.user.id };
+  }
+  const at = now();
+  await query(
+    `insert into membership (agency_id, user_id, role_id, title, credentials, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$6)
+     on conflict (agency_id, user_id) do update set role_id = excluded.role_id, status = 'active', updated_at = excluded.updated_at`,
+    [input.agencyId, user.id, input.roleId, input.title ?? null, input.credentials ?? null, at],
+  );
+  return user.id;
+}
+
+/** When the software gains new record types, standard roles get their template's access to them. Custom roles are left alone. */
+export async function syncRolePermissions(): Promise<void> {
+  const keys = allObjects().map((o) => o.key);
+  const agencies = await query<{ id: string; settings: { knownObjects?: string[] } }>(`select id, settings from agency`);
+  for (const agency of agencies) {
+    const known = new Set(agency.settings.knownObjects ?? []);
+    const fresh = keys.filter((k) => !known.has(k));
+    if (!fresh.length) continue;
+    const roles = await query<{ id: string; key: string; permissions: string[] }>(`select id, key, permissions from role where agency_id = $1 and system`, [agency.id]);
+    for (const role of roles) {
+      const template = roleTemplates.find((t) => t.key === role.key);
+      if (!template) continue;
+      const wanted = permissionsFor(template).filter((p) => fresh.includes(p.split('.')[0]!));
+      const merged = [...new Set([...role.permissions, ...wanted])];
+      await query(`update role set permissions = $2 where id = $1`, [role.id, merged]);
+    }
+    await query(`update agency set settings = jsonb_set(settings, '{knownObjects}', $2::jsonb) where id = $1`, [agency.id, JSON.stringify(keys)]);
+  }
+}

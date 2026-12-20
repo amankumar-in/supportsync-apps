@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.local
+*.log
+.DS_Store
+coverage/
+test-results/
+playwright-report/
+dev-dist/
+uploads/
+
+# Private research digests stay on this machine only
+docs/research/

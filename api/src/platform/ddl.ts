@@ -1,0 +1,59 @@
+// Creates and extends the tables behind record types. Only ever adds (tables, columns, indexes);
+// nothing is dropped or retyped here, so start-up can never lose data.
+import { query } from '../db/client.js';
+import { allObjects } from './registry.js';
+import type { FieldDef, ObjectDef } from './types.js';
+
+export const tableOf = (def: ObjectDef | string) => `o_${typeof def === 'string' ? def : def.key}`;
+
+export function sqlType(field: FieldDef): string {
+  switch (field.type) {
+    case 'number':
+    case 'currency':
+    case 'percent':
+      return 'numeric';
+    case 'date':
+      return 'date';
+    case 'datetime':
+      return 'timestamptz';
+    case 'time':
+      return 'time';
+    case 'boolean':
+      return 'boolean';
+    case 'multipicklist':
+    case 'tags':
+      return 'text[]';
+    case 'lookup':
+      return 'uuid';
+    case 'json':
+      return 'jsonb';
+    default:
+      return 'text';
+  }
+}
+
+export async function syncObjectTables(): Promise<void> {
+  await query(`create extension if not exists pg_trgm`);
+  await query(`create table if not exists counter (agency_id uuid not null, key text not null, value bigint not null default 0, primary key (agency_id, key))`);
+  for (const def of allObjects()) {
+    const table = tableOf(def);
+    await query(`create table if not exists ${table} (
+      id uuid primary key default gen_random_uuid(),
+      agency_id uuid not null references agency(id) on delete cascade,
+      owner_id text,
+      custom jsonb not null default '{}',
+      created_at timestamptz not null default now(),
+      created_by text,
+      updated_at timestamptz not null default now(),
+      updated_by text,
+      deleted_at timestamptz
+    )`);
+    for (const field of def.fields) {
+      await query(`alter table ${table} add column if not exists "${field.key}" ${sqlType(field)}`);
+      if (field.type === 'lookup') {
+        await query(`create index if not exists ${table}_${field.key}_idx on ${table} (agency_id, "${field.key}")`);
+      }
+    }
+    await query(`create index if not exists ${table}_agency_idx on ${table} (agency_id, created_at desc)`);
+  }
+}

@@ -1,0 +1,96 @@
+// Dropdown lists. Agencies can change any list that is not locked (Setup > Dropdown lists).
+// Locked lists carry values that an outside standard or the software's own logic depends on.
+import { definePicklist as list } from '../platform/registry.js';
+
+const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
+
+// ----- Shared -----
+list('us_state', 'State', ['AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'].map((s) => ({ value: s, label: s })), true);
+list('priority', 'Priority', [c('low', 'Low', 'default'), c('normal', 'Normal', 'blue'), c('high', 'High', 'orange'), c('urgent', 'Urgent', 'red')]);
+list('language', 'Language', ['English', 'Spanish', 'Mixteco', 'Vietnamese', 'Chinese (Traditional)', 'Chinese (Simplified)', 'Armenian', 'Russian', 'Farsi', 'Korean', 'Arabic', 'Tagalog', 'Hmong', 'Khmer', 'Punjabi', 'American Sign Language', 'Other']);
+list('contact_method', 'Contact method', ['Phone call', 'Text message', 'Email', 'Mail', 'In person', 'Video', 'Member app', 'Through a helper']);
+list('yes_no_unsure', 'Yes / No / Unsure', [c('yes', 'Yes'), c('no', 'No'), c('unsure', 'Unsure')], true);
+list('county_ca', 'County', ['Santa Barbara', 'San Luis Obispo', 'Ventura', 'Kern', 'Los Angeles', 'Riverside', 'San Bernardino', 'Orange', 'San Diego', 'Monterey', 'Fresno', 'Other']);
+
+// ----- CRM -----
+list('org_type', 'Organization type', ['Managed care plan', 'Hospital', 'Clinic or medical group', 'Behavioral health provider', 'County agency', 'Community-based organization', 'Housing provider', 'School or district', 'Skilled nursing facility', 'Correctional facility', 'Probation or courts', 'Shelter', 'Food provider', 'Funder or foundation', 'Vendor', 'Other']);
+list('org_relationship', 'Relationship', [c('prospect', 'Prospect'), c('referral_source', 'Referral source', 'green'), c('referral_partner', 'Referral partner (we refer to them)', 'cyan'), c('payer', 'Payer', 'gold'), c('funder', 'Funder', 'blue'), c('vendor', 'Vendor'), c('former', 'Former partner', 'default')]);
+list('org_tier', 'Tier', ['A (top partner)', 'B (active)', 'C (occasional)', 'D (dormant)']);
+list('contact_role', 'Role at organization', ['Discharge planner', 'Social worker', 'Case manager', 'Care coordinator', 'Physician', 'Nurse', 'Program manager', 'Director or executive', 'Provider relations', 'Claims or billing', 'Eligibility worker', 'Probation officer', 'Housing navigator', 'Front desk', 'Other']);
+list('lead_source', 'Source', ['Website form', 'Phone call', 'Walk-in', 'Plan assignment file', 'Hospital referral', 'Provider referral', 'Community partner', 'Self-referral', 'Family or friend', 'Outreach event', 'Street outreach', 'Email', 'Fax', 'Social media', 'Other']);
+list('lead_status', 'Lead status', [c('new', 'New', 'blue'), c('attempting', 'Attempting contact', 'gold'), c('contacted', 'Contacted', 'cyan'), c('qualified', 'Qualified', 'green'), c('converted', 'Converted', 'green', true), c('unqualified', 'Not eligible', 'default', true), c('lost', 'Could not reach', 'default', true)]);
+list('lead_interest', 'Interested in', ['Enhanced Care Management', 'Community Supports', 'Housing help', 'Behavioral health', 'Community health worker', 'Doula', 'Parenting class', 'Partnership', 'Other']);
+list('opportunity_stage', 'Opportunity stage', [c('identified', 'Identified', 'default'), c('outreach', 'Outreach', 'blue'), c('meeting', 'Meeting held', 'cyan'), c('proposal', 'Proposal or application', 'gold'), c('negotiation', 'Contracting', 'orange'), c('won', 'Won', 'green', true), c('lost', 'Lost', 'red', true)]);
+list('opportunity_type', 'Opportunity type', ['Plan contract', 'Referral partnership', 'Grant', 'County contract', 'Program expansion', 'Renewal', 'Other']);
+list('lost_reason', 'Lost reason', ['No response', 'Chose another provider', 'Not eligible', 'Funding not available', 'Timing', 'Capacity', 'Other']);
+list('campaign_type', 'Campaign type', ['Outreach event', 'Email', 'Text message', 'Mailer', 'Health fair', 'Provider visit', 'Webinar', 'Social media', 'Other']);
+list('campaign_status', 'Campaign status', [c('planned', 'Planned'), c('active', 'Active', 'green'), c('completed', 'Completed', 'default', true), c('cancelled', 'Cancelled', 'default', true)]);
+
+// ----- Programs, payers -----
+list('program_type', 'Program type', [c('ecm', 'Enhanced Care Management (ECM)'), c('cs', 'Community Supports'), c('chw', 'Community Health Worker'), c('doula', 'Doula'), c('asthma', 'Asthma remediation and education'), c('tcs', 'Transitional Care Services'), c('ccm', 'Complex Care Management'), c('reentry', 'Justice-involved reentry'), c('street', 'Street medicine'), c('bh', 'Behavioral health'), c('capts', 'Parenting classes (CAPTS)'), c('foster', 'Foster care'), c('grant', 'Grant-funded program'), c('other', 'Other')]);
+list('payer_type', 'Payer type', [c('medi_cal_mcp', 'Medi-Cal managed care plan'), c('medi_cal_ffs', 'Medi-Cal fee-for-service'), c('medicare_b', 'Medicare Part B'), c('medicare_advantage', 'Medicare Advantage'), c('county', 'County'), c('commercial', 'Commercial'), c('grant', 'Grant'), c('self_pay', 'Self-pay')], true);
+list('claim_route', 'How claims are sent', [c('edi_837p', 'Electronic claim (837P)'), c('portal', 'Payer portal entry'), c('invoice', 'Invoice'), c('paper', 'Paper CMS-1500')], true);
+list('active_status', 'Status', [c('active', 'Active', 'green'), c('inactive', 'Inactive', 'default')]);
+
+// ----- Members -----
+list('gender', 'Gender identity', ['Female', 'Male', 'Transgender female', 'Transgender male', 'Non-binary', 'Another gender', 'Declined to answer']);
+list('sex_at_birth', 'Sex assigned at birth', [c('F', 'Female'), c('M', 'Male'), c('U', 'Unknown')], true);
+list('pronouns', 'Pronouns', ['She/her', 'He/him', 'They/them', 'Other', 'Declined to answer']);
+list('race', 'Race', ['American Indian or Alaska Native', 'Asian', 'Black or African American', 'Native Hawaiian or Pacific Islander', 'White', 'Other', 'Declined to answer']);
+list('ethnicity', 'Ethnicity', ['Hispanic or Latino', 'Not Hispanic or Latino', 'Declined to answer']);
+list('housing_status', 'Housing status', ['Housed', 'At risk of losing housing', 'Staying with others', 'Shelter', 'Unsheltered', 'Vehicle', 'Institution', 'Unknown']);
+list('member_status', 'Member status', [c('prospect', 'Prospect', 'default'), c('active', 'Active', 'green'), c('inactive', 'Inactive', 'default'), c('deceased', 'Deceased', 'default')]);
+list('safety_flag', 'Safety flags', ['Confidential address', 'Do not leave voicemail', 'Do not send mail', 'Domestic violence concern', 'Visit in pairs', 'Interpreter needed', 'Hearing or vision support', 'No fixed address']);
+list('relationship', 'Relationship to member', ['Parent', 'Legal guardian', 'Spouse or partner', 'Child', 'Sibling', 'Other relative', 'Friend', 'Conservator', 'Authorized representative', 'Foster parent', 'Social worker', 'Other']);
+
+// ----- Referrals, episodes, outreach -----
+list('referral_direction', 'Direction', [c('in', 'Received'), c('out', 'Sent')], true);
+list('referral_origin', 'Came from', ['Plan assignment file', 'Plan portal', 'Hospital', 'Provider', 'Community partner', 'County', 'Self or family', 'Staff identified', 'Other']);
+list('referral_urgency', 'Type', [c('routine', 'Routine'), c('expedited', 'Expedited', 'red')], true);
+list('referral_status', 'Referral status', [c('new', 'New', 'blue'), c('in_review', 'In review', 'gold'), c('waiting', 'Waiting on information', 'orange'), c('converted', 'Accepted', 'green', true), c('declined', 'Declined by agency', 'default', true), c('duplicate', 'Duplicate', 'default', true)]);
+list('ecm_population', 'ECM population of focus', [
+  c('homeless_adult', 'Adults and families experiencing homelessness'), c('homeless_child', 'Children and youth experiencing homelessness'),
+  c('avoidable_utilization', 'At risk for avoidable hospital or ED use'), c('smi_sud_adult', 'Adults with serious mental health or substance use needs'),
+  c('smi_sud_child', 'Children and youth with serious mental health or substance use needs'), c('justice_adult', 'Adults transitioning from incarceration'),
+  c('justice_child', 'Youth transitioning from a youth correctional facility'), c('ltc_risk', 'Adults at risk of long-term care institutionalization'),
+  c('nf_transition', 'Nursing facility residents transitioning to the community'), c('ccs', 'Children in CCS or CCS Whole Child Model with additional needs'),
+  c('child_welfare', 'Children and youth involved in child welfare'), c('birth_equity', 'Birth equity: pregnant and postpartum people'),
+], true);
+list('episode_stage', 'Stage', [c('referral', 'Referral', 'blue'), c('outreach', 'Outreach', 'gold'), c('enrolled', 'Enrolled', 'green'), c('closing', 'Closing', 'orange'), c('closed', 'Closed', 'default', true)], true);
+list('engagement_status', 'Engagement status', [c('accepted', 'Accepted'), c('declined', 'Declined'), c('pending', 'Pending'), c('outreach_initiated', 'Outreach initiated'), c('loop_closed', 'Referral loop closed')], true);
+list('outreach_method', 'Outreach method', [c('in_person', 'In person'), c('phone', 'Phone call'), c('text', 'Text message'), c('email', 'Email'), c('mail', 'Mail'), c('video', 'Video'), c('street', 'Street outreach'), c('collateral', 'Through a provider or family')]);
+list('outreach_outcome', 'Outreach outcome', [c('reached', 'Reached member', 'green'), c('reached_helper', 'Reached helper or family', 'cyan'), c('left_message', 'Left message', 'gold'), c('no_answer', 'No answer', 'default'), c('wrong_number', 'Wrong or disconnected number', 'red'), c('not_home', 'Not at location', 'default'), c('declined', 'Declined services', 'red'), c('booked', 'Appointment booked', 'green'), c('deceased', 'Learned member is deceased', 'default')]);
+list('place_of_service', 'Place of service', [c('02', '02 Telehealth, not in home'), c('10', '10 Telehealth in member home'), c('03', '03 School'), c('04', '04 Homeless shelter'), c('11', '11 Office'), c('12', '12 Home'), c('13', '13 Assisted living'), c('15', '15 Mobile unit'), c('21', '21 Inpatient hospital'), c('23', '23 Emergency room'), c('27', '27 Outreach site or street'), c('31', '31 Skilled nursing facility'), c('53', '53 Community mental health center'), c('99', '99 Other')], true);
+list('auth_status', 'Authorization status', [c('draft', 'Not sent', 'default'), c('submitted', 'Submitted', 'blue'), c('pended', 'Pended by plan', 'gold'), c('approved', 'Approved', 'green'), c('partial', 'Partly approved', 'orange'), c('denied', 'Denied', 'red'), c('expired', 'Expired', 'default'), c('cancelled', 'Cancelled', 'default')], true);
+list('auth_type', 'Authorization type', [c('initial', 'Initial'), c('reauthorization', 'Reauthorization'), c('presumptive', 'Presumptive'), c('extension', 'Extension')]);
+list('closure_reason', 'Reason services ended (DHCS)', [
+  c('1', '1 Member met care plan goals'), c('2', '2 Member is ready to transition to a lower level of care'), c('3', '3 Member no longer wishes to receive services'),
+  c('4', '4 Unable to connect after multiple attempts'), c('5', '5 Member is incarcerated'), c('6', '6 Member declined to participate'),
+  c('7', '7 Member enrolled in a duplicative program'), c('8', '8 Member lost Medi-Cal coverage'), c('9', '9 Member switched health plans'),
+  c('10', '10 Member moved out of the county'), c('11', '11 Member moved out of the country'), c('12', '12 Unsafe behavior or environment'),
+  c('13', '13 Member not reauthorized'), c('14', '14 Member is deceased'), c('15', '15 Other'),
+], true);
+
+// ----- Notes and tasks -----
+list('note_type', 'Note type', ['Outreach', 'Care coordination', 'Assessment', 'Care plan', 'Home visit', 'Phone contact', 'Collateral contact', 'Transition of care', 'Crisis', 'Group session', 'Supervision', 'Administrative', 'Other']);
+list('note_status', 'Note status', [c('draft', 'Draft', 'default'), c('pending_cosign', 'Waiting for co-signature', 'gold'), c('signed', 'Signed', 'green'), c('amended', 'Amended', 'cyan')], true);
+list('ecm_core_service', 'ECM core service', [c('outreach', 'Outreach and engagement'), c('assessment', 'Comprehensive assessment and care management plan'), c('coordination', 'Enhanced coordination of care'), c('health_promotion', 'Health promotion'), c('transitional', 'Comprehensive transitional care'), c('family_supports', 'Member and family supports'), c('community_referral', 'Coordination of and referral to community and social support services')], true);
+list('task_status', 'Task status', [c('open', 'To do', 'blue'), c('in_progress', 'In progress', 'gold'), c('waiting', 'Waiting', 'orange'), c('done', 'Done', 'green', true), c('cancelled', 'Cancelled', 'default', true)]);
+list('task_type', 'Task type', ['To-do', 'Call', 'Follow-up', 'Review', 'Signature needed', 'Document needed', 'Deadline', 'Eligibility check', 'Authorization', 'Billing', 'Outreach attempt', 'Other']);
+
+// ----- Billing -----
+list('payment_basis', 'Payment basis', [c('per_unit', 'Per unit'), c('per_encounter', 'Per encounter'), c('per_diem', 'Per day'), c('case_rate_month', 'Monthly case rate (per member per month)'), c('flat', 'Flat amount')], true);
+list('unit_rule', 'How minutes become units', [c('encounter', 'One unit per encounter or attempt'), c('per_15_any', '15-minute units, any part counts (1 to 15 minutes = 1)'), c('per_15_rule_of_8', '15-minute units, 8-minute rule'), c('per_hour', 'Hourly'), c('per_day', 'Daily'), c('per_month', 'Monthly')], true);
+list('staff_classification', 'Staff classification', [c('clinical', 'Clinical'), c('non_clinical', 'Non-clinical')], true);
+list('line_status', 'Charge status', [c('ready', 'Ready to bill', 'green'), c('held', 'On hold', 'orange'), c('non_billable', 'Not billable', 'default'), c('encounter_only', 'Encounter only', 'cyan'), c('on_claim', 'On a claim', 'blue'), c('paid', 'Paid', 'green', true), c('denied', 'Denied', 'red'), c('written_off', 'Written off', 'default', true)], true);
+list('hold_reason', 'Hold reason', ['Note not signed', 'No authorization', 'Authorization units used up', 'Outside authorization dates', 'Coverage not verified', 'Coverage inactive on date of service', 'Missing diagnosis', 'Missing staff classification', 'Possible duplicate', 'Possible overlap with another program', 'Rate not set', 'Past timely filing', 'Supervisor review', 'Other']);
+list('claim_status', 'Claim status', [c('draft', 'Draft', 'default'), c('approved', 'Approved to send', 'cyan'), c('submitted', 'Sent', 'blue'), c('accepted', 'Accepted by payer', 'geekblue'), c('rejected', 'Rejected', 'red'), c('adjudicated', 'Processed by payer', 'gold'), c('closed', 'Closed', 'green', true), c('voided', 'Voided', 'default', true), c('superseded', 'Replaced', 'default', true)], true);
+list('claim_frequency', 'Claim type', [c('1', 'Original'), c('7', 'Replacement'), c('8', 'Void')], true);
+list('claim_form', 'Claim form', [c('837p', 'Professional (837P / CMS-1500)'), c('837i', 'Institutional (837I / UB-04)'), c('invoice', 'Invoice')], true);
+list('submission_status', 'Submission status', [c('drafted', 'Prepared'), c('transmitted', 'Sent', 'blue'), c('received', 'Received (999)', 'cyan'), c('accepted', 'Accepted (277CA)', 'green'), c('rejected', 'Rejected', 'red')], true);
+list('remit_status', 'Remittance status', [c('new', 'New', 'blue'), c('posting', 'Being posted', 'gold'), c('reconciled', 'Reconciled', 'green', true), c('variance', 'Does not match deposit', 'red')], true);
+list('remit_source', 'Remittance source', [c('835', 'Electronic remittance (835)'), c('manual', 'Entered by hand'), c('import', 'Imported file')], true);
+list('work_item_type', 'Work item type', [c('rejection', 'Rejection'), c('denial', 'Denial'), c('underpayment', 'Underpayment'), c('dispute', 'Dispute'), c('appeal', 'Appeal'), c('overpayment', 'Overpayment'), c('no_response', 'No response from payer')]);
+list('work_item_status', 'Work item status', [c('open', 'Open', 'blue'), c('working', 'Being worked', 'gold'), c('resubmitted', 'Corrected and resent', 'cyan'), c('appealed', 'Appealed', 'orange'), c('resolved', 'Resolved', 'green', true), c('written_off', 'Written off', 'default', true)]);
+list('denial_root_cause', 'Root cause', ['Eligibility', 'Authorization', 'Coding', 'Duplicate', 'Timely filing', 'Missing information', 'Provider enrollment', 'Coordination of benefits', 'Medical necessity', 'Payer error', 'Other']);
+list('payment_method', 'Payment method', ['Electronic funds transfer', 'Check', 'Card', 'Cash', 'Other']);

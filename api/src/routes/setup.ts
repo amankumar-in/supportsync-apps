@@ -1,0 +1,398 @@
+// Setup: the agency's own details, people, roles, teams and everything an agency can customise
+// (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { randomBytes } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { auth } from '../auth/auth.js';
+import { query } from '../db/client.js';
+import { now } from '../lib/clock.js';
+import { assertCan, isUuid, requireMember } from '../lib/context.js';
+import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import { audit } from '../platform/audit.js';
+import { tableOf } from '../platform/ddl.js';
+import { invalidateAgencySetup, resolveObject } from '../platform/engine.js';
+import { allPermissionKeys } from '../platform/permissions.js';
+import { getObject, getPicklist, slug } from '../platform/registry.js';
+
+const customTypes = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags'] as const;
+
+export async function setupRoutes(app: FastifyInstance) {
+  // ----- Agency -----
+  app.patch('/api/setup/agency', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.agency');
+    const body = z.object({
+      name: z.string().min(2).max(120).optional(), legalName: z.string().max(200).nullable().optional(), npi: z.string().regex(/^\d{10}$/, 'Enter a 10-digit NPI.').nullable().optional(),
+      taxId: z.string().regex(/^\d{9}$/, 'Enter a 9-digit tax ID.').nullable().optional(), timezone: z.string().max(60).optional(), phone: z.string().max(30).nullable().optional(),
+      address: z.record(z.string(), z.string()).nullable().optional(),
+      branding: z.object({ primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), logoUrl: z.string().max(500).optional(), appName: z.string().max(40).optional() }).optional(),
+      settings: z.record(z.string(), z.unknown()).optional(),
+    }).parse(request.body);
+    if (body.timezone) { try { new Intl.DateTimeFormat('en-US', { timeZone: body.timezone }); } catch { throw badRequest('Choose a valid time zone.'); } }
+    const current = ctx.agency;
+    await query(
+      `update agency set name = $2, legal_name = $3, npi = $4, tax_id = $5, timezone = $6, phone = $7, address = $8, branding = $9, settings = settings || $10::jsonb, updated_at = $11 where id = $1`,
+      [current.id, body.name ?? current.name, body.legalName === undefined ? current.legal_name : body.legalName, body.npi === undefined ? current.npi : body.npi, body.taxId === undefined ? current.tax_id : body.taxId,
+        body.timezone ?? current.timezone, body.phone === undefined ? current.phone : body.phone, JSON.stringify(body.address === undefined ? current.address : body.address),
+        JSON.stringify({ ...current.branding, ...(body.branding ?? {}) }), JSON.stringify(body.settings ?? {}), now()],
+    );
+    await audit({ agencyId: current.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: 'Changed agency details', ip: ctx.ip });
+    return { ok: true };
+  });
+
+  // ----- People -----
+  app.get('/api/setup/users', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.users');
+    const users = await query(
+      `select m.id, m.user_id, u.name, u.email, m.status, m.title, m.credentials, m.npi, m.phone, m.languages, m.role_id, r.name as role_name, m.team_id, t.name as team_name, m.supervisor_user_id, s.name as supervisor_name, m.created_at,
+              m.preferences->>'staff_classification' as staff_classification,
+              (select max(se.updated_at) from session se where se.user_id = m.user_id) as last_active
+         from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id left join team t on t.id = m.team_id left join "user" s on s.id = m.supervisor_user_id
+        where m.agency_id = $1 order by u.name`,
+      [ctx.agency.id],
+    );
+    const invitations = await query(
+      `select i.id, i.email, i.name, i.role_id, r.name as role_name, i.token, i.expires_at, i.created_at from invitation i join role r on r.id = i.role_id where i.agency_id = $1 and i.accepted_at is null and i.revoked_at is null order by i.created_at desc`,
+      [ctx.agency.id],
+    );
+    return { users, invitations };
+  });
+
+  app.post('/api/setup/invitations', async (request, reply) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.users');
+    const body = z.object({ email: z.email(), name: z.string().min(1).max(120), roleId: z.string().uuid() }).parse(request.body);
+    const email = body.email.toLowerCase();
+    const role = await query(`select 1 from role where id = $1 and agency_id = $2`, [body.roleId, ctx.agency.id]);
+    if (!role.length) throw badRequest('Choose a role.');
+    const member = await query(`select 1 from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and u.email = $2`, [ctx.agency.id, email]);
+    if (member.length) throw conflict('This person already has access.');
+    await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [ctx.agency.id, email, now()]);
+    const token = randomBytes(32).toString('base64url');
+    const expires = new Date(now().getTime() + 7 * 86400_000);
+    const [row] = await query(`insert into invitation (agency_id, email, name, role_id, token, invited_by, expires_at, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id, token, expires_at`, [ctx.agency.id, email, body.name, body.roleId, token, ctx.user.id, expires, now()]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Invited ${email}`, ip: ctx.ip });
+    reply.code(201);
+    return row;
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/setup/invitations/:id', async (request, reply) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.users');
+    await query(`update invitation set revoked_at = $3 where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id, now()]);
+    return reply.code(204).send();
+  });
+
+  app.get<{ Params: { token: string } }>('/api/invitations/:token', async (request) => {
+    const [row] = await query<{ email: string; name: string; agency: string; role: string; expires_at: string; accepted_at: string | null; revoked_at: string | null; has_account: boolean }>(
+      `select i.email, i.name, a.name as agency, r.name as role, i.expires_at, i.accepted_at, i.revoked_at, exists(select 1 from "user" u where u.email = i.email) as has_account
+         from invitation i join agency a on a.id = i.agency_id join role r on r.id = i.role_id where i.token = $1`,
+      [request.params.token],
+    );
+    if (!row || row.revoked_at || row.accepted_at || new Date(row.expires_at) < now()) throw notFound('Invitation');
+    return { email: row.email, name: row.name, agency: row.agency, role: row.role, hasAccount: row.has_account };
+  });
+
+  app.post<{ Params: { token: string } }>('/api/invitations/:token/accept', async (request) => {
+    const body = z.object({ name: z.string().min(1).max(120).optional(), password: z.string().min(12, 'Use at least 12 characters.').max(128).optional() }).parse(request.body ?? {});
+    const [inv] = await query<{ id: string; email: string; name: string; agency_id: string; role_id: string; expires_at: string; accepted_at: string | null; revoked_at: string | null }>(`select * from invitation where token = $1`, [request.params.token]);
+    if (!inv || inv.revoked_at || inv.accepted_at || new Date(inv.expires_at) < now()) throw notFound('Invitation');
+    let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [inv.email]);
+    if (!user) {
+      if (!body.password) throw badRequest('Choose a password.');
+      const created = await auth.api.signUpEmail({ body: { name: body.name ?? inv.name, email: inv.email, password: body.password } });
+      user = { id: created.user.id };
+    }
+    const at = now();
+    await query(`insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1,$2,$3,$4,$4) on conflict (agency_id, user_id) do update set status = 'active', role_id = excluded.role_id`, [inv.agency_id, user.id, inv.role_id, at]);
+    await query(`update invitation set accepted_at = $2 where id = $1`, [inv.id, at]);
+    await audit({ agencyId: inv.agency_id, userId: user.id, userName: body.name ?? inv.name, action: 'setup', summary: 'Accepted invitation' });
+    return { ok: true, email: inv.email };
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/setup/users/:id', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.users');
+    const body = z.object({
+      roleId: z.string().uuid().optional(), teamId: z.string().uuid().nullable().optional(), supervisorUserId: z.string().nullable().optional(), status: z.enum(['active', 'deactivated']).optional(),
+      title: z.string().max(120).nullable().optional(), credentials: z.string().max(120).nullable().optional(), npi: z.string().regex(/^\d{10}$/, 'Enter a 10-digit NPI.').nullable().optional(),
+      phone: z.string().max(30).nullable().optional(), languages: z.array(z.string()).optional(), staffClassification: z.enum(['clinical', 'non_clinical']).nullable().optional(),
+    }).parse(request.body);
+    const [target] = await query<{ id: string; user_id: string; role_id: string; status: string; title: string | null; credentials: string | null; npi: string | null; phone: string | null; team_id: string | null; supervisor_user_id: string | null; languages: string[]; preferences: Record<string, unknown> }>(`select * from membership where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    if (!target) throw notFound('Person');
+    if (body.roleId) {
+      assertCan(ctx, 'setup.roles');
+      const role = await query(`select 1 from role where id = $1 and agency_id = $2`, [body.roleId, ctx.agency.id]);
+      if (!role.length) throw badRequest('Choose a role.');
+    }
+    // An agency must always keep at least one active person who can manage users and roles.
+    if ((body.status === 'deactivated' || body.roleId) && target.status === 'active') {
+      const admins = await query<{ id: string }>(`select m.id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.permissions @> array['setup.users','setup.roles']`, [ctx.agency.id]);
+      const stillAdmin = body.status !== 'deactivated' && (!body.roleId || (await query(`select 1 from role where id = $1 and permissions @> array['setup.users','setup.roles']`, [body.roleId])).length > 0);
+      if (admins.length === 1 && admins[0]!.id === target.id && !stillAdmin) throw badRequest('This is the only person who can manage users and roles. Give that access to someone else first.');
+    }
+    const preferences = body.staffClassification === undefined ? target.preferences : { ...target.preferences, staff_classification: body.staffClassification };
+    await query(
+      `update membership set role_id = $2, team_id = $3, supervisor_user_id = $4, status = $5, title = $6, credentials = $7, npi = $8, phone = $9, languages = $10, preferences = $11, updated_at = $12 where id = $1`,
+      [target.id, body.roleId ?? target.role_id, body.teamId === undefined ? target.team_id : body.teamId, body.supervisorUserId === undefined ? target.supervisor_user_id : body.supervisorUserId, body.status ?? target.status,
+        body.title === undefined ? target.title : body.title, body.credentials === undefined ? target.credentials : body.credentials, body.npi === undefined ? target.npi : body.npi, body.phone === undefined ? target.phone : body.phone,
+        body.languages ?? target.languages, JSON.stringify(preferences), now()],
+    );
+    if (body.status === 'deactivated') await query(`delete from session where user_id = $1`, [target.user_id]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: target.user_id, summary: `Changed a person’s access: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+    return { ok: true };
+  });
+
+  // ----- Roles -----
+  app.get('/api/setup/roles', async (request) => {
+    const ctx = await requireMember(request);
+    const roles = await query(`select r.id, r.key, r.name, r.description, r.permissions, r.record_access, r.system, (select count(*)::int from membership m where m.role_id = r.id and m.status = 'active') as people from role r where r.agency_id = $1 order by r.system desc, r.name`, [ctx.agency.id]);
+    return { roles: ctx.can('setup.roles') || ctx.can('setup.users') ? roles : roles.map((r) => ({ id: r.id, name: r.name })) };
+  });
+
+  const roleSchema = z.object({ name: z.string().min(2).max(80), description: z.string().max(400).nullable().optional(), permissions: z.array(z.string()), recordAccess: z.enum(['own', 'team', 'all']) });
+
+  app.post('/api/setup/roles', async (request, reply) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.roles');
+    const body = roleSchema.parse(request.body);
+    const valid = new Set(allPermissionKeys());
+    const key = `custom_${slug(body.name)}_${randomBytes(3).toString('hex')}`;
+    const [row] = await query(`insert into role (agency_id, key, name, description, permissions, record_access, system, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,false,$7,$7) returning id`, [ctx.agency.id, key, body.name, body.description ?? null, body.permissions.filter((p) => valid.has(p)), body.recordAccess, now()]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Created role ${body.name}`, ip: ctx.ip });
+    reply.code(201);
+    return row;
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/setup/roles/:id', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.roles');
+    const body = roleSchema.partial().parse(request.body);
+    const [role] = await query<{ id: string; name: string; permissions: string[] }>(`select id, name, permissions from role where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    if (!role) throw notFound('Role');
+    const valid = new Set(allPermissionKeys());
+    const permissions = body.permissions?.filter((p) => valid.has(p));
+    if (permissions && role.id === ctx.role.id && (!permissions.includes('setup.roles') || !permissions.includes('setup.users'))) throw badRequest('You cannot remove your own access to manage users and roles.');
+    await query(`update role set name = coalesce($2, name), description = coalesce($3, description), permissions = coalesce($4, permissions), record_access = coalesce($5, record_access), updated_at = $6 where id = $1`, [role.id, body.name ?? null, body.description ?? null, permissions ?? null, body.recordAccess ?? null, now()]);
+    const added = permissions?.filter((p) => !role.permissions.includes(p)) ?? [];
+    const removed = permissions ? role.permissions.filter((p) => !permissions.includes(p)) : [];
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'role', recordId: role.id, recordLabel: role.name, summary: `Changed role ${role.name}`, changes: { permissions: { from: removed, to: added } }, ip: ctx.ip });
+    return { ok: true };
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/setup/roles/:id', async (request, reply) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.roles');
+    const [role] = await query<{ system: boolean; name: string }>(`select system, name from role where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    if (!role) throw notFound('Role');
+    if (role.system) throw badRequest('Standard roles cannot be deleted. You can change what they allow.');
+    const used = await query(`select 1 from membership where role_id = $1 limit 1`, [request.params.id]);
+    if (used.length) throw badRequest('People still have this role. Move them to another role first.');
+    await query(`delete from invitation where role_id = $1`, [request.params.id]);
+    await query(`delete from role where id = $1`, [request.params.id]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Deleted role ${role.name}`, ip: ctx.ip });
+    return reply.code(204).send();
+  });
+
+  // ----- Teams -----
+  app.post('/api/setup/teams', async (request, reply) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.users');
+    const body = z.object({ name: z.string().min(1).max(80), description: z.string().max(300).nullable().optional(), leadUserId: z.string().nullable().optional() }).parse(request.body);
+    const [row] = await query(`insert into team (agency_id, name, description, lead_user_id, created_at) values ($1,$2,$3,$4,$5) returning id`, [ctx.agency.id, body.name, body.description ?? null, body.leadUserId ?? null, now()]);
+    reply.code(201);
+    return row;
+  });
+  app.patch<{ Params: { id: string } }>('/api/setup/teams/:id', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.users');
+    const body = z.object({ name: z.string().min(1).max(80).optional(), description: z.string().max(300).nullable().optional(), leadUserId: z.string().nullable().optional() }).parse(request.body);
+    await query(`update team set name = coalesce($3, name), description = coalesce($4, description), lead_user_id = case when $5 then $6 else lead_user_id end where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id, body.name ?? null, body.description ?? null, body.leadUserId !== undefined, body.leadUserId ?? null]);
+    return { ok: true };
+  });
+  app.delete<{ Params: { id: string } }>('/api/setup/teams/:id', async (request, reply) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.users');
+    await query(`delete from team where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    return reply.code(204).send();
+  });
+
+  // ----- Customisation: fields, layouts, dropdown lists -----
+  app.get<{ Params: { object: string } }>('/api/setup/objects/:object', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    const base = getObject(request.params.object);
+    if (!base) throw notFound('Record type');
+    const [override] = await query<{ config: Record<string, unknown> }>(`select config from object_override where agency_id = $1 and object = $2`, [ctx.agency.id, base.key]);
+    const customFields = await query(`select id, key, label, type, config, section, position, active from custom_field where agency_id = $1 and object = $2 order by position, created_at`, [ctx.agency.id, base.key]);
+    const { hooks: _hooks, ...plain } = base;
+    return { base: plain, override: override?.config ?? {}, customFields };
+  });
+
+  app.put<{ Params: { object: string } }>('/api/setup/objects/:object', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    const base = getObject(request.params.object);
+    if (!base) throw notFound('Record type');
+    const sectionSchema = z.object({ key: z.string().max(60), label: z.string().min(1).max(80), columns: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(), fields: z.array(z.string()), collapsed: z.boolean().optional() });
+    const body = z.object({
+      label: z.string().min(1).max(60).optional(), plural: z.string().min(1).max(60).optional(), fieldLabels: z.record(z.string(), z.string().max(80)).optional(), fieldHelp: z.record(z.string(), z.string().max(300)).optional(),
+      hiddenFields: z.array(z.string()).optional(), requiredFields: z.array(z.string()).optional(), sections: z.array(sectionSchema).optional(), listColumns: z.array(z.string()).optional(),
+    }).parse(request.body);
+    const baseRequired = new Set(base.fields.filter((f) => f.required).map((f) => f.key));
+    if (body.hiddenFields?.some((k) => baseRequired.has(k))) throw badRequest('Required fields cannot be hidden.');
+    await query(`insert into object_override (agency_id, object, config, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, object) do update set config = excluded.config, updated_at = excluded.updated_at`, [ctx.agency.id, base.key, JSON.stringify(body), now()]);
+    invalidateAgencySetup(ctx.agency.id);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: base.key, summary: `Customised ${base.plural}`, ip: ctx.ip });
+    return { ok: true };
+  });
+
+  const fieldSchema = z.object({
+    label: z.string().min(1).max(80), type: z.enum(customTypes), section: z.string().max(60).nullable().optional(), required: z.boolean().optional(), help: z.string().max(300).optional(),
+    sensitive: z.boolean().optional(), picklist: z.string().optional(), ref: z.string().optional(), options: z.array(z.string().min(1).max(80)).max(200).optional(), position: z.number().int().optional(),
+  });
+
+  app.post<{ Params: { object: string } }>('/api/setup/objects/:object/fields', async (request, reply) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    const base = getObject(request.params.object);
+    if (!base) throw notFound('Record type');
+    const body = fieldSchema.parse(request.body);
+    const key = `c_${slug(body.label).slice(0, 40)}`;
+    if (key === 'c_') throw badRequest('Give the field a name with letters or numbers.');
+    const exists = await query(`select 1 from custom_field where agency_id = $1 and object = $2 and key = $3`, [ctx.agency.id, base.key, key]);
+    if (exists.length || base.fields.some((f) => f.key === key)) throw conflict('A field with this name already exists.');
+    const config: Record<string, unknown> = { required: body.required ?? false, help: body.help, sensitive: body.sensitive ?? false };
+    if (body.type === 'picklist' || body.type === 'multipicklist') {
+      if (body.picklist && getPicklist(body.picklist)) config.picklist = body.picklist;
+      else {
+        if (!body.options?.length) throw badRequest('Add at least one option.');
+        // The field gets its own list, stored as an agency dropdown list.
+        const listKey = `custom.${base.key}.${key}`;
+        await query(`insert into picklist_override (agency_id, key, options, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, key) do update set options = excluded.options`, [ctx.agency.id, listKey, JSON.stringify(body.options.map((o) => ({ value: slug(o), label: o }))), now()]);
+        config.picklist = listKey;
+      }
+    }
+    if (body.type === 'lookup') {
+      if (!body.ref || !getObject(body.ref)) throw badRequest('Choose which record type this field links to.');
+      config.ref = body.ref;
+    }
+    const [row] = await query(`insert into custom_field (agency_id, object, key, label, type, config, section, position, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) returning id, key`, [ctx.agency.id, base.key, key, body.label, body.type, JSON.stringify(config), body.section ?? null, body.position ?? 100, now()]);
+    invalidateAgencySetup(ctx.agency.id);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: base.key, summary: `Added field "${body.label}" to ${base.plural}`, ip: ctx.ip });
+    reply.code(201);
+    return row;
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/setup/fields/:id', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    const body = fieldSchema.partial().extend({ active: z.boolean().optional() }).parse(request.body);
+    const [field] = await query<{ id: string; config: Record<string, unknown>; label: string }>(`select id, config, label from custom_field where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    if (!field) throw notFound('Field');
+    const config = { ...field.config, ...(body.required !== undefined ? { required: body.required } : {}), ...(body.help !== undefined ? { help: body.help } : {}), ...(body.sensitive !== undefined ? { sensitive: body.sensitive } : {}) };
+    await query(`update custom_field set label = coalesce($2, label), section = case when $3 then $4 else section end, position = coalesce($5, position), active = coalesce($6, active), config = $7, updated_at = $8 where id = $1`, [field.id, body.label ?? null, body.section !== undefined, body.section ?? null, body.position ?? null, body.active ?? null, JSON.stringify(config), now()]);
+    invalidateAgencySetup(ctx.agency.id);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed field "${field.label}"`, ip: ctx.ip });
+    return { ok: true };
+  });
+
+  app.put<{ Params: { key: string } }>('/api/setup/picklists/:key', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    const key = request.params.key;
+    const base = getPicklist(key);
+    const isCustom = key.startsWith('custom.');
+    if (!base && !isCustom) throw notFound('Dropdown list');
+    if (base?.locked) throw forbidden('This list follows an outside standard or drives the software’s own steps, so its values are fixed.');
+    const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional() })).min(1).max(300) }).parse(request.body);
+    const seen = new Set<string>();
+    const options = body.options.map((o) => {
+      const value = o.value || slug(o.label);
+      if (seen.has(value)) throw badRequest(`"${o.label}" is listed twice.`);
+      seen.add(value);
+      return { ...o, value };
+    });
+    // Values already used on records can be retired (hidden from new entries) but not removed.
+    for (const original of base?.options ?? []) if (!seen.has(original.value)) options.push({ ...original, active: false });
+    await query(`insert into picklist_override (agency_id, key, options, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, key) do update set options = excluded.options, updated_at = excluded.updated_at`, [ctx.agency.id, key, JSON.stringify(options), now()]);
+    invalidateAgencySetup(ctx.agency.id);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed dropdown list ${base?.label ?? key}`, ip: ctx.ip });
+    return { ok: true };
+  });
+
+  app.delete<{ Params: { key: string } }>('/api/setup/picklists/:key', async (request, reply) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    if (!getPicklist(request.params.key)) throw badRequest('Only standard lists can be reset.');
+    await query(`delete from picklist_override where agency_id = $1 and key = $2`, [ctx.agency.id, request.params.key]);
+    invalidateAgencySetup(ctx.agency.id);
+    return reply.code(204).send();
+  });
+
+  // ----- Audit trail -----
+  app.post('/api/audit/query', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'audit.view');
+    const body = z.object({ userId: z.string().optional(), action: z.string().optional(), object: z.string().optional(), recordId: z.string().optional(), from: z.string().optional(), to: z.string().optional(), q: z.string().max(100).optional(), page: z.number().int().min(1).optional(), pageSize: z.number().int().min(1).max(200).optional() }).parse(request.body ?? {});
+    const where = ['agency_id = $1'];
+    const params: unknown[] = [ctx.agency.id];
+    const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('?', `$${params.length}`)); };
+    if (body.userId) add('user_id = ?', body.userId);
+    if (body.action) add('action = ?', body.action);
+    if (body.object) add('object = ?', body.object);
+    if (body.recordId) add('record_id = ?', body.recordId);
+    if (body.from) add('at >= ?::timestamptz', body.from);
+    if (body.to) add('at <= ?::timestamptz', body.to);
+    if (body.q) add("(coalesce(summary,'') || ' ' || coalesce(record_label,'') || ' ' || coalesce(user_name,'')) ilike ?", `%${body.q}%`);
+    const pageSize = body.pageSize ?? 50;
+    const page = body.page ?? 1;
+    const [entries, count] = await Promise.all([
+      query(`select id, at, user_id, user_name, action, object, record_id, record_label, summary, changes, reason, ip from audit_log where ${where.join(' and ')} order by at desc, id desc limit ${pageSize} offset ${(page - 1) * pageSize}`, params),
+      query<{ count: number }>(`select count(*)::int as count from audit_log where ${where.join(' and ')}`, params),
+    ]);
+    return { entries, total: count[0]?.count ?? 0, page, pageSize };
+  });
+
+  // ----- Notifications -----
+  app.get('/api/notifications', async (request) => {
+    const ctx = await requireMember(request);
+    const items = await query(`select id, kind, title, body, link, read_at, created_at from notification where agency_id = $1 and user_id = $2 order by created_at desc limit 100`, [ctx.agency.id, ctx.user.id]);
+    return { items, unread: items.filter((i) => !i.read_at).length };
+  });
+  app.post('/api/notifications/read', async (request) => {
+    const ctx = await requireMember(request);
+    const body = z.object({ ids: z.array(z.string().uuid()).optional() }).parse(request.body ?? {});
+    if (body.ids?.length) await query(`update notification set read_at = $3 where agency_id = $1 and user_id = $2 and id = any($4::uuid[]) and read_at is null`, [ctx.agency.id, ctx.user.id, now(), body.ids]);
+    else await query(`update notification set read_at = $3 where agency_id = $1 and user_id = $2 and read_at is null`, [ctx.agency.id, ctx.user.id, now()]);
+    return { ok: true };
+  });
+
+  // ----- The signed-in person's own preferences -----
+  app.patch('/api/me/preferences', async (request) => {
+    const ctx = await requireMember(request);
+    const body = z.record(z.string(), z.unknown()).parse(request.body ?? {});
+    delete body.staff_classification;
+    await query(`update membership set preferences = preferences || $2::jsonb, updated_at = $3 where id = $1`, [ctx.membership.id, JSON.stringify(body), now()]);
+    return { ok: true };
+  });
+
+  /** Global search across the record types the person can see. */
+  app.get<{ Querystring: { q?: string } }>('/api/search', async (request) => {
+    const ctx = await requireMember(request);
+    const q = (request.query.q ?? '').trim();
+    if (q.length < 2) return { groups: [] };
+    const { lookupSearch } = await import('../platform/engine.js');
+    const keys = ['member', 'referral', 'episode', 'lead', 'organization', 'contact', 'opportunity', 'task', 'claim', 'authorization', 'payer', 'campaign'];
+    const groups = [];
+    for (const key of keys) {
+      if (!getObject(key) || !ctx.can(`${key}.view`)) continue;
+      const object = await resolveObject(ctx.agency.id, key);
+      const results = await lookupSearch(ctx, key, q, 6, [], false);
+      if (results.length) groups.push({ object: key, label: object.plural, results });
+    }
+    return { groups };
+  });
+  void isUuid; void tableOf;
+}

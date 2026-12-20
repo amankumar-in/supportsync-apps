@@ -1,0 +1,53 @@
+// The standard roles every new agency starts with (from the product scope: 12 roles, of which the
+// member, proxy and SupportSync operator are not staff roles inside an agency). Agencies can change
+// these and add their own in Setup > Roles.
+import { allObjects } from './registry.js';
+import { specialPermissions } from './permissions.js';
+
+type Level = 'none' | 'view' | 'edit' | 'full';
+const actionsFor: Record<Level, string[]> = { none: [], view: ['view'], edit: ['view', 'create', 'edit'], full: ['view', 'create', 'edit', 'delete'] };
+
+interface RoleTemplate {
+  key: string; name: string; description: string; recordAccess: 'own' | 'team' | 'all';
+  /** Access by navigation group, with exceptions per record type. */
+  groups: Record<string, Level>; objects?: Record<string, Level>; special: string[];
+}
+
+const clinicalGroups = { crm: 'edit', care: 'edit', work: 'full', clinical: 'edit', scheduling: 'full', documents: 'edit', billing: 'none', compliance: 'edit', workforce: 'view', setup: 'view', exchange: 'none', messaging: 'full', reports: 'view' } as const;
+
+export const roleTemplates: RoleTemplate[] = [
+  { key: 'agency_admin', name: 'Agency Admin', description: 'Manages users, roles, settings, payers and customisation. Sees everything.', recordAccess: 'all',
+    groups: { crm: 'full', care: 'full', work: 'full', clinical: 'full', scheduling: 'full', documents: 'full', billing: 'full', compliance: 'full', workforce: 'full', setup: 'full', exchange: 'full', messaging: 'full', reports: 'full' },
+    special: specialPermissions.map((p) => p.key) },
+  { key: 'supervisor', name: 'Supervisor', description: 'Assigns work, reviews and approves assessments, care plans and closures, co-signs notes.', recordAccess: 'all',
+    groups: { ...clinicalGroups, care: 'full', clinical: 'full', workforce: 'edit', billing: 'view', exchange: 'view' },
+    special: ['phi.sensitive', 'phi.break_glass', 'data.export', 'data.bulk_edit', 'data.restore', 'notes.sign', 'notes.cosign', 'notes.amend_signed', 'eligibility.run', 'reports.view', 'reports.build', 'audit.view'] },
+  { key: 'care_manager', name: 'Care Manager', description: 'Owns cases: outreach, assessment, care plan, notes, tasks, referrals out and closure requests.', recordAccess: 'team',
+    groups: clinicalGroups, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit' }, special: ['notes.sign', 'notes.amend_signed', 'eligibility.run', 'reports.view'] },
+  { key: 'intake_coordinator', name: 'Intake Coordinator', description: 'Receives referrals, checks for duplicates and eligibility, opens cases and collects first consents.', recordAccess: 'all',
+    groups: { ...clinicalGroups, clinical: 'view' }, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit' }, special: ['eligibility.run', 'notes.sign', 'reports.view', 'data.import'] },
+  { key: 'clinician', name: 'Clinician', description: 'Clinical parts of assessments, screening tools, care plan review. Holds access to sensitive records by default.', recordAccess: 'team',
+    groups: { ...clinicalGroups, clinical: 'full' }, objects: { payer: 'view', coverage: 'view' }, special: ['phi.sensitive', 'notes.sign', 'notes.cosign', 'notes.amend_signed', 'reports.view'] },
+  { key: 'billing_specialist', name: 'Billing Specialist', description: 'Prepares, checks and sends claims, posts payments, works denials. Sees billing facts, not clinical narrative.', recordAccess: 'all',
+    groups: { crm: 'view', care: 'view', work: 'full', clinical: 'none', scheduling: 'view', documents: 'view', billing: 'full', compliance: 'none', workforce: 'view', setup: 'view', exchange: 'edit', messaging: 'edit', reports: 'view' },
+    objects: { note: 'none', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', member_contact: 'none' }, special: ['billing.submit', 'billing.post', 'eligibility.run', 'data.export', 'reports.view', 'reports.build'] },
+  { key: 'privacy_officer', name: 'Privacy Officer', description: 'Approves sensitive access and helper grants, handles records requests, disclosures and incidents, reviews the audit trail.', recordAccess: 'all',
+    groups: { crm: 'view', care: 'view', work: 'full', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'none', compliance: 'full', workforce: 'view', setup: 'view', exchange: 'none', messaging: 'edit', reports: 'view' },
+    objects: { member_contact: 'full' }, special: ['phi.sensitive', 'phi.break_glass', 'audit.view', 'data.export', 'data.restore', 'reports.view'] },
+  { key: 'trainee', name: 'Trainee', description: 'Supervised. Works only assigned members; every note waits for a supervisor’s co-signature. No export or billing.', recordAccess: 'own',
+    groups: { crm: 'view', care: 'edit', work: 'edit', clinical: 'edit', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'view', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'none' }, special: [] },
+  { key: 'auditor', name: 'Auditor (read-only)', description: 'Time-limited read-only access for outside reviewers.', recordAccess: 'all',
+    groups: { crm: 'view', care: 'view', work: 'view', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'view', compliance: 'view', workforce: 'view', setup: 'view', exchange: 'view', messaging: 'none', reports: 'view' }, special: ['audit.view', 'reports.view'] },
+  { key: 'outreach_marketing', name: 'Community Relations', description: 'Builds referral partnerships: organizations, contacts, leads, opportunities and campaigns. No member records.', recordAccess: 'all',
+    groups: { crm: 'full', care: 'none', work: 'full', clinical: 'none', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'none', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'view' },
+    objects: { program: 'view', referral: 'view' }, special: ['data.import', 'data.export', 'reports.view', 'reports.build'] },
+];
+
+export function permissionsFor(template: RoleTemplate): string[] {
+  const out = new Set<string>(template.special);
+  for (const object of allObjects()) {
+    const level = template.objects?.[object.key] ?? template.groups[object.group] ?? 'none';
+    for (const action of actionsFor[level]) out.add(`${object.key}.${action}`);
+  }
+  return [...out];
+}

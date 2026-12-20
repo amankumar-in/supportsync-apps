@@ -1,0 +1,79 @@
+import { fromNodeHeaders } from 'better-auth/node';
+import type { FastifyRequest } from 'fastify';
+import { auth } from '../auth/auth.js';
+import { query } from '../db/client.js';
+import { forbidden, HttpError, unauthenticated } from './errors.js';
+
+export interface SessionUser { id: string; name: string; email: string; image?: string | null }
+
+export interface AgencyRow {
+  id: string; name: string; slug: string; legal_name: string | null; npi: string | null; tax_id: string | null;
+  timezone: string; phone: string | null; address: Record<string, string> | null;
+  branding: { primaryColor?: string; logoUrl?: string; appName?: string }; settings: Record<string, unknown>; status: string;
+}
+
+export interface Ctx {
+  user: SessionUser;
+  agency: AgencyRow;
+  membership: { id: string; role_id: string; team_id: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
+  role: { id: string; key: string; name: string; record_access: 'own' | 'team' | 'all' };
+  permissions: Set<string>;
+  can: (permission: string) => boolean;
+  ip: string;
+  userAgent: string;
+}
+
+export const AGENCY_HEADER = 'x-agency-id';
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUuid = (value: unknown): value is string => typeof value === 'string' && uuidPattern.test(value);
+
+export async function requireUser(request: FastifyRequest): Promise<SessionUser> {
+  const result = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+  if (!result) throw unauthenticated();
+  return result.user;
+}
+
+/** The signed-in person's access inside one agency. The web app names the agency in the x-agency-id header. */
+export async function requireMember(request: FastifyRequest): Promise<Ctx> {
+  const user = await requireUser(request);
+  const fromQuery = (request.query as Record<string, unknown> | undefined)?.agency;
+  const header = request.headers[AGENCY_HEADER] ?? (typeof fromQuery === 'string' ? fromQuery : undefined);
+  const agencyId = isUuid(header) ? header : undefined;
+
+  const rows = await query<Record<string, unknown>>(
+    `select m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences,
+            r.key as r_key, r.name as r_name, r.record_access, r.permissions, row_to_json(a) as agency
+       from membership m join role r on r.id = m.role_id join agency a on a.id = m.agency_id
+      where m.user_id = $1 and m.status = 'active' ${agencyId ? 'and m.agency_id = $2' : ''}
+      order by m.created_at asc limit 1`,
+    agencyId ? [user.id, agencyId] : [user.id],
+  );
+  const row = rows[0];
+  if (!row) {
+    throw agencyId ? forbidden('You are not a member of this agency.') : new HttpError(403, 'no_agency', 'Your account is not linked to an agency yet.');
+  }
+  const agency = row.agency as AgencyRow;
+  if (agency.status === 'suspended') throw new HttpError(403, 'agency_suspended', 'This agency’s access is paused. Contact SupportSync.');
+  const permissions = new Set(row.permissions as string[]);
+  return {
+    user,
+    agency,
+    membership: { id: row.m_id as string, role_id: row.role_id as string, team_id: row.team_id as string | null, title: row.title as string | null, credentials: row.credentials as string | null, preferences: (row.preferences ?? {}) as Record<string, unknown> },
+    role: { id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, record_access: row.record_access as 'own' | 'team' | 'all' },
+    permissions,
+    can: (permission) => permissions.has(permission),
+    ip: request.ip,
+    userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300),
+  };
+}
+
+export function assertCan(ctx: Ctx, permission: string): void {
+  if (!ctx.permissions.has(permission)) throw forbidden();
+}
+
+export async function requirePlatformAdmin(request: FastifyRequest): Promise<SessionUser> {
+  const user = await requireUser(request);
+  const rows = await query(`select 1 from platform_admin where user_id = $1`, [user.id]);
+  if (!rows.length) throw forbidden('This area is for SupportSync staff.');
+  return user;
+}

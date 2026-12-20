@@ -1,0 +1,127 @@
+// The building blocks every record type (object) is described with. One definition drives the
+// database table, validation, the API, list pages, record pages, forms, filters, import/export,
+// audit history and what an agency can customise in Setup.
+
+export type FieldType =
+  | 'text' | 'textarea' | 'richtext' | 'number' | 'currency' | 'percent'
+  | 'date' | 'datetime' | 'time' | 'boolean'
+  | 'picklist' | 'multipicklist' | 'tags'
+  | 'lookup' | 'user' | 'email' | 'phone' | 'url' | 'json' | 'autonumber';
+
+export interface FieldDef {
+  key: string;
+  label: string;
+  type: FieldType;
+  required?: boolean;
+  /** Key of the dropdown list (see platform/picklists.ts) for picklist and multipicklist fields. */
+  picklist?: string;
+  /** Record type a lookup points to. */
+  ref?: string;
+  help?: string;
+  placeholder?: string;
+  /** Hidden from people without the "See sensitive information" permission; every view is audited. */
+  sensitive?: boolean;
+  /** Set by the system, not editable in forms. */
+  readOnly?: boolean;
+  default?: unknown;
+  unique?: boolean;
+  searchable?: boolean;
+  maxLength?: number;
+  min?: number;
+  max?: number;
+  /** Input mask or validation: ssn, npi, cin (Medi-Cal Client Index Number), zip, state, icd10, hcpcs, mbi. */
+  format?: 'ssn' | 'npi' | 'cin' | 'zip' | 'state' | 'icd10' | 'hcpcs' | 'mbi' | 'ein';
+  /** Show this field only when another field has one of these values. */
+  visibleWhen?: { field: string; in: unknown[] };
+  /** Agency-added field (stored in the record's custom column). */
+  custom?: boolean;
+}
+
+export interface SectionDef {
+  key: string;
+  label: string;
+  columns?: 1 | 2 | 3 | 4;
+  fields: string[];
+  collapsed?: boolean;
+}
+
+export interface RelatedDef {
+  object: string;
+  /** Lookup field on the related object that points back to this record. */
+  field: string;
+  label?: string;
+  columns?: string[];
+}
+
+export interface RecordRow {
+  id: string;
+  agency_id: string;
+  owner_id: string | null;
+  created_at: string;
+  created_by: string | null;
+  updated_at: string;
+  updated_by: string | null;
+  deleted_at: string | null;
+  custom: Record<string, unknown>;
+  [field: string]: unknown;
+}
+
+export interface HookContext {
+  agencyId: string;
+  userId: string;
+  userName: string;
+  /** Run SQL inside the same transaction as the save. */
+  query: <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>;
+}
+
+export interface ObjectHooks {
+  /** Change or reject a record before it is saved. Throw badRequest(...) to stop the save. */
+  beforeSave?: (ctx: HookContext, next: Record<string, unknown>, existing: RecordRow | null) => Promise<void> | void;
+  afterSave?: (ctx: HookContext, saved: RecordRow, existing: RecordRow | null) => Promise<void> | void;
+}
+
+export interface ObjectDef {
+  key: string;
+  label: string;
+  plural: string;
+  description?: string;
+  /** Navigation group this record type is listed under. */
+  group: string;
+  icon?: string;
+  /** Field shown as the record's name, or a template such as "{last_name}, {first_name}". */
+  nameField?: string;
+  nameTemplate?: string;
+  fields: FieldDef[];
+  sections: SectionDef[];
+  listColumns: string[];
+  related?: RelatedDef[];
+  /** Picklist field shown as a progress path on the record and used for board (kanban) columns. */
+  stageField?: string;
+  /** Date or datetime field used by the calendar view of the list. */
+  dateField?: string;
+  /** Prefix for the automatic record number (field "number"), e.g. REF gives REF-000123. */
+  numberPrefix?: string;
+  /** Contains protected health information: views are audited. */
+  phi?: boolean;
+  /** Hide from the main navigation (reached from a parent record or a dedicated screen). */
+  hidden?: boolean;
+  /** Dedicated screen that replaces the generic list page, e.g. "/calendar". */
+  route?: string;
+  hooks?: ObjectHooks;
+  defaultSort?: { field: string; dir: 'asc' | 'desc' };
+}
+
+export interface PicklistOption {
+  value: string;
+  label: string;
+  color?: string;
+  active?: boolean;
+  /** For stage lists: this value ends the process (won/lost/closed). */
+  closed?: boolean;
+}
+
+export interface Filter {
+  field: string;
+  op: 'eq' | 'ne' | 'contains' | 'not_contains' | 'starts_with' | 'in' | 'not_in' | 'gt' | 'gte' | 'lt' | 'lte' | 'between' | 'is_empty' | 'is_not_empty' | 'relative';
+  value?: unknown;
+}

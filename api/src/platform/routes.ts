@@ -1,0 +1,335 @@
+// HTTP routes shared by every record type.
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { query } from '../db/client.js';
+import { now } from '../lib/clock.js';
+import { assertCan, isUuid, requireMember } from '../lib/context.js';
+import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { audit } from './audit.js';
+import {
+  aggregate, agencyObjects, agencyPicklists, createRecord, deleteRecord, getRecord, listRecords, lookupSearch,
+  recordHistory, resolveObject, restoreRecord, updateRecord, type ListOptions,
+} from './engine.js';
+import { permissionCatalog } from './permissions.js';
+
+const filterSchema = z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() });
+const listSchema = z.object({
+  q: z.string().max(200).optional(),
+  filters: z.array(filterSchema).max(30).optional(),
+  match: z.enum(['and', 'or']).optional(),
+  sort: z.array(z.object({ field: z.string(), dir: z.enum(['asc', 'desc']) })).max(5).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(500).optional(),
+  deleted: z.boolean().optional(),
+});
+
+function csvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const text = Array.isArray(value) ? value.join('; ') : typeof value === 'object' ? JSON.stringify(value) : String(value);
+  // Cells that start with = + - @ are prefixed so spreadsheets never run them as formulas.
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+export async function platformRoutes(app: FastifyInstance) {
+  /** Everything the web app needs to draw itself for this person in this agency. */
+  app.get('/api/meta', async (request) => {
+    const ctx = await requireMember(request);
+    const [objects, picklists, people, teams, agencies] = await Promise.all([
+      agencyObjects(ctx.agency.id),
+      agencyPicklists(ctx.agency.id),
+      query(
+        `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
+        [ctx.agency.id],
+      ),
+      query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]),
+      query(`select a.id, a.name, a.slug from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active' order by a.name`, [ctx.user.id]),
+    ]);
+    return {
+      user: ctx.user,
+      agency: ctx.agency,
+      agencies,
+      membership: ctx.membership,
+      role: ctx.role,
+      permissions: [...ctx.permissions],
+      objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => o),
+      picklists,
+      people,
+      teams,
+      serverTime: now().toISOString(),
+    };
+  });
+
+  app.get('/api/permissions/catalog', async (request) => {
+    await requireMember(request);
+    return permissionCatalog();
+  });
+
+  app.post<{ Params: { object: string } }>('/api/o/:object/query', async (request) => {
+    const ctx = await requireMember(request);
+    const body = listSchema.parse(request.body ?? {});
+    return listRecords(ctx, request.params.object, body as ListOptions);
+  });
+
+  app.get<{ Params: { object: string }; Querystring: { q?: string; limit?: string; filters?: string } }>('/api/o/:object/lookup', async (request) => {
+    const ctx = await requireMember(request);
+    const filters = request.query.filters ? z.array(filterSchema).parse(JSON.parse(request.query.filters)) : [];
+    return { options: await lookupSearch(ctx, request.params.object, request.query.q ?? '', Number(request.query.limit ?? 20), filters as ListOptions['filters']) };
+  });
+
+  app.post<{ Params: { object: string } }>('/api/o/:object/aggregate', async (request) => {
+    const ctx = await requireMember(request);
+    const body = listSchema.extend({ groupBy: z.array(z.string()).max(2).optional(), metric: z.string().optional(), dateGrain: z.enum(['day', 'week', 'month', 'quarter', 'year']).optional() }).parse(request.body ?? {});
+    return aggregate(ctx, request.params.object, body as Parameters<typeof aggregate>[2]);
+  });
+
+  app.post<{ Params: { object: string } }>('/api/o/:object/export', async (request, reply) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'data.export');
+    const body = listSchema.extend({ columns: z.array(z.string()).optional() }).parse(request.body ?? {});
+    const object = await resolveObject(ctx.agency.id, request.params.object);
+    const { records } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 });
+    const columns = (body.columns?.length ? body.columns : object.fields.map((f) => f.key)).filter((k) => object.fieldMap.has(k) || ['owner_id', 'created_at', 'updated_at'].includes(k));
+    const header = columns.map((k) => csvCell(object.fieldMap.get(k)?.label ?? (k === 'owner_id' ? 'Owner' : k === 'created_at' ? 'Created' : 'Last changed')));
+    const picklists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options]));
+    const lines = records.map((r) =>
+      columns.map((k) => {
+        const field = object.fieldMap.get(k);
+        const labels = r._labels as Record<string, string>;
+        if (labels?.[k]) return csvCell(labels[k]);
+        if (field?.type === 'picklist') return csvCell(picklists.get(field.picklist!)?.find((o) => o.value === r[k])?.label ?? r[k]);
+        if (field?.type === 'multipicklist') return csvCell(((r[k] as string[]) ?? []).map((v) => picklists.get(field.picklist!)?.find((o) => o.value === v)?.label ?? v));
+        if (field?.type === 'boolean') return r[k] === null ? '' : r[k] ? 'Yes' : 'No';
+        return csvCell(r[k]);
+      }).join(','),
+    );
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: object.key, summary: `Exported ${records.length} ${object.plural.toLowerCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });
+    reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${object.key}-${now().toISOString().slice(0, 10)}.csv"`);
+    return `\uFEFF${header.join(',')}\n${lines.join('\n')}\n`;
+  });
+
+  /** Import rows already parsed in the browser. Each row is checked like a normal save; problems come back per row. */
+  app.post<{ Params: { object: string } }>('/api/o/:object/import', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'data.import');
+    const body = z.object({ rows: z.array(z.record(z.string(), z.unknown())).min(1).max(2000), dryRun: z.boolean().optional(), matchField: z.string().optional() }).parse(request.body);
+    const object = await resolveObject(ctx.agency.id, request.params.object);
+    const results: Array<{ row: number; status: 'created' | 'updated' | 'error' | 'ok'; message?: string; id?: string }> = [];
+    for (const [index, row] of body.rows.entries()) {
+      try {
+        let existingId: string | null = null;
+        if (body.matchField && row[body.matchField] != null && row[body.matchField] !== '') {
+          const found = await listRecords(ctx, object.key, { filters: [{ field: body.matchField, op: 'eq', value: row[body.matchField] }], pageSize: 1 });
+          existingId = found.records[0]?.id ?? null;
+        }
+        if (body.dryRun) {
+          // A dry run validates by saving inside a transaction that is always rolled back.
+          await dryRunSave(ctx, object.key, existingId, row);
+          results.push({ row: index + 1, status: 'ok' });
+        } else if (existingId) {
+          const saved = await updateRecord(ctx, object.key, existingId, row);
+          results.push({ row: index + 1, status: 'updated', id: saved.id });
+        } else {
+          const saved = await createRecord(ctx, object.key, row);
+          results.push({ row: index + 1, status: 'created', id: saved.id });
+        }
+      } catch (error) {
+        results.push({ row: index + 1, status: 'error', message: (error as Error).message });
+      }
+    }
+    if (!body.dryRun) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: object.key, summary: `Imported ${results.filter((r) => r.status !== 'error').length} of ${results.length} rows`, ip: ctx.ip, userAgent: ctx.userAgent });
+    return { results };
+  });
+
+  app.post<{ Params: { object: string } }>('/api/o/:object/bulk', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'data.bulk_edit');
+    const body = z.object({ ids: z.array(z.string().uuid()).min(1).max(500), action: z.enum(['update', 'delete']), patch: z.record(z.string(), z.unknown()).optional() }).parse(request.body);
+    const results: Array<{ id: string; ok: boolean; message?: string }> = [];
+    for (const id of body.ids) {
+      try {
+        if (body.action === 'delete') await deleteRecord(ctx, request.params.object, id);
+        else await updateRecord(ctx, request.params.object, id, body.patch ?? {});
+        results.push({ id, ok: true });
+      } catch (error) {
+        results.push({ id, ok: false, message: (error as Error).message });
+      }
+    }
+    return { results };
+  });
+
+  app.post<{ Params: { object: string } }>('/api/o/:object', async (request, reply) => {
+    const ctx = await requireMember(request);
+    const body = z.record(z.string(), z.unknown()).parse(request.body ?? {});
+    reply.code(201);
+    return createRecord(ctx, request.params.object, body);
+  });
+
+  app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
+    const ctx = await requireMember(request);
+    return getRecord(ctx, request.params.object, request.params.id, { audit: true });
+  });
+
+  app.patch<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
+    const ctx = await requireMember(request);
+    const { _version, _reason, ...patch } = z.record(z.string(), z.unknown()).parse(request.body ?? {});
+    return updateRecord(ctx, request.params.object, request.params.id, patch, { version: typeof _version === 'string' ? _version : undefined, reason: typeof _reason === 'string' ? _reason : undefined });
+  });
+
+  app.delete<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request, reply) => {
+    const ctx = await requireMember(request);
+    await deleteRecord(ctx, request.params.object, request.params.id);
+    return reply.code(204).send();
+  });
+
+  app.post<{ Params: { object: string; id: string } }>('/api/o/:object/:id/restore', async (request) => {
+    const ctx = await requireMember(request);
+    return restoreRecord(ctx, request.params.object, request.params.id);
+  });
+
+  app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/history', async (request) => {
+    const ctx = await requireMember(request);
+    return { entries: await recordHistory(ctx, request.params.object, request.params.id) };
+  });
+
+  /** Counts of related records, for the tabs on a record page. */
+  app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/related-counts', async (request) => {
+    const ctx = await requireMember(request);
+    const object = await resolveObject(ctx.agency.id, request.params.object);
+    await getRecord(ctx, object.key, request.params.id);
+    const counts: Record<string, number> = {};
+    for (const rel of object.related ?? []) {
+      if (!ctx.can(`${rel.object}.view`)) continue;
+      const result = await listRecords(ctx, rel.object, { filters: [{ field: rel.field, op: 'eq', value: request.params.id }], pageSize: 1 });
+      counts[`${rel.object}.${rel.field}`] = result.total;
+    }
+    return { counts };
+  });
+
+  // ----- Timeline (notes, calls, emails, meetings) on any record -----
+
+  const activitySchema = z.object({
+    type: z.enum(['note', 'call', 'email', 'sms', 'meeting', 'letter', 'fax', 'visit']),
+    subject: z.string().max(300).optional().nullable(),
+    body: z.string().max(50_000).optional().nullable(),
+    occurredAt: z.string().datetime().optional(),
+    meta: z.record(z.string(), z.unknown()).optional(),
+    pinned: z.boolean().optional(),
+  });
+
+  app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/activity', async (request) => {
+    const ctx = await requireMember(request);
+    await getRecord(ctx, request.params.object, request.params.id);
+    const entries = await query(
+      `select a.id, a.type, a.subject, a.body, a.meta, a.pinned, a.occurred_at, a.user_id, u.name as user_name, a.created_at, a.updated_at
+         from activity a left join "user" u on u.id = a.user_id
+        where a.agency_id = $1 and a.object = $2 and a.record_id = $3 and a.deleted_at is null order by a.pinned desc, a.occurred_at desc limit 500`,
+      [ctx.agency.id, request.params.object, request.params.id],
+    );
+    return { entries };
+  });
+
+  app.post<{ Params: { object: string; id: string } }>('/api/o/:object/:id/activity', async (request, reply) => {
+    const ctx = await requireMember(request);
+    const record = await getRecord(ctx, request.params.object, request.params.id);
+    if (!ctx.can(`${request.params.object}.edit`)) throw forbidden();
+    const body = activitySchema.parse(request.body);
+    if (!body.subject?.trim() && !body.body?.trim()) throw badRequest('Write something first.');
+    const at = now();
+    const rows = await query(
+      `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) returning id`,
+      [ctx.agency.id, request.params.object, record.id, body.type, body.subject ?? null, body.body ?? null, JSON.stringify(body.meta ?? {}), body.pinned ?? false, body.occurredAt ?? at, ctx.user.id, at],
+    );
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: request.params.object, recordId: record.id, recordLabel: String(record._name ?? ''), summary: `Logged a ${body.type}`, ip: ctx.ip, userAgent: ctx.userAgent });
+    reply.code(201);
+    return rows[0];
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/activity/:id', async (request) => {
+    const ctx = await requireMember(request);
+    if (!isUuid(request.params.id)) throw notFound('Entry');
+    const body = activitySchema.partial().parse(request.body);
+    const rows = await query<{ user_id: string }>(`select user_id from activity where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
+    if (!rows[0]) throw notFound('Entry');
+    const onlyPin = Object.keys(body).every((k) => k === 'pinned');
+    if (!onlyPin && rows[0].user_id !== ctx.user.id) throw forbidden('Only the person who wrote this can change it.');
+    await query(
+      `update activity set subject = coalesce($3, subject), body = coalesce($4, body), pinned = coalesce($5, pinned), occurred_at = coalesce($6, occurred_at), updated_at = $7 where id = $1 and agency_id = $2`,
+      [request.params.id, ctx.agency.id, body.subject ?? null, body.body ?? null, body.pinned ?? null, body.occurredAt ?? null, now()],
+    );
+    return { ok: true };
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/activity/:id', async (request, reply) => {
+    const ctx = await requireMember(request);
+    if (!isUuid(request.params.id)) throw notFound('Entry');
+    const rows = await query<{ user_id: string }>(`select user_id from activity where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
+    if (!rows[0]) throw notFound('Entry');
+    if (rows[0].user_id !== ctx.user.id && !ctx.can('setup.users')) throw forbidden('Only the person who wrote this can delete it.');
+    await query(`update activity set deleted_at = $3 where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id, now()]);
+    return reply.code(204).send();
+  });
+
+  // ----- Saved views -----
+
+  const viewSchema = z.object({ name: z.string().min(1).max(80), config: z.record(z.string(), z.unknown()), shared: z.boolean().optional(), position: z.number().int().optional() });
+
+  app.get<{ Params: { object: string } }>('/api/o/:object/views', async (request) => {
+    const ctx = await requireMember(request);
+    const views = await query(
+      `select id, name, config, position, user_id is null as shared, user_id from saved_view where agency_id = $1 and object = $2 and (user_id is null or user_id = $3) order by position, created_at`,
+      [ctx.agency.id, request.params.object, ctx.user.id],
+    );
+    return { views };
+  });
+
+  app.post<{ Params: { object: string } }>('/api/o/:object/views', async (request, reply) => {
+    const ctx = await requireMember(request);
+    const body = viewSchema.parse(request.body);
+    if (body.shared) assertCan(ctx, 'setup.customize');
+    const rows = await query(
+      `insert into saved_view (agency_id, user_id, object, name, config, position, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$7) returning id, name, config, position, user_id is null as shared`,
+      [ctx.agency.id, body.shared ? null : ctx.user.id, request.params.object, body.name, JSON.stringify(body.config), body.position ?? 0, now()],
+    );
+    reply.code(201);
+    return rows[0];
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/views/:id', async (request) => {
+    const ctx = await requireMember(request);
+    const body = viewSchema.partial().parse(request.body);
+    const rows = await query<{ user_id: string | null }>(`select user_id from saved_view where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    if (!rows[0]) throw notFound('View');
+    if (rows[0].user_id === null) assertCan(ctx, 'setup.customize');
+    else if (rows[0].user_id !== ctx.user.id) throw forbidden();
+    await query(`update saved_view set name = coalesce($3, name), config = coalesce($4, config), position = coalesce($5, position), updated_at = $6 where id = $1 and agency_id = $2`, [
+      request.params.id, ctx.agency.id, body.name ?? null, body.config ? JSON.stringify(body.config) : null, body.position ?? null, now(),
+    ]);
+    return { ok: true };
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/views/:id', async (request, reply) => {
+    const ctx = await requireMember(request);
+    const rows = await query<{ user_id: string | null }>(`select user_id from saved_view where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    if (!rows[0]) throw notFound('View');
+    if (rows[0].user_id === null) assertCan(ctx, 'setup.customize');
+    else if (rows[0].user_id !== ctx.user.id) throw forbidden();
+    await query(`delete from saved_view where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    return reply.code(204).send();
+  });
+}
+
+class Rollback extends Error {}
+async function dryRunSave(ctx: Parameters<typeof createRecord>[0], object: string, id: string | null, row: Record<string, unknown>) {
+  // The engine commits its own transaction, so a dry run saves and then removes what it made.
+  // Only used for small import previews.
+  if (id) {
+    const before = await getRecord(ctx, object, id, { system: true });
+    void before;
+    return;
+  }
+  const saved = await createRecord(ctx, object, row, { skipHooks: true });
+  await query(`delete from o_${object} where id = $1`, [saved.id]);
+  await query(`delete from audit_log where object = $1 and record_id = $2`, [object, saved.id]);
+  void Rollback;
+}

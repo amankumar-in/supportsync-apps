@@ -1,0 +1,819 @@
+// The record engine: one implementation of list, search, filter, read, create, change, delete,
+// restore, bulk change and totals for every record type, with validation, permissions, record
+// access (own / team / all), masking of sensitive fields and a full audit trail.
+import { query, transaction } from '../db/client.js';
+import { now } from '../lib/clock.js';
+import type { Ctx } from '../lib/context.js';
+import { isUuid } from '../lib/context.js';
+import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
+import { audit } from './audit.js';
+import { tableOf } from './ddl.js';
+import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
+import type { FieldDef, Filter, HookContext, ObjectDef, PicklistOption, RecordRow, SectionDef } from './types.js';
+
+// ---------- An agency's version of each record type ----------
+
+export interface ObjectConfig {
+  label?: string;
+  plural?: string;
+  fieldLabels?: Record<string, string>;
+  fieldHelp?: Record<string, string>;
+  hiddenFields?: string[];
+  requiredFields?: string[];
+  sections?: SectionDef[];
+  listColumns?: string[];
+}
+
+export interface ResolvedObject extends Omit<ObjectDef, 'hooks'> {
+  base: ObjectDef;
+  fieldMap: Map<string, FieldDef>;
+  locked: boolean;
+}
+
+const cache = new Map<string, { objects: Map<string, ResolvedObject>; picklists: Map<string, PicklistOption[]> }>();
+export const invalidateAgencySetup = (agencyId: string) => cache.delete(agencyId);
+
+async function loadAgencySetup(agencyId: string) {
+  const hit = cache.get(agencyId);
+  if (hit) return hit;
+  const [customFields, overrides, picklistOverrides] = await Promise.all([
+    query<{ object: string; key: string; label: string; type: FieldDef['type']; config: Record<string, unknown>; section: string | null; position: number }>(
+      `select object, key, label, type, config, section, position from custom_field where agency_id = $1 and active order by position, created_at`,
+      [agencyId],
+    ),
+    query<{ object: string; config: ObjectConfig }>(`select object, config from object_override where agency_id = $1`, [agencyId]),
+    query<{ key: string; options: PicklistOption[] }>(`select key, options from picklist_override where agency_id = $1`, [agencyId]),
+  ]);
+
+  const picklists = new Map<string, PicklistOption[]>();
+  for (const list of allPicklists()) picklists.set(list.key, list.options);
+  for (const o of picklistOverrides) picklists.set(o.key, o.options);
+
+  const objects = new Map<string, ResolvedObject>();
+  for (const def of allObjects()) {
+    const config = overrides.find((o) => o.object === def.key)?.config ?? {};
+    const hidden = new Set(config.hiddenFields ?? []);
+    const required = new Set(config.requiredFields ?? []);
+    const fields: FieldDef[] = def.fields.map((f) => ({
+      ...f,
+      label: config.fieldLabels?.[f.key] ?? f.label,
+      help: config.fieldHelp?.[f.key] ?? f.help,
+      required: f.required || required.has(f.key),
+    }));
+    const custom = customFields.filter((c) => c.object === def.key);
+    for (const c of custom) {
+      fields.push({
+        key: c.key,
+        label: c.label,
+        type: c.type,
+        custom: true,
+        required: Boolean(c.config.required) || required.has(c.key),
+        picklist: typeof c.config.picklist === 'string' ? c.config.picklist : undefined,
+        ref: typeof c.config.ref === 'string' ? c.config.ref : undefined,
+        help: typeof c.config.help === 'string' ? c.config.help : undefined,
+        sensitive: Boolean(c.config.sensitive),
+        searchable: c.type === 'text',
+      });
+    }
+    const visibleFields = fields.filter((f) => !hidden.has(f.key) || f.required);
+    const known = new Set(visibleFields.map((f) => f.key));
+    let sections = (config.sections ?? def.sections).map((s) => ({ ...s, fields: s.fields.filter((k) => known.has(k) || ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'].includes(k)) }));
+    // Custom fields not placed on the layout yet land in their chosen section or an "Additional information" section.
+    const placed = new Set(sections.flatMap((s) => s.fields));
+    const unplaced = custom.filter((c) => known.has(c.key) && !placed.has(c.key));
+    if (unplaced.length) {
+      sections = sections.map((s) => ({ ...s, fields: [...s.fields, ...unplaced.filter((c) => c.section === s.key).map((c) => c.key)] }));
+      const rest = unplaced.filter((c) => !sections.some((s) => s.key === c.section));
+      if (rest.length) sections.push({ key: 'additional', label: 'Additional information', columns: 2, fields: rest.map((c) => c.key) });
+    }
+    const { hooks: _hooks, ...plain } = def;
+    objects.set(def.key, {
+      ...plain,
+      label: config.label ?? def.label,
+      plural: config.plural ?? def.plural,
+      fields: visibleFields,
+      sections,
+      listColumns: (config.listColumns ?? def.listColumns).filter((k) => known.has(k) || k === 'owner_id' || k === 'created_at' || k === 'updated_at'),
+      base: def,
+      fieldMap: new Map(fields.map((f) => [f.key, f])),
+      locked: false,
+    });
+  }
+  const setup = { objects, picklists };
+  cache.set(agencyId, setup);
+  return setup;
+}
+
+export async function resolveObject(agencyId: string, key: string): Promise<ResolvedObject> {
+  const setup = await loadAgencySetup(agencyId);
+  const object = setup.objects.get(key);
+  if (!object) throw notFound('Record type');
+  return object;
+}
+
+export async function agencyObjects(agencyId: string) {
+  return [...(await loadAgencySetup(agencyId)).objects.values()];
+}
+
+export async function agencyPicklists(agencyId: string) {
+  const setup = await loadAgencySetup(agencyId);
+  return allPicklists().map((list) => ({ key: list.key, label: list.label, locked: Boolean(list.locked), options: setup.picklists.get(list.key) ?? list.options }));
+}
+
+async function picklistOptions(agencyId: string, key: string): Promise<PicklistOption[]> {
+  return (await loadAgencySetup(agencyId)).picklists.get(key) ?? getPicklist(key)?.options ?? [];
+}
+
+// ---------- SQL helpers ----------
+
+const SYSTEM_FIELDS: Record<string, FieldDef> = {
+  id: { key: 'id', label: 'Record ID', type: 'text' },
+  owner_id: { key: 'owner_id', label: 'Owner', type: 'user' },
+  created_at: { key: 'created_at', label: 'Created', type: 'datetime' },
+  updated_at: { key: 'updated_at', label: 'Last changed', type: 'datetime' },
+  created_by: { key: 'created_by', label: 'Created by', type: 'user' },
+  updated_by: { key: 'updated_by', label: 'Last changed by', type: 'user' },
+};
+
+function fieldFor(object: ResolvedObject, key: string): FieldDef {
+  const field = object.fieldMap.get(key) ?? SYSTEM_FIELDS[key];
+  if (!field) throw badRequest(`Unknown field "${key}" on ${object.label}.`);
+  return field;
+}
+
+function columnExpr(field: FieldDef, alias = 't'): string {
+  if (!field.custom) return `${alias}."${field.key}"`;
+  const raw = `${alias}.custom->>'${field.key}'`;
+  switch (field.type) {
+    case 'number': case 'currency': case 'percent': return `(${raw})::numeric`;
+    case 'date': return `(${raw})::date`;
+    case 'datetime': return `(${raw})::timestamptz`;
+    case 'boolean': return `(${raw})::boolean`;
+    case 'lookup': return `(${raw})::uuid`;
+    case 'multipicklist': case 'tags': return `array(select jsonb_array_elements_text(coalesce(${alias}.custom->'${field.key}', '[]'::jsonb)))`;
+    default: return raw;
+  }
+}
+
+/** SQL for a record's display name. */
+export function nameExpr(def: ObjectDef, alias = 't'): string {
+  if (def.nameTemplate) {
+    const parts = def.nameTemplate.split(/(\{[a-z0-9_]+\})/).filter(Boolean).map((part) => {
+      const match = /^\{([a-z0-9_]+)\}$/.exec(part);
+      return match ? `coalesce(${alias}."${match[1]}"::text, '')` : `'${part.replace(/'/g, "''")}'`;
+    });
+    return `nullif(btrim(concat(${parts.join(', ')}), ' ,-·'), '')`;
+  }
+  if (def.nameField) return `${alias}."${def.nameField}"::text`;
+  return `${alias}.id::text`;
+}
+
+function todayIn(timezone: string, at = now()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+}
+const addDays = (date: string, days: number) => {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+/** Turns "this_week", "last_30_days" and so on into a start and end date (inclusive) in the agency's time zone. */
+export function relativeRange(token: string, timezone: string): [string | null, string | null] {
+  const today = todayIn(timezone);
+  const d = new Date(`${today}T00:00:00Z`);
+  const dow = d.getUTCDay();
+  const weekStart = addDays(today, -dow);
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const month = (offset: number): [string, string] => {
+    const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + offset, 1));
+    const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + offset + 1, 0));
+    return [start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)];
+  };
+  switch (token) {
+    case 'today': return [today, today];
+    case 'yesterday': return [addDays(today, -1), addDays(today, -1)];
+    case 'tomorrow': return [addDays(today, 1), addDays(today, 1)];
+    case 'this_week': return [weekStart, addDays(weekStart, 6)];
+    case 'last_week': return [addDays(weekStart, -7), addDays(weekStart, -1)];
+    case 'next_week': return [addDays(weekStart, 7), addDays(weekStart, 13)];
+    case 'this_month': return month(0);
+    case 'last_month': return month(-1);
+    case 'next_month': return month(1);
+    case 'this_quarter': { const q = Math.floor(d.getUTCMonth() / 3) * 3; return [new Date(Date.UTC(d.getUTCFullYear(), q, 1)).toISOString().slice(0, 10), new Date(Date.UTC(d.getUTCFullYear(), q + 3, 0)).toISOString().slice(0, 10)]; }
+    case 'this_year': return [`${today.slice(0, 4)}-01-01`, `${today.slice(0, 4)}-12-31`];
+    case 'last_year': return [`${Number(today.slice(0, 4)) - 1}-01-01`, `${Number(today.slice(0, 4)) - 1}-12-31`];
+    case 'last_7_days': return [addDays(today, -6), today];
+    case 'last_30_days': return [addDays(today, -29), today];
+    case 'last_90_days': return [addDays(today, -89), today];
+    case 'next_7_days': return [today, addDays(today, 6)];
+    case 'next_30_days': return [today, addDays(today, 29)];
+    case 'next_90_days': return [today, addDays(today, 89)];
+    case 'past': return [null, addDays(today, -1)];
+    case 'future': return [addDays(today, 1), null];
+    case 'month_to_date': return [monthStart, today];
+    default: throw badRequest(`Unknown date range "${token}".`);
+  }
+}
+
+class Sql {
+  params: unknown[] = [];
+  p(value: unknown): string {
+    this.params.push(value);
+    return `$${this.params.length}`;
+  }
+}
+
+function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] | 'relative' }, sql: Sql, ctx: Ctx): string {
+  const field = fieldFor(object, filter.field);
+  const col = columnExpr(field);
+  const isArray = field.type === 'multipicklist' || field.type === 'tags';
+  const isText = ['text', 'textarea', 'richtext', 'email', 'phone', 'url', 'autonumber', 'picklist', 'user'].includes(field.type);
+  let value = filter.value;
+  if (field.type === 'user' && value === 'me') value = ctx.user.id;
+  if (field.type === 'user' && Array.isArray(value)) value = value.map((v) => (v === 'me' ? ctx.user.id : v));
+  const isDate = field.type === 'date' || field.type === 'datetime';
+  const dateCol = field.type === 'datetime' ? `(${col} at time zone ${sql.p(ctx.agency.timezone)})::date` : col;
+
+  switch (filter.op) {
+    case 'is_empty':
+      return isArray ? `(${col} is null or cardinality(${col}) = 0)` : isText ? `(${col} is null or ${col} = '')` : `${col} is null`;
+    case 'is_not_empty':
+      return isArray ? `cardinality(${col}) > 0` : isText ? `(${col} is not null and ${col} <> '')` : `${col} is not null`;
+    case 'relative': {
+      if (!isDate) throw badRequest(`"${field.label}" is not a date.`);
+      const [from, to] = relativeRange(String(value), ctx.agency.timezone);
+      const parts = [];
+      if (from) parts.push(`${dateCol} >= ${sql.p(from)}::date`);
+      if (to) parts.push(`${dateCol} <= ${sql.p(to)}::date`);
+      return `(${parts.join(' and ')})`;
+    }
+    case 'between': {
+      const [from, to] = Array.isArray(value) ? value : [];
+      const target = isDate ? dateCol : col;
+      const parts = [];
+      if (from !== undefined && from !== null && from !== '') parts.push(`${target} >= ${sql.p(from)}`);
+      if (to !== undefined && to !== null && to !== '') parts.push(`${target} <= ${sql.p(to)}`);
+      return parts.length ? `(${parts.join(' and ')})` : 'true';
+    }
+    case 'in':
+    case 'not_in': {
+      const list = (Array.isArray(value) ? value : [value]).filter((v) => v !== undefined && v !== null && v !== '');
+      if (!list.length) return 'true';
+      if (isArray) return filter.op === 'in' ? `${col} && ${sql.p(list)}::text[]` : `not (coalesce(${col}, '{}') && ${sql.p(list)}::text[])`;
+      const cast = field.type === 'lookup' ? '::uuid[]' : field.type === 'boolean' ? '::boolean[]' : ['number', 'currency', 'percent'].includes(field.type) ? '::numeric[]' : '::text[]';
+      return filter.op === 'in' ? `${col} = any(${sql.p(list)}${cast})` : `(${col} is null or not (${col} = any(${sql.p(list)}${cast})))`;
+    }
+    case 'contains': return isArray ? `${sql.p(String(value))} = any(${col})` : `${col}::text ilike ${sql.p(`%${escapeLike(String(value))}%`)}`;
+    case 'not_contains': return isArray ? `not (${sql.p(String(value))} = any(coalesce(${col}, '{}')))` : `(${col} is null or ${col}::text not ilike ${sql.p(`%${escapeLike(String(value))}%`)})`;
+    case 'starts_with': return `${col}::text ilike ${sql.p(`${escapeLike(String(value))}%`)}`;
+    case 'eq':
+      if (value === null || value === undefined || value === '') return `${col} is null`;
+      if (isArray) return `${sql.p(String(value))} = any(${col})`;
+      return `${isDate ? dateCol : col} = ${sql.p(value)}`;
+    case 'ne':
+      if (value === null || value === undefined || value === '') return `${col} is not null`;
+      if (isArray) return `not (${sql.p(String(value))} = any(coalesce(${col}, '{}')))`;
+      return `(${col} is null or ${isDate ? dateCol : col} <> ${sql.p(value)})`;
+    case 'gt': return `${isDate ? dateCol : col} > ${sql.p(value)}`;
+    case 'gte': return `${isDate ? dateCol : col} >= ${sql.p(value)}`;
+    case 'lt': return `${isDate ? dateCol : col} < ${sql.p(value)}`;
+    case 'lte': return `${isDate ? dateCol : col} <= ${sql.p(value)}`;
+    default: throw badRequest(`Unknown filter "${String(filter.op)}".`);
+  }
+}
+
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+function accessSql(ctx: Ctx, sql: Sql): string | null {
+  if (ctx.role.record_access === 'all') return null;
+  const me = sql.p(ctx.user.id);
+  if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
+    return `(t.owner_id is null or t.owner_id = ${me} or t.created_by = ${me} or t.owner_id in (select user_id from membership where agency_id = ${sql.p(ctx.agency.id)} and team_id = ${sql.p(ctx.membership.team_id)}))`;
+  }
+  return `(t.owner_id = ${me} or t.created_by = ${me})`;
+}
+
+function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {
+  if (!ctx.can(`${object.key}.${action}`)) throw forbidden(`Your role does not allow you to ${action} ${object.plural.toLowerCase()}.`);
+}
+
+// ---------- Reading ----------
+
+export interface ListOptions {
+  q?: string;
+  filters?: Array<Filter & { op: Filter['op'] | 'relative' }>;
+  /** "and" (default) or "or" between the filters. */
+  match?: 'and' | 'or';
+  sort?: Array<{ field: string; dir: 'asc' | 'desc' }>;
+  page?: number;
+  pageSize?: number;
+  deleted?: boolean;
+  /** Skip the permission check (used by internal jobs acting for the system). */
+  system?: boolean;
+}
+
+function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: Sql): string {
+  const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, options.deleted ? 't.deleted_at is not null' : 't.deleted_at is null'];
+  const access = options.system ? null : accessSql(ctx, sql);
+  if (access) where.push(access);
+  const filters = (options.filters ?? []).map((f) => filterSql(object, f, sql, ctx));
+  if (filters.length) where.push(`(${filters.join(options.match === 'or' ? ' or ' : ' and ')})`);
+  const q = options.q?.trim();
+  if (q) {
+    const like = sql.p(`%${escapeLike(q)}%`);
+    const searchable = object.fields.filter((f) => f.searchable && !f.sensitive).map((f) => `${columnExpr(f)}::text ilike ${like}`);
+    searchable.push(`${nameExpr(object.base)} ilike ${like}`);
+    where.push(`(${searchable.join(' or ')})`);
+  }
+  return where.join(' and ');
+}
+
+function orderSql(object: ResolvedObject, sort: ListOptions['sort']): string {
+  const list = sort?.length ? sort : object.defaultSort ? [object.defaultSort] : [{ field: 'created_at', dir: 'desc' as const }];
+  const parts = list.map(({ field: key, dir }) => {
+    const field = fieldFor(object, key);
+    const direction = dir === 'asc' ? 'asc nulls last' : 'desc nulls last';
+    if (field.type === 'lookup' && field.ref) {
+      const ref = getObject(field.ref);
+      if (ref) return `(select ${nameExpr(ref, 'r')} from ${tableOf(ref)} r where r.id = ${columnExpr(field)}) ${direction}`;
+    }
+    if (field.type === 'user') return `(select u.name from "user" u where u.id = ${columnExpr(field)}) ${direction}`;
+    return `${columnExpr(field)} ${direction}`;
+  });
+  parts.push('t.id asc');
+  return parts.join(', ');
+}
+
+const maskSsn = (value: unknown) => (typeof value === 'string' && value.length >= 4 ? `•••-••-${value.slice(-4)}` : value ? '•••••' : null);
+
+/** Shapes rows for the web app: custom fields flattened, sensitive fields masked, names of linked records and people attached. */
+async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<string, unknown>>): Promise<RecordRow[]> {
+  const canSensitive = ctx.can('phi.sensitive');
+  const lookupIds = new Map<string, Set<string>>();
+  const userIds = new Set<string>();
+  const out: RecordRow[] = [];
+  for (const row of rows) {
+    const custom = (row.custom ?? {}) as Record<string, unknown>;
+    const record: Record<string, unknown> = { ...row };
+    delete record.custom;
+    const masked: string[] = [];
+    for (const field of object.fields) {
+      if (field.custom) record[field.key] = custom[field.key] ?? null;
+      if (field.sensitive && !canSensitive && record[field.key] != null) {
+        record[field.key] = field.format === 'ssn' ? maskSsn(record[field.key]) : '•••••';
+        masked.push(field.key);
+      }
+      const value = record[field.key];
+      if (field.type === 'lookup' && field.ref && isUuid(value)) {
+        if (!lookupIds.has(field.ref)) lookupIds.set(field.ref, new Set());
+        lookupIds.get(field.ref)!.add(value);
+      }
+      if (field.type === 'user' && typeof value === 'string') userIds.add(value);
+    }
+    for (const key of ['owner_id', 'created_by', 'updated_by']) if (typeof record[key] === 'string') userIds.add(record[key] as string);
+    record._masked = masked;
+    out.push(record as RecordRow);
+  }
+  const names = new Map<string, string>();
+  await Promise.all(
+    [...lookupIds.entries()].map(async ([refKey, ids]) => {
+      const ref = getObject(refKey);
+      if (!ref) return;
+      const found = await query<{ id: string; name: string | null }>(
+        `select r.id, ${nameExpr(ref, 'r')} as name from ${tableOf(ref)} r where r.agency_id = $1 and r.id = any($2::uuid[])`,
+        [ctx.agency.id, [...ids]],
+      );
+      for (const f of found) names.set(f.id, f.name ?? 'Untitled');
+    }),
+  );
+  if (userIds.size) {
+    const users = await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...userIds]]);
+    for (const u of users) names.set(u.id, u.name);
+  }
+  for (const record of out) {
+    const labels: Record<string, string> = {};
+    for (const field of object.fields) {
+      const value = record[field.key];
+      if ((field.type === 'lookup' || field.type === 'user') && typeof value === 'string' && names.has(value)) labels[field.key] = names.get(value)!;
+    }
+    for (const key of ['owner_id', 'created_by', 'updated_by']) {
+      const value = record[key];
+      if (typeof value === 'string' && names.has(value)) labels[key] = names.get(value)!;
+    }
+    record._labels = labels;
+  }
+  return out;
+}
+
+export async function listRecords(ctx: Ctx, key: string, options: ListOptions = {}) {
+  const object = await resolveObject(ctx.agency.id, key);
+  if (!options.system) assertObjectPermission(ctx, object, 'view');
+  if (options.deleted && !options.system && !ctx.can('data.restore')) throw forbidden();
+  const page = Math.max(1, Math.floor(options.page ?? 1));
+  const pageSize = Math.min(Math.max(1, Math.floor(options.pageSize ?? 25)), 10000);
+  const sql = new Sql();
+  const where = whereSql(ctx, object, options, sql);
+  const table = tableOf(object.base);
+  const order = orderSql(object, options.sort);
+  const [rows, count] = await Promise.all([
+    query(`select t.*, ${nameExpr(object.base)} as _name from ${table} t where ${where} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, sql.params),
+    query<{ count: number }>(`select count(*)::int as count from ${table} t where ${where}`, sql.params),
+  ]);
+  return { records: await present(ctx, object, rows), total: count[0]?.count ?? 0, page, pageSize };
+}
+
+export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean } = {}): Promise<RecordRow> {
+  const object = await resolveObject(ctx.agency.id, key);
+  if (!options.system) assertObjectPermission(ctx, object, 'view');
+  if (!isUuid(id)) throw notFound(object.label);
+  const sql = new Sql();
+  const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, `t.id = ${sql.p(id)}`];
+  if (!options.deleted) where.push('t.deleted_at is null');
+  const access = options.system ? null : accessSql(ctx, sql);
+  if (access) where.push(access);
+  const rows = await query(`select t.*, ${nameExpr(object.base)} as _name from ${tableOf(object.base)} t where ${where.join(' and ')}`, sql.params);
+  if (!rows[0]) throw notFound(object.label);
+  const [record] = await present(ctx, object, rows);
+  if (options.audit && object.phi) {
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), ip: ctx.ip, userAgent: ctx.userAgent });
+  }
+  return record!;
+}
+
+export async function lookupSearch(ctx: Ctx, key: string, q: string, limit = 20, filters: ListOptions['filters'] = [], system = true) {
+  const object = await resolveObject(ctx.agency.id, key);
+  // Choosing a linked record only needs its name, so "view" on the target is not required beyond being a member.
+  const sql = new Sql();
+  const where = whereSql(ctx, object, { q, filters, system }, sql);
+  const rows = await query<{ id: string; name: string | null }>(
+    `select t.id, ${nameExpr(object.base)} as name from ${tableOf(object.base)} t where ${where} order by ${nameExpr(object.base)} asc nulls last limit ${Math.min(limit, 50)}`,
+    sql.params,
+  );
+  return rows.map((r) => ({ id: r.id, name: r.name ?? 'Untitled' }));
+}
+
+export async function aggregate(ctx: Ctx, key: string, options: ListOptions & { groupBy?: string[]; metric?: string; dateGrain?: 'day' | 'week' | 'month' | 'quarter' | 'year' }) {
+  const object = await resolveObject(ctx.agency.id, key);
+  if (!options.system) assertObjectPermission(ctx, object, 'view');
+  const sql = new Sql();
+  const where = whereSql(ctx, object, options, sql);
+  const groups = (options.groupBy ?? []).map((g, i) => {
+    const field = fieldFor(object, g);
+    let expr = columnExpr(field);
+    if (field.type === 'date' || field.type === 'datetime') {
+      const grain = options.dateGrain ?? 'month';
+      const base = field.type === 'datetime' ? `(${expr} at time zone ${sql.p(ctx.agency.timezone)})` : expr;
+      expr = `to_char(date_trunc('${grain}', ${base}), 'YYYY-MM-DD')`;
+    } else if (field.type === 'multipicklist' || field.type === 'tags') {
+      expr = `unnest(case when cardinality(coalesce(${expr}, '{}')) = 0 then array[null]::text[] else ${expr} end)`;
+    } else expr = `${expr}::text`;
+    return { field, expr, alias: `g${i}` };
+  });
+  let metricExpr = 'count(*)::int';
+  const metric = options.metric ?? 'count';
+  const match = /^(sum|avg|min|max):([a-z0-9_]+)$/.exec(metric);
+  if (match) {
+    const field = fieldFor(object, match[2]!);
+    if (!['number', 'currency', 'percent'].includes(field.type)) throw badRequest(`"${field.label}" is not a number.`);
+    metricExpr = `coalesce(${match[1]}(${columnExpr(field)}), 0)::float`;
+  } else if (metric !== 'count') throw badRequest('Unknown total.');
+  const select = [...groups.map((g) => `${g.expr} as ${g.alias}`), `${metricExpr} as value`].join(', ');
+  const groupBy = groups.length ? `group by ${groups.map((_, i) => i + 1).join(', ')} order by ${groups.map((_, i) => i + 1).join(', ')}` : '';
+  const rows = await query<Record<string, unknown>>(`select ${select} from ${tableOf(object.base)} t where ${where} ${groupBy}`, sql.params);
+
+  // Attach readable names for groups that are linked records or people.
+  const labels: Record<string, string> = {};
+  for (const [i, g] of groups.entries()) {
+    const ids = [...new Set(rows.map((r) => r[`g${i}`]).filter((v): v is string => typeof v === 'string'))];
+    if (!ids.length) continue;
+    if (g.field.type === 'user') {
+      for (const u of await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [ids])) labels[u.id] = u.name;
+    } else if (g.field.type === 'lookup' && g.field.ref) {
+      const ref = getObject(g.field.ref);
+      if (ref) for (const r of await query<{ id: string; name: string }>(`select r.id, ${nameExpr(ref, 'r')} as name from ${tableOf(ref)} r where r.id = any($1::uuid[])`, [ids.filter(isUuid)])) labels[r.id] = r.name ?? 'Untitled';
+    }
+  }
+  return { rows: rows.map((r) => ({ groups: groups.map((_, i) => (r[`g${i}`] ?? null) as string | null), value: Number(r.value) })), labels };
+}
+
+// ---------- Writing ----------
+
+const patterns = {
+  email: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/,
+  date: /^\d{4}-\d{2}-\d{2}$/,
+  time: /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/,
+  url: /^https?:\/\/[^\s]+$/i,
+  state: /^[A-Z]{2}$/,
+  zip: /^\d{5}(-?\d{4})?$/,
+  cin: /^\d{8}[A-Z]$/,
+  mbi: /^[1-9][AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y0-9]\d[AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y0-9]\d[AC-HJKMNP-RT-Y]{2}\d{2}$/,
+  icd10: /^[A-TV-Z]\d[0-9A-Z](\.?[0-9A-Z]{1,4})?$/,
+  hcpcs: /^[A-Z0-9]\d{3}[A-Z0-9]$/,
+};
+
+/** NPI check digit (Luhn with the 80840 prefix). */
+export function validNpi(npi: string): boolean {
+  if (!/^\d{10}$/.test(npi)) return false;
+  const digits = `80840${npi}`.split('').map(Number);
+  let sum = 0;
+  for (let i = digits.length - 1, alt = false; i >= 0; i--, alt = !alt) {
+    let d = digits[i]!;
+    if (alt) { d *= 2; if (d > 9) d -= 9; }
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+export function normalizePhone(value: string): string | null {
+  const digits = value.replace(/\D/g, '');
+  const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+  if (ten.length !== 10 || !/^[2-9]\d{2}[2-9]\d{6}$/.test(ten)) return null;
+  return `+1${ten}`;
+}
+
+interface FieldIssue { path: string; message: string }
+
+async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: unknown, issues: FieldIssue[], existingValue: unknown, q: typeof query): Promise<unknown> {
+  const fail = (message: string) => { issues.push({ path: field.key, message: `${field.label}: ${message}` }); return undefined; };
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === '' || (Array.isArray(raw) && raw.length === 0 && field.type !== 'json')) return field.type === 'multipicklist' || field.type === 'tags' ? [] : null;
+
+  switch (field.type) {
+    case 'text': case 'textarea': case 'richtext': case 'email': case 'phone': case 'url': {
+      if (typeof raw !== 'string' && typeof raw !== 'number') return fail('enter text.');
+      let value = String(raw).trim();
+      if (!value) return null;
+      const max = field.maxLength ?? (field.type === 'text' ? 255 : field.type === 'textarea' || field.type === 'richtext' ? 100_000 : 500);
+      if (value.length > max) return fail(`use ${max} characters or fewer.`);
+      if (field.type === 'email') { value = value.toLowerCase(); if (!patterns.email.test(value)) return fail('enter a valid email address.'); }
+      if (field.type === 'phone') { const phone = normalizePhone(value); if (!phone) return fail('enter a 10-digit US phone number.'); value = phone; }
+      if (field.type === 'url') { if (!/^https?:\/\//i.test(value)) value = `https://${value}`; if (!patterns.url.test(value)) return fail('enter a valid web address.'); }
+      switch (field.format) {
+        case 'ssn': value = value.replace(/\D/g, ''); if (!/^(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}$/.test(value)) return fail('enter a valid 9-digit Social Security number.'); break;
+        case 'npi': value = value.replace(/\D/g, ''); if (!validNpi(value)) return fail('enter a valid 10-digit NPI.'); break;
+        case 'ein': value = value.replace(/\D/g, ''); if (!/^\d{9}$/.test(value)) return fail('enter a 9-digit tax ID (EIN).'); break;
+        case 'cin': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.cin.test(value)) return fail('enter a Medi-Cal CIN: 8 digits and a letter, for example 91234567A.'); break;
+        case 'mbi': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.mbi.test(value)) return fail('enter a valid 11-character Medicare Beneficiary Identifier.'); break;
+        case 'zip': if (!patterns.zip.test(value)) return fail('enter a 5-digit or 9-digit ZIP code.'); break;
+        case 'state': value = value.toUpperCase(); if (!patterns.state.test(value)) return fail('enter a 2-letter state code.'); break;
+        case 'icd10': value = value.toUpperCase(); if (!patterns.icd10.test(value)) return fail('enter a valid ICD-10 code, for example F33.1.'); break;
+        case 'hcpcs': value = value.toUpperCase(); if (!patterns.hcpcs.test(value)) return fail('enter a valid 5-character procedure code, for example G9008.'); break;
+      }
+      return value;
+    }
+    case 'number': case 'currency': case 'percent': {
+      const value = typeof raw === 'number' ? raw : Number(String(raw).replace(/[$,%\s]/g, ''));
+      if (!Number.isFinite(value)) return fail('enter a number.');
+      if (field.min !== undefined && value < field.min) return fail(`enter ${field.min} or more.`);
+      if (field.max !== undefined && value > field.max) return fail(`enter ${field.max} or less.`);
+      return field.type === 'currency' ? Math.round(value * 100) / 100 : value;
+    }
+    case 'date': {
+      const value = String(raw).slice(0, 10);
+      if (!patterns.date.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) return fail('enter a valid date.');
+      return value;
+    }
+    case 'datetime': {
+      const date = new Date(String(raw));
+      if (Number.isNaN(date.getTime())) return fail('enter a valid date and time.');
+      return date.toISOString();
+    }
+    case 'time': {
+      const value = String(raw);
+      if (!patterns.time.test(value)) return fail('enter a time such as 14:30.');
+      return value.slice(0, 5);
+    }
+    case 'boolean':
+      if (typeof raw === 'boolean') return raw;
+      if (raw === 'true' || raw === 'yes' || raw === 'Yes' || raw === 1 || raw === '1') return true;
+      if (raw === 'false' || raw === 'no' || raw === 'No' || raw === 0 || raw === '0') return false;
+      return fail('choose yes or no.');
+    case 'picklist': {
+      const value = String(raw);
+      const options = await picklistOptions(ctx.agency.id, field.picklist!);
+      const option = options.find((o) => o.value === value) ?? options.find((o) => o.label.toLowerCase() === value.toLowerCase());
+      if (!option) return fail('choose one of the options.');
+      if (option.active === false && existingValue !== option.value) return fail(`"${option.label}" is no longer in use. Choose another option.`);
+      return option.value;
+    }
+    case 'multipicklist': {
+      const list = Array.isArray(raw) ? raw.map(String) : String(raw).split(/[;,]/).map((s) => s.trim()).filter(Boolean);
+      const options = await picklistOptions(ctx.agency.id, field.picklist!);
+      const out: string[] = [];
+      for (const value of list) {
+        const option = options.find((o) => o.value === value) ?? options.find((o) => o.label.toLowerCase() === value.toLowerCase());
+        if (!option) return fail(`"${value}" is not one of the options.`);
+        if (!out.includes(option.value)) out.push(option.value);
+      }
+      return out;
+    }
+    case 'tags': {
+      const list = Array.isArray(raw) ? raw.map(String) : String(raw).split(/[;,]/);
+      return [...new Set(list.map((s) => s.trim()).filter(Boolean))].slice(0, 50);
+    }
+    case 'lookup': {
+      if (!isUuid(raw)) return fail('choose a record from the list.');
+      const ref = getObject(field.ref!);
+      const found = await q(`select 1 from ${tableOf(ref!)} where id = $1 and agency_id = $2 and deleted_at is null`, [raw, ctx.agency.id]);
+      if (!found.length) return fail('that record no longer exists.');
+      return raw;
+    }
+    case 'user': {
+      const id = raw === 'me' ? ctx.user.id : String(raw);
+      const found = await q(`select 1 from membership where user_id = $1 and agency_id = $2`, [id, ctx.agency.id]);
+      if (!found.length) return fail('choose a person in this agency.');
+      return id;
+    }
+    case 'json':
+      return raw;
+    case 'autonumber':
+      return undefined;
+  }
+}
+
+async function nextNumber(q: typeof query, agencyId: string, def: ObjectDef): Promise<string> {
+  const rows = await q<{ value: number }>(
+    `insert into counter (agency_id, key, value) values ($1, $2, 1) on conflict (agency_id, key) do update set value = counter.value + 1 returning value`,
+    [agencyId, def.key],
+  );
+  return `${def.numberPrefix}-${String(rows[0]!.value).padStart(6, '0')}`;
+}
+
+type Listener = (event: { type: 'created' | 'updated' | 'deleted' | 'restored'; ctx: Ctx; object: string; record: RecordRow; previous: RecordRow | null; changes: Record<string, { from: unknown; to: unknown }> }) => Promise<void> | void;
+const listeners: Listener[] = [];
+/** Automation, notifications and workflows subscribe here. Listeners run after the save is committed. */
+export const onRecordEvent = (listener: Listener) => { listeners.push(listener); };
+async function emit(event: Parameters<Listener>[0]) {
+  for (const listener of listeners) {
+    try { await listener(event); } catch (error) { console.error('Record event listener failed', event.object, error); }
+  }
+}
+
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+export interface WriteOptions { system?: boolean; reason?: string; skipHooks?: boolean; version?: string }
+
+async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions): Promise<RecordRow> {
+  const object = await resolveObject(ctx.agency.id, key);
+  if (!options.system) assertObjectPermission(ctx, object, id ? 'edit' : 'create');
+  const def = object.base;
+  const table = tableOf(def);
+
+  const result = await transaction(async (q) => {
+    let existing: RecordRow | null = null;
+    if (id) {
+      const sql = new Sql();
+      const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, `t.id = ${sql.p(id)}`, 't.deleted_at is null'];
+      const access = options.system ? null : accessSql(ctx, sql);
+      if (access) where.push(access);
+      const rows = await q<RecordRow>(`select t.* from ${table} t where ${where.join(' and ')} for update`, sql.params);
+      existing = rows[0] ?? null;
+      if (!existing) throw notFound(object.label);
+      if (options.version && new Date(existing.updated_at).toISOString() !== new Date(options.version).toISOString()) {
+        throw conflict('Someone else changed this record while you were editing. Reload to see their changes, then make yours again.');
+      }
+    }
+    const existingCustom = (existing?.custom ?? {}) as Record<string, unknown>;
+    const currentValue = (field: FieldDef) => (field.custom ? existingCustom[field.key] : existing?.[field.key]);
+
+    // Defaults apply on create only.
+    const next: Record<string, unknown> = { ...input };
+    if (!existing) {
+      for (const field of object.fields) {
+        if (next[field.key] === undefined && field.default !== undefined) next[field.key] = field.default === '$me' ? ctx.user.id : field.default === '$today' ? todayIn(ctx.agency.timezone) : field.default === '$now' ? now().toISOString() : field.default;
+      }
+    }
+    const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q };
+    if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
+
+    const issues: FieldIssue[] = [];
+    const columns: Record<string, unknown> = {};
+    const custom: Record<string, unknown> = { ...existingCustom };
+    let customChanged = false;
+    const changes: Record<string, { from: unknown; to: unknown }> = {};
+    const canSensitive = options.system || ctx.can('phi.sensitive');
+
+    for (const field of object.fields) {
+      if (field.type === 'autonumber') continue;
+      const raw = next[field.key];
+      if (raw === undefined) {
+        if (!existing && field.required) issues.push({ path: field.key, message: `${field.label} is required.` });
+        continue;
+      }
+      if (field.readOnly && !options.system && !(def.hooks?.beforeSave && input[field.key] === undefined)) continue;
+      if (field.sensitive && !canSensitive) {
+        // People who cannot see a sensitive value cannot overwrite it either (their form holds the masked text).
+        if (existing) continue;
+      }
+      const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q);
+      if (value === undefined) continue;
+      const empty = value === null || (Array.isArray(value) && value.length === 0);
+      if (empty && field.required) { issues.push({ path: field.key, message: `${field.label} is required.` }); continue; }
+      const before = currentValue(field) ?? (Array.isArray(value) ? [] : null);
+      const comparableBefore = field.type === 'datetime' && before ? new Date(before as string).toISOString() : before;
+      if (existing && sameValue(comparableBefore, value)) continue;
+      if (field.unique && !empty) {
+        const dup = await q(`select 1 from ${table} t where t.agency_id = $1 and t.deleted_at is null and ${columnExpr(field)}::text = $2 ${id ? 'and t.id <> $3' : ''} limit 1`, id ? [ctx.agency.id, String(value), id] : [ctx.agency.id, String(value)]);
+        if (dup.length) { issues.push({ path: field.key, message: `${field.label}: another ${object.label.toLowerCase()} already has this value.` }); continue; }
+      }
+      if (field.custom) { custom[field.key] = value; customChanged = true; } else columns[field.key] = value;
+      changes[field.key] = field.sensitive ? { from: before == null ? null : '(hidden)', to: empty ? null : '(hidden)' } : { from: before, to: value };
+    }
+    if (next.owner_id !== undefined) {
+      const owner = next.owner_id === null || next.owner_id === '' ? null : next.owner_id === 'me' ? ctx.user.id : String(next.owner_id);
+      if (owner) {
+        const found = await q(`select 1 from membership where user_id = $1 and agency_id = $2`, [owner, ctx.agency.id]);
+        if (!found.length) issues.push({ path: 'owner_id', message: 'Owner: choose a person in this agency.' });
+      }
+      if ((existing?.owner_id ?? null) !== owner) { columns.owner_id = owner; changes.owner_id = { from: existing?.owner_id ?? null, to: owner }; }
+    } else if (!existing) columns.owner_id = ctx.user.id;
+
+    if (issues.length) {
+      const error = new HttpError(400, 'invalid_input', issues.length === 1 ? issues[0]!.message : `Some fields need attention: ${issues.map((i) => i.message).join(' ')}`);
+      (error as HttpError & { fields?: FieldIssue[] }).fields = issues;
+      throw error;
+    }
+
+    const at = now();
+    let saved: RecordRow;
+    if (!existing) {
+      if (def.numberPrefix) columns.number = await nextNumber(q, ctx.agency.id, def);
+      const keys = Object.keys(columns);
+      const params: unknown[] = [ctx.agency.id, JSON.stringify(custom), at, ctx.user.id];
+      const placeholders = keys.map((k) => { params.push(jsonParam(object, k, columns[k])); return `$${params.length}`; });
+      const rows = await q<RecordRow>(
+        `insert into ${table} (agency_id, custom, created_at, created_by, updated_at, updated_by${keys.map((k) => `, "${k}"`).join('')})
+         values ($1, $2, $3, $4, $3, $4${placeholders.map((p) => `, ${p}`).join('')}) returning *`,
+        params,
+      );
+      saved = rows[0]!;
+    } else {
+      const keys = Object.keys(columns);
+      if (!keys.length && !customChanged) return { saved: existing, existing, changes: {}, changed: false };
+      const params: unknown[] = [id, ctx.agency.id, at, ctx.user.id];
+      const sets = keys.map((k) => { params.push(jsonParam(object, k, columns[k])); return `"${k}" = $${params.length}`; });
+      if (customChanged) { params.push(JSON.stringify(custom)); sets.push(`custom = $${params.length}`); }
+      const rows = await q<RecordRow>(`update ${table} set updated_at = $3, updated_by = $4, ${sets.join(', ')} where id = $1 and agency_id = $2 returning *`, params);
+      saved = rows[0]!;
+    }
+
+    const nameRows = await q<{ name: string | null }>(`select ${nameExpr(def)} as name from ${table} t where t.id = $1`, [saved.id]);
+    const label = nameRows[0]?.name ?? '';
+    await audit(
+      { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: existing ? 'update' : 'create', object: key, recordId: saved.id, recordLabel: label, changes: existing ? changes : null, reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent },
+      q,
+    );
+    // A change of stage is also written to the record's timeline so the history reads as a story.
+    if (existing && def.stageField && changes[def.stageField]) {
+      const options_ = await picklistOptions(ctx.agency.id, object.fieldMap.get(def.stageField)!.picklist!);
+      const name = (v: unknown) => options_.find((o) => o.value === v)?.label ?? String(v ?? 'none');
+      await q(
+        `insert into activity (agency_id, object, record_id, type, subject, meta, occurred_at, user_id, created_at, updated_at) values ($1,$2,$3,'stage_change',$4,$5,$6,$7,$6,$6)`,
+        [ctx.agency.id, key, saved.id, `${object.fieldMap.get(def.stageField)!.label} changed from ${name(changes[def.stageField]!.from)} to ${name(changes[def.stageField]!.to)}`, JSON.stringify(changes[def.stageField]), at, ctx.user.id],
+      );
+    }
+    if (def.hooks?.afterSave && !options.skipHooks) await def.hooks.afterSave(hookCtx, saved, existing);
+    return { saved, existing, changes, changed: true };
+  });
+
+  const [record] = await present(ctx, object, [{ ...result.saved, _name: null }]);
+  const fresh = await getRecord(ctx, key, record!.id, { system: true });
+  if (result.changed) await emit({ type: result.existing ? 'updated' : 'created', ctx, object: key, record: fresh, previous: result.existing, changes: result.changes });
+  return fresh;
+}
+
+function jsonParam(object: ResolvedObject, key: string, value: unknown): unknown {
+  const field = object.fieldMap.get(key);
+  return field?.type === 'json' && value !== null ? JSON.stringify(value) : value;
+}
+
+export const createRecord = (ctx: Ctx, key: string, input: Record<string, unknown>, options: WriteOptions = {}) => save(ctx, key, null, input, options);
+export const updateRecord = (ctx: Ctx, key: string, id: string, patch: Record<string, unknown>, options: WriteOptions = {}) => save(ctx, key, id, patch, options);
+
+export async function deleteRecord(ctx: Ctx, key: string, id: string, options: WriteOptions = {}): Promise<void> {
+  const object = await resolveObject(ctx.agency.id, key);
+  if (!options.system) assertObjectPermission(ctx, object, 'delete');
+  const record = await getRecord(ctx, key, id, { system: options.system });
+  await query(`update ${tableOf(object.base)} set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [id, ctx.agency.id, now(), ctx.user.id]);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: key, recordId: id, recordLabel: String(record._name ?? ''), reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent });
+  await emit({ type: 'deleted', ctx, object: key, record, previous: record, changes: {} });
+}
+
+export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<RecordRow> {
+  const object = await resolveObject(ctx.agency.id, key);
+  if (!ctx.can('data.restore')) throw forbidden();
+  const rows = await query(`update ${tableOf(object.base)} set deleted_at = null, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2 and deleted_at is not null returning id`, [id, ctx.agency.id, now(), ctx.user.id]);
+  if (!rows.length) throw notFound(object.label);
+  const record = await getRecord(ctx, key, id, { system: true });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restore', object: key, recordId: id, recordLabel: String(record._name ?? ''), ip: ctx.ip, userAgent: ctx.userAgent });
+  await emit({ type: 'restored', ctx, object: key, record, previous: null, changes: {} });
+  return record;
+}
+
+export async function recordHistory(ctx: Ctx, key: string, id: string) {
+  await getRecord(ctx, key, id);
+  return query(
+    `select id, at, user_id, user_name, action, summary, changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action <> 'view' order by at desc limit 500`,
+    [ctx.agency.id, key, id],
+  );
+}
