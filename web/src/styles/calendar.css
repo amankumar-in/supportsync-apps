@@ -1,0 +1,49 @@
+/* Calendar and scheduling. No inline styles: positions and colours that come from data arrive as CSS
+   variables set by small generated classes (modules/calendar/dyncss.ts): --ev colour, --ev-fg text on
+   it, --t start minute, --d minutes long, --l/--w left and width in thousandths, --x/--s/--r grid cell. */
+
+/* ----- Shared pieces ----- */
+.cal-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--ev, var(--ant-color-primary)); flex: none; }
+.cal-avatar.ant-avatar { background: var(--ev, var(--ant-color-primary-bg)); color: var(--ev-fg, var(--ant-color-primary-text)); font-weight: 600; font-size: 11px; flex: none; }
+.cal-status-tag.ant-tag { margin-inline-end: 0; }
+.cal-swatches { display: flex; flex-wrap: wrap; gap: 6px; max-width: 264px; }
+.cal-swatch { width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--ev); color: var(--ev-fg); display: grid; place-items: center; font-size: 11px; transition: transform 0.1s; }
+.cal-swatch:hover { transform: scale(1.15); }
+.cal-swatch.is-on { box-shadow: 0 0 0 2px var(--ant-color-bg-elevated), 0 0 0 4px var(--ev, var(--ant-color-text-tertiary)); }
+.cal-swatch-none { background: var(--ant-color-fill-secondary); color: var(--ant-color-text); border: 1px dashed var(--ant-color-border); }
+.cal-time-select.ant-select { width: 116px; }
+.cal-link-button.ant-btn { padding-inline: 0; }
+.cal-note.ant-typography { font-size: 12px; margin: 4px 0 0; }
+.cal-toast { display: inline-flex; align-items: center; gap: 4px; }
+.cal-toast-undo.ant-btn { font-weight: 600; padding-inline: 8px; }
+.cal-warn-icon { color: var(--ant-color-warning); margin-inline-end: 6px; }
+.cal-conflict-list { max-height: 260px; overflow-y: auto; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
+.cal-scope.ant-radio-group { display: grid; gap: 8px; }
+.cal-offer-row { align-items: flex-start; }
+.cal-reminders { display: grid; gap: 6px; }
+.cal-reminder-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cal-reminder-how.ant-select { width: 140px; }
+.cal-reminder-count.ant-input-number { width: 72px; }
+.cal-reminder-unit.ant-select { width: 104px; }
+.cal-reminder-before { color: var(--ant-color-text-secondary); }
+.cal-hours { display: grid; gap: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); }
+.cal-hours-day { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: start; padding: 10px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.cal-hours-day:last-child { border-bottom: 0; }
+.cal-hours-name { font-weight: 600; padding-top: 5px; }
+.cal-hours-off { display: inline-block; padding-top: 5px; }
+.cal-hours-actions { display: flex; }
+.cal-blocks { display: grid; gap: 6px; }
+.cal-block-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cal-block-problem { flex-basis: 100%; font-size: 12px; }
+.cal-subpage-head { align-items: flex-end; }
+.cal-subpage-title { display: grid; gap: 2px; min-width: 0; }
+.cal-back { font-size: 13px; color: var(--ant-color-text-secondary); }
+.cal-sheet .ant-drawer-body { padding: 8px 16px 20px; }
+.cal-sheet .ant-drawer-content { border-radius: 16px 16px 0 0; }
+.cal-details-modal .ant-modal-content { padding: 12px 16px 16px; }
+@media (max-width: 575px) {
+  .cal-hours-day { grid-template-columns: 1fr auto; }
+  .cal-hours-name { grid-column: 1 / -1; padding-top: 0; }
+  .cal-subpage.ss-page { padding: 12px 12px 40px; }
+}
+@media print { .cal-no-print { display: none !important; } }

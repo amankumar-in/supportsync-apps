@@ -1,0 +1,380 @@
+// The note screen: a draft opens in the editor (autosave, history, signing); a signed note opens locked,
+// with amendments beneath it and, for a supervisor, the co-signature review.
+import { BookOutlined, CheckCircleFilled, CheckOutlined, CloudSyncOutlined, DeleteOutlined, DownOutlined, EditOutlined, ExclamationCircleFilled, HistoryOutlined, LockOutlined, PrinterOutlined, RollbackOutlined, SafetyCertificateOutlined, TeamOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Dropdown, Input, InputNumber, Select, Skeleton, Switch, Tooltip, Typography } from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { ApiError, api } from '../../../lib/api';
+import { formatDate, formatDateTime } from '../../../lib/format';
+import { useMeta } from '../../../lib/meta';
+import { DateInput, PicklistInput, TimeInput } from '../../../platform/FieldInput';
+import { cPatch, cPost, errorText, useClinical, useClinicalSettings, useMemberEpisodes, useRefreshClinical, useToday } from '../api';
+import { FormRenderer, focusFormField, useFormEvaluation } from '../FormRenderer';
+import type { Answers } from '../forms-eval';
+import { LoadError, MemberLink, PageHead, memberPath, usePickLabel } from '../shared';
+import { HEADER_LABELS, agingText, minutesBetween, useNote, useNoteTemplates, type GoalLink, type NoteRow, type NoteView, type OverlapWarning, type SignatureCheck } from './data';
+import { AmendModal, BillingSection, Field, GoalLinksEditor, ReferenceDrawer, SignDialog, VersionsDrawer, type SignProblem } from './EditorParts';
+import { NewNote } from './NewNote';
+import { NoteDocument, NoteTags } from './NoteParts';
+
+type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error' | 'conflict';
+const focusId = (id: string) => { const el = document.getElementById(id); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); window.setTimeout(() => el?.focus({ preventScroll: true }), 250); };
+
+function SaveIndicator({ state, savedAt, error, onRetry }: { state: SaveState; savedAt: string | null; error: string | null; onRetry: () => void }) {
+  let body: ReactNode;
+  if (state === 'saving') body = <><CloudSyncOutlined spin /> Saving…</>;
+  else if (state === 'dirty') body = <><EditOutlined /> Changes not saved yet</>;
+  else if (state === 'error' || state === 'conflict') body = <><ExclamationCircleFilled /> Could not save. <Button type="link" size="small" className="cln-link-button" onClick={onRetry}>{state === 'conflict' ? 'Load the latest' : 'Try again'}</Button></>;
+  else if (savedAt) body = <><CheckCircleFilled /> Saved {formatDateTime(savedAt).split(' ').slice(-2).join(' ')}</>;
+  else body = <><CheckCircleFilled /> Nothing to save yet</>;
+  return <Tooltip title={state === 'error' || state === 'conflict' ? error : 'Your note saves by itself a moment after you stop typing. Ctrl+S or ⌘S saves now.'}><span className={`cln-save cln-save-${state}`} role="status" aria-live="polite">{body}</span></Tooltip>;
+}
+
+function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
+  const { meta, can } = useMeta();
+  const { message, modal } = App.useApp();
+  const navigate = useNavigate();
+  const refresh = useRefreshClinical();
+  const today = useToday();
+  const label = usePickLabel();
+  const settings = useClinicalSettings();
+  const id = view.note.id;
+  const [server, setServer] = useState<NoteRow>(view.note);
+  const [local, setLocal] = useState<Partial<NoteRow>>({});
+  const [warnings, setWarnings] = useState<OverlapWarning[]>(view.warnings);
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<string | null>(view.note.autosaved_at);
+  const [signOpen, setSignOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [referenceOpen, setReferenceOpen] = useState(false);
+  const [showErrors, setShowErrors] = useState(false);
+  const serverRef = useRef(server);
+  const pending = useRef<Partial<NoteRow>>({});
+  const inFlight = useRef<Promise<boolean> | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const episodes = useMemberEpisodes(server.member_id);
+  const templates = useNoteTemplates();
+
+  const note = useMemo<NoteRow>(() => ({ ...server, ...local }), [server, local]);
+  const template = view.template && view.note.template_form_id === note.template_form_id ? view.template.definition : null;
+  const content = useMemo<Answers>(() => note.content ?? {}, [note.content]);
+  const evaluation = useFormEvaluation(template ?? undefined, content, { today });
+
+  const save = useCallback(async (keepVersion = false, extra?: Partial<NoteRow>): Promise<boolean> => {
+    window.clearTimeout(timer.current);
+    if (inFlight.current) await inFlight.current;
+    const sending = { ...pending.current, ...extra };
+    if (!Object.keys(sending).length && !keepVersion) return true;
+    pending.current = {};
+    setSaveState('saving');
+    const run = (async () => {
+      try {
+        const result = await cPatch<{ note: NoteRow; warnings: OverlapWarning[] }>(`/notes/${id}/draft`, { patch: sending, version: serverRef.current.updated_at, keepVersion });
+        serverRef.current = result.note;
+        setServer(result.note); setWarnings(result.warnings); setSavedAt(result.note.autosaved_at ?? new Date().toISOString()); setSaveError(null);
+        setLocal((current) => { const next = { ...current } as Record<string, unknown>; for (const key of Object.keys(sending)) if (!(key in pending.current)) delete next[key]; return next as Partial<NoteRow>; });
+        setSaveState(Object.keys(pending.current).length ? 'dirty' : 'saved');
+        return true;
+      } catch (e) {
+        pending.current = { ...sending, ...pending.current };
+        setSaveError(errorText(e, 'Check your connection.'));
+        setSaveState(e instanceof ApiError && e.status === 409 ? 'conflict' : 'error');
+        return false;
+      } finally { inFlight.current = null; }
+    })();
+    inFlight.current = run;
+    return run;
+  }, [id]);
+
+  const set = useCallback((patch: Partial<NoteRow>) => {
+    setLocal((current) => ({ ...current, ...patch }));
+    Object.assign(pending.current, patch);
+    setSaveState('dirty');
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void save(), 1500);
+  }, [save]);
+
+  // Leaving with unsaved changes: the browser warns; moving inside the app saves on the way out.
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (Object.keys(pending.current).length || inFlight.current) { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', warn);
+    return () => { window.removeEventListener('beforeunload', warn); window.clearTimeout(timer.current); if (Object.keys(pending.current).length) void save(); };
+  }, [save]);
+
+  const cosign = useMemo(() => {
+    const s = settings.data?.settings;
+    if (s?.cosignRoles.includes(meta.role.key)) return { required: true, reason: 'Notes written in your role need a supervisor’s co-signature.' };
+    if (meta.membership.preferences?.requires_cosign === true) return { required: true, reason: 'Your notes need a supervisor’s co-signature.' };
+    if (s?.cosignNoteTypes.includes(note.type)) return { required: true, reason: 'This type of note needs a co-signature.' };
+    return { required: false, reason: null };
+  }, [settings.data, meta, note.type]);
+
+  const problems = useMemo<SignProblem[]>(() => {
+    const list: SignProblem[] = [];
+    if (!note.type) list.push({ message: 'Choose the type of note.', go: () => focusId('cln-type') });
+    if (!note.service_date) list.push({ message: 'Enter the date of service.', go: () => focusId('cln-date') });
+    if (!note.contact_method) list.push({ message: 'Choose how the contact happened (in person, phone, video…).', go: () => focusId('cln-method') });
+    if (template) {
+      for (const e of evaluation?.errors ?? []) list.push({ message: e.message, go: () => focusFormField('note', e.field) });
+    }
+    const hasText = [note.narrative, note.shared_section].some((v) => typeof v === 'string' && v.trim()) || Object.values(content).some((v) => v !== null && v !== '' && !(Array.isArray(v) && !v.length));
+    if (!hasText && !(template && evaluation?.errors.length)) list.push({ message: 'Write what happened before signing.', go: () => (template ? undefined : focusId('cln-narrative')) });
+    if ((note.encounter_status ?? 'completed') !== 'completed' && note.billable === true) list.push({ message: 'A contact that did not happen cannot be billed. Turn billing off or change the outcome.', go: () => focusId('cln-billable') });
+    if (note.sensitive && !note.restriction_reason) list.push({ message: 'Say why this note is restricted.', go: () => focusId('cln-restriction') });
+    return list;
+  }, [note, template, evaluation, content]);
+
+  const openSign = useCallback(() => { setShowErrors(true); void save().then(() => setSignOpen(true)); }, [save]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key.toLowerCase() === 's') { e.preventDefault(); void save(true).then((ok) => { if (ok) message.success({ content: 'Saved', key: 'cln-saved', duration: 1.5 }); }); }
+      if (e.key === 'Enter' && !signOpen) { e.preventDefault(); openSign(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [save, openSign, signOpen, message]);
+
+  const afterServerChange = () => { pending.current = {}; refresh(); reload(); };
+  const retry = () => { if (saveState === 'conflict') { pending.current = {}; setLocal({}); reload(); } else void save(); };
+  const changeTemplate = (templateId: string | null) => {
+    const go = async () => { const ok = await save(false, { template_form_id: templateId, ...(templateId ? {} : { content: null }) } as Partial<NoteRow>); if (ok) reload(); else message.error('The template could not be changed.'); };
+    if (Object.keys(content).length) modal.confirm({ title: 'Change the template?', content: 'Answers typed in the current template stay in the note’s text, but sections that do not exist in the new template are not shown.', okText: 'Change template', onOk: go });
+    else void go();
+  };
+  const discard = () => modal.confirm({
+    title: 'Delete this draft?', content: 'The draft is removed from your list. It is kept in the audit trail.', okText: 'Delete draft', okButtonProps: { danger: true },
+    onOk: async () => {
+      try { pending.current = {}; await api(`/api/o/note/${id}`, { method: 'DELETE' }); message.success('Draft deleted'); refresh(); navigate('/notes'); }
+      catch (e) { message.error(errorText(e)); }
+    },
+  });
+  const setTimes = (patch: { start_time?: string | null; end_time?: string | null }) => {
+    const start = patch.start_time !== undefined ? patch.start_time : note.start_time;
+    const end = patch.end_time !== undefined ? patch.end_time : note.end_time;
+    const minutes = minutesBetween(start?.slice(0, 5), end?.slice(0, 5));
+    set({ ...patch, ...(minutes !== null ? { duration_minutes: minutes } : {}) });
+  };
+
+  const copied = note.copied_fields?.fields ?? [];
+  const copyMark = `Carried forward from note ${note.copied_fields?.from_number ?? ''}${note.copied_fields?.from_service_date ? ` (${formatDate(note.copied_fields.from_service_date)})` : ''}. Check that it is right for this contact.`;
+  const marks: Record<string, ReactNode> = Object.fromEntries(copied.map((f) => [f, copyMark]));
+  const contentMarks = copied.includes('content') ? Object.fromEntries(Object.keys(view.note.content ?? {}).map((k) => [k, copyMark])) : undefined;
+  const aging = agingText(view.aging);
+  const timesWrong = note.start_time && note.end_time && minutesBetween(note.start_time.slice(0, 5), note.end_time.slice(0, 5)) === null;
+  const expected = minutesBetween(note.start_time?.slice(0, 5), note.end_time?.slice(0, 5));
+  const links = note.goal_links ?? [];
+  const signTip = !view.can.sign ? 'Only the person who wrote a note can sign it.' : !can('notes.sign') && !cosign.required ? 'Your role signs notes only with a supervisor’s co-signature. You can ask for one in the next step.' : 'Review and sign (Ctrl+Enter or ⌘Enter)';
+
+  return (
+    <div className="ss-page cln-editor">
+      <PageHead
+        kind={<>Note {note.number} · <MemberLink id={note.member_id} name={note._labels?.member_id} /></>}
+        title={`${label('note_type', note.type) || 'Note'}, ${formatDate(note.service_date)}`}
+        tags={<NoteTags note={note} />} back={memberPath(note.member_id)}
+        sub={aging ? <span className={`cln-aging-${aging.tone}`}>{aging.text}</span> : undefined}
+        extra={(
+          <>
+            <Button icon={<BookOutlined />} onClick={() => setReferenceOpen(true)}>Look something up</Button>
+            <Button icon={<HistoryOutlined />} onClick={() => void save().then(() => setHistoryOpen(true))}>History</Button>
+            <Dropdown
+              trigger={['click']}
+              menu={{ items: [
+                { key: 'print', icon: <PrinterOutlined />, label: <Link to={`/notes/${id}/print`}>Print the draft</Link> },
+                { key: 'record', icon: <LockOutlined />, label: <Link to={`/o/note/${id}`}>Change history and audit trail</Link> },
+                ...(can('note.delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete this draft', onClick: discard }] : []),
+              ] }}
+            ><Button aria-label="More actions">More <DownOutlined /></Button></Dropdown>
+          </>
+        )}
+      />
+
+      <div className="cl-stack">
+        {note.returned_at && note.return_comment && (
+          <Alert type="warning" showIcon title={`Returned for changes on ${formatDateTime(note.returned_at)}`} description={<div className="cl-pre">{note.return_comment}</div>} />
+        )}
+        {warnings.map((w) => (
+          <Alert key={w.noteId} type="warning" showIcon title={w.message} description="Check the times on both notes. You can still save and sign." action={<Link to={`/notes/${w.noteId}`} target="_blank"><Button size="small">Open {w.number}</Button></Link>} />
+        ))}
+        {note.late_entry && <Alert type="info" showIcon title="Late entry" description={`The service was on ${formatDate(note.service_date)} and this note was started on ${formatDateTime(note.entered_at)}, later than your agency’s ${settings.data?.settings.noteLateEntryHours ?? 24}-hour limit. Both dates are kept, and you will be asked for the reason when you sign.`} />}
+        {copied.length > 0 && <Alert type="info" showIcon title={`Started from note ${note.copied_fields?.from_number ?? ''}`} description={`Carried forward: ${copied.map((f) => HEADER_LABELS[f] ?? f).join(', ')}. Each is marked below. Nothing about what happened was copied.`} />}
+        {note.group_session_id && <Alert type="info" showIcon icon={<TeamOutlined />} title="This note comes from a group session" description="The shared part is the same on every attendee’s note. This member’s own part is below." action={<Link to={`/notes/groups/${note.group_session_id}`}><Button size="small">Open the session</Button></Link>} />}
+
+        <Card title="Contact details" className="cl-card">
+          <div className="cln-grid">
+            <Field label="Type of note" id="cln-type" required mark={marks.type}><PicklistInput id="cln-type" picklist="note_type" value={note.type} onChange={(v) => v && set({ type: v as string })} /></Field>
+            <Field label="Date of service" id="cln-date" required><DateInput id="cln-date" value={note.service_date?.slice(0, 10)} onChange={(v) => v && set({ service_date: v })} /></Field>
+            <Field label="Did the contact happen?" id="cln-outcome"><PicklistInput id="cln-outcome" picklist="encounter_status" value={note.encounter_status ?? 'completed'} onChange={(v) => v && set({ encounter_status: v as string, ...(v !== 'completed' ? { billable: false } : {}) })} /></Field>
+            <Field label="Start time" id="cln-start"><TimeInput id="cln-start" value={note.start_time?.slice(0, 5)} onChange={(v) => setTimes({ start_time: v })} /></Field>
+            <Field label="End time" id="cln-end" hint={timesWrong ? <span className="cln-aging-bad">The end time is before the start time.</span> : undefined}><TimeInput id="cln-end" value={note.end_time?.slice(0, 5)} onChange={(v) => setTimes({ end_time: v })} /></Field>
+            <Field label="Minutes" id="cln-minutes" hint={expected !== null && note.duration_minutes !== null && note.duration_minutes !== expected ? `The times above come to ${expected} minutes.` : 'Worked out from the start and end times. You can change it.'}>
+              <InputNumber id="cln-minutes" className="ss-full" min={0} max={1440} inputMode="numeric" value={note.duration_minutes} onChange={(v) => set({ duration_minutes: v })} />
+            </Field>
+            <Field label="How" id="cln-method" required mark={marks.contact_method}><PicklistInput id="cln-method" picklist="outreach_method" value={note.contact_method ?? undefined} onChange={(v) => set({ contact_method: (v as string) ?? null })} /></Field>
+            <Field label="Place of service" id="cln-place" mark={marks.place_of_service}><PicklistInput id="cln-place" picklist="place_of_service" value={note.place_of_service ?? undefined} onChange={(v) => set({ place_of_service: (v as string) ?? null })} /></Field>
+            <Field label="Episode" id="cln-episode">
+              <Select id="cln-episode" className="ss-full" allowClear loading={episodes.isLoading} value={note.episode_id ?? undefined} onChange={(v) => set({ episode_id: v ?? null })} options={(episodes.data ?? []).map((e) => ({ value: e.id, label: `${e._name ?? 'Episode'} · ${e._labels?.program_id ?? ''}${e.closed_on ? ' (closed)' : ''}` }))} placeholder="No episode" />
+            </Field>
+            <Field label="Who took part" id="cln-participants" wide mark={marks.participants} hint="Other people in the contact, such as a family member, interpreter or provider.">
+              <Input id="cln-participants" maxLength={500} value={note.participants ?? ''} onChange={(e) => set({ participants: e.target.value || null })} />
+            </Field>
+            <Field label="ECM core services this contact was part of" id="cln-core" wide mark={marks.core_services}>
+              <PicklistInput id="cln-core" picklist="ecm_core_service" multiple value={note.core_services ?? []} onChange={(v) => set({ core_services: (v as string[]) ?? [] })} />
+            </Field>
+          </div>
+        </Card>
+
+        <Card
+          title="Note" className="cl-card"
+          extra={(
+            <Select
+              aria-label="Template" className="cln-template-select" variant="borderless" popupMatchSelectWidth={false} value={note.template_form_id ?? ''} onChange={(v) => changeTemplate(v || null)}
+              options={[{ value: '', label: 'No template' }, ...(templates.data?.forms ?? []).map((f) => ({ value: f.id, label: f.name }))]}
+            />
+          )}
+        >
+          <div className="cl-stack">
+            {note.shared_section && <div><div className="cln-field-label">What the group did (the same on every attendee’s note)</div><div className="cln-shared cl-pre">{note.shared_section}</div></div>}
+            {template
+              ? <FormRenderer def={template} answers={content} onChange={(answers) => set({ content: answers })} evaluation={evaluation} today={today} showErrors={showErrors} idPrefix="note" staffNotes marks={contentMarks} />
+              : note.template_form_id
+                ? <Skeleton active paragraph={{ rows: 4 }} />
+                : (
+                  <Field label="What happened" id="cln-narrative" required mark={marks.narrative}>
+                    <Input.TextArea id="cln-narrative" autoSize={{ minRows: 6, maxRows: 24 }} spellCheck value={note.narrative ?? ''} onChange={(e) => set({ narrative: e.target.value })} status={showErrors && !note.narrative?.trim() ? 'error' : undefined} />
+                  </Field>
+                )}
+            {!template && !note.template_form_id && (
+              <Field label="Member’s response" id="cln-response" mark={marks.member_response}><Input.TextArea id="cln-response" autoSize={{ minRows: 2, maxRows: 12 }} spellCheck value={note.member_response ?? ''} onChange={(e) => set({ member_response: e.target.value })} /></Field>
+            )}
+            {!(template && template.pages.some((p) => p.sections.some((s) => s.fields.some((f) => f.key === 'plan')))) && (
+              <Field label="Plan and next steps" id="cln-plan" mark={marks.plan}><Input.TextArea id="cln-plan" autoSize={{ minRows: 2, maxRows: 12 }} spellCheck value={note.plan ?? ''} onChange={(e) => set({ plan: e.target.value })} /></Field>
+            )}
+          </div>
+        </Card>
+
+        <Card title="Care plan goals this contact worked on" className="cl-card">
+          <GoalLinksEditor memberId={note.member_id} value={links} onChange={(next: GoalLink[]) => set({ goal_links: next })} />
+        </Card>
+
+        <Card title="Billing" className="cl-card">
+          <BillingSection note={note} set={set} marks={marks} />
+        </Card>
+
+        {(can('phi.sensitive') || note.sensitive) && (
+          <Card title="Privacy" className="cl-card">
+            <div className="cl-stack-sm">
+              <div className="cln-switch-row">
+                <Switch id="cln-sensitive" disabled={!can('phi.sensitive')} checked={note.sensitive === true} onChange={(v) => set({ sensitive: v, ...(v ? {} : { restriction_reason: null }) })} />
+                <label htmlFor="cln-sensitive">Restricted note: only people with access to sensitive records can open it</label>
+              </div>
+              {note.sensitive && <Field label="Why it is restricted" id="cln-restriction" required><PicklistInput id="cln-restriction" disabled={!can('phi.sensitive')} picklist="note_restriction_reason" value={note.restriction_reason ?? undefined} onChange={(v) => set({ restriction_reason: (v as string) ?? null })} /></Field>}
+            </div>
+          </Card>
+        )}
+      </div>
+
+      <div className="cln-bar cl-no-print">
+        <SaveIndicator state={saveState} savedAt={savedAt} error={saveError} onRetry={retry} />
+        <span className="cl-grow" />
+        {problems.length > 0 && showErrors && <span className="cln-bar-problems">{problems.length} thing{problems.length === 1 ? '' : 's'} to finish</span>}
+        <Tooltip title={signTip}><Button type="primary" size="large" icon={<SafetyCertificateOutlined />} disabled={!view.can.sign} onClick={openSign}>Review and sign</Button></Tooltip>
+      </div>
+
+      <SignDialog open={signOpen} onClose={() => setSignOpen(false)} view={{ ...view, note }} template={template} problems={problems} cosign={cosign} flush={(extra) => save(false, extra)} onSigned={() => { setSignOpen(false); afterServerChange(); }} />
+      <VersionsDrawer noteId={id} open={historyOpen} onClose={() => setHistoryOpen(false)} canRestore={view.can.edit} template={template} onRestored={afterServerChange} />
+      <ReferenceDrawer open={referenceOpen} onClose={() => setReferenceOpen(false)} memberId={note.member_id} noteId={id} />
+    </div>
+  );
+}
+
+function ReviewCard({ note, onDone }: { note: NoteRow; onDone: () => void }) {
+  const { meta } = useMeta();
+  const { message } = App.useApp();
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState<'approve' | 'return' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const act = async (kind: 'approve' | 'return') => {
+    if (kind === 'return' && comment.trim().length < 3) { setError('Say what needs to change before returning the note.'); document.getElementById('cln-review-comment')?.focus(); return; }
+    setBusy(kind); setError(null);
+    try {
+      if (kind === 'approve') await cPost(`/notes/${note.id}/cosign`, { comment: comment.trim() || null }); else await cPost(`/notes/${note.id}/return`, { comment: comment.trim() });
+      message.success(kind === 'approve' ? 'Note co-signed. It is now final.' : 'Note returned to the author with your comments.');
+      onDone();
+    } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+  };
+  const [waiting] = useState(() => (note.signed_at ? Math.floor((Date.now() - new Date(note.signed_at).getTime()) / 86_400_000) : 0));
+  return (
+    <Card className="cl-card cln-review" title="Your review">
+      <div className="cl-stack-sm">
+        <Typography.Text>{note.signer_name} signed this note on {formatDateTime(note.signed_at)}{waiting >= 1 ? ` (${waiting} day${waiting === 1 ? '' : 's'} ago)` : ''} and asked for your co-signature.{note.cosign_reason ? ` ${note.cosign_reason}` : ''}</Typography.Text>
+        <Field label="Comment" id="cln-review-comment" hint="Needed when you return the note. Optional when you co-sign.">
+          <Input.TextArea id="cln-review-comment" autoSize={{ minRows: 3, maxRows: 10 }} maxLength={4000} value={comment} onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void act('approve'); } }} />
+        </Field>
+        {error && <Alert type="error" showIcon title={error} />}
+        <div className="cl-row">
+          <Button type="primary" icon={<CheckOutlined />} loading={busy === 'approve'} disabled={busy === 'return'} onClick={() => void act('approve')}>Approve and co-sign</Button>
+          <Button icon={<RollbackOutlined />} loading={busy === 'return'} disabled={busy === 'approve'} onClick={() => void act('return')}>Return for changes</Button>
+          <span className="cl-muted cl-small">Co-signing as {meta.user.name}{meta.membership.credentials ? `, ${meta.membership.credentials}` : ''}. Ctrl+Enter or ⌘Enter co-signs.</span>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function NoteLocked({ view, reload }: { view: NoteView; reload: () => void }) {
+  const { can } = useMeta();
+  const refresh = useRefreshClinical();
+  const label = usePickLabel();
+  const note = view.note;
+  const [amendOpen, setAmendOpen] = useState(false);
+  const signature = useClinical<SignatureCheck>(['note-signature', note.id, note.updated_at], note.content_hash ? `/notes/${note.id}/signature` : null);
+  const done = () => { refresh(); reload(); };
+  const draft = note.status === 'draft';
+  return (
+    <div className="ss-page cln-editor">
+      <PageHead
+        kind={<>Note {note.number} · <MemberLink id={note.member_id} name={note._labels?.member_id} /></>}
+        title={`${label('note_type', note.type) || 'Note'}, ${formatDate(note.service_date)}`} tags={<NoteTags note={note} />} back={memberPath(note.member_id)}
+        extra={(
+          <>
+            {view.can.amend && <Button icon={<EditOutlined />} onClick={() => setAmendOpen(true)}>Add an amendment</Button>}
+            <Link to={`/notes/${note.id}/print`}><Button icon={<PrinterOutlined />}>Print</Button></Link>
+            <Link to={`/o/note/${note.id}`}><Button>Audit trail</Button></Link>
+          </>
+        )}
+      />
+      <div className="cl-stack">
+        {draft && <Alert type="info" showIcon title="This draft is open for reading only" description="Your role cannot change this note." />}
+        {note.status === 'pending_cosign' && !view.can.cosign && <Alert type="warning" showIcon title="Waiting for co-signature: not final yet" description={`Signed by ${note.signer_name ?? 'the author'} on ${formatDateTime(note.signed_at)}. ${note.cosigner_name || note._labels?.cosigner_id ? `Sent to ${note.cosigner_name ?? note._labels?.cosigner_id}.` : 'In the shared co-signature queue.'} The note is locked while it waits, and it is left out of billing and reports.`} />}
+        {view.can.cosign && <ReviewCard note={note} onDone={done} />}
+        {signature.data?.signed && signature.data.intact === false && <Alert type="error" showIcon title="This note no longer matches what was signed" description="The stored text differs from the signed copy. Tell your privacy officer; the audit trail shows what changed." />}
+        <Card className="cl-card cln-locked-card" title={!draft ? <span><LockOutlined /> Signed note (cannot be changed)</span> : 'Note'} extra={signature.data?.signed && signature.data.intact ? <Tooltip title="The note’s text matches the fingerprint taken when it was signed."><span className="cln-intact"><SafetyCertificateOutlined /> Unchanged since signing</span></Tooltip> : null}>
+          <NoteDocument note={note} template={view.template?.definition} goals={view.goals} />
+        </Card>
+        {!draft && !view.can.amend && can('notes.amend_signed') === false && <Typography.Text type="secondary" className="cl-small">Corrections to a signed note are added as amendments by the author or a supervisor.</Typography.Text>}
+      </div>
+      <AmendModal open={amendOpen} onClose={() => setAmendOpen(false)} note={note} onDone={done} />
+    </div>
+  );
+}
+
+function NoteScreen({ id }: { id: string }) {
+  const query = useNote(id);
+  // The editor keeps its own copy while typing. It starts again from the server's copy only when asked to
+  // (after signing, restoring a version or changing the template), never because of a background refresh.
+  const [epoch, setEpoch] = useState(0);
+  if (query.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 12 }} /></div>;
+  if (query.error || !query.data) return <div className="ss-page"><LoadError page error={query.error} onRetry={() => void query.refetch()} /></div>;
+  const view = query.data;
+  const reload = () => void query.refetch().then(() => setEpoch((n) => n + 1));
+  if (view.note.status === 'draft' && view.can.edit) return <NoteEditor key={epoch} view={view} reload={reload} />;
+  return <NoteLocked view={view} reload={reload} />;
+}
+
+export function NoteEditorPage() {
+  const { id } = useParams();
+  if (!id || id === 'new') return <NewNote />;
+  return <NoteScreen key={id} id={id} />;
+}

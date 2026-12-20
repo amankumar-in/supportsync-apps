@@ -1,0 +1,36 @@
+// Billing reports: what is owed and how old it is, what payers refused, what is not billed yet, what came in,
+// how authorizations are being used, and what each staff member delivered. Every report exports to CSV.
+import { Tabs } from 'antd';
+import { useMeta } from '../../lib/meta';
+import { AgingReportTab } from './ReportAging';
+import { DenialsReportTab, HoldsReportTab } from './ReportDenials';
+import { AuthorizationsReportTab, PaymentsReportTab, ProductivityReportTab, UnbilledReportTab } from './ReportMoney';
+import { PeriodPicker, useReportParams, type ReportTab } from './reportShared';
+import { BillingPage, NoAccess } from './shared';
+
+const USES_PERIOD: ReportTab[] = ['denials', 'payments', 'productivity'];
+
+export function BillingReportsPage() {
+  const { can } = useMeta();
+  const { tab, from, to, set } = useReportParams();
+  if (!can('reports.view') || !can('claim.view')) return <NoAccess what="see billing reports" />;
+  return (
+    <BillingPage
+      title="Billing reports" about="Each number opens the claims or charges behind it. Exports contain member information: handle them as health records."
+      actions={USES_PERIOD.includes(tab) ? <PeriodPicker from={from} to={to} onChange={(f, t) => set({ from: f, to: t })} /> : undefined}
+    >
+      <Tabs
+        activeKey={tab} onChange={(key) => set({ tab: key })} destroyOnHidden
+        items={[
+          { key: 'aging', label: 'Owed by age', children: <AgingReportTab /> },
+          { key: 'denials', label: 'Denials', children: <DenialsReportTab /> },
+          { key: 'unbilled', label: 'Unbilled charges', children: <UnbilledReportTab /> },
+          { key: 'payments', label: 'Payments by month', children: <PaymentsReportTab /> },
+          { key: 'authorizations', label: 'Authorization use', children: <AuthorizationsReportTab /> },
+          { key: 'productivity', label: 'Productivity by staff', children: <ProductivityReportTab /> },
+          { key: 'holds', label: 'Holds by reason', children: <HoldsReportTab /> },
+        ]}
+      />
+    </BillingPage>
+  );
+}

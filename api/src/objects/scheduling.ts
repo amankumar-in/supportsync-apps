@@ -4,6 +4,7 @@
 // give every record the standard list, form, history, import/export and customisation.
 import { badRequest } from '../lib/errors.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
+import { calendarRowFilter, canManageOthers, eventRowFilter } from '../modules/scheduling/access.js';
 import { validateBlock, validateHours } from '../modules/scheduling/availability.js';
 import { normalizeEvent, normalizeReminders } from '../modules/scheduling/event-rules.js';
 import { isValidTimeZone } from '../modules/scheduling/tz.js';
@@ -80,6 +81,8 @@ defineObject({
   ],
   listColumns: ['name', 'type', 'staff_id', 'agency_access', 'status'],
   defaultSort: { field: 'name', dir: 'asc' },
+  // Only calendars this person can see at all (their own, shared with them, or open to the agency).
+  rowFilter: (ctx, param) => calendarRowFilter(ctx, param),
   hooks: {
     beforeSave: (_ctx, next, existing) => {
       if (next.time_zone && !isValidTimeZone(next.time_zone)) throw badRequest('Choose a valid time zone.');
@@ -140,7 +143,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'booking_page', label: 'Booking page', plural: 'Booking pages', group: 'scheduling', icon: 'link',
+  key: 'booking_page', label: 'Booking page', plural: 'Booking pages', group: 'scheduling', icon: 'link', route: '/calendar/booking-pages',
   description: 'A public link where people pick a time themselves. Only open times are shown; nothing else about the calendar is exposed.',
   nameField: 'name',
   fields: [
@@ -237,6 +240,8 @@ defineObject({
   ],
   listColumns: ['start_at', 'title', 'kind', 'status', 'member_id', 'staff_id', 'appointment_type_id', 'location_type', 'calendar_id'],
   defaultSort: { field: 'start_at', dir: 'desc' },
+  // Calendar sharing and the private flag also apply to lists, search, totals, exports and direct links.
+  rowFilter: (ctx, param) => eventRowFilter(ctx, param),
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       const [agency] = await ctx.query<{ timezone: string }>(`select timezone from agency where id = $1`, [ctx.agencyId]);
@@ -246,7 +251,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'staff_availability', label: 'Working hours', plural: 'Working hours', group: 'scheduling', icon: 'field-time',
+  key: 'staff_availability', label: 'Working hours', plural: 'Working hours', group: 'scheduling', icon: 'field-time', route: '/calendar/availability',
   description: 'When each person works, by weekday, with as many blocks per day as needed. A template can be applied to many people.',
   nameField: 'name',
   fields: [
@@ -258,6 +263,7 @@ defineObject({
   sections: [{ key: 'main', label: 'Working hours', columns: 2, fields: ['name', 'staff_id', 'is_template', 'time_zone', 'effective_from', 'effective_to', 'hours', 'max_per_day', 'max_per_week', 'status', 'notes'] }],
   listColumns: ['name', 'staff_id', 'is_template', 'effective_from', 'effective_to', 'status'],
   defaultSort: { field: 'name', dir: 'asc' },
+  rowFilter: (ctx, param) => (canManageOthers(ctx) ? null : `t.staff_id = ${param(ctx.user.id)} or t.is_template is true`),
   hooks: {
     beforeSave: (_ctx, next, existing) => {
       if (next.time_zone && !isValidTimeZone(next.time_zone)) throw badRequest('Choose a valid time zone.');
@@ -279,6 +285,7 @@ defineObject({
   sections: [{ key: 'main', label: 'Changed hours', columns: 2, fields: ['staff_id', 'date', 'blocks', 'reason'] }],
   listColumns: ['date', 'staff_id', 'reason'],
   defaultSort: { field: 'date', dir: 'desc' },
+  rowFilter: (ctx, param) => (canManageOthers(ctx) ? null : `t.staff_id = ${param(ctx.user.id)}`),
   hooks: {
     beforeSave: (_ctx, next) => {
       if (next.blocks !== undefined) {
@@ -304,7 +311,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'waitlist_entry', label: 'Waitlist entry', plural: 'Waitlist', group: 'scheduling', icon: 'hourglass', phi: true, stageField: 'status',
+  key: 'waitlist_entry', label: 'Waitlist entry', plural: 'Waitlist', group: 'scheduling', icon: 'hourglass', phi: true, stageField: 'status', route: '/calendar/waitlist',
   description: 'Members waiting for an appointment. When a slot opens, the best matches are suggested.',
   nameTemplate: '{status}',
   fields: [

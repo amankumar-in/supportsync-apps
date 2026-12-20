@@ -113,7 +113,12 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const error = await actions.createEvent(ana, clash).catch((e) => e);
     expect(error).toBeInstanceOf(actions.ScheduleConflict);
     expect(error.warnings.map((w: { code: string }) => w.code).sort()).toEqual(['member_double_booked', 'room_double_booked', 'staff_double_booked']);
-    const saved = await actions.createEvent(ana, clash, { override_reason: 'Member asked for this time' });
+    // SCHD-057: a reason alone is not enough; the role must hold "scheduling.override_conflicts".
+    const refused = await actions.createEvent(ana, clash, { override_reason: 'Member asked for this time' }).catch((e) => e);
+    expect(refused).toMatchObject({ statusCode: 403 });
+    const granted = new Set([...ana.permissions, 'scheduling.override_conflicts']);
+    const anaMayOverride = { ...ana, permissions: granted, can: (p: string) => granted.has(p) };
+    const saved = await actions.createEvent(anaMayOverride, clash, { override_reason: 'Member asked for this time' });
     expect(saved.warnings).toHaveLength(3);
     expect(saved.event).toMatchObject({ conflict_override_reason: 'Member asked for this time', conflict_override_by: ana.user.id });
     const history = await db.query<{ reason: string }>(`select reason from audit_log where agency_id = $1 and record_id = $2 and action = 'create'`, [ana.agency.id, saved.event!.id]);

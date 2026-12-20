@@ -1,0 +1,29 @@
+import { Skeleton } from 'antd';
+import { lazy, Suspense } from 'react';
+import { registerModule, registerRecordExtras } from '../registry';
+
+const RecordMessages = lazy(() => import('./RecordMessages').then((m) => ({ default: m.RecordMessages })));
+
+// A "Messages" tab on the records conversations can be about.
+for (const object of ['member', 'member_contact', 'lead', 'contact', 'organization', 'referral', 'claim']) {
+  registerRecordExtras(object, (record, def) => ({ tabs: [{ key: 'messages', label: 'Messages', children: <Suspense fallback={<Skeleton active />}><RecordMessages record={record} def={def} /></Suspense> }] }));
+}
+
+registerModule({
+  routes: [
+    { path: 'inbox', element: lazy(() => import('./InboxPage').then((m) => ({ default: m.InboxPage }))) },
+    { path: 'chat', element: lazy(() => import('./ChatPage').then((m) => ({ default: m.ChatPage }))) },
+    { path: 'messages/templates', element: lazy(() => import('./TemplatesPage').then((m) => ({ default: m.TemplatesPage }))) },
+    { path: 'messages/broadcasts', element: lazy(() => import('./BroadcastsPage').then((m) => ({ default: m.BroadcastsPage }))) },
+    { path: 'notifications', element: lazy(() => import('./NotificationsPage').then((m) => ({ default: m.NotificationsPage }))) },
+    { path: 'setup/messaging', element: lazy(() => import('./SetupPage').then((m) => ({ default: m.MessagingSetupPage }))) },
+  ],
+  nav: [
+    { key: 'msg-inbox', label: 'Inbox', path: '/inbox', group: 'messaging', permission: 'conversation.view', order: 1 },
+    { key: 'msg-chat', label: 'Staff chat', path: '/chat', group: 'messaging', order: 2 },
+    { key: 'msg-broadcasts', label: 'Broadcasts', path: '/messages/broadcasts', group: 'messaging', permission: 'broadcast.view', order: 3 },
+    { key: 'msg-templates', label: 'Message templates', path: '/messages/templates', group: 'messaging', permission: 'message_template.view', order: 4 },
+    { key: 'msg-notifications', label: 'Notifications', path: '/notifications', group: 'messaging', order: 5 },
+    { key: 'setup-messaging', label: 'Texting and email', path: '/setup/messaging', group: 'setup', permission: 'setup.integrations', order: 7 },
+  ],
+});

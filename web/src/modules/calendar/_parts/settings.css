@@ -1,0 +1,168 @@
+/* Calendar settings and Working hours screens. Colours come from Ant Design tokens so light and dark both work. */
+
+/* ----- Frame: section list on the left, the chosen section on the right ----- */
+.cals-layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 32px; align-items: start; }
+.cals-nav { position: sticky; top: 72px; max-height: calc(100vh - 96px); overflow-y: auto; padding-bottom: 8px; }
+.cals-nav .ant-menu.ant-menu-root { border-inline-end: 0; background: transparent; }
+.cals-nav .ant-menu-item-group-title { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--ant-color-text-tertiary); padding: 12px 12px 4px; }
+.cals-nav .ant-menu-item { height: 36px; line-height: 36px; margin-block: 2px; border-radius: 18px; }
+.cals-nav-select { display: none; }
+.cals-content { min-width: 0; max-width: 920px; display: grid; gap: 20px; }
+.cals-content-wide { max-width: 1100px; }
+
+.cals-saved { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; font-size: 13px; color: var(--ant-color-text-tertiary); transition: opacity 0.2s; }
+.cals-saved.is-saved { color: var(--ant-color-success-text); }
+.cals-saved.is-failed { color: var(--ant-color-error-text); }
+.cals-saved.is-idle { opacity: 0; }
+
+/* ----- A section: heading, a line of explanation, then rows ----- */
+.cals-section { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); min-width: 0; }
+.cals-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; padding: 16px 20px 12px; }
+.cals-section-heading { min-width: 0; flex: 1 1 260px; }
+.cals-section-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--ant-color-text); }
+.cals-section-desc { margin: 2px 0 0; color: var(--ant-color-text-secondary); font-size: 13px; line-height: 1.5; }
+.cals-section-extra { display: flex; gap: 8px; flex-wrap: wrap; }
+.cals-section-body { padding: 0 20px 8px; }
+.cals-section-body > .ant-alert { margin-bottom: 12px; }
+.cals-section-flush { padding: 0 0 4px; }
+.cals-section-pad { padding: 0 20px 20px; }
+
+.cals-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 320px); gap: 8px 24px; align-items: center; padding: 12px 0; border-top: 1px solid var(--ant-color-border-secondary); }
+.cals-row:first-child { border-top: 0; }
+.cals-row-top { align-items: start; }
+.cals-row-stack { grid-template-columns: minmax(0, 1fr); }
+.cals-row-text { min-width: 0; }
+.cals-row-label { display: block; font-weight: 500; color: var(--ant-color-text); cursor: default; }
+.cals-row-help { margin-top: 2px; color: var(--ant-color-text-secondary); font-size: 13px; line-height: 1.5; }
+.cals-row-control { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.cals-row-control > .ant-select, .cals-row-control > .ant-input, .cals-row-control > .ant-input-number, .cals-row-control > .ant-picker { width: 100%; }
+.cals-row-stack .cals-row-control { justify-content: flex-start; }
+.cals-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cals-number.ant-input-number { width: 132px; }
+.cals-grow { flex: 1 1 auto; min-width: 0; }
+.cals-muted { color: var(--ant-color-text-secondary); }
+.cals-small { font-size: 13px; }
+.cals-nowrap { white-space: nowrap; }
+.cals-kbd { font: inherit; font-size: 12px; padding: 0 6px; border: 1px solid var(--ant-color-border); border-radius: 4px; background: var(--ant-color-fill-quaternary); }
+.cals-notes { margin: 0; padding-inline-start: 20px; color: var(--ant-color-text-secondary); display: grid; gap: 4px; }
+.cals-gap { display: grid; gap: 12px; }
+.cals-gap-lg { display: grid; gap: 20px; }
+.cals-block-title { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--ant-color-text); }
+.cals-divider { height: 1px; background: var(--ant-color-border-secondary); margin: 16px 0; border: 0; }
+
+/* ----- Lists of things (calendars, holidays, rooms, appointment types, trash) ----- */
+.cals-group-title { margin: 0; padding: 12px 20px 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--ant-color-text-tertiary); }
+.cals-list { list-style: none; margin: 0; padding: 0; }
+.cals-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--ant-color-border-secondary); }
+.cals-list > .cals-item:first-child { border-top: 0; }
+.cals-group-title + .cals-list > .cals-item:first-child { border-top: 0; }
+.cals-item-main { min-width: 0; display: flex; align-items: center; gap: 10px; }
+.cals-item-text { min-width: 0; display: grid; gap: 1px; }
+.cals-item-name { font-weight: 500; color: var(--ant-color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.cals-item-name { background: none; border: 0; padding: 0; font: inherit; font-weight: 500; text-align: start; cursor: pointer; border-radius: 4px; }
+button.cals-item-name:hover { color: var(--ant-color-primary); }
+button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
+.cals-item-sub { color: var(--ant-color-text-secondary); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.cals-item-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.cals-item-tags .ant-tag { margin-inline-end: 0; }
+.cals-item-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.cals-item-problem { color: var(--ant-color-error-text); font-size: 13px; }
+.cals-empty { padding: 24px 20px 28px; }
+.cals-state { padding: 32px 20px; display: grid; place-items: center; }
+.cals-date-chip { flex: none; width: 52px; text-align: center; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); padding: 4px 0; line-height: 1.2; }
+.cals-date-chip-month { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--ant-color-text-secondary); }
+.cals-date-chip-day { display: block; font-size: 18px; font-weight: 600; color: var(--ant-color-text); }
+
+/* ----- Dialogs ----- */
+.cals-form .ant-form-item { margin-bottom: 16px; }
+.cals-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.cals-form-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 16px; }
+.cals-form-title { margin: 8px 0 12px; padding-top: 16px; border-top: 1px solid var(--ant-color-border-secondary); font-size: 14px; font-weight: 600; color: var(--ant-color-text); }
+.cals-form-title:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.cals-share-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 250px) 32px; gap: 8px; align-items: center; padding: 6px 0; }
+.cals-share-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cals-share-who > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cals-share-add { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.cals-feed { display: grid; gap: 8px; }
+.cals-feed-link { display: flex; gap: 8px; }
+.cals-feed-link .ant-input { font-family: var(--ant-font-family-code); font-size: 12px; }
+.cals-choice.ant-radio-group { display: grid; gap: 10px; }
+.cals-choice-body { margin: 6px 0 0 24px; }
+.cals-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+.cals-stat { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); padding: 10px 12px; }
+.cals-stat-number { font-size: 22px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.cals-stat-label { color: var(--ant-color-text-secondary); font-size: 13px; }
+.cals-upload.ant-upload-wrapper { display: block; }
+.cals-file { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cals-file-name { overflow-wrap: anywhere; }
+.cals-merge { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.cals-merge .ant-tag { margin-inline-end: 0; font-family: var(--ant-font-family-code); }
+
+/* ----- Connections ----- */
+.cals-provider { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--ant-color-border-secondary); }
+.cals-provider:first-child { border-top: 0; }
+.cals-provider-icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; font-size: 20px; background: var(--ant-color-fill-tertiary); color: var(--ant-color-text-secondary); }
+.cals-connection { padding: 14px 20px; border-top: 1px solid var(--ant-color-border-secondary); display: grid; gap: 8px; }
+.cals-connection-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.cals-connection-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; margin: 0; }
+.cals-connection-facts div { min-width: 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.cals-connection-facts dt { color: var(--ant-color-text-secondary); }
+.cals-connection-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ----- Working hours ----- */
+.cals-person-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 16px; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
+.cals-person-bar .ant-select { width: 280px; max-width: 100%; }
+.cals-person-bar-label { font-weight: 500; }
+.cals-tabs.ant-tabs > .ant-tabs-nav { margin-bottom: 16px; }
+.cals-schedule-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; margin: 16px 0 4px; }
+.cals-schedule-fields-wide { grid-column: span 2; }
+.cals-field { display: grid; gap: 4px; min-width: 0; align-content: start; }
+.cals-field > label { font-size: 13px; color: var(--ant-color-text-secondary); }
+.cals-field .ant-picker, .cals-field .ant-input-number, .cals-field .ant-select { width: 100%; }
+.cals-schedule-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 12px 0 12px; margin-top: 12px; border-top: 1px solid var(--ant-color-border-secondary); }
+.cals-schedule-name.ant-input { max-width: 320px; font-weight: 600; }
+.cals-where.ant-select { width: 168px; }
+.cals-hours-summary { color: var(--ant-color-text-secondary); font-size: 13px; }
+.cals-times { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cals-weekdays.ant-checkbox-group { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.cals-affected { list-style: none; margin: 12px 0 0; padding: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); max-height: 280px; overflow-y: auto; }
+.cals-affected li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--ant-color-border-secondary); }
+.cals-affected li:first-child { border-top: 0; }
+
+@media (max-width: 991px) {
+  .cals-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .cals-nav { display: none; }
+  .cals-nav-select { display: block; position: sticky; top: 56px; z-index: 5; margin: 0 -12px; padding: 8px 12px; background: var(--ant-color-bg-layout); }
+  .cals-nav-select .ant-select { width: 100%; }
+  .cals-content { max-width: none; }
+  .cals-schedule-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 639px) {
+  .cals-section-head { padding: 14px 14px 10px; }
+  .cals-section-body { padding: 0 14px 6px; }
+  .cals-section-pad { padding: 0 14px 16px; }
+  .cals-group-title { padding-inline: 14px; }
+  .cals-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .cals-row-switch { grid-template-columns: minmax(0, 1fr) auto; }
+  .cals-row-control { justify-content: flex-start; }
+  .cals-item { grid-template-columns: minmax(0, 1fr); padding: 10px 14px; }
+  .cals-item-inline { grid-template-columns: minmax(0, 1fr) auto; }
+  .cals-item-actions { justify-content: flex-start; margin-inline-start: -8px; }
+  .cals-item-inline .cals-item-actions { margin-inline-start: 0; }
+  .cals-item-name { white-space: normal; overflow-wrap: anywhere; }
+  .cals-form-grid, .cals-form-grid-3 { grid-template-columns: minmax(0, 1fr); }
+  .cals-share-row { grid-template-columns: minmax(0, 1fr) 32px; }
+  .cals-share-row .cals-share-level { grid-column: 1 / -1; grid-row: 2; }
+  .cals-share-add { grid-template-columns: minmax(0, 1fr); }
+  .cals-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cals-provider { grid-template-columns: 40px minmax(0, 1fr); padding: 14px; }
+  .cals-provider-action { grid-column: 1 / -1; }
+  .cals-connection { padding: 14px; }
+  .cals-connection-facts { grid-template-columns: minmax(0, 1fr); }
+  .cals-feed-link { flex-wrap: wrap; }
+  .cals-person-bar .ant-select { width: 100%; }
+  .cals-schedule-fields { grid-template-columns: minmax(0, 1fr); }
+  .cals-schedule-fields-wide { grid-column: auto; }
+  .cals-where.ant-select { width: 100%; }
+  .cals-schedule-name.ant-input { max-width: none; }
+}

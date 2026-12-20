@@ -373,6 +373,23 @@ class Builder {
   }
 }
 
+/**
+ * Drops parameters the finished SQL does not mention and renumbers the rest. Building a query
+ * registers parameters as it goes, and a part that ends up unused would otherwise leave Postgres
+ * with a parameter whose type it cannot work out.
+ */
+export function compactParams(sql: string, params: unknown[]): { sql: string; params: unknown[] } {
+  const order: number[] = [];
+  const text = sql.replace(/\$(\d+)/g, (_, digits: string) => {
+    const index = Number(digits);
+    let position = order.indexOf(index);
+    if (position < 0) { order.push(index); position = order.length - 1; }
+    return `$${position + 1}`;
+  });
+  return { sql: text, params: order.map((index) => params[index - 1]) };
+}
+const run = <T = Record<string, unknown>>(sql: string, params: unknown[]) => { const compact = compactParams(sql, params); return query<T>(compact.sql, compact.params); };
+
 /** Turns "1 AND (2 OR NOT 3)" into SQL using the already-built filter conditions. */
 export function filterLogic(logic: string, parts: string[]): string {
   const tokens = logic.toUpperCase().match(/\d+|AND|OR|NOT|\(|\)|\S+/g) ?? [];
@@ -649,7 +666,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
       const sql = `select ${[...names, groups.length ? `grouping(${names.join(', ')})::int as _lvl` : '0 as _lvl', `${anyUnnest ? 'count(distinct _id)' : 'count(*)'}::int as _n`, ...aggregates].join(', ')}
         from (select ${select.join(', ')} from ${tableOf(root.base)} t ${builder.joins.join(' ')} where ${where}) b
         ${groups.length ? `group by grouping sets (${sets.join(', ')})` : ''} limit ${MAX_GROUP_ROWS + 1}`;
-      const raw = await query<Record<string, unknown>>(sql, builder.params);
+      const raw = await run<Record<string, unknown>>(sql, builder.params);
       if (raw.length > MAX_GROUP_ROWS) result.warnings.push('This report has too many groups to show them all. Add a filter or group by fewer fields.');
       await assemble(ctx, result, def, groups, raw, measures, formulas, picklists, R, C);
       if (threshold) applySuppression(result, threshold, R, C);
@@ -693,8 +710,8 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
       const detailWhere = detail.where([...(dashAgain ? [dashAgain] : []), ...drill]);
       const from = `from ${tableOf(root.base)} t ${detail.joins.join(' ')} where ${detailWhere}`;
       const [rows, count] = await Promise.all([
-        query<Record<string, unknown>>(`select ${selects.join(', ')} ${from} order by ${order.join(', ')} limit ${pageSize} offset ${(page - 1) * pageSize}`, detail.params),
-        query<{ count: number }>(`select count(*)::int as count ${from}`, detail.params),
+        run<Record<string, unknown>>(`select ${selects.join(', ')} ${from} order by ${order.join(', ')} limit ${pageSize} offset ${(page - 1) * pageSize}`, detail.params),
+        run<{ count: number }>(`select count(*)::int as count ${from}`, detail.params),
       ]);
       const columns: DetailColumn[] = specs.map((spec, i) => ({
         id: `c${i}`, field: spec.field, label: spec.label?.trim() || vals[i]!.label,

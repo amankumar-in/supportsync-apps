@@ -1,0 +1,62 @@
+// Tables the member app owns. Additive only. None of them is a record type: members never reach the generic record routes.
+import { registerDdl } from '../../platform/ddl.js';
+
+registerDdl(
+  // One sign-in linked to one agency. kind 'member' carries the member it belongs to; kind 'helper' acts only through portal_grant.
+  `create table if not exists portal_account (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, user_id text not null,
+     kind text not null, member_id uuid, contact_name text, status text not null default 'active', lang text not null default 'en',
+     enrolled_channel text, identity_method text, enrolled_by text, enrolled_by_name text, terms_version text, terms_accepted_at timestamptz,
+     last_seen_at timestamptz, closed_at timestamptz, closed_by text, closed_reason text, created_at timestamptz not null)`,
+  `create unique index if not exists portal_account_user_idx on portal_account (agency_id, user_id)`,
+  `create unique index if not exists portal_account_member_idx on portal_account (agency_id, member_id) where member_id is not null and status = 'active'`,
+  // A single-use way in, started by staff. Only the hash of the token is stored.
+  `create table if not exists portal_invite (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null,
+     contact_id uuid, kind text not null, email text, token_hash text not null unique, expires_at timestamptz not null, attempts integer not null default 0,
+     identity_method text, used_at timestamptz, used_account_id uuid, revoked_at timestamptz, revoked_by text,
+     created_by text not null, created_by_name text not null, created_at timestamptz not null)`,
+  `create index if not exists portal_invite_member_idx on portal_invite (agency_id, member_id, created_at desc)`,
+  // What one helper may see and do for one member, until when. The family-or-helper record (member_contact) stays the ceiling.
+  `create table if not exists portal_grant (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null,
+     contact_id uuid not null, account_id uuid, scopes text[] not null default '{}', basis text not null, starts_on date, expires_on date,
+     revoked_at timestamptz, revoked_by text, revoked_by_name text, revoked_reason text, created_by text not null, created_by_name text not null,
+     created_at timestamptz not null, updated_at timestamptz not null)`,
+  `create index if not exists portal_grant_member_idx on portal_grant (agency_id, member_id)`,
+  `create index if not exists portal_grant_account_idx on portal_grant (agency_id, account_id)`,
+  // A simple to-do staff give a member. Works without any other module.
+  `create table if not exists portal_todo (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null,
+     kind text not null, title text not null, detail text, question text, due_on date, status text not null default 'open', only_member boolean not null default false,
+     response jsonb, responded_at timestamptz, responded_account_id uuid, responded_as text, responded_name text,
+     verified_by text, verified_by_name text, verified_at timestamptz, return_reason text, cancel_reason text, call_requested_at timestamptz,
+     task_id uuid, created_by text not null, created_by_name text not null, created_at timestamptz not null, updated_at timestamptz not null)`,
+  `create index if not exists portal_todo_member_idx on portal_todo (agency_id, member_id, status)`,
+  // The secure conversation between a member (or one helper) and the care team. thread is 'member' or 'helper:<account id>'.
+  `create table if not exists portal_message (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null,
+     thread text not null default 'member', direction text not null, author_account_id uuid, author_user_id text, author_name text not null,
+     author_role text, body text not null, read_at timestamptz, created_at timestamptz not null)`,
+  `create index if not exists portal_message_thread_idx on portal_message (agency_id, member_id, thread, created_at)`,
+  // Choices that have no home on the member record (discreet notifications, safe number, per-event notices).
+  `create table if not exists portal_prefs (
+     account_id uuid primary key, agency_id uuid not null references agency(id) on delete cascade, discreet boolean not null default false,
+     unsafe_to_text boolean not null default false, safe_number text, notify jsonb not null default '{}', appearance text, updated_at timestamptz not null)`,
+  // A request to see or get copies of records, with the date it was made. Clocks and delivery belong to the privacy module.
+  `create table if not exists portal_records_request (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null,
+     account_id uuid, entered_as text not null, entered_name text not null, want text not null, format text, for_benefits_claim boolean not null default false,
+     note text, status text not null default 'received', requested_at timestamptz not null, task_id uuid, status_note text, updated_at timestamptz not null)`,
+  `create index if not exists portal_records_request_idx on portal_records_request (agency_id, member_id, requested_at desc)`,
+  // What staff chose to show the member (a document), so nothing appears in the app unless staff shared it.
+  `create table if not exists portal_share (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null,
+     kind text not null, ref_id uuid not null, shared_by text not null, shared_by_name text not null, shared_at timestamptz not null, viewed_at timestamptz,
+     unique (agency_id, member_id, kind, ref_id))`,
+  // Everything done in the member app: who did it, for which member, as a member or as a helper, and each refusal with its reason.
+  `create table if not exists portal_event (
+     id bigserial primary key, agency_id uuid not null references agency(id) on delete cascade, member_id uuid, account_id uuid, actor_kind text not null,
+     actor_name text, action text not null, detail jsonb not null default '{}', at timestamptz not null)`,
+  `create index if not exists portal_event_member_idx on portal_event (agency_id, member_id, at desc)`,
+);

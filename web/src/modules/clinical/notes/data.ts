@@ -1,0 +1,100 @@
+// Shapes and small helpers for the notes screens (server contract: docs/api/clinical.md, "Notes").
+import { useQuery } from '@tanstack/react-query';
+import dayjs from 'dayjs';
+import { api } from '../../../lib/api';
+import type { RecordRow } from '../../../lib/types';
+import { useClinical, type FormRow } from '../api';
+import type { Answers, FormDefinition } from '../forms-eval';
+
+export interface GoalLink { goal_id: string; intervention_ids?: string[]; progress_pct?: number | null; status?: string | null; progress_note?: string | null }
+export interface Amendment { id: string; kind: 'amendment' | 'addendum'; at: string; by: string; by_name: string; credentials: string | null; reason: string; text: string; hash?: string }
+export interface CopiedFields { from_number?: string; from_service_date?: string; fields?: string[]; at?: string; reviewed?: boolean }
+export type NoteStatus = 'draft' | 'pending_cosign' | 'signed' | 'amended';
+
+export interface NoteRow extends RecordRow {
+  number: string; member_id: string; episode_id: string | null; program_id: string | null; type: string; status: NoteStatus; service_date: string;
+  start_time: string | null; end_time: string | null; duration_minutes: number | null; contact_method: string | null; place_of_service: string | null; participants: string | null;
+  core_services: string[] | null; narrative: string | null; member_response: string | null; plan: string | null; billable: boolean | null; service_code: string | null;
+  modifiers: string | null; units: number | null; diagnosis_code: string | null; authorization_id: string | null; sensitive: boolean | null; restriction_reason: string | null;
+  author_id: string; signed_at: string | null; signer_name: string | null; signature_credentials: string | null; cosigner_id: string | null; cosigned_at: string | null;
+  cosigner_name: string | null; cosigner_credentials: string | null; cosign_comment: string | null; cosign_requested: boolean | null; cosign_required: boolean | null; cosign_reason: string | null;
+  returned_at: string | null; return_comment: string | null; amendments: Amendment[] | null; encounter_status: string | null; template_form_id: string | null; template_version: number | null;
+  content: Answers | null; shared_section: string | null; group_session_id: string | null; copied_from_note_id: string | null; copied_fields: CopiedFields | null; goal_links: GoalLink[] | null;
+  entered_at: string | null; late_entry: boolean | null; late_entry_reason: string | null; sign_due_at: string | null; autosaved_at: string | null; draft_version: number | null;
+  author_role: string | null; content_hash: string | null;
+}
+export interface OverlapWarning { noteId: string; number: string; with: 'same_staff' | 'same_member'; start_time: string | null; end_time: string | null; message: string }
+export interface NoteAging { bucket: 'not_due' | 'due_soon' | 'overdue' | 'overdue_7_days' | 'overdue_30_days'; hoursLeft: number; daysOverdue: number }
+export interface NoteView {
+  note: NoteRow; template: { definition: FormDefinition; version: number } | null;
+  goals: Array<{ id: string; goal: string; domain: string; status: string; progress_pct: number | null; care_plan_id: string }>;
+  warnings: OverlapWarning[]; aging: NoteAging | null; can: { edit: boolean; sign: boolean; cosign: boolean; amend: boolean };
+}
+export interface NoteVersion { id: string; version: number; reason: string; saved_at: string; saved_by_name: string | null; snapshot: Partial<NoteRow> }
+export interface UnsignedNote {
+  id: string; number: string; type: string; status: NoteStatus; service_date: string; start_time: string | null; member_id: string; first_name: string; last_name: string; author_id: string; author_name: string;
+  entered_at: string | null; late_entry: boolean | null; sign_due_at: string | null; cosigner_id: string | null; cosigner_name: string | null; signed_at: string | null; returned_at: string | null; return_comment: string | null;
+  aging: NoteAging | null; days_waiting_for_cosign: number | null;
+}
+export interface UnsignedView { scope: string; signDueHours: number; counts: Record<string, number>; byAuthor: Array<{ author_id: string; author_name: string; drafts: number; overdue: number; pending_cosign: number }>; notes: UnsignedNote[] }
+export interface SignatureCheck { signed: boolean; intact: boolean | null; signedAt?: string; signerName?: string; amendments?: number }
+
+export interface Attendee { member_id: string; member_name?: string; episode_id?: string | null; attendance: string; individual_narrative?: string | null; individual_content?: Answers | null; minutes?: number | null; note_id?: string | null }
+export interface GroupSessionRow extends RecordRow {
+  number: string; title: string; program_id: string | null; session_date: string; start_time: string | null; end_time: string | null; duration_minutes: number | null; facilitator_id: string | null;
+  co_facilitators: string | null; contact_method: string | null; place_of_service: string | null; template_form_id: string | null; shared_narrative: string | null; shared_content: Answers | null;
+  attendees: Attendee[] | null; service_code: string | null; modifiers: string | null; billable: boolean | null; status: 'draft' | 'notes_created'; notes_created_at: string | null;
+}
+
+export const useNote = (id: string | undefined) => useClinical<NoteView>(['note', id], id ? `/notes/${id}` : null);
+export const useNoteTemplates = (noteType?: string | null) => useClinical<{ forms: FormRow[] }>(['note-templates', noteType ?? ''], `/note-templates${noteType ? `?noteType=${encodeURIComponent(noteType)}` : ''}`);
+
+/** Goals on the member's care plans that a note can be linked to, with their actions. */
+export interface GoalOption { id: string; goal: string; domain: string; status: string; progress_pct: number | null; care_plan_id: string; plan_status?: string; interventions: Array<{ id: string; description: string; status: string }> }
+export function useMemberGoals(memberId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['clinical', 'member-goals', memberId], enabled: Boolean(memberId) && enabled, retry: false,
+    queryFn: async (): Promise<GoalOption[]> => {
+      const filters = [{ field: 'member_id', op: 'eq', value: memberId }];
+      const [plans, goals, actions] = await Promise.all([
+        api<{ records: RecordRow[] }>('/api/o/care_plan/query', { json: { filters, pageSize: 100 } }).catch(() => ({ records: [] as RecordRow[] })),
+        api<{ records: RecordRow[] }>('/api/o/care_plan_goal/query', { json: { filters, pageSize: 200, sort: [{ field: 'position', dir: 'asc' }] } }),
+        api<{ records: RecordRow[] }>('/api/o/care_plan_intervention/query', { json: { filters, pageSize: 500, sort: [{ field: 'position', dir: 'asc' }] } }).catch(() => ({ records: [] as RecordRow[] })),
+      ]);
+      const planStatus = new Map(plans.records.map((p) => [p.id, String(p.status)]));
+      const open = (status: string | undefined) => !status || ['active', 'draft', 'returned', 'in_review'].includes(status);
+      const all = goals.records.map((g) => ({
+        id: g.id, goal: String(g.goal ?? ''), domain: String(g.domain ?? ''), status: String(g.status ?? ''), progress_pct: g.progress_pct as number | null, care_plan_id: String(g.care_plan_id), plan_status: planStatus.get(String(g.care_plan_id)),
+        interventions: actions.records.filter((a) => a.goal_id === g.id).map((a) => ({ id: a.id, description: String(a.description ?? ''), status: String(a.status ?? '') })),
+      }));
+      // Goals on the approved plan first; replaced versions are left out.
+      return all.filter((g) => open(g.plan_status)).sort((a, b) => Number(b.plan_status === 'active') - Number(a.plan_status === 'active'));
+    },
+  });
+}
+
+export const minutesBetween = (start: string | null | undefined, end: string | null | undefined): number | null => {
+  if (!start || !end) return null;
+  const a = dayjs(start, 'HH:mm'); const b = dayjs(end, 'HH:mm');
+  if (!a.isValid() || !b.isValid()) return null;
+  const diff = b.diff(a, 'minute');
+  return diff > 0 ? diff : null;
+};
+export const formatMinutes = (minutes: number | null | undefined) => {
+  if (minutes === null || minutes === undefined) return '';
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} hr${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+};
+export const isLocked = (status: string) => status !== 'draft';
+export const agingText = (aging: NoteAging | null | undefined): { text: string; tone: 'default' | 'warn' | 'bad' } | null => {
+  if (!aging) return null;
+  if (aging.bucket === 'not_due') return { text: aging.hoursLeft >= 48 ? `Sign within ${Math.floor(aging.hoursLeft / 24)} days` : `Sign within ${Math.max(1, Math.round(aging.hoursLeft))} hours`, tone: 'default' };
+  if (aging.bucket === 'due_soon') return { text: `Sign within ${Math.max(1, Math.round(aging.hoursLeft))} hours`, tone: 'warn' };
+  return { text: aging.daysOverdue >= 1 ? `Signature overdue by ${aging.daysOverdue} day${aging.daysOverdue === 1 ? '' : 's'}` : 'Signature overdue', tone: 'bad' };
+};
+
+/** Labels for the header fields that can be carried forward from an earlier note. */
+export const HEADER_LABELS: Record<string, string> = {
+  type: 'Note type', contact_method: 'How', place_of_service: 'Place of service', site_id: 'Site', participants: 'Who took part', core_services: 'ECM core services', plan: 'Plan',
+  service_code: 'Procedure code', modifiers: 'Modifiers', diagnosis_code: 'Diagnosis code', template_form_id: 'Template', narrative: 'What happened', member_response: 'Member’s response', content: 'Template answers',
+};

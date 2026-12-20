@@ -22,7 +22,7 @@ async function load(bytes: Uint8Array | Buffer, what = 'This PDF'): Promise<PDFD
 /** Standard PDF fonts cannot draw every character. Unknown ones become "?" instead of failing the whole document. */
 function drawable(font: PDFFont): (value: string) => string {
   const known = new Set(font.getCharacterSet());
-  return (value) => [...value.replace(/\t/g, '    ')].map((ch) => (known.has(ch.codePointAt(0)!) ? ch : ch === '\u00a0' ? ' ' : '?')).join('');
+  return (value) => [...value.replace(/\t/g, '    ')].map((ch) => (ch === '\n' || ch === '\r' || known.has(ch.codePointAt(0)!) ? ch : ch === '\u00a0' ? ' ' : '?')).join('');
 }
 
 function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
@@ -412,7 +412,7 @@ export const SAMPLE_MAPPING: MapRow[] = [
   { control: 'Text4', label: 'Date of birth*', rule: 'mapped', source: 'member.date_of_birth', transform: 'mmddyyyy' },
   { control: 'Text5', label: 'Member ID (9 characters)*', rule: 'mapped', source: 'member.cin', transform: 'cin9' },
   { control: 'Text6', label: 'Phone', rule: 'mapped', source: 'member.phone', transform: 'phone' },
-  { control: 'Text7', label: 'Street address', rule: 'mapped', source: '{{member.street}} {{member.unit}}, {{member.city}}', transform: 'text', blank_when: 'member.no_fixed_address' },
+  { control: 'Text7', label: 'Street address', rule: 'mapped', source: '{{member.street}}{{#if member.unit}} {{member.unit}}{{/if}}', transform: 'text', blank_when: 'member.no_fixed_address' },
   { control: 'Text8', label: 'ZIP code', rule: 'mapped', source: 'member.zip', transform: 'zip5', blank_when: 'member.no_fixed_address' },
   { control: 'Text9', label: 'Member email', rule: 'mapped', source: 'member.email', transform: 'email', blank_when: 'not member.ok_email' },
   { control: 'Text10', label: 'Agency name*', rule: 'mapped', source: 'agency.name', transform: 'text' },

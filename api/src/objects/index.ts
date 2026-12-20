@@ -9,3 +9,6 @@ import './clinical.js';
 import './messaging.js';
 import './reports.js';
 import './documents.js';
+import './compliance.js'; import './workforce.js';
+import './exchange.js';
+import './portal.js';

@@ -9,7 +9,7 @@ import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { createRecord, deleteRecord, invalidateAgencySetup, updateRecord } from '../platform/engine.js';
-import { atLeast, calendarLevel, calendarsWithLevels, canOverrideConflicts, eventAccess, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings } from '../modules/scheduling/access.js';
+import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, eventAccess, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings } from '../modules/scheduling/access.js';
 import { acceptProposal, bulkReassign, cancelEvent, changeRoster, changeStatus, createEvent, decideTimeOff, deleteEvent, duplicateEvent, rescheduleEvent, rsvp, ScheduleConflict, startNote, STATUS_ACTIONS, undoAction, updateEvent, waitlistMatches, type WriteOptions } from '../modules/scheduling/actions.js';
 import { validateBlock, validateHours } from '../modules/scheduling/availability.js';
 import { bookingAnalytics, bookingPageUrl, createBookingLink, offerSlot, publicAcceptOffer, publicAppointmentAction, publicAppointmentIcs, publicAppointmentView, publicBook, publicOffer, publicPage, publicRescheduleSlots, publicSlots, requestConfirmation } from '../modules/scheduling/booking.js';
@@ -88,7 +88,8 @@ async function availabilityOf(ctx: Ctx, staffId: string) {
 
 function assertAvailabilityAccess(ctx: Ctx, staffId: string, write: boolean): void {
   if (staffId === ctx.user.id) return;
-  if (!ctx.can(write ? 'staff_availability.edit' : 'staff_availability.view')) throw forbidden(write ? 'You can change your own working hours. Changing someone else’s needs permission.' : 'You do not have permission to see other people’s working hours.');
+  // Other people's working hours: looking needs the working-hours record permission, changing needs "manage other people's calendars".
+  if (write ? !canManageOthers(ctx) : !(ctx.can('staff_availability.view') || canManageOthers(ctx))) throw forbidden(write ? 'You can change your own working hours. Changing someone else’s needs the permission to manage other people’s calendars.' : 'You do not have permission to see other people’s working hours.');
 }
 
 export async function calendarRoutes(app: FastifyInstance) {
@@ -100,15 +101,21 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.get('/api/calendar/bootstrap', async (request) => {
     const ctx = await requireMember(request);
     const mine = await ensurePersonalCalendar(ctx);
-    const calendars = await calendarsWithLevels(ctx);
     const [types, resources, staff, sites] = await Promise.all([
       query(`select id, name, color, description, default_duration, modalities, default_location_type, service_code, place_of_service, buffer_before, buffer_after, telehealth_allowed, group_allowed, capacity, requires_authorization, intake_form, min_notice_minutes, max_advance_days, slot_increment, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, online_bookable, default_reminders, note_type from o_appointment_type where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by position nulls last, name`, [ctx.agency.id]),
       query(`select id, name, type, site_id, capacity, features, color, allow_double_booking from o_schedule_resource where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by type, name`, [ctx.agency.id]),
       query(`select m.user_id as id, u.name, u.image, m.title, m.credentials, m.team_id, m.languages, c.id as calendar_id, c.color from membership m join "user" u on u.id = m.user_id left join o_calendar c on c.agency_id = m.agency_id and c.type = 'personal' and c.staff_id = m.user_id and c.deleted_at is null where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]),
       query(`select id, name from o_site where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [ctx.agency.id]),
     ]);
+    // Everyone gets a personal calendar the first time the calendar is opened, so teammates can be added to the side panel.
+    for (const person of staff as Array<{ id: string; calendar_id: string | null; color: string | null }>) {
+      if (person.calendar_id) continue;
+      const made = await ensurePersonalCalendar(ctx, person.id).catch(() => null);
+      if (made) { person.calendar_id = made.id; person.color = made.color; }
+    }
+    const calendars = await calendarsWithLevels(ctx);
     return {
-      me: { id: ctx.user.id, name: ctx.user.name, calendar_id: mine.id, is_scheduler: isScheduler(ctx), can_override_conflicts: canOverrideConflicts(ctx) },
+      me: { id: ctx.user.id, name: ctx.user.name, calendar_id: mine.id, is_scheduler: isScheduler(ctx), can_override_conflicts: canOverrideConflicts(ctx), can_manage_others: canManageOthers(ctx) },
       time_zone: ctx.agency.timezone, settings: userPrefs(ctx), agency_settings: schedulingSettings(ctx.agency),
       calendars: calendars.map((c) => ({ id: c.id, name: c.name, type: c.type, color: c.color, description: c.description, time_zone: c.time_zone, staff_id: c.staff_id, resource_id: c.resource_id, program_id: c.program_id, site_id: c.site_id, team_id: c.team_id,
         level: c.level, is_mine: c.id === mine.id, default_reminders: c.default_reminders ?? [], default_all_day_reminders: c.default_all_day_reminders ?? [], external_url: c.external_url, external_synced_at: c.external_synced_at, external_error: c.external_error,
@@ -532,7 +539,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.post('/api/calendar/availability/apply-template', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'staff_availability.edit');
+    if (!canManageOthers(ctx)) throw forbidden('Applying a template to other people needs the permission to manage other people’s calendars.');
     const body = z.object({ template_id: z.string().uuid(), staff_ids: idList.min(1), effective_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), effective_to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), replace: z.boolean().default(false) }).parse(request.body);
     const [template] = await query<{ name: string; time_zone: string | null; hours: unknown; max_per_day: number | null; max_per_week: number | null }>(`select name, time_zone, hours, max_per_day, max_per_week from o_staff_availability where id = $1 and agency_id = $2 and is_template is true and deleted_at is null`, [body.template_id, ctx.agency.id]);
     if (!template) throw notFound('Template');

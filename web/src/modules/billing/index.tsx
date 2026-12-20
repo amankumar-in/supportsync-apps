@@ -1,0 +1,47 @@
+// Billing workbench: charges, claims, batches and payer files, remittances, denials and follow-up, reports and setup.
+import { FileDoneOutlined } from '@ant-design/icons';
+import { Button } from 'antd';
+import { lazy } from 'react';
+import { Link } from 'react-router';
+import { registerModule, registerRecordExtras } from '../registry';
+import '../../styles/billing.css';
+import { AuthorizationUseTab, MemberBillingTab, NoteChargeBanner, PayerContractsTab } from './RecordExtras';
+
+const page = <T extends string>(load: () => Promise<Record<T, React.ComponentType>>, name: T) => lazy(() => load().then((m) => ({ default: m[name] })));
+
+registerRecordExtras('member', (record) => ({ tabs: [{ key: 'billing', label: 'Billing', children: <MemberBillingTab member={record} /> }] }));
+registerRecordExtras('note', (record) => ({ banner: <NoteChargeBanner note={record} /> }));
+registerRecordExtras('authorization', (record) => ({ tabs: [{ key: 'billing-use', label: 'Units and charges', children: <AuthorizationUseTab authorization={record} /> }] }));
+registerRecordExtras('payer', (record) => ({ tabs: [{ key: 'billing-contracts', label: 'Contracts and rates', children: <PayerContractsTab payer={record} /> }] }));
+// The general record pages of claims and remittances link to the billing screens that do the work.
+registerRecordExtras('claim', (record) => ({ actions: <Link to={`/billing/claims/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
+registerRecordExtras('remittance', (record) => ({ actions: <Link to={`/billing/remittances/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
+registerRecordExtras('work_item', (record) => ({ actions: <Link to={`/billing/follow-up?item=${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
+registerRecordExtras('billing_batch', (record) => ({ actions: <Link to={`/billing/batches/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
+
+registerModule({
+  // Leading slashes match the routes named on the billing record types, so the menu shows one entry for each.
+  routes: [
+    { path: '/billing', element: page(() => import('./BillingHome'), 'BillingHome') },
+    { path: '/billing/charges', element: page(() => import('./ChargesPage'), 'ChargesPage') },
+    { path: '/billing/claims', element: page(() => import('./ClaimsPage'), 'ClaimsPage') },
+    { path: '/billing/claims/:id', element: page(() => import('./ClaimPage'), 'ClaimPage') },
+    { path: '/billing/batches', element: page(() => import('./BatchesPage'), 'BatchesPage') },
+    { path: '/billing/batches/:id', element: page(() => import('./BatchPage'), 'BatchPage') },
+    { path: '/billing/remittances', element: page(() => import('./RemittancesPage'), 'RemittancesPage') },
+    { path: '/billing/remittances/:id', element: page(() => import('./RemittancePage'), 'RemittancePage') },
+    { path: '/billing/follow-up', element: page(() => import('./FollowUpPage'), 'FollowUpPage') },
+    { path: '/billing/reports', element: page(() => import('./BillingReportsPage'), 'BillingReportsPage') },
+    { path: '/billing/setup', element: page(() => import('./BillingSetupPage'), 'BillingSetupPage') },
+  ],
+  nav: [
+    { key: 'billing-home', label: 'Billing home', path: '/billing', group: 'billing', permission: 'claim.view', order: 1 },
+    { key: 'billing-charges', label: 'Charges', path: '/billing/charges', group: 'billing', permission: 'service_line.view', order: 2 },
+    { key: 'billing-claims', label: 'Claims', path: '/billing/claims', group: 'billing', permission: 'claim.view', order: 3 },
+    { key: 'billing-batches', label: 'Batches and payer files', path: '/billing/batches', group: 'billing', permission: 'claim.view', order: 4 },
+    { key: 'billing-remittances', label: 'Remittances', path: '/billing/remittances', group: 'billing', permission: 'remittance.view', order: 5 },
+    { key: 'billing-follow-up', label: 'Denials and follow-up', path: '/billing/follow-up', group: 'billing', permission: 'work_item.view', order: 6 },
+    { key: 'billing-reports', label: 'Billing reports', path: '/billing/reports', group: 'billing', permission: 'reports.view', order: 7 },
+    { key: 'billing-setup', label: 'Billing setup', path: '/billing/setup', group: 'billing', permission: 'payer_contract.view', order: 8 },
+  ],
+});

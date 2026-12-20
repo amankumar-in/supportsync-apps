@@ -1,0 +1,541 @@
+// Files the agency sends to a plan: the ECM Return Transmission File, the Initial Outreach Tracker
+// and the Community Supports Return Transmission File. Each is built for a period from what staff
+// recorded (episodes, outreach attempts, notes, referral status, closure reasons), checked against
+// DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
+// its fingerprint and sent once. A change after sending is a new version linked to the one before.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { audit } from '../../platform/audit.js';
+import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import type { RecordRow } from '../../platform/types.js';
+import { checkProfile, fileNameFor, isoToStatewide, packagingOf, writePlanFile, type Profile } from './packaging.js';
+import { NOT_CONFIRMED_WARNING, requireProfile, toProfile } from './profiles.js';
+import { codesOf, col, columnsOf, FILE_NAMES, SCHEMA_VERSION, type FileKind } from './schema.js';
+import { getSettings, logEvent, todayIn, type ExchangeSettings } from './settings.js';
+import { connectionFor, pushFile } from './sftp.js';
+import { keepFile, readKept } from './store.js';
+import { validateRows, type Problem, type Row } from './validate.js';
+
+export type OutboundKind = 'ECM_RTF' | 'OUTREACH' | 'CS_RTF';
+export const isOutboundKind = (value: unknown): value is OutboundKind => value === 'ECM_RTF' || value === 'OUTREACH' || value === 'CS_RTF';
+
+export interface Link { object: string; id: string; label: string }
+export interface OutProblem extends Problem { fix?: Link | { path: string; label: string } | null }
+interface Hint { message: string; fix?: OutProblem['fix']; level?: 'error' | 'warning' }
+interface Built { key: string; memberId: string | null; memberLabel: string; values: Row; extras: Record<string, string>; links: Link[]; hints: Record<string, Hint>; notes: OutProblem[] }
+interface StoredRow {
+  id: string; file_id: string; row_index: number; values: Row; extras: Record<string, string>; problems: OutProblem[]; row_key: string | null; member_id: string | null; member_label: string | null;
+  overrides: Record<string, { value: string; reason: string; by: string; byName: string; at: string }>; links: Link[]; excluded: boolean; excluded_reason: string | null; result: { hints?: Record<string, Hint>; notes?: OutProblem[] } | null;
+}
+
+const R = (label: string) => col('ECM_RTF', label);
+const O = (label: string) => col('OUTREACH', label);
+const C = (label: string) => col('CS_RTF', label);
+const digits = (value: unknown) => String(value ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+const day = (value: unknown): string => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? '').slice(0, 10));
+const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : typeof value === 'string' && value.startsWith('{') ? value.slice(1, -1).split(',').filter(Boolean) : []);
+const SETTINGS_FIX = { path: '/exchange?tab=settings', label: 'Open plan data file settings' };
+
+interface BuildContext { ctx: Ctx; payer: RecordRow; profile: Profile; settings: ExchangeSettings; periodStart: string; periodEnd: string; today: string }
+
+function ageOn(dob: string, on: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) return null;
+  let age = Number(on.slice(0, 4)) - Number(dob.slice(0, 4));
+  if (on.slice(5) < dob.slice(5)) age -= 1;
+  return age;
+}
+
+/** The latest row the plan sent about each member (by Medi-Cal ID), to tell what is new since then. */
+async function latestMifRows(b: BuildContext): Promise<Map<string, Row>> {
+  const rows = await query<{ row_key: string; values: Row }>(
+    `select distinct on (r.row_key) r.row_key, r."values" from exchange_file_row r join o_exchange_file f on f.id = r.file_id
+      where f.agency_id = $1 and f.kind = 'MIF' and f.payer_id = $2 and f.status = 'applied' and f.deleted_at is null and r.row_key is not null
+      order by r.row_key, f.created_at desc`, [b.ctx.agency.id, b.payer.id]);
+  return new Map(rows.map((r) => [r.row_key, r.values]));
+}
+
+function agencyColumns(b: BuildContext, ids: { name: string; npi: string; phone: string; produced: string; period: string }, hints: Record<string, Hint>): Row {
+  const agency = b.ctx.agency;
+  const fix = { path: '/setup', label: 'Open agency details in Setup' };
+  if (!agency.npi) hints[ids.npi] = { message: 'The agency’s NPI is not filled in.', fix };
+  if (!digits(agency.phone)) hints[ids.phone] = { message: 'The agency’s phone number is not filled in.', fix };
+  return {
+    [ids.produced]: isoToStatewide(b.today), [ids.period]: `${isoToStatewide(b.periodStart)}.${isoToStatewide(b.periodEnd)}`,
+    [ids.name]: agency.legal_name || agency.name, [ids.npi]: agency.npi ?? '', [ids.phone]: digits(agency.phone),
+  };
+}
+
+function referralColumns(b: BuildContext, ids: { status: string; date: string; reason: string }, e: Record<string, unknown>, episodeLink: Link, hints: Record<string, Hint>): Row {
+  const out: Row = {};
+  const fromReferral = Boolean(e.loop_status);
+  const status = String(e.loop_status ?? e.engagement_status ?? '');
+  const date = day(fromReferral ? e.loop_status_date : e.engagement_status_date);
+  const fix: Link = fromReferral && e.referral_id ? { object: 'referral', id: String(e.referral_id), label: 'Open the referral' } : episodeLink;
+  const code = (b.settings.crosswalks.referralStatus as Record<string, string>)[status] ?? '';
+  out[ids.status] = code;
+  out[ids.date] = isoToStatewide(date);
+  if (!code) hints[ids.status] = { message: 'No closed-loop referral status is recorded (Accepted, Declined, Pending, Outreach Initiated or Referral Loop Closed).', fix };
+  if (!date) hints[ids.date] = { message: 'The date of the closed-loop referral status is not recorded.', fix };
+  const custom = { ...((e.r_custom ?? {}) as Record<string, unknown>), ...((e.e_custom ?? {}) as Record<string, unknown>) };
+  const reason = String(custom.loop_closure_reason ?? '').trim();
+  out[ids.reason] = codesOf('clr_closure').some((c) => c.code === reason) ? reason : '';
+  if (code === '5' && !out[ids.reason]) hints[ids.reason] = { message: 'The loop is closed but no reason is recorded. Choose the reason here (1 Services Received, 2 Service Provider Declined, 3 Unable to Reach Member, 4 Member No Longer Eligible, 5 Member No Longer Needs or Declines Services, 6 Other).', fix: null };
+  return out;
+}
+
+async function extrasFor(b: BuildContext, kind: OutboundKind, e: Record<string, unknown>): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const extra of packagingOf(b.profile, kind).extraColumns ?? []) {
+    if (!extra.header) continue;
+    const source = extra.source ?? '';
+    out[extra.header] = source === 'member.cin' ? String(e.cin ?? e.plan_member_id ?? '') : source === 'member.first_name' ? String(e.first_name ?? '') : source === 'member.last_name' ? String(e.last_name ?? '')
+      : source === 'member.date_of_birth' ? isoToStatewide(e.dob) : source === 'member.mrn' ? String(e.mrn ?? '') : source === 'authorization.plan_reference' ? String(e.auth_reference ?? '')
+      : source === 'agency.tax_id' ? String(b.ctx.agency.tax_id ?? '') : source === 'agency.npi' ? String(b.ctx.agency.npi ?? '') : source === 'care_manager.email' ? String(e.cm_email ?? '') : '';
+  }
+  return out;
+}
+
+const EPISODE_SQL = (programType: string) => `
+  select e.id, e.number, e.stage, e.engagement_status, e.engagement_status_date, e.populations, e.enrolled_on, e.benefit_start, e.benefit_end, e.closing_started_on, e.closed_on, e.closure_reason,
+         e.care_manager_id, e.referral_id, e.program_id, e.custom as e_custom, p.name as program_name,
+         m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, m.phone, m.street, m.unit, m.city, m.zip, m.no_fixed_address, m.housing_status, m.household_size, m.custom as m_custom,
+         r.loop_status, r.loop_status_date, r.custom as r_custom, u.name as cm_name, u.email as cm_email,
+         (select a.plan_reference from o_authorization a where a.member_id = m.id and a.payer_id = e.payer_id and a.deleted_at is null and a.plan_reference is not null order by a.start_date desc nulls last limit 1) as auth_reference
+    from o_episode e join o_member m on m.id = e.member_id join o_program p on p.id = e.program_id
+    left join o_referral r on r.id = e.referral_id left join "user" u on u.id = e.care_manager_id
+   where e.agency_id = $1 and e.deleted_at is null and m.deleted_at is null and p.type = '${programType}' and e.payer_id = $2
+     and (e.closed_on is null or e.closed_on >= $3::date) and coalesce(e.assigned_on, e.created_at::date) <= $4::date
+   order by m.last_name, m.first_name, e.created_at`;
+
+async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
+  const episodes = await query<Record<string, unknown>>(EPISODE_SQL('ecm'), [b.ctx.agency.id, b.payer.id, b.periodStart, b.periodEnd]);
+  const ids = episodes.map((e) => String(e.id));
+  const tz = b.ctx.agency.timezone || 'America/Los_Angeles';
+  const notes = ids.length ? await query<{ episode_id: string; contact_method: string | null; n: number }>(
+    `select episode_id, contact_method, count(*)::int as n from o_note where agency_id = $1 and episode_id = any($2::uuid[]) and deleted_at is null and coalesce(status, 'draft') <> 'draft' and service_date between $3::date and $4::date group by 1, 2`,
+    [b.ctx.agency.id, ids, b.periodStart, b.periodEnd]) : [];
+  const attempts = ids.length ? await query<{ episode_id: string; method: string; n: number }>(
+    `select o.episode_id, o.method, count(*)::int as n from o_outreach_attempt o where o.agency_id = $1 and o.episode_id = any($2::uuid[]) and o.deleted_at is null
+        and (o.attempted_at at time zone $5)::date between $3::date and $4::date
+        and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null) group by 1, 2`,
+    [b.ctx.agency.id, ids, b.periodStart, b.periodEnd, tz]) : [];
+  const mif = await latestMifRows(b);
+  const x = b.settings.crosswalks;
+  const out: Built[] = [];
+
+  for (const e of episodes) {
+    const hints: Record<string, Hint> = {};
+    const extraNotes: OutProblem[] = [];
+    const episodeLink: Link = { object: 'episode', id: String(e.id), label: `Open episode ${String(e.number ?? '')}`.trim() };
+    const memberLink: Link = { object: 'member', id: String(e.member_id), label: 'Open the member' };
+    const cin = String(e.cin ?? e.plan_member_id ?? '').toUpperCase();
+    const plan = mif.get(cin) ?? null;
+    const values: Row = {};
+    const homeless = e.no_fixed_address === true || (x.homelessHousingStatuses as string[]).includes(String(e.housing_status ?? ''));
+    values[R('Member Homelessness Indicator')] = homeless ? '1' : '0';
+
+    // New address and phone are judged against what the plan last sent. With nothing to compare, the answer is "no or unknown" (0), as DHCS defines it.
+    const street = [e.street, e.unit].filter(Boolean).join(' ').trim();
+    const planStreet = plan?.[col('MIF', 'Member Residential Address')] ?? '';
+    const addressChanged = Boolean(plan && street && street.toLowerCase() !== planStreet.toLowerCase());
+    values[R('Member New Address Indicator')] = addressChanged ? '1' : '0';
+    if (addressChanged) {
+      values[R('Member Residential Address')] = street;
+      values[R('Member Residential City')] = String(e.city ?? '');
+      values[R('Member Residential Zip Code')] = String(e.zip ?? '').slice(0, 5);
+      for (const label of ['Member Residential City', 'Member Residential Zip Code']) hints[R(label)] = { message: 'The member’s new address has no city or ZIP code.', fix: memberLink };
+    }
+    const phone = digits(e.phone);
+    const planPhone = plan?.[col('MIF', 'Member Primary Phone Number')] ?? '';
+    const phoneChanged = Boolean(plan && phone && phone !== planPhone);
+    values[R('Member New Phone Number Indicator')] = phoneChanged ? '1' : '0';
+    if (phoneChanged) values[R('Member Primary Phone Number')] = phone;
+
+    // Populations of focus the agency found that the plan had not flagged. Before enrollment nothing has been assessed.
+    const assessed = ['enrolled', 'closing', 'closed'].includes(String(e.stage)) && Boolean(e.enrolled_on);
+    const age = ageOn(String(e.dob ?? ''), b.periodEnd);
+    const map = (age !== null && age < 21 ? x.populationToRtf.child : x.populationToRtf.adult) as Record<string, string>;
+    const ours = new Set(list(e.populations).map((p) => map[p]).filter(Boolean));
+    for (const [rtfColumn, mifColumn] of Object.entries(x.rtfPopulationFromMif as Record<string, string>)) {
+      values[rtfColumn] = !assessed ? 'NA' : ours.has(rtfColumn) && plan?.[mifColumn] !== '1' ? '1' : '0';
+    }
+
+    const enrolled = Boolean(e.enrolled_on);
+    const start = day(e.benefit_start) || day(e.enrolled_on);
+    values[R('ECM Benefit Start Date (MM/DD/YYYY)')] = isoToStatewide(start);
+    let engagement = '';
+    if (e.stage === 'closed') {
+      const closedRule = x.ecmEngagementWhenClosed as { enrolled: string; declinedReasons: string[]; declined: string };
+      engagement = enrolled ? closedRule.enrolled : closedRule.declinedReasons.includes(String(e.closure_reason ?? '')) ? closedRule.declined : '';
+      if (!engagement) hints[R('Status of Member Engagement')] = { message: 'This episode was closed before the member enrolled, and the reason does not say whether the member declined (4) or was excluded (5). Choose the status here.', fix: null };
+    } else engagement = (x.ecmEngagementByStage as Record<string, string>)[String(e.stage)] ?? '';
+    values[R('Status of Member Engagement')] = engagement;
+    if (!start) {
+      hints[R('ECM Benefit Start Date (MM/DD/YYYY)')] = engagement === '3'
+        ? { message: 'The member is enrolled but the date of the first ECM service is not recorded.', fix: episodeLink }
+        : { level: 'warning', message: 'DHCS lists the ECM benefit start date as required on every row, but this member has not started ECM, so there is no date. Ask the plan what it wants in this case; the cell is left blank.', fix: null };
+    }
+    const end = day(e.benefit_end) || (e.stage === 'closed' && enrolled ? day(e.closed_on) : '');
+    values[R('ECM Benefit End Date (Disenrollment Date as MM/DD/YYYY)')] = isoToStatewide(end);
+
+    values[R('ECM Lead Care Manager Name')] = String(e.cm_name ?? '');
+    if (!e.cm_name) hints[R('ECM Lead Care Manager Name')] = { message: 'No lead care manager is assigned to this episode.', fix: episodeLink };
+    const staff = b.settings.staff[String(e.care_manager_id ?? '')];
+    const cmPhone = digits(staff?.phone) || digits(b.ctx.agency.phone);
+    values[R('ECM Lead Care Manager Phone Number')] = cmPhone.length === 10 ? cmPhone : '0000000000';
+    if (!digits(staff?.phone) && e.cm_name) extraNotes.push({ row: 0, column: R('ECM Lead Care Manager Phone Number'), label: 'ECM Lead Care Manager Phone Number', level: 'warning', code: 'agency_phone', message: cmPhone.length === 10 ? `No work phone is saved for ${String(e.cm_name)}, so the agency’s main number is used.` : `No work phone is saved for ${String(e.cm_name)} or the agency, so 0000000000 (not available) is used.`, fix: SETTINGS_FIX });
+
+    if (e.stage === 'closing' || e.stage === 'closed') {
+      values[R('Recommendation for Discontinuation Date (MM/DD/YYYY)')] = isoToStatewide(day(e.closing_started_on) || day(e.closed_on));
+      values[R('Discontinuation Reason Code')] = String(e.closure_reason ?? '');
+      if (!e.closure_reason) hints[R('Discontinuation Reason Code')] = { message: 'Services are ending but no reason is recorded on the episode.', fix: episodeLink };
+    }
+
+    const interaction = x.interactionMethod as Record<string, string>;
+    const outreach = x.outreachMethod as Record<string, string>;
+    const noteCount = (kind: string) => String(notes.filter((n) => n.episode_id === e.id && interaction[n.contact_method ?? ''] === kind).reduce((n, r) => n + r.n, 0));
+    const attemptCount = (kind: string) => String(attempts.filter((t) => t.episode_id === e.id && outreach[t.method] === kind).reduce((n, r) => n + r.n, 0));
+    values[R('Number of ECM interactions the Member received during the reporting period: ECM In Person')] = noteCount('in_person');
+    values[R('Number of ECM interactions the Member received during the reporting period: ECM Phone/Telehealth')] = noteCount('remote');
+    values[R('Number of ECM interactions the Member received during the reporting period: ECM Outreach In Person')] = attemptCount('In-Person');
+    values[R('Number of ECM interactions the Member received during the reporting period: ECM Outreach Telephonic/Electronic')] = attemptCount('Telephonic/electronic');
+    const uncounted = notes.filter((n) => n.episode_id === e.id && !interaction[n.contact_method ?? '']).reduce((n, r) => n + r.n, 0) + attempts.filter((a) => a.episode_id === e.id && !outreach[a.method]).reduce((n, r) => n + r.n, 0);
+    if (uncounted) extraNotes.push({ row: 0, column: null, label: null, level: 'warning', code: 'uncounted', message: `${uncounted} contact${uncounted === 1 ? '' : 's'} in the period used a method the file has no column for (for example mail, text or email on a note) and ${uncounted === 1 ? 'is' : 'are'} not counted.`, fix: episodeLink });
+
+    Object.assign(values, agencyColumns(b, { name: R('ECM Provider Name'), npi: R('ECM Provider National Provider Identifier (NPI)'), phone: R('ECM Provider Phone Number'), produced: R('Member Information Return Transmission File Production Date (MM/DD/YYYY)'), period: R('Member Information Return Transmission File Reporting Period') }, hints));
+    Object.assign(values, referralColumns(b, { status: R('Referral Status'), date: R('Date of Referral Status (MM/DD/YYYY)'), reason: R('Reason for Referral Loop Closure') }, e, episodeLink, hints));
+
+    out.push({ key: `episode:${String(e.id)}`, memberId: String(e.member_id), memberLabel: `${String(e.last_name)}, ${String(e.first_name)}`, values, extras: await extrasFor(b, 'ECM_RTF', e), links: [episodeLink, memberLink], hints, notes: extraNotes });
+  }
+  return out;
+}
+
+async function buildOutreach(b: BuildContext): Promise<Built[]> {
+  const tz = b.ctx.agency.timezone || 'America/Los_Angeles';
+  const rows = await query<Record<string, unknown>>(
+    `select o.id, o.method, o.staff_id, to_char((o.attempted_at at time zone $5)::date, 'YYYY-MM-DD') as attempted_on, e.id as episode_id, e.number as episode_number,
+            m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, u.name as staff_name
+       from o_outreach_attempt o join o_episode e on e.id = o.episode_id join o_program p on p.id = e.program_id join o_member m on m.id = o.member_id left join "user" u on u.id = o.staff_id
+      where o.agency_id = $1 and o.deleted_at is null and e.deleted_at is null and p.type = 'ecm' and e.payer_id = $2
+        and (o.attempted_at at time zone $5)::date between $3::date and $4::date
+        and (e.enrolled_on is null or (o.attempted_at at time zone $5)::date <= e.enrolled_on)
+        and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)
+      order by o.attempted_at, m.last_name`, [b.ctx.agency.id, b.payer.id, b.periodStart, b.periodEnd, tz]);
+  const methods = b.settings.crosswalks.outreachMethod as Record<string, string>;
+  const out: Built[] = [];
+  for (const o of rows) {
+    const hints: Record<string, Hint> = {};
+    const memberLink: Link = { object: 'member', id: String(o.member_id), label: 'Open the member' };
+    const attemptLink: Link = { object: 'outreach_attempt', id: String(o.id), label: 'Open the outreach attempt' };
+    const cin = String(o.cin ?? o.plan_member_id ?? '').toUpperCase();
+    if (!cin) hints[O('Member Client Index Number (CIN)')] = { message: 'The member has no Medi-Cal ID (CIN) on file.', fix: memberLink };
+    const type = b.settings.staff[String(o.staff_id ?? '')]?.type ?? '';
+    if (!type) hints[O('Provider Type')] = { message: o.staff_name ? `It is not recorded whether ${String(o.staff_name)} is clinical or non-clinical staff.` : 'No staff member is recorded on this outreach attempt.', fix: o.staff_name ? SETTINGS_FIX : attemptLink };
+    const method = methods[String(o.method)] ?? '';
+    if (!method) hints[O('Outreach Attempt Method')] = { message: `The method recorded (${String(o.method)}) is neither in person nor by phone or electronic means, the two choices this file has. Leave this attempt out or choose a method here.`, fix: attemptLink };
+    out.push({
+      key: `attempt:${String(o.id)}`, memberId: String(o.member_id), memberLabel: `${String(o.last_name)}, ${String(o.first_name)}`,
+      values: { [O('Member Client Index Number (CIN)')]: cin, [O('Provider Type')]: type, [O('Date of Outreach Attempt (MM/DD/YYYY)')]: isoToStatewide(o.attempted_on), [O('Outreach Attempt Method')]: method },
+      extras: await extrasFor(b, 'OUTREACH', o), links: [attemptLink, memberLink, { object: 'episode', id: String(o.episode_id), label: `Open episode ${String(o.episode_number ?? '')}`.trim() }], hints, notes: [],
+    });
+  }
+  return out;
+}
+
+async function buildCsRtf(b: BuildContext): Promise<Built[]> {
+  const episodes = await query<Record<string, unknown>>(EPISODE_SQL('cs'), [b.ctx.agency.id, b.payer.id, b.periodStart, b.periodEnd]);
+  const serviceColumns = columnsOf('CS_RTF').filter((c) => c.format === 'ind1');
+  const x = b.settings.crosswalks;
+  const out: Built[] = [];
+  for (const e of episodes) {
+    const hints: Record<string, Hint> = {};
+    const episodeLink: Link = { object: 'episode', id: String(e.id), label: `Open episode ${String(e.number ?? '')}`.trim() };
+    const memberLink: Link = { object: 'member', id: String(e.member_id), label: 'Open the member' };
+    const values: Row = {};
+    const cin = String(e.cin ?? e.plan_member_id ?? '').toUpperCase();
+    values[C('Member Client Index Number (CIN)')] = cin;
+    if (!cin) hints[C('Member Client Index Number (CIN)')] = { message: 'The member has no Medi-Cal ID (CIN) on file.', fix: memberLink };
+    values[C('Member Last Name')] = String(e.last_name ?? '');
+    values[C('Member First Name')] = String(e.first_name ?? '');
+    values[C('Member Date of Birth (MM/DD/YYYY)')] = isoToStatewide(e.dob);
+
+    // One row per service. The service comes from the program: set in settings, or a program named exactly like the service.
+    const chosen = b.settings.csServiceByProgram[String(e.program_id)];
+    const programName = String(e.program_name ?? '').trim().toLowerCase();
+    const service = serviceColumns.find((c) => c.id === chosen) ?? serviceColumns.find((c) => c.label.split(': ').slice(1).join(': ').toLowerCase() === programName) ?? null;
+    if (service) values[service.id] = '1';
+    else for (const c of serviceColumns) hints[c.id] = { message: `It is not set which Community Support the program “${String(e.program_name)}” delivers.`, fix: SETTINGS_FIX };
+
+    const start = day(e.benefit_start) || day(e.enrolled_on);
+    const engagement = (x.csEngagementByStage as Record<string, string>)[String(e.stage)] ?? '';
+    values[C('Community Supports Service Delivery Start Date (MM/DD/YYYY)')] = isoToStatewide(start);
+    if (!start) {
+      hints[C('Community Supports Service Delivery Start Date (MM/DD/YYYY)')] = engagement === '3'
+        ? { message: 'The service is being delivered but its start date is not recorded.', fix: episodeLink }
+        : { level: 'warning', message: 'DHCS lists the service start date as required on every row, but this service has not started, so there is no date. Ask the plan what it wants in this case; the cell is left blank.', fix: null };
+    }
+    values[C('Current Status of Member Engagement')] = engagement;
+    const custom = (e.e_custom ?? {}) as Record<string, unknown>;
+    const pick = (listName: string, value: unknown) => (codesOf(listName).some((c) => c.code === String(value ?? '')) ? String(value) : '');
+    if (engagement === '4') {
+      // Community Supports has its own 16 discontinuation codes. The episode's ECM reason (15 codes) is a different list and is never translated.
+      values[C('Discontinuation Reason Code')] = pick('cs_discontinue', custom.cs_discontinue_code);
+      if (!values[C('Discontinuation Reason Code')]) hints[C('Discontinuation Reason Code')] = { message: 'Services ended. Choose the Community Supports discontinuation reason here (this list differs from the ECM list, so the episode’s reason is not carried over).', fix: null };
+      values[C('Community Supports Services End Date (MM/DD/YYYY)')] = isoToStatewide(day(e.benefit_end) || day(e.closed_on));
+    }
+    Object.assign(values, referralColumns(b, { status: C('Referral Status'), date: C('Date of Referral Status (MM/DD/YYYY)'), reason: C('Reason for Referral Loop Closure') }, e, episodeLink, hints));
+    if (service?.label.endsWith('Transitional Rent')) {
+      values[C('Household Size')] = pick('tr_household', custom.tr_household_code);
+      values[C('Transitional Rent Population of Focus (POF)')] = pick('tr_pof', custom.tr_pof_code);
+      if (!values[C('Household Size')]) hints[C('Household Size')] = { message: 'Transitional Rent needs the household type (0 to 6). Choose it here.', fix: null };
+      if (!values[C('Transitional Rent Population of Focus (POF)')]) hints[C('Transitional Rent Population of Focus (POF)')] = { message: 'Transitional Rent needs the population of focus (0 to 4). Choose it here.', fix: null };
+    }
+    Object.assign(values, agencyColumns(b, { name: C('Community Supports Provider Name'), npi: C('Community Supports Provider National Provider Identifier (NPI)'), phone: C('Community Supports Provider Phone Number'), produced: C('Community Supports Provider Return Transmission File Production Date (MM/DD/YYYY)'), period: C('Community Supports Provider Return Transmission File Reporting Period') }, hints));
+    out.push({ key: `episode:${String(e.id)}`, memberId: String(e.member_id), memberLabel: `${String(e.last_name)}, ${String(e.first_name)}`, values, extras: await extrasFor(b, 'CS_RTF', e), links: [episodeLink, memberLink], hints, notes: [] });
+  }
+  return out;
+}
+
+const builders: Record<OutboundKind, (b: BuildContext) => Promise<Built[]>> = { ECM_RTF: buildEcmRtf, OUTREACH: buildOutreach, CS_RTF: buildCsRtf };
+
+// ---------- checking ----------
+
+const effective = (row: { values: Row; overrides?: StoredRow['overrides'] }): Row => {
+  const out: Row = { ...row.values };
+  for (const [column, o] of Object.entries(row.overrides ?? {})) out[column] = o.value;
+  for (const key of Object.keys(out)) if (out[key] === '') delete out[key];
+  return out;
+};
+
+/** The pre-flight check for one row: DHCS's rules, with the reason a value is missing and where to fix it. */
+export function checkRow(kind: OutboundKind, row: { values: Row; overrides?: StoredRow['overrides']; hints: Record<string, Hint>; notes: OutProblem[]; links: Link[] }): OutProblem[] {
+  const overridden = new Set(Object.keys(row.overrides ?? {}));
+  const problems: OutProblem[] = validateRows(kind, [effective(row)]).map((p) => {
+    const hint = p.column && !overridden.has(p.column) ? row.hints[p.column] : undefined;
+    const missing = p.code === 'required' || p.code === 'conditional';
+    if (hint && missing) return { ...p, level: hint.level ?? 'error', message: hint.message, fix: hint.fix === undefined ? row.links[0] ?? null : hint.fix };
+    return { ...p, fix: missing ? null : row.links[0] ?? null };
+  });
+  // Several service columns share one cause; say it once.
+  const seen = new Set<string>();
+  const unique = problems.filter((p) => { const k = `${p.level}|${p.message}`; if (seen.has(k) && p.message.includes('which Community Support')) return false; seen.add(k); return true; });
+  return [...unique, ...row.notes.filter((n) => !n.column || !overridden.has(n.column))].map((p) => ({ ...p, row: 0 }));
+}
+
+async function storeRows(ctx: Ctx, fileId: string, kind: OutboundKind, built: Built[], keep: Map<string, { overrides: StoredRow['overrides']; excluded: boolean; excluded_reason: string | null }> = new Map()) {
+  await query(`delete from exchange_file_row where file_id = $1`, [fileId]);
+  let index = 0;
+  for (const row of built) {
+    const kept = keep.get(row.key);
+    const problems = checkRow(kind, { ...row, overrides: kept?.overrides });
+    await query(
+      `insert into exchange_file_row (agency_id, file_id, row_index, "values", extras, problems, row_key, member_id, member_label, overrides, links, excluded, excluded_reason, result)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [ctx.agency.id, fileId, index, JSON.stringify(row.values), JSON.stringify(row.extras), JSON.stringify(problems), row.key, row.memberId, row.memberLabel, JSON.stringify(kept?.overrides ?? {}), JSON.stringify(row.links), kept?.excluded ?? false, kept?.excluded_reason ?? null, JSON.stringify({ hints: row.hints, notes: row.notes })],
+    );
+    index += 1;
+  }
+}
+
+export async function outboundSummary(fileId: string) {
+  const rows = await query<{ problems: OutProblem[]; excluded: boolean; overrides: Record<string, unknown> }>(`select problems, excluded, overrides from exchange_file_row where file_id = $1`, [fileId]);
+  const included = rows.filter((r) => !r.excluded);
+  return {
+    rows: rows.length, included: included.length, excluded: rows.length - included.length,
+    errors: included.reduce((n, r) => n + r.problems.filter((p) => p.level === 'error').length, 0), warnings: included.reduce((n, r) => n + r.problems.filter((p) => p.level === 'warning').length, 0),
+    rowsWithErrors: included.filter((r) => r.problems.some((p) => p.level === 'error')).length, rowsReady: included.filter((r) => !r.problems.some((p) => p.level === 'error')).length,
+    changedByHand: rows.filter((r) => Object.keys(r.overrides ?? {}).length).length,
+  };
+}
+
+async function saveCounts(ctx: Ctx, fileId: string, extra: Record<string, unknown> = {}): Promise<RecordRow> {
+  const s = await outboundSummary(fileId);
+  return updateRecord(ctx, 'exchange_file', fileId, { row_count: s.included, error_count: s.errors, warning_count: s.warnings, counts: s, ...extra }, { system: true });
+}
+
+async function buildContext(ctx: Ctx, payerId: string, profileRecord: RecordRow, periodStart: string, periodEnd: string): Promise<BuildContext> {
+  return { ctx, payer: await getRecord(ctx, 'payer', payerId, { system: true }), profile: toProfile(profileRecord), settings: await getSettings(ctx.agency.id), periodStart, periodEnd, today: todayIn(ctx.agency.timezone) };
+}
+
+// ---------- the steps ----------
+
+export interface StartInput { kind: OutboundKind; payerId: string; periodStart: string; periodEnd: string; correctsFileId?: string | null }
+
+/** Step 1: build the rows for a period and check them. */
+export async function startOutbound(ctx: Ctx, input: StartInput): Promise<RecordRow> {
+  if (input.periodEnd < input.periodStart) throw badRequest('The period must end on or after the day it starts.');
+  const profileRecord = await requireProfile(ctx, input.payerId);
+  const profileProblems = checkProfile({ ...toProfile(profileRecord), status: 'not_confirmed' });
+  if (profileProblems.length) throw badRequest(`This plan’s file setup has a problem: ${profileProblems[0]}`);
+  const existing = await query<{ id: string; number: string; status: string; version: number }>(
+    `select id, number, status, version from o_exchange_file where agency_id = $1 and kind = $2 and payer_id = $3 and direction = 'outbound' and period_start = $4::date and period_end = $5::date and deleted_at is null and status not in ('cancelled','replaced') order by version desc`,
+    [ctx.agency.id, input.kind, input.payerId, input.periodStart, input.periodEnd]);
+  let version = 1;
+  let previousId: string | null = null;
+  if (input.correctsFileId) {
+    const previous = existing.find((f) => f.id === input.correctsFileId);
+    if (!previous) throw badRequest('The file to correct was not found for this plan and period.');
+    if (!['sent', 'acknowledged'].includes(previous.status)) throw badRequest('Only a file that was sent can be corrected. Open the file to keep working on it instead.');
+    const draft = existing.find((f) => !['sent', 'acknowledged'].includes(f.status));
+    if (draft) throw conflict(`A corrected version is already being prepared (${draft.number}). Open it instead.`);
+    version = Number(previous.version ?? 1) + 1; previousId = previous.id;
+  } else if (existing.length) {
+    const f = existing[0]!;
+    throw conflict(['sent', 'acknowledged'].includes(f.status)
+      ? `${FILE_NAMES[input.kind].name} for this period was already sent (${f.number}). To send a change, start a corrected version from that file.`
+      : `${FILE_NAMES[input.kind].name} for this period is already being prepared (${f.number}). Open it instead.`);
+  }
+  const b = await buildContext(ctx, input.payerId, profileRecord, input.periodStart, input.periodEnd);
+  const built = await builders[input.kind](b);
+  const file = await createRecord(ctx, 'exchange_file', {
+    kind: input.kind, direction: 'outbound', status: 'draft', payer_id: input.payerId, profile_id: profileRecord.id, schema_version: SCHEMA_VERSION, practice: b.profile.status !== 'confirmed',
+    period_start: input.periodStart, period_end: input.periodEnd, version, previous_file_id: previousId, prepared_by: ctx.user.id,
+  }, { system: true });
+  await storeRows(ctx, file.id, input.kind, built);
+  await logEvent(ctx, file.id, previousId ? 'correction_started' : 'started', `${previousId ? `Started corrected version ${version}` : 'Started'}: ${built.length} row${built.length === 1 ? '' : 's'} for ${input.periodStart} to ${input.periodEnd}.`, { previousFileId: previousId });
+  return saveCounts(ctx, file.id);
+}
+
+async function draftFile(ctx: Ctx, fileId: string, statuses: string[], verb: string): Promise<RecordRow> {
+  const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
+  if (file.direction !== 'outbound' || !isOutboundKind(file.kind)) throw badRequest('This is not a file prepared for a plan.');
+  if (!statuses.includes(String(file.status))) throw conflict(`This file is “${statusText(String(file.status))}” and cannot be ${verb} now.`);
+  return file;
+}
+const STATUS_TEXT: Record<string, string> = { draft: 'being prepared', awaiting_approval: 'waiting for approval', approved: 'approved', generated: 'made, not sent', sent: 'sent', acknowledged: 'confirmed by the plan', replaced: 'replaced', cancelled: 'cancelled' };
+const statusText = (status: string) => STATUS_TEXT[status] ?? status;
+
+/** Rebuilds the rows from the records as they are now. Values changed by hand and rows set aside are kept. */
+export async function refreshOutbound(ctx: Ctx, fileId: string): Promise<RecordRow> {
+  const file = await draftFile(ctx, fileId, ['draft'], 'rebuilt');
+  const profileRecord = await requireProfile(ctx, String(file.payer_id), String(file.profile_id));
+  const b = await buildContext(ctx, String(file.payer_id), profileRecord, day(file.period_start), day(file.period_end));
+  const before = await query<StoredRow>(`select * from exchange_file_row where file_id = $1`, [fileId]);
+  const keep = new Map(before.filter((r) => r.row_key).map((r) => [r.row_key!, { overrides: r.overrides ?? {}, excluded: r.excluded, excluded_reason: r.excluded_reason }]));
+  const built = await builders[file.kind as OutboundKind](b);
+  await storeRows(ctx, fileId, file.kind as OutboundKind, built, keep);
+  await logEvent(ctx, fileId, 'rebuilt', `Rebuilt from current records: ${built.length} row${built.length === 1 ? '' : 's'}.`);
+  return saveCounts(ctx, fileId, { practice: b.profile.status !== 'confirmed' });
+}
+
+/** A reviewer sets one cell by hand (with a reason), or sets a row aside. Only while the file is being prepared. */
+export async function editRow(ctx: Ctx, rowId: string, input: { column?: string; value?: string | null; reason?: string; excluded?: boolean }): Promise<{ file: RecordRow; row: StoredRow }> {
+  const [row] = await query<StoredRow>(`select * from exchange_file_row where id = $1 and agency_id = $2`, [rowId, ctx.agency.id]);
+  if (!row) throw notFound('Row');
+  const file = await draftFile(ctx, row.file_id, ['draft'], 'changed');
+  const kind = file.kind as OutboundKind;
+  const overrides = { ...(row.overrides ?? {}) };
+  let excluded = row.excluded;
+  let excludedReason = row.excluded_reason;
+  if (input.column) {
+    const column = columnsOf(kind).find((c) => c.id === input.column);
+    if (!column) throw badRequest('That column is not in this file.');
+    if (input.value === null || input.value === undefined) {
+      delete overrides[column.id];
+      await logEvent(ctx, file.id, 'cell_restored', `Row ${row.row_index + 1} (${row.member_label ?? ''}): “${column.label}” put back to the value from the records.`, { rowId, column: column.id });
+    } else {
+      if (!input.reason?.trim()) throw badRequest('Say why this value is being set by hand.');
+      overrides[column.id] = { value: input.value.trim(), reason: input.reason.trim(), by: ctx.user.id, byName: ctx.user.name, at: now().toISOString() };
+      await logEvent(ctx, file.id, 'cell_changed', `Row ${row.row_index + 1} (${row.member_label ?? ''}): “${column.label}” set by hand to “${input.value.trim()}”. Reason: ${input.reason.trim()}`, { rowId, column: column.id, from: row.values[column.id] ?? '', to: input.value.trim() });
+    }
+  }
+  if (input.excluded !== undefined && input.excluded !== row.excluded) {
+    if (input.excluded && !input.reason?.trim()) throw badRequest('Say why this row is being left out.');
+    excluded = input.excluded; excludedReason = input.excluded ? input.reason!.trim() : null;
+    await logEvent(ctx, file.id, input.excluded ? 'row_left_out' : 'row_put_back', `Row ${row.row_index + 1} (${row.member_label ?? ''}) ${input.excluded ? `left out. Reason: ${excludedReason}` : 'put back in'}.`, { rowId });
+  }
+  const problems = checkRow(kind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] });
+  await query(`update exchange_file_row set overrides = $2, excluded = $3, excluded_reason = $4, problems = $5 where id = $1`, [rowId, JSON.stringify(overrides), excluded, excludedReason, JSON.stringify(problems)]);
+  const [after] = await query<StoredRow>(`select * from exchange_file_row where id = $1`, [rowId]);
+  return { file: await saveCounts(ctx, file.id), row: after! };
+}
+
+/** Step 2: the preparer sends the checked rows for approval. Errors block; warnings must be acknowledged. */
+export async function submitOutbound(ctx: Ctx, fileId: string, input: { acknowledgeWarnings?: boolean }): Promise<RecordRow> {
+  await draftFile(ctx, fileId, ['draft'], 'sent for approval');
+  const s = await outboundSummary(fileId);
+  if (!s.included) throw badRequest('There are no rows to send for this period.');
+  if (s.errors) throw badRequest(`${s.rowsWithErrors} row${s.rowsWithErrors === 1 ? ' has' : 's have'} problems that must be fixed first. Fix the record, set the value here, or leave the row out with a reason.`);
+  if (s.warnings && input.acknowledgeWarnings !== true) throw badRequest(`There ${s.warnings === 1 ? 'is 1 warning' : `are ${s.warnings} warnings`}. Read them and tick the box to say you have.`);
+  const saved = await saveCounts(ctx, fileId, { status: 'awaiting_approval', prepared_by: ctx.user.id, submitted_at: now().toISOString() });
+  await logEvent(ctx, fileId, 'sent_for_approval', `Sent for approval: ${s.included} row${s.included === 1 ? '' : 's'}${s.warnings ? `, ${s.warnings} warning${s.warnings === 1 ? '' : 's'} acknowledged` : ''}.`, { summary: s });
+  return saved;
+}
+
+/** Step 3: a second person approves (when the agency requires two people), or sends it back with a reason. */
+export async function decideOutbound(ctx: Ctx, fileId: string, input: { approve: boolean; note?: string }): Promise<RecordRow> {
+  const file = await draftFile(ctx, fileId, ['awaiting_approval'], input.approve ? 'approved' : 'sent back');
+  if (!input.approve) {
+    if (!input.note?.trim()) throw badRequest('Say what needs to change.');
+    const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'draft', submitted_at: null }, { system: true });
+    await logEvent(ctx, fileId, 'sent_back', `Sent back to the preparer: ${input.note.trim()}`);
+    return saved;
+  }
+  const settings = await getSettings(ctx.agency.id);
+  if (settings.requireSecondApprover && file.prepared_by === ctx.user.id) throw forbidden('This agency requires a second person to approve a file. You prepared this one, so someone else must approve it.');
+  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString() }, { system: true });
+  await logEvent(ctx, fileId, 'approved', `Approved${input.note?.trim() ? `: ${input.note.trim()}` : ''}.`, { secondPersonRequired: settings.requireSecondApprover });
+  return saved;
+}
+
+/** Step 4: write the file in the plan's packaging and keep it. The kept copy never changes. */
+export async function generateOutbound(ctx: Ctx, fileId: string): Promise<RecordRow> {
+  // An approved file is made once. A practice file may be made again after the plan confirms its layout, so it can then be sent.
+  const file = await draftFile(ctx, fileId, ['approved', 'generated'], 'made');
+  if (file.status === 'generated' && file.practice !== true) throw conflict('This file has already been made. Download or send it.');
+  const kind = file.kind as OutboundKind;
+  const profileRecord = await requireProfile(ctx, String(file.payer_id), String(file.profile_id));
+  const profile = toProfile(profileRecord);
+  const problems = checkProfile({ ...profile, status: 'not_confirmed' });
+  if (problems.length) throw badRequest(`This plan’s file setup has a problem: ${problems[0]}`);
+  const rows = await query<StoredRow>(`select * from exchange_file_row where file_id = $1 and excluded = false order by row_index`, [fileId]);
+  if (rows.some((r) => r.problems.some((p) => p.level === 'error'))) throw badRequest('Some rows still have problems. Send the file back to the preparer.');
+  const practice = profile.status !== 'confirmed';
+  const { buffer, contentType } = await writePlanFile(profile, kind, rows.map(effective), rows.map((r) => r.extras ?? {}));
+  const kept = await keepFile(ctx.agency.id, buffer);
+  const baseName = fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: day(file.period_start), producedAt: now(), timezone: ctx.agency.timezone });
+  const fileName = `${practice ? 'PRACTICE_' : ''}${baseName}`;
+  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'generated', file_name: fileName, sha256: kept.sha256, size_bytes: kept.size, content_type: contentType, generated_at: now().toISOString(), practice, row_count: rows.length }, { system: true });
+  await logEvent(ctx, fileId, 'made', `Made ${fileName} (${rows.length} row${rows.length === 1 ? '' : 's'}).${practice ? ' Practice file: the plan has not confirmed its layout.' : ''}`, { sha256: kept.sha256, size: kept.size, profileStatus: profile.status });
+  return saved;
+}
+
+/** Step 5: send it, once. By SFTP when a connection is set up; otherwise a person uploads it and records that here. */
+export async function deliverOutbound(ctx: Ctx, fileId: string, input: { route: 'sftp' | 'portal' | 'secure_email'; reference?: string | null }): Promise<RecordRow> {
+  const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
+  if (file.direction !== 'outbound') throw badRequest('This is not a file prepared for a plan.');
+  if (['sent', 'acknowledged', 'replaced'].includes(String(file.status))) throw conflict(`This file was already sent${file.delivered_at ? ` on ${day(file.delivered_at)}` : ''}. The same file is never sent twice. To send a change, start a corrected version.`);
+  if (file.status !== 'generated') throw conflict('Make the file before sending it.');
+  if (file.practice === true) throw badRequest(`${NOT_CONFIRMED_WARNING} This is a practice file: download it to compare with the plan’s template. Record the plan’s confirmation on its file setup, then make the file again to send it.`);
+  let reference = input.reference?.trim() || null;
+  if (input.route === 'sftp') {
+    const connection = await connectionFor(ctx, String(file.payer_id));
+    if (!connection) throw badRequest('No file connection (SFTP) is set up for this plan. Download the file and upload it on the plan’s portal, then record that here.');
+    reference = await pushFile(connection, String(file.file_name), await readKept(ctx.agency.id, String(file.sha256)));
+  }
+  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'sent', delivered_by: ctx.user.id, delivered_at: now().toISOString(), delivery_route: input.route, delivery_reference: reference }, { system: true });
+  if (file.previous_file_id) await updateRecord(ctx, 'exchange_file', String(file.previous_file_id), { status: 'replaced' }, { system: true });
+  const how = input.route === 'sftp' ? `by SFTP to ${reference}` : input.route === 'portal' ? 'by upload on the plan’s portal' : 'by secure email';
+  await logEvent(ctx, fileId, 'sent', `Sent ${String(file.file_name)} ${how}${input.route !== 'sftp' && reference ? ` (reference ${reference})` : ''}.`, { route: input.route, reference, sha256: file.sha256 });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'exchange_file', recordId: fileId, recordLabel: String(file.number), summary: `Sent plan file ${String(file.file_name)} ${how}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  return saved;
+}
+
+export async function acknowledgeOutbound(ctx: Ctx, fileId: string, input: { reference: string; receivedOn?: string | null; note?: string | null }): Promise<RecordRow> {
+  const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
+  if (file.direction !== 'outbound' || !['sent', 'acknowledged'].includes(String(file.status))) throw conflict('Only a file that was sent can be marked as confirmed by the plan.');
+  if (!input.reference.trim()) throw badRequest('Enter the plan’s confirmation: a reference number, or who confirmed and how.');
+  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'acknowledged', ack_reference: input.reference.trim().slice(0, 250), ack_on: input.receivedOn ?? todayIn(ctx.agency.timezone), ack_recorded_by: ctx.user.id }, { system: true });
+  await logEvent(ctx, fileId, 'plan_confirmed', `Recorded the plan’s confirmation: ${input.reference.trim()}${input.note?.trim() ? `. ${input.note.trim()}` : ''}`, { receivedOn: input.receivedOn ?? null });
+  return saved;
+}
+
+export async function cancelOutbound(ctx: Ctx, fileId: string, reason: string): Promise<RecordRow> {
+  await draftFile(ctx, fileId, ['draft', 'awaiting_approval', 'approved', 'generated'], 'cancelled');
+  if (!reason.trim()) throw badRequest('Say why this file is being cancelled.');
+  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'cancelled' }, { system: true });
+  await logEvent(ctx, fileId, 'cancelled', `Cancelled: ${reason.trim()}`);
+  return saved;
+}

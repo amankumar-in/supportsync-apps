@@ -473,7 +473,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const q = z.object({ filter: z.enum(['all', 'unread', 'mentions', 'archived', 'snoozed']).default('all'), kind: z.string().max(40).optional(), page: z.coerce.number().int().min(1).default(1) }).parse(request.query);
     const at = now();
-    const where = ['agency_id = $1', 'user_id = $2'];
+    const where = ['agency_id = $1', 'user_id = $2', '$3::timestamptz is not null'];
     const params: unknown[] = [ctx.agency.id, ctx.user.id, at];
     if (q.filter === 'archived') where.push('archived_at is not null');
     else if (q.filter === 'snoozed') where.push('snoozed_until > $3 and archived_at is null');

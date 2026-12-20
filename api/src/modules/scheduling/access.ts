@@ -52,11 +52,19 @@ export function calendarLevel(ctx: Ctx, calendar: CalendarRow): Level {
  */
 export const isScheduler = (ctx: Ctx) => ctx.role.record_access === 'all' && ctx.can('calendar_event.edit');
 const SCHEDULER_KINDS = ['appointment', 'out_of_office', 'blocked'];
+const permissionRegistered = (key: string) => (specialPermissions as ReadonlyArray<{ key: string }>).some((p) => p.key === key);
+/** May manage other people's calendars, working hours and time off ("scheduling.manage_others"). */
+export const canManageOthers = (ctx: Ctx) => (permissionRegistered('scheduling.manage_others') ? ctx.can('scheduling.manage_others') : isScheduler(ctx));
+/**
+ * What a scheduler may put on a colleague's calendar: appointments always; time off and blocked
+ * time only with the permission to manage other people's calendars.
+ */
+const schedulerMay = (ctx: Ctx, kind: string) => isScheduler(ctx) && (kind === 'appointment' || (SCHEDULER_KINDS.includes(kind) && canManageOthers(ctx)));
 
 /** Whether the person may add or change an entry of this kind on a calendar. */
 export function canWriteOn(ctx: Ctx, calendar: CalendarRow, level: Level, kind: string): boolean {
   if (calendar.type === 'external') return false;
-  return atLeast(level, 'edit') || (isScheduler(ctx) && SCHEDULER_KINDS.includes(kind));
+  return atLeast(level, 'edit') || schedulerMay(ctx, kind);
 }
 
 export interface EventLike {
@@ -74,7 +82,7 @@ export function eventAccess(ctx: Ctx, level: Level, event: EventLike): EventAcce
   const mayEditRole = ctx.can('calendar_event.edit');
   if (involved) return { see: 'details', edit: mayEditRole && (runs || atLeast(level, 'edit') || event.guest_permissions?.modify === true), involved };
   if (atLeast(level, 'edit')) return { see: 'details', edit: mayEditRole, involved };
-  if (level !== 'none' && isScheduler(ctx) && SCHEDULER_KINDS.includes(event.kind ?? 'appointment') && event.visibility !== 'private') return { see: 'details', edit: true, involved };
+  if (level !== 'none' && isScheduler(ctx) && SCHEDULER_KINDS.includes(event.kind ?? 'appointment') && event.visibility !== 'private') return { see: 'details', edit: schedulerMay(ctx, event.kind ?? 'appointment'), involved };
   if (level === 'details') return { see: event.visibility === 'private' ? 'busy' : 'details', edit: false, involved };
   if (level === 'free_busy') return { see: event.visibility === 'public' ? 'details' : 'busy', edit: false, involved };
   return { see: 'none', edit: false, involved };
@@ -122,8 +130,44 @@ export async function personalCalendarIds(agencyId: string, userIds: string[]): 
  * permission list includes "scheduling.override_conflicts"; from then on that permission decides.
  */
 export function canOverrideConflicts(ctx: Ctx): boolean {
-  const registered = (specialPermissions as ReadonlyArray<{ key: string }>).some((p) => p.key === 'scheduling.override_conflicts');
-  return registered ? ctx.can('scheduling.override_conflicts') : true;
+  return permissionRegistered('scheduling.override_conflicts') ? ctx.can('scheduling.override_conflicts') : true;
+}
+
+/**
+ * The same visibility rules as SQL, for the generic record routes (/api/o/calendar_event, lists,
+ * search, totals, exports, direct links): a row is listed only when this person may see its
+ * details. Entries they would see as "Busy" are left out there; the calendar screens show those.
+ */
+export function eventRowFilter(ctx: Ctx, param: (value: unknown) => string): string {
+  const me = param(ctx.user.id);
+  const team = ctx.membership.team_id ? param(ctx.membership.team_id) : null;
+  const shareIs = (levels: string[] | null) => `exists (select 1 from jsonb_array_elements(case when jsonb_typeof(c.shares) = 'array' then c.shares else '[]'::jsonb end) s where (s->>'user_id' = ${me}${team ? ` or s->>'team_id' = ${team}` : ''})${levels ? ` and s->>'level' in (${levels.map((l) => `'${l}'`).join(', ')})` : ''})`;
+  const view = ctx.can('calendar_event.view');
+  const admin = ctx.role.record_access === 'all' && ctx.can('calendar.delete');
+  const scheduler = isScheduler(ctx);
+  const edit = [
+    `(c.type = 'personal' and c.staff_id = ${me})`,
+    `(c.type <> 'personal' and (c.owner_id = ${me}${admin ? ' or true' : ''}))`,
+    shareIs(['edit', 'manage']),
+    ...(view ? [`(c.type <> 'holiday' and coalesce(c.agency_access, 'details') = 'edit')`] : []),
+    ...(team ? [`(c.type = 'team' and c.team_id = ${team})`] : []),
+  ].join(' or ');
+  const details = [shareIs(['details']), ...(view ? [`(c.type = 'holiday' or coalesce(c.agency_access, 'details') = 'details')`] : []), ...(scheduler ? [`c.type <> 'external'`] : [])].join(' or ');
+  const any = [shareIs(null), ...(view ? [`coalesce(c.agency_access, 'details') <> 'none'`] : [])].join(' or ');
+  const involved = `t.organizer_id = ${me} or t.staff_id = ${me} or t.created_by = ${me} or (jsonb_typeof(t.attendees) = 'array' and t.attendees @> jsonb_build_array(jsonb_build_object('user_id', ${me}::text)))`;
+  return `${involved} or exists (select 1 from o_calendar c where c.id = t.calendar_id and c.deleted_at is null and ((${edit}) or ((${details}) and coalesce(t.visibility, 'default') <> 'private') or ((${any}) and t.visibility = 'public')))`;
+}
+
+/** Calendars this person can see at all, as SQL, for the generic record routes. */
+export function calendarRowFilter(ctx: Ctx, param: (value: unknown) => string): string | null {
+  if (ctx.role.record_access === 'all' && (ctx.can('calendar.delete') || ctx.can('calendar_event.edit'))) return null;
+  const me = param(ctx.user.id);
+  const team = ctx.membership.team_id ? param(ctx.membership.team_id) : null;
+  const parts = [`(t.type = 'personal' and t.staff_id = ${me})`, `t.owner_id = ${me}`,
+    `exists (select 1 from jsonb_array_elements(case when jsonb_typeof(t.shares) = 'array' then t.shares else '[]'::jsonb end) s where s->>'user_id' = ${me}${team ? ` or s->>'team_id' = ${team}` : ''})`];
+  if (ctx.can('calendar_event.view')) parts.push(`(t.type = 'holiday' or coalesce(t.agency_access, 'details') <> 'none')`);
+  if (team) parts.push(`(t.type = 'team' and t.team_id = ${team})`);
+  return parts.join(' or ');
 }
 
 // ----- Agency-wide scheduling settings (stored in agency.settings.scheduling) -----

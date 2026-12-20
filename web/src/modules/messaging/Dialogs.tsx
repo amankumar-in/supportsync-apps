@@ -104,10 +104,10 @@ export function LinkDialog({ open, onClose, threadId, onDone }: { open: boolean;
   const { message } = App.useApp();
   const { meta, can } = useMeta();
   const [object, setObject] = useState('member');
-  const [recordId, setRecordId] = useState<string | null>(null);
+  const [recordId, setRecordId] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const types = LINKABLE.map((key) => meta.objects.find((o) => o.key === key)).filter((o): o is NonNullable<typeof o> => Boolean(o && can(`${o.key}.view`)));
-  useEffect(() => { if (open) setRecordId(null); }, [open, object]);
+  useEffect(() => { if (open) setRecordId(undefined); }, [open, object]);
   const save = async () => {
     setBusy(true);
     try { await api(`/api/messaging/threads/${threadId}/links`, { json: { object, id: recordId } }); message.success('Linked'); onDone(); onClose(); }
@@ -117,7 +117,7 @@ export function LinkDialog({ open, onClose, threadId, onDone }: { open: boolean;
     <Modal title="Link to a record" open={open} onCancel={onClose} okText="Link" okButtonProps={{ disabled: !recordId }} confirmLoading={busy} onOk={() => void save()} destroyOnHidden>
       <Form layout="vertical">
         <Form.Item label="Kind of record"><Select value={object} onChange={setObject} options={types.map((o) => ({ value: o.key, label: o.label }))} /></Form.Item>
-        <Form.Item label="Record" extra="The conversation shows on that record’s Messages tab."><LookupInput key={object} object={object} value={recordId} onChange={(v) => setRecordId(v ?? null)} /></Form.Item>
+        <Form.Item label="Record" extra="The conversation shows on that record’s Messages tab."><LookupInput key={object} object={object} value={recordId} onChange={(v) => setRecordId(v ?? undefined)} /></Form.Item>
       </Form>
     </Modal>
   );

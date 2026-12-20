@@ -1,0 +1,231 @@
+// Shared by the front-desk screens: the day sheet, waitlist, requests, a member's appointments and
+// the group roster. One set of row actions and one "move to another time" dialog for all of them.
+import {
+  CalendarOutlined, CheckCircleOutlined, CheckOutlined, CloseCircleOutlined, EditOutlined, EyeOutlined, FileTextOutlined, LoginOutlined, MoreOutlined,
+  PlayCircleOutlined, RollbackOutlined, StopOutlined, UserDeleteOutlined,
+} from '@ant-design/icons';
+import { Button, Checkbox, Dropdown, Form, Grid, Modal, Select, Typography } from 'antd';
+import type { MenuProps } from 'antd';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { useMeta } from '../../../lib/meta';
+import { useCalActions } from '../actions';
+import { calendarApi, useCalContext } from '../api';
+import { useCalHost } from '../host';
+import { ColorDot, DayPicker, StaffSelect, TimeSelect } from '../shared';
+import { dayOf, durationText, instantAt, minuteOf, minutesBetween, shortDate, timeOf, timeRange, today, type Day, type TimeFormat } from '../time';
+import type { CalEvent } from '../types';
+
+/** The current moment, refreshed on a timer so waiting times tick without a reload. */
+export function useNow(everyMs = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), everyMs); return () => window.clearInterval(timer); }, [everyMs]);
+  return now;
+}
+
+/** True on phones and small tablets, where tables become cards. */
+export function usePhone(): boolean {
+  const screens = Grid.useBreakpoint();
+  return screens.md === false;
+}
+
+export const OPEN_STATUSES = ['requested', 'scheduled', 'confirmed'];
+export const CANCELLED_STATUSES = ['cancelled_by_member', 'cancelled_by_agency', 'cancelled'];
+export const isCancelled = (event: CalEvent) => CANCELLED_STATUSES.includes(event.status);
+export const isAppointment = (event: CalEvent) => event.kind === 'appointment' && event.access === 'details';
+
+/** "12 min", "1 hr 5 min" since a moment. */
+export const minutesSince = (instant: string, now: number) => Math.max(0, Math.floor((now - new Date(instant).getTime()) / 60_000));
+export const waitText = (minutes: number) => (minutes < 1 ? 'just arrived' : `waiting ${durationText(minutes)}`);
+export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** Where an appointment happens, in a few words. */
+export function useWhere(): (event: CalEvent) => string {
+  const { option } = useMeta();
+  return (event) => {
+    const labels = event._labels ?? {};
+    const kind = event.location_type ? option('event_location_type', event.location_type)?.label ?? event.location_type : '';
+    if (event.location_type === 'site' || (!event.location_type && labels.site_id)) return [labels.site_id ?? kind, labels.room_id].filter(Boolean).join(' · ');
+    if (event.location_type === 'address' || event.location_type === 'community') return [kind, event.address].filter(Boolean).join(' · ');
+    return [kind, labels.room_id].filter(Boolean).join(' · ');
+  };
+}
+
+/** The member (or group, or plain title) an entry is for. */
+export function EventWho({ event, link = true }: { event: CalEvent; link?: boolean }) {
+  const { can } = useMeta();
+  if (event.access === 'busy') return <Typography.Text type="secondary">{event.title || 'Busy'}</Typography.Text>;
+  if (event.is_group) {
+    const enrolled = (event.roster ?? []).filter((r) => r.status === 'enrolled').length;
+    return <span className="calf-who"><strong>{event.title}</strong> <Typography.Text type="secondary">· {event.capacity ? `${enrolled} of ${event.capacity}` : plural(enrolled, 'member')}</Typography.Text></span>;
+  }
+  if (event.member_id) {
+    const name = event._labels?.member_id ?? 'Member';
+    return link && can('member.view') ? <Link to={`/o/member/${event.member_id}`} className="calf-who calf-member" onClick={(e) => e.stopPropagation()}>{name}</Link> : <span className="calf-who calf-member">{name}</span>;
+  }
+  return <span className="calf-who">{event.title}</span>;
+}
+
+export function EventType({ event }: { event: CalEvent }) {
+  const { option } = useMeta();
+  const name = event._labels?.appointment_type_id ?? (event.kind !== 'appointment' ? option('event_kind', event.kind)?.label ?? '' : '');
+  if (!name) return null;
+  return <span className="calf-type"><ColorDot color={event.color ?? event.calendar_color} /> {name}</span>;
+}
+
+/** "9 – 9:45 AM" with the length underneath or beside it. */
+export function EventTime({ event, tz, format, withDate }: { event: CalEvent; tz: string; format: TimeFormat; withDate?: boolean }) {
+  if (event.all_day) return <span className="calf-time"><strong>{withDate ? shortDate(event.start_date ?? dayOf(event.start_at, tz), true) : 'All day'}</strong></span>;
+  return (
+    <span className="calf-time">
+      {withDate && <span className="calf-time-date">{shortDate(dayOf(event.start_at, tz), true)}</span>}
+      <strong className="ss-num">{timeRange(event.start_at, event.end_at, tz, format)}</strong>
+      <Typography.Text type="secondary" className="calf-time-len">{durationText(minutesBetween(event.start_at, event.end_at))}</Typography.Text>
+    </span>
+  );
+}
+
+// ----- Row actions -----
+export interface RowAction { key: string; label: string; icon: ReactNode; onClick: () => void; danger?: boolean }
+
+/** What can be done with an entry right now, most likely step first. Respects the entry and the person's role. */
+export function useEventActions(options: { onReschedule: (event: CalEvent) => void }): (event: CalEvent) => { primary: RowAction | null; more: RowAction[] } {
+  const actions = useCalActions();
+  const host = useCalHost();
+  const { boot } = useCalContext();
+  const { can } = useMeta();
+  return (event) => {
+    const more: RowAction[] = [];
+    let primary: RowAction | null = null;
+    const details = event.access === 'details';
+    const mayEdit = details && event.can_edit && boot?.permissions.calendar_event.edit !== false && !event.external_source;
+    const allowed = (action: string) => mayEdit && (boot?.status_actions ?? []).includes(action);
+    const status = (key: string, label: string, icon: ReactNode, danger?: boolean): RowAction => ({ key, label, icon, danger, onClick: () => void actions.setStatus(event, key) });
+    if (event.kind === 'appointment' && details) {
+      const s = event.status;
+      const list: RowAction[] = [];
+      if (s === 'requested' && allowed('approve')) list.push(status('approve', 'Approve', <CheckOutlined />));
+      if (['scheduled', 'confirmed'].includes(s) && allowed('check_in')) list.push(status('check_in', 'Check in', <LoginOutlined />));
+      if (['scheduled', 'confirmed', 'checked_in'].includes(s) && allowed('start')) list.push(status('start', 'Start', <PlayCircleOutlined />));
+      if (['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(s) && allowed('complete')) list.push(status('complete', 'Complete', <CheckCircleOutlined />));
+      if (s === 'completed' && (event.note_id || (mayEdit && can('note.create'))) && (event.member_id || event.note_id)) {
+        list.push({ key: 'note', label: event.note_id ? 'Open note' : 'Write note', icon: <FileTextOutlined />, onClick: () => void actions.startNote(event) });
+      }
+      if (s === 'scheduled' && allowed('confirm')) list.push(status('confirm', 'Mark confirmed', <CheckOutlined />));
+      if (['scheduled', 'confirmed'].includes(s) && allowed('no_show')) list.push(status('no_show', 'No-show', <UserDeleteOutlined />));
+      if (OPEN_STATUSES.includes(s) && mayEdit) {
+        list.push({ key: 'reschedule', label: s === 'requested' ? 'Propose another time' : 'Reschedule', icon: <CalendarOutlined />, onClick: () => options.onReschedule(event) });
+        list.push({ key: 'cancel', label: s === 'requested' ? 'Decline' : 'Cancel', icon: <CloseCircleOutlined />, danger: true, onClick: () => actions.cancelEvent(event) });
+      }
+      if (['checked_in', 'in_session', 'completed', 'no_show', ...CANCELLED_STATUSES].includes(s) && allowed('reopen')) list.push(status('reopen', 'Reopen', <RollbackOutlined />));
+      primary = list.find((a) => !['confirm', 'no_show', 'reschedule', 'cancel', 'reopen'].includes(a.key)) ?? null;
+      more.push(...list.filter((a) => a !== primary));
+    }
+    if (details) more.push({ key: 'details', label: 'Open details', icon: <EyeOutlined />, onClick: () => host.showEvent(event) });
+    if (mayEdit) more.push({ key: 'edit', label: 'Open in editor', icon: <EditOutlined />, onClick: () => host.editEvent(event.instance_id) });
+    if (mayEdit && event.kind !== 'appointment' && boot?.permissions.calendar_event.delete) more.push({ key: 'delete', label: 'Delete', icon: <StopOutlined />, danger: true, onClick: () => void actions.deleteEvent(event) });
+    return { primary, more };
+  };
+}
+
+/** The main button and a "more" menu for one entry. */
+export function RowActions({ event, get, label, size = 'small' }: { event: CalEvent; get: ReturnType<typeof useEventActions>; label: string; size?: 'small' | 'middle' }) {
+  const { primary, more } = get(event);
+  if (!primary && !more.length) return null;
+  const items: MenuProps['items'] = more.map((a) => ({ key: a.key, label: a.label, icon: a.icon, danger: a.danger }));
+  return (
+    <span className="calf-actions" onClick={(e) => e.stopPropagation()} role="presentation">
+      {primary && <Button size={size} type={primary.key === 'note' ? 'default' : 'primary'} ghost={primary.key !== 'note'} icon={primary.icon} onClick={primary.onClick}>{primary.label}</Button>}
+      {more.length > 0 && (
+        <Dropdown trigger={['click']} placement="bottomRight" menu={{ items, onClick: ({ key, domEvent }) => { domEvent.stopPropagation(); more.find((a) => a.key === key)?.onClick(); } }}>
+          <Button size={size} type="text" icon={<MoreOutlined />} aria-label={`More actions for ${label}`} />
+        </Dropdown>
+      )}
+    </span>
+  );
+}
+
+// ----- Move to another time -----
+/** A small dialog: new date and time, an optional reason, and whether to tell the member. */
+export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose: () => void }) {
+  const { tz, format, boot } = useCalContext();
+  const { picklist } = useMeta();
+  const actions = useCalActions();
+  const length = Math.max(5, minutesBetween(event.start_at, event.end_at));
+  const [day, setDay] = useState<Day>(() => dayOf(event.start_at, tz));
+  const [minute, setMinute] = useState(() => minuteOf(event.start_at, tz));
+  const [staff, setStaff] = useState<string | null>(event.staff_id ?? null);
+  const [reason, setReason] = useState<string>();
+  const [notify, setNotify] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const reasons = (picklist('appointment_reschedule_reason')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+  const start = instantAt(day, minute, tz);
+  const same = start.getTime() === new Date(event.start_at).getTime() && staff === (event.staff_id ?? null);
+  const proposing = event.status === 'requested';
+  const submit = async () => {
+    setBusy(true);
+    const end = new Date(start.getTime() + length * 60_000);
+    const result = await actions.run({
+      request: (extra) => calendarApi.reschedule(event.instance_id, {
+        start_at: start.toISOString(), end_at: end.toISOString(), ...(staff && staff !== event.staff_id ? { staff_id: staff } : {}), reason: reason ?? null, rescheduled_by: 'staff', notify,
+        override_reason: extra.override_reason ?? null, version: event.version,
+      }),
+      done: proposing ? 'New time proposed' : 'Rescheduled',
+    });
+    setBusy(false);
+    if (result) onClose();
+  };
+  return (
+    <Modal
+      open centered width={440} destroyOnHidden title={proposing ? 'Propose another time' : 'Reschedule appointment'} okText={proposing ? 'Move the request' : 'Reschedule'}
+      okButtonProps={{ disabled: same, loading: busy }} cancelText="Keep the time" onOk={() => void submit()} onCancel={onClose}
+    >
+      <Typography.Paragraph type="secondary" className="ss-tight">
+        {event._labels?.member_id ?? event.title} · now {shortDate(dayOf(event.start_at, tz))}, {timeRange(event.start_at, event.end_at, tz, format)}
+      </Typography.Paragraph>
+      <Form layout="vertical" requiredMark="optional">
+        <div className="calf-form-row">
+          <Form.Item label="New date" htmlFor="calf-resched-date" className="calf-grow"><DayPicker id="calf-resched-date" className="ss-full" value={day} onChange={(d) => d && setDay(d)} min={today(tz)} /></Form.Item>
+          <Form.Item label="Start time" htmlFor="calf-resched-time"><TimeSelect id="calf-resched-time" label="Start time" format={format} value={minute} onChange={setMinute} /></Form.Item>
+        </div>
+        <Typography.Paragraph type="secondary" className="calf-hint">
+          {same ? 'Pick a different date, time or person.' : `New time: ${shortDate(day)}, ${timeOf(start, tz, format)} – ${timeOf(new Date(start.getTime() + length * 60_000), tz, format)} (${durationText(length)})`}
+        </Typography.Paragraph>
+        {boot?.me.can_manage_others !== false && <Form.Item label="With" htmlFor="calf-resched-staff"><StaffSelect id="calf-resched-staff" value={staff} onChange={(v: string | null) => setStaff(v)} allowClear={false} /></Form.Item>}
+        <Form.Item label="Reason" htmlFor="calf-resched-reason"><Select id="calf-resched-reason" allowClear placeholder="Choose a reason (optional)" value={reason} onChange={setReason} options={reasons} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
+        {event.member_id && <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>Tell the member about the new time</Checkbox>}
+        {event.member_id && <Typography.Paragraph type="secondary" className="calf-hint">A notice goes out only if the member agreed to be contacted that way.</Typography.Paragraph>}
+      </Form>
+    </Modal>
+  );
+}
+
+/** Holds the entry being rescheduled and draws the dialog. */
+export function useReschedule(): { open: (event: CalEvent) => void; dialog: ReactNode } {
+  const [event, setEvent] = useState<CalEvent | null>(null);
+  return { open: setEvent, dialog: event ? <RescheduleDialog key={event.instance_id} event={event} onClose={() => setEvent(null)} /> : null };
+}
+
+/** A list of appointments as cards (phones) with the same actions as the tables. */
+export function EventCard({ event, tz, format, get, withDate, extra, staffName, onOpen }: { event: CalEvent; tz: string; format: TimeFormat; get: ReturnType<typeof useEventActions>; withDate?: boolean; extra?: ReactNode; staffName?: string | null; onOpen?: (event: CalEvent) => void }) {
+  const where = useWhere();
+  const quiet = event.kind !== 'appointment' || event.access === 'busy';
+  const place = where(event);
+  return (
+    <div className={quiet ? 'calf-card calf-quiet' : 'calf-card'}>
+      <div className="calf-card-top">
+        <EventTime event={event} tz={tz} format={format} withDate={withDate} />
+        {extra}
+      </div>
+      <div className="calf-card-who">
+        {onOpen && event.access === 'details' ? <button type="button" className="calf-linklike" onClick={() => onOpen(event)}><EventWho event={event} link={false} /></button> : <EventWho event={event} />}
+      </div>
+      <div className="calf-card-meta">
+        <EventType event={event} />
+        {staffName && <span>{staffName}</span>}
+        {place && <span>{place}</span>}
+      </div>
+      <div className="calf-card-foot"><RowActions event={event} get={get} label={event._labels?.member_id ?? event.title} size="middle" /></div>
+    </div>
+  );
+}

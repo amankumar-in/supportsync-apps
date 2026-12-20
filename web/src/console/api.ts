@@ -1,0 +1,55 @@
+// Data access for the platform console. Same server, but a 401 sends the person to the console's own sign-in page,
+// and no agency is ever named in the request (Operators do not belong to an agency).
+import { useQuery, type UseQueryOptions } from '@tanstack/react-query';
+import { API_URL } from '../config';
+import { ApiError } from '../lib/api';
+
+export { ApiError };
+
+export async function capi<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const { json, headers, ...rest } = init;
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      credentials: 'include', ...rest,
+      headers: { ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      ...(json !== undefined ? { body: JSON.stringify(json), method: rest.method ?? 'POST' } : {}),
+    });
+  } catch {
+    throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
+  }
+  if (response.status === 204) return undefined as T;
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401 && path.startsWith('/api/console') && !location.pathname.startsWith('/console/sign-in')) {
+      location.assign(`/console/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`);
+    }
+    throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? []);
+  }
+  return body as T;
+}
+
+/** Saves a file the server produced (CSV, calendar file, printable page). */
+export async function cdownload(path: string, json?: unknown, fallbackName = 'download'): Promise<void> {
+  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: json !== undefined ? { 'Content-Type': 'application/json' } : {}, ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The download failed. Please try again.');
+  }
+  const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export const errorText = (error: unknown, fallback = 'Something went wrong. Please try again.') => (error instanceof ApiError ? error.message : fallback);
+
+/** GET with caching. `useConsole<T>(['agencies'], '/api/console/agencies')`. */
+export function useConsole<T>(key: unknown[], path: string, options: Partial<UseQueryOptions<T>> = {}) {
+  return useQuery<T>({ queryKey: ['console', ...key], queryFn: () => capi<T>(path), ...options });
+}
+
+export interface OperatorMe { user: { id: string; name: string; email: string }; role: string; title: string | null; keys: string[]; scopeAgencyId: string | null }

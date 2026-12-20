@@ -298,11 +298,12 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
 
     it('a restricted note opens only for people with access to sensitive records', async () => {
       const { note } = await notes.createNote(supervisor, draft({ sensitive: true, restriction_reason: 'part2', narrative: 'Substance use treatment session.' }));
-      expect((await error(() => notes.getNote(manager, note.id))).statusCode).toBe(403);
+      // Restricted rows are hidden by the record engine, so the note answers as not found rather than confirming it exists.
+      expect((await error(() => notes.getNote(manager, note.id))).statusCode).toBe(404);
       expect((await notes.getNote(supervisor, note.id)).note.id).toBe(note.id);
       expect((await notes.unsignedWorklist(manager, { scope: 'mine' })).notes.some((n) => n.id === note.id)).toBe(false);
       expect((await notes.unsignedWorklist(supervisor)).notes.some((n) => n.id === note.id)).toBe(true);
-      expect((await error(() => notes.copyForwardNote(manager, { memberId: member.id, fromNoteId: note.id }))).statusCode).toBe(403);
+      expect((await error(() => notes.copyForwardNote(manager, { memberId: member.id, fromNoteId: note.id }))).statusCode).toBe(404);
     });
 
     it('copies forward the allowed fields, marks the copy, and never carries the narrative', async () => {

@@ -29,6 +29,20 @@ export const specialPermissions = [
   { key: 'setup.roles', group: 'Administration', label: 'Manage roles and permissions' },
   { key: 'setup.customize', group: 'Administration', label: 'Customise record types, fields, dropdown lists, layouts, workflows and automation' },
   { key: 'setup.integrations', group: 'Administration', label: 'Manage payers, connections, API keys and webhooks' },
+  { key: 'compliance.manage', group: 'Compliance', label: 'Work incidents, grievances, records requests, agreements, policies and compliance settings' },
+  { key: 'compliance.review_withheld', group: 'Compliance', label: 'Decide which records are withheld from a records request (licensed reviewer)' },
+  { key: 'compliance.legal_hold', group: 'Compliance', label: 'Place and release legal holds' },
+  { key: 'privacy.grant_sensitive', group: 'Privacy', label: 'Approve who may see restricted records' },
+  { key: 'privacy.access_review', group: 'Privacy', label: 'Run and sign the regular review of who has access' },
+  { key: 'safety.lift_hold', group: 'Privacy', label: 'Lift a safety hold on a member' },
+  { key: 'workforce.manage', group: 'Workforce', label: 'Manage staff profiles, onboarding, offboarding and time off' },
+  { key: 'workforce.hr', group: 'Workforce', label: 'See HR-only information (emergency contacts, check-in notes)' },
+  { key: 'credentialing.manage', group: 'Workforce', label: 'Manage licenses, certifications, exclusion screening and payer enrollment' },
+  { key: 'training.manage', group: 'Workforce', label: 'Manage courses, training requirements and completions' },
+  { key: 'grants.manage', group: 'Funding', label: 'Manage grants, budgets and deliverables' },
+  { key: 'grants.flag_review', group: 'Funding', label: 'Resolve possible duplicate funding flags' },
+  { key: 'marketing.manage', group: 'Marketing', label: 'Manage the brand profile, content library and posts' },
+  { key: 'marketing.approve', group: 'Marketing', label: 'Approve posts for publishing' },
 ] as const;
 
 export function permissionCatalog() {

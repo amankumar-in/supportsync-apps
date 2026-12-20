@@ -1,0 +1,75 @@
+// Clinical documentation: the member chart, notes, forms and screening tools, the form builder, care plans,
+// consents and disclosures, referrals out, supervision and the e-prescribing status page.
+import { lazy, type ComponentType } from 'react';
+import { Link } from 'react-router';
+import { Button } from 'antd';
+import { registerModule, registerRecordExtras } from '../registry';
+import '../../styles/clinical.css';
+import { MemberBanner } from './chart/MemberBanner';
+import { SummaryTab } from './chart/SummaryTab';
+import { HealthRecordTab } from './chart/HealthRecordTab';
+import { MemberAssessmentsTab } from './forms/MemberAssessmentsTab';
+import { MemberNotesTab } from './notes/MemberNotesTab';
+import { MemberCarePlanTab } from './careplan/MemberCarePlanTab';
+import { MemberConsentsTab } from './consents/MemberConsentsTab';
+import { MemberReferralsTab } from './referrals/MemberReferralsTab';
+
+const page = <T extends Record<string, ComponentType>>(load: () => Promise<T>, name: keyof T) => lazy(() => load().then((m) => ({ default: m[name] as ComponentType })));
+
+// The member record becomes a chart: a summary banner on top and one tab per part of the record.
+registerRecordExtras('member', (record) => ({
+  banner: <MemberBanner member={record} />,
+  tabs: [
+    { key: 'chart-summary', label: 'Summary', children: <SummaryTab member={record} /> },
+    { key: 'chart-notes', label: 'Notes', children: <MemberNotesTab member={record} /> },
+    { key: 'chart-assessments', label: 'Assessments and screenings', children: <MemberAssessmentsTab member={record} /> },
+    { key: 'chart-care-plan', label: 'Care plan', children: <MemberCarePlanTab member={record} /> },
+    { key: 'chart-health', label: 'Health record', children: <HealthRecordTab member={record} /> },
+    { key: 'chart-consents', label: 'Consents and disclosures', children: <MemberConsentsTab member={record} /> },
+    { key: 'chart-referrals', label: 'Referrals out', children: <MemberReferralsTab member={record} /> },
+  ],
+}));
+
+// Records that have their own working screen get a button to it from the plain record page.
+const openIn = (object: string, label: string, path: (id: string) => string) =>
+  registerRecordExtras(object, (record) => ({ actions: <Link to={path(record.id)}><Button>{label}</Button></Link> }));
+openIn('note', 'Open in the note editor', (id) => `/notes/${id}`);
+openIn('form_response', 'Open the form', (id) => `/forms/responses/${id}`);
+openIn('care_plan', 'Open the care plan', (id) => `/care-plans/${id}`);
+openIn('group_session', 'Open the group session', (id) => `/notes/groups/${id}`);
+openIn('form_definition', 'Open in the form builder', (id) => `/setup/forms/${id}`);
+
+registerModule({
+  // Paths with a leading slash match the route named on the record type, so the menu shows one entry for it.
+  routes: [
+    { path: '/notes', element: page(() => import('./notes/NotesPage'), 'NotesPage') },
+    { path: '/notes/groups/:id', element: page(() => import('./notes/GroupSessionPage'), 'GroupSessionPage') },
+    { path: '/notes/:id', element: page(() => import('./notes/NoteEditorPage'), 'NoteEditorPage') },
+    { path: '/notes/:id/print', element: page(() => import('./notes/NotePrintPage'), 'NotePrintPage') },
+    { path: '/forms', element: page(() => import('./forms/FormsPage'), 'FormsPage') },
+    { path: '/forms/responses', element: page(() => import('./forms/ResponsesPage'), 'ResponsesPage') },
+    { path: '/forms/responses/:id', element: page(() => import('./forms/ResponsePage'), 'ResponsePage') },
+    { path: '/forms/responses/:id/print', element: page(() => import('./forms/ResponsePrintPage'), 'ResponsePrintPage') },
+    { path: '/form/:token', element: page(() => import('./forms/PublicFormPage'), 'PublicFormPage') },
+    { path: '/setup/forms', element: page(() => import('./builder/FormLibraryPage'), 'FormLibraryPage') },
+    { path: '/setup/forms/:id', element: page(() => import('./builder/FormBuilderPage'), 'FormBuilderPage') },
+    { path: '/care-plans/library', element: page(() => import('./careplan/GoalLibraryPage'), 'GoalLibraryPage') },
+    { path: '/care-plans/:id', element: page(() => import('./careplan/CarePlanPage'), 'CarePlanPage') },
+    { path: '/care-plans/:id/print', element: page(() => import('./careplan/CarePlanPrintPage'), 'CarePlanPrintPage') },
+    { path: '/referrals-out', element: page(() => import('./referrals/ReferralsOutPage'), 'ReferralsOutPage') },
+    { path: '/supervision', element: page(() => import('./supervision/SupervisionPage'), 'SupervisionPage') },
+    { path: '/clinical/hospital-follow-ups', element: page(() => import('./health/TransitionsPage'), 'TransitionsPage') },
+    { path: '/clinical/e-prescribing', element: page(() => import('./erx/ErxStatusPage'), 'ErxStatusPage') },
+  ],
+  nav: [
+    { key: 'clinical-notes', label: 'Notes', path: '/notes', group: 'clinical', permission: 'note.view', order: 10 },
+    { key: 'clinical-forms', label: 'Forms and screening tools', path: '/forms', group: 'clinical', permission: 'form_response.view', order: 20 },
+    { key: 'clinical-responses', label: 'Completed forms', path: '/forms/responses', group: 'clinical', permission: 'form_response.view', order: 21 },
+    { key: 'clinical-referrals-out', label: 'Referrals out', path: '/referrals-out', group: 'clinical', permission: 'referral_out.view', order: 30 },
+    { key: 'clinical-transitions', label: 'Hospital follow-ups', path: '/clinical/hospital-follow-ups', group: 'clinical', permission: 'transition_event.view', order: 32 },
+    { key: 'clinical-supervision', label: 'Supervision and review', path: '/supervision', group: 'clinical', permission: 'review_item.view', order: 40 },
+    { key: 'clinical-goal-library', label: 'Goal and action library', path: '/care-plans/library', group: 'clinical', permission: 'care_plan_template.view', order: 45 },
+    { key: 'clinical-erx', label: 'E-prescribing', path: '/clinical/e-prescribing', group: 'clinical', permission: 'medication.view', order: 60 },
+    { key: 'setup-forms', label: 'Forms and note templates', path: '/setup/forms', group: 'setup', permission: 'setup.customize', order: 6 },
+  ],
+});

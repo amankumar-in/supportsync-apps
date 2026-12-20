@@ -1,0 +1,46 @@
+// A person's own messaging settings: email signature and time away (who covers their conversations).
+import { useQuery } from '@tanstack/react-query';
+import { Alert, App, Button, Card, DatePicker, Form, Input, Select, Space } from 'antd';
+import dayjs from 'dayjs';
+import { useEffect, useState } from 'react';
+import { api } from '../../lib/api';
+import { UserInput } from '../../platform/FieldInput';
+import { errorText, useBootstrap, useRefreshMessaging } from './data';
+
+interface Mine { signature: string | null; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }
+
+export function MySettings() {
+  const { message } = App.useApp();
+  const { data: boot } = useBootstrap();
+  const refresh = useRefreshMessaging();
+  const { data, refetch, isLoading } = useQuery({ queryKey: ['messaging', 'me'], queryFn: () => api<Mine>('/api/messaging/me') });
+  const [form] = Form.useForm();
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { if (data) form.setFieldsValue({ signature: data.signature ?? '', range: data.outOfOffice.from || data.outOfOffice.until ? [data.outOfOffice.from ? dayjs(data.outOfOffice.from) : null, data.outOfOffice.until ? dayjs(data.outOfOffice.until) : null] : null, coverUserId: data.outOfOffice.coverUserId ?? undefined, coverQueueId: data.outOfOffice.coverQueueId ?? undefined }); }, [data, form]);
+  const away = Boolean(data && (data.outOfOffice.from || data.outOfOffice.until) && (!data.outOfOffice.from || dayjs(data.outOfOffice.from).isBefore(dayjs())) && (!data.outOfOffice.until || dayjs(data.outOfOffice.until).isAfter(dayjs())));
+  const save = async (v: { signature?: string; range?: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null; coverUserId?: string; coverQueueId?: string }) => {
+    setSaving(true);
+    try {
+      await api('/api/messaging/me', { method: 'PATCH', json: { signature: v.signature?.trim() || null, outOfOffice: { from: v.range?.[0]?.startOf('day').toISOString() ?? null, until: v.range?.[1]?.endOf('day').toISOString() ?? null, coverUserId: v.coverUserId ?? null, coverQueueId: v.coverQueueId ?? null } } });
+      message.success('Saved'); await refetch(); void refresh();
+    } catch (e) { message.error(errorText(e, 'Could not save.')); } finally { setSaving(false); }
+  };
+  return (
+    <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
+      <Space orientation="vertical" size="middle" className="ss-full">
+        <Card title="Email signature" loading={isLoading}>
+          <Form.Item name="signature" label="Added to the end of emails you send from the inbox" extra="Your name, job title and the agency’s phone number. Texts and secure messages do not use it."><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item>
+        </Card>
+        <Card title="Time away" loading={isLoading}>
+          {away && <Alert type="info" showIcon className="ss-gap-bottom" title="You are marked as away now. New replies in your conversations go to your cover." />}
+          <Form.Item name="range" label="Away from and until" extra="While you are away, new conversations and new replies in your conversations go to your cover person. With no cover person they go back to the team inbox, unassigned."><DatePicker.RangePicker format="MMM D, YYYY" allowEmpty={[true, true]} /></Form.Item>
+          <Space size="middle" wrap className="msg-form-row">
+            <Form.Item name="coverUserId" label="Cover person"><UserInput /></Form.Item>
+            <Form.Item name="coverQueueId" label="Or send to this team inbox"><Select allowClear placeholder="The conversation’s own team inbox" className="msg-form-select" options={(boot?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
+          </Space>
+        </Card>
+        <div><Button type="primary" htmlType="submit" loading={saving}>Save</Button></div>
+      </Space>
+    </Form>
+  );
+}

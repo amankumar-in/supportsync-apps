@@ -9,7 +9,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, deleteRecord, updateRecord } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
-import { calendarLevel, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
+import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { matchWaitlist, type ConflictWarning, type WaitlistMatch } from './availability.js';
 import { normalizeAttendees, normalizeEvent, occurrenceKeyPattern, type Attendee, type RosterEntry } from './event-rules.js';
 import { asInstance, conflictsFor, expandRows, findOccurrence, loadEventRow, loadRows, overrideKey, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
@@ -751,7 +751,7 @@ export async function decideTimeOff(ctx: Ctx, id: string, input: { approve: bool
   if (row.kind !== 'out_of_office') throw badRequest('This entry is not time off.');
   if (row.approval_status !== 'pending') throw conflict('This time off is not waiting for a decision.');
   const [supervised] = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and supervisor_user_id = $3`, [ctx.agency.id, row.staff_id, ctx.user.id]);
-  if (row.staff_id === ctx.user.id || !(supervised || (ctx.role.record_access === 'all' && ctx.can('calendar_event.edit')))) throw forbidden('Time off is approved by the person’s supervisor.');
+  if (row.staff_id === ctx.user.id || !(supervised || canManageOthers(ctx))) throw forbidden('Time off is approved by the person’s supervisor or someone who manages other people’s calendars.');
   const undo = new UndoLog(ctx);
   await undo.touch(row.id);
   await save(ctx, row.id, { approval_status: input.approve ? 'approved' : 'declined', approved_by: ctx.user.id }, input.note ?? undefined);

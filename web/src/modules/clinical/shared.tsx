@@ -1,0 +1,142 @@
+// Small building blocks shared by every clinical screen. Styling is in styles/clinical.css (classes start "cl-").
+import { ArrowLeftOutlined, PrinterOutlined } from '@ant-design/icons';
+import type { UseQueryResult } from '@tanstack/react-query';
+import { Alert, App, Button, Empty, Input, Result, Skeleton, Tag, Tooltip, Typography } from 'antd';
+import { useRef, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { ApiError } from '../../lib/api';
+import { formatDateTime } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
+import { errorText } from './api';
+import '../../styles/clinical.css';
+
+/** A dropdown value shown as a coloured tag with the agency's own label. */
+export function PickTag({ list, value, fallback }: { list: string; value: unknown; fallback?: string }) {
+  const { option } = useMeta();
+  if (value === null || value === undefined || value === '') return fallback ? <Typography.Text type="secondary">{fallback}</Typography.Text> : null;
+  const found = option(list, value);
+  return <Tag color={found?.color && found.color !== 'default' ? found.color : undefined} variant="outlined">{found?.label ?? String(value)}</Tag>;
+}
+/** The label of a dropdown value. */
+export function usePickLabel() {
+  const { option } = useMeta();
+  return (list: string, value: unknown) => (value === null || value === undefined || value === '' ? '' : option(list, value)?.label ?? String(value));
+}
+
+const SEVERITY: Record<string, { color: string; label: string }> = {
+  none: { color: 'green', label: 'No concern' }, low: { color: 'blue', label: 'Low' }, moderate: { color: 'gold', label: 'Moderate' }, high: { color: 'orange', label: 'High' }, critical: { color: 'red', label: 'Urgent' },
+};
+export function SeverityTag({ severity, children }: { severity: string | null | undefined; children?: ReactNode }) {
+  const s = SEVERITY[severity ?? ''];
+  return <Tag color={s?.color} variant="outlined">{children ?? s?.label ?? '—'}</Tag>;
+}
+export const severityClass = (severity: string | null | undefined) => `cl-sev-${severity && SEVERITY[severity] ? severity : 'unknown'}`;
+
+/** Loading, error and empty states around one server read. */
+export function Loadable<T>({ query, children, rows = 6, isEmpty, empty }: { query: UseQueryResult<T>; children: (data: T) => ReactNode; rows?: number; isEmpty?: (data: T) => boolean; empty?: ReactNode }) {
+  if (query.isLoading) return <Skeleton active paragraph={{ rows }} />;
+  if (query.error || query.data === undefined) return <LoadError error={query.error} onRetry={() => void query.refetch()} />;
+  if (isEmpty?.(query.data)) return <>{empty ?? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing here yet" />}</>;
+  return <>{children(query.data)}</>;
+}
+export function LoadError({ error, onRetry, page }: { error: unknown; onRetry?: () => void; page?: boolean }) {
+  const status = error instanceof ApiError ? error.status : 0;
+  const message = errorText(error, 'This could not be loaded.');
+  if (page) {
+    return <Result status={status === 403 ? '403' : status === 404 ? '404' : 'warning'} title={status === 403 ? 'You do not have access to this' : status === 404 ? 'This was not found' : 'This could not be loaded'} subTitle={message} extra={onRetry && status !== 403 && status !== 404 ? <Button type="primary" onClick={onRetry}>Try again</Button> : undefined} />;
+  }
+  return <Alert type={status === 403 ? 'warning' : 'error'} showIcon title={message} action={onRetry ? <Button size="small" onClick={onRetry}>Try again</Button> : undefined} />;
+}
+export function Blank({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={children}>{action}</Empty>;
+}
+
+/** Page title row with an optional back button and actions. */
+export function PageHead({ title, kind, sub, back, extra, tags }: { title: ReactNode; kind?: ReactNode; sub?: ReactNode; back?: string | (() => void); extra?: ReactNode; tags?: ReactNode }) {
+  const navigate = useNavigate();
+  return (
+    <header className="cl-head">
+      <div className="cl-head-title">
+        {back !== undefined && <Tooltip title="Back"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back" onClick={() => (typeof back === 'string' ? navigate(back) : back())} /></Tooltip>}
+        <div className="cl-head-text">
+          {kind && <Typography.Text type="secondary" className="cl-head-kind">{kind}</Typography.Text>}
+          <Typography.Title level={3} className="ss-page-title">{title} {tags}</Typography.Title>
+          {sub && <Typography.Text type="secondary" className="cl-head-sub">{sub}</Typography.Text>}
+        </div>
+      </div>
+      {extra && <div className="cl-head-actions cl-no-print">{extra}</div>}
+    </header>
+  );
+}
+
+export const memberPath = (id: string) => `/o/member/${id}`;
+export function MemberLink({ id, name }: { id: string | null | undefined; name?: string | null }) {
+  if (!id) return <span className="ss-empty">—</span>;
+  return <Link to={memberPath(id)}>{name || 'Open member'}</Link>;
+}
+
+/**
+ * Asks for a short piece of text (a reason, a comment) in a dialog. Resolves with the text, or null when cancelled.
+ * const ask = useAsk(); const reason = await ask({ title: 'Return this note', label: 'What needs to change?', required: true });
+ */
+export function useAsk() {
+  const { modal } = App.useApp();
+  const value = useRef('');
+  return (options: { title: string; label: string; okText?: string; required?: boolean; danger?: boolean; intro?: ReactNode; initial?: string; rows?: number }) =>
+    new Promise<string | null>((resolve) => {
+      value.current = options.initial ?? '';
+      const dialog = modal.confirm({
+        title: options.title, icon: null, okText: options.okText ?? 'Save', okButtonProps: { danger: options.danger }, width: 520,
+        content: (
+          <div className="cl-ask">
+            {options.intro}
+            <label className="cl-ask-label" htmlFor="cl-ask-input">{options.label}{options.required ? '' : ' (optional)'}</label>
+            <Input.TextArea id="cl-ask-input" autoFocus rows={options.rows ?? 4} defaultValue={value.current} maxLength={4000} onChange={(e) => { value.current = e.target.value; dialog.update({ okButtonProps: { danger: options.danger, disabled: Boolean(options.required) && !e.target.value.trim() } }); }} />
+          </div>
+        ),
+        onOk: () => resolve(value.current.trim()), onCancel: () => resolve(null),
+      });
+      if (options.required && !value.current.trim()) dialog.update({ okButtonProps: { danger: options.danger, disabled: true } });
+    });
+}
+
+/** A page laid out for paper: the app's menu and header are hidden when printing (see clinical.css). */
+export function PrintPage({ title, sub, back, watermark, children }: { title: ReactNode; sub?: ReactNode; back?: string; watermark?: string | null; children: ReactNode }) {
+  const { meta } = useMeta();
+  return (
+    <div className="ss-page cl-print-page">
+      <div className="cl-print-bar cl-no-print">
+        {back && <Link to={back}><Button icon={<ArrowLeftOutlined />}>Back</Button></Link>}
+        <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>Print or save as PDF</Button>
+      </div>
+      <article className="cl-print-sheet">
+        {watermark && <div className="cl-watermark" aria-label={watermark}>{watermark}</div>}
+        <header className="cl-print-head">
+          <div><Typography.Text strong>{meta.agency.name}</Typography.Text></div>
+          <Typography.Title level={3} className="cl-print-title">{title}</Typography.Title>
+          {sub && <div className="cl-print-sub">{sub}</div>}
+        </header>
+        {children}
+        <footer className="cl-print-foot">Printed by {meta.user.name} on {formatDateTime(new Date().toISOString())}. Confidential: contains protected health information.</footer>
+      </article>
+    </div>
+  );
+}
+
+/** A count with a label; a button when it drills down. */
+export function StatTile({ label, value, tone, hint, onClick, active }: { label: string; value: ReactNode; tone?: 'good' | 'warn' | 'bad'; hint?: string; onClick?: () => void; active?: boolean }) {
+  const className = `cl-tile${tone ? ` cl-tile-${tone}` : ''}${onClick ? ' cl-tile-button' : ''}${active ? ' cl-tile-active' : ''}`;
+  const body = <><span className="cl-tile-value ss-num">{value}</span><span className="cl-tile-label">{label}</span>{hint && <span className="cl-tile-hint">{hint}</span>}</>;
+  return onClick ? <button type="button" className={className} onClick={onClick} aria-pressed={active}>{body}</button> : <div className={className}>{body}</div>;
+}
+
+/** Label and value pairs in a responsive grid (read-only facts). */
+export function Facts({ items, columns = 3 }: { items: Array<{ label: string; value: ReactNode } | null | false | undefined>; columns?: 2 | 3 | 4 }) {
+  return (
+    <dl className={`cl-facts cl-facts-${columns}`}>
+      {items.filter((i): i is { label: string; value: ReactNode } => Boolean(i)).map((item) => (
+        <div key={item.label} className="cl-fact"><dt>{item.label}</dt><dd>{item.value === null || item.value === undefined || item.value === '' ? <span className="ss-empty">—</span> : item.value}</dd></div>
+      ))}
+    </dl>
+  );
+}

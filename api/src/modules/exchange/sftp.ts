@@ -8,7 +8,7 @@ import SftpClient from 'ssh2-sftp-client';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict } from '../../lib/errors.js';
+import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 
@@ -29,17 +29,17 @@ const normalizeFingerprint = (text: string) => text.trim().replace(/^SHA256:/i, 
 const realConnector: Connector = async (settings) => {
   const client = new SftpClient();
   const expected = settings.hostFingerprint ? normalizeFingerprint(settings.hostFingerprint) : null;
-  await client.connect({
-    host: settings.host, port: settings.port, username: settings.username, readyTimeout: 15_000, retries: 0,
-    ...(settings.auth === 'key' ? { privateKey: settings.secret.includes('BEGIN') ? settings.secret : Buffer.from(settings.secret, 'base64').toString('utf8') } : { password: settings.secret }),
-    ...(expected ? {
-      hostVerifier: (key: Buffer) => {
-        const hash = createHash('sha256').update(key);
-        const copy = hash.copy();
-        return hash.digest('base64').replace(/=+$/, '') === expected || copy.digest('hex').toLowerCase() === expected.toLowerCase();
-      },
-    } : {}),
-  });
+  const options: Parameters<SftpClient["connect"]>[0] = { host: settings.host, port: settings.port, username: settings.username, readyTimeout: 15_000 };
+  if (settings.auth === 'key') options.privateKey = settings.secret.includes('BEGIN') ? settings.secret : Buffer.from(settings.secret, 'base64').toString('utf8');
+  else options.password = settings.secret;
+  if (expected) {
+    options.hostVerifier = (key: Buffer) => {
+      const base64 = createHash('sha256').update(key).digest('base64').replace(/=+$/, '');
+      const hex = createHash('sha256').update(key).digest('hex');
+      return base64 === expected || hex === expected.toLowerCase();
+    };
+  }
+  await client.connect(options);
   return {
     list: async (folder) => (await client.list(folder)).filter((f) => f.type === '-').map((f) => ({ name: f.name, size: f.size, modifiedAt: f.modifyTime })),
     get: async (remotePath) => (await client.get(remotePath)) as Buffer,
@@ -86,7 +86,7 @@ async function withTransfer<T>(record: RecordRow, run: (t: Transfer) => Promise<
   let transfer: Transfer;
   try { transfer = await connector(settings); } catch (error) { throw badRequest(explain(error)); }
   try { return await run(transfer); } catch (error) {
-    if (error instanceof Error && 'status' in error) throw error;
+    if (error instanceof HttpError) throw error;
     throw badRequest(explain(error));
   } finally { await transfer.close().catch(() => undefined); }
 }

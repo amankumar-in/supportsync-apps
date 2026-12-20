@@ -1,0 +1,48 @@
+// Facts SupportSync keeps about an agency as a tenant. They live on agency.settings.platform so that every part of
+// the product can read them from the agency row it already has.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { notFound } from '../../lib/errors.js';
+
+export type TenantKind = 'production' | 'demo' | 'trial' | 'practice' | 'template';
+export const TENANT_KINDS: Record<TenantKind, string> = { production: 'Production', demo: 'Demo', trial: 'Trial', practice: 'Practice', template: 'Template' };
+
+export interface PlatformInfo {
+  kind: TenantKind;
+  /** Reference of the signed business associate agreement. Until it exists the agency may hold fictional records only. */
+  baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null;
+  orderReference: string | null; trialEndsOn: string | null; prospectId: string | null;
+  suspendedReason: string | null; flags: Record<string, boolean>; planningFacts: Record<string, unknown>;
+  compliance: Record<string, { on: boolean; question?: string; answer?: unknown; by?: string; at?: string; note?: string }>;
+}
+
+interface AgencyLike { settings?: Record<string, unknown> | null }
+
+export function platformInfo(agency: AgencyLike): PlatformInfo {
+  const raw = (agency.settings?.platform ?? {}) as Partial<PlatformInfo>;
+  return {
+    // An agency created before the console existed is treated as a demo: it holds fictional records only.
+    kind: raw.kind ?? 'demo', baaReference: raw.baaReference ?? null, baaRecordedBy: raw.baaRecordedBy ?? null, baaRecordedAt: raw.baaRecordedAt ?? null,
+    orderReference: raw.orderReference ?? null, trialEndsOn: raw.trialEndsOn ?? null, prospectId: raw.prospectId ?? null, suspendedReason: raw.suspendedReason ?? null,
+    flags: raw.flags ?? {}, planningFacts: raw.planningFacts ?? {}, compliance: raw.compliance ?? {},
+  };
+}
+
+/** Only a production agency with a recorded BAA may hold real member records. Everything else is fictional (names start ZZTEST). */
+export const isFictionalOnly = (agency: AgencyLike): boolean => { const info = platformInfo(agency); return info.kind !== 'production' || !info.baaReference; };
+
+export interface AgencyRecord { id: string; name: string; slug: string; legal_name: string | null; npi: string | null; tax_id: string | null; timezone: string; phone: string | null; address: Record<string, string> | null; branding: Record<string, string>; settings: Record<string, unknown>; status: string; created_at: string; updated_at: string }
+
+export async function loadAgency(id: string): Promise<AgencyRecord> {
+  const [row] = await query<AgencyRecord>(`select * from agency where id = $1`, [id]);
+  if (!row) throw notFound('Agency');
+  return row;
+}
+
+/** Merges a change into agency.settings.platform and returns the new value. */
+export async function patchPlatformInfo(agencyId: string, patch: Partial<PlatformInfo>): Promise<PlatformInfo> {
+  const agency = await loadAgency(agencyId);
+  const next = { ...platformInfo(agency), ...patch };
+  await query(`update agency set settings = jsonb_set(settings, '{platform}', $2::jsonb), updated_at = $3 where id = $1`, [agencyId, JSON.stringify(next), now()]);
+  return next;
+}

@@ -1,0 +1,14 @@
+/* Documents, templates, signing and the send ledger. No inline styles: positions on PDF pages are SVG attributes. */
+
+/* PDF pages */
+.ss-pdf-pages { display: flex; flex-direction: column; gap: 12px; align-items: center; width: 100%; }
+.ss-pdf-page { position: relative; width: 100%; background: #fff; border: 1px solid var(--ant-color-border); box-shadow: var(--ant-box-shadow-tertiary); line-height: 0; }
+.ss-pdf-zoom-125 .ss-pdf-page { width: 125%; }
+.ss-pdf-zoom-150 .ss-pdf-page { width: 150%; }
+.ss-pdf-zoom-200 .ss-pdf-page { width: 200%; }
+.ss-pdf-zoom-75 .ss-pdf-page { width: 75%; }
+.ss-pdf-zoom-50 .ss-pdf-page { width: 50%; }
+.ss-pdf-canvas { width: 100%; height: auto; display: block; }
+.ss-pdf-overlay { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
+.ss-pdf-page-number { position: absolute; right: 6px; bottom: 6px; padding: 2px 6px; border-radius: 4px; font-size: 11px; line-height: 1.4; color: #fff; background: rgba(0, 0, 0, 0.45); pointer-events: none; }
+.ss-pdf-scroll { overflow: auto; max-height: 70vh; background: var(--ant-color-fill-quaternary); padding: 12px; border-radius: var(--ant-border-radius-lg); }

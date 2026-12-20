@@ -1,0 +1,41 @@
+// Calendar and scheduling screens. The grid, editor and side screens live in this folder; the
+// server contract is docs/api/calendar.md.
+import { lazy, type ComponentType } from 'react';
+import { registerModule, registerRecordExtras } from '../registry';
+import '../../styles/calendar.css';
+import { MemberAppointmentsTab, NextAppointmentBanner } from './MemberAppointments';
+
+const page = <T extends Record<string, ComponentType>>(load: () => Promise<T>, name: keyof T) => lazy(() => load().then((m) => ({ default: m[name] as ComponentType })));
+const CalendarPage = page(() => import('./CalendarPage'), 'CalendarPage');
+
+// Members and episodes: upcoming and past appointments, the next one at a glance, and booking from the record.
+registerRecordExtras('member', (record) => ({
+  banner: <NextAppointmentBanner member={record} />,
+  tabs: [{ key: 'appointments', label: 'Appointments', children: <MemberAppointmentsTab member={record} /> }],
+}));
+registerRecordExtras('episode', (record) => ({
+  tabs: [{ key: 'appointments', label: 'Appointments', children: <MemberAppointmentsTab episode={record} /> }],
+}));
+
+registerModule({
+  routes: [
+    { path: '/calendar', element: CalendarPage },
+    { path: '/calendar/day-sheet', element: page(() => import('./DaySheetPage'), 'DaySheetPage') },
+    { path: '/calendar/availability', element: page(() => import('./AvailabilityPage'), 'AvailabilityPage') },
+    { path: '/calendar/waitlist', element: page(() => import('./WaitlistPage'), 'WaitlistPage') },
+    { path: '/calendar/requests', element: page(() => import('./RequestsPage'), 'RequestsPage') },
+    { path: '/calendar/booking-pages', element: page(() => import('./BookingPagesPage'), 'BookingPagesPage') },
+    { path: '/calendar/settings', element: page(() => import('./SettingsPage'), 'SettingsPage') },
+    { path: '/calendar/:view', element: CalendarPage },
+    { path: '/calendar/:view/:date', element: CalendarPage },
+  ],
+  nav: [
+    { key: 'calendar', label: 'Calendar', path: '/calendar', group: 'scheduling', permission: 'calendar_event.view', order: 1 },
+    { key: 'calendar-day-sheet', label: 'Day sheet', path: '/calendar/day-sheet', group: 'scheduling', permission: 'calendar_event.view', order: 2 },
+    { key: 'calendar-waitlist', label: 'Waitlist', path: '/calendar/waitlist', group: 'scheduling', permission: 'waitlist_entry.view', order: 3 },
+    { key: 'calendar-requests', label: 'Requests and approvals', path: '/calendar/requests', group: 'scheduling', permission: 'calendar_event.view', order: 4 },
+    { key: 'calendar-booking-pages', label: 'Booking pages', path: '/calendar/booking-pages', group: 'scheduling', permission: 'booking_page.view', order: 5 },
+    { key: 'calendar-availability', label: 'Working hours and time off', path: '/calendar/availability', group: 'scheduling', permission: 'calendar_event.view', order: 6 },
+    { key: 'calendar-settings', label: 'Calendar settings', path: '/calendar/settings', group: 'scheduling', permission: 'calendar_event.view', order: 90 },
+  ],
+});

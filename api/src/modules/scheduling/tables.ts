@@ -123,6 +123,24 @@ async function create(): Promise<void> {
     created_at timestamptz not null default now()
   )`);
 
+  // The two scheduling permissions were added after the first agencies were set up. Give them once to
+  // the standard roles that are meant to have them; after that, each agency's own choices in Setup stand.
+  await query(`create table if not exists calendar_startup_step (
+    key text not null,
+    agency_id uuid not null references agency(id) on delete cascade,
+    done_at timestamptz not null default now(),
+    primary key (key, agency_id)
+  )`);
+  const pending = await query<{ id: string }>(`select a.id from agency a where not exists (select 1 from calendar_startup_step s where s.key = 'grant_scheduling_permissions' and s.agency_id = a.id)`);
+  for (const agency of pending) {
+    await query(
+      `update role set permissions = (select array_agg(distinct p) from unnest(permissions || $2::text[]) p), updated_at = now()
+       where agency_id = $1 and key = any($3::text[]) and not (permissions @> $2::text[])`,
+      [agency.id, ['scheduling.override_conflicts', 'scheduling.manage_others'], ['agency_admin', 'supervisor', 'intake_coordinator']],
+    );
+    await query(`insert into calendar_startup_step (key, agency_id) values ('grant_scheduling_permissions', $1) on conflict do nothing`, [agency.id]);
+  }
+
   // Indexes for range queries on the events table. The table itself is created by the record engine.
   const [exists] = await query(`select to_regclass('o_calendar_event') as t`);
   if (exists?.t) {

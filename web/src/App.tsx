@@ -4,11 +4,20 @@ import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { ApiError, activeAgency } from './lib/api';
 import { MetaProvider, useMetaQuery } from './lib/meta';
 import { buildTheme } from './theme';
+import './console/staff';
+import './portal/staff';
 
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
 const PublicLeadFormPage = lazy(() => import('./pages/PublicLeadFormPage').then((m) => ({ default: m.PublicLeadFormPage })));
+const PublicSignPage = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
 const AcceptInvitePage = lazy(() => import('./pages/AcceptInvitePage').then((m) => ({ default: m.AcceptInvitePage })));
+const BookingPublicPage = lazy(() => import('./modules/calendar/public/BookingPublicPage').then((m) => ({ default: m.BookingPublicPage })));
+const AppointmentPublicPage = lazy(() => import('./modules/calendar/public/AppointmentPublicPage').then((m) => ({ default: m.AppointmentPublicPage })));
+const OfferPublicPage = lazy(() => import('./modules/calendar/public/OfferPublicPage').then((m) => ({ default: m.OfferPublicPage })));
+const PublicSite = lazy(() => import('./public/PublicSite').then((m) => ({ default: m.PublicSite })));
+const ConsoleApp = lazy(() => import('./console/ConsoleApp').then((m) => ({ default: m.ConsoleApp })));
+const PortalApp = lazy(() => import('./portal/PortalApp').then((m) => ({ default: m.PortalApp })));
 
 export type Appearance = 'light' | 'dark' | 'system';
 const APPEARANCE_KEY = 'supportsync.appearance';
@@ -71,6 +80,14 @@ export function App() {
             <Route path="/sign-in" element={<SignInPage />} />
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
             <Route path="/f/:token" element={<PublicLeadFormPage />} />
+            <Route path="/sign/:token" element={<PublicSignPage />} />
+            <Route path="/book/:agency/:slug" element={<BookingPublicPage />} />
+            <Route path="/appointment/:token" element={<AppointmentPublicPage />} />
+            <Route path="/offer/:token" element={<OfferPublicPage />} />
+            <Route path="/welcome" element={<PublicSite />} />
+            <Route path="/demo/*" element={<PublicSite />} />
+            <Route path="/console/*" element={<ConsoleApp />} />
+            <Route path="/my/*" element={<PortalApp />} />
             <Route path="/*" element={<SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} />} />
           </Routes>
         </Suspense>

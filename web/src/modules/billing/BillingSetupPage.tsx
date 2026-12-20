@@ -1,0 +1,50 @@
+// Billing setup: who bills, the terms and rates agreed with each payer, the code library, the rules claims follow, and what is connected.
+import { BookOutlined } from '@ant-design/icons';
+import { Alert, Button, Tabs } from 'antd';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { useMeta } from '../../lib/meta';
+import { BillingPage, NoAccess, usePhone } from './shared';
+import { SetupClaimSettings } from './SetupClaimSettings';
+import { SetupCodes } from './SetupCodes';
+import { SetupConnections } from './SetupConnections';
+import { SetupContracts } from './SetupContracts';
+import { SetupProviders } from './SetupProviders';
+import { SetupReferenceDrawer } from './SetupReference';
+
+const TABS = ['providers', 'contracts', 'codes', 'claims', 'connections'] as const;
+type TabKey = typeof TABS[number];
+
+export function BillingSetupPage() {
+  const { can } = useMeta();
+  const phone = usePhone();
+  const [params, setParams] = useSearchParams();
+  const [lookup, setLookup] = useState(false);
+  const canContracts = can('payer_contract.view');
+  const canSettings = can('claim.view') || can('setup.agency');
+  if (!canContracts && !canSettings && !can('billing_provider.view') && !can('service_code.view')) return <NoAccess what="see billing setup" />;
+
+  const shown: TabKey[] = TABS.filter((key) => (key === 'providers' ? can('billing_provider.view') : key === 'contracts' ? canContracts : key === 'codes' ? can('service_code.view') : canSettings));
+  const asked = params.get('tab') as TabKey | null;
+  const tab = asked && shown.includes(asked) ? asked : params.get('contract') && shown.includes('contracts') ? 'contracts' : shown[0]!;
+  const go = (key: string) => setParams({ tab: key });
+  const labels: Record<TabKey, string> = { providers: 'Billing providers', contracts: 'Payer contracts and rates', codes: 'Service codes', claims: 'Claim rules', connections: 'Connections' };
+  const body: Record<TabKey, React.ReactNode> = {
+    providers: <SetupProviders readOnly={phone} />,
+    contracts: <SetupContracts readOnly={phone} contractId={params.get('contract')} onOpen={(id) => setParams(id ? { tab: 'contracts', contract: id } : { tab: 'contracts' })} />,
+    codes: <SetupCodes readOnly={phone} />,
+    claims: <SetupClaimSettings readOnly={phone} />,
+    connections: <SetupConnections readOnly={phone} />,
+  };
+
+  return (
+    <BillingPage
+      title="Billing setup" about="Who bills, what each payer agreed to, the codes you use, the rules claims follow, and what is connected."
+      actions={<Button icon={<BookOutlined />} onClick={() => setLookup(true)}>Look up a code</Button>}
+    >
+      {phone && <Alert type="info" showIcon className="ss-gap-bottom" title="Setup can be read on a phone" description="To change billing setup, open this page on a larger screen." />}
+      <Tabs activeKey={tab} onChange={go} destroyOnHidden items={shown.map((key) => ({ key, label: labels[key], children: body[key] }))} />
+      <SetupReferenceDrawer open={lookup} onClose={() => setLookup(false)} />
+    </BillingPage>
+  );
+}

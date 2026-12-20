@@ -1,0 +1,133 @@
+// Types and calls shared by the document screens.
+import { API_URL } from '../../config';
+import { activeAgency, api, ApiError } from '../../lib/api';
+
+export interface DocumentRow {
+  id: string; number: string; name: string; folder_id: string | null; folder_path?: string | null; category: string | null; description: string | null; tags: string[] | null; sensitive: boolean | null;
+  document_date: string | null; expires_on: string | null; member_id: string | null; member_name?: string | null; starred: boolean | null; kind: string; mime: string; extension: string | null; size: number; sha256: string;
+  version: number; pages: number | null; locked: boolean | null; lock_reason: string | null; source: string | null; signature_status: string | null; superseded_by_id: string | null; owner_id: string | null;
+  created_at: string; created_by: string | null; updated_at: string; deleted_at: string | null; snippet?: string | null; link_count?: number; custom?: Record<string, unknown>;
+}
+export interface Folder { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; allowed_roles: string[] | null; count: number }
+export interface DocumentSettings { verbal_consent_allowed: boolean; verbal_consent_reference: string; signing_expiry_days: number; reminder_days: number; expiry_notice_days: number[]; storage_limit_gb: number }
+export interface Overview {
+  folders: Folder[]; roles: Array<{ id: string; name: string }>; tags: Array<{ tag: string; count: number }>;
+  usage: { bytes: number; files: number; documents: number; trashed: number; versions: number; limitBytes: number | null; byCategory: Array<{ category: string | null; bytes: number; documents: number }> };
+  limits: { maxBytes: number; maxFiles: number; types: string[]; scanner: { connected: boolean; label: string }; pdfText: boolean };
+  settings: DocumentSettings; fax: { connected: boolean; label: string; detail: string };
+}
+export interface ListResult { documents: DocumentRow[]; total: number; totalSize: number; page: number; pageSize: number }
+export interface ChecklistItem { id: string; label: string; category: string; program: string | null; state: 'present' | 'missing' | 'expired' | 'expiring'; help: string | null; document: { id: string; name: string; expires_on: string | null } | null }
+export interface VersionRow { id: string; version: number; sha256: string; size: number; mime: string; name: string; note: string | null; restored_from: number | null; created_by: string | null; created_by_name: string | null; created_at: string }
+export interface DocumentDetail {
+  document: DocumentRow; versions: VersionRow[]; links: Array<{ object: string; record_id: string; label: string; name: string }>;
+  requests: Array<{ id: string; number: string; title: string; status: string; progress: string | null; sent_at: string | null; completed_at: string | null; signed_document_id: string | null }>;
+  sends: Array<{ id: string; number: string; destination: string; route: string; status: string; sent_at: string; sent_by: string | null; ack_reference: string | null; document_version: number }>;
+  drafts: Array<{ id: string; version: number; status: string; template_id: string }>;
+}
+export interface UploadResult { name: string; status: 'uploaded' | 'new_version' | 'duplicate' | 'skipped' | 'failed'; message?: string; document?: DocumentRow; existing?: { id: string; name: string; version: number } }
+export interface ActivityRow { id: number; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null; ip: string | null }
+
+export const errorText = (error: unknown, fallback = 'Something went wrong. Please try again.') => (error instanceof ApiError || error instanceof Error ? error.message : fallback);
+
+export function formatBytes(bytes: number | null | undefined): string {
+  const n = Number(bytes ?? 0);
+  if (n < 1024) return `${n} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let value = n / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
+  return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+}
+
+const authHeaders = (): Record<string, string> => { const id = activeAgency.get(); return id ? { 'x-agency-id': id } : {}; };
+
+/** Fetches file bytes through the signed-in session (every open is recorded by the server). */
+export async function fetchBytes(path: string, init: RequestInit = {}): Promise<{ data: ArrayBuffer; type: string; name: string }> {
+  let response: Response;
+  try { response = await fetch(`${API_URL}${path}`, { credentials: 'include', ...init, headers: { ...authHeaders(), ...(init.headers as Record<string, string> | undefined) } }); }
+  catch { throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.'); }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The file could not be opened.');
+  }
+  const header = response.headers.get('content-disposition') ?? '';
+  const encoded = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1];
+  const name = encoded ? decodeURIComponent(encoded) : /filename="([^"]+)"/.exec(header)?.[1] ?? 'download';
+  return { data: await response.arrayBuffer(), type: response.headers.get('content-type') ?? 'application/octet-stream', name };
+}
+
+export function saveBytes(data: ArrayBuffer, type: string, name: string): void {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export const contentPath = (id: string, options: { version?: number; download?: boolean; neutral?: boolean; reason?: string; print?: boolean } = {}) => {
+  const params = new URLSearchParams();
+  if (options.version) params.set('version', String(options.version));
+  if (options.download) params.set('download', '1');
+  if (options.neutral) params.set('neutral', '1');
+  if (options.print) params.set('print', '1');
+  if (options.reason) params.set('reason', options.reason);
+  const query = params.toString();
+  return `/api/documents/${id}/content${query ? `?${query}` : ''}`;
+};
+
+export async function downloadDocument(id: string, options: { version?: number; neutral?: boolean; reason?: string } = {}): Promise<void> {
+  const file = await fetchBytes(contentPath(id, { ...options, download: true }));
+  saveBytes(file.data, file.type, file.name);
+}
+
+export async function downloadZip(ids: string[], reason?: string): Promise<void> {
+  const file = await fetchBytes('/api/documents/zip', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, reason }) });
+  saveBytes(file.data, file.type, file.name);
+}
+
+export interface UploadFields { folder_id?: string | null; object?: string; record_id?: string; category?: string | null; description?: string; tags?: string[]; sensitive?: boolean; expires_on?: string | null; on_duplicate?: 'ask' | 'keep_both' | 'new_version' | 'skip'; note?: string }
+
+/** Uploads one file with progress. Returns a handle that can cancel it. */
+export function uploadFile(path: string, file: File, fields: UploadFields | Record<string, string>, onProgress: (percent: number) => void): { done: Promise<{ results?: UploadResult[] } & Record<string, unknown>>; cancel: () => void } {
+  const xhr = new XMLHttpRequest();
+  const form = new FormData();
+  // Text fields go first so the server knows where the file belongs before it arrives.
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined || value === null || value === '') continue;
+    form.append(key, Array.isArray(value) ? value.join(',') : String(value));
+  }
+  form.append('file', file, file.name);
+  const done = new Promise<{ results?: UploadResult[] } & Record<string, unknown>>((resolve, reject) => {
+    xhr.open('POST', `${API_URL}${path}`);
+    xhr.withCredentials = true;
+    for (const [key, value] of Object.entries(authHeaders())) xhr.setRequestHeader(key, value);
+    xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)); };
+    xhr.onerror = () => reject(new ApiError(0, 'offline', 'The upload was interrupted. Check your connection and try again.'));
+    xhr.onabort = () => reject(new ApiError(0, 'cancelled', 'Upload cancelled.'));
+    xhr.onload = () => {
+      let body: Record<string, unknown> | null = null;
+      try { body = JSON.parse(xhr.responseText) as Record<string, unknown>; } catch { body = null; }
+      if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body);
+      else reject(new ApiError(xhr.status, String(body?.code ?? 'error'), String(body?.message ?? (xhr.status === 413 ? 'This file is larger than 50 MB.' : 'The upload failed. Please try again.'))));
+    };
+    xhr.send(form);
+  });
+  return { done, cancel: () => xhr.abort() };
+}
+
+export const getOverview = () => api<Overview>('/api/documents/overview');
+export const getDetail = (id: string) => api<DocumentDetail>(`/api/documents/${id}`);
+export const patchDocument = (id: string, values: Record<string, unknown>) => api<DocumentRow>(`/api/documents/${id}`, { method: 'PATCH', json: values });
+export const bulkDocuments = (body: Record<string, unknown>) => api<{ results: Array<{ id: string; ok: boolean; message?: string }> }>('/api/documents/bulk', { json: body });
+
+/** What kind of preview a file gets. */
+export function previewKind(doc: Pick<DocumentRow, 'mime'>): 'pdf' | 'image' | 'text' | 'audio' | 'video' | 'none' {
+  if (doc.mime === 'application/pdf') return 'pdf';
+  if (['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'].includes(doc.mime)) return 'image';
+  if (doc.mime.startsWith('text/')) return 'text';
+  if (doc.mime.startsWith('audio/')) return 'audio';
+  if (doc.mime.startsWith('video/')) return 'video';
+  return 'none';
+}

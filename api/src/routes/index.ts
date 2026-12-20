@@ -18,4 +18,8 @@ export async function moduleRoutes(app: FastifyInstance) {
   await app.register((await import('./messaging.js')).messagingRoutes);
   await app.register((await import('./reports.js')).reportRoutes);
   await app.register((await import('./documents.js')).documentRoutes);
+  await app.register((await import('./console.js')).consoleRoutes);
+  await app.register((await import('./portal.js')).portalRoutes);
+  await app.register((await import('./compliance.js')).complianceRoutes); await app.register((await import('./workforce.js')).workforceRoutes);
+  await app.register((await import('./exchange.js')).exchangeRoutes);
 }

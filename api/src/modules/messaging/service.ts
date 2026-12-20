@@ -149,7 +149,8 @@ export async function listThreads(ctx: Ctx, input: ListInput) {
   const at = now();
   const params: unknown[] = [ctx.agency.id, ctx.user.id, at];
   const p = (value: unknown) => { params.push(value); return `$${params.length}`; };
-  const where = ['t.agency_id = $1', 't.deleted_at is null', 't.merged_into_id is null', visibleSql(ctx, params)];
+  // $3 (the current time) is named here so every variant of the query uses all three values.
+  const where = ['t.agency_id = $1', 't.deleted_at is null', 't.merged_into_id is null', '$3::timestamptz is not null', visibleSql(ctx, params)];
   if (input.view && !input.memberId && !input.linkedId) where.push(viewSql(input.view, '$2', '$3', ctx.membership.team_id, params));
   const search = parseSearch(input.q ?? '');
   const people = new Map((await query<{ user_id: string; name: string }>(`select m.user_id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1`, [ctx.agency.id])).map((r) => [r.name.toLowerCase(), r.user_id]));

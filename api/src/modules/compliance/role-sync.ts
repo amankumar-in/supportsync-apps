@@ -1,0 +1,32 @@
+// Special permissions added with the compliance, workforce, funding and marketing modules. Agencies that
+// existed before these modules get them on their standard roles once, at start-up. An agency that later
+// removes one from a role keeps its choice: each permission is only ever handed out one time per agency.
+import { query } from '../../db/client.js';
+import { roleTemplates } from '../../platform/default-roles.js';
+
+export const MODULE_SPECIAL_PERMISSIONS = [
+  'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold',
+  'workforce.manage', 'workforce.hr', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review', 'marketing.manage', 'marketing.approve',
+];
+
+/** Which of the new permissions each standard role should gain. Pure, so it can be tested without a database. */
+export function permissionsToGrant(roleKey: string, current: string[], fresh: string[]): string[] {
+  const template = roleTemplates.find((t) => t.key === roleKey);
+  if (!template) return [];
+  return fresh.filter((p) => template.special.includes(p) && !current.includes(p));
+}
+
+export async function grantModulePermissions(): Promise<void> {
+  const agencies = await query<{ id: string; settings: { knownSpecialPermissions?: string[] } | null }>(`select id, settings from agency`);
+  for (const agency of agencies) {
+    const known = agency.settings?.knownSpecialPermissions ?? [];
+    const fresh = MODULE_SPECIAL_PERMISSIONS.filter((p) => !known.includes(p));
+    if (!fresh.length) continue;
+    const roles = await query<{ id: string; key: string; permissions: string[] }>(`select id, key, permissions from role where agency_id = $1 and system`, [agency.id]);
+    for (const role of roles) {
+      const add = permissionsToGrant(role.key, role.permissions, fresh);
+      if (add.length) await query(`update role set permissions = $2 where id = $1`, [role.id, [...role.permissions, ...add]]);
+    }
+    await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{knownSpecialPermissions}', $2::jsonb) where id = $1`, [agency.id, JSON.stringify([...known, ...fresh])]);
+  }
+}

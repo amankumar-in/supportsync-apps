@@ -1,0 +1,240 @@
+// Small building blocks used across the calendar screens.
+import { ArrowLeftOutlined, CheckOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import { AutoComplete, Avatar, Button, DatePicker, Dropdown, InputNumber, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import dayjs from 'dayjs';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { initials } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
+import { lookup, useBootstrap } from './api';
+import { cv, cx, PALETTE, toHex } from './dyncss';
+import { clock, zoneOptions, type Day, type TimeFormat } from './time';
+import type { HoursBlock, Reminder, StaffInfo, WeekHours } from './types';
+
+export function ColorDot({ color, className }: { color: string | null | undefined; className?: string }) {
+  return <span className={cx('cal-dot', cv.color(color), className)} aria-hidden />;
+}
+
+/** A row of colour swatches (the same set wherever a colour is chosen). */
+export function ColorSwatches({ value, onChange, allowNone, noneLabel = 'Calendar colour' }: { value?: string | null; onChange?: (color: string | null) => void; allowNone?: boolean; noneLabel?: string }) {
+  const current = value ? toHex(value) : null;
+  return (
+    <div className="cal-swatches" role="radiogroup" aria-label="Colour">
+      {allowNone && (
+        <Tooltip title={noneLabel}><button type="button" role="radio" aria-checked={!current} aria-label={noneLabel} className={cx('cal-swatch cal-swatch-none', !current && 'is-on')} onClick={() => onChange?.(null)}>{!current && <CheckOutlined />}</button></Tooltip>
+      )}
+      {PALETTE.map((c) => (
+        <Tooltip key={c.value} title={c.label}>
+          <button type="button" role="radio" aria-checked={current === c.value} aria-label={c.label} className={cx('cal-swatch', cv.color(c.value), current === c.value && 'is-on')} onClick={() => onChange?.(c.value)}>{current === c.value && <CheckOutlined />}</button>
+        </Tooltip>
+      ))}
+    </div>
+  );
+}
+
+export function StaffAvatar({ person, size = 24 }: { person: Pick<StaffInfo, 'name' | 'image' | 'color'> | undefined; size?: number }) {
+  if (!person) return <Avatar size={size} className="cal-avatar">?</Avatar>;
+  return <Avatar size={size} src={person.image ?? undefined} className={cx('cal-avatar', cv.color(person.color))} alt="">{initials(person.name)}</Avatar>;
+}
+
+export function StatusTag({ status }: { status: string | null | undefined }) {
+  const { option } = useMeta();
+  if (!status) return null;
+  const found = option('appointment_status', status);
+  return <Tag color={found?.color && found.color !== 'default' ? found.color : undefined} className="cal-status-tag">{found?.label ?? status}</Tag>;
+}
+
+/** Pick people from the agency. */
+export function StaffSelect({ value, onChange, multiple, placeholder = 'Choose staff', allowClear = true, exclude, id, disabled, className }: { value?: string | string[] | null; onChange?: (value: never) => void; multiple?: boolean; placeholder?: string; allowClear?: boolean; exclude?: string[]; id?: string; disabled?: boolean; className?: string }) {
+  const { data } = useBootstrap();
+  const options = (data?.staff ?? []).filter((s) => !exclude?.includes(s.id)).map((s) => ({ value: s.id, label: s.name, person: s }));
+  return (
+    <Select
+      id={id} disabled={disabled} className={className ?? 'ss-full'} mode={multiple ? 'multiple' : undefined} value={value ?? undefined} onChange={(v) => onChange?.((v ?? (multiple ? [] : null)) as never)} allowClear={allowClear} placeholder={placeholder}
+      showSearch={{ optionFilterProp: 'label' }} options={options} maxTagCount="responsive"
+      optionRender={(o) => <Space size={8}><StaffAvatar person={(o.data as { person: StaffInfo }).person} size={20} /><span>{o.label}</span>{(o.data as { person: StaffInfo }).person.title && <Typography.Text type="secondary">{(o.data as { person: StaffInfo }).person.title}</Typography.Text>}</Space>}
+    />
+  );
+}
+
+/** Type-ahead on any record type (members by name or record number, programs, sites…). */
+export function RecordSelect({ object, value, onChange, label, placeholder, filters, id, disabled, multiple, labels, onLabel }: {
+  object: string; value?: string | string[] | null; onChange?: (value: never) => void; label?: string | null; placeholder?: string; filters?: Array<{ field: string; op: string; value?: unknown }>;
+  id?: string; disabled?: boolean; multiple?: boolean; labels?: Record<string, string | null | undefined>; onLabel?: (id: string, name: string) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [term, setTerm] = useState('');
+  const [known, setKnown] = useState<Record<string, string>>({});
+  useEffect(() => { const t = window.setTimeout(() => setTerm(search.trim()), 200); return () => window.clearTimeout(t); }, [search]);
+  const { data, isFetching } = useQuery({ queryKey: ['cal', 'lookup', object, term, filters], queryFn: () => lookup(object, term, filters), staleTime: 30_000 });
+  const options = useMemo(() => {
+    const found = (data?.options ?? []).map((o) => ({ value: o.id, label: o.name }));
+    const ids = (Array.isArray(value) ? value : value ? [value] : []).filter((v) => !found.some((f) => f.value === v));
+    return [...ids.map((v) => ({ value: v, label: known[v] ?? labels?.[v] ?? (v === value ? label : null) ?? 'Loading…' })), ...found];
+  }, [data, value, label, labels, known]);
+  return (
+    <Select
+      id={id} disabled={disabled} className="ss-full" mode={multiple ? 'multiple' : undefined} value={value ?? undefined} allowClear placeholder={placeholder ?? 'Type to search'}
+      showSearch={{ filterOption: false, onSearch: setSearch }} loading={isFetching} options={options} notFoundContent={isFetching ? 'Searching…' : term ? 'No matches' : 'Type to search'}
+      onChange={(v, picked) => {
+        const list = (Array.isArray(picked) ? picked : picked ? [picked] : []) as Array<{ value: string; label: string }>;
+        setKnown((k) => ({ ...k, ...Object.fromEntries(list.map((p) => [p.value, p.label])) }));
+        for (const p of list) onLabel?.(p.value, p.label);
+        onChange?.((v ?? (multiple ? [] : null)) as never);
+      }}
+    />
+  );
+}
+
+/** A date as 'YYYY-MM-DD'. */
+export function DayPicker({ value, onChange, id, disabled, allowClear = false, className, placeholder, min }: { value?: Day | null; onChange?: (day: Day | null) => void; id?: string; disabled?: boolean; allowClear?: boolean; className?: string; placeholder?: string; min?: Day }) {
+  return <DatePicker id={id} disabled={disabled} allowClear={allowClear} className={className} placeholder={placeholder ?? 'Date'} format="ddd, MMM D, YYYY" value={value ? dayjs(value) : null} minDate={min ? dayjs(min) : undefined} onChange={(d) => onChange?.(d ? d.format('YYYY-MM-DD') : null)} />;
+}
+
+const parseClock = (text: string): number | null => {
+  const m = /^\s*(\d{1,2})(?::?(\d{2}))?\s*([ap])?\.?m?\.?\s*$/i.exec(text);
+  if (!m) return null;
+  let h = Number(m[1]); const mi = Number(m[2] ?? 0);
+  if (m[3]) { if (h < 1 || h > 12) return null; h = (h % 12) + (m[3].toLowerCase() === 'p' ? 12 : 0); }
+  if (h > 23 || mi > 59) return null;
+  return h * 60 + mi;
+};
+/** A time of day in minutes after midnight. Pick from the list or type one ("2:30p", "14:30"). */
+export function TimeSelect({ value, onChange, format, step = 15, from, id, disabled, label }: { value: number; onChange: (minutes: number) => void; format: TimeFormat; step?: number; from?: number; id?: string; disabled?: boolean; label: string }) {
+  const [text, setText] = useState<string | null>(null);
+  const options = useMemo(() => {
+    const out: Array<{ value: string; label: ReactNode }> = [];
+    for (let m = from !== undefined ? from + step : 0; m < (from !== undefined ? from + 1440 : 1440); m += step) {
+      const span = from !== undefined ? m - from : 0;
+      out.push({ value: clock(m, format), label: from !== undefined ? <span>{clock(m, format)} <Typography.Text type="secondary">({span < 60 ? `${span} min` : `${Math.round((span / 60) * 100) / 100} hr`})</Typography.Text></span> : clock(m, format) });
+    }
+    return out;
+  }, [format, step, from]);
+  const commit = (raw: string) => { const parsed = parseClock(raw); setText(null); if (parsed !== null) onChange(from !== undefined && parsed <= from % 1440 && from < 1440 ? parsed + (parsed < from ? 1440 : 0) : parsed); };
+  return <AutoComplete id={id} disabled={disabled} aria-label={label} className="cal-time-select" value={text ?? clock(value, format)} options={options} onChange={(v) => setText(v)} onSelect={(v) => commit(String(v))} onBlur={() => { if (text !== null) commit(text); }} popupMatchSelectWidth={170} />;
+}
+
+export function ZoneSelect({ value, onChange, allowClear, placeholder, id }: { value?: string | null; onChange?: (zone: string | null) => void; allowClear?: boolean; placeholder?: string; id?: string }) {
+  const options = useMemo(() => zoneOptions(), []);
+  return <Select id={id} className="ss-full" value={value ?? undefined} onChange={(v) => onChange?.(v ?? null)} allowClear={allowClear} placeholder={placeholder ?? 'Time zone'} showSearch={{ optionFilterProp: 'label' }} options={options} />;
+}
+
+// ----- Reminders -----
+const UNITS = [{ value: 1, label: 'minutes' }, { value: 60, label: 'hours' }, { value: 1440, label: 'days' }, { value: 10080, label: 'weeks' }];
+const unitFor = (minutes: number) => [...UNITS].reverse().find((u) => minutes >= u.value && minutes % u.value === 0)?.value ?? 1;
+export const reminderText = (r: Reminder) => { const unit = unitFor(r.minutes); const count = r.minutes / unit; const name = UNITS.find((u) => u.value === unit)!.label; return `${count} ${count === 1 ? name.slice(0, -1) : name} before, ${r.channel === 'in_app' ? 'in the app' : r.channel === 'sms' ? 'by text' : 'by email'}`; };
+export function RemindersEditor({ value, onChange, channels = ['in_app', 'email', 'sms'], max = 5 }: { value?: Reminder[] | null; onChange?: (value: Reminder[]) => void; channels?: Array<Reminder['channel']>; max?: number }) {
+  const list = value ?? [];
+  const set = (index: number, patch: Partial<Reminder>) => onChange?.(list.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+  const names: Record<string, string> = { in_app: 'In the app', email: 'Email', sms: 'Text message' };
+  return (
+    <div className="cal-reminders">
+      {list.map((r, index) => {
+        const unit = unitFor(r.minutes);
+        return (
+          <div key={index} className="cal-reminder-row">
+            <Select aria-label="How" value={r.channel} onChange={(channel) => set(index, { channel })} options={channels.map((c) => ({ value: c, label: names[c] }))} className="cal-reminder-how" />
+            <InputNumber aria-label="How long before" min={0} max={999} value={r.minutes / unit} onChange={(v) => set(index, { minutes: Math.max(0, Number(v ?? 0)) * unit })} className="cal-reminder-count" />
+            <Select aria-label="Unit" value={unit} onChange={(next) => set(index, { minutes: (r.minutes / unit) * next })} options={UNITS} className="cal-reminder-unit" />
+            <span className="cal-reminder-before">before</span>
+            <Button type="text" icon={<DeleteOutlined />} aria-label="Remove reminder" onClick={() => onChange?.(list.filter((_, i) => i !== index))} />
+          </div>
+        );
+      })}
+      {list.length < max && <Button type="link" icon={<PlusOutlined />} className="cal-link-button" onClick={() => onChange?.([...list, { minutes: list.length ? 60 : 10, channel: channels[0]! }])}>Add reminder</Button>}
+    </div>
+  );
+}
+
+// ----- Working hours by weekday -----
+export const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+export const WEEKDAY_LABELS: Record<string, string> = { sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday' };
+const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+const toHhmm = (minutes: number) => `${String(Math.floor(Math.min(minutes, 1439) / 60)).padStart(2, '0')}:${String(Math.min(minutes, 1439) % 60).padStart(2, '0')}`;
+
+/** One day's blocks of hours. Used for a weekday and for a single changed date. */
+export function BlocksEditor({ blocks, onChange, format, extra }: { blocks: HoursBlock[]; onChange: (blocks: HoursBlock[]) => void; format: TimeFormat; extra?: (block: HoursBlock, change: (patch: Partial<HoursBlock>) => void) => ReactNode }) {
+  const set = (index: number, patch: Partial<HoursBlock>) => onChange(blocks.map((b, i) => (i === index ? { ...b, ...patch } : b)));
+  return (
+    <div className="cal-blocks">
+      {blocks.map((block, index) => {
+        const overlaps = blocks.some((other, i) => i !== index && toMinutes(other.start) < toMinutes(block.end) && toMinutes(block.start) < toMinutes(other.end));
+        const backwards = toMinutes(block.end) <= toMinutes(block.start);
+        return (
+          <div key={index} className="cal-block-row">
+            <TimeSelect label="From" format={format} value={toMinutes(block.start)} onChange={(m) => set(index, { start: toHhmm(m) })} />
+            <span aria-hidden>–</span>
+            <TimeSelect label="To" format={format} value={toMinutes(block.end)} onChange={(m) => set(index, { end: toHhmm(m % 1440 || 1439) })} />
+            {extra?.(block, (patch) => set(index, patch))}
+            <Button type="text" icon={<DeleteOutlined />} aria-label="Remove these hours" onClick={() => onChange(blocks.filter((_, i) => i !== index))} />
+            {(overlaps || backwards) && <Typography.Text type="danger" className="cal-block-problem">{backwards ? 'The end must be after the start.' : 'These hours overlap another block.'}</Typography.Text>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+export const hoursProblem = (hours: WeekHours): string | null => {
+  for (const key of WEEKDAY_KEYS) {
+    const blocks = hours[key] ?? [];
+    for (const [i, b] of blocks.entries()) {
+      if (toMinutes(b.end) <= toMinutes(b.start)) return `${WEEKDAY_LABELS[key]}: the end must be after the start.`;
+      if (blocks.some((o, j) => j !== i && toMinutes(o.start) < toMinutes(b.end) && toMinutes(b.start) < toMinutes(o.end))) return `${WEEKDAY_LABELS[key]}: two blocks overlap.`;
+    }
+  }
+  return null;
+};
+
+/** Weekly hours: several blocks a day, "copy to" other days. */
+export function HoursEditor({ value, onChange, format, weekStart = 0, extra }: { value: WeekHours; onChange: (hours: WeekHours) => void; format: TimeFormat; weekStart?: number; extra?: (block: HoursBlock, change: (patch: Partial<HoursBlock>) => void) => ReactNode }) {
+  const order = WEEKDAY_KEYS.map((_, i) => WEEKDAY_KEYS[(i + weekStart) % 7]!);
+  return (
+    <div className="cal-hours">
+      {order.map((key) => {
+        const blocks = value[key] ?? [];
+        const last = blocks[blocks.length - 1];
+        const nextStart = last ? Math.min(toMinutes(last.end) + 60, 1380) : 540;
+        return (
+          <div key={key} className="cal-hours-day">
+            <div className="cal-hours-name">{WEEKDAY_LABELS[key]}</div>
+            <div className="cal-hours-body">
+              {blocks.length ? <BlocksEditor blocks={blocks} format={format} extra={extra} onChange={(next) => onChange({ ...value, [key]: next })} /> : <Typography.Text type="secondary" className="cal-hours-off">Not working</Typography.Text>}
+            </div>
+            <div className="cal-hours-actions">
+              <Tooltip title={`Add hours on ${WEEKDAY_LABELS[key]}`}><Button type="text" icon={<PlusOutlined />} aria-label={`Add hours on ${WEEKDAY_LABELS[key]}`} onClick={() => onChange({ ...value, [key]: [...blocks, { start: toHhmm(nextStart), end: toHhmm(Math.min(nextStart + (last ? 180 : 480), 1439)) }] })} /></Tooltip>
+              <Dropdown
+                trigger={['click']}
+                menu={{ items: [
+                  { key: 'weekdays', label: 'Copy to every weekday', onClick: () => onChange({ ...value, ...Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [d, blocks.map((b) => ({ ...b }))])) }) },
+                  { key: 'all', label: 'Copy to every day', onClick: () => onChange(Object.fromEntries(WEEKDAY_KEYS.map((d) => [d, blocks.map((b) => ({ ...b }))]))) },
+                  { type: 'divider' as const },
+                  ...order.filter((d) => d !== key).map((d) => ({ key: d, label: `Copy to ${WEEKDAY_LABELS[d]}`, onClick: () => onChange({ ...value, [d]: blocks.map((b) => ({ ...b })) }) })),
+                ] }}
+              >
+                <Tooltip title={`Copy ${WEEKDAY_LABELS[key]} to other days`}><Button type="text" icon={<CopyOutlined />} aria-label={`Copy ${WEEKDAY_LABELS[key]} to other days`} /></Tooltip>
+              </Dropdown>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The frame of the calendar's side screens (day sheet, settings, waitlist…). */
+export function CalPage({ title, subtitle, extra, children, back = '/calendar', wide }: { title: string; subtitle?: ReactNode; extra?: ReactNode; children: ReactNode; back?: string; wide?: boolean }) {
+  return (
+    <div className={cx('ss-page cal-subpage', wide && 'cal-subpage-wide')}>
+      <div className="ss-page-head cal-subpage-head">
+        <div className="cal-subpage-title">
+          <Link to={back} className="cal-back"><ArrowLeftOutlined /> Calendar</Link>
+          <Typography.Title level={3} className="ss-page-title">{title}</Typography.Title>
+          {subtitle && <Typography.Text type="secondary">{subtitle}</Typography.Text>}
+        </div>
+        {extra && <Space wrap className="cal-no-print">{extra}</Space>}
+      </div>
+      {children}
+    </div>
+  );
+}

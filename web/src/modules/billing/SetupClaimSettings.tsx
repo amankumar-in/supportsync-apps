@@ -1,0 +1,155 @@
+// Claim rules: who must approve, how charges are checked, how claims are built and how payer answers are posted.
+import { App, Alert, Button, Card, InputNumber, Segmented, Select, Switch, Typography } from 'antd';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMeta } from '../../lib/meta';
+import { saveSettings, useBillingRefresh, useReference, useSettings } from './data';
+import { errorText, Loaded } from './shared';
+import type { BillingSettings } from './types';
+
+type Flat = Omit<BillingSettings, 'edi'>;
+
+function Row({ label, help, children, id }: { label: string; help: ReactNode; children: ReactNode; id: string }) {
+  return (
+    <div className="bl-set-row">
+      <div className="bl-set-row-text"><label htmlFor={id} className="bl-set-row-label">{label}</label><div className="bl-hint">{help}</div></div>
+      <div className="bl-set-row-input">{children}</div>
+    </div>
+  );
+}
+
+/** A list of payer reason codes, each shown with its official meaning. */
+function CodeList({ id, value, onChange, disabled, empty }: { id: string; value: string[]; onChange: (next: string[]) => void; disabled: boolean; empty: string }) {
+  const [search, setSearch] = useState('');
+  const found = useReference('carc', search, !disabled);
+  const all = useReference('carc', '', value.length > 0);
+  const meaning = useMemo(() => new Map((all.data?.codes ?? []).map((c) => [c.code, c.description])), [all.data]);
+  return (
+    <div className="bl-stack-tight">
+      <Select
+        id={id} mode="multiple" className="ss-full" disabled={disabled} value={value} placeholder="Type a reason code or a word" onChange={(next) => onChange(next)}
+        showSearch={{ filterOption: false, onSearch: setSearch }} loading={found.isFetching} notFoundContent={found.isFetching ? 'Searching…' : 'No reason code matches'}
+        options={(found.data?.codes ?? []).slice(0, 50).map((c) => ({ value: c.code, label: `${c.code}  ${c.description}` }))} optionLabelProp="value"
+      />
+      {value.length === 0 ? <span className="bl-hint">{empty}</span> : (
+        <ul className="bl-set-codes">{value.map((code) => <li key={code}><span className="bl-code">{code}</span> {meaning.get(code) ?? (all.isLoading ? 'Looking up…' : 'Not in the national list of reason codes')}</li>)}</ul>
+      )}
+    </div>
+  );
+}
+
+function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: boolean }) {
+  const { can, picklist } = useMeta();
+  const { message, modal } = App.useApp();
+  const refresh = useBillingRefresh();
+  const canEdit = can('setup.agency') && !readOnly;
+  const { edi: _edi, ...initial } = saved;
+  const [values, setValues] = useState<Flat>(initial);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { const { edi: _e, ...rest } = saved; setValues(rest); }, [saved]);
+  const changed = (Object.keys(values) as Array<keyof Flat>).filter((key) => JSON.stringify(values[key]) !== JSON.stringify(saved[key]));
+  const set = <K extends keyof Flat>(key: K, value: Flat[K]) => setValues((current) => ({ ...current, [key]: value }));
+  const number = (key: keyof Flat, fallback: number) => (v: number | null) => set(key, (v ?? fallback) as never);
+
+  /** Turning off a two-person rule is a decision an auditor will ask about, so it is confirmed in words. */
+  const guard = (key: 'separationOfDuty' | 'writeOffSecondPerson', exposes: string) => (on: boolean) => {
+    if (on) { set(key, true); return; }
+    modal.confirm({
+      title: key === 'separationOfDuty' ? 'Let one person prepare and approve a claim?' : 'Let one person ask for and approve a write-off?',
+      content: `${exposes} The change, who made it and when are kept in the audit trail. It takes effect when you save.`,
+      okText: 'Turn off', okButtonProps: { danger: true }, cancelText: 'Keep two people', onOk: () => set(key, false),
+    });
+  };
+  const save = async () => {
+    setBusy(true);
+    try {
+      await saveSettings(Object.fromEntries(changed.map((key) => [key, values[key]])));
+      message.success('Claim rules saved');
+      refresh();
+    } catch (e) { message.error(errorText(e)); }
+    finally { setBusy(false); }
+  };
+  const methods = (picklist('outreach_method')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
+  const noteTypes = (picklist('note_type')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
+
+  return (
+    <div className="bl-stack">
+      {!can('setup.agency') && <Alert type="info" showIcon title="You can read these rules but not change them" description="Changing them needs the agency setup permission." />}
+      <Card size="small" title="Who must approve">
+        <Row id="s-sod" label="Two people for every claim" help="The person who prepared a claim cannot approve it. Keep this on unless the agency has only one biller and has recorded that exception.">
+          <Switch id="s-sod" disabled={!canEdit} checked={values.separationOfDuty} checkedChildren="On" unCheckedChildren="Off" onChange={guard('separationOfDuty', 'One person could then build, approve and send a claim with nobody else looking at it.')} />
+        </Row>
+        <Row id="s-doc" label="The person who wrote the note cannot approve its claim" help="Stops staff from approving claims for their own services.">
+          <Switch id="s-doc" disabled={!canEdit} checked={values.documenterCannotApprove} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('documenterCannotApprove', v)} />
+        </Row>
+        <Row id="s-wo" label="Two people for every write-off" help="The person who asks for a write-off cannot approve it.">
+          <Switch id="s-wo" disabled={!canEdit} checked={values.writeOffSecondPerson} checkedChildren="On" unCheckedChildren="Off" onChange={guard('writeOffSecondPerson', 'One person could then remove a balance from what the agency is owed with nobody else looking at it.')} />
+        </Row>
+      </Card>
+
+      <Card size="small" title="Checking charges">
+        <Row id="s-elig" label="Coverage must be verified" help="A charge is held as “Coverage not verified” unless an eligibility check covers the service: any day in the same month, or the very day of service.">
+          <Segmented id="s-elig" disabled={!canEdit} value={values.eligibilityWindow} onChange={(v) => set('eligibilityWindow', v as Flat['eligibilityWindow'])} options={[{ value: 'same_month', label: 'In the same month' }, { value: 'same_day', label: 'On the same day' }]} />
+        </Row>
+        <Row id="s-tele" label="Contact methods billed as phone or video" help="A note with one of these contact methods gets the telehealth modifier (GQ) where the code library lists one.">
+          <Select id="s-tele" mode="multiple" className="ss-full" disabled={!canEdit} value={values.telehealthMethods} onChange={(v) => set('telehealthMethods', v)} options={methods} showSearch={{ optionFilterProp: 'label' }} />
+        </Row>
+        <Row id="s-out" label="Note types billed as outreach" help="A note of one of these types is coded as an outreach attempt (U8).">
+          <Select id="s-out" mode="multiple" className="ss-full" disabled={!canEdit} value={values.outreachNoteTypes} onChange={(v) => set('outreachNoteTypes', v)} options={noteTypes} showSearch={{ optionFilterProp: 'label' }} />
+        </Row>
+        <Row id="s-unreached" label="Bill attempts that did not reach the member" help="When on, an attempted contact that did not reach the member still makes a charge. Confirm with the payer before turning this on.">
+          <Switch id="s-unreached" disabled={!canEdit} checked={values.billUnreachedAttempts} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('billUnreachedAttempts', v)} />
+        </Row>
+        <Row id="s-warn" label="Warn before the filing deadline" help="Charges and claims this many days or fewer from their filing deadline are marked as at risk.">
+          <InputNumber id="s-warn" disabled={!canEdit} min={0} max={365} precision={0} suffix="days" value={values.filingWarnDays} onChange={number('filingWarnDays', 30)} />
+        </Row>
+      </Card>
+
+      <Card size="small" title="Building and sending claims">
+        <Row id="s-lines" label="Most lines on one claim" help="The national claim format allows 50 service lines. A contract can set a lower number of its own.">
+          <InputNumber id="s-lines" disabled={!canEdit} min={1} max={50} precision={0} suffix="lines" value={values.maxLinesPerClaim} onChange={number('maxLinesPerClaim', 50)} />
+        </Row>
+        <Row id="s-batch" label="Most claims in one batch" help="A larger set of approved claims is split into several files.">
+          <InputNumber id="s-batch" disabled={!canEdit} min={1} max={500} precision={0} suffix="claims" value={values.claimsPerBatch} onChange={number('claimsPerBatch', 100)} />
+        </Row>
+        <Row id="s-noresp" label="No answer after" help="A sent claim with no decision from the payer after this many days goes on the “no response” list.">
+          <InputNumber id="s-noresp" disabled={!canEdit} min={1} max={365} precision={0} suffix="days" value={values.noResponseDays} onChange={number('noResponseDays', 30)} />
+        </Row>
+        <Row id="s-secondary" label="Prepare the claim to the next payer" help="After the first payer’s decision is posted and a balance belongs to the next payer, a draft claim to that payer is made. A person still approves it.">
+          <Switch id="s-secondary" disabled={!canEdit} checked={values.autoSecondary} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('autoSecondary', v)} />
+        </Row>
+      </Card>
+
+      <Card size="small" title="Posting payments">
+        <Row id="s-autopost" label="Post matched lines when a remittance file is imported" help="When off, matched lines are only proposed and nothing is posted until a person confirms. Lines that cannot be matched with certainty always wait for a person.">
+          <Switch id="s-autopost" disabled={!canEdit} checked={values.autoPost} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('autoPost', v)} />
+        </Row>
+        <Row id="s-tolerance" label="Underpayment tolerance" help="A payment short of the contract rate by this amount or less does not open a follow-up item.">
+          <InputNumber id="s-tolerance" disabled={!canEdit} min={0} max={100} precision={2} prefix="$" value={values.underpaymentTolerance} onChange={number('underpaymentTolerance', 0)} />
+        </Row>
+        <Row id="s-carcs" label="Reason codes that mean “paid as agreed”" help="An adjustment with one of these codes is the normal difference between the billed charge and the contract rate. It is posted as a contractual adjustment, not a denial.">
+          <CodeList id="s-carcs" disabled={!canEdit} value={values.contractualCarcs} onChange={(v) => set('contractualCarcs', v)} empty="No code listed: every adjustment is posted as “other adjustment”." />
+        </Row>
+        <Row id="s-case" label="Reason codes that mean “paid under the case rate”" help="A line paid nothing with one of these codes is posted as a zero-pay encounter, not a denial. Add a code only after the payer confirms it uses that code this way.">
+          <CodeList id="s-case" disabled={!canEdit} value={values.caseRateCarcs} onChange={(v) => set('caseRateCarcs', v)} empty="No code listed: every line paid nothing goes to the denial list for a person to decide." />
+        </Row>
+        <Row id="s-return" label="Return an overpayment within" help="An overpayment case gets a return-by date this many days after it was identified. It starts at 60 days. Set it shorter if a contract says so.">
+          <InputNumber id="s-return" disabled={!canEdit} min={1} max={365} precision={0} suffix="days" value={values.overpaymentReturnDays} onChange={number('overpaymentReturnDays', 60)} />
+        </Row>
+      </Card>
+
+      {canEdit && (
+        <div className="bl-set-savebar">
+          <span className="bl-grow">{changed.length ? `${changed.length} unsaved ${changed.length === 1 ? 'change' : 'changes'}` : 'No unsaved changes'}</span>
+          <Button disabled={!changed.length || busy} onClick={() => { const { edi: _e, ...rest } = saved; setValues(rest); }}>Undo changes</Button>
+          <Button type="primary" disabled={!changed.length} loading={busy} onClick={() => void save()}>Save claim rules</Button>
+        </div>
+      )}
+      <Typography.Text type="secondary" className="bl-hint">These rules belong to your agency only. Every change is kept in the audit trail with the person and the time.</Typography.Text>
+    </div>
+  );
+}
+
+export function SetupClaimSettings({ readOnly }: { readOnly: boolean }) {
+  const query = useSettings();
+  return <Loaded query={query} rows={10} title="Could not load the claim rules">{(data) => <SettingsForm saved={data.settings} readOnly={readOnly} />}</Loaded>;
+}

@@ -81,10 +81,14 @@ defineObject({
   sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'channel', 'purpose', 'language', 'variant_of_id', 'folder', 'scope', 'shortcut', 'subject', 'body', 'approved', 'active'] }],
   listColumns: ['name', 'channel', 'purpose', 'language', 'folder', 'approved', 'active'],
   hooks: {
-    beforeSave: (_ctx, next) => {
-      const body = String(next.body ?? '');
-      if (next.channel === 'sms' && body.length > 600) throw badRequest('Text message templates can be at most 600 characters.');
-      if ((next.purpose === 'secure_prompt' || next.purpose === 'sensitive') && /\{\{\s*(member|record)\.(?!first_name|preferred_name)/.test(body)) {
+    beforeSave: (_ctx, next, existing) => {
+      // New wording has not been approved: changing the message or its purpose withdraws the approval.
+      if (existing?.approved === true && ((next.body !== undefined && next.body !== existing.body) || (next.purpose !== undefined && next.purpose !== existing.purpose) || (next.subject !== undefined && (next.subject ?? null) !== (existing.subject ?? null)))) {
+        next.approved = false; next.approved_by = null;
+      }
+      const body = String(next.body ?? existing?.body ?? '');
+      if ((next.channel ?? existing?.channel) === 'sms' && body.length > 600) throw badRequest('Text message templates can be at most 600 characters.');
+      if (['secure_prompt', 'sensitive'].includes(String(next.purpose ?? existing?.purpose)) && /\{\{\s*(member|record)\.(?!first_name|preferred_name)/.test(body)) {
         throw badRequest('This kind of template cannot include details about the person. Use only their first name, your agency name and the link.');
       }
     },
