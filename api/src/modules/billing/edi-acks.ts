@@ -108,6 +108,8 @@ export interface Ack277Claim {
   serviceFrom: string | null;
   statuses: ClaimStatusEntry[];
   lines: Array<{ code: string; charge: number; lineControl: string | null; serviceDate: string | null; statuses: ClaimStatusEntry[] }>;
+  /** From a 277 status response: amount paid, adjudication date, check or EFT date and number. */
+  paid?: number | null; adjudicatedOn?: string | null; checkDate?: string | null; checkNumber?: string | null;
   /** Plain-language summary of the decision. */
   summary: string;
 }
@@ -124,6 +126,8 @@ export interface Ack277 {
 }
 
 const rejectedCategories = new Set(['A3', 'A4', 'A6', 'A7', 'A8']);
+/** HL levels that carry a claim: PT in a 277CA (X214); 22 subscriber and 23 dependent in a 277 status response (X212). */
+const PATIENT_LEVELS = new Set(['PT', '22', '23']);
 const entityWords: Record<string, string> = { '41': 'submitter', '40': 'receiver', '85': 'billing provider', '82': 'rendering provider', IL: 'subscriber', QC: 'patient', PR: 'payer', '77': 'service location', DN: 'referring provider', '87': 'pay-to provider', '1P': 'provider' };
 
 function readStc(el: string[], component: string): ClaimStatusEntry[] {
@@ -160,17 +164,17 @@ export function parse277CA(text: string): Ack277[] {
         case 'HL':
           level = s.el[3] ?? '';
           claim = null; line = null;
-          if (level === 'PT') patient = { lastName: '', firstName: '', memberId: '' };
+          if (PATIENT_LEVELS.has(level)) patient = { lastName: '', firstName: '', memberId: '' };
           break;
         case 'NM1':
           if (level === '20' && s.el[1] === 'PR') ack.source = { name: s.el[3] ?? '', id: s.el[9] ?? '' };
           else if (level === '20' && !ack.source.name) ack.source = { name: s.el[3] ?? '', id: s.el[9] ?? '' };
           else if (level === '21') ack.receiver = { name: s.el[3] ?? '', id: s.el[9] ?? '' };
-          else if (level === 'PT' && (s.el[1] === 'QC' || s.el[1] === 'IL')) patient = { lastName: s.el[3] ?? '', firstName: s.el[4] ?? '', memberId: s.el[9] ?? '' };
+          else if (PATIENT_LEVELS.has(level) && (s.el[1] === 'QC' || s.el[1] === 'IL')) patient = { lastName: s.el[3] ?? '', firstName: s.el[4] ?? '', memberId: s.el[9] ?? '' };
           break;
         case 'TRN':
           if (level === '21' && s.el[1] === '2') ack.batchReference = s.el[2] ?? null;
-          else if (level === 'PT' && s.el[1] === '2') {
+          else if (PATIENT_LEVELS.has(level) && s.el[1] === '2') {
             claim = { claimNumber: s.el[2] ?? '', accepted: true, payerClaimNumber: null, clearinghouseTrace: null, billType: null, patient, serviceFrom: null, statuses: [], lines: [], summary: '' };
             line = null;
             ack.claims.push(claim);
@@ -184,7 +188,13 @@ export function parse277CA(text: string): Ack277[] {
         case 'STC': {
           const entries = readStc(s.el, c);
           if (line) line.statuses.push(...entries);
-          else if (claim) claim.statuses.push(...entries);
+          else if (claim) {
+            claim.statuses.push(...entries);
+            if (s.el[5]) claim.paid = num(s.el[5]);
+            if (s.el[6]) claim.adjudicatedOn = dateOf(s.el[6]);
+            if (s.el[8]) claim.checkDate = dateOf(s.el[8]);
+            if (s.el[9]) claim.checkNumber = s.el[9] ?? null;
+          }
           else if (level === '19') ack.providerStatuses.push(...entries);
           else ack.fileStatuses.push(...entries);
           break;

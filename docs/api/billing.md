@@ -252,6 +252,14 @@ Other screens can link straight into billing with these addresses.
 - `/billing/claims/<id>?tab=lines|checks|forms|submissions|payments|follow-up|related|history`.
 - `/billing/batches?show=prepared|waiting|acknowledged|problems|all` and `/billing/batches/<id>`.
 
+## Work queues, claim status, authorization requests and bank deposits
+
+- `GET /api/billing/work-queues`: every billing work queue with `count`, `amount` (dollars at stake), `oldest` (date of the oldest item; for the deadline queue, the earliest deadline), `dueSoon`, `overdue` and, for holds, one child row per hold reason.
+- `POST /api/billing/status-inquiry` `{ claimIds }`: sends a 276 for sent claims to one payer and stores each 277 answer as a `claim_status_inquiry` record. It also sets `claim.last_status`. A "not found" or "returned" answer opens a `no_response` follow-up item. `POST /api/billing/status-inquiry/no-response` asks about every claim with no answer after the follow-up days. Answers come from a simulator until a connection is set up (see docs/billing-connections-plan.md).
+- `POST /api/billing/authorizations/:id/request` `{ units, startDate, endDate, serviceCode?, diagnosis?, note? }`: sends a 278. It stores an `authorization_request` record and writes the plan's decision, number, dates and units back to the authorization. Answers come from a plan simulator for now.
+- `POST /api/billing/deposits/import` `{ content, fileName? }` takes a bank CSV. `POST /api/billing/deposits` enters one deposit by hand. `POST /api/billing/deposits/:id/match` takes `{ remittanceId }` or `{ notPayer: true }`. `POST /api/billing/deposits/:id/unmatch` undoes a match. Deposits are matched automatically by trace number, then by a unique amount paid within five days.
+- Remittance status `posted` means nothing is left to post and the remittance is waiting for its bank deposit.
+
 ## What is real and what is not yet
 
 - Real and tested against a database: capture, checks and holds, the authorization units ledger, claim building, scrubbing, approval, batches, the 837P, 999, 277CA and 835 import and posting, manual remittances, reversals, replacements, voids, write-offs, claims to a later payer, month close and every report.

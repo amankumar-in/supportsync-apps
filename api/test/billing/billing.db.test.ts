@@ -495,6 +495,58 @@ describe.skipIf(!url)('billing with a database', () => {
     void sub;
   });
 
+  it('asks the payer for claim status (276) and stores the 277 answer: received, then paid', async () => {
+    const statusMod = await import('../../src/modules/billing/status-inquiry.js');
+    const s = await sentClaim();
+    const first = await statusMod.inquireStatus(ctx, [s.claimId]);
+    expect(first.results[0]).toMatchObject({ tone: 'waiting' });
+    const [inq] = await sql(`select category, request_x12, response_x12 from o_claim_status_inquiry where claim_id = $1`, [s.claimId]);
+    expect(inq!.category).toBe('A1');
+    expect(String(inq!.request_x12)).toContain('ST*276*');
+    expect(String(inq!.request_x12)).toContain(`TRN*1*${s.number}~`);
+    await inbound.importEdi(ctx, remit('EFT-STATUS', 75, [`CLP*${s.number}*1*75*75*0*MC*PCN-ST*11*1~`, 'SVC*HC:G9008:U1*75*75**3~', 'DTM*472*20261103~', `REF*6R*${s.lineNumber}~`]));
+    const second = await statusMod.inquireStatus(ctx, [s.claimId]);
+    expect(second.results[0]).toMatchObject({ tone: 'paid' });
+    expect(second.results[0]!.summary).toContain('Paid $75.00');
+    expect((await read('claim', s.claimId)).last_status).toContain('Paid $75.00');
+    await expect(statusMod.inquireStatus(ctx, [(await claims.buildClaims(ctx, { lineIds: [(await signedNote((await member()).member.id)).line!.id] })).claims[0]!.id])).rejects.toThrow('has not been sent');
+  });
+
+  it('sends an authorization request (278) and records the plan’s answer: approved, modified or denied', async () => {
+    const authMod = await import('../../src/modules/billing/auth-request.js');
+    const m = await member({ auth: false });
+    const day = new Date().toISOString().slice(0, 10);
+    const end = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
+    const draft = await make('authorization', { member_id: m.member.id, payer_id: payer.id, program_id: program.id, status: 'draft', service_code: 'G9008', diagnosis_code: 'Z59.00' });
+    const ok = await authMod.requestAuthorization(ctx, { authorizationId: draft.id, units: 60, startDate: day, endDate: end });
+    expect(ok.authorization).toMatchObject({ status: 'approved', units_authorized: 60, start_date: day, end_date: end });
+    expect(String(ok.authorization.plan_reference)).toMatch(/^W\d{7}$/);
+    expect(String(ok.request.request_x12)).toContain('ST*278*');
+    const big = await make('authorization', { member_id: m.member.id, payer_id: payer.id, status: 'draft', diagnosis_code: 'Z59.00' });
+    expect((await authMod.requestAuthorization(ctx, { authorizationId: big.id, units: 200, startDate: day, endDate: end })).authorization).toMatchObject({ status: 'partial', units_authorized: 120 });
+    const none = await make('authorization', { member_id: m.member.id, payer_id: payer.id, status: 'draft' });
+    expect((await authMod.requestAuthorization(ctx, { authorizationId: none.id, units: 10, startDate: day, endDate: end })).authorization).toMatchObject({ status: 'denied' });
+  });
+
+  it('matches bank deposits to remittances by trace number, then by a unique amount, and leaves the rest for a person', async () => {
+    const dep = await import('../../src/modules/billing/deposits.js');
+    const a = await sentClaim(); const b = await sentClaim();
+    const ra = await inbound.importEdi(ctx, remit('EFTDEPOSIT-A1', 75, [`CLP*${a.number}*1*75*75*0*MC*PCN-DA*11*1~`, 'SVC*HC:G9008:U1*75*75**3~', 'DTM*472*20261103~', `REF*6R*${a.lineNumber}~`]));
+    const rb = await inbound.importEdi(ctx, remit('EFTDEPOSIT-B2', 75, [`CLP*${b.number}*1*75*75*0*MC*PCN-DB*11*1~`, 'SVC*HC:G9008:U1*75*75**3~', 'DTM*472*20261103~', `REF*6R*${b.lineNumber}~`]));
+    const csv = ['Date,Description,Amount,Reference', '12/19/2026,"ACH CREDIT ZZTEST HEALTH PLAN TRN EFTDEPOSIT-A1",75.00,', '12/19/2026,"ACH CREDIT UNKNOWN",75.00,', '12/20/2026,"Card purchase",-12.00,'].join('\n');
+    const lines = dep.parseBankCsv(csv);
+    expect(lines).toHaveLength(2);
+    const result = await dep.importBankLines(ctx, lines, 'Bank file test.csv');
+    expect(result).toMatchObject({ added: 2, matched: 1 });
+    expect((await read('remittance', ra.summary.remittances[0].remittanceId)).status).toBe('reconciled');
+    const waiting = result.deposits.find((d) => d.status === 'unmatched')!;
+    await dep.matchDeposit(ctx, waiting.id, { remittanceId: rb.summary.remittances[0].remittanceId });
+    expect((await read('remittance', rb.summary.remittances[0].remittanceId)).status).toBe('reconciled');
+    expect((await dep.importBankLines(ctx, lines, 'again'))).toMatchObject({ added: 0, skipped: 2 });
+    await dep.unmatchDeposit(ctx, waiting.id);
+    expect((await read('remittance', rb.summary.remittances[0].remittanceId))).toMatchObject({ status: 'posted', deposit_amount: null });
+  });
+
   it('writes off a balance only after a second person approves', async () => {
     const s = await sentClaim();
     await inbound.importEdi(ctx, remit('EFT-WO', 0, [`CLP*${s.number}*4*75*0*0*MC*PCN-W*11*1~`, 'SVC*HC:G9008:U1*75*0**3~', 'DTM*472*20261103~', 'CAS*CO*29*75~', `REF*6R*${s.lineNumber}~`]));
@@ -546,7 +598,7 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow('already sent');
     const manual = await posting.createManualRemittance(ctx, { payerId: payer.id, paymentDate: '2026-12-10', paymentReference: 'CHECK 1001', paymentMethod: 'check', totalPaid: 70, lines: [{ claimId: claim.id, paid: 70, adjustments: [{ group: 'CO', reason: '45', amount: 5 }] }] });
     expect(manual.problems).toEqual([]);
-    expect(manual.remittance).toMatchObject({ source: 'manual', total_paid: 70, posted: 70, unposted: 0, status: 'posting' });
+    expect(manual.remittance).toMatchObject({ source: 'manual', total_paid: 70, posted: 70, unposted: 0, status: 'posted' });
     expect(await read('service_line', line!.id)).toMatchObject({ paid: 70, adjusted: 5, balance: 0, status: 'paid' });
   });
 

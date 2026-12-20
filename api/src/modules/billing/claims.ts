@@ -308,7 +308,7 @@ export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: 
 
 // ---------- Sending ----------
 
-async function envelope(ctx: Ctx, payer: Row, provider: ClaimDoc['billingProvider'], providerRow: Row | null, batchReference: string, count: number): Promise<InterchangeOptions> {
+export async function envelope(ctx: Ctx, payer: Row, provider: ClaimDoc['billingProvider'], providerRow: Row | null, batchReference: string, count: number): Promise<InterchangeOptions> {
   const edi = billingSettings(ctx).edi;
   const senderId = edi.senderId ?? (providerRow?.submitter_id as string) ?? null;
   const receiverId = (payer.edi_receiver_id as string) ?? (payer.payer_id as string) ?? null;

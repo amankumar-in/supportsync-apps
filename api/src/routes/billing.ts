@@ -19,6 +19,9 @@ import * as lines from '../modules/billing/lines.js';
 import * as posting from '../modules/billing/posting.js';
 import * as ref from '../modules/billing/reference.js';
 import * as reports from '../modules/billing/reports.js';
+import { inquireNoResponse, inquireStatus } from '../modules/billing/status-inquiry.js';
+import { requestAuthorization } from '../modules/billing/auth-request.js';
+import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../modules/billing/deposits.js';
 import { billingSettings, find, get, rows, saveBillingSettings, today, type Row } from '../modules/billing/store.js';
 import { transportStatus } from '../modules/billing/transports.js';
 import { computeUnits, priceLine, unitRules } from '../modules/billing/units.js';
@@ -248,6 +251,49 @@ export async function billingRoutes(app: FastifyInstance) {
     const claim = await get(ctx, 'claim', params(request));
     const terms = filingTerms(await find(ctx, 'payer_contract', claim.contract_id), await find(ctx, 'payer', claim.payer_id));
     return { terms, status: claim.service_from ? filingStatus(String(claim.service_from), terms, today(ctx), billingSettings(ctx).filingWarnDays) : null, submittedAt: claim.submitted_at ?? null };
+  });
+
+  // ----- Claim status inquiry (276/277) -----
+  app.post('/api/billing/status-inquiry', async (request) => {
+    const ctx = await member(request, 'claim.view');
+    const body = z.object({ claimIds: z.array(id).min(1).max(50) }).parse(request.body);
+    return inquireStatus(ctx, body.claimIds);
+  });
+  app.post('/api/billing/status-inquiry/no-response', async (request) => {
+    const ctx = await member(request, 'billing.submit');
+    return inquireNoResponse(ctx);
+  });
+
+  // ----- Authorization request (278) -----
+  app.post<{ Params: { id: string } }>('/api/billing/authorizations/:id/request', async (request) => {
+    const ctx = await member(request, 'authorization.edit');
+    const body = z.object({ units: z.number().int().min(1).max(10000), startDate: date, endDate: date, serviceCode: z.string().regex(/^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/).nullable().optional(), diagnosis: z.string().max(8).nullable().optional(), note: z.string().max(1000).nullable().optional() }).parse(request.body);
+    return requestAuthorization(ctx, { authorizationId: params(request), ...body });
+  });
+
+  // ----- Bank deposits -----
+  app.post('/api/billing/deposits/import', async (request, reply) => {
+    const ctx = await member(request, 'billing.post');
+    const body = z.object({ content: z.string().min(10).max(5_000_000), fileName: z.string().max(200).nullable().optional() }).parse(request.body);
+    const lines = parseBankCsv(body.content);
+    reply.code(201);
+    const result = await importBankLines(ctx, lines, body.fileName ? `Bank file ${body.fileName}` : 'Bank file');
+    return { ...result, read: lines.length };
+  });
+  app.post('/api/billing/deposits', async (request, reply) => {
+    const ctx = await member(request, 'billing.post');
+    const body = z.object({ date, amount: z.number().positive(), description: z.string().max(250).nullable().optional(), reference: z.string().max(80).nullable().optional() }).parse(request.body);
+    reply.code(201);
+    return importBankLines(ctx, [{ date: body.date, amount: body.amount, description: body.description ?? '', reference: body.reference ?? null, account: null }], 'Entered by hand');
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/deposits/:id/match', async (request) => {
+    const ctx = await member(request, 'billing.post');
+    const body = z.object({ remittanceId: id.nullable().optional(), notPayer: z.boolean().optional() }).parse(request.body);
+    return { deposit: await matchDeposit(ctx, params(request), body) };
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/deposits/:id/unmatch', async (request) => {
+    const ctx = await member(request, 'billing.post');
+    return { deposit: await unmatchDeposit(ctx, params(request)) };
   });
 
   // ----- Batches and files out -----

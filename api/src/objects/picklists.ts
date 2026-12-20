@@ -91,7 +91,7 @@ list('claim_status', 'Claim status', [c('draft', 'Draft', 'default'), c('approve
 list('claim_frequency', 'Claim type', [c('1', 'Original'), c('7', 'Replacement'), c('8', 'Void')], true);
 list('claim_form', 'Claim form', [c('837p', 'Professional (837P / CMS-1500)'), c('837i', 'Institutional (837I / UB-04)'), c('invoice', 'Invoice')], true);
 list('submission_status', 'Submission status', [c('drafted', 'Prepared'), c('transmitted', 'Sent', 'blue'), c('received', 'Received (999)', 'cyan'), c('accepted', 'Accepted for processing (277CA)', 'green'), c('rejected', 'Rejected', 'red')], true);
-list('remit_status', 'Remittance status', [c('new', 'New', 'blue'), c('posting', 'Being posted', 'gold'), c('reconciled', 'Reconciled', 'green', true), c('variance', 'Does not match deposit', 'red')], true);
+list('remit_status', 'Remittance status', [c('new', 'New', 'blue'), c('posting', 'Being posted', 'gold'), c('posted', 'Posted, awaiting deposit', 'cyan'), c('reconciled', 'Reconciled', 'green', true), c('variance', 'Does not match deposit', 'red')], true);
 list('remit_source', 'Remittance source', [c('835', 'Electronic remittance (835)'), c('manual', 'Entered by hand'), c('import', 'Imported file')], true);
 list('work_item_type', 'Work item type', [c('rejection', 'Rejection'), c('denial', 'Denial'), c('underpayment', 'Underpayment'), c('dispute', 'Dispute'), c('appeal', 'Appeal'), c('overpayment', 'Overpayment'), c('no_response', 'No response from payer')]);
 list('work_item_status', 'Work item status', [c('open', 'Open', 'blue'), c('working', 'Being worked', 'gold'), c('resubmitted', 'Corrected and resent', 'cyan'), c('appealed', 'Appealed', 'orange'), c('resolved', 'Resolved', 'green', true), c('written_off', 'Written off', 'default', true)]);

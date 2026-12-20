@@ -85,12 +85,14 @@ export function DeliveryLevels({ claim, submission }: { claim: Claim; submission
   const electronic = !submission || submission.route === 'edi_837p';
   const sent: Level = submission?.sent_at ? 'done' : submission?.errors ? 'bad' : submission ? 'waiting' : 'none';
   const file: Level = !electronic ? 'none' : submission?.ack_999_result ? (/reject|^R$/i.test(submission.ack_999_result) ? 'bad' : 'done') : submission?.sent_at ? 'waiting' : 'none';
-  const claimAck: Level = submission?.ack_277_result ? (/reject/i.test(submission.ack_277_result) || submission.status === 'rejected' ? 'bad' : 'done') : claim.status === 'rejected' ? 'bad' : claim.payer_claim_number || ['accepted', 'adjudicated', 'closed'].includes(claim.status) ? 'done' : submission?.sent_at ? 'waiting' : 'none';
+  // Only a 277CA that actually arrived counts; a payer number from a remittance or a portal is not a claim acknowledgment.
+  const rejectedBy999 = Boolean(submission?.ack_999_result && /reject/i.test(submission.ack_999_result));
+  const claimAck: Level = !electronic ? 'none' : submission?.ack_277_at ? (/reject/i.test(String(submission.ack_277_result ?? '')) || submission.status === 'rejected' ? 'bad' : 'done') : rejectedBy999 ? 'none' : submission?.sent_at && !claim.adjudicated_at ? 'waiting' : 'none';
   const decided: Level = claim.adjudicated_at || ['adjudicated', 'closed'].includes(claim.status) ? 'done' : ['submitted', 'accepted'].includes(claim.status) ? 'waiting' : 'none';
   const items = [
     { title: 'Sent', level: sent, text: submission?.sent_at ? `${formatDateTime(submission.sent_at)}${submission.route && submission.route !== 'edi_837p' ? ` (${submission.route === 'portal' ? 'payer website' : submission.route})` : ''}` : submission?.errors ? 'The connection failed' : submission ? 'Prepared, not sent yet' : 'Not sent' },
     { title: 'File received (999)', level: file, text: !electronic ? 'Not used for this route' : submission?.ack_999_at ? `${submission.ack_999_result ?? ''} · ${formatDateTime(submission.ack_999_at)}` : file === 'waiting' ? 'Waiting for the payer' : '—' },
-    { title: 'Claim acknowledged (277CA)', level: claimAck, text: submission?.ack_277_at ? `${claimAck === 'bad' ? 'Rejected' : 'Accepted for processing'} · ${formatDateTime(submission.ack_277_at)}` : claimAck === 'done' ? `Accepted for processing${claim.payer_claim_number ? ` · payer claim ${claim.payer_claim_number}` : ''}` : claimAck === 'bad' ? 'Rejected' : claimAck === 'waiting' ? 'Waiting' : '—' },
+    { title: 'Claim acknowledged (277CA)', level: claimAck, text: !electronic ? 'Not used for this route' : submission?.ack_277_at ? `${claimAck === 'bad' ? 'Rejected' : 'Accepted for processing'} · ${formatDateTime(submission.ack_277_at)}` : claimAck === 'waiting' ? 'Waiting' : 'None received' },
     { title: 'Payer decided', level: decided, text: claim.adjudicated_at ? formatDateTime(claim.adjudicated_at) : decided === 'waiting' ? 'Waiting for a remittance' : '—' },
   ];
   return (

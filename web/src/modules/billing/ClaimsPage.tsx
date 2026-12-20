@@ -115,6 +115,21 @@ export function ClaimsPage() {
     } catch (e) { message.error(errorText(e)); }
     finally { setBusy(null); }
   };
+  const askStatus = async (claims: Claim[] | null) => {
+    setBusy('status');
+    try {
+      let answers: Array<{ tone: string }> = [];
+      if (claims) {
+        const byPayer = new Map<string, string[]>();
+        for (const c of claims) { const l = byPayer.get(c.payer_id) ?? []; l.push(c.id); byPayer.set(c.payer_id, l); }
+        for (const ids of byPayer.values()) answers.push(...(await billingPost<{ results: Array<{ tone: string }> }>('/status-inquiry', { claimIds: ids })).results);
+      } else answers = (await billingPost<{ results: Array<{ tone: string }> }>('/status-inquiry/no-response')).results;
+      const problems = answers.filter((a) => a.tone === 'problem').length;
+      message.success(`${count(answers.length, 'claim')} asked about. ${problems ? `${count(problems, 'claim')} the payer cannot find or returned; each has a follow-up item.` : 'Answers are on each claim’s Status checks tab.'}`);
+      refresh(); setSelected([]);
+    } catch (e) { message.error(errorText(e)); }
+    finally { setBusy(null); }
+  };
   const makeBatches = async (claims: Claim[]) => {
     setBusy('batch');
     const byPayer = new Map<string, Claim[]>();
@@ -160,6 +175,7 @@ export function ClaimsPage() {
     ...(['submitted', 'no_response', 'rejected', 'adjudicated', 'balance', 'all'].includes(show) ? [
       { title: 'Payer claim number', key: 'pcn', render: (_: unknown, r: Claim) => (r.payer_claim_number ? <span className="bl-code">{r.payer_claim_number}</span> : <span className="ss-empty">—</span>) },
       { title: 'Sent', key: 'sent', render: (_: unknown, r: Claim) => (r.submitted_at ? <span className="bl-nowrap">{formatDateTime(r.submitted_at)}</span> : <span className="ss-empty">—</span>) },
+      { title: 'Last status from the payer', key: 'last', render: (_: unknown, r: Claim) => ((r as Claim & { last_status?: string | null }).last_status ? <span className="bl-wrap">{(r as Claim & { last_status?: string | null }).last_status}</span> : <span className="ss-empty">Not asked</span>) },
       { title: 'Waiting', key: 'age', render: (_: unknown, r: Claim) => (['submitted', 'accepted'].includes(r.status) ? <AgeTag since={r.submitted_at} /> : <span className="ss-empty">—</span>) },
     ] : []),
     ...(show === 'approved' ? [{ title: 'Batch', key: 'batch', render: (_: unknown, r: Claim) => r.batch_id ?? <span className="ss-empty">Not in a batch</span> }] : []),
@@ -172,7 +188,12 @@ export function ClaimsPage() {
     <BillingPage
       title="Claims" wide
       about="Bills to payers, from draft to closed. Check and approve drafts, batch and send approved claims, and work what the payer rejects or leaves open."
-      actions={<Button icon={<DownloadOutlined />} loading={busy === 'export'} onClick={() => void exportCsv()}>Export</Button>}
+      actions={(
+        <>
+          {show === 'no_response' && canSubmit && <Button icon={<SearchOutlined />} loading={busy === 'status'} disabled={!noResponse.data?.total} onClick={() => void askStatus(null)}>Ask payers about all of these</Button>}
+          <Button icon={<DownloadOutlined />} loading={busy === 'export'} onClick={() => void exportCsv()}>Export</Button>
+        </>
+      )}
     >
       <Tabs
         activeKey={show} onChange={(key) => { update({ show: key, status: null }); resetPage(); }}
@@ -212,6 +233,7 @@ export function ClaimsPage() {
           <Space wrap>
             <Button icon={<SafetyCertificateOutlined />} disabled={!drafts.length} loading={busy === 'scrub'} onClick={() => void scrubMany(drafts)}>Check{drafts.length !== selected.length ? ` ${drafts.length} drafts` : ''}</Button>
             {canSubmit && <Button icon={<CheckOutlined />} disabled={!drafts.length} onClick={() => setApproving(drafts)}>Approve{drafts.length !== selected.length ? ` ${drafts.length} drafts` : ''}</Button>}
+            <Button icon={<SearchOutlined />} disabled={!chosen.some((c) => ['submitted', 'accepted', 'adjudicated', 'rejected'].includes(c.status))} loading={busy === 'status'} onClick={() => void askStatus(chosen.filter((c) => ['submitted', 'accepted', 'adjudicated', 'rejected'].includes(c.status)))}>Ask the payer for status</Button>
             {canSubmit && <Button type="primary" icon={<SendOutlined />} disabled={!approved.length} loading={busy === 'batch'} onClick={() => void makeBatches(approved)}>Prepare {approved.length > 1 && new Set(approved.map((c) => c.payer_id)).size > 1 ? 'batches (one per payer)' : 'a batch'}</Button>}
             <Button type="link" onClick={() => setSelected([])}>Clear the choice</Button>
           </Space>

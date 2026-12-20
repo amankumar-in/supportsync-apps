@@ -1,0 +1,133 @@
+// Authorization requests: an X12 278 (005010X217) asks the plan to approve services; its answer certifies,
+// modifies (partly approves), pends or denies, with the plan's authorization number, dates and units.
+// For ECM, CenCal sends authorizations for the members it assigns in its member file, so most agencies will not send a 278;
+// the request is for services the plan expects the provider to ask for. Until a clearinghouse or plan connection is set up,
+// the answer comes from a simulator (simulate278). The request and the answer are always stored as they are.
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest } from '../../lib/errors.js';
+import type { RecordRow } from '../../platform/types.js';
+import { envelope } from './claims.js';
+import { create, find, get, isoDate, logBilling, rows, today, update, type Row } from './store.js';
+import { clean, controlNumber, digits, pad, parseX12, seg, ymd } from './x12.js';
+
+export interface AuthRequestInput { authorizationId: string; units: number; startDate: string; endDate: string; serviceCode?: string | null; diagnosis?: string | null; note?: string | null }
+
+const ACTION: Record<string, { decision: 'approved' | 'partial' | 'pended' | 'denied' | 'cancelled'; words: string }> = {
+  A1: { decision: 'approved', words: 'Certified in total' }, A2: { decision: 'approved', words: 'Certified, partial' }, A3: { decision: 'denied', words: 'Not certified' },
+  A4: { decision: 'pended', words: 'Pended' }, A6: { decision: 'partial', words: 'Modified' }, CT: { decision: 'pended', words: 'Contact the plan' }, NA: { decision: 'approved', words: 'No action required' },
+};
+
+/** Builds the 278 request: plan (UMO), requester, member, then the service with dates, quantity and diagnosis. */
+export function build278(input: { payerName: string; payerId: string; providerName: string; providerNpi: string; member: { lastName: string; firstName: string; memberId: string; dob: string | null; sex: string | null }; diagnosis: string | null; serviceCode: string | null; modifiers: string[]; units: number; startDate: string; endDate: string; trace: string }, options: Awaited<ReturnType<typeof envelope>>): string {
+  const isa = controlNumber(options.interchangeControl, 9);
+  const gs = String(options.groupControl);
+  const st = controlNumber(options.firstSetControl, 9).replace(/^0+(?=\d{4})/, '');
+  const body = [
+    seg('ST', '278', st, '005010X217'),
+    seg('BHT', '0007', '13', clean(input.trace, 50), ymd(options.date), options.time),
+    seg('HL', '1', '', '20', '1'), seg('NM1', 'X3', '2', clean(input.payerName, 60), '', '', '', '', 'PI', clean(input.payerId, 80)),
+    seg('HL', '2', '1', '21', '1'), seg('NM1', '1P', '2', clean(input.providerName, 60), '', '', '', '', 'XX', digits(input.providerNpi)),
+    seg('HL', '3', '2', '22', '1'), seg('NM1', 'IL', '1', clean(input.member.lastName, 60), clean(input.member.firstName, 35), '', '', '', 'MI', clean(input.member.memberId, 80)),
+    ...(input.member.dob ? [seg('DMG', 'D8', ymd(input.member.dob), input.member.sex === 'F' || input.member.sex === 'M' ? input.member.sex : 'U')] : []),
+    seg('HL', '4', '3', 'EV', '1'),
+    seg('UM', 'HS', 'I', '1', '', '', '', '', '', ''),
+    ...(input.diagnosis ? [seg('HI', `ABK:${input.diagnosis.replace(/\./g, '').toUpperCase()}`)] : []),
+    seg('DTP', 'AAH', 'RD8', `${ymd(input.startDate)}-${ymd(input.endDate)}`),
+    seg('HL', '5', '4', 'SS', '0'),
+    seg('TRN', '1', clean(input.trace, 50), `1${digits(input.providerNpi).slice(0, 9)}`),
+    seg('UM', 'HS', 'I', '1'),
+    ...(input.serviceCode ? [seg('SV1', ['HC', input.serviceCode, ...input.modifiers].join(':'), '', 'UN', String(input.units))] : []),
+    seg('HSD', 'VS', String(input.units)),
+  ];
+  body.push(seg('SE', body.length + 1, st));
+  const out = [
+    ['ISA', '00', pad('', 10), '00', pad('', 10), pad(options.senderQualifier ?? 'ZZ', 2), pad(clean(options.senderId, 15), 15), pad(options.receiverQualifier ?? 'ZZ', 2), pad(clean(options.receiverId, 15), 15), ymd(options.date).slice(2), options.time, '^', '00501', isa, '0', options.usage, ':'].join('*'),
+    seg('GS', 'HI', clean(options.applicationSender ?? options.senderId, 15), clean(options.applicationReceiver ?? options.receiverId, 15), ymd(options.date), options.time, gs, 'X', '005010X217'),
+    ...body, seg('GE', 1, gs), seg('IEA', 1, isa),
+  ];
+  return out.map((l) => `${l}~`).join('\n');
+}
+
+/**
+ * Answers a 278 the way a plan plausibly would. Deterministic so demos and tests are repeatable:
+ * no diagnosis → not certified; start more than 30 days ahead → pended; more than 120 units → modified to 120; otherwise certified.
+ */
+export function simulate278(input: { trace: string; units: number; startDate: string; endDate: string; diagnosis: string | null; today: string }): string {
+  const ahead = Math.round((Date.parse(`${input.startDate}T00:00:00Z`) - Date.parse(`${input.today}T00:00:00Z`)) / 86400000);
+  const action = !input.diagnosis ? 'A3' : ahead > 30 ? 'A4' : input.units > 120 ? 'A6' : 'A1';
+  const approved = action === 'A6' ? 120 : action === 'A1' ? input.units : 0;
+  const number = action === 'A1' || action === 'A6' ? `W${digits(input.trace).slice(-7).padStart(7, '0')}` : null;
+  const d = ymd(input.today);
+  const lines = [
+    `ISA*00*          *00*          *ZZ*SIMULATOR      *ZZ*SUPPORTSYNC    *${d.slice(2)}*1200*^*00501*000000001*0*T*:`, `GS*HI*SIMULATOR*SUPPORTSYNC*${d}*1200*1*X*005010X217`, 'ST*278*0001*005010X217', `BHT*0007*11*${input.trace}*${d}*1200`,
+    'HL*1**20*1', 'NM1*X3*2*PLAN SIMULATOR*****PI*SIM', 'HL*2*1*21*1', 'NM1*1P*2*PROVIDER*****XX*0000000000', 'HL*3*2*22*1', 'NM1*IL*1*MEMBER*SIMULATED****MI*SIM', 'HL*4*3*EV*0',
+    `TRN*2*${input.trace}*9SIMULATOR`, `HCR*${action}${number ? `*${number}` : ''}${action === 'A3' ? '**N' : ''}`,
+    ...(number ? [`REF*BB*${number}`] : []), `DTP*472*RD8*${ymd(input.startDate)}-${ymd(input.endDate)}`, ...(approved ? [`HSD*VS*${approved}`] : []),
+    ...(action === 'A3' ? ['MSG*No diagnosis was sent with the request.'] : action === 'A4' ? ['MSG*Requests more than 30 days ahead are reviewed closer to the start date.'] : action === 'A6' ? ['MSG*Approved for up to 120 units in this period.'] : []),
+  ];
+  lines.push(`SE*${lines.length - 1}*0001`, 'GE*1*1', 'IEA*1*000000001');
+  return lines.map((l) => `${l}~`).join('\n');
+}
+
+export interface Parsed278 { trace: string | null; action: string; decision: string; words: string; planReference: string | null; units: number | null; startDate: string | null; endDate: string | null; message: string | null }
+
+export function parse278(text: string): Parsed278 {
+  const set = parseX12(text).sets.find((s) => s.id === '278');
+  if (!set) throw badRequest('No authorization answer (278) was found in the reply.');
+  const out: Parsed278 = { trace: null, action: '', decision: 'pended', words: '', planReference: null, units: null, startDate: null, endDate: null, message: null };
+  for (const s of set.segments) {
+    if (s.id === 'TRN' && s.el[1] === '2') out.trace = s.el[2] ?? null;
+    if (s.id === 'HCR') { out.action = s.el[1] ?? ''; out.planReference = s.el[2] || out.planReference; }
+    if (s.id === 'REF' && s.el[1] === 'BB') out.planReference = s.el[2] ?? out.planReference;
+    if (s.id === 'HSD' && s.el[1] === 'VS') out.units = Number(s.el[2] ?? 0) || null;
+    if (s.id === 'DTP' && s.el[1] === '472') { const [a, b] = String(s.el[3] ?? '').split('-'); out.startDate = a ? `${a.slice(0, 4)}-${a.slice(4, 6)}-${a.slice(6, 8)}` : null; out.endDate = b ? `${b.slice(0, 4)}-${b.slice(4, 6)}-${b.slice(6, 8)}` : out.startDate; }
+    if (s.id === 'MSG') out.message = s.el[1] ?? null;
+  }
+  const a = ACTION[out.action] ?? { decision: 'pended' as const, words: `Action ${out.action || 'not given'}` };
+  out.decision = a.decision; out.words = a.words;
+  return out;
+}
+
+/** Sends a 278 for an authorization, stores the exchange and updates the authorization with the plan's decision. */
+export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): Promise<{ request: RecordRow; authorization: RecordRow; summary: string }> {
+  const auth = await get(ctx, 'authorization', input.authorizationId);
+  if (['approved', 'partial'].includes(String(auth.status)) && !auth.end_date) throw badRequest('This authorization is already approved. Start a renewal or a new authorization for more units.');
+  if (!(input.units > 0)) throw badRequest('Enter how many units to ask for.');
+  if (input.endDate < input.startDate) throw badRequest('The end date is before the start date.');
+  const payer = await find(ctx, 'payer', auth.payer_id);
+  if (!payer) throw badRequest('Choose the plan on the authorization first.');
+  const member = await get(ctx, 'member', String(auth.member_id));
+  const coverage = (await rows(ctx, 'coverage', `t.member_id = $2 and t.payer_id = $3`, [auth.member_id, auth.payer_id], 'order by coalesce(t.rank, 1) asc limit 1'))[0] ?? null;
+  const provider = (await rows(ctx, 'billing_provider', 'true', [], 'order by coalesce(t.is_default, false) desc, t.created_at asc limit 1'))[0] ?? null;
+  if (!provider?.npi) throw badRequest('Enter the billing provider’s NPI in Billing setup before sending an authorization request.');
+  const diagnosis = input.diagnosis ?? (auth.diagnosis_code as string) ?? null;
+  const serviceCode = input.serviceCode ?? (auth.service_code as string) ?? null;
+  const modifiers = String(auth.modifiers ?? '').toUpperCase().split(/[\s,]+/).filter((m) => /^[A-Z0-9]{2}$/.test(m));
+  const trace = `${String(auth.number ?? 'AUTH').replace(/\W/g, '')}${Date.now() % 100000}`;
+  const env = await envelope(ctx, payer, { name: String(provider.legal_name ?? ''), npi: String(provider.npi), taxId: null } as never, provider, trace, 1);
+  const request = build278({
+    payerName: String(payer.name), payerId: String(payer.payer_id ?? ''), providerName: String(provider.legal_name ?? ''), providerNpi: String(provider.npi),
+    member: { lastName: String(member.last_name ?? ''), firstName: String(member.first_name ?? ''), memberId: String(coverage?.member_number_text ?? member.cin ?? ''), dob: isoDate(member.date_of_birth), sex: (member.sex_at_birth as string) ?? null },
+    diagnosis, serviceCode, modifiers, units: input.units, startDate: input.startDate, endDate: input.endDate, trace,
+  }, env);
+  await update(ctx, 'authorization', String(auth.id), { status: 'submitted', requested_on: today(ctx), units_requested: input.units, submitted_via: 'Electronic request (278)', ...(diagnosis && !auth.diagnosis_code ? { diagnosis_code: diagnosis } : {}) });
+  // The only transport today is the simulator; a clearinghouse or plan adapter replaces this call (docs/billing-connections-plan.md).
+  const response = simulate278({ trace, units: input.units, startDate: input.startDate, endDate: input.endDate, diagnosis, today: today(ctx) });
+  const answer = parse278(response);
+  const summary = `${answer.words}${answer.planReference ? `: authorization ${answer.planReference}` : ''}${answer.units ? `, ${answer.units} units` : ''}${answer.startDate ? ` from ${answer.startDate} to ${answer.endDate}` : ''}.${answer.message ? ` ${answer.message}` : ''}`;
+  const record = await create(ctx, 'authorization_request', {
+    authorization_id: auth.id, member_id: auth.member_id, payer_id: auth.payer_id, source: 'simulator', sent_at: now().toISOString(), request_type: auth.status === 'approved' ? 'Renewal' : 'Initial',
+    decision: answer.decision, action_code: answer.action, plan_reference: answer.planReference, units_requested: input.units, units_approved: answer.units, start_date: answer.startDate ?? input.startDate, end_date: answer.endDate ?? input.endDate,
+    summary: summary.slice(0, 1000), request_x12: request, response_x12: response,
+  });
+  const patch: Row = { status: answer.decision, decision_on: today(ctx) };
+  if (answer.planReference) patch.plan_reference = answer.planReference;
+  if (answer.units) patch.units_authorized = answer.units;
+  if (answer.decision === 'approved' || answer.decision === 'partial') { patch.start_date = answer.startDate ?? input.startDate; patch.end_date = answer.endDate ?? input.endDate; }
+  if (answer.decision === 'denied' || answer.decision === 'partial') patch.denial_reason = (answer.message ?? answer.words).slice(0, 250);
+  if (input.note) patch.notes = [auth.notes, input.note].filter(Boolean).join('\n').slice(0, 4000);
+  const saved = await update(ctx, 'authorization', String(auth.id), patch, `Plan’s answer to the 278: ${answer.words}`);
+  await logBilling(ctx, `Authorization request (278) for ${auth.number ?? 'authorization'}: ${summary}`, 'authorization', String(auth.id));
+  return { request: record, authorization: saved, summary };
+}

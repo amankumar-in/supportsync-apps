@@ -61,7 +61,7 @@ async function openWorkItem(ctx: Ctx, input: { type: string; claim: Row; lineId:
   if (existing[0]) return update(ctx, 'work_item', existing[0].id, data);
   return create(ctx, 'work_item', { type: input.type, status: 'open', priority: input.amount >= 500 ? 'high' : 'normal', claim_id: input.claim.id, service_line_id: input.lineId, member_id: input.claim.member_id, payer_id: input.claim.payer_id, ...data, owner_id: null });
 }
-export { openWorkItem };
+export { openWorkItem, refreshRemittance };
 
 function summary(adjustments: Adjustment[]): string {
   return adjustments.map((a) => `${a.group}-${a.reason} ${round2(a.amount).toFixed(2)}`).join('; ').slice(0, 250);
@@ -116,7 +116,8 @@ async function refreshRemittance(ctx: Ctx, remittanceId: string): Promise<Record
   );
   const posted = round2(sums[0]!.posted);
   const unposted = round2(n(remit.total_paid) + n(remit.provider_adjustment_total) - posted);
-  let status: string = posted === 0 && sums[0]!.open > 0 ? 'new' : 'posting';
+  // Nothing left to post and no deposit yet: posted, waiting for the bank deposit.
+  let status: string = posted === 0 && sums[0]!.open > 0 ? 'new' : Math.abs(unposted) < 0.005 && sums[0]!.open === 0 ? 'posted' : 'posting';
   if (remit.deposit_amount !== null && remit.deposit_amount !== undefined) status = Math.abs(n(remit.deposit_amount) - n(remit.total_paid)) < 0.005 && Math.abs(unposted) < 0.005 ? 'reconciled' : 'variance';
   return update(ctx, 'remittance', remittanceId, { posted, unposted, status });
 }

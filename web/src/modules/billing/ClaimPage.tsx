@@ -14,12 +14,13 @@ import { CorrectChargeModal, diagnosesOf, VerdictTag } from './chargeShared';
 import { ClaimForms } from './ClaimForms';
 import { ApproveModal, ClaimTags, DeliveryLevels } from './claimShared';
 import { billingPost, fetchText, useBillingRefresh, useClaim, useClaimFiling } from './data';
-import { AdjustmentLine, BillingPage, codeText, count, DeadlineTag, errorText, label, Loaded, Money, NoAccess, NotConfirmedTag, paths, PickTag, ReasonModal, saveText, shortHash, usePhone, type ReasonRequest } from './shared';
+import { AdjustmentLine, BillingPage, codeText, count, DeadlineTag, errorText, label, Loaded, LoadError, Money, NoAccess, NotConfirmedTag, paths, PickTag, ReasonModal, saveText, shortHash, usePhone, type ReasonRequest } from './shared';
+import type { RecordRow } from '../../lib/types';
 import type { Charge, Claim, ClaimDetail, LedgerEntry, RemitLine, Submission, WorkItem } from './types';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
 
-type Tab = 'lines' | 'checks' | 'forms' | 'submissions' | 'payments' | 'follow-up' | 'related' | 'history';
-const TABS: Tab[] = ['lines', 'checks', 'forms', 'submissions', 'payments', 'follow-up', 'related', 'history'];
+type Tab = 'lines' | 'checks' | 'forms' | 'submissions' | 'status' | 'payments' | 'follow-up' | 'related' | 'history';
+const TABS: Tab[] = ['lines', 'checks', 'forms', 'submissions', 'status', 'payments', 'follow-up', 'related', 'history'];
 const SENT = ['submitted', 'accepted', 'adjudicated', 'closed'];
 const RELATION: Record<string, string> = { original: 'The claim this one replaces or voids', replacement: 'Replacement of this claim', void: 'Void of this claim', earlier_payer: 'Claim to the earlier payer', later_payer: 'Claim to the next payer' };
 
@@ -129,7 +130,8 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   }
   if (['adjudicated', 'closed'].includes(claim.status) && !isVoid && can('claim.create') && !claim.primary_claim_id) more.push({ key: 'secondary', icon: <DollarOutlined />, label: 'Bill the next payer', onClick: () => void secondary() });
   if (['adjudicated'].includes(claim.status) && Number(claim.balance ?? 0) > 0 && can('billing.post')) primary.push(<Button key="wo" icon={<DollarOutlined />} onClick={() => setWriteOff({ claimId: claim.id, label: `claim ${claim.number}`, balance: claim.balance })}>Write off the balance</Button>);
-  if (['submitted', 'accepted'].includes(claim.status)) more.push({ key: 'status', icon: <FileSearchOutlined />, label: 'Log a status check', onClick: () => setStatusCheck(true) });
+  if (['submitted', 'accepted', 'adjudicated', 'rejected'].includes(claim.status) && claim.frequency !== '8') primary.push(<Button key="inquire" icon={<FileSearchOutlined />} loading={busy === 'inquire'} onClick={() => void run('inquire', async () => { await billingPost('/status-inquiry', { claimIds: [claim.id] }); setTab('status'); }, 'The payer answered. Its answer is on the Status checks tab.')}>Ask the payer for status</Button>);
+  if (['submitted', 'accepted'].includes(claim.status)) more.push({ key: 'status', icon: <FileSearchOutlined />, label: 'Log a phone or website status check', onClick: () => setStatusCheck(true) });
   more.push({ key: 'record', icon: <ExclamationCircleOutlined />, label: 'Open the full record', onClick: () => navigate(paths.record('claim', claim.id)) });
 
   const scrubResult = claim.scrub_results;
@@ -179,6 +181,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
           { key: 'checks', label: 'Checks', children: <ChecksTab claim={claim} onScrub={draft ? () => void scrub() : undefined} busy={busy === 'scrub'} /> },
           { key: 'forms', label: 'Claim form', children: <ClaimForms claim={claim} route={route} /> },
           { key: 'submissions', label: `Submissions (${submissions.length})`, children: <SubmissionsTab submissions={submissions} canDownload={can('billing.submit')} /> },
+          { key: 'status', label: 'Status checks', children: <StatusChecksTab claim={claim} /> },
           { key: 'payments', label: `Payments (${remittanceLines.length})`, children: <PaymentsTab remits={remittanceLines} ledger={ledger} /> },
           { key: 'follow-up', label: `Follow-up (${workItems.length})`, children: <FollowUpTab items={workItems} /> },
           { key: 'related', label: `Related claims (${related.filter((r) => r.id !== claim.id).length})`, children: <RelatedTab claim={claim} related={related} /> },
@@ -299,6 +302,42 @@ function SubmissionsTab({ submissions, canDownload }: { submissions: Submission[
         { title: 'File', key: 'file', render: (_, s) => (s.file_name ? <span className="bl-stack-tight"><span className="bl-code">{s.file_name}</span><span className="bl-hint">SHA-256 {shortHash(s.file_sha256)}</span>{canDownload && <Button size="small" icon={<DownloadOutlined />} onClick={() => void download(s)}>Download</Button>}</span> : <span className="ss-empty">—</span>) },
       ]}
     />
+  );
+}
+
+/** Every time the payer was asked where this claim stands (276/277), newest first, with the exact files. */
+function StatusChecksTab({ claim }: { claim: Claim }) {
+  const list = useRecords('claim_status_inquiry', { filters: [{ field: 'claim_id', op: 'eq', value: claim.id }], sort: [{ field: 'sent_at', dir: 'desc' }], pageSize: 50 });
+  const [open, setOpen] = useState<RecordRow | null>(null);
+  const tone: Record<string, string> = { paid: 'green', denied: 'red', problem: 'red', waiting: 'blue', ok: 'default' };
+  if (list.error) return <LoadError error={list.error} onRetry={() => void list.refetch()} />;
+  const rows = (list.data?.records ?? []) as RecordRow[];
+  return (
+    <div className="bl-stack">
+      <Typography.Text type="secondary">“Ask the payer for status” sends an electronic claim status inquiry (X12 276) and stores the payer’s answer (277). Until the clearinghouse connection is set up, answers come from the payer simulator and are marked so. Phone and website checks are logged on the History tab.</Typography.Text>
+      <Table
+        className="bl-table" size="small" rowKey="id" loading={list.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }}
+        locale={{ emptyText: 'The payer has not been asked about this claim yet.' }}
+        columns={[
+          { title: 'Asked', key: 'at', render: (_, r) => <span className="bl-nowrap">{formatDateTime(r.sent_at)}</span> },
+          { title: 'Through', key: 'src', render: (_, r) => (r.source === 'simulator' ? <Tag color="gold" variant="filled">Payer simulator</Tag> : String(r.source ?? '')) },
+          { title: 'Status', key: 'cat', render: (_, r) => <Tag color={tone[String(r.tone)] ?? 'default'} variant="filled" className="bl-code">{[r.category, r.status_code].filter(Boolean).join(':') || '—'}</Tag> },
+          { title: 'What the payer said', key: 'sum', render: (_, r) => <span className="bl-wrap">{String(r.summary ?? '')}</span> },
+          { title: 'Payer claim', key: 'pcn', render: (_, r) => (r.payer_claim_number ? <span className="bl-code">{String(r.payer_claim_number)}</span> : '—') },
+          { title: '', key: 'files', render: (_, r) => <Button size="small" onClick={() => setOpen(r)}>Files</Button> },
+        ]}
+      />
+      <Modal open={Boolean(open)} title={open ? `Status check ${String(open.number ?? '')}` : ''} footer={null} onCancel={() => setOpen(null)} width={820} destroyOnHidden>
+        {open && (
+          <div className="bl-stack">
+            <Typography.Text strong>276 sent</Typography.Text>
+            <pre className="bl-pre">{String(open.request_x12 ?? '')}</pre>
+            <Typography.Text strong>277 received</Typography.Text>
+            <pre className="bl-pre">{String(open.response_x12 ?? '')}</pre>
+          </div>
+        )}
+      </Modal>
+    </div>
   );
 }
 

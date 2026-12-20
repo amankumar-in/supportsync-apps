@@ -153,7 +153,7 @@ defineObject({
     area('notes', 'Notes'),
     user('prepared_by', 'Prepared by', { readOnly: true }), num('payer_rank', 'Order billed', { default: 1, readOnly: true, help: '1 is the primary payer, 2 the secondary.' }), ref('primary_claim_id', 'Claim to the earlier payer', 'claim', { readOnly: true }),
     json('prior_payments', 'What the earlier payer decided', { readOnly: true }), json('snapshot', 'Claim as approved', { readOnly: true }), json('warnings_acknowledged', 'Warnings accepted at approval', { readOnly: true }),
-    text('claim_period', 'Service month', { readOnly: true }), text('delay_reason', 'Delay reason code', { maxLength: 2, help: 'The standard code that explains a late claim, when the payer accepts one.' }),
+    text('claim_period', 'Service month', { readOnly: true }), text('last_status', 'Last status from the payer', { readOnly: true }), datetime('last_status_at', 'Status last checked', { readOnly: true }), text('delay_reason', 'Delay reason code', { maxLength: 2, help: 'The standard code that explains a late claim, when the payer accepts one.' }),
     money('written_off', 'Written off', { readOnly: true, default: 0 }), datetime('voided_at', 'Voided', { readOnly: true }), text('void_reason', 'Why it was voided', { readOnly: true }),
   ],
   sections: [
@@ -347,6 +347,53 @@ defineObject({
   sections: [{ key: 'main', label: 'File', columns: 3, fields: ['number', 'kind', 'file_name', 'file_sha256', 'received_at', 'imported_by', 'result', 'exception_count', 'content'] }],
   listColumns: ['number', 'kind', 'file_name', 'received_at', 'imported_by', 'result', 'exception_count'],
   hooks: { beforeSave: engineOwned('Payer files') },
+});
+
+defineObject({
+  key: 'claim_status_inquiry', label: 'Claim status check', plural: 'Claim status checks', group: 'billing', icon: 'file-search', numberPrefix: 'CSI', hidden: true, phi: true, dateField: 'sent_at',
+  description: 'Each time the payer was asked where a claim stands (X12 276) and what it answered (277), kept as sent and received.',
+  nameTemplate: '{number} {summary}',
+  fields: [
+    ref('claim_id', 'Claim', 'claim', { required: true }), text('source', 'Asked through'), datetime('sent_at', 'Asked', { readOnly: true }),
+    text('category', 'Status category'), text('status_code', 'Status code'), text('tone', 'Kind of answer'), area('summary', 'What the payer said'),
+    text('payer_claim_number', 'Payer’s claim number'), money('paid', 'Paid'), date('adjudicated_on', 'Decided on'), date('check_date', 'Check or EFT date'), text('check_number', 'Check or EFT number'),
+    area('request_x12', '276 sent', { readOnly: true, maxLength: 1000000 }), area('response_x12', '277 received', { readOnly: true, maxLength: 1000000 }),
+  ],
+  sections: [{ key: 'main', label: 'Status check', columns: 3, fields: ['number', 'claim_id', 'source', 'sent_at', 'category', 'status_code', 'summary', 'payer_claim_number', 'paid', 'adjudicated_on', 'check_date', 'check_number', 'request_x12', 'response_x12'] }],
+  listColumns: ['number', 'claim_id', 'sent_at', 'category', 'summary'],
+  defaultSort: { field: 'sent_at', dir: 'desc' },
+  hooks: { beforeSave: engineOwned('Claim status checks') },
+});
+
+defineObject({
+  key: 'authorization_request', label: 'Authorization request', plural: 'Authorization requests', group: 'billing', icon: 'audit', numberPrefix: 'AR', hidden: true, phi: true, dateField: 'sent_at',
+  description: 'Each electronic request to a plan to approve services (X12 278) and the plan’s answer, kept as sent and received.',
+  nameTemplate: '{number} {decision}',
+  fields: [
+    ref('authorization_id', 'Authorization', 'authorization', { required: true }), ref('member_id', 'Member', 'member'), ref('payer_id', 'Payer', 'payer'), text('source', 'Sent through'), datetime('sent_at', 'Sent', { readOnly: true }),
+    text('request_type', 'Request'), text('decision', 'Decision'), text('action_code', 'Certification action code'), text('plan_reference', 'Plan’s authorization number'), num('units_requested', 'Units asked for'), num('units_approved', 'Units approved'),
+    date('start_date', 'From'), date('end_date', 'Until'), area('summary', 'What the plan said'), area('request_x12', '278 sent', { readOnly: true, maxLength: 1000000 }), area('response_x12', '278 answer received', { readOnly: true, maxLength: 1000000 }),
+  ],
+  sections: [{ key: 'main', label: 'Request', columns: 3, fields: ['number', 'authorization_id', 'member_id', 'payer_id', 'source', 'sent_at', 'request_type', 'decision', 'action_code', 'plan_reference', 'units_requested', 'units_approved', 'start_date', 'end_date', 'summary', 'request_x12', 'response_x12'] }],
+  listColumns: ['number', 'authorization_id', 'sent_at', 'decision', 'plan_reference', 'units_approved'],
+  defaultSort: { field: 'sent_at', dir: 'desc' },
+  hooks: { beforeSave: engineOwned('Authorization requests') },
+});
+
+definePicklist('bank_deposit_status', 'Deposit match', [o('unmatched', 'Not matched', 'orange'), o('matched', 'Matched to a remittance', 'green', true), o('not_payer', 'Not a payer payment', 'default', true)], true);
+defineObject({
+  key: 'bank_deposit', label: 'Bank deposit', plural: 'Bank deposits', group: 'billing', icon: 'bank', numberPrefix: 'DEP', hidden: true, dateField: 'deposit_date', stageField: 'status',
+  description: 'A credit on the agency’s bank statement, matched to the remittance it pays. Imported from the bank’s file or entered by hand.',
+  nameTemplate: '{number} {description}',
+  fields: [
+    date('deposit_date', 'Date', { required: true }), money('amount', 'Amount', { required: true }), text('description', 'Bank description'), text('reference', 'Trace or reference number', { searchable: true }), text('account', 'Account (last 4)', { maxLength: 4 }),
+    text('source', 'Came from'), pick('status', 'Match', 'bank_deposit_status', { default: 'unmatched', required: true }), ref('remittance_id', 'Remittance', 'remittance'), text('match_note', 'How it was matched'), user('matched_by', 'Matched by', { readOnly: true }),
+    text('import_key', 'Import key', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Deposit', columns: 3, fields: ['number', 'deposit_date', 'amount', 'description', 'reference', 'account', 'source', 'status', 'remittance_id', 'match_note', 'matched_by'] }],
+  listColumns: ['number', 'deposit_date', 'amount', 'description', 'reference', 'status', 'remittance_id'],
+  defaultSort: { field: 'deposit_date', dir: 'desc' },
+  hooks: { beforeSave: engineOwned('Bank deposits', ['description']) },
 });
 
 defineObject({

@@ -329,3 +329,4 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-wq-item-meta { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; color: var(--ant-color-text-secondary); font-size: 13px; }
 .bl-wq-sub .bl-wq-item { padding-inline-start: 28px; }
 .bl-wq-sub .bl-wq-item-name { font-weight: 400; }
+.bl-wrap { display: inline-block; max-width: 460px; white-space: normal; overflow-wrap: anywhere; }

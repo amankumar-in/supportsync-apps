@@ -10,14 +10,15 @@ import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
 import { listAll, useAll } from './data';
+import { DepositsTab } from './Deposits';
 import { RemitAddDrawer } from './RemitAdd';
 import { MatchTag } from './remitShared';
 import { BillingPage, LoadError, Money, NoAccess, NothingHere, PickTag, count, errorText, label, paths, saveCsv, usePhone, usePickLabel } from './shared';
 import type { RemitLine, Remittance } from './types';
 
-type Show = 'all' | 'to-post' | 'unreconciled' | 'unmatched';
-const SHOWS: Show[] = ['all', 'to-post', 'unreconciled', 'unmatched'];
-const PRESETS: Record<Exclude<Show, 'unmatched'>, Filter[]> = {
+type Show = 'all' | 'to-post' | 'unreconciled' | 'unmatched' | 'deposits';
+const SHOWS: Show[] = ['all', 'to-post', 'unreconciled', 'unmatched', 'deposits'];
+const PRESETS: Record<Exclude<Show, 'unmatched' | 'deposits'>, Filter[]> = {
   all: [],
   'to-post': [{ field: 'unposted', op: 'gt', value: 0 }],
   unreconciled: [{ field: 'status', op: 'ne', value: 'reconciled' }],
@@ -27,6 +28,7 @@ const EMPTY: Record<Show, string> = {
   'to-post': 'Nothing to post. Every payment on file has been posted.',
   unreconciled: 'Nothing to reconcile. Every remittance has been matched to its bank deposit.',
   unmatched: 'Nothing to match. Every remittance line found its claim and charge.',
+  deposits: '',
 };
 
 function UnmatchedLines() {
@@ -88,16 +90,17 @@ export function RemittancesPage() {
   const canView = can('remittance.view');
 
   const filters = useMemo<Filter[]>(() => [
-    ...(show === 'unmatched' ? [] : PRESETS[show]),
+    ...(show === 'unmatched' || show === 'deposits' ? [] : PRESETS[show]),
     ...(payerId ? [{ field: 'payer_id', op: 'eq' as const, value: payerId }] : []),
     ...(status ? [{ field: 'status', op: 'eq' as const, value: status }] : []),
     ...(range ? [{ field: 'payment_date', op: 'between' as const, value: range }] : []),
   ], [show, payerId, status, range]);
   const listParams = { q: search || undefined, filters, sort: [{ field: 'payment_date', dir: 'desc' as const }, { field: 'number', dir: 'desc' as const }] };
-  const list = useRecords('remittance', { ...listParams, page, pageSize: 25 }, canView && show !== 'unmatched');
+  const list = useRecords('remittance', { ...listParams, page, pageSize: 25 }, canView && show !== 'unmatched' && show !== 'deposits');
   const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] }, canView);
   const toPost = useRecords('remittance', { filters: PRESETS['to-post'], pageSize: 1 }, canView);
   const unreconciled = useRecords('remittance', { filters: PRESETS.unreconciled, pageSize: 1 }, canView);
+  const waitingDeposits = useRecords('bank_deposit', { filters: [{ field: 'status', op: 'eq', value: 'unmatched' }], pageSize: 1 }, canView && can('bank_deposit.view'));
   const unmatched = useRecords('remittance_line', { filters: [{ field: 'service_line_id', op: 'is_empty' }], pageSize: 1 }, canView && can('remittance_line.view'));
 
   if (!canView) return <BillingPage title="Remittances"><NoAccess what="see remittances" /></BillingPage>;
@@ -144,7 +147,7 @@ export function RemittancesPage() {
       title="Remittances" about="What each payer says it paid, adjusted and denied. Post the lines, then match the payment to the bank deposit."
       actions={(
         <>
-          {show !== 'unmatched' && <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportCsv()}>Export</Button>}
+          {show !== 'unmatched' && show !== 'deposits' && <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportCsv()}>Export</Button>}
           {canPost && <Button type="primary" icon={<PlusOutlined />} onClick={() => update({ add: '1' })}>Add a remittance</Button>}
         </>
       )}
@@ -156,9 +159,10 @@ export function RemittancesPage() {
           { key: 'to-post', label: tabLabel('To post', toPost.data?.total) },
           { key: 'unreconciled', label: tabLabel('Not matched to a deposit', unreconciled.data?.total) },
           ...(can('remittance_line.view') ? [{ key: 'unmatched', label: tabLabel('Lines waiting for a match', unmatched.data?.total) }] : []),
+          ...(can('bank_deposit.view') ? [{ key: 'deposits', label: tabLabel('Bank deposits', waitingDeposits.data?.total) }] : []),
         ]}
       />
-      {show === 'unmatched' ? <UnmatchedLines /> : (
+      {show === 'deposits' ? <DepositsTab /> : show === 'unmatched' ? <UnmatchedLines /> : (
         <>
           <div className="bl-toolbar">
             <Input allowClear className="bl-search" prefix={<SearchOutlined />} placeholder="Search number or reference" aria-label="Search remittances" value={search} onChange={(e) => { setSearch(e.target.value); reset(); }} />

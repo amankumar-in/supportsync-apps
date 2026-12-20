@@ -5,13 +5,14 @@ import { lazy } from 'react';
 import { Link } from 'react-router';
 import { registerModule, registerRecordExtras } from '../registry';
 import '../../styles/billing.css';
+import { AuthRequestButton, AuthRequestHistory } from './AuthRequest';
 import { AuthorizationUseTab, MemberBillingTab, NoteChargeBanner, PayerContractsTab } from './RecordExtras';
 
 const page = <T extends string>(load: () => Promise<Record<T, React.ComponentType>>, name: T) => lazy(() => load().then((m) => ({ default: m[name] })));
 
 registerRecordExtras('member', (record) => ({ tabs: [{ key: 'billing', label: 'Billing', children: <MemberBillingTab member={record} /> }] }));
 registerRecordExtras('note', (record) => ({ banner: <NoteChargeBanner note={record} /> }));
-registerRecordExtras('authorization', (record) => ({ tabs: [{ key: 'billing-use', label: 'Units and charges', children: <AuthorizationUseTab authorization={record} /> }] }));
+registerRecordExtras('authorization', (record) => ({ actions: <AuthRequestButton authorization={record} />, tabs: [{ key: 'billing-use', label: 'Units and charges', children: <div className="bl-stack"><AuthorizationUseTab authorization={record} /><AuthRequestHistory authorization={record} /></div> }] }));
 registerRecordExtras('payer', (record) => ({ tabs: [{ key: 'billing-contracts', label: 'Contracts and rates', children: <PayerContractsTab payer={record} /> }] }));
 // The general record pages of claims and remittances link to the billing screens that do the work.
 registerRecordExtras('claim', (record) => ({ actions: <Link to={`/billing/claims/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));

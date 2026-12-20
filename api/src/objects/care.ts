@@ -320,7 +320,7 @@ defineObject({
     pick('type', 'Type', 'auth_type', { default: 'initial' }), pick('status', 'Status', 'auth_status', { default: 'draft', required: true }),
     text('plan_reference', 'Payer reference number', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs' }), text('modifiers', 'Modifiers'), text('diagnosis_code', 'Diagnosis code', { format: 'icd10' }),
     date('requested_on', 'Requested on'), date('decision_on', 'Decision date'), date('start_date', 'Valid from'), date('end_date', 'Valid until'),
-    num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Units used before go-live', { min: 0, help: 'Units already used under this authorization before it was tracked here, for example in the previous EHR. Added to units used.' }), num('units_used', 'Units used', { readOnly: true, default: 0, help: 'Units used before go-live plus units on counted charges.' }), text('unit_type', 'Unit'),
+    num('units_requested', 'Units asked for', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Units used before go-live', { min: 0, help: 'Units already used under this authorization before it was tracked here, for example in the previous EHR. Added to units used.' }), num('units_used', 'Units used', { readOnly: true, default: 0, help: 'Units used before go-live plus units on counted charges.' }), text('unit_type', 'Unit'),
     date('renewal_due', 'Start renewal by'), text('submitted_via', 'Sent through'), text('denial_reason', 'Reason denied', { visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
     area('notes', 'Notes'),
   ],
