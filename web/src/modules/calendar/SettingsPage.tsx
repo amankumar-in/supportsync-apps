@@ -1,11 +1,11 @@
-// Calendar settings, laid out like Google Calendar's: general preferences on the left menu, then each
-// calendar's own settings and sharing, subscriptions and imports, outside accounts, and (for
-// administrators) the agency's scheduling rules. Every change saves as it is made.
+// Calendar preferences, laid out like Google Calendar's settings. They live in each person's Settings
+// (Settings › Calendar, Language and region, Connected accounts); the agency's scheduling rules live in
+// Admin › Scheduling rules. Every change saves as it is made.
 import { CopyOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Form, Input, List, Menu, Modal, Radio, Select, Space, Tag, Typography, Upload } from 'antd';
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { cal, errorText, useBootstrap, useCalContext, useSaveSettings } from './api';
 import { ColorSwatches, RemindersEditor, StaffSelect, ZoneSelect, CalPage, ColorDot } from './shared';
@@ -14,52 +14,84 @@ import { VIEW_LABELS, zoneCity } from './time';
 import type { AgencySchedulingSettings, CalendarInfo, Level, ViewKey } from './types';
 import './_parts/settings.css';
 
-type Tab = 'general' | 'view' | 'reminders' | 'zones' | 'calendars' | 'add' | 'connections' | 'agency' | 'shortcuts';
+type Tab = 'general' | 'view' | 'reminders' | 'calendars' | 'add' | 'shortcuts';
 
+/** The old /calendar/settings address: personal parts moved to Settings, the agency's rules to Admin. */
 export function SettingsPage() {
-  return <SavedProvider><Settings /></SavedProvider>;
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const tab = params.get('tab');
+  if (tab === 'agency') return <Navigate to="/admin/scheduling" replace />;
+  if (tab === 'connections') return <Navigate to={`/settings/accounts${search}`} replace />;
+  if (tab === 'zones') return <Navigate to="/settings/region" replace />;
+  return <Navigate to={`/settings/calendar${search}`} replace />;
 }
 
-function Settings() {
-  const { data: boot, isPending, error, refetch } = useBootstrap();
+/** Settings › Calendar: the person's calendar preferences and their calendars' sharing, in a left menu like Google Calendar. */
+export function CalendarPreferences() {
+  return <SavedProvider><Preferences /></SavedProvider>;
+}
+
+/** Settings › Language and region: time zones, time format and the first day of the week. */
+export function RegionPreferences() {
+  return <SavedProvider><Booted>{() => <><Zones /><DateTimeFormat /></>}</Booted></SavedProvider>;
+}
+
+/** Settings › Connected accounts. */
+export function ConnectedAccounts() {
+  return <SavedProvider><Booted>{() => <Connections />}</Booted></SavedProvider>;
+}
+
+/** Admin › Scheduling rules. */
+export function AgencySchedulingRules() {
   const { can } = useMeta();
+  return (
+    <CalPage title="Scheduling rules" subtitle={<SavedBadge />} wide>
+      <SavedProvider>{can('setup.customize') ? <Booted>{() => <AgencyRules />}</Booted> : <Alert type="warning" showIcon title="Only administrators can change the agency's scheduling rules." />}</SavedProvider>
+    </CalPage>
+  );
+}
+
+function Booted({ children }: { children: () => React.ReactNode }) {
+  const { data: boot, isPending, error, refetch } = useBootstrap();
+  if (isPending) return <Loading />;
+  if (error || !boot) return <Failed error={error} retry={() => void refetch()} />;
+  return <>{children()}</>;
+}
+
+function Preferences() {
+  const { data: boot, isPending, error, refetch } = useBootstrap();
   const [params, setParams] = useSearchParams();
   const calendarId = params.get('calendar');
   const tab = (params.get('tab') as Tab | null) ?? (calendarId ? 'calendars' : 'general');
   const go = (next: Record<string, string | null>) => { const p = new URLSearchParams(params); for (const [k, v] of Object.entries(next)) { if (v === null) p.delete(k); else p.set(k, v); } setParams(p, { replace: true }); };
-  if (isPending) return <CalPage title="Calendar settings"><Loading /></CalPage>;
-  if (error || !boot) return <CalPage title="Calendar settings"><Failed error={error} retry={() => void refetch()} /></CalPage>;
+  if (isPending) return <Loading />;
+  if (error || !boot) return <Failed error={error} retry={() => void refetch()} />;
   const mine = boot.calendars.filter((c) => c.is_mine || c.level === 'manage');
   const items = [
     { type: 'group' as const, label: 'General', children: [
-      { key: 'general', label: 'Your preferences' }, { key: 'view', label: 'View options' }, { key: 'reminders', label: 'Reminders and notifications' },
-      { key: 'zones', label: 'Time zones' }, { key: 'shortcuts', label: 'Keyboard shortcuts' },
+      { key: 'general', label: 'Default view' }, { key: 'view', label: 'View options' }, { key: 'reminders', label: 'Reminders and agenda' }, { key: 'shortcuts', label: 'Keyboard shortcuts' },
     ] },
-    { type: 'group' as const, label: 'Calendars', children: [
-      { key: 'calendars', label: 'Settings and sharing' }, { key: 'add', label: 'Add, subscribe or import' }, { key: 'connections', label: 'Google and Outlook' },
+    { type: 'group' as const, label: 'My calendars', children: [
+      { key: 'calendars', label: 'Settings and sharing' }, { key: 'add', label: 'Add, subscribe or import' },
     ] },
-    ...(can('setup.customize') ? [{ type: 'group' as const, label: 'Agency', children: [{ key: 'agency', label: 'Scheduling rules' }] }] : []),
   ];
   return (
-    <CalPage title="Calendar settings" subtitle={<SavedBadge />} wide>
-      <div className="cals-layout">
-        <nav className="cals-nav" aria-label="Settings sections">
-          <Menu mode="inline" selectedKeys={[tab]} items={items} onClick={({ key }) => go({ tab: key, calendar: null })} />
-          <Select className="cals-nav-select" value={tab} onChange={(k) => go({ tab: k, calendar: null })} options={items.flatMap((g) => g.children.map((c) => ({ value: c.key, label: c.label })))} aria-label="Settings section" />
-        </nav>
-        <div className="cals-content">
-          {tab === 'general' && <General />}
-          {tab === 'view' && <ViewOptions />}
-          {tab === 'reminders' && <RemindersSection />}
-          {tab === 'zones' && <Zones />}
-          {tab === 'shortcuts' && <Shortcuts />}
-          {tab === 'calendars' && (calendarId ? <CalendarSettings id={calendarId} onBack={() => go({ calendar: null })} /> : <CalendarList calendars={mine} onOpen={(id) => go({ calendar: id })} />)}
-          {tab === 'add' && <AddCalendars onCreated={(id) => go({ tab: 'calendars', calendar: id })} />}
-          {tab === 'connections' && <Connections />}
-          {tab === 'agency' && can('setup.customize') && <AgencyRules />}
-        </div>
+    <div className="cals-layout">
+      <nav className="cals-nav" aria-label="Calendar settings sections">
+        <Menu mode="inline" selectedKeys={[tab]} items={items} onClick={({ key }) => go({ tab: key, calendar: null })} />
+        <Select className="cals-nav-select" value={tab} onChange={(k) => go({ tab: k, calendar: null })} options={items.flatMap((g) => g.children.map((c) => ({ value: c.key, label: c.label })))} aria-label="Calendar settings section" />
+      </nav>
+      <div className="cals-content">
+        <SavedBadge />
+        {tab === 'general' && <General />}
+        {tab === 'view' && <ViewOptions />}
+        {tab === 'reminders' && <RemindersSection />}
+        {tab === 'shortcuts' && <Shortcuts />}
+        {tab === 'calendars' && (calendarId ? <CalendarSettings id={calendarId} onBack={() => go({ calendar: null })} /> : <CalendarList calendars={mine} onOpen={(id) => go({ calendar: id })} />)}
+        {tab === 'add' && <AddCalendars onCreated={(id) => go({ tab: 'calendars', calendar: id })} />}
       </div>
-    </CalPage>
+    </div>
   );
 }
 
@@ -74,7 +106,7 @@ function General() {
   const s = boot!.settings;
   const save = useSave();
   return (
-    <Section title="Your preferences" description="How the calendar opens and what a new entry starts with. Only you see these.">
+    <Section title="Default view" description="How the calendar opens and what a new entry starts with. Only you see these.">
       <Row label="Open in" htmlFor="set-view"><Select id="set-view" className="cal-set-select" value={s.default_view} onChange={(v: ViewKey) => save({ default_view: v })} options={(Object.keys(VIEW_LABELS) as ViewKey[]).map((v) => ({ value: v, label: VIEW_LABELS[v] }))} /></Row>
       <Row label="Custom view" help="The span the Custom view shows (2 to 7 days, or 2 to 4 weeks)." htmlFor="set-custom">
         <Space.Compact>
@@ -83,8 +115,6 @@ function General() {
         </Space.Compact>
       </Row>
       <Row label="Default length of new entries" htmlFor="set-dur"><Select id="set-dur" className="cal-set-select" value={s.default_duration} onChange={(v) => save({ default_duration: v })} options={[15, 20, 30, 45, 50, 60, 90, 120].map((m) => ({ value: m, label: `${m} minutes` }))} /></Row>
-      <Row label="Time format" htmlFor="set-fmt"><Radio.Group id="set-fmt" value={s.time_format} onChange={(e) => save({ time_format: e.target.value })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} optionType="button" buttonStyle="solid" /></Row>
-      <Row label="Week starts on" htmlFor="set-ws"><Radio.Group id="set-ws" value={s.week_start} onChange={(e) => save({ week_start: e.target.value })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} optionType="button" buttonStyle="solid" /></Row>
       <SwitchRow label="Keyboard shortcuts" help="Single keys such as C to create and T for today. Press ? on the calendar for the full list." checked={s.keyboard_shortcuts} onChange={(on) => save({ keyboard_shortcuts: on })} />
     </Section>
   );
@@ -132,6 +162,18 @@ function Zones() {
       <Row label="Show times in" help={s.time_zone ? undefined : 'Following the agency.'} htmlFor="set-tz"><ZoneSelect id="set-tz" value={s.time_zone ?? boot!.time_zone} onChange={(z) => save({ time_zone: z === boot!.time_zone ? null : z })} /></Row>
       {device !== (s.time_zone ?? boot!.time_zone) && <Row label=""><Button size="small" onClick={() => save({ time_zone: device })}>Use my device's zone ({zoneCity(device)})</Button></Row>}
       <Row label="Second time zone" help="Shown as a second column of hours beside the grid." htmlFor="set-tz2"><ZoneSelect id="set-tz2" allowClear placeholder="None" value={s.secondary_time_zone} onChange={(z) => save({ secondary_time_zone: z })} /></Row>
+    </Section>
+  );
+}
+
+function DateTimeFormat() {
+  const { boot } = useCalContext();
+  const s = boot!.settings;
+  const save = useSave();
+  return (
+    <Section title="Date and time format" description="Used for times across the app.">
+      <Row label="Time format" htmlFor="set-fmt"><Radio.Group id="set-fmt" value={s.time_format} onChange={(e) => save({ time_format: e.target.value })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} optionType="button" buttonStyle="solid" /></Row>
+      <Row label="Week starts on" htmlFor="set-ws"><Radio.Group id="set-ws" value={s.week_start} onChange={(e) => save({ week_start: e.target.value })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} optionType="button" buttonStyle="solid" /></Row>
     </Section>
   );
 }
@@ -329,7 +371,7 @@ function Connections() {
   const track = useTrack();
   const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'connections'], queryFn: () => cal<{ providers: Array<{ provider: string; name: string; available: boolean }>; connections: Array<{ id: string; provider: string; account_email: string | null; calendar_id: string | null; external_calendar_id: string | null; direction: string; push_details: boolean; status: string; last_synced_at: string | null; last_error: string | null }> }>('/api/calendar/connections') });
   const start = async (provider: string) => {
-    try { const r = await cal<{ url: string }>('/api/calendar/connections/start', { json: { provider, redirect_uri: `${location.origin}/calendar/settings?tab=connections` } }); location.assign(r.url); }
+    try { const r = await cal<{ url: string }>('/api/calendar/connections/start', { json: { provider, redirect_uri: `${window.location.origin}/settings/accounts` } }); location.assign(r.url); }
     catch (e) { void message.error(errorText(e)); }
   };
   if (isPending) return <Loading />;

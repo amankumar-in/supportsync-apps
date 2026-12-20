@@ -4,7 +4,10 @@ import { registerModule } from '../registry';
 registerModule({
   routes: [
     { path: 'setup/*', element: lazy(() => import('./SetupPage').then((m) => ({ default: m.SetupPage }))) },
-    { path: 'account', element: lazy(() => import('./AccountPage').then((m) => ({ default: m.AccountPage }))) },
+    { path: 'account', element: lazy(() => import('./PersonalSettingsPage').then((m) => ({ default: m.AccountRedirect }))) },
+    { path: 'settings', element: lazy(() => import('./PersonalSettingsPage').then((m) => ({ default: m.AccountRedirect }))) },
+    { path: 'settings/:section', element: lazy(() => import('./PersonalSettingsPage').then((m) => ({ default: m.PersonalSettingsPage }))) },
+    { path: 'admin', element: lazy(() => import('./AdminHomePage').then((m) => ({ default: m.AdminHomePage }))) },
   ],
   nav: [
     { key: 'setup-agency', label: 'Agency', path: '/setup/agency', group: 'setup', permission: 'setup.agency', order: 1 },

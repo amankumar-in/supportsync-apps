@@ -237,7 +237,7 @@ function Calendar() {
         case 'k': case 'p': e.preventDefault(); step(-1); break;
         case 'g': e.preventDefault(); setGoOpen(true); break;
         case '/': e.preventDefault(); setSearchOpen(true); break;
-        case 's': e.preventDefault(); navigate('/calendar/settings'); break;
+        case 's': e.preventDefault(); navigate('/settings/calendar'); break;
         case 'r': e.preventDefault(); refresh(); void message.info('Refreshed'); break;
         case 'z': e.preventDefault(); void actions.undoLast(); break;
         case '?': e.preventDefault(); setShortcutsOpen(true); break;
@@ -378,7 +378,7 @@ function Calendar() {
             { type: 'divider' as const },
             { key: 'shortcuts', icon: <QuestionCircleOutlined />, label: 'Keyboard shortcuts' },
           ], onClick: ({ key }) => {
-            if (key === 'settings') navigate('/calendar/settings');
+            if (key === 'settings') navigate('/settings/calendar');
             else if (key === 'day-sheet') navigate(`/calendar/day-sheet?date=${date}`);
             else if (key === 'refresh') { refresh(); void client.invalidateQueries({ queryKey: BOOT_KEY }); }
             else if (key === 'print') window.print();

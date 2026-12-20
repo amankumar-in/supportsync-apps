@@ -1,0 +1,23 @@
+/* Navigation: an area's other screens as tabs across the top of the page, Admin's breadcrumb, Admin's quick find,
+   the Admin home cards and the personal Settings forms. Colors come from Ant Design tokens. */
+.ss-area-tabs { position: sticky; top: 0; z-index: 5; padding: 0 24px; background: var(--ant-color-bg-container); border-bottom: 1px solid var(--ant-color-border-secondary); }
+.ss-area-tabs .ant-tabs-nav { margin: 0; }
+.ss-area-tabs .ant-tabs-nav::before { border-bottom: 0; }
+.ss-area-tabs .ant-tabs-tab { padding: 12px 0; font-weight: 500; }
+@media (max-width: 600px) { .ss-area-tabs { padding: 0 12px; } }
+
+.ss-admin-crumb { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 24px; font-size: 13px; color: var(--ant-color-text-secondary); background: var(--ant-color-bg-container); border-bottom: 1px solid var(--ant-color-border-secondary); }
+.ss-admin-crumb [aria-current="page"] { color: var(--ant-color-text); font-weight: 500; }
+
+.ss-nav-find { padding: 8px 12px 4px; }
+
+.ss-header .is-active { color: var(--ant-color-primary); background: var(--ant-color-primary-bg); }
+
+.ss-admin-card { height: 100%; }
+.ss-admin-card-title { display: inline-flex; gap: 10px; align-items: center; }
+.ss-admin-card .ant-card-head-title { font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--ant-color-text); }
+.ss-admin-links { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+
+.ss-settings-form { max-width: 560px; }
+.ss-settings .ant-card + .ant-card { margin-top: 0; }
+.ss-input-short { width: 110px; }

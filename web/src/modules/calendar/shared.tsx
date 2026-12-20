@@ -1,10 +1,9 @@
 // Small building blocks used across the calendar screens.
-import { ArrowLeftOutlined, CheckOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { CheckOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { AutoComplete, Avatar, Button, DatePicker, Dropdown, InputNumber, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
 import { initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { lookup, useBootstrap } from './api';
@@ -228,12 +227,12 @@ export function HoursEditor({ value, onChange, format, weekStart = 0, extra }: {
 }
 
 /** The frame of the calendar's side screens (day sheet, settings, waitlist…). */
-export function CalPage({ title, subtitle, extra, children, back = '/calendar', wide }: { title: string; subtitle?: ReactNode; extra?: ReactNode; children: ReactNode; back?: string; wide?: boolean }) {
+/** A calendar side page. The area's tabs (Calendar, Day sheet, Waitlist…) sit above it, so it has no back link of its own. */
+export function CalPage({ title, subtitle, extra, children, wide }: { title: string; subtitle?: ReactNode; extra?: ReactNode; children: ReactNode; wide?: boolean }) {
   return (
     <div className={cx('ss-page cal-subpage', wide && 'cal-subpage-wide')}>
       <div className="ss-page-head cal-subpage-head">
         <div className="cal-subpage-title">
-          <Link to={back} className="cal-back"><ArrowLeftOutlined /> Calendar</Link>
           <Typography.Title level={3} className="ss-page-title">{title}</Typography.Title>
           {subtitle && <Typography.Text type="secondary">{subtitle}</Typography.Text>}
         </div>

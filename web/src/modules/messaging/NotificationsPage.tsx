@@ -2,14 +2,13 @@
 // and archive, and their choices of how to hear about each kind of event.
 import { BellOutlined, CheckOutlined, ClockCircleOutlined, InboxOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Empty, List, Pagination, Result, Segmented, Select, Space, Switch, Table, Tabs, Tag, TimePicker, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Empty, List, Pagination, Result, Segmented, Select, Space, Switch, Table, Tag, TimePicker, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { fromNow } from '../../lib/format';
 import { SnoozeDialog } from './Dialogs';
-import { MySettings } from './MySettings';
 import { errorText, fullWhen } from './data';
 import '../../styles/messaging.css';
 
@@ -73,7 +72,8 @@ function Centre() {
 
 const urlBase64ToBytes = (value: string) => { const pad = '='.repeat((4 - (value.length % 4)) % 4); const raw = atob((value + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...raw].map((c) => c.charCodeAt(0))); };
 
-function Preferences() {
+/** Settings › Notifications. */
+export function NotificationPreferences() {
   const { message } = App.useApp();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['notification-preferences'], queryFn: () => api<Prefs>('/api/messaging/notification-preferences') });
   const [busy, setBusy] = useState(false);
@@ -134,13 +134,13 @@ function Preferences() {
 }
 
 export function NotificationsPage() {
-  const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') ?? 'all';
-  const setTab = (key: string) => setParams(key === 'all' ? {} : { tab: key });
+  const [params] = useSearchParams();
+  if (params.get('tab') === 'preferences') return <Navigate to="/settings/notifications" replace />;
+  if (params.get('tab') === 'messaging') return <Navigate to="/settings/signature" replace />;
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Notifications</Typography.Title><Typography.Text type="secondary">What needs your attention, and how you want to hear about it.</Typography.Text></div></header>
-      <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'all', label: 'Notifications', children: <Centre /> }, { key: 'preferences', label: 'How to tell me', children: <Preferences /> }, { key: 'messaging', label: 'Signature and time away', children: <MySettings /> }]} />
+      <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Notifications</Typography.Title><Typography.Text type="secondary">Alerts and mentions. Delivery preferences are in <Link to="/settings/notifications">Settings › Notifications</Link>.</Typography.Text></div></header>
+      <Centre />
     </div>
   );
 }

@@ -110,7 +110,7 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
             ...(!c.is_mine ? [{ key: 'hide', label: 'Hide from list', icon: <EyeInvisibleOutlined />, onClick: () => hide(c.id) }] : []),
             { key: 'color', label: 'Change color', onClick: () => setColorFor(c) },
             { type: 'divider' as const },
-            { key: 'settings', label: c.level === 'manage' ? 'Settings and sharing' : 'Calendar details', icon: <SettingOutlined />, onClick: () => navigate(`/calendar/settings?calendar=${c.id}`) },
+            { key: 'settings', label: c.level === 'manage' ? 'Settings and sharing' : 'Calendar details', icon: <SettingOutlined />, onClick: () => navigate(`/settings/calendar?tab=calendars&calendar=${c.id}`) },
           ] }}
         >
           <Button type="text" size="small" icon={<MoreOutlined />} aria-label={`Options for ${c.name}`} className="cal-rail-more" />
@@ -163,7 +163,7 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
           },
           {
             key: 'other', label: <span className="cal-rail-head">Other calendars</span>,
-            extra: <Tooltip title="Add or create calendars"><Button type="text" size="small" icon={<UserAddOutlined />} aria-label="Add or create calendars" onClick={(e) => { e.stopPropagation(); navigate('/calendar/settings?tab=calendars'); }} /></Tooltip>,
+            extra: <Tooltip title="Add or create calendars"><Button type="text" size="small" icon={<UserAddOutlined />} aria-label="Add or create calendars" onClick={(e) => { e.stopPropagation(); navigate('/settings/calendar?tab=add'); }} /></Tooltip>,
             children: <div className="cal-rail-cals">{others.map(calendarRow)}{others.length === 0 && <Typography.Text type="secondary" className="cal-note">Add a colleague above, or subscribe to a room, team or holiday calendar.</Typography.Text>}</div>,
           },
           {

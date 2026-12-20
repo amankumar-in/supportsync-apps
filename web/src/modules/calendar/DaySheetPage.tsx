@@ -86,7 +86,7 @@ function DaySheet() {
 
   return (
     <CalPage
-      title="Day sheet" subtitle={longDate(date)} wide back={`/calendar/day/${date}`}
+      title="Day sheet" subtitle={longDate(date)} wide
       extra={<>
         <Space.Compact>
           <Button icon={<LeftOutlined />} aria-label="Previous day" onClick={() => set({ date: addDays(date, -1) })} />

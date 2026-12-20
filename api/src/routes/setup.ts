@@ -399,6 +399,34 @@ export async function setupRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // ----- The signed-in person's own profile (Settings › Profile) -----
+  app.get('/api/me/profile', async (request) => {
+    const ctx = await requireMember(request);
+    const profile = ((ctx.membership.preferences ?? {}) as { profile?: Record<string, unknown> }).profile ?? {};
+    return { name: ctx.user.name, email: ctx.user.email, title: ctx.membership.title, credentials: ctx.membership.credentials, role: ctx.role.name, agency: ctx.agency.name,
+      preferred_name: profile.preferred_name ?? null, pronouns: profile.pronouns ?? null, phone: profile.phone ?? null, extension: profile.extension ?? null, languages_spoken: profile.languages_spoken ?? [] };
+  });
+  app.patch('/api/me/profile', async (request) => {
+    const ctx = await requireMember(request);
+    const text = (max: number) => z.string().trim().max(max).nullable().optional();
+    const body = z.object({
+      name: z.string().trim().min(2, 'Enter your full name.').max(120).optional(),
+      preferred_name: text(60), pronouns: text(40), phone: z.string().trim().regex(/^[0-9()+\-.\s]{7,25}$/, 'Enter a phone number.').nullable().optional().or(z.literal('').transform(() => null)), extension: text(10),
+      languages_spoken: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+    }).parse(request.body ?? {});
+    if (body.name && body.name !== ctx.user.name) {
+      await query(`update "user" set name = $2, updated_at = $3 where id = $1`, [ctx.user.id, body.name, now()]);
+      await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: body.name, action: 'update', summary: `Changed own name from ${ctx.user.name} to ${body.name}`, ip: ctx.ip });
+    }
+    const { name: _name, ...rest } = body;
+    void _name;
+    if (Object.keys(rest).length) {
+      const current = ((ctx.membership.preferences ?? {}) as { profile?: Record<string, unknown> }).profile ?? {};
+      await query(`update membership set preferences = preferences || jsonb_build_object('profile', $2::jsonb), updated_at = $3 where id = $1`, [ctx.membership.id, JSON.stringify({ ...current, ...rest }), now()]);
+    }
+    return { ok: true };
+  });
+
   /** Global search across the record types the person can see. */
   app.get<{ Querystring: { q?: string } }>('/api/search', async (request) => {
     const ctx = await requireMember(request);
