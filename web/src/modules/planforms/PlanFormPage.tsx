@@ -6,7 +6,7 @@
 import { ArrowLeftOutlined, CheckCircleFilled, ExclamationCircleFilled, FileDoneOutlined, PrinterOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
-import type { Dayjs } from 'dayjs';
+import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatDate, formatDateTime, agencyDay } from '../../lib/format';
@@ -356,7 +356,7 @@ export function PlanFormPage() {
         <Typography.Paragraph>SupportSync does not send this form for you. Send the final copy the way the plan asks ({v.form.channel}), then record it here. Each version is recorded as sent once.</Typography.Paragraph>
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item name="via" label="Sent through" initialValue="portal" rules={[{ required: true }]}><Select options={ROUTES} /></Form.Item>
-          <Form.Item name="sentAt" label="When" initialValue={agencyDay()} rules={[{ required: true, message: 'Enter when it was sent.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
+          <Form.Item name="sentAt" label="When" initialValue={dayjs()} rules={[{ required: true, message: 'Enter when it was sent.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
           <Form.Item name="reference" label="Confirmation or reference shown when sending" extra="For example the upload number the portal shows. Leave empty if there was none."><Input maxLength={200} /></Form.Item>
         </Form>
       </Modal>
@@ -366,7 +366,7 @@ export function PlanFormPage() {
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item name="reference" label="The plan’s confirmation number, or how the plan confirmed it" rules={[{ required: true, whitespace: true, message: 'Enter the confirmation number, or how the plan confirmed it.' }]}><Input maxLength={200} /></Form.Item>
-          <Form.Item name="at" label="When the plan confirmed" initialValue={agencyDay()} rules={[{ required: true, message: 'Enter when the plan confirmed.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
+          <Form.Item name="at" label="When the plan confirmed" initialValue={dayjs()} rules={[{ required: true, message: 'Enter when the plan confirmed.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
         </Form>
       </Modal>
 
