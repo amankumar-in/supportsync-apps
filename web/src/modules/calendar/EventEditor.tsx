@@ -40,7 +40,12 @@ interface Values {
 const asKind = (k: unknown): Kind => (['appointment', 'event', 'out_of_office', 'focus_time', 'blocked'].includes(String(k)) ? (k as Kind) : 'event');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function fromEvent(e: Record<string, any>, tz: string, myCalendar: string | null, me: string): Values {
+function fromEvent(raw: Record<string, any>, tz: string, myCalendar: string | null, me: string, defaultLength = 60): Values {
+  // An entry opened with no time (for example "Book appointment" on a case) starts at the next half hour and lasts the
+  // usual length, so it is never a zero-length entry that cannot be saved.
+  let e = raw;
+  if (!raw.all_day && !raw.start_at) { const half = 30 * 60_000; const start = new Date(Math.ceil((Date.now() + 60_000) / half) * half); e = { ...raw, start_at: start.toISOString(), end_at: raw.end_at ?? new Date(start.getTime() + defaultLength * 60_000).toISOString() }; }
+  else if (!raw.all_day && raw.start_at && !raw.end_at) e = { ...raw, end_at: new Date(new Date(raw.start_at).getTime() + defaultLength * 60_000).toISOString() };
   const allDay = Boolean(e.all_day);
   const startDay = allDay ? (e.start_date as Day | undefined) ?? dayOf(e.start_at ?? Date.now(), tz) : dayOf(e.start_at ?? Date.now(), tz);
   const endDay = allDay ? (e.end_date as Day | undefined) ?? startDay : dayOf(e.end_at ?? e.start_at ?? Date.now(), tz);
@@ -78,7 +83,7 @@ export function EventEditor({ target, onClose }: { target: EditorTarget; onClose
   const initial = useMemo<Values | null>(() => {
     if (!boot || !loaded) return null;
     const me = boot.me.id;
-    if ('draft' in target) return fromEvent(target.draft as Partial<CalEvent>, tz, boot.me.calendar_id, me);
+    if ('draft' in target) return fromEvent(target.draft as Partial<CalEvent>, tz, boot.me.calendar_id, me, boot.settings.default_duration ?? 60);
     if (!loaded.event) return null;
     const v = fromEvent({ ...loaded.event, rrule: loaded.series?.rrule ?? loaded.event.rrule }, tz, boot.me.calendar_id, me);
     if ('duplicate' in target && target.duplicate) { v.title = v.title ? `${v.title}` : ''; v.rrule = null; }

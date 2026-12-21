@@ -21,7 +21,7 @@ import '../../styles/members.css';
 
 interface Overview {
   member: { id: string; name: string; status: string; care_manager_id: string | null };
-  episode: null | { id: string; number: string; stage: string; engagement_status: string | null; care_manager_id: string | null; backup_care_manager_id: string | null; supervisor_id: string | null; enrolled_on: string | null; outreach_attempts: number; outreach_attempts_required: number | null; last_contact_on: string | null; next_contact_due: string | null; assessment_due: string | null; care_plan_due: string | null; populations: string[] };
+  episode: null | { id: string; number: string; stage: string; engagement_status: string | null; assessment_done?: string | null; care_plan_done?: string | null; care_manager_id: string | null; backup_care_manager_id: string | null; supervisor_id: string | null; enrolled_on: string | null; outreach_attempts: number; outreach_attempts_required: number | null; last_contact_on: string | null; next_contact_due: string | null; assessment_due: string | null; care_plan_due: string | null; populations: string[] };
   stages: Array<{ key: string; label: string; state: 'done' | 'current' | 'todo' }>;
   next: { stage: string; needs: string[] } | null;
   steps: Array<{ title: string; owner_id: string | null; due_date: string | null }>;
@@ -77,8 +77,8 @@ export function CaseOverview({ member }: { member: RecordRow }) {
                 {ep.enrolled_on && ['enrolled', 'closing', 'closed'].includes(ep.stage) && <><dt>Enrolled</dt><dd>{formatDate(ep.enrolled_on)}</dd></>}
                 <dt>Last reached</dt><dd>{ep.last_contact_on ? formatDate(ep.last_contact_on) : 'Not yet'}</dd>
                 {ep.next_contact_due && <><dt>Next contact due</dt><dd className={ep.next_contact_due < d.today ? 'cs-late' : ''}>{formatDate(ep.next_contact_due)}</dd></>}
-                {ep.assessment_due && <><dt>Assessment due</dt><dd>{formatDate(ep.assessment_due)}</dd></>}
-                {ep.care_plan_due && <><dt>Care plan due</dt><dd>{formatDate(ep.care_plan_due)}</dd></>}
+                {ep.assessment_done ? <><dt>Assessment done</dt><dd>{formatDate(ep.assessment_done)}</dd></> : ep.assessment_due && <><dt>Assessment due</dt><dd className={ep.assessment_due < d.today ? 'cs-late' : ''}>{formatDate(ep.assessment_due)}</dd></>}
+                {ep.care_plan_done ? <><dt>Care plan done</dt><dd>{formatDate(ep.care_plan_done)}</dd></> : ep.care_plan_due && <><dt>Care plan due</dt><dd className={ep.care_plan_due < d.today ? 'cs-late' : ''}>{formatDate(ep.care_plan_due)}</dd></>}
               </dl>
             </div>
             <div className="cs-card">
