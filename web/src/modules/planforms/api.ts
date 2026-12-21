@@ -20,6 +20,7 @@ export interface PlanFormView {
   acknowledged: { at: string; by: string | null; reference: string | null } | null;
   correction: { of: string; reason: string | null } | null;
   versions: VersionRow[]; history: Array<{ id: number; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null }>;
+  holds: Array<{ id: string; code: string; reason: string; clearsWhen: string; openedAt: string }>;
   review: { status: 'pending' | 'approved' | 'returned' | null; by: string | null; requestedBy: string | null; at: string | null; comment: string | null } | null;
   can: { edit: boolean; act: boolean; review: boolean };
 }
@@ -47,6 +48,9 @@ export const requestFormReview = (id: string, reviewerId?: string | null) => api
 export const decideFormReview = (id: string, decision: 'approved' | 'returned', comment?: string | null) => api<PlanFormView>(`/api/plan-forms/${id}/review/decide`, { json: { decision, comment: comment ?? null } });
 export interface AssessmentSource { source: 'plan' | 'agency'; planName: string | null; episodeId: string | null; forms: Array<{ id: string; title: string }>; done: { id: string; number: string } | null }
 export const getAssessmentSource = (subject: Subject) => api<AssessmentSource>(`/api/assessment-source?${new URLSearchParams(Object.entries(subject).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString()}`);
+export const clearFormHold = (holdId: string, how: string) => api<PlanFormView>(`/api/plan-forms/holds/${holdId}/clear`, { json: { how } });
+export interface CaseHold { id: string; formId: string; formTitle: string; code: string; reason: string; clearsWhen: string; owner: string | null; openedAt: string; days: number; cleared: { at: string; by: string | null; how: string | null } | null }
+export const getCaseHolds = (episodeId: string) => api<{ holds: CaseHold[] }>(`/api/episodes/${episodeId}/form-holds`);
 export const correctForm = (id: string, reason: string) => api<{ id: string; created: boolean }>(`/api/plan-forms/${id}/correct`, { json: { reason } });
 export const sendForm = (id: string, body: { via: string; reference?: string | null; sentAt?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/send`, { json: body });
 export const acknowledgeForm = (id: string, body: { reference: string; at?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/acknowledge`, { json: body });

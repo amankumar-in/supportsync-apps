@@ -69,3 +69,4 @@
 .cs-auth-history summary { cursor: pointer; color: var(--ant-color-text-secondary); margin-bottom: 6px; }
 .cs-auth-alert { margin-bottom: 12px; }
 @media (max-width: 767px) { .cs-auth-list li { grid-template-columns: auto minmax(0, 1fr); } .cs-auth-list li > a { grid-column: 2; } .cs-auth-facts { grid-template-columns: 1fr; } }
+.cs-forms:empty { display: none; }

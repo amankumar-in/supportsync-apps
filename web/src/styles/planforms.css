@@ -63,3 +63,11 @@ input.pf-input { white-space: nowrap; }
 @media (max-width: 1199px) { .pf-columns { grid-template-columns: 1fr; } .pf-side { position: static; max-height: none; } .pf-scroll { max-height: 75vh; } }
 @media (max-width: 767px) { .pf-scroll { padding: 6px; } .pf-option { flex-direction: column; } .pf-option-act { justify-content: flex-start; } }
 .pf-blank { display: grid; gap: 4px; justify-items: start; }
+
+/* Form holds on a case. */
+.pf-holds { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.pf-hold { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--ant-color-border-secondary); }
+.pf-hold:first-child { border-top: 0; padding-top: 0; }
+.pf-hold-main { display: grid; gap: 2px; min-width: 0; }
+.pf-holds-past .ant-collapse-header { padding-inline: 0 !important; }
+.pf-holds-past .ant-collapse-content-box { padding-inline: 0 !important; }

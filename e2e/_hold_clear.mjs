@@ -1,0 +1,11 @@
+import { chromium } from 'playwright';
+const base = 'http://localhost:5183'; const [formId] = process.argv.slice(2);
+const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1440, height: 1000 } }); p.setDefaultTimeout(25000);
+await p.goto(base + '/sign-in'); await p.getByLabel('Work email').fill(process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password').fill(process.env.SEED_ADMIN_PASSWORD);
+await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'));
+await p.goto(`${base}/plan-forms/${formId}`); await p.getByRole('button', { name: 'Clear the hold' }).first().click();
+const dlg = p.getByRole('dialog', { name: 'Clear the hold' }); await dlg.getByLabel('How was the cause resolved?').fill('Fictional: the referral had the wrong year; corrected it from the member’s ID.');
+await p.screenshot({ path: 'shots/_hold_clear.png' });
+await dlg.getByRole('button', { name: 'Clear the hold' }).click(); await p.getByText('The hold is cleared.').waitFor();
+console.log('hold alerts left:', await p.locator('.pf-alert', { hasText: 'This form is on hold' }).count());
+await Promise.race([b.close(), new Promise((r) => setTimeout(r, 3000))]); process.exit(0);

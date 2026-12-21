@@ -16,9 +16,9 @@ import { errorText, fetchBytes, saveBytes, uploadFile } from '../documents/api';
 import { PdfPages, type PageInfo } from '../documents/PdfPages';
 import '../../styles/documents.css';
 import '../../styles/planforms.css';
-import { acknowledgeForm, bringInCarePlan, cancelForm, correctForm, decideFormReview, finalizeForm, requestFormReview, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
+import { acknowledgeForm, bringInCarePlan, cancelForm, clearFormHold, correctForm, decideFormReview, finalizeForm, requestFormReview, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
 
-type Dialog = null | 'finalize' | 'send' | 'confirm' | 'correct' | 'cancel' | 'review' | 'return';
+type Dialog = null | 'finalize' | 'send' | 'confirm' | 'correct' | 'cancel' | 'review' | 'return' | { hold: string };
 const clean = (label: string) => label.replace(/\*/g, '').replace(/:\s*$/, '').trim();
 const TIED: Record<string, string> = { SUD_PART2: 'substance use disorder treatment information', HOUSING: 'housing information' };
 const STEP = { draft: 0, finalized: 1, sent: 2, acknowledged: 3, superseded: 1, cancelled: 0 } as const;
@@ -215,6 +215,10 @@ export function PlanFormPage() {
       {v.status === 'draft' && v.review?.status === 'pending' && <Alert className="pf-alert" type="info" showIcon title={v.can.review ? 'This assessment is waiting for your review' : 'Waiting for the reviewer'} description={v.can.review ? `${v.review.requestedBy ?? 'A colleague'} sent it. Read every page, then approve it or return it with what needs to change.` : 'The form cannot be changed until the reviewer approves it or returns it.'} />}
       {v.status === 'draft' && v.review?.status === 'returned' && <Alert className="pf-alert" type="warning" showIcon title={`Returned for changes${v.review.by ? ` by ${v.review.by}` : ''}`} description={v.review.comment} />}
       {v.status === 'draft' && v.review?.status === 'approved' && <Alert className="pf-alert" type="success" showIcon title={`Approved${v.review.by ? ` by ${v.review.by}` : ''}${v.review.at ? ` on ${formatDateTime(v.review.at)}` : ''}`} description="Print it, have it signed where it asks, then finalize with the signed copy. Changing the form now sends it back for review." />}
+      {v.status === 'draft' && v.holds.map((h) => (
+        <Alert key={h.id} className="pf-alert" type="warning" showIcon title="This form is on hold" description={<>{h.reason} <strong>What will clear it:</strong> {h.clearsWhen} Only this form is held; notes, tasks, outreach and other forms carry on.</>}
+          action={v.can.act ? <Button size="small" onClick={() => { setProblem(null); setDialog({ hold: h.id }); }}>Clear the hold</Button> : undefined} />
+      ))}
       {v.status === 'superseded' && <Alert className="pf-alert" type="warning" showIcon title="This version was replaced by a correction" description="It is kept as it was. Open the current version from the list beside the form." />}
       {v.correction && <Alert className="pf-alert" type="info" showIcon title={`This version corrects version ${v.version - 1}`} description={v.correction.reason} action={<Button size="small" onClick={() => navigate(`/plan-forms/${v.correction!.of}`)}>Open that version</Button>} />}
 
@@ -390,6 +394,15 @@ export function PlanFormPage() {
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item name="comment" label="What needs to change" rules={[{ required: true, whitespace: true, message: 'Say what needs to change.' }]}><Input.TextArea rows={3} maxLength={2000} showCount /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal open={typeof dialog === 'object' && dialog !== null} title="Clear the hold" okText="Clear the hold" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { how: string }) => run('The hold is cleared.', () => clearFormHold((dialog as { hold: string }).hold, values.how).then(set)))}>
+        {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
+        <Typography.Paragraph>Only a person clears a hold. It is recorded with your name and the time, and it is refused while the cause is still there.</Typography.Paragraph>
+        <Form form={form} layout="vertical" requiredMark={false}>
+          <Form.Item name="how" label="How was the cause resolved?" rules={[{ required: true, whitespace: true, message: 'Say how the cause was resolved.' }]}><Input.TextArea rows={3} maxLength={1000} showCount /></Form.Item>
         </Form>
       </Modal>
 

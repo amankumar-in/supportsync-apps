@@ -170,6 +170,27 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect(b.todo.find((t) => /Date of Birth/.test(t.label))).toMatchObject({ kind: 'conflict' });
     await forms.save(intake, id, { text: await requiredEntries(id) });
     await expect(forms.finalize(intake, id, { statement: true })).rejects.toThrow(/Records disagree.*Date of Birth/);
+
+    // The disagreement puts this one form on hold: its reason and what clears it are on record, with one task for a named person.
+    const held = (await forms.view(intake, id)).holds;
+    expect(held).toEqual([expect.objectContaining({ code: 'conflicting_facts', reason: expect.stringMatching(/Records disagree about: .*Date of Birth/), clearsWhen: expect.stringMatching(/Correct the record/) })]);
+    await forms.save(intake, id, { text: {} });
+    const tasks = await db.query<{ subject: string; source: string; assignee_id: string; description: string }>(`select subject, source, assignee_id, description from o_task where agency_id = $1 and source_key = $2`, [intake.agency.id, `form_hold:${id}:conflicting_facts`]);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ source: 'Form hold', assignee_id: intake.user.id });
+    expect(tasks[0]!.description).toMatch(/Only this form is held/);
+    // It cannot be cleared while the records still disagree, or without saying how it was resolved.
+    await expect(forms.clearHold(intake, held[0]!.id, 'Looked at it')).rejects.toThrow(/cause is still there/);
+    await engine.updateRecord(intake, 'referral', clash.referral.id, { person_dob: clash.member.date_of_birth }, { system: true });
+    await expect(forms.clearHold(intake, held[0]!.id, '  ')).rejects.toThrow(/Say how the cause was resolved/);
+    // Correcting the record is not enough by itself: a person clears the hold.
+    await expect(forms.finalize(intake, id, { statement: true })).rejects.toThrow(/This form is on hold.*clear the hold/);
+    const cleared = await forms.clearHold(intake, held[0]!.id, 'The referral had the wrong year. Checked against the member’s ID and corrected the referral.');
+    expect(cleared.holds).toEqual([]);
+    expect((await db.query<{ status: string }>(`select status from o_task where agency_id = $1 and source_key = $2`, [intake.agency.id, `form_hold:${id}:conflicting_facts`]))[0]!.status).toBe('done');
+    const [row] = await db.query<{ cleared_by_name: string; cleared_how: string }>(`select cleared_by_name, cleared_how from form_hold where id = $1`, [held[0]!.id]);
+    expect(row).toMatchObject({ cleared_by_name: 'Ida Intake', cleared_how: expect.stringMatching(/wrong year/) });
+    expect((await forms.finalize(intake, id, { statement: true })).status).toBe('finalized');
   });
 
   it('takes from the screen only what a person may enter, and credits each attested tick to its person', async () => {

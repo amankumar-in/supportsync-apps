@@ -20,6 +20,7 @@ import { notify } from '../messaging/notify.js';
 import { blank, editionChecks, storeBlank, storedBlanks } from './blanks.js';
 import { ab133Criteria, loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
 import { fromCarePlan } from './careplan.js';
+import { clearHold as clearFormHold, holdReasons, holdsForEpisode, openHolds, syncHolds, type HoldRow } from './holds.js';
 import { internal } from './internal.js';
 import { closeReview, createTask, openReview } from '../clinical/common.js';
 import { recordConsent } from '../clinical/consents.js';
@@ -267,6 +268,7 @@ export async function view(ctx: Ctx, id: string) {
     sent: record.sent_at ? { at: record.sent_at, by: names.get(String(record.sent_by)) ?? null, via: record.sent_via, reference: record.sent_reference, acknowledgeBy: record.acknowledge_by, late: !record.acknowledged_at && Boolean(record.acknowledge_by) && String(record.acknowledge_by).slice(0, 10) < today } : null,
     acknowledged: record.acknowledged_at ? { at: record.acknowledged_at, by: names.get(String(record.acknowledged_by)) ?? null, reference: record.ack_reference } : null,
     review: needsReview(form) ? { status: (record.review_status as string | null) ?? null, by: reviewNames.get(String(record.reviewed_by)) ?? null, requestedBy: reviewNames.get(String(record.review_requested_by)) ?? null, at: record.reviewed_at ?? null, comment: record.review_comment ?? null } : null,
+    holds: (await openHolds(String(record.id))).map((h) => ({ id: h.id, code: h.code, reason: h.reason, clearsWhen: h.clears_when, openedAt: h.opened_at })),
     correction: record.correction_of_id ? { of: record.correction_of_id, reason: record.correction_reason } : null,
     versions: versions.map(summary), history: story(await recordHistory(ctx, 'plan_form', id) as unknown as HistoryRow[]),
     can: { edit: ctx.can('plan_form.edit') && draft && record.review_status !== 'pending', act: ctx.can('plan_form.edit'), review: ctx.can('notes.cosign') && record.review_status === 'pending' && record.review_requested_by !== ctx.user.id },
@@ -310,6 +312,7 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
   // An approval covers what the reviewer read. Changing the form afterwards means it is reviewed again.
   const review = changed && record.review_status === 'approved' ? { review_status: null, reviewed_by: null, reviewed_at: null, review_comment: null } : {};
   await updateRecord(ctx, 'plan_form', id, internal({ entries: next, ...review, ...ties(subject, record) }), changed && record.review_status === 'approved' ? { reason: 'Changed after approval: review needed again' } : {});
+  await syncHolds(ctx, record, form, subject, holdReasons(subject, form, state.todo.filter((t) => t.kind === 'conflict')));
   return view(ctx, id);
 }
 
@@ -363,6 +366,25 @@ export async function decideReview(ctx: Ctx, id: string, decision: 'approved' | 
     await createTask(ctx, { subject: `Assessment returned for changes: ${form.title}`, description: comment ?? null, assignee_id: String(record.review_requested_by ?? record.created_by), member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:plan_form:${id}` });
   }
   return view(ctx, id);
+}
+
+/** A person clears a hold on a form, saying how its cause was resolved. Refused while the cause is still there. */
+export async function clearHold(ctx: Ctx, holdId: string, how: string) {
+  need(ctx, 'edit');
+  const [row] = await query<{ plan_form_id: string }>(`select plan_form_id from form_hold where id = $1 and agency_id = $2`, [holdId, ctx.agency.id]);
+  if (!row) throw badRequest('That hold was not found.');
+  const { record, form, subject } = await load(ctx, row.plan_form_id);
+  const stillThere = async (hold: HoldRow) => holdReasons(subject, form, compute(form, subject, entriesOf(record)).todo.filter((t) => t.kind === 'conflict')).some((r) => r.code === hold.code);
+  await clearFormHold(ctx, holdId, how, stillThere);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'plan_form.hold_cleared', object: 'plan_form', recordId: String(record.id), recordLabel: String(record.number), summary: `Hold cleared: ${how.trim().slice(0, 300)}`, ip: ctx.ip });
+  return view(ctx, row.plan_form_id);
+}
+
+/** The holds on a case's forms, open and cleared. */
+export async function caseHolds(ctx: Ctx, episodeId: string) {
+  need(ctx, 'view');
+  await getRecord(ctx, 'episode', episodeId);
+  return { holds: await holdsForEpisode(ctx.agency.id, episodeId) };
 }
 
 /** The filled PDF: made now for a draft, the stored final copy otherwise. */
@@ -424,6 +446,8 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
   need(ctx, 'edit');
   const { record, set, form, subject } = await load(ctx, id);
   if (record.status !== 'draft') throw conflict('This form is already final.');
+  // What holds this form is put on record, with a task for a named person, before anything is refused.
+  await syncHolds(ctx, record, form, subject, holdReasons(subject, form, compute(form, subject, entriesOf(record)).todo.filter((t) => t.kind === 'conflict')));
   const no = refusal(subject, form);
   if (no) throw conflict(no);
   if (needsReview(form) && record.review_status !== 'approved') throw conflict(record.review_status === 'pending' ? 'This assessment is waiting for its reviewer. It can be finalized once it is approved.' : record.review_status === 'returned' ? 'The reviewer returned this assessment. Make the changes and send it for review again.' : 'A second person reviews the assessment before it is signed. Send it for review first.');
@@ -431,6 +455,9 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
   const state = compute(form, subject, entriesOf(record));
   const conflicts = state.todo.filter((t) => t.kind === 'conflict');
   if (conflicts.length) throw conflict(`Records disagree and the form is on hold: ${conflicts.map((t) => t.label).join(', ')}. Correct the records first.`);
+  // A hold is cleared by a person, who says how its cause was resolved. Correcting the record alone does not clear it.
+  const held = await openHolds(String(record.id));
+  if (held.length) throw conflict(`This form is on hold: ${held[0]!.reason} Once that is resolved, clear the hold on this form and say how it was resolved.`);
   const hasSignature = needsSignedCopy(form);
   const missing = state.todo.filter((t) => t.kind !== 'conflict');
   // On a signed copy a person may have completed a blank by hand, so missing facts are theirs to accept; on a copy
