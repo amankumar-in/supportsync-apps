@@ -10,6 +10,8 @@ await runMigrations();
 const app = await buildApp({ logger: true });
 await syncObjectTables();
 await syncRolePermissions();
+// Agencies with no appointment type get the starter set (a failure here never stops the server from starting).
+await import('./modules/scheduling/starter.js').then((m) => m.ensureStarterAppointmentTypes()).catch((error: unknown) => app.log.error(error, 'Starter appointment types could not be made'));
 startClockSync(app.log);
 
 const shutdown = async () => {

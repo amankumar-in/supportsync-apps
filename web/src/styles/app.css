@@ -596,3 +596,8 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 }
 
 .ss-activity-contact { display: grid; gap: 8px; justify-items: start; padding: 4px 0 8px; }
+
+/* Empty lists say so in words. No illustration: an empty panel is not a picture. */
+.ant-empty .ant-empty-image { display: none; }
+.ant-empty { margin-block: 12px; }
+.ant-empty .ant-empty-description { color: var(--ant-color-text-secondary); }

@@ -1,0 +1,1 @@
+export default async ({ ok }) => { const r = await ok('POST', '/api/o/appointment_type/query', { pageSize: 50 }); console.log('types on live:', r.records.length, r.records.map((t) => `${t.name}(${t.status})`).join(', ')); };

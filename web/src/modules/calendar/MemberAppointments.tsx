@@ -2,7 +2,8 @@
 // across staff and sites the person may see, with booking from the record.
 import { CalendarOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Empty, Segmented, Skeleton, Space, Statistic, Table, Typography } from 'antd';
+import { Alert, Button, Empty, Segmented, Skeleton, Space, Table, Typography } from 'antd';
+import { StatLine } from '../clinical/shared';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useMeta } from '../../lib/meta';
@@ -44,9 +45,7 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
   return (
     <div className="cal-member-tab">
       <Space wrap className="cal-member-tab-head">
-        <Statistic title="Completed" value={data!.counts.completed} />
-        <Statistic title="No-shows" value={data!.counts.no_show} />
-        <Statistic title="Cancelled" value={data!.counts.cancelled} suffix={data!.counts.late_cancel ? <Typography.Text type="secondary">({data!.counts.late_cancel} late)</Typography.Text> : null} />
+        <StatLine items={[{ label: 'completed', value: data!.counts.completed }, { label: 'no-shows', value: data!.counts.no_show, tone: data!.counts.no_show ? 'warn' : undefined }, { label: data!.counts.late_cancel ? `cancelled (${data!.counts.late_cancel} late)` : 'cancelled', value: data!.counts.cancelled }]} />
         <span className="ss-toolbar-spacer" />
         <Segmented value={which} onChange={(w) => setWhich(w as 'upcoming' | 'past')} options={[{ value: 'upcoming', label: `Upcoming (${data!.upcoming.length})` }, { value: 'past', label: `Past (${data!.past.length})` }]} />
         {boot?.permissions.calendar_event.create && <Button type="primary" icon={<PlusOutlined />} onClick={() => host.newEntry({ kind: 'appointment', member_id: memberId, episode_id: episode?.id as string | undefined, _memberName: member?._name ?? (episode?._labels as Record<string, string> | undefined)?.member_id } as never)}>Book appointment</Button>}

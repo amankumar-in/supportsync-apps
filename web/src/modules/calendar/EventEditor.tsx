@@ -296,6 +296,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
             <Select
               className="ss-full" allowClear placeholder="Choose a type" value={v.appointment_type_id ?? undefined} showSearch={{ optionFilterProp: 'label' }} aria-label="Appointment type"
               options={types.map((t) => ({ value: t.id, label: `${t.name} · ${t.default_duration} min` }))}
+              notFoundContent="No appointment types yet. An administrator adds them under Calendar, Settings."
               onChange={(id) => {
                 const t = id ? typeById.get(id) : undefined;
                 const end = t ? new Date(startAt.getTime() + t.default_duration * 60000) : endAt;
