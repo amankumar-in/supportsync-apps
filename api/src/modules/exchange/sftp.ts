@@ -112,11 +112,13 @@ export async function testConnection(ctx: Ctx, id: string): Promise<{ ok: boolea
 export async function pullFiles(ctx: Ctx, connection: RecordRow, options: { nameContains?: string | null } = {}): Promise<Array<{ name: string; remotePath: string; data: Buffer }>> {
   const folder = String(connection.inbound_folder ?? '').trim();
   if (!folder) throw badRequest('This connection has no folder to collect files from. Add the folder the plan puts files in.');
-  const already = new Set((await query<{ remote_path: string }>(`select remote_path from o_exchange_file where agency_id = $1 and payer_id = $2 and direction = 'inbound' and remote_path is not null`, [ctx.agency.id, connection.payer_id])).map((r) => r.remote_path));
+  const already = new Set((await query<{ remote_path: string }>(
+    `select remote_path from o_exchange_file where agency_id = $1 and payer_id = $2 and direction = 'inbound' and remote_path is not null
+     union select reference from edi_transfer where agency_id = $1 and connection_id = $3 and direction = 'in' and reference is not null`, [ctx.agency.id, connection.payer_id, connection.id]).catch(() => [])).map((r) => r.remote_path));
   const files = await withTransfer(connection, async (t) => {
     const out: Array<{ name: string; remotePath: string; data: Buffer }> = [];
     for (const f of (await t.list(folder)).sort((a, b) => a.modifiedAt - b.modifiedAt)) {
-      if (!/\.(csv|xlsx|txt)$/i.test(f.name)) continue;
+      if (!/\.(csv|xlsx|txt|x12|edi|dat|835|999|277|834|278|271)$/i.test(f.name)) continue;
       if (options.nameContains && !f.name.toLowerCase().includes(options.nameContains.toLowerCase())) continue;
       const remotePath = `${remoteJoin(folder, f.name)}#${f.size}-${f.modifiedAt}`;
       if (already.has(remotePath)) continue;

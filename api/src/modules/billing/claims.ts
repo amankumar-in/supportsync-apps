@@ -328,17 +328,21 @@ export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: 
 
 export async function envelope(ctx: Ctx, payer: Row, provider: ClaimDoc['billingProvider'], providerRow: Row | null, batchReference: string, count: number): Promise<InterchangeOptions> {
   const edi = billingSettings(ctx).edi;
-  const senderId = edi.senderId ?? (providerRow?.submitter_id as string) ?? null;
-  const receiverId = (payer.edi_receiver_id as string) ?? (payer.payer_id as string) ?? null;
+  // The payer's trading partner connection, when there is one, sets the envelope (IDs, qualifiers, test or production).
+  const { partnerFor } = await import('../edi/adapter.js');
+  const partner = payer.id ? await partnerFor(ctx, String(payer.id), '837p') : null;
+  const senderId = partner?.envelope.senderId || edi.senderId || (providerRow?.submitter_id as string) || null;
+  const receiverId = partner?.envelope.receiverId || (payer.edi_receiver_id as string) || (payer.payer_id as string) || null;
   if (!senderId) throw badRequest('Enter your sender ID (the one the payer or clearinghouse gave you) in billing settings before making an electronic file.');
   if (!receiverId) throw badRequest(`${payer.name} has no receiver ID or payer ID for electronic claims.`);
   const firstSet = await nextControl(ctx.agency.id, 'edi_set');
   for (let i = 1; i < count; i++) await nextControl(ctx.agency.id, 'edi_set');
   return {
-    senderId, senderQualifier: edi.senderQualifier, receiverId, receiverQualifier: 'ZZ', submitterName: edi.submitterName ?? provider.name, submitterId: edi.submitterId ?? senderId,
+    senderId, senderQualifier: partner?.envelope.senderQualifier || edi.senderQualifier, receiverId, receiverQualifier: partner?.envelope.receiverQualifier || 'ZZ',
+    ...(partner?.envelope.applicationReceiver ? { applicationReceiver: partner.envelope.applicationReceiver } : {}), submitterName: edi.submitterName ?? provider.name, submitterId: edi.submitterId ?? senderId,
     contactName: edi.contactName ?? provider.contactName ?? null, contactPhone: edi.contactPhone ?? provider.phone ?? null, contactEmail: edi.contactEmail, receiverName: String(payer.name),
     interchangeControl: await nextControl(ctx.agency.id, 'edi_interchange'), groupControl: await nextControl(ctx.agency.id, 'edi_group'), firstSetControl: firstSet,
-    usage: edi.usageIndicator === 'P' && !payer.edi_test_mode ? 'P' : 'T', date: today(ctx), time: clockTime(ctx), batchReference,
+    usage: partner ? partner.envelope.usage : edi.usageIndicator === 'P' && !payer.edi_test_mode ? 'P' : 'T', date: today(ctx), time: clockTime(ctx), batchReference,
   };
 }
 
@@ -441,6 +445,17 @@ async function markSent(ctx: Ctx, submissions: Row[], extra: Row = {}, test = fa
   }
 }
 
+async function partnerTransport(ctx: Ctx, payerId: string) {
+  const { partnerFor, readiness, sendFile } = await import('../edi/adapter.js');
+  const partner = payerId ? await partnerFor(ctx, payerId, '837p') : null;
+  const gaps = readiness(partner, '837p');
+  return {
+    key: 'download' as const, label: 'Trading partner connection',
+    ready: () => (gaps.length ? { ok: false, message: `The payer’s connection is not ready: ${gaps.join('; ')}.` } : { ok: true, message: 'Ready.' }),
+    send: async (file: { name: string; text: string }) => { const r = await sendFile(ctx, payerId, '837p', { name: file.name, text: file.text }); return { ok: r.ok, reference: r.reference, message: r.message, response: r.response }; },
+  };
+}
+
 /** Sends a prepared batch, or records that a person uploaded it. The same file is never sent twice. */
 export async function transmitBatch(ctx: Ctx, batchId: string, input: { reference?: string } = {}): Promise<{ batch: RecordRow; results: Array<{ file: string; ok: boolean; message: string }> }> {
   const batch = await get(ctx, 'billing_batch', batchId);
@@ -450,7 +465,8 @@ export async function transmitBatch(ctx: Ctx, batchId: string, input: { referenc
   const same = await rows(ctx, 'billing_batch', `t.file_sha256 = $2 and t.id <> $3 and t.status in ('transmitted', 'acknowledged')`, [batch.file_sha256, batchId], 'limit 1');
   if (same[0]) throw conflict(`This exact file was already sent as batch ${same[0].number}.`);
   const submissions = await rows(ctx, 'claim_submission', 't.batch_record_id = $2', [batchId], 'order by t.number asc');
-  const transport = transportFor(String(batch.transport ?? 'download'));
+  // "partner": the payer's own trading partner connection decides the route (direct SFTP, Availity mailbox, ...).
+  const transport = batch.transport === 'partner' ? await partnerTransport(ctx, String(batch.payer_id ?? '')) : transportFor(String(batch.transport ?? 'download'));
   const readiness = transport.ready();
   if (!readiness.ok) throw badRequest(readiness.message);
   const usage = batch.usage_indicator === 'Production' ? 'P' : 'T';

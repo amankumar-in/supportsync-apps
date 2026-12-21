@@ -4,7 +4,7 @@
 import { badRequest } from '../lib/errors.js';
 import { definePicklist, defineObject } from '../platform/registry.js';
 import '../modules/exchange/tables.js';
-import { area, bool, date, datetime, json, num, pick, ref, text, user } from './helpers.js';
+import { area, bool, date, datetime, json, multi, num, pick, ref, text, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
@@ -76,29 +76,42 @@ defineObject({
 });
 
 defineObject({
-  key: 'exchange_connection', label: 'File connection', plural: 'File connections', group: 'exchange', icon: 'cloud-server', hidden: true, route: '/exchange',
-  description: 'A secure file transfer (SFTP) address a plan gave the agency. Passwords and keys are never stored here: only the name of the server setting that holds them.',
+  key: 'exchange_connection', label: 'Trading partner connection', plural: 'Trading partner connections', group: 'exchange', icon: 'cloud-server', hidden: true, route: '/exchange',
+  description: 'How the agency exchanges X12 and plan files with one payer: directly (secure file transfer or real-time HTTPS) as the main route, or through an optional clearinghouse. The envelope IDs and the payer’s companion-guide rules are setup, not code. Passwords and keys are never stored here: only the name of the server setting that holds them.',
   nameField: 'name',
   fields: [
     text('name', 'Name', { required: true, searchable: true }), ref('payer_id', 'Plan', 'payer', { required: true }), pick('status', 'Status', 'active_status', { default: 'active' }),
-    text('host', 'Server address', { required: true, maxLength: 255 }), num('port', 'Port', { default: 22, min: 1, max: 65535 }), text('username', 'User name', { required: true, maxLength: 120 }),
+    pick('route', 'How files travel', 'edi_route', { default: 'sftp', required: true }), multi('transactions', 'Used for', 'edi_transaction', { help: 'The transactions this connection carries. A payer can use one connection for everything or one per transaction.' }),
+    text('submitter_id', 'Our ID with this payer (ISA06 and GS02)', { maxLength: 15 }), pick('submitter_qualifier', 'Our ID type (ISA05)', 'x12_id_qualifier', { default: 'ZZ' }),
+    text('receiver_id', 'Payer’s ID (ISA08)', { maxLength: 15 }), pick('receiver_qualifier', 'Payer’s ID type (ISA07)', 'x12_id_qualifier', { default: 'ZZ' }), text('application_receiver', 'Payer’s application ID (GS03), if different', { maxLength: 15 }),
+    pick('usage', 'Test or production files (ISA15)', 'x12_usage', { default: 'T', required: true, help: 'Stays Test until the payer confirms certification for each transaction.' }),
+    text('endpoint_url', 'Real-time web address (CAQH CORE)', { maxLength: 400, help: 'For real-time eligibility (270/271), claim status (276/277) or authorization (278) over HTTPS.' }),
+    text('companion_guide', 'Companion guide (name, version, date)', { maxLength: 250 }), date('agreement_signed_on', 'Trading partner agreement signed'), multi('certified', 'Certified for production', 'edi_transaction'),
+    text('host', 'Server address', { maxLength: 255 }), num('port', 'Port', { default: 22, min: 1, max: 65535 }), text('username', 'User name', { maxLength: 120 }),
     pick('auth', 'Signs in with', 'exchange_sftp_auth', { default: 'password', required: true }),
-    text('secret_name', 'Name of the server setting that holds the password or key', { required: true, help: 'Starts with EXCHANGE_SFTP_. The value itself is set on the server by SupportSync staff and is never shown or stored here.' }),
+    text('secret_name', 'Name of the server setting that holds the password or key', { help: 'Starts with EXCHANGE_SFTP_. The value itself is set on the server by SupportSync staff and is never shown or stored here.' }),
     text('host_fingerprint', 'Server fingerprint (SHA-256)', { help: 'Given by the plan. When filled in, the connection is refused if the server shows a different fingerprint.' }),
     text('inbound_folder', 'Folder the plan puts files in', { maxLength: 400 }), text('outbound_folder', 'Folder for files you send', { maxLength: 400 }),
     datetime('last_tested_at', 'Last tested', { readOnly: true }), bool('last_test_ok', 'Last test worked', { readOnly: true }), text('last_test_message', 'Last test result', { readOnly: true }),
     datetime('last_pull_at', 'Last checked for files', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Connection', columns: 2, fields: ['name', 'payer_id', 'status', 'host', 'port', 'username', 'auth', 'secret_name', 'host_fingerprint', 'inbound_folder', 'outbound_folder', 'notes'] },
+    { key: 'main', label: 'Connection', columns: 2, fields: ['name', 'payer_id', 'status', 'route', 'transactions', 'usage', 'agreement_signed_on', 'certified', 'companion_guide'] },
+    { key: 'envelope', label: 'Envelope IDs', columns: 3, fields: ['submitter_id', 'submitter_qualifier', 'receiver_id', 'receiver_qualifier', 'application_receiver'] },
+    { key: 'transfer', label: 'Where files go', columns: 2, fields: ['host', 'port', 'username', 'auth', 'secret_name', 'host_fingerprint', 'inbound_folder', 'outbound_folder', 'endpoint_url', 'notes'] },
     { key: 'test', label: 'Last test', columns: 3, fields: ['last_tested_at', 'last_test_ok', 'last_test_message', 'last_pull_at'] },
   ],
   listColumns: ['name', 'payer_id', 'host', 'username', 'status', 'last_tested_at', 'last_test_ok'],
   hooks: {
     beforeSave: (_ctx, next, existing) => {
       const secret = (next.secret_name ?? existing?.secret_name) as string | undefined;
-      if (secret !== undefined && !SECRET_NAME.test(String(secret))) throw badRequest('The server setting name must start with EXCHANGE_SFTP_ and use capital letters, numbers and underscores only. Enter the name, never the password itself.');
+      if (secret !== undefined && secret !== null && secret !== '' && !SECRET_NAME.test(String(secret))) throw badRequest('The server setting name must start with EXCHANGE_SFTP_ and use capital letters, numbers and underscores only. Enter the name, never the password itself.');
+      const route = String(next.route ?? existing?.route ?? 'sftp');
       const host = String((next.host ?? existing?.host) ?? '');
+      if (['sftp', 'availity'].includes(route) && (!host || !(next.username ?? existing?.username) || !secret)) throw badRequest('A secure file transfer connection needs the server address, the user name and the name of the server setting that holds the password or key.');
+      if (route === 'core' && !(next.endpoint_url ?? existing?.endpoint_url)) throw badRequest('A real-time connection needs the payer’s web address.');
+      const usage = String(next.usage ?? existing?.usage ?? 'T');
+      if (usage === 'P' && !(next.agreement_signed_on ?? existing?.agreement_signed_on)) throw badRequest('Production files need the trading partner agreement date. Until the payer signs it and certifies testing, keep Test.');
       if (host && !/^[A-Za-z0-9.-]{1,255}$/.test(host)) throw badRequest('Enter the server address without sftp:// and without a folder, for example sftp.plan.example.');
     },
   },

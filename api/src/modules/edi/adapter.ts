@@ -1,0 +1,162 @@
+// One adapter for every electronic exchange with a payer (docs/research/edi-direct-connections.md). The route for each
+// payer and transaction is setup on its trading partner connection, so adding a plan is configuration, not code:
+//   - sftp      Direct secure file transfer with the payer (the main route; CenCal offers SFTP and HTTPS).
+//   - core      Direct real-time HTTPS in the CAQH CORE envelope (CenCal's 270/271 and 276/277).
+//   - stedi     Stedi clearinghouse, optional.
+//   - availity  Availity clearinghouse, optional (its EDI mailbox is secure file transfer with Availity's folders).
+//   - manual    A person uploads the file on the payer's portal and records it.
+// Envelope IDs (ISA06/ISA08/GS02/GS03, qualifiers, ISA15) come from the connection. Nothing leaves without a person
+// asking for it, and every file is kept with its SHA-256 so the same file is never sent twice.
+import { createHash } from 'node:crypto';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest } from '../../lib/errors.js';
+import { getRecord } from '../../platform/engine.js';
+import type { RecordRow } from '../../platform/types.js';
+import { pullFiles, pushFile } from '../exchange/sftp.js';
+import './tables.js';
+
+export type EdiTransaction = '270' | '276' | '278' | '837p' | '837i' | 'ack' | '835' | '834' | 'mif' | 'rtf';
+export type EdiRoute = 'sftp' | 'core' | 'stedi' | 'availity' | 'manual';
+
+export interface Envelope { senderId: string; senderQualifier: string; receiverId: string; receiverQualifier: string; applicationReceiver: string; usage: 'T' | 'P' }
+export interface Partner { connection: RecordRow; route: EdiRoute; envelope: Envelope; certified: boolean }
+export interface SendResult { ok: boolean; route: EdiRoute; reference: string | null; message: string; remotePath?: string | null; response?: unknown }
+
+const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === 'string' && v ? v.replace(/[{}"]/g, '').split(',').filter(Boolean) : []);
+
+/** The connection a payer uses for a transaction: one that lists it, else the payer's only connection. */
+export async function partnerFor(ctx: Ctx, payerId: string, transaction: EdiTransaction): Promise<Partner | null> {
+  const rows = await query<{ id: string; transactions: unknown }>(
+    `select id, transactions from o_exchange_connection where agency_id = $1 and payer_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active' order by created_at`, [ctx.agency.id, payerId]);
+  const chosen = rows.find((r) => list(r.transactions).includes(transaction)) ?? (rows.length === 1 && !list(rows[0]!.transactions).length ? rows[0] : null);
+  if (!chosen) return null;
+  const connection = await getRecord(ctx, 'exchange_connection', chosen.id, { system: true });
+  const payer = await getRecord(ctx, 'payer', payerId, { system: true }).catch(() => null);
+  const settings = (ctx.agency.settings as { billing?: { edi?: { senderId?: string } } } | null)?.billing?.edi ?? {};
+  const usage = connection.usage === 'P' && list(connection.certified).includes(transaction) ? 'P' : 'T';
+  return {
+    connection, route: (String(connection.route ?? 'sftp') as EdiRoute), certified: list(connection.certified).includes(transaction),
+    envelope: {
+      senderId: String(connection.submitter_id ?? settings.senderId ?? ''), senderQualifier: String(connection.submitter_qualifier ?? 'ZZ'),
+      receiverId: String(connection.receiver_id ?? payer?.edi_receiver_id ?? payer?.payer_id ?? ''), receiverQualifier: String(connection.receiver_qualifier ?? 'ZZ'),
+      applicationReceiver: String(connection.application_receiver ?? connection.receiver_id ?? payer?.edi_receiver_id ?? payer?.payer_id ?? ''), usage,
+    },
+  };
+}
+
+/** What is still missing before a transaction can go to this payer, in plain words. Empty when it can. */
+export function readiness(partner: Partner | null, transaction: EdiTransaction): string[] {
+  if (!partner) return ['No trading partner connection is set up for this payer and transaction. Add it under Health plan files, File setup.'];
+  const c = partner.connection;
+  const gaps: string[] = [];
+  if (!['manual', 'stedi'].includes(partner.route) && !partner.envelope.senderId) gaps.push('our ID with this payer (ISA06)');
+  if (!['manual', 'stedi'].includes(partner.route) && !partner.envelope.receiverId) gaps.push('the payer’s ID (ISA08)');
+  if (['sftp', 'availity'].includes(partner.route)) {
+    if (!c.host || !c.username || !c.secret_name) gaps.push('the server address, user name and secret');
+    if (['837p', '837i', '276', '278', '270', 'rtf'].includes(transaction) && !c.outbound_folder) gaps.push('the folder for files we send');
+  }
+  if (partner.route === 'core' && !c.endpoint_url) gaps.push('the real-time web address');
+  if (partner.route === 'stedi' && !process.env.STEDI_API_KEY) gaps.push('the Stedi key on the server');
+  return gaps;
+}
+
+/** Envelope-level checks against the connection before a file leaves: the IDs and usage indicator must match setup. */
+export function checkEnvelope(x12: string, partner: Partner): string[] {
+  const isa = x12.slice(0, 106);
+  const element = isa.charAt(3);
+  const parts = isa.split(element);
+  const problems: string[] = [];
+  if (parts[0] !== 'ISA' || parts.length < 16) return ['The file does not start with a valid ISA segment.'];
+  if (parts[6]!.trim() !== partner.envelope.senderId) problems.push(`ISA06 is ${parts[6]!.trim()}, but our ID with this payer is ${partner.envelope.senderId}.`);
+  if (parts[8]!.trim() !== partner.envelope.receiverId) problems.push(`ISA08 is ${parts[8]!.trim()}, but the payer’s ID is ${partner.envelope.receiverId}.`);
+  if (parts[15]!.trim() !== partner.envelope.usage) problems.push(`ISA15 is ${parts[15]!.trim()}, but this connection sends ${partner.envelope.usage === 'P' ? 'production' : 'test'} files for this transaction.`);
+  return problems;
+}
+
+/** Sends one X12 or plan file by the payer's route. */
+export async function sendFile(ctx: Ctx, payerId: string, transaction: EdiTransaction, file: { name: string; text: string }): Promise<SendResult> {
+  const partner = await partnerFor(ctx, payerId, transaction);
+  const gaps = readiness(partner, transaction);
+  if (gaps.length) return { ok: false, route: partner?.route ?? 'manual', reference: null, message: `Not sent. Missing: ${gaps.join('; ')}.` };
+  const p = partner!;
+  if (file.text.startsWith('ISA')) {
+    const problems = checkEnvelope(file.text, p);
+    if (problems.length) return { ok: false, route: p.route, reference: null, message: `Not sent: ${problems.join(' ')}` };
+  }
+  const sha256 = createHash('sha256').update(file.text, 'utf8').digest('hex');
+  const seen = await query<{ id: string }>(`select id from edi_transfer where agency_id = $1 and sha256 = $2 and direction = 'out' and ok`, [ctx.agency.id, sha256]);
+  if (seen.length) return { ok: false, route: p.route, reference: null, message: 'This exact file was already sent. It was not sent again.' };
+  let result: SendResult;
+  switch (p.route) {
+    case 'sftp': case 'availity': {
+      try {
+        const remotePath = await pushFile(p.connection, file.name, Buffer.from(file.text, 'utf8'));
+        result = { ok: true, route: p.route, reference: remotePath, remotePath, message: `Placed in the ${p.route === 'availity' ? 'Availity mailbox' : 'payer’s folder'} as ${file.name}. The payer’s acknowledgment (999) comes back in its folder.` };
+      } catch (error) { result = { ok: false, route: p.route, reference: null, message: (error as Error).message }; }
+      break;
+    }
+    case 'core': result = await sendCore(p, file.text, transaction); break;
+    case 'stedi': result = { ok: false, route: 'stedi', reference: null, message: 'Use the Stedi transport for this transaction (claims and eligibility have their own Stedi calls).' }; break;
+    default: result = { ok: true, route: 'manual', reference: null, message: 'Download the file and upload it on the payer’s portal, then record the confirmation.' };
+  }
+  await query(`insert into edi_transfer (agency_id, payer_id, connection_id, transaction, direction, route, file_name, sha256, ok, message, reference, at) values ($1,$2,$3,$4,'out',$5,$6,$7,$8,$9,$10,$11)`,
+    [ctx.agency.id, payerId, p.connection.id, transaction, p.route, file.name, sha256, result.ok, result.message.slice(0, 1000), result.reference, now()]);
+  return result;
+}
+
+/** Real-time X12 in a CAQH CORE SOAP envelope (Rule 2.2.0), the payer's credentials read from the named server setting. */
+async function sendCore(p: Partner, x12: string, transaction: EdiTransaction): Promise<SendResult> {
+  const { buildCoreEnvelope, readCoreEnvelope, caqhCredentials } = await import('../eligibility/transports.js');
+  const creds = caqhCredentials(process.env as Record<string, string | undefined>, String(p.connection.secret_name ?? '').replace(/^EXCHANGE_SFTP_/, '') || null);
+  if (!creds) return { ok: false, route: 'core', reference: null, message: 'The real-time sign-in is not set on the server.' };
+  const payloadType = transaction === '270' ? 'X12_270_Request_005010X279A1' : transaction === '276' ? 'X12_276_Request_005010X212' : transaction === '278' ? 'X12_278_Request_005010X217E1_2' : 'X12_005010_Request_Batch_Submission';
+  const payloadId = createHash('sha256').update(x12).digest('hex').slice(0, 32);
+  const envelope = buildCoreEnvelope({ x12, payloadId, at: now(), senderId: p.envelope.senderId, receiverId: p.envelope.receiverId, username: creds.username, password: creds.password, payloadType });
+  try {
+    const response = await fetch(String(p.connection.endpoint_url), { method: 'POST', headers: { 'Content-Type': 'application/soap+xml; charset=utf-8' }, body: envelope, signal: AbortSignal.timeout(60_000) });
+    const reply = readCoreEnvelope(await response.text());
+    if (!response.ok || reply.fault || (reply.errorCode && reply.errorCode !== 'Success')) return { ok: false, route: 'core', reference: payloadId, message: `The payer answered with an error: ${reply.fault || reply.errorMessage || response.status}.`, response: reply };
+    return { ok: true, route: 'core', reference: payloadId, message: 'The payer answered.', response: reply };
+  } catch (error) { return { ok: false, route: 'core', reference: null, message: `The payer could not be reached (${(error as Error).message}). Nothing was sent; try again.` }; }
+}
+
+/** The transaction an inbound X12 file carries, from its first ST segment. */
+export function inboundKind(text: string): string | null {
+  const element = text.startsWith('ISA') ? text.charAt(3) : '*';
+  const match = new RegExp(`(?:^|[~\\n])\\s*ST\\${element}(\\d{3})`).exec(text);
+  return match ? match[1]! : null;
+}
+
+/** Collects new files from a payer's folder and hands each to the part of the product that reads it. */
+export async function collect(ctx: Ctx, connectionId: string): Promise<Array<{ name: string; kind: string | null; result: string }>> {
+  const connection = await getRecord(ctx, 'exchange_connection', connectionId, { system: true });
+  if (!['sftp', 'availity'].includes(String(connection.route ?? 'sftp'))) throw badRequest('Only secure file transfer connections have a folder to collect from.');
+  const files = await pullFiles(ctx, connection);
+  const out: Array<{ name: string; kind: string | null; result: string }> = [];
+  for (const f of files) {
+    const text = f.data.toString('utf8');
+    const kind = text.startsWith('ISA') ? inboundKind(text) : null;
+    let result = 'Kept for a person to look at.';
+    try {
+      if (kind && ['999', '277', '835'].includes(kind)) {
+        const { importEdi } = await import('../billing/inbound.js');
+        const imported = await importEdi(ctx, text, { fileName: f.name, payerId: String(connection.payer_id) });
+        result = `Read as ${imported.kind}.`;
+      } else if (kind === '834') {
+        const { import834 } = await import('./enrollment834.js');
+        const r = await import834(ctx, String(connection.payer_id), text, f.name);
+        result = `Enrollment: ${r.summary}`;
+      } else if (kind === '278') {
+        const { applyAuthorizationResponse } = await import('./authorization278.js');
+        const r = await applyAuthorizationResponse(ctx, text);
+        result = `Authorization answer: ${r.summary}`;
+      }
+    } catch (error) { result = `Could not be read: ${(error as Error).message}`; }
+    await query(`insert into edi_transfer (agency_id, payer_id, connection_id, transaction, direction, route, file_name, sha256, ok, message, reference, at) values ($1,$2,$3,$4,'in',$5,$6,$7,$8,$9,$10,$11)`,
+      [ctx.agency.id, connection.payer_id, connectionId, kind ?? 'file', connection.route ?? 'sftp', f.name, createHash('sha256').update(f.data).digest('hex'), !result.startsWith('Could not'), result.slice(0, 1000), f.remotePath, now()]);
+    out.push({ name: f.name, kind, result });
+  }
+  return out;
+}

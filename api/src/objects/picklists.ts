@@ -98,3 +98,10 @@ list('work_item_type', 'Work item type', [c('rejection', 'Rejection'), c('denial
 list('work_item_status', 'Work item status', [c('open', 'Open', 'blue'), c('working', 'Being worked', 'gold'), c('resubmitted', 'Corrected and resent', 'cyan'), c('appealed', 'Appealed', 'orange'), c('resolved', 'Resolved', 'green', true), c('written_off', 'Written off', 'default', true)]);
 list('denial_root_cause', 'Root cause', ['Eligibility', 'Authorization', 'Coding', 'Duplicate', 'Timely filing', 'Missing information', 'Provider enrollment', 'Coordination of benefits', 'Medical necessity', 'Payer error', 'Other']);
 list('payment_method', 'Payment method', ['Electronic funds transfer', 'Check', 'Card', 'Cash', 'Other']);
+
+// Electronic data interchange (docs/research/edi-direct-connections.md): direct connections first, clearinghouses optional.
+list('edi_route', 'How files travel', [c('sftp', 'Direct: secure file transfer with the payer'), c('core', 'Direct: real-time HTTPS (CAQH CORE)'), c('stedi', 'Stedi clearinghouse (optional)'), c('availity', 'Availity clearinghouse (optional)'), c('manual', 'By hand on the payer’s portal')], true);
+list('edi_transaction', 'Transaction', [c('270', 'Eligibility (270/271)'), c('276', 'Claim status (276/277)'), c('278', 'Authorization (278)'), c('837p', 'Professional claims (837P)'), c('837i', 'Institutional claims (837I)'), c('ack', 'Acknowledgments (999, 277CA)'), c('835', 'Payments (835)'), c('834', 'Enrollment (834)'), c('mif', 'Member Information File'), c('rtf', 'Return file and outreach tracker')], true);
+list('x12_id_qualifier', 'ID type', [c('ZZ', 'ZZ Mutually defined'), c('30', '30 Federal tax ID'), c('01', '01 DUNS'), c('XX', 'XX NPI (GS only)')], true);
+list('x12_usage', 'Usage', [c('T', 'Test'), c('P', 'Production')], true);
+
