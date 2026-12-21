@@ -104,20 +104,20 @@ SUPPORTS = {
 
 # The builder's reading of where each phase stands, to be proved or corrected by each phase's full-flow test.
 PHASE_STATE = {
-    'p1': 'Member file import, validation, matching, additions vs full list: built and tested. Referral by another route: generic form only.',
-    'p2': 'Duplicate match review and eligibility checks exist; Population of Focus and exclusions are workflow answers. The CM-S03 referral inbox and CM-S04 detail are not built.',
+    'p1': 'Member file import, validation, matching, additions vs full list: built and tested. A referral by another route gets an owner, a backup and its clocks on arrival. The original referral document is not yet kept at intake.',
+    'p2': "The referral inbox (CM-S03) and referral page (CM-S04) are built: claim, assign, ask for information, duplicates, accept with the intake checks. Referral data carries to the member and coverage. The plan's own referral forms and exclusion checklist are completed on the plan's PDF from verified facts, finalized, and recorded as sent. Possible matches are not yet shown before a new member is made.",
     'p3': 'Outreach attempts, clocks and billing of attempts work. No quick capture; the unable-to-reach path to closure is not wired end to end.',
     'p4': 'Consent with e-signature or uploaded paper, AB 133 answers, enrollment from the first signed service: built and tested.',
     'p5': 'Authorizations arrive from the member file; the request packet and denial path are not built.',
-    'p6': 'Forms and scoring run; the instrument list and assessment due clocks need the CM-S11 screen.',
-    'p7': 'Care plan built; review and member signature path to verify.',
+    'p6': "Forms and scoring run. The plan's assessment forms (C, H) can be completed on the plan's PDF, signed copy attached, sent and confirmed; the assessment record does not fill them yet.",
+    'p7': "Care plan built. The plan's care plan forms (D, D II) can be completed on the plan's PDF; goals are not carried from the care plan record yet.",
     'p8': 'Notes, co-sign, charges from signed notes and visits on the calendar work; tasks and clocks work.',
     'p9': 'Referrals out with loop status built; counter tiles to remove.',
     'p10': 'Charge to claim to 837P to 999/277CA to 835 to deposit works and is tested; denial work to an outcome is unfinished.',
     'p11': 'Return file and outreach tracker are built and checked; reconciliation with billed services (k_recon) is not built.',
     'p12': 'Reauthorization clock exists in workflow revision 8; the packet is not built.',
     'p13': 'Hospital events from the member file and the follow-up list exist; the full transitions path is not verified.',
-    'p14': 'Closing is a stage change; the CM-S18 closing workflow (reason, warm handoff, final return-file row) is not built.',
+    'p14': "Closing is a stage change. The plan's discontinuation request (Form E) can be completed, sent and confirmed; the CM-S18 closing workflow (reason, warm handoff, final return-file row) and the notice clock are not built.",
 }
 
 
