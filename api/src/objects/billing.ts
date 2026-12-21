@@ -330,6 +330,13 @@ defineObject({
   listColumns: ['number', 'status', 'cause', 'amount', 'claim_id', 'payer_id', 'identified_on', 'return_by', 'assignee_id'],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
+      // Money goes back to a payer only after a second person approved it (BILL-275); a recoupment by the payer needs no approval.
+      if (next.status === 'repaid' && existing?.status !== 'repaid') {
+        const approver = (next.approved_by ?? existing?.approved_by) as string | null | undefined;
+        if (!approver) throw badRequest('Ask a second person to approve returning this overpayment before marking it returned.');
+        const rows = await ctx.query<{ status: string | null }>(`select settings->'billing'->'singlePersonException'->>'status' as status from agency where id = $1`, [ctx.agencyId]);
+        if (approver === ctx.userId && rows[0]?.status !== 'on') throw badRequest('You approved this return, so someone else must record that it was sent.');
+      }
       const found = (next.identified_on ?? existing?.identified_on) as string | undefined;
       if (found && !(next.return_by ?? existing?.return_by)) {
         const rows = await ctx.query<{ days: string | null }>(`select settings->'billing'->>'overpaymentReturnDays' as days from agency where id = $1`, [ctx.agencyId]);

@@ -41,6 +41,8 @@ function FindingList({ charge }: { charge: Charge }) {
 
 // ----- Member: Billing tab -----
 interface MemberBalance { balance: number; owed: number; paid: number; notice: string }
+interface LedgerLine { id: string; kind: 'charge' | 'entry'; date: string; number: string | null; chargeNumber: string | null; claimId: string | null; type: string; description: string; amount: number; change: number; balance: number; by: string | null }
+interface MemberLedger { balance: number; accountBalance: number; lines: LedgerLine[] }
 
 export function MemberBillingTab({ member }: { member: RecordRow }) {
   const { can } = useMeta();
@@ -53,6 +55,8 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
   const charges = useRecords('service_line', { filters: mine, sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 100 }, seeCharges);
   const claims = useRecords('claim', { filters: mine, sort: [{ field: 'service_from', dir: 'desc' }], pageSize: 100 }, seeClaims);
   const balance = useBilling<MemberBalance>(['member-balance', member.id], `/members/${member.id}/balance`, { enabled: seeCharges && showMoney });
+  const seeLedger = showMoney && can('billing_transaction.view');
+  const ledger = useBilling<MemberLedger>(['member-ledger', member.id], `/members/${member.id}/ledger`, { enabled: seeLedger });
 
   if (!seeCharges && !seeClaims) return <NoRole what="billing" />;
   const chargeRows = (charges.data?.records ?? []) as Charge[];
@@ -141,6 +145,27 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
                   { title: 'Billed', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_charge} /> }, { title: 'Paid', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} /> },
                   { title: 'Balance', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} strong /> },
                 ] : []),
+              ]}
+            />
+          )}
+        </section>
+      )}
+
+      {seeLedger && (
+        <section>
+          <div className="bl-row-spread bl-ext-head">
+            <Typography.Title level={5} className="bl-section-title">Account ledger</Typography.Title>
+            {ledger.data && <span className="bl-hint">Still owed: <Money value={ledger.data.balance} strong /></span>}
+          </div>
+          {ledger.error ? <LoadError error={ledger.error} onRetry={() => void ledger.refetch()} /> : (
+            <Table<LedgerLine>
+              size="small" rowKey="id" loading={ledger.isLoading} dataSource={ledger.data?.lines ?? []} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="Nothing billed yet. Charges appear here once they go on a claim." /> }}
+              columns={[
+                { title: 'Date', render: (_, r) => formatDate(r.date) },
+                { title: 'Entry', render: (_, r) => (r.kind === 'charge' ? <Link to={`${paths.charges}?charge=${r.id}`}>{r.number}</Link> : <span className="bl-stack-tight">{r.claimId ? <Link to={paths.claim(r.claimId)}>{r.number ?? 'Open'}</Link> : r.number}<span className="bl-hint">on {r.chargeNumber}</span></span>) },
+                { title: 'What', render: (_, r) => <span className="bl-stack-tight">{r.kind === 'charge' ? <span>Charge</span> : <PickTag list="billing_tx_type" value={r.type} />}{r.description && <span className="bl-hint bl-set-wrap">{r.description}</span>}{r.by && <span className="bl-hint">Posted by {r.by}</span>}</span> },
+                { title: 'Amount', align: 'right', render: (_, r) => <Money value={r.amount} /> },
+                { title: 'Balance', align: 'right', render: (_, r) => <Money value={r.balance} strong /> },
               ]}
             />
           )}

@@ -60,15 +60,17 @@ export interface Remittance extends RecordRow {
   balanced: boolean | null; issues: string[] | null; payer_name_on_file: string | null; notes: string | null;
 }
 export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; lines: RemitLine[]; unmatched: RemitLine[]; ledger: LedgerEntry[] }
-export interface ClaimDetail { claim: Claim; document: ClaimDoc; lines: Charge[]; submissions: Submission[]; ledger: LedgerEntry[]; workItems: WorkItem[]; remittanceLines: RemitLine[]; related: Array<{ id: string; number: string; status: string; frequency: string | null; relation: string }> }
+export interface ClaimDifference { line: number | null; field: string; label: string; before: string | null; after: string | null }
+export interface ClaimDetail { claim: Claim; document: ClaimDoc; lines: Charge[]; difference: { against: { id: string; number: string }; changes: ClaimDifference[] } | null; submissions: Submission[]; ledger: LedgerEntry[]; workItems: WorkItem[]; remittanceLines: RemitLine[]; related: Array<{ id: string; number: string; status: string; frequency: string | null; relation: string }> }
 export interface Batch extends RecordRow {
   number: string; payer_id: string | null; route: string | null; transport: string | null; status: string; claim_count: number | null; total_charge: number | null; usage_indicator: string | null; file_name: string | null; file_sha256: string | null;
   interchange_control: string | null; group_control: string | null; sent_at: string | null; sent_by: string | null; transport_reference: string | null; ack_999_result: string | null; error: string | null;
 }
 
 export interface Transport { key: string; label: string; ok: boolean; message: string }
+export interface SinglePersonException { status: 'off' | 'requested' | 'on'; reason: string | null; requestedBy: string | null; requestedByName: string | null; requestedAt: string | null; approvedBy: string | null; approvedByName: string | null; approvedAt: string | null }
 export interface BillingSettings {
-  separationOfDuty: boolean; documenterCannotApprove: boolean; writeOffSecondPerson: boolean; telehealthMethods: string[]; outreachNoteTypes: string[]; eligibilityWindow: 'same_month' | 'same_day'; billUnreachedAttempts: boolean;
+  separationOfDuty: boolean; documenterCannotApprove: boolean; singlePersonException: SinglePersonException; telehealthMethods: string[]; outreachNoteTypes: string[]; eligibilityWindow: 'same_month' | 'same_day'; billUnreachedAttempts: boolean;
   filingWarnDays: number; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoSecondary: boolean; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number; unbilledEligibility: "off" | "daily" | "weekly"; unbilledEligibilityLastRun: string | null; posByContactMethod: Record<string, string>;
   edi: { senderId: string | null; senderQualifier: string; submitterName: string | null; submitterId: string | null; contactName: string | null; contactPhone: string | null; contactEmail: string | null; usageIndicator: 'T' | 'P'; transport: string };
 }

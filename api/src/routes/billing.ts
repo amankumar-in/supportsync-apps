@@ -22,11 +22,11 @@ import * as reports from '../modules/billing/reports.js';
 import { inquireNoResponse, inquireStatus } from '../modules/billing/status-inquiry.js';
 import { requestAuthorization } from '../modules/billing/auth-request.js';
 import { startUnbilledEligibility } from '../modules/billing/eligibility-batch.js';
-import { approveChange, rejectChange, requestChange } from '../modules/billing/changes.js';
+import { approveChange, approveSinglePersonException, rejectChange, requestChange, requestSinglePersonException, turnOffSinglePersonException } from '../modules/billing/changes.js';
 import { PROTECTED } from '../objects/setup-guard.js';
 import { createRecord, getRecord, updateRecord } from '../platform/engine.js';
 import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../modules/billing/deposits.js';
-import { billingSettings, find, get, rows, saveBillingSettings, today, type Row } from '../modules/billing/store.js';
+import { billingSettings, find, get, rows, saveBillingSettings, today, twoPeopleRequired, type Row } from '../modules/billing/store.js';
 import { transportStatus } from '../modules/billing/transports.js';
 import { computeUnits, priceLine, unitRules } from '../modules/billing/units.js';
 
@@ -55,7 +55,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.patch('/api/billing/settings', async (request) => {
     const ctx = await member(request, 'setup.agency');
     const body = z.object({
-      separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), writeOffSecondPerson: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
+      separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
       eligibilityWindow: z.enum(['same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
       contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
       noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(),
@@ -341,6 +341,27 @@ export async function billingRoutes(app: FastifyInstance) {
     return { change: await rejectChange(ctx, params(request), z.object({ note: reason }).parse(request.body).note) };
   });
 
+  // ----- The single-person exception: two people to turn on, anyone to turn off (BILL-275) -----
+  app.post('/api/billing/single-person-exception/request', async (request) => {
+    const ctx = await member(request, 'setup.agency');
+    return { settings: await requestSinglePersonException(ctx, z.object({ reason }).parse(request.body).reason) };
+  });
+  app.post('/api/billing/single-person-exception/approve', async (request) => {
+    const ctx = await member(request, 'setup.agency');
+    return { settings: await approveSinglePersonException(ctx) };
+  });
+  app.post('/api/billing/single-person-exception/off', async (request) => {
+    const ctx = await member(request, 'setup.agency');
+    return { settings: await turnOffSinglePersonException(ctx) };
+  });
+
+  // ----- Returning an overpayment needs a second person's approval before it is marked returned (BILL-275) -----
+  app.post<{ Params: { id: string } }>('/api/billing/overpayments/:id/approve-return', async (request) => {
+    const ctx = await member(request);
+    anyOf(ctx, 'billing.write_off', 'setup.agency');
+    return { case: await posting.approveOverpaymentReturn(ctx, params(request)) };
+  });
+
   // ----- Batch eligibility for unbilled charges -----
   app.post('/api/billing/eligibility/unbilled', async (request, reply) => {
     const ctx = await member(request, 'eligibility.run');
@@ -508,7 +529,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/write-offs/pending', async (request) => {
     const ctx = await member(request);
     anyOf(ctx, 'billing.write_off', 'billing.post');
-    return { requests: await rows(ctx, 'billing_transaction', `t.type = 'write_off' and t.status = 'pending_approval'`, [], 'order by t.created_at asc'), canApprove: ctx.can('billing.write_off') };
+    return { requests: await rows(ctx, 'billing_transaction', `t.type in ('write_off', 'refund') and t.status = 'pending_approval'`, [], 'order by t.created_at asc'), canApprove: ctx.can('billing.write_off'), twoPeople: twoPeopleRequired(ctx) };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/write-offs/:id/approve', async (request) => {
@@ -526,6 +547,11 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'service_line.view');
     const s = await posting.memberStatement(ctx, params(request));
     return { memberId: s.member.id, balance: s.balance, owed: s.owed, paid: s.paid, notice: s.notice };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/billing/members/:id/ledger', async (request) => {
+    const ctx = await member(request, 'billing_transaction.view');
+    return posting.memberLedger(ctx, params(request));
   });
 
   app.get<{ Params: { id: string } }>('/api/billing/members/:id/statement', async (request) => {

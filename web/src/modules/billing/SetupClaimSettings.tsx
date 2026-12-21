@@ -1,10 +1,11 @@
 // Claim rules: who must approve, how charges are checked, how claims are built and how payer answers are posted.
-import { App, Alert, Button, Card, InputNumber, Segmented, Select, Switch, Typography } from 'antd';
+import { App, Alert, Button, Card, InputNumber, Segmented, Select, Space, Switch, Tag, Typography } from 'antd';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMeta } from '../../lib/meta';
-import { saveSettings, useBillingRefresh, useReference, useSettings } from './data';
-import { errorText, Loaded } from './shared';
-import type { BillingSettings } from './types';
+import { formatDateTime } from '../../lib/format';
+import { billingPost, saveSettings, useBillingRefresh, useReference, useSettings } from './data';
+import { errorText, Loaded, ReasonModal, type ReasonRequest } from './shared';
+import type { BillingSettings, SinglePersonException } from './types';
 
 type Flat = Omit<BillingSettings, 'edi'>;
 
@@ -13,6 +14,42 @@ function Row({ label, help, children, id }: { label: string; help: ReactNode; ch
     <div className="bl-set-row">
       <div className="bl-set-row-text"><label htmlFor={id} className="bl-set-row-label">{label}</label><div className="bl-hint">{help}</div></div>
       <div className="bl-set-row-input">{children}</div>
+    </div>
+  );
+}
+
+/** The single-person exception: asked for with a reason, approved by someone else, turned off by anyone (BILL-275). */
+function SinglePersonControl({ exception, canEdit }: { exception: SinglePersonException; canEdit: boolean }) {
+  const { meta } = useMeta();
+  const { message } = App.useApp();
+  const refresh = useBillingRefresh();
+  const [asking, setAsking] = useState<ReasonRequest | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (path: string, done: string) => {
+    setBusy(true);
+    try { await billingPost(path, {}); message.success(done); refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
+  };
+  const e = exception ?? { status: 'off' };
+  return (
+    <div className="bl-stack-tight">
+      {e.status === 'off' && <><Tag variant="filled">Off: two people always</Tag>{canEdit && <Button size="small" onClick={() => setAsking({ title: 'Ask to let one person do both', about: 'A second person with setup rights must approve this before it takes effect. Say why the agency needs it, for example that it has only one biller.', okText: 'Ask for approval', label: 'Why the agency needs it', onSubmit: async (why) => { await billingPost('/single-person-exception/request', { reason: why }); refresh(); } })}>Ask to turn on</Button>}</>}
+      {e.status === 'requested' && (
+        <>
+          <Tag color="gold" variant="filled">Waiting for a second person</Tag>
+          <span className="bl-hint">Asked by {e.requestedByName ?? 'someone'} {formatDateTime(e.requestedAt)}: {e.reason}</span>
+          {canEdit && (e.requestedBy === meta.user.id
+            ? <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Request withdrawn')}>Withdraw</Button>
+            : <Space size={4}><Button size="small" type="primary" loading={busy} onClick={() => void run('/single-person-exception/approve', 'Exception turned on')}>Approve</Button><Button size="small" danger loading={busy} onClick={() => void run('/single-person-exception/off', 'Request turned down')}>Turn down</Button></Space>)}
+        </>
+      )}
+      {e.status === 'on' && (
+        <>
+          <Tag color="orange" variant="filled">On: one person may do both</Tag>
+          <span className="bl-hint">Asked by {e.requestedByName ?? 'someone'}, approved by {e.approvedByName ?? 'someone'} {formatDateTime(e.approvedAt)}. Reason: {e.reason}</span>
+          {canEdit && <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Two people are needed again')}>Turn off</Button>}
+        </>
+      )}
+      <ReasonModal request={asking} onClose={() => setAsking(null)} />
     </div>
   );
 }
@@ -51,10 +88,10 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
   const number = (key: keyof Flat, fallback: number) => (v: number | null) => set(key, (v ?? fallback) as never);
 
   /** Turning off a two-person rule is a decision an auditor will ask about, so it is confirmed in words. */
-  const guard = (key: 'separationOfDuty' | 'writeOffSecondPerson', exposes: string) => (on: boolean) => {
+  const guard = (key: 'separationOfDuty', exposes: string) => (on: boolean) => {
     if (on) { set(key, true); return; }
     modal.confirm({
-      title: key === 'separationOfDuty' ? 'Let one person prepare and approve a claim?' : 'Let one person ask for and approve a write-off?',
+      title: 'Let one person prepare and approve a claim?',
       content: `${exposes} The change, who made it and when are kept in the audit trail. It takes effect when you save.`,
       okText: 'Turn off', okButtonProps: { danger: true }, cancelText: 'Keep two people', onOk: () => set(key, false),
     });
@@ -81,8 +118,8 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
         <Row id="s-doc" label="The person who wrote the note cannot approve its claim" help="Stops staff from approving claims for their own services.">
           <Switch id="s-doc" disabled={!canEdit} checked={values.documenterCannotApprove} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('documenterCannotApprove', v)} />
         </Row>
-        <Row id="s-wo" label="Two people for every write-off" help="The person who asks for a write-off cannot approve it.">
-          <Switch id="s-wo" disabled={!canEdit} checked={values.writeOffSecondPerson} checkedChildren="On" unCheckedChildren="Off" onChange={guard('writeOffSecondPerson', 'One person could then remove a balance from what the agency is owed with nobody else looking at it.')} />
+        <Row id="s-single" label="Single-person exception" help="Write-offs, refunds, returning an overpayment, billing setup changes and reopening a closed month always need two different people. A very small agency can turn on this exception so one person may do both; turning it on needs a second person’s approval, and anyone can turn it off.">
+          <SinglePersonControl exception={saved.singlePersonException} canEdit={canEdit} />
         </Row>
       </Card>
 

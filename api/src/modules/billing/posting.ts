@@ -12,7 +12,7 @@ import type { Remit835, RemitClaim } from './edi835.js';
 import type { Adjustment } from './edi837.js';
 import { allocate, planLine, type PostingPlan } from './posting-rules.js';
 import { CLP_STATUS, PLB_REASON, carcText } from './reference.js';
-import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, sha256, today, update, type Row } from './store.js';
+import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, sha256, today, twoPeopleRequired, update, type Row } from './store.js';
 
 export async function safePick(ctx: Ctx, list: string, value: string | null, fallback: string | null = null): Promise<string | null> {
   if (!value) return null;
@@ -375,22 +375,36 @@ export async function requestWriteOff(ctx: Ctx, input: { claimId?: string; servi
   return out;
 }
 
+/** A second person decides a write-off or a refund (BILL-275). Nothing changes on the balance until it is approved. */
 export async function decideWriteOff(ctx: Ctx, transactionId: string, approve: boolean, note?: string | null): Promise<RecordRow> {
   const tx = await get(ctx, 'billing_transaction', transactionId);
-  if (tx.type !== 'write_off' || tx.status !== 'pending_approval') throw badRequest('This write-off is not waiting for approval.');
-  if (billingSettings(ctx).writeOffSecondPerson && tx.requested_by === ctx.user.id) throw forbidden('You asked for this write-off, so someone else must approve it.');
+  const what = tx.type === 'refund' ? 'refund' : 'write-off';
+  if (!['write_off', 'refund'].includes(String(tx.type)) || tx.status !== 'pending_approval') throw badRequest(`This ${what} is not waiting for approval.`);
+  if (twoPeopleRequired(ctx) && tx.requested_by === ctx.user.id) throw forbidden(`You asked for this ${what}, so someone else must approve it.`);
   const postedOn = today(ctx);
   if (approve) await assertPeriodOpen(ctx, postedOn);
-  const saved = await update(ctx, 'billing_transaction', transactionId, { status: approve ? 'posted' : 'rejected', approved_by: ctx.user.id, approved_at: now().toISOString(), posted_on: postedOn, ...(note ? { notes: [tx.notes, note].filter(Boolean).join(' | ') } : {}) }, approve ? 'Write-off approved' : 'Write-off not approved');
+  const saved = await update(ctx, 'billing_transaction', transactionId, { status: approve ? 'posted' : 'rejected', approved_by: ctx.user.id, approved_at: now().toISOString(), posted_on: postedOn, ...(note ? { notes: [tx.notes, note].filter(Boolean).join(' | ') } : {}) }, approve ? `${what === 'refund' ? 'Refund' : 'Write-off'} approved` : `${what === 'refund' ? 'Refund' : 'Write-off'} not approved`);
   if (approve) {
     if (tx.service_line_id) await recomputeLine(ctx, String(tx.service_line_id));
     if (tx.claim_id) await recomputeClaim(ctx, String(tx.claim_id));
     if (tx.service_line_id) {
       const line = await get(ctx, 'service_line', String(tx.service_line_id));
-      if (n(line.balance) <= 0.005) for (const w of await rows(ctx, 'work_item', `t.service_line_id = $2 and t.status not in ('resolved', 'written_off')`, [line.id])) await update(ctx, 'work_item', w.id, { status: 'written_off', outcome: 'Written off with approval' });
+      if (tx.type === 'write_off' && n(line.balance) <= 0.005) for (const w of await rows(ctx, 'work_item', `t.service_line_id = $2 and t.status not in ('resolved', 'written_off')`, [line.id])) await update(ctx, 'work_item', w.id, { status: 'written_off', outcome: 'Written off with approval' });
     }
   }
   return saved;
+}
+
+/**
+ * A second person approves returning an overpayment before anyone marks it returned (BILL-275). The approver cannot be
+ * the person who confirmed the amount or who is working the case, unless the single-person exception is on.
+ */
+export async function approveOverpaymentReturn(ctx: Ctx, caseId: string): Promise<RecordRow> {
+  const c = await get(ctx, 'overpayment_case', caseId);
+  if (['repaid', 'recouped', 'closed'].includes(String(c.status))) throw badRequest('This overpayment is already settled.');
+  if (c.approved_by) throw badRequest('Returning this overpayment was already approved.');
+  if (twoPeopleRequired(ctx) && [c.assignee_id, c.updated_by].includes(ctx.user.id)) throw forbidden('You are working this overpayment, so someone else must approve returning it.');
+  return update(ctx, 'overpayment_case', caseId, { approved_by: ctx.user.id }, `Return of ${Number(c.amount ?? 0).toFixed(2)} approved`);
 }
 
 /** What a member owes after their payers have decided, and the lines behind it. */
@@ -410,10 +424,40 @@ export async function memberStatement(ctx: Ctx, memberId: string) {
   };
 }
 
+/** Ledger entry types that lower what is still owed on a charge (as recomputeLine counts them); the rest move money between parties or only record a decision. */
+const REDUCES = ['payment', 'recoupment', 'patient_payment', 'refund', 'adjustment', 'other_adjustment', 'write_off'];
+
+/**
+ * The member's account ledger: every billed charge and every ledger entry on them, by date, with who posted it and the
+ * running balance still owed by payers and the member together (BILL-232). Follows Tebra's patient account ledger.
+ * The last running balance always equals the sum of the charges' balances.
+ */
+export async function memberLedger(ctx: Ctx, memberId: string) {
+  await get(ctx, 'member', memberId);
+  const charges = await rows(ctx, 'service_line', `t.member_id = $2 and t.voided_at is null and (t.claim_id is not null or t.status in ('on_claim', 'paid', 'denied', 'written_off'))`, [memberId], 'order by t.service_date asc, t.number asc');
+  const ids = charges.map((c) => c.id);
+  const entries = ids.length ? await rows(ctx, 'billing_transaction', `t.service_line_id = any($2::uuid[]) and t.status = 'posted'`, [ids], 'order by t.posted_on asc, t.created_at asc') : [];
+  const people = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...new Set(entries.map((e) => String(e.created_by ?? '')).filter(Boolean))]])).map((u) => [u.id, u.name]));
+  const byId = new Map(charges.map((c) => [c.id, c]));
+  type Item = { date: string; order: number; kind: 'charge' | 'entry'; id: string; number: string | null; chargeNumber: string | null; claimId: string | null; type: string; description: string; amount: number; change: number; by: string | null };
+  const items: Item[] = [
+    ...charges.map((c): Item => ({ date: String(isoDate(c.service_date) ?? ''), order: 0, kind: 'charge', id: c.id, number: String(c.number), chargeNumber: String(c.number), claimId: (c.claim_id as string) ?? null, type: 'charge', description: `${c.service_code ?? ''} ${modifiersOf(c).join(' ')}`.trim() + ` × ${n(c.units)}`, amount: n(c.charge), change: n(c.charge), by: null })),
+    ...entries.map((e): Item => {
+      const line = byId.get(String(e.service_line_id));
+      return { date: String(isoDate(e.posted_on) ?? ''), order: 1, kind: 'entry', id: e.id, number: (e.number as string) ?? null, chargeNumber: line ? String(line.number) : null, claimId: (e.claim_id as string) ?? null, type: String(e.type), description: [e.group_code && e.reason_code ? `${e.group_code}-${e.reason_code}` : null, e.reason_text, e.reference].filter(Boolean).join(' · '), amount: n(e.amount), change: REDUCES.includes(String(e.type)) ? -n(e.amount) : 0, by: people.get(String(e.created_by ?? '')) ?? null };
+    }),
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
+  let running = 0;
+  const lines = items.map((i) => { running = round2(running + i.change); return { ...i, balance: running }; });
+  return { memberId, balance: running, accountBalance: round2(charges.reduce((s, c) => s + n(c.balance), 0)), lines };
+}
+
 export async function postMemberPayment(ctx: Ctx, input: { memberId: string; amount: number; date: string; reference?: string | null; serviceLineId?: string | null; refund?: boolean }): Promise<RecordRow> {
   await assertPeriodOpen(ctx, input.date);
   const line = input.serviceLineId ? await get(ctx, 'service_line', input.serviceLineId) : null;
-  const tx = await postEntry(ctx, { type: input.refund ? 'refund' : 'patient_payment', amount: input.refund ? -Math.abs(input.amount) : input.amount, posted_on: input.date, member_id: input.memberId, service_line_id: line?.id ?? null, claim_id: line?.claim_id ?? null, reference: input.reference ?? null });
+  // A refund pays money back out, so it waits for a second person like a write-off (BILL-275).
+  if (input.refund) return create(ctx, 'billing_transaction', { type: 'refund', status: 'pending_approval', amount: -Math.abs(input.amount), posted_on: input.date, member_id: input.memberId, service_line_id: line?.id ?? null, claim_id: line?.claim_id ?? null, reference: input.reference ?? null, requested_by: ctx.user.id });
+  const tx = await postEntry(ctx, { type: 'patient_payment', amount: input.amount, posted_on: input.date, member_id: input.memberId, service_line_id: line?.id ?? null, claim_id: line?.claim_id ?? null, reference: input.reference ?? null });
   if (line) { await recomputeLine(ctx, line.id); if (line.claim_id) await recomputeClaim(ctx, String(line.claim_id)); }
   return tx;
 }

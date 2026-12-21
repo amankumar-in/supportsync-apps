@@ -446,6 +446,14 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((original.snapshot as any).lines[0].units).toBe(3);
     await claims.correctLine(approver, s.lineId, { units: 2, charge: 50 }, 'Units were wrong');
     expect(await read('claim', replacement.id)).toMatchObject({ total_charge: 50 });
+    const diff = (await claims.claimDetail(ctx, replacement.id)).difference!;
+    expect(diff.against.id).toBe(s.claimId);
+    expect(diff.changes).toEqual(expect.arrayContaining([
+      { line: null, field: 'totalCharge', label: 'Total charge', before: '$75.00', after: '$50.00' },
+      { line: 1, field: 'units', label: 'Units', before: '3', after: '2' },
+      { line: 1, field: 'charge', label: 'Charge', before: '$75.00', after: '$50.00' },
+    ]));
+    expect(diff.changes.filter((c) => !['totalCharge', 'units', 'charge'].includes(c.field))).toEqual([]);
     await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const batch = await claims.createBatch(ctx, { claimIds: [replacement.id] });
     expect(String(batch.file_content)).toContain(`CLM*${replacement.number}*50***12:B:7*Y*A*Y*Y~`);
@@ -510,6 +518,10 @@ describe.skipIf(!url)('billing with a database', () => {
     ]);
     const [closed] = await sql(`select status, outcome from o_work_item where id = $1`, [item!.id]);
     expect(closed).toMatchObject({ status: 'resolved', outcome: `Paid on corrected claim ${replacement.number}` });
+    // The member's account ledger runs from the charge through every entry to the same balance as the charges.
+    const ledgerView = await posting.memberLedger(ctx, s.member.id);
+    expect(ledgerView.lines.map((l) => [l.type, l.balance])).toEqual([['charge', 75], ['payment', 15], ['adjustment', 0], ['payment', 60], ['adjustment', 75], ['payment', 0]]);
+    expect(ledgerView.balance).toBe(ledgerView.accountBalance);
     // The claim page lists the original's charges even though they moved to the replacement.
     expect((await claims.claimDetail(ctx, s.claimId)).lines.map((l) => l.id)).toEqual([s.lineId]);
   });
@@ -723,6 +735,33 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(await read('claim', s.claimId)).toMatchObject({ status: 'closed', written_off: 75, balance: 0 });
     expect((await sql(`select status from o_work_item where claim_id = $1`, [s.claimId]))[0]!.status).toBe('written_off');
     await expect(engine.updateRecord(ctx, 'billing_transaction', request!.id, { amount: 1 }, { system: true })).rejects.toThrow('Ledger entries cannot be changed');
+  });
+
+  it('needs two people for refunds and overpayment returns, and for turning on the single-person exception', async () => {
+    const changes = await import('../../src/modules/billing/changes.js');
+    const s = await sentClaim();
+    // A member refund waits for a second person and changes nothing until approved.
+    const refund = await posting.postMemberPayment(ctx, { memberId: s.member.id, amount: 10, date: '2026-12-01', serviceLineId: s.lineId, refund: true });
+    expect(refund).toMatchObject({ type: 'refund', status: 'pending_approval', amount: -10 });
+    await expect(posting.decideWriteOff(ctx, refund.id, true)).rejects.toThrow('someone else must approve');
+    expect(await posting.decideWriteOff(approver, refund.id, true)).toMatchObject({ status: 'posted', approved_by: approver.user.id });
+    // Returning an overpayment: approved by one person, recorded as returned by another.
+    const ovp = await make('overpayment_case', { amount: 25, claim_id: s.claimId, payer_id: payer.id, status: 'confirmed', assignee_id: ctx.user.id });
+    await expect(engine.updateRecord(ctx, 'overpayment_case', ovp.id, { status: 'repaid' })).rejects.toThrow('second person to approve');
+    await expect(posting.approveOverpaymentReturn(ctx, ovp.id)).rejects.toThrow('someone else must approve');
+    await posting.approveOverpaymentReturn(approver, ovp.id);
+    await expect(engine.updateRecord(approver, 'overpayment_case', ovp.id, { status: 'repaid' })).rejects.toThrow('someone else must record');
+    expect(await engine.updateRecord(ctx, 'overpayment_case', ovp.id, { status: 'repaid', returned_on: '2026-12-02' })).toMatchObject({ status: 'repaid', approved_by: approver.user.id });
+    // The single-person exception needs two people to turn on; once on, one person may decide their own request.
+    await changes.requestSinglePersonException(ctx, 'ZZTEST: one biller on staff until March');
+    await expect(changes.approveSinglePersonException(ctx)).rejects.toThrow('someone else must approve');
+    expect((await changes.approveSinglePersonException(approver)).singlePersonException).toMatchObject({ status: 'on', requestedBy: ctx.user.id, approvedBy: approver.user.id });
+    try {
+      const [own] = await posting.requestWriteOff(ctx, { claimId: s.claimId, amount: 1, reason: 'small_balance' });
+      expect(await posting.decideWriteOff(ctx, own!.id, false, 'ZZTEST not needed')).toMatchObject({ status: 'rejected' });
+    } finally {
+      expect((await changes.turnOffSinglePersonException(ctx)).singlePersonException.status).toBe('off');
+    }
   });
 
   it('builds the claim to the next payer with the first payer’s decision', async () => {

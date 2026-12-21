@@ -311,7 +311,7 @@ export function FollowUpPage() {
           className="bl-fu-views" value={view} onChange={(value) => update({ view: value === 'worklist' ? null : String(value), item: null })}
           options={[
             { value: 'worklist', label: 'Worklist' },
-            ...(canWriteOffs ? [{ value: 'write-offs', label: waiting ? `Write-offs to approve (${waiting})` : 'Write-offs to approve' }] : []),
+            ...(canWriteOffs ? [{ value: 'write-offs', label: waiting ? `Write-offs and refunds to approve (${waiting})` : 'Write-offs and refunds to approve' }] : []),
             ...(canOverpayments ? [{ value: 'overpayments', label: 'Overpayment cases' }] : []),
           ]}
         />
