@@ -11,6 +11,7 @@ import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { extrasFor, layoutFor } from '../modules/registry';
 import { ActivityTimeline } from './ActivityTimeline';
 import { FieldValue } from './FieldValue';
+import { RecordFiles } from '../modules/documents/files/RecordFiles';
 import { ObjectListPage } from './ObjectListPage';
 import { RecordForm } from './RecordForm';
 
@@ -134,6 +135,8 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   if ((props.object ?? params.object) === 'task' && params.id) return <Navigate to={`/tasks?task=${params.id}`} replace />;
   // Incoming referrals open on the referral page (research CM-S04).
   if ((props.object ?? params.object) === 'referral' && params.id) return <Navigate to={`/referrals/${params.id}`} replace />;
+  // A document opens in the Documents workspace, on its details.
+  if ((props.object ?? params.object) === 'document' && params.id) return <Navigate to={`/documents?view=all&doc=${params.id}`} replace />;
   // A plan form opens on the form itself.
   if ((props.object ?? params.object) === 'plan_form' && params.id) return <Navigate to={`/plan-forms/${params.id}`} replace />;
   return <RecordPageInner {...props} />;
@@ -200,9 +203,15 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
       key: `rel-${rel.object}-${rel.field}`,
       label: <span>{rel.label ?? other.plural} {count ? <Badge count={count} color="var(--ant-color-text-quaternary)" size="small" /> : null}</span>,
       // A record made from here also gets this record's member (for example a form started from an episode), so nobody re-picks them.
-      children: <ObjectListPage object={rel.object} embedded fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} defaults={{ [rel.field]: id, ...inherited(other) }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />,
+      // Documents get the file browser (upload, preview, versions), scoped to this record.
+      children: rel.object === 'document'
+        ? <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} />
+        : <ObjectListPage object={rel.object} embedded fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} defaults={{ [rel.field]: id, ...inherited(other) }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />,
     };
   });
+
+  // Any record about a person, a partner or money can hold files, the way Salesforce records have Files.
+  const filesTab = can('document.view') && ['care', 'crm', 'billing', 'clinical'].includes(def.group ?? '') && !['document', 'member'].includes(object) && !(def.related ?? []).some((rel) => rel.object === 'document') && !def.hidden;
 
   return (
     <div className="ss-page ss-record">
@@ -250,6 +259,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
                 { key: 'details', label: 'Details', children: <Details def={def} record={record} /> },
                 ...(extra.tabs ?? []),
                 ...relatedTabs,
+                ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
                 { key: 'history', label: <span><HistoryOutlined /> History</span>, children: <HistoryTab def={def} id={id} /> },
               ]}
             />

@@ -46,3 +46,5 @@
 @media (max-width: 1199px) { .ri-columns { grid-template-columns: 1fr; } .ri-side { position: static; max-height: none; } }
 @media (max-width: 991px) { .ri-layout { grid-template-columns: 1fr; } .ri-views { position: static; display: flex; overflow-x: auto; } .ri-view { white-space: nowrap; } }
 @media (max-width: 767px) { .ri-grid { grid-template-columns: 1fr; } .ri-search, .ri-program { width: 100%; } }
+.ri-left { min-width: 0; }
+.ri-files { padding-bottom: 14px; }

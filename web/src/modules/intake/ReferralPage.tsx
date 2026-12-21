@@ -13,6 +13,7 @@ import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, FieldInput, LookupInput, UserInput } from '../../platform/FieldInput';
 import { FieldValue } from '../../platform/FieldValue';
+import { RecordFiles } from '../documents/files/RecordFiles';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import '../../styles/intake.css';
 
@@ -119,6 +120,7 @@ export function ReferralPage() {
       </div>
 
       <div className="ri-columns">
+        <div className="ri-left">
         <Form form={form} layout="vertical" className="ri-form" disabled={!editable} onValuesChange={() => setDirty(true)} requiredMark={false}>
           {d.missing.length > 0 && editable && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${d.missing.length} referral element${d.missing.length === 1 ? ' is' : 's are'} missing`} description={d.missing.map((m) => m.label).join(' · ')} />}
           {SECTIONS.map((s) => {
@@ -149,6 +151,14 @@ export function ReferralPage() {
             </div>
           )}
         </Form>
+        {can('document.view') && (
+          <section className="ri-section ri-files" aria-label="Referral documents">
+            <Typography.Title level={5}><FileTextOutlined /> Referral documents</Typography.Title>
+            <Typography.Paragraph type="secondary">The referral as it arrived: the form, fax or letter, and anything sent with it. Each file is kept as received, with its fingerprint, and also shows on the member once the referral is linked.</Typography.Paragraph>
+            <RecordFiles object="referral" id={id} label={`Referral ${String(r.number)}`} category="referral" emptyText={<><strong>No document is on this referral yet</strong><br />Drop the referral form here, or use Upload.</>} />
+          </section>
+        )}
+        </div>
 
         <aside className="ri-side">
           <section className="ri-card" aria-label="Member">

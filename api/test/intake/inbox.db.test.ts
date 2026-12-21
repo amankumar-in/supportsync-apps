@@ -1,6 +1,9 @@
 // Phase 2 of docs/ehr-flow.md, end to end: a referral that arrives by another route waits in the shared inbox
 // with its age and missing elements, is claimed, asks for what is missing, gets its member, and is accepted,
 // which opens the case. A duplicate is caught; a referral nobody opens goes to the backup and the supervisors.
+import { mkdtempSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 
@@ -18,7 +21,7 @@ describe.skipIf(!url)('referral inbox', () => {
   let payer: { id: string };
 
   beforeAll(async () => {
-    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', UPLOAD_DIR: mkdtempSync(path.join(os.tmpdir(), 'zztest-intake-')) });
     await import('../../src/objects/index.js');
     db = await import('../../src/db/client.js');
     engine = await import('../../src/platform/engine.js');
@@ -127,5 +130,20 @@ describe.skipIf(!url)('referral inbox', () => {
     const before = notices.length;
     await intake.escalateUnopened();
     expect((await db.query(`select 1 from notification where agency_id = $1 and event = 'referral.not_opened'`, [intakeUser.agency.id])).length).toBe(before);
+  });
+  it('keeps the original referral document on the referral, and on the member once the referral is linked', async () => {
+    const files = await import('../../src/modules/documents/files.js');
+    const r = await hospitalReferral({ person_first_name: 'Dora', person_last_name: 'Zztestdocs', person_dob: '1980-01-02' });
+    const doc = await files.createDocumentFromBuffer(intakeUser, Buffer.from('Fictional referral letter for Dora Zztestdocs.'), { name: 'referral letter.txt', mime: 'text/plain', category: 'referral', links: [{ object: 'referral', recordId: r.id }] });
+    expect(doc).toMatchObject({ member_id: null, category: 'referral' });
+    expect(doc.sha256).toMatch(/^[0-9a-f]{64}$/);
+    // On the referral before there is a member.
+    expect((await files.listDocuments(intakeUser, { object: 'referral', recordId: r.id, viaRecord: true })).documents.map((d) => d.id)).toEqual([doc.id]);
+    const linked = await intake.linkMember(intakeUser, r.id, { create: true });
+    const memberId = String(linked.member_id);
+    // On the member afterwards, the same file with the same fingerprint, and still on the referral.
+    const onMember = await files.listDocuments(intakeUser, { memberId, viaRecord: true });
+    expect(onMember.documents.map((d) => ({ id: d.id, sha256: d.sha256 }))).toEqual([{ id: doc.id, sha256: doc.sha256 }]);
+    expect((await files.listDocuments(intakeUser, { object: 'referral', recordId: r.id, viaRecord: true })).total).toBe(1);
   });
 });
