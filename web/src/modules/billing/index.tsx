@@ -25,6 +25,7 @@ registerModule({
   routes: [
     { path: '/billing', element: page(() => import('./BillingHome'), 'BillingHome') },
     { path: '/billing/charges', element: page(() => import('./ChargesPage'), 'ChargesPage') },
+    { path: '/billing/fixes', element: page(() => import('./MyFixesPage'), 'MyFixesPage') },
     { path: '/billing/claims', element: page(() => import('./ClaimsPage'), 'ClaimsPage') },
     { path: '/billing/claims/print', element: page(() => import('./ClaimPrint'), 'ClaimPrintPage') },
     { path: '/billing/claims/:id', element: page(() => import('./ClaimPage'), 'ClaimPage') },

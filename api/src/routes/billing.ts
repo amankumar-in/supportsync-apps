@@ -46,6 +46,19 @@ const params = (request: FastifyRequest) => z.object({ id }).parse(request.param
 
 export async function billingRoutes(app: FastifyInstance) {
   // ----- Settings and reference data -----
+  /** The signed-in person's billing fixes (research BL-S03): held charges whose hold they own, with each fix in words. */
+  app.get('/api/billing/fixes/mine', async (request) => {
+    const ctx = await requireMember(request);
+    // Each fix points at the record where it is made (the note or the attempt the charge came from, or the member),
+    // because the person fixing it is often not a biller and cannot open charges.
+    const rows = await query<{ line_id: string; code: string; message: string; line_number: string; service_date: string; note_id: string | null; note_number: string | null; attempt_id: string | null; member_id: string | null; member_name: string | null }>(
+      `select f.line_id, f.code, f.message, f.line_number, to_char(l.service_date, 'YYYY-MM-DD') as service_date, n.id as note_id, n.number as note_number, l.outreach_attempt_id as attempt_id,
+              l.member_id, (select concat_ws(', ', m.last_name, m.first_name) from o_member m where m.id = l.member_id) as member_name
+         from billing_fix f join o_service_line l on l.id = f.line_id left join o_note n on n.service_line_id = l.id and n.deleted_at is null
+        where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by l.service_date, f.created_at`, [ctx.agency.id, ctx.user.id]);
+    return { fixes: rows };
+  });
+
   app.get('/api/billing/settings', async (request) => {
     const ctx = await member(request);
     anyOf(ctx, 'claim.view', 'setup.agency');

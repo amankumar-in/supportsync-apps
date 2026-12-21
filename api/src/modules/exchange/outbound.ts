@@ -4,6 +4,7 @@
 // DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
 import { query } from '../../db/client.js';
+import { enrollmentGaps } from '../casework/gates.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -241,6 +242,12 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     values[R('Number of ECM interactions the Member received during the reporting period: ECM Outreach In Person')] = attemptCount('In-Person');
     values[R('Number of ECM interactions the Member received during the reporting period: ECM Outreach Telephonic/Electronic')] = attemptCount('Telephonic/electronic');
     const uncounted = notes.filter((n) => n.episode_id === e.id && !interaction[n.contact_method ?? '']).reduce((n, r) => n + r.n, 0) + attempts.filter((a) => a.episode_id === e.id && !outreach[a.method]).reduce((n, r) => n + r.n, 0);
+    // A member reported as enrolled must have what enrollment needs on file (the same gate as the episode's stage):
+    // the file reflects verified facts only.
+    if (['enrolled', 'closing'].includes(String(e.stage)) && e.id) {
+      const gaps = await enrollmentGaps(query, b.ctx.agency.id, e, String(e.enrolled_on ?? b.periodEnd).slice(0, 10));
+      for (const gap of gaps) extraNotes.push({ row: 0, column: null, label: null, level: 'error', code: 'enrollment_unsupported', message: `Reported as enrolled, but ${gap}. Correct the case before sending.`, fix: episodeLink });
+    }
     if (uncounted) extraNotes.push({ row: 0, column: null, label: null, level: 'warning', code: 'uncounted', message: `${uncounted} contact${uncounted === 1 ? '' : 's'} in the period used a method the file has no column for (for example mail, text or email on a note) and ${uncounted === 1 ? 'is' : 'are'} not counted.`, fix: episodeLink });
 
     Object.assign(values, agencyColumns(b, { name: R('ECM Provider Name'), npi: R('ECM Provider National Provider Identifier (NPI)'), phone: R('ECM Provider Phone Number'), produced: R('Member Information Return Transmission File Production Date (MM/DD/YYYY)'), period: R('Member Information Return Transmission File Reporting Period') }, hints));

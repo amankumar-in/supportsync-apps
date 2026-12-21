@@ -206,6 +206,11 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const [ref1] = await db.query<{ id: string }>(`select id from o_referral where agency_id = $1 and member_id = $2`, [ctx.agency.id, m1]);
     await engine.updateRecord(ctx, 'member', m1, { phone: '8055557777' }, { system: true });
     const enrolled = await make('episode', { member_id: m1, program_id: ecm.id, payer_id: payer.id, referral_id: ref1!.id, stage: 'enrolled', care_manager_id: careManagerId, assigned_on: '2026-01-05', enrolled_on: '2026-01-20', benefit_start: '2026-01-20', populations: ['avoidable_utilization', 'smi_sud_adult'] });
+    // What enrollment needs is on file for the enrolled member (the return file refuses to report unsupported enrollments).
+    await engine.updateRecord(ctx, 'episode', enrolled.id, { engagement_status: 'accepted' }, { system: true });
+    await make('consent', { member_id: m1, type: 'ascmi_ab133', declined: true, declined_on: '2026-01-15' });
+    await make('eligibility_check', { member_id: m1, payer_id: payer.id, service_date: '2026-01-15', active: true, run_at: '2026-01-15T18:00:00Z' });
+    await make('authorization', { member_id: m1, episode_id: enrolled.id, payer_id: payer.id, type: 'initial', status: 'approved', decision_on: '2026-01-18', start_date: '2026-01-18', end_date: '2027-01-17' });
     const pending = await make('episode', { member_id: m4, program_id: ecm.id, payer_id: payer.id, stage: 'outreach', assigned_on: '2026-02-03' });
     await make('outreach_attempt', { member_id: m1, episode_id: enrolled.id, attempted_at: '2026-01-10T18:00:00Z', method: 'phone', outcome: 'no_answer', staff_id: careManagerId });
     await make('outreach_attempt', { member_id: m4, episode_id: pending.id, attempted_at: '2026-02-10T18:00:00Z', method: 'in_person', outcome: 'not_home', staff_id: careManagerId });
@@ -230,8 +235,9 @@ describe.skipIf(!url)('plan data files with a database', () => {
     });
     expect(second.values).toMatchObject({ 'ECM_RTF.T5.27': '2', 'ECM_RTF.T5.10': 'NA', 'ECM_RTF.T6.03': '1', 'ECM_RTF.T6.04': '0' });
     const problems = (r: Record<string, any>, level: string) => r.problems.filter((p: { level: string }) => p.level === level).map((p: { column: string }) => p.column);
-    expect(problems(first, 'error').sort()).toEqual(['ECM_RTF.T7.06', 'ECM_RTF.T7.07']);
-    expect(first.problems.find((p: { column: string }) => p.column === 'ECM_RTF.T7.06')).toMatchObject({ fix: { object: 'episode', id: enrolled.id } });
+    // The member agreed (engagement Accepted), so the referral status is known; only the missing referral date remains.
+    expect(problems(first, 'error').sort()).toEqual(['ECM_RTF.T7.07']);
+    expect(first.values['ECM_RTF.T7.06']).toBeTruthy();
     expect(problems(second, 'error').sort()).toEqual(['ECM_RTF.T5.29', 'ECM_RTF.T7.06', 'ECM_RTF.T7.07']);
     expect(problems(second, 'warning')).toEqual(expect.arrayContaining(['ECM_RTF.T5.26']));
     expect(second.problems.some((p: { code: string }) => p.code === 'uncounted')).toBe(true);

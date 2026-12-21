@@ -1022,4 +1022,27 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(added.body).toMatchObject({ evidence_reference: 'ZZTEST IRS letter, page 1' });
     await app.close();
   }, 120_000);
+  it('one encounter makes one charge: a reached attempt written up in a signed note is billed on the note, and holds become one fixes to-do per person', async () => {
+    const m = await member();
+    // The in-person attempt reached her, the same morning the clinician wrote the contact up.
+    const attempt = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-03T17:00:00Z', method: 'in_person', outcome: 'reached', staff_id: clinicianId, billable: true, place_of_service: '12' });
+    const [attemptLine] = await sql(`select id from o_service_line where outreach_attempt_id = $1`, [attempt.id]);
+    expect(attemptLine).toBeDefined();
+    const { line } = await signedNote(m.member.id, { signed_at: '2026-11-03T19:00:00Z' });
+    expect(line!.status).not.toBe('non_billable');
+    expect(await read('service_line', attemptLine!.id)).toMatchObject({ status: 'non_billable' });
+    expect(String((await read('service_line', attemptLine!.id)).non_billable_reason)).toMatch(/billed on note/);
+    // A later reached attempt for the same written-up contact makes no charge at all.
+    const late = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-03T20:00:00Z', method: 'in_person', outcome: 'reached', staff_id: clinicianId, billable: true, place_of_service: '12' });
+    expect(await sql(`select id from o_service_line where outreach_attempt_id = $1`, [late.id])).toEqual([]);
+    // Hold to-dos: one "Billing fixes" to-do per person, in words, never one per hold or a raw code.
+    const fixes = await sql<{ subject: string }>(`select subject from o_task where agency_id = $1 and source = 'Billing' and status not in ('done','cancelled')`, [ctx.agency.id]);
+    expect(fixes.filter((t) => /^Billing hold on/.test(t.subject))).toEqual([]);
+    expect(fixes.every((t) => !/[a-z]+_[a-z_]+/.test(t.subject))).toBe(true);
+    const owners = await sql<{ assignee_id: string; n: number }>(`select assignee_id, count(*)::int as n from o_task where agency_id = $1 and source = 'Billing' and subject like 'Billing fixes:%' and status not in ('done','cancelled') group by 1`, [ctx.agency.id]);
+    expect(owners.every((o) => o.n === 1)).toBe(true);
+    // Keep the report totals below as they were: this charge leaves the queues.
+    await lines.setNonBillable(ctx, line!.id, 'Test record for the encounter rule');
+  });
+
 });

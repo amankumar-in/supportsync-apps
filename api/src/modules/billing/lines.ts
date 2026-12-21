@@ -2,6 +2,7 @@
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
 import { query } from '../../db/client.js';
+import { registerDdl } from '../../platform/ddl.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
@@ -319,34 +320,55 @@ async function holdOwner(ctx: Ctx, line: Row, owner: string | null | undefined):
   return (billingSettings(ctx).followUpOwnerId as string | null) ?? await byRole('billing_specialist');
 }
 
+registerDdl(
+  `create table if not exists billing_fix (
+     agency_id uuid not null, line_id uuid not null, code text not null, owner_id text, message text not null, line_number text, member_id uuid,
+     created_at timestamptz not null default now(), primary key (line_id, code))`,
+  `create index if not exists billing_fix_owner on billing_fix (agency_id, owner_id)`,
+);
+
 /**
- * Each hold on a charge has a task for its owner with the plain-language fix and a link to the charge (BILL-089).
- * Tasks for holds that cleared are closed by themselves. Rates and amounts are never in the task.
+ * The hold owner's billing fixes (research BL-S03, flow steps j_hold and j_fix): every open hold is a row in that
+ * person's list, and each person has one to-do that counts them and links to the list, not one to-do per hold. Holds
+ * that come from setup (contract terms, rates) get one to-do per contract. Rates and amounts never appear (BILL-089).
  */
 async function syncHoldTasks(ctx: Ctx, line: RecordRow, holds: Array<{ code: string; message: string; owner?: string | null }>): Promise<void> {
-  const prefix = `Billing hold on ${line.number}:`;
-  // Holds that come from setup (contract terms, rates) get one task per contract, not one per charge.
   const SETUP = ['terms_not_confirmed', 'rate_not_set', 'no_contract', 'unit_rule_missing', 'no_filing_rule'];
   for (const h of holds.filter((x) => SETUP.includes(x.code))) {
-    const key = `Billing setup needed (${h.code}) for contract ${String(line.contract_id ?? 'none')}`;
+    const key = `Finish the payer contract setup (${String(line.contract_id ?? 'no contract').slice(0, 8)})`;
     if ((await rows(ctx, 'task', `t.subject like $2 and t.status not in ('done', 'cancelled')`, [`${key}%`], 'limit 1')).length) continue;
-    await create(ctx, 'task', { subject: `${key} — ${h.message}`.slice(0, 250), type: 'to_do', status: 'open', priority: 'high', due_date: today(ctx), assignee_id: await holdOwner(ctx, line, h.owner), description: `${h.message}\n\nCharges under this contract wait until it is fixed in Billing setup, under Payer contracts.`, source: 'Billing' });
+    await create(ctx, 'task', { subject: `${key}: ${h.message}`.slice(0, 250), type: 'to_do', status: 'open', priority: 'high', due_date: today(ctx), assignee_id: await holdOwner(ctx, line, h.owner), description: `${h.message}\n\nCharges under this contract wait until it is fixed in Billing setup, under Payer contracts.`, source: 'Billing' });
   }
-  holds = holds.filter((x) => !SETUP.includes(x.code));
-  const open = await rows(ctx, 'task', `t.subject like $2 and t.status not in ('done', 'cancelled')`, [`${prefix}%`]);
-  const wanted = new Map(holds.map((h) => [`${prefix} ${h.code}`, h]));
-  for (const t of open) {
-    const key = String(t.subject).split(' — ')[0]!;
-    if (!wanted.has(key)) await update(ctx, 'task', t.id, { status: 'done' }, 'The hold cleared');
+  const mine = holds.filter((x) => !SETUP.includes(x.code));
+  const before = await query<{ owner_id: string | null }>(`delete from billing_fix where line_id = $1 returning owner_id`, [line.id]);
+  const owners = new Set(before.map((r) => r.owner_id));
+  for (const h of mine) {
+    const owner = await holdOwner(ctx, line, h.owner);
+    owners.add(owner);
+    await query(`insert into billing_fix (agency_id, line_id, code, owner_id, message, line_number, member_id) values ($1,$2,$3,$4,$5,$6,$7) on conflict (line_id, code) do update set owner_id = excluded.owner_id, message = excluded.message`,
+      [ctx.agency.id, line.id, h.code, owner, h.message, String(line.number ?? ''), line.member_id ?? null]);
   }
-  for (const [key, h] of wanted) {
-    if (open.some((t) => String(t.subject).startsWith(key))) continue;
-    const assignee = await holdOwner(ctx, line, h.owner);
-    await create(ctx, 'task', {
-      subject: `${key} — ${h.message}`.slice(0, 250), type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: assignee,
-      member_id: line.member_id, episode_id: line.episode_id ?? null, description: `${h.message}\n\nOpen the charge: /billing/charges?charge=${line.id}. The charge is checked again by itself when the fix is saved.`, source: 'Billing',
-    });
-  }
+  for (const owner of owners) await syncFixList(ctx, owner);
+}
+
+/** One open to-do per person while they have billing fixes; it closes when the list is empty. */
+async function syncFixList(ctx: Ctx, owner: string | null): Promise<void> {
+  const fixes = await query<{ line_number: string; message: string }>(
+    `select line_number, message from billing_fix where agency_id = $1 and owner_id is not distinct from $2 order by created_at`, [ctx.agency.id, owner]);
+  const charges = new Set(fixes.map((f) => f.line_number)).size;
+  const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing fixes:%' and assignee_id is not distinct from $2 and status not in ('done','cancelled')`, [ctx.agency.id, owner]);
+  if (!charges) { for (const t of open) await update(ctx, 'task', t.id, { status: 'done' }, 'No billing fixes are left'); return; }
+  const subject = `Billing fixes: ${charges} charge${charges === 1 ? ' is' : 's are'} on hold until you fix ${charges === 1 ? 'it' : 'them'}`;
+  const description = `${fixes.slice(0, 25).map((f) => `${f.line_number}: ${f.message}`).join('\n')}${fixes.length > 25 ? `\n…and ${fixes.length - 25} more.` : ''}\n\nOpen your list: /billing/fixes. Each charge is checked again by itself when the fix is saved.`;
+  if (open[0]) await update(ctx, 'task', open[0].id, { subject, description }, 'Billing fixes changed');
+  else await create(ctx, 'task', { subject, description, type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: owner, source: 'Billing' });
+}
+
+/** Once: per-hold to-dos from before the fixes list are closed (the list replaces them). */
+export async function retireHoldTasks(ctx: Ctx): Promise<number> {
+  const old = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing hold on %' and status not in ('done','cancelled')`, [ctx.agency.id]);
+  for (const t of old) await update(ctx, 'task', t.id, { status: 'done' }, 'Replaced by the billing fixes list');
+  return old.length;
 }
 
 export async function recheckWhere(ctx: Ctx, where: string, params: unknown[]): Promise<{ checked: number; ready: number; held: number }> {
@@ -439,6 +461,15 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
     paid: 0, adjusted: 0, owner_id: null,
   });
   try { await update(ctx, 'note', noteId, { service_line_id: line.id }); } catch (error) { console.error('Billing: could not link the charge to its note', error); }
+  // One encounter, one charge: an outreach attempt that reached the member the same day, by the same person, is this
+  // contact, so its outreach charge stops (unless it is already on a claim).
+  if (note.type !== 'outreach') {
+    const same = await sameEncounterAttempts(ctx, String(note.member_id), date.slice(0, 10), staffId);
+    for (const l of same) {
+      await update(ctx, 'service_line', l.id, { status: 'non_billable', non_billable_reason: `The same contact is billed on note ${String(note.number)} (one encounter, one charge).` }, 'One encounter, one charge');
+      await syncHoldTasks(ctx, await get(ctx, 'service_line', l.id), []);
+    }
+  }
   const checked = await recheckLine(ctx, line.id);
   if (unitResult && !unitResult.needsMinutes && note.units !== null && note.units !== undefined && Number(note.units) !== unitResult.units) {
     await logBilling(ctx, `Note ${note.number} says ${note.units} units; the contract’s unit rule gives ${unitResult.units}. The charge uses ${unitResult.units}.`, 'service_line', line.id);
@@ -450,6 +481,16 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
  * Creates the charge for an outreach attempt marked "counts toward billing". DHCS pays ECM outreach attempts whether or not
  * the member was reached; the attempt record is the documentation. A correction of an earlier attempt makes no second charge.
  */
+const REACHED = ['reached', 'reached_helper', 'booked'];
+
+/** Outreach charges for attempts that reached the member on this day by this person, not yet on a claim. */
+async function sameEncounterAttempts(ctx: Ctx, memberId: string, date: string, staffId: string | null): Promise<Array<{ id: string }>> {
+  return query<{ id: string }>(
+    `select l.id from o_service_line l join o_outreach_attempt a on a.id = l.outreach_attempt_id
+      where l.agency_id = $1 and l.deleted_at is null and l.member_id = $2 and l.service_date = $3::date and l.claim_id is null and l.status in ('ready','held','encounter_only')
+        and a.outcome = any($4::text[]) and ($5::text is null or a.staff_id = $5)`, [ctx.agency.id, memberId, date, REACHED, staffId]);
+}
+
 export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<CaptureResult> {
   const attempt = await get(ctx, 'outreach_attempt', attemptId);
   if (!attempt.billable) return { created: false, reason: 'The attempt is marked as not counting toward billing.' };
@@ -458,6 +499,14 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
   if (attempt.corrects_id) return { created: false, reason: 'This corrects an earlier attempt, which keeps its own charge.' };
   const existing = await rows(ctx, 'service_line', 't.outreach_attempt_id = $2 and t.voided_at is null', [attemptId], 'limit 1');
   if (existing[0]) return { created: false, line: await get(ctx, 'service_line', existing[0].id), reason: 'This attempt already has a charge.' };
+  // One encounter, one charge: a contact that reached the member and is written up in a signed service note is billed on the note.
+  if (REACHED.includes(String(attempt.outcome))) {
+    const at0 = attempt.attempted_at instanceof Date ? attempt.attempted_at : new Date(String(attempt.attempted_at));
+    const day0 = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at0);
+    const [note] = await query<{ number: string }>(`select number from o_note where agency_id = $1 and deleted_at is null and member_id = $2 and service_date = $3::date and coalesce(type, '') <> 'outreach' and status in ('signed','amended') and ($4::text is null or author_id = $4 or signed_by = $4) limit 1`,
+      [ctx.agency.id, attempt.member_id, day0, attempt.staff_id ?? null]);
+    if (note) return { created: false, reason: `This contact is billed on note ${note.number} (one encounter, one charge).` };
+  }
   const settings = billingSettings(ctx);
   // The attempt's date in the agency's time zone, as the outreach tracker and every screen show it (not the UTC date).
   const at = attempt.attempted_at instanceof Date ? attempt.attempted_at : typeof attempt.attempted_at === 'string' ? new Date(attempt.attempted_at) : null;
