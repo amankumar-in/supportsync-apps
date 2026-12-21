@@ -1,6 +1,7 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
 import { myWork } from '../modules/casework/my-work.js';
+import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
 import { endAllSessions, IDLE_MINUTES, liveSessions, MAX_HOURS, resetTwoStep } from '../auth/sessions.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
@@ -508,6 +509,13 @@ export async function setupRoutes(app: FastifyInstance) {
   });
 
   // ----- A member's whole story (Overview tab) -----
+  /** Supervisor dashboard: counts only (CM-S19). */
+  app.get<{ Querystring: { scope?: string } }>('/api/home/supervisor', async (request) => {
+    const ctx = await requireMember(request);
+    if (!(ctx.role.key === 'supervisor' || ctx.can('setup.users') || ctx.can('setup.customize'))) throw forbidden('The supervisor dashboard is for supervisors.');
+    return supervisorDashboard(ctx, request.query.scope === 'all' ? 'all' : 'team');
+  });
+
   /** My Work: what to do now, for the signed-in person (CM-S01). */
   app.get('/api/home/my-work', async (request) => {
     const ctx = await requireMember(request);

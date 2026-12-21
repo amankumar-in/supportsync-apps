@@ -44,3 +44,27 @@
   .mw-row { grid-template-columns: minmax(0, 1fr) 56px; }
   .mw-row .mw-tag, .mw-row .mw-chev { display: none; }
 }
+
+/* Supervisor dashboard (CM-S19). */
+.sv { display: grid; gap: 16px; }
+.sv-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.sv-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.sv-tile { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); color: var(--ant-color-text); }
+.sv-tile:hover { border-color: var(--ant-color-primary); color: var(--ant-color-text); }
+.sv-n { font-size: 24px; font-weight: 600; line-height: 1.2; }
+.sv-n.is-zero, .is-zero { color: var(--ant-color-text-tertiary); }
+.sv-n.is-bad, .sv-tr .is-bad { color: var(--ant-color-error-text); }
+.sv-tr .is-warn { color: var(--ant-color-warning-text); }
+.sv-label { font-size: 13px; color: var(--ant-color-text-secondary); }
+.sv-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; align-items: start; }
+.sv-card { padding: 14px 16px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); display: grid; gap: 8px; }
+.sv-card .ant-typography h5, .sv-card h5.ant-typography { margin: 0; }
+.sv-table { display: grid; }
+.sv-tr { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--ant-color-border-secondary); color: var(--ant-color-text); align-items: center; }
+.sv-tr:hover:not(.sv-th) { background: var(--ant-color-fill-quaternary); color: var(--ant-color-text); }
+.sv-th { font-size: 12px; font-weight: 600; color: var(--ant-color-text-secondary); }
+.sv-person { display: inline-flex; align-items: center; gap: 8px; }
+.sv-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+@media (max-width: 1199px) { .sv-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 991px) { .sv-grid { grid-template-columns: 1fr; } }
+@media (max-width: 767px) { .sv-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sv-tr { grid-template-columns: minmax(0, 2fr) repeat(3, 48px); } }

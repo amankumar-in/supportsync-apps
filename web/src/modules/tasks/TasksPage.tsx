@@ -62,7 +62,7 @@ export function TasksPage() {
           {view === 'my' && (
             <>
               <Segmented value={layout} onChange={(v) => set({ layout: v === 'list' ? null : String(v) })} aria-label="View"
-                options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'board', icon: <AppstoreOutlined />, label: 'Board' }, { value: 'calendar', icon: <CalendarOutlined />, label: 'Calendar' }]} />
+                options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'board', icon: <AppstoreOutlined />, label: 'Board' }, { value: 'calendar', icon: <CalendarOutlined />, label: 'Calendar', className: 'tk-cal-option' }]} />
               <Select value={show} onChange={(v) => set({ show: v === 'incomplete' ? null : v })} aria-label="Which tasks" className="tk-filter-sm"
                 options={[{ value: 'incomplete', label: 'Incomplete tasks' }, { value: 'completed', label: 'Completed (30 days)' }, { value: 'all', label: 'All tasks' }]} />
               {layout !== 'calendar' && <Select value={sort} onChange={(v) => set({ sort: v === 'manual' ? null : v })} aria-label="Sort" className="tk-filter-sm"
@@ -70,7 +70,7 @@ export function TasksPage() {
             </>
           )}
           {can('task.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New task</Button>}
-          <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={actions.refresh} /></Tooltip>
+          <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={actions.refresh} className="tk-refresh" /></Tooltip>
         </Space>
       </header>
       {view === 'my' && (
