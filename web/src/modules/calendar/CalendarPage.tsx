@@ -102,38 +102,47 @@ function Calendar() {
     return chosen.length ? chosen : (boot!.resources ?? []).map((r) => r.id);
   }, [filters.room_columns, resourceById, boot]);
 
-  const mode: ColumnMode = view === 'staff' ? 'staff' : view === 'rooms' ? 'rooms' : 'days';
+  // Day view with two or more calendars switched on shows them side by side, one column each (up to eight, and not on
+  // a phone), so two people's days can be compared and an entry dragged from one to the other.
+  const sideBySide = useMemo(() => {
+    if (view !== 'day' || phone || settings.side_by_side_day === false) return [];
+    const on = listed.filter((c) => visible.has(c.id) && c.type !== 'holiday');
+    return on.length >= 2 && on.length <= 8 ? on : [];
+  }, [view, phone, settings.side_by_side_day, listed, visible]);
+  const mode: ColumnMode = view === 'staff' ? 'staff' : view === 'rooms' ? 'rooms' : sideBySide.length ? 'calendars' : 'days';
   const columns: GridColumn[] = useMemo(() => {
     if (mode === 'staff') return staffColumns.map((id) => { const s = staffById.get(id)!; return { key: `s-${id}`, day: date, title: s.name, sub: s.title ?? s.credentials ?? undefined, staffId: id, person: s }; });
     if (mode === 'rooms') return roomColumns.map((id) => { const r = resourceById.get(id)!; return { key: `r-${id}`, day: date, title: r.name, sub: [r.type, r.capacity ? `${r.capacity} people` : null].filter(Boolean).join(' · ') || undefined, roomId: id, resource: r }; });
+    if (mode === 'calendars') return sideBySide.map((c) => ({ key: `c-${c.id}`, day: date, title: c.name, sub: c.type === 'personal' ? (c.is_mine ? 'Mine' : undefined) : c.type === 'team' ? 'Shared' : c.type === 'external' ? 'Read only' : undefined, calendarId: c.id, calendar: c, readOnly: !['edit', 'manage'].includes(c.level) }));
     return range.days.map((d) => ({ key: d, day: d, title: d }));
-  }, [mode, staffColumns, roomColumns, staffById, resourceById, date, range.days]);
+  }, [mode, staffColumns, roomColumns, staffById, resourceById, date, range.days, sideBySide]);
 
   // ----- Data -----
   const visibleIds = useMemo(() => [...visible], [visible]);
   const showTasks = filters.show_tasks !== false;
   const showHolidays = filters.show_holidays !== false;
   const baseParams: Omit<EventsParams, 'from' | 'to'> = useMemo(() => ({
-    calendar_ids: mode === 'days' ? visibleIds : undefined,
+    calendar_ids: mode === 'days' || mode === 'calendars' ? visibleIds : undefined,
     staff_ids: mode === 'staff' ? staffColumns : undefined,
     resource_ids: mode === 'rooms' ? roomColumns : undefined,
     site_ids: settings.site_filter.length ? settings.site_filter : undefined,
     include: [...(showHolidays ? ['holidays'] : []), ...(showTasks && mode === 'days' ? ['tasks'] : []), ...(view !== 'month' && view !== 'year' && view !== 'schedule' ? ['working_hours'] : [])],
     hide_declined: settings.show_declined === false,
   }), [mode, visibleIds, staffColumns, roomColumns, settings.site_filter, showHolidays, showTasks, view, settings.show_declined]);
-  const hoursPeople = mode === 'staff' ? staffColumns : [boot!.me.id];
-  const eventsParams: EventsParams | null = view === 'schedule' || (mode === 'days' && visibleIds.length === 0) ? null : {
+  const calendarsView = mode === 'days' || mode === 'calendars';
+  const hoursPeople = useMemo(() => (mode === 'staff' ? staffColumns : mode === 'calendars' ? [...new Set(sideBySide.filter((c) => c.type === 'personal' && c.staff_id).map((c) => c.staff_id!))] : [boot!.me.id]), [mode, staffColumns, sideBySide, boot]);
+  const eventsParams: EventsParams | null = view === 'schedule' || (calendarsView && visibleIds.length === 0) ? null : {
     ...baseParams,
     staff_ids: mode === 'staff' ? staffColumns : baseParams.include?.includes('working_hours') ? hoursPeople : undefined,
     from: instantAt(range.first, 0, tz).toISOString(), to: instantAt(addDays(range.last, 1), 0, tz).toISOString(),
   };
   // In Day and Week views staff_ids is only sent for working hours: the server then narrows events to
   // those people, so for calendar views the narrowing is turned off by sending the calendars too.
-  const events = useEvents(eventsParams && mode === 'days' ? { ...eventsParams, staff_ids: undefined, include: eventsParams.include?.filter((i) => i !== 'working_hours') } : eventsParams);
+  const events = useEvents(eventsParams && calendarsView ? { ...eventsParams, staff_ids: undefined, include: eventsParams.include?.filter((i) => i !== 'working_hours') } : eventsParams);
   const hours = useQuery({
     queryKey: ['cal', 'events', 'hours', hoursPeople, range.first, range.last, tz],
     queryFn: ({ signal }) => cal<{ working_hours?: Record<string, Array<{ start: string; end: string }> | null> }>(`/api/calendar/events?from=${encodeURIComponent(instantAt(range.first, 0, tz).toISOString())}&to=${encodeURIComponent(instantAt(addDays(range.last, 1), 0, tz).toISOString())}&staff_ids=${hoursPeople.join(',')}&include=working_hours&kinds=none`, { signal }),
-    enabled: mode === 'days' && view !== 'month' && view !== 'year' && view !== 'schedule',
+    enabled: calendarsView && hoursPeople.length > 0 && view !== 'month' && view !== 'year' && view !== 'schedule',
     staleTime: 300_000,
   });
 
@@ -161,7 +170,7 @@ function Calendar() {
     const start = request.start_at; let end = request.end_at;
     if (!request.all_day && start === end) end = new Date(new Date(start).getTime() + defaultLength * 60_000).toISOString();
     const startMin = minuteOf(start, tz); const endMin = startMin + Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000);
-    const draft: QuickDraft = { start_at: start, end_at: end, all_day: request.all_day, start_date: request.start_date, end_date: request.end_date, staff_id: request.staff_id ?? (mode === 'days' ? boot!.me.id : undefined), room_id: request.room_id };
+    const draft: QuickDraft = { start_at: start, end_at: end, all_day: request.all_day, start_date: request.start_date, end_date: request.end_date, staff_id: request.staff_id ?? (mode === 'days' ? boot!.me.id : undefined), room_id: request.room_id, calendar_id: request.calendar_id ?? undefined };
     setQuick({ draft, anchor: phone ? null : { columnKey: request.columnKey, startMin, endMin, allDay: request.all_day, day: request.start_date ?? dayOf(start, tz) } });
   }, [canCreate, can, defaultLength, tz, mode, boot, phone]);
   const createAt = useCallback((kind: QuickKind | 'appointment_full', day?: string) => {
@@ -419,6 +428,7 @@ function Calendar() {
             { key: 'density', icon: <AppstoreOutlined />, label: 'Rows per hour', children: [15, 30, 60].map((d) => ({ key: `density-${d}`, label: `${60 / d} (${d} minutes)` })) },
             { key: 'weekends', label: settings.show_weekends ? 'Hide weekends' : 'Show weekends' },
             { key: 'weeknums', label: settings.show_week_numbers ? 'Hide week numbers' : 'Show week numbers' },
+            { key: 'sidebyside', label: settings.side_by_side_day === false ? 'Day view: calendars side by side' : 'Day view: calendars in one column' },
             { type: 'divider' as const },
             { key: 'shortcuts', icon: <QuestionCircleOutlined />, label: 'Keyboard shortcuts' },
           ], onClick: ({ key }) => {
@@ -430,6 +440,7 @@ function Calendar() {
             else if (key.startsWith('density-')) void saveSettings({ density: Number(key.slice(8)) as 15 | 30 | 60 });
             else if (key === 'weekends') void saveSettings({ show_weekends: !settings.show_weekends });
             else if (key === 'weeknums') void saveSettings({ show_week_numbers: !settings.show_week_numbers });
+            else if (key === 'sidebyside') void saveSettings({ side_by_side_day: settings.side_by_side_day === false });
             else if (key === 'shortcuts') setShortcutsOpen(true);
           } }}
         >

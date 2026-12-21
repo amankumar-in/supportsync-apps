@@ -17,7 +17,7 @@ import { addDays, dayOf, instantAt, minuteOf, shortDate, type Day } from './time
 import type { Draft } from './types';
 
 export type QuickKind = 'appointment' | 'event' | 'task' | 'out_of_office' | 'focus_time' | 'blocked';
-export interface QuickDraft { start_at: string; end_at: string; all_day: boolean; start_date?: Day; end_date?: Day; staff_id?: string | null; room_id?: string | null; kind?: QuickKind; member_id?: string | null }
+export interface QuickDraft { start_at: string; end_at: string; all_day: boolean; start_date?: Day; end_date?: Day; staff_id?: string | null; room_id?: string | null; calendar_id?: string | null; kind?: QuickKind; member_id?: string | null }
 
 const KIND_LABELS: Record<QuickKind, string> = { appointment: 'Appointment', event: 'Event', task: 'Task', out_of_office: 'Out of office', focus_time: 'Focus time', blocked: 'Blocked time' };
 
@@ -73,6 +73,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
     if (kind === 'appointment') Object.assign(base, { member_id: memberId, appointment_type_id: typeId, staff_id: staffId });
     else if (['out_of_office', 'focus_time', 'blocked'].includes(kind)) base.staff_id = staffId;
     if (draft.room_id) base.room_id = draft.room_id;
+    if (draft.calendar_id) base.calendar_id = draft.calendar_id;
     if (kind === 'out_of_office') base.auto_decline = true;
     return base;
   };

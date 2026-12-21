@@ -63,7 +63,7 @@ function limit(request: FastifyRequest, bucket: string, max: number, windowMs: n
 
 const USER_DEFAULTS = {
   default_view: 'week', custom_view: { unit: 'days', count: 4 }, week_start: 0, time_format: '12h', default_duration: 60, default_reminders: [{ minutes: 10, channel: 'in_app' }],
-  time_zone: null as string | null, secondary_time_zone: null as string | null, show_weekends: true, show_declined: true, show_week_numbers: false, density: 30,
+  time_zone: null as string | null, secondary_time_zone: null as string | null, show_weekends: true, show_declined: true, show_week_numbers: false, side_by_side_day: true, density: 30,
   selected_calendars: null as string[] | null, site_filter: [] as string[], keyboard_shortcuts: true, daily_agenda_email: false, daily_agenda_time: '07:00', notify_on_arrival: true, saved_filters: {} as Record<string, unknown>,
 };
 const timeZone = z.string().refine(isValidTimeZone, 'Choose a valid time zone.');
@@ -71,7 +71,7 @@ const reminder = z.object({ minutes: z.number().min(0).max(40320), channel: z.en
 const userSettings = z.object({
   default_view: z.enum(['day', 'week', 'work_week', 'month', 'year', 'schedule', 'custom', 'staff', 'rooms']), custom_view: z.object({ unit: z.enum(['days', 'weeks']), count: z.number().int().min(2).max(7) }),
   week_start: z.union([z.literal(0), z.literal(1), z.literal(6)]), time_format: z.enum(['12h', '24h']), default_duration: z.number().int().min(5).max(480), default_reminders: z.array(reminder).max(10),
-  time_zone: timeZone.nullable(), secondary_time_zone: timeZone.nullable(), show_weekends: z.boolean(), show_declined: z.boolean(), show_week_numbers: z.boolean(), density: z.union([z.literal(15), z.literal(30), z.literal(60)]),
+  time_zone: timeZone.nullable(), secondary_time_zone: timeZone.nullable(), show_weekends: z.boolean(), show_declined: z.boolean(), show_week_numbers: z.boolean(), side_by_side_day: z.boolean(), density: z.union([z.literal(15), z.literal(30), z.literal(60)]),
   selected_calendars: z.array(z.string()).max(500).nullable(), site_filter: z.array(z.string()).max(100), keyboard_shortcuts: z.boolean(), daily_agenda_email: z.boolean(), daily_agenda_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   notify_on_arrival: z.boolean(), saved_filters: z.record(z.string(), z.unknown()),
 }).partial();

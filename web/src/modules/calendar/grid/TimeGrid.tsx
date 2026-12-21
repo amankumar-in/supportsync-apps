@@ -12,17 +12,19 @@ import { canDrag } from '../actions';
 import { cv, cx } from '../dyncss';
 import { StaffAvatar } from '../shared';
 import { addDays, clock, dayName, dayNumber, dayOf, diffDays, instantAt, minuteOf, minutesBetween, today as todayIn, weekNumber, zoneLabel, type Day } from '../time';
-import type { CalEvent, Holiday, Resource, StaffInfo, WorkingBlock } from '../types';
+import type { CalendarInfo, CalEvent, Holiday, Resource, StaffInfo, WorkingBlock } from '../types';
 import { chipDetail, chipTime, eventClasses, eventLabel, type LookContext, entryProps } from './appearance';
 import { clamp, layoutColumnCapped, packBanners, snap, snapDown } from './layout';
 
 export interface GridColumn {
   key: string; day: Day; title: string; sub?: string;
   staffId?: string | null; roomId?: string | null; person?: StaffInfo; resource?: Resource;
+  /** Day view with calendars side by side: the calendar this column shows. */
+  calendarId?: string | null; calendar?: CalendarInfo; readOnly?: boolean;
 }
-export type ColumnMode = 'days' | 'staff' | 'rooms';
+export type ColumnMode = 'days' | 'staff' | 'rooms' | 'calendars';
 
-export interface CreateRequest { start_at: string; end_at: string; all_day: boolean; start_date?: Day; end_date?: Day; staff_id?: string | null; room_id?: string | null; columnKey: string }
+export interface CreateRequest { start_at: string; end_at: string; all_day: boolean; start_date?: Day; end_date?: Day; staff_id?: string | null; room_id?: string | null; calendar_id?: string | null; columnKey: string }
 export interface QuickAnchor { columnKey: string; startMin: number; endMin: number; allDay: boolean; day: Day }
 
 interface Props {
@@ -45,7 +47,7 @@ interface Props {
   onQuickClose: () => void;
   onCreate: (request: CreateRequest) => void;
   onOpen: (event: CalEvent) => void;
-  onMove: (event: CalEvent, change: { start_at?: string; end_at?: string; all_day?: boolean; start_date?: Day; end_date?: Day; staff_id?: string | null; room_id?: string | null }, copy: boolean) => void;
+  onMove: (event: CalEvent, change: { start_at?: string; end_at?: string; all_day?: boolean; start_date?: Day; end_date?: Day; staff_id?: string | null; room_id?: string | null; calendar_id?: string }, copy: boolean) => void;
   onDayClick?: (day: Day) => void;
   onHolidayOpen?: (holiday: Holiday) => void;
   /** Entry to keep focused after the grid redraws (keyboard use). */
@@ -68,6 +70,7 @@ const isTimedOnGrid = (event: CalEvent) => !event.all_day && minutesBetween(even
 function inColumn(event: CalEvent, column: GridColumn, mode: ColumnMode): boolean {
   if (mode === 'staff') return event.staff_id === column.staffId || Boolean(event.attendees?.some((a) => a.type === 'staff' && a.user_id === column.staffId && a.rsvp !== 'no'));
   if (mode === 'rooms') return event.room_id === column.roomId || Boolean(event.resource_ids?.includes(column.roomId ?? ''));
+  if (mode === 'calendars') return event.calendar_id === column.calendarId;
   return true;
 }
 
@@ -223,7 +226,7 @@ export function TimeGrid(props: Props) {
       onCreate({
         columnKey: col.key, all_day: false,
         start_at: instantAt(col.day, a, tz).toISOString(), end_at: instantAt(col.day, b, tz).toISOString(),
-        staff_id: col.staffId ?? undefined, room_id: col.roomId ?? undefined,
+        staff_id: col.staffId ?? undefined, room_id: col.roomId ?? undefined, calendar_id: col.calendarId ?? undefined,
       });
       return;
     }
@@ -245,6 +248,8 @@ export function TimeGrid(props: Props) {
       }
       if (mode === 'staff' && to.staffId && to.staffId !== from.staffId) change.staff_id = to.staffId;
       if (mode === 'rooms' && to.roomId && to.roomId !== from.roomId) change.room_id = to.roomId;
+      // Dropped on another calendar's column: the entry moves to that calendar (and to its person, when it is someone's own).
+      if (mode === 'calendars' && to.calendarId && to.calendarId !== from.calendarId && !to.readOnly) { change.calendar_id = to.calendarId; if (to.calendar?.type === 'personal' && to.calendar.staff_id) change.staff_id = to.calendar.staff_id; }
       if (Object.keys(change).length) onMove(d.event, change, d.copy);
       return;
     }
@@ -266,6 +271,7 @@ export function TimeGrid(props: Props) {
       }
       if (mode === 'staff') { const to = column(d.toDay); if (to.staffId && to.staffId !== e.staff_id) change.staff_id = to.staffId; }
       if (mode === 'rooms') { const to = column(d.toDay); if (to.roomId && to.roomId !== e.room_id) change.room_id = to.roomId; }
+      if (mode === 'calendars') { const to = column(d.toDay); if (to.calendarId && to.calendarId !== e.calendar_id && !to.readOnly) { change.calendar_id = to.calendarId; if (to.calendar?.type === 'personal' && to.calendar.staff_id) change.staff_id = to.calendar.staff_id; } }
       if (Object.keys(change).length) onMove(e, change, false);
     }
   }, [columns, mode, onCreate, onMove, onOpen, tz]);
@@ -332,7 +338,7 @@ export function TimeGrid(props: Props) {
   const timeLabel = (minutes: number, zone: string) => (zone === tz ? clock(minutes, format, true) : clock(minuteOf(instantAt(firstDay, minutes, tz), zone), format, true));
 
   const work = (column: GridColumn) => {
-    const who = mode === 'staff' ? column.staffId : mode === 'days' ? hoursFor : null;
+    const who = mode === 'staff' ? column.staffId : mode === 'days' ? hoursFor : mode === 'calendars' ? (column.calendar?.type === 'personal' ? column.calendar.staff_id : null) : null;
     if (!who || !workingHours) return null;
     const blocks = workingHours[who];
     if (blocks === undefined || blocks === null) return null;
@@ -393,7 +399,7 @@ export function TimeGrid(props: Props) {
     }
     return (
       <div key={column.key} className="cal-tg-colhead cal-tg-colhead-entity" >
-        {mode === 'staff' ? <StaffAvatar person={column.person} size={28} /> : <span className={cx('cal-room-dot', column.resource?.color ? cv.color(column.resource.color) : cv.token('neutral'))} aria-hidden />}
+        {mode === 'staff' ? <StaffAvatar person={column.person} size={28} /> : <span className={cx('cal-room-dot', (column.calendar?.color ?? column.resource?.color) ? cv.color((column.calendar?.color ?? column.resource?.color)!) : cv.token('neutral'))} aria-hidden />}
         <span className="cal-tg-entity">
           <Typography.Text strong ellipsis className="cal-tg-entity-name">{column.title}</Typography.Text>
           {column.sub && <Typography.Text type="secondary" ellipsis className="cal-tg-entity-sub">{column.sub}</Typography.Text>}
@@ -442,12 +448,12 @@ export function TimeGrid(props: Props) {
           onDoubleClick={(ev) => {
             if (!(ev.currentTarget as HTMLElement).contains(ev.target as Node) || (ev.target as HTMLElement).closest('.cal-banner')) return;
             const c = columns[bannerDayAt(ev.clientX)]!;
-            onCreate({ columnKey: c.key, all_day: true, start_date: c.day, end_date: c.day, start_at: instantAt(c.day, 0, tz).toISOString(), end_at: instantAt(addDays(c.day, 1), 0, tz).toISOString(), staff_id: c.staffId ?? undefined, room_id: c.roomId ?? undefined });
+            onCreate({ columnKey: c.key, all_day: true, start_date: c.day, end_date: c.day, start_at: instantAt(c.day, 0, tz).toISOString(), end_at: instantAt(addDays(c.day, 1), 0, tz).toISOString(), staff_id: c.staffId ?? undefined, calendar_id: c.calendarId ?? undefined, room_id: c.roomId ?? undefined });
           }}
           onClick={(ev) => {
             if (!(ev.currentTarget as HTMLElement).contains(ev.target as Node) || (ev.target as HTMLElement).closest('.cal-banner, .cal-tg-more')) return;
             const c = columns[bannerDayAt(ev.clientX)]!;
-            onCreate({ columnKey: c.key, all_day: true, start_date: c.day, end_date: c.day, start_at: instantAt(c.day, 0, tz).toISOString(), end_at: instantAt(addDays(c.day, 1), 0, tz).toISOString(), staff_id: c.staffId ?? undefined, room_id: c.roomId ?? undefined });
+            onCreate({ columnKey: c.key, all_day: true, start_date: c.day, end_date: c.day, start_at: instantAt(c.day, 0, tz).toISOString(), end_at: instantAt(addDays(c.day, 1), 0, tz).toISOString(), staff_id: c.staffId ?? undefined, calendar_id: c.calendarId ?? undefined, room_id: c.roomId ?? undefined });
           }}
         >
           {banners.filter((b) => b.row < shownRows).map((b) => {
