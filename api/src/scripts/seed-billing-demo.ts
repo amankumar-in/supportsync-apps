@@ -104,6 +104,9 @@ const october = (await claims.buildClaims(prep, { payerId: plan.id, through: '20
 for (const c of october) await claims.approveClaim(approver, c.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
 const batch = await claims.createBatch(approver, { claimIds: october.map((c) => c.id) });
 await claims.transmitBatch(approver, batch.id, { reference: 'ZZTEST-UPLOAD-1' });
+// The story is set in early November: the batch went out on 3 November, before the plan's acknowledgments (5 November) and payment.
+await query(`update o_claim set submitted_at = '2026-11-03T17:00:00Z' where id = any($1::uuid[])`, [october.map((c) => c.id)]);
+await query(`update o_claim_submission set created_at = '2026-11-03T17:00:00Z' where batch_record_id = $1`, [batch.id]).catch(() => undefined);
 const subs = await query<{ claim_id: string; set_control: string }>(`select claim_id, set_control from o_claim_submission where batch_record_id = $1`, [batch.id]);
 const numbers = new Map((await query<{ id: string; number: string }>(`select id, number from o_claim where id = any($1::uuid[])`, [october.map((c) => c.id)])).map((r) => [r.id, r.number]));
 const d = '20261105';

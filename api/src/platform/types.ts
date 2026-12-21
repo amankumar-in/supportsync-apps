@@ -17,6 +17,8 @@ export interface FieldDef {
   picklist?: string;
   /** Record type a lookup points to. */
   ref?: string;
+  /** For a person field: only people with these roles are offered (a care manager list never offers the biller). */
+  roles?: string[];
   help?: string;
   placeholder?: string;
   /** Hidden from people without the "See sensitive information" permission; every view is audited. */

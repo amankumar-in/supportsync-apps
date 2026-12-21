@@ -155,7 +155,9 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
           description={<Space orientation="vertical" size={2}>{duplicates.data.candidates.slice(0, 4).map((c) => <span key={c.id}><Link to={`/o/${object}/${c.id}`} target="_blank">{c.name}</Link> <Typography.Text type="secondary">({c.reasons.join(', ')})</Typography.Text></span>)}<Typography.Text type="secondary">Open the existing record instead, or keep going if this is someone different.</Typography.Text></Space>}
         />
       ) : null}
-      <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} scrollToFirstError onFinish={() => void submit()}>
+      <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} scrollToFirstError onFinish={() => void submit()}
+        // Enter in a date, time or dropdown field picks the value; it never saves the whole form half-filled.
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).closest('.ant-picker, .ant-select')) e.preventDefault(); }}>
         {sections.length > 1 ? (
           <Collapse
             ghost

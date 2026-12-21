@@ -1,4 +1,4 @@
-import { Button, DatePicker, Input, InputNumber, Select, Switch, TimePicker } from 'antd';
+import { Button, DatePicker, Input, InputNumber, Radio, Select, Switch, TimePicker } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -64,9 +64,9 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   );
 }
 
-export function UserInput({ value, onChange, id, disabled, multiple }: InputProps<string | string[]> & { multiple?: boolean }) {
+export function UserInput({ value, onChange, id, disabled, multiple, roles }: InputProps<string | string[]> & { multiple?: boolean; roles?: string[] }) {
   const { meta } = useMeta();
-  const people = meta.people.filter((p) => p.status === 'active' || p.id === value);
+  const people = meta.people.filter((p) => ((p.status === 'active' && (!roles?.length || roles.includes(p.role))) || p.id === value));
   return (
     <Select
       id={id}
@@ -103,6 +103,11 @@ export function PicklistInput({ value, onChange, id, disabled, picklist, multipl
   );
 }
 
+function AnswerInput({ value, onChange, id, disabled }: InputProps<boolean>) {
+  return <Radio.Group id={id} disabled={disabled} optionType="button" value={value === true ? 'yes' : value === false ? 'no' : undefined} onChange={(e) => onChange?.(e.target.value === 'yes')}
+    options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />;
+}
+
 function BooleanInput({ value, onChange, id, disabled }: InputProps<boolean>) {
   return <Switch id={id} disabled={disabled} checked={Boolean(value)} onChange={(checked) => onChange?.(checked)} checkedChildren="Yes" unCheckedChildren="No" />;
 }
@@ -123,12 +128,14 @@ export function FieldInput({ field, initialLabel, ...props }: InputProps & { fie
     case 'date': return <DateInput {...(props as InputProps<string>)} />;
     case 'datetime': return <DateInput {...(props as InputProps<string>)} showTime />;
     case 'time': return <TimeInput {...(props as InputProps<string>)} />;
-    case 'boolean': return <BooleanInput {...(props as InputProps<boolean>)} />;
+    // A yes/no question with no default is unanswered until someone answers it: nothing is pre-selected (research p4
+    // d_explain). Toggles with a default stay switches.
+    case 'boolean': return field.default === undefined ? <AnswerInput {...(props as InputProps<boolean>)} /> : <BooleanInput {...(props as InputProps<boolean>)} />;
     case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} />;
     case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} multiple />;
     case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Type and press Enter" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
     case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} initialLabel={initialLabel} />;
-    case 'user': return <UserInput {...(props as InputProps<string | string[]>)} />;
+    case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} />;
     case 'email': return <Input {...(p as object)} type="email" inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder="(805) 555-0100" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'url': return <Input {...(p as object)} inputMode="url" placeholder="https://" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;

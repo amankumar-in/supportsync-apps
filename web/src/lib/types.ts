@@ -3,6 +3,8 @@ export type FieldType =
   | 'picklist' | 'multipicklist' | 'tags' | 'lookup' | 'user' | 'email' | 'phone' | 'url' | 'json' | 'autonumber';
 
 export interface FieldDef {
+  /** For a person field: only people with these roles are offered. */
+  roles?: string[];
   key: string; label: string; type: FieldType; required?: boolean; picklist?: string; ref?: string; help?: string; placeholder?: string;
   sensitive?: boolean; readOnly?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
   visibleWhen?: { field: string; in: unknown[] }; custom?: boolean; searchable?: boolean; unique?: boolean;
