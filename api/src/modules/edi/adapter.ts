@@ -149,8 +149,8 @@ export async function collect(ctx: Ctx, connectionId: string): Promise<Array<{ n
         const r = await import834(ctx, String(connection.payer_id), text, f.name);
         result = `Enrollment: ${r.summary}`;
       } else if (kind === '278') {
-        const { applyAuthorizationResponse } = await import('./authorization278.js');
-        const r = await applyAuthorizationResponse(ctx, text);
+        const { applyAnswer278 } = await import('../billing/auth-request.js');
+        const r = await applyAnswer278(ctx, text);
         result = `Authorization answer: ${r.summary}`;
       }
     } catch (error) { result = `Could not be read: ${(error as Error).message}`; }

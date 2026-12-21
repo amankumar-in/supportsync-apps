@@ -92,24 +92,24 @@ describe.skipIf(!url)('EDI adapter', () => {
     expect((await adapter.collect(ctx, connectionId)).some((r) => r.name === 'enroll_20261221.834')).toBe(false);
   });
 
-  it('builds a 278 request from the authorization, and the plan’s answer approves it with its reference and dates', async () => {
+  it('sends a 278 authorization request through the payer’s folder, and the plan’s answer from the folder approves it', async () => {
     const [member] = await db.query<{ id: string }>(`select id from o_member where agency_id = $1 and upper(cin) = '91234567Q'`, [ctx.agency.id]);
-    const auth = await engine.createRecord(ctx, 'authorization', { member_id: member!.id, payer_id: payerId, type: 'initial', status: 'draft', service_code: 'G9008', modifiers: 'U1', diagnosis_code: 'Z59.00', start_date: '2026-12-22', end_date: '2027-12-21', units_requested: 12 }, { system: true });
-    const { build278, applyAuthorizationResponse } = await import('../../src/modules/edi/authorization278.js');
-    const partner = (await adapter.partnerFor(ctx, payerId, '278'))!;
-    const text = build278({ authorization: auth, member: await engine.getRecord(ctx, 'member', member!.id), payer: await engine.getRecord(ctx, 'payer', payerId), agency: { name: 'ZZTEST EDI Agency', npi: '1234567893' }, envelope: partner.envelope, control: 1 });
-    expect(text).toMatch(/ST\*278\*0001\*005010X217~/);
-    expect(text).toMatch(new RegExp(`BHT\\*0007\\*13\\*${String(auth.number)}\\*`));
-    expect(text).toMatch(/NM1\*IL\*1\*ZZTESTQUINTERO\*LUZ\*\*\*\*MI\*91234567Q~/);
-    expect(text).toMatch(/SV1\*HC:G9008:U1\*0\*UN\*12~/);
-    const segments = text.split('~').map((s) => s.trim()).filter(Boolean);
-    const st = segments.findIndex((s) => s.startsWith('ST*')); const se = segments.findIndex((s) => s.startsWith('SE*'));
-    expect(Number(segments[se]!.split('*')[1])).toBe(se - st + 1);
-    const answer = [isa('953865941', 'ZZSUBMITTER01', 'T'), 'GS*HI*953865941*ZZSUBMITTER01*20261223*0900*9*X*005010X217~', 'ST*278*0001*005010X217~', `BHT*0007*11*${String(auth.number)}*20261223*0900~`,
-      'HL*1**20*1~', 'NM1*X3*2*ZZTEST HEALTH PLAN*****PI*95386~', 'HL*2*1*21*1~', 'NM1*1P*2*ZZTEST EDI AGENCY*****XX*1234567893~', 'HL*3*2*22*1~', 'NM1*IL*1*ZZTESTQUINTERO*LUZ****MI*91234567Q~', 'HL*4*3*EV*0~',
-      `TRN*2*${String(auth.number)}*1953865941~`, 'HCR*A1*W00012345~', 'DTP*472*RD8*20261222-20271221~', 'SE*13*0001~', 'GE*1*9~', 'IEA*1*000000001~'].join('\n');
-    const applied = await applyAuthorizationResponse(ctx, answer);
-    expect(applied.authorizationId).toBe(auth.id);
-    expect(await engine.getRecord(ctx, 'authorization', auth.id)).toMatchObject({ status: 'approved', plan_reference: 'W00012345', start_date: '2026-12-22', end_date: '2027-12-21' });
+    await engine.createRecord(ctx, 'billing_provider', { legal_name: 'ZZTEST EDI Agency', npi: '1234567893', tax_id: '123456789', street: '1 Test St', city: 'Santa Maria', state: 'CA', zip: '93454-1234', is_default: true }, { system: true });
+    const auth = await engine.createRecord(ctx, 'authorization', { member_id: member!.id, payer_id: payerId, type: 'initial', status: 'draft', service_code: 'G9008', modifiers: 'U1', diagnosis_code: 'Z59.00' }, { system: true });
+    const { requestAuthorization } = await import('../../src/modules/billing/auth-request.js');
+    const sent = await requestAuthorization(ctx, { authorizationId: auth.id, units: 12, startDate: '2026-12-22', endDate: '2027-12-21' });
+    expect(sent.summary).toMatch(/Sent to ZZTEST Health Plan \(sftp\)/);
+    const file = [...remote.entries()].find(([k]) => k.startsWith('/in/278_'))!;
+    const text = file[1].toString();
+    expect(text).toMatch(/ST\*278\*\d+\*005010X217~/);
+    expect(text).toMatch(/ISA\*00\*          \*00\*          \*ZZ\*ZZSUBMITTER01  \*ZZ\*953865941      /);
+    const trace = /BHT\*0007\*13\*([^*]+)\*/.exec(text)![1]!;
+    const answer = [isa('953865941', 'ZZSUBMITTER01', 'T'), 'GS*HI*953865941*ZZSUBMITTER01*20261223*0900*9*X*005010X217~', 'ST*278*0001*005010X217~', `BHT*0007*11*${trace}*20261223*0900~`,
+      'HL*1**20*1~', 'NM1*X3*2*ZZTEST HEALTH PLAN*****PI*95386~', 'HL*2*1*21*1~', 'NM1*1P*2*ZZTEST EDI AGENCY*****XX*1234567893~', 'HL*3*2*22*1~', 'NM1*IL*1*ZZTESTQUINTERO*LUZ****MI*91234567Q~', 'HL*4*3*EV*1~',
+      `TRN*2*${trace}*1953865941~`, 'HCR*A1*W00012345~', 'DTP*AAH*RD8*20261222-20271221~', 'HL*5*4*SS*0~', 'SV1*HC:G9008:U1*0*UN*12~', 'HCR*A1*W00012345~', 'SE*17*0001~', 'GE*1*9~', 'IEA*1*000000001~'].join('\n');
+    remote.set('/out/answer_278.x12', Buffer.from(answer));
+    const collected = await adapter.collect(ctx, connectionId);
+    expect(collected.find((r) => r.name === 'answer_278.x12')).toMatchObject({ kind: '278' });
+    expect(await engine.getRecord(ctx, 'authorization', auth.id)).toMatchObject({ status: 'approved', plan_reference: 'W00012345' });
   });
 });

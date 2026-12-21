@@ -112,21 +112,49 @@ export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): P
     diagnosis, serviceCode, modifiers, units: input.units, startDate: input.startDate, endDate: input.endDate, trace,
   }, env);
   await update(ctx, 'authorization', String(auth.id), { status: 'submitted', requested_on: today(ctx), units_requested: input.units, submitted_via: 'Electronic request (278)', ...(diagnosis && !auth.diagnosis_code ? { diagnosis_code: diagnosis } : {}) });
-  // The only transport today is the simulator; a clearinghouse or plan adapter replaces this call (docs/billing-connections-plan.md).
+  // The payer's trading partner connection carries the request (docs/research/edi-direct-connections.md). A real-time
+  // connection answers at once; a file connection's answer arrives later in the payer's folder (see applyAnswer278).
+  // With no connection set up, a simulator answers and says so.
+  const { partnerFor, readiness, sendFile } = await import('../edi/adapter.js');
+  const partner = await partnerFor(ctx, String(payer.id), '278');
+  const requestType = auth.status === 'approved' ? 'Renewal' : 'Initial';
+  if (partner && !readiness(partner, '278').length) {
+    const sent = await sendFile(ctx, String(payer.id), '278', { name: `278_${trace}.x12`, text: request });
+    if (!sent.ok) throw badRequest(sent.message);
+    const replyText = (sent.response as { payload?: string } | undefined)?.payload ?? null;
+    const record = await create(ctx, 'authorization_request', {
+      authorization_id: auth.id, member_id: auth.member_id, payer_id: auth.payer_id, source: sent.route, sent_at: now().toISOString(), request_type: requestType,
+      decision: 'pended', units_requested: input.units, start_date: input.startDate, end_date: input.endDate, summary: sent.message.slice(0, 1000), request_x12: request,
+    });
+    if (replyText && replyText.includes('ST*278')) return applyAnswer278(ctx, replyText, { note: input.note ?? null });
+    return { request: record, authorization: await get(ctx, 'authorization', String(auth.id)), summary: `Sent to ${String(payer.name)} (${sent.route}). The plan’s answer is read when it arrives.` };
+  }
   const response = simulate278({ trace, units: input.units, startDate: input.startDate, endDate: input.endDate, diagnosis, today: today(ctx) });
+  await create(ctx, 'authorization_request', {
+    authorization_id: auth.id, member_id: auth.member_id, payer_id: auth.payer_id, source: 'simulator', sent_at: now().toISOString(), request_type: requestType,
+    decision: 'pended', units_requested: input.units, start_date: input.startDate, end_date: input.endDate, summary: 'Simulated: no connection is set up for this payer.', request_x12: request,
+  });
+  return applyAnswer278(ctx, response, { note: input.note ?? null });
+}
+
+/** Applies a plan's 278 answer to the request it answers (found by the trace number) and to its authorization. */
+export async function applyAnswer278(ctx: Ctx, response: string, options: { note?: string | null } = {}): Promise<{ request: RecordRow; authorization: RecordRow; summary: string }> {
   const answer = parse278(response);
+  if (!answer.trace) throw badRequest('The answer carries no trace number to match it to a request.');
+  const [found] = await rows(ctx, 'authorization_request', `t.request_x12 like $2`, [`%BHT*0007*13*${answer.trace}*%`], 'order by t.sent_at desc limit 1');
+  if (!found) throw badRequest(`No request with trace ${answer.trace} was sent from here.`);
+  const auth = await get(ctx, 'authorization', String(found.authorization_id));
   const summary = `${answer.words}${answer.planReference ? `: authorization ${answer.planReference}` : ''}${answer.units ? `, ${answer.units} units` : ''}${answer.startDate ? ` from ${answer.startDate} to ${answer.endDate}` : ''}.${answer.message ? ` ${answer.message}` : ''}`;
-  const record = await create(ctx, 'authorization_request', {
-    authorization_id: auth.id, member_id: auth.member_id, payer_id: auth.payer_id, source: 'simulator', sent_at: now().toISOString(), request_type: auth.status === 'approved' ? 'Renewal' : 'Initial',
-    decision: answer.decision, action_code: answer.action, plan_reference: answer.planReference, units_requested: input.units, units_approved: answer.units, start_date: answer.startDate ?? input.startDate, end_date: answer.endDate ?? input.endDate,
-    summary: summary.slice(0, 1000), request_x12: request, response_x12: response,
+  const record = await update(ctx, 'authorization_request', String(found.id), {
+    decision: answer.decision, action_code: answer.action, plan_reference: answer.planReference, units_approved: answer.units, start_date: answer.startDate ?? found.start_date, end_date: answer.endDate ?? found.end_date,
+    summary: summary.slice(0, 1000), response_x12: response,
   });
   const patch: Row = { status: answer.decision, decision_on: today(ctx) };
   if (answer.planReference) patch.plan_reference = answer.planReference;
   if (answer.units) patch.units_authorized = answer.units;
-  if (answer.decision === 'approved' || answer.decision === 'partial') { patch.start_date = answer.startDate ?? input.startDate; patch.end_date = answer.endDate ?? input.endDate; }
+  if (answer.decision === 'approved' || answer.decision === 'partial') { patch.start_date = answer.startDate ?? found.start_date; patch.end_date = answer.endDate ?? found.end_date; }
   if (answer.decision === 'denied' || answer.decision === 'partial') patch.denial_reason = (answer.message ?? answer.words).slice(0, 250);
-  if (input.note) patch.notes = [auth.notes, input.note].filter(Boolean).join('\n').slice(0, 4000);
+  if (options.note) patch.notes = [auth.notes, options.note].filter(Boolean).join('\n').slice(0, 4000);
   const saved = await update(ctx, 'authorization', String(auth.id), patch, `Plan’s answer to the 278: ${answer.words}`);
   await logBilling(ctx, `Authorization request (278) for ${auth.number ?? 'authorization'}: ${summary}`, 'authorization', String(auth.id));
   return { request: record, authorization: saved, summary };
