@@ -1,6 +1,171 @@
-// The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these routes.
-import type { FastifyInstance } from 'fastify';
+// The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
+// routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
+// look at what the member or a helper would see (a preview that changes nothing).
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { env } from '../env.js';
+import { now } from '../lib/clock.js';
+import { requireMember, type Ctx } from '../lib/context.js';
+import { badRequest, forbidden } from '../lib/errors.js';
+import { discard, receive } from '../modules/documents/storage.js';
+import * as portal from '../modules/portal/service.js';
+import * as wired from '../modules/portal/wired.js';
+import { queueOutbox } from '../modules/scheduling/tables.js';
+import { getRecord } from '../platform/engine.js';
 
-export async function portalRoutes(_app: FastifyInstance) {
-  // Filled in by modules/portal.
+const uuid = z.string().uuid();
+const id = z.object({ id: uuid });
+const token = z.object({ token: z.string().min(20).max(80) });
+const note = z.object({ note: z.string().max(1000).nullable().optional() });
+
+/** Everything the member app's first screen shows, in one answer. Each part is empty rather than an error when the
+ *  person may not see it or the agency does not use it. */
+async function home(view: portal.View) {
+  const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => { try { return await work(); } catch { return empty; } };
+  const [todos, toSign, forms, appointments, unread] = await Promise.all([
+    quiet(() => portal.listTodos(view), { open: [], waiting: [], sent: [] } as Awaited<ReturnType<typeof portal.listTodos>>),
+    quiet(() => wired.listToSign(view), [] as Awaited<ReturnType<typeof wired.listToSign>>),
+    quiet(() => wired.listForms(view), [] as Awaited<ReturnType<typeof wired.listForms>>),
+    quiet(() => wired.listAppointments(view), { available: false, upcoming: [], past: [] } as Awaited<ReturnType<typeof wired.listAppointments>>),
+    quiet(() => portal.unreadMessages(view), 0),
+  ]);
+  return { todos: todos.open, waiting: todos.waiting, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, unread };
+}
+
+/** Staff who may see the member may see their app status; changing it needs the right to change the member. */
+async function staff(request: FastifyRequest, memberId: string, level: 'view' | 'edit'): Promise<Ctx> {
+  const ctx = await requireMember(request);
+  await getRecord(ctx, 'member', memberId);
+  if (!ctx.can(`member.${level}`)) throw forbidden(level === 'view' ? 'Your role cannot see members.' : 'Your role cannot change a member’s app access.');
+  return ctx;
+}
+
+export async function portalRoutes(app: FastifyInstance) {
+  // ----- Setting up: the invitation link -----
+  app.get<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.inviteState(token.parse(request.params).token));
+  app.post<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.acceptInvite(token.parse(request.params).token,
+    z.object({ password: z.string().max(200).optional(), email: z.string().max(200).nullable().optional(), date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), lang: z.enum(['en', 'es']).optional(), accept_terms: z.boolean().optional() }).parse(request.body), request));
+
+  // ----- The signed-in member or helper -----
+  app.get('/api/portal/me', async (request) => portal.describeMe(request));
+  app.get('/api/portal/home', async (request) => home(await portal.requireView(request)));
+
+  app.get('/api/portal/todos', async (request) => portal.listTodos(await portal.requireView(request)));
+  app.post<{ Params: { id: string } }>('/api/portal/todos/:id/respond', async (request) => portal.respondTodo(await portal.requireView(request), id.parse(request.params).id,
+    z.object({ text: z.string().max(4000).nullable().optional(), choice: z.string().max(200).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/portal/todos/:id/call-me', async (request) => portal.callMeTodo(await portal.requireView(request), id.parse(request.params).id));
+  // A to-do that asks for a photo or a paper: the file is kept first, then the to-do is answered with it.
+  app.post<{ Params: { id: string } }>('/api/portal/todos/:id/upload', async (request) => {
+    const view = await portal.requireView(request);
+    if (!request.isMultipart()) throw badRequest('Choose a file to send.');
+    const part = await request.file();
+    if (!part) throw badRequest('Choose a file to send.');
+    const received = await receive(part.file);
+    try {
+      const file = await wired.storeUpload(view, part.filename || 'Upload', received);
+      return await portal.respondTodo(view, id.parse(request.params).id, { file });
+    } finally { await discard(received); }
+  });
+
+  app.get('/api/portal/messages', async (request) => portal.listMessages(await portal.requireView(request)));
+  app.post('/api/portal/messages', async (request) => portal.sendMessage(await portal.requireView(request), z.object({ body: z.string().min(1).max(4000) }).parse(request.body).body));
+  app.post('/api/portal/messages/read', async (request) => { await portal.markMessagesRead(await portal.requireView(request)); return { ok: true }; });
+
+  app.get('/api/portal/appointments', async (request) => wired.listAppointments(await portal.requireView(request)));
+  app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/confirm', async (request) => wired.confirmAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
+  app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/ask', async (request) => {
+    const body = z.object({ ask: z.enum(['cancel', 'change', 'call']), note: z.string().max(1000).nullable().optional() }).parse(request.body);
+    return wired.askAboutAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), body.ask, body.note ?? null);
+  });
+
+  app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));
+  app.post<{ Params: { id: string } }>('/api/portal/sign/:id/open', async (request) => wired.openToSign(await portal.requireView(request), id.parse(request.params).id));
+  app.get('/api/portal/forms', async (request) => wired.listForms(await portal.requireView(request)));
+  app.post<{ Params: { id: string } }>('/api/portal/forms/:id/call-me', async (request) => wired.callMeAboutForm(await portal.requireView(request), id.parse(request.params).id));
+
+  app.get('/api/portal/documents', async (request) => wired.listDocuments(await portal.requireView(request)));
+  app.get<{ Params: { id: string } }>('/api/portal/documents/:id/download', async (request, reply) => {
+    const file = await wired.downloadDocument(await portal.requireView(request), id.parse(request.params).id);
+    return reply.header('content-type', file.mime).header('cache-control', 'no-store')
+      .header('content-disposition', `attachment; filename="${file.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`).send(file.data);
+  });
+
+  app.get('/api/portal/care-plan', async (request) => wired.carePlan(await portal.requireView(request)));
+  app.get('/api/portal/care-team', async (request) => wired.careTeam(await portal.requireView(request)));
+
+  app.get('/api/portal/prefs', async (request) => portal.getPrefs(await portal.requireView(request)));
+  app.put('/api/portal/prefs', async (request) => portal.savePrefs(await portal.requireView(request), z.object({
+    calls_voicemail: z.boolean().optional(), texts: z.boolean().optional(), email: z.boolean().optional(), mail: z.boolean().optional(), quiet_start: z.string().max(8).nullable().optional(), quiet_end: z.string().max(8).nullable().optional(),
+    reading_language: z.string().max(40).optional(), spoken_language: z.string().max(40).optional(), lang: z.enum(['en', 'es']).optional(), best_time: z.string().max(200).nullable().optional(),
+  }).passthrough().parse(request.body) as portal.PrefsInput));
+
+  app.get('/api/portal/records-requests', async (request) => portal.listRecordsRequests(await portal.requireView(request)));
+  app.post('/api/portal/records-requests', async (request) => portal.createRecordsRequest(await portal.requireView(request),
+    z.object({ want: z.enum(['inspect', 'copies']), format: z.string().max(60).nullable().optional(), for_benefits_claim: z.boolean().optional(), note: z.string().max(2000).nullable().optional() }).parse(request.body)));
+
+  app.get('/api/portal/helpers', async (request) => portal.listHelpers(await portal.requireView(request)));
+  app.post<{ Params: { id: string } }>('/api/portal/helpers/:id/stop', async (request) => portal.stopHelper(await portal.requireView(request), id.parse(request.params).id));
+  app.post('/api/portal/helpers/ask', async (request) => portal.askAboutHelpers(await portal.requireView(request), note.parse(request.body ?? {}).note ?? null));
+  app.post('/api/portal/account/close', async (request) => portal.closeOwnAccount(await portal.requireView(request)));
+
+  // ----- Staff: a member's app access -----
+  const member = (request: FastifyRequest<{ Params: { id: string } }>) => uuid.parse(request.params.id);
+  app.get<{ Params: { id: string } }>('/api/members/:id/portal', async (request) => portal.staffOverview(await staff(request, member(request), 'view'), member(request)));
+  app.post<{ Params: { id: string } }>('/api/members/:id/portal/invites', async (request, reply) => {
+    const body = z.object({ kind: z.enum(['link', 'assisted']), email: z.string().max(200).nullable().optional(), contact_id: uuid.nullable().optional(), identity_method: z.enum(portal.IDENTITY_METHODS).nullable().optional(), send: z.boolean().optional() }).parse(request.body);
+    const ctx = await staff(request, member(request), 'edit');
+    const made = await portal.createInvite(ctx, member(request), body);
+    const url = `${env.WEB_ORIGINS[0] ?? ''}${made.path}`;
+    // A link invitation can be emailed from here. The email says nothing about care: only that an account is ready to set up.
+    let emailed = false;
+    if (body.kind === 'link' && body.send === true && body.email) {
+      await queueOutbox({
+        agencyId: ctx.agency.id, channel: 'email', to: body.email.trim().toLowerCase(), subject: `Set up your account with ${ctx.agency.name}`, kind: 'portal_invite', memberId: member(request), userId: ctx.user.id, at: now(), meta: { staff: true },
+        body: `Hello,\n\n${ctx.agency.name} has made an online account ready for you. To set it up, open this link and choose a password:\n\n${url}\n\nThe link works once and stops working on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}.\n\n${ctx.agency.name}`,
+      });
+      emailed = true;
+    }
+    reply.code(201);
+    return { ...made, url, emailed };
+  });
+  app.post<{ Params: { id: string; invite: string } }>('/api/members/:id/portal/invites/:invite/revoke', async (request) => { await portal.revokeInvite(await staff(request, member(request), 'edit'), uuid.parse(request.params.invite)); return { ok: true }; });
+  app.post<{ Params: { id: string } }>('/api/members/:id/portal/revoke', async (request) => portal.revokeAccess(await staff(request, member(request), 'edit'), member(request), z.object({ reason: z.string().min(1).max(500) }).parse(request.body).reason));
+
+  const grant = z.object({ contact_id: uuid.optional(), scopes: z.array(z.string().max(40)).max(12).optional(), basis: z.string().max(60).optional(), starts_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() });
+  app.post<{ Params: { id: string } }>('/api/members/:id/portal/grants', async (request, reply) => { reply.code(201); return portal.saveGrant(await staff(request, member(request), 'edit'), member(request), null, grant.parse(request.body)); });
+  app.put<{ Params: { id: string; grant: string } }>('/api/members/:id/portal/grants/:grant', async (request) => portal.saveGrant(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.grant), grant.parse(request.body)));
+  app.post<{ Params: { id: string; grant: string } }>('/api/members/:id/portal/grants/:grant/revoke', async (request) => portal.revokeGrant(await staff(request, member(request), 'edit'), uuid.parse(request.params.grant), z.object({ reason: z.string().min(1).max(500) }).parse(request.body).reason));
+
+  app.post<{ Params: { id: string } }>('/api/members/:id/portal/todos', async (request, reply) => {
+    const body = z.object({ kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(500).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional() }).parse(request.body);
+    reply.code(201);
+    return portal.createTodo(await staff(request, member(request), 'edit'), member(request), body);
+  });
+  app.post<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/action', async (request) => {
+    const body = z.object({ action: z.enum(['verify', 'return', 'cancel', 'reopen']), reason: z.string().max(500).nullable().optional() }).parse(request.body);
+    return portal.staffTodoAction(await staff(request, member(request), 'edit'), uuid.parse(request.params.todo), body.action, body.reason ?? null);
+  });
+  app.post<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/answer', async (request) => portal.staffAnswerTodo(await staff(request, member(request), 'edit'), uuid.parse(request.params.todo),
+    z.object({ text: z.string().max(4000).nullable().optional(), choice: z.string().max(200).nullable().optional() }).parse(request.body)));
+
+  const thread = z.object({ thread: z.string().min(1).max(80).default('member') });
+  app.get<{ Params: { id: string } }>('/api/members/:id/portal/messages', async (request) => portal.staffMessages(await staff(request, member(request), 'view'), member(request), thread.parse(request.query).thread));
+  app.post<{ Params: { id: string } }>('/api/members/:id/portal/messages', async (request) => {
+    const body = z.object({ thread: z.string().min(1).max(80).default('member'), body: z.string().min(1).max(4000) }).parse(request.body);
+    return portal.staffSendMessage(await staff(request, member(request), 'edit'), member(request), body.thread, body.body);
+  });
+
+  // What the member, or one helper, would see right now. Read-only: a preview cannot answer, send or sign.
+  app.get<{ Params: { id: string } }>('/api/members/:id/portal/preview', async (request) => {
+    const ctx = await staff(request, member(request), 'view');
+    const grantId = z.object({ grant: uuid.optional() }).parse(request.query).grant ?? null;
+    const view = await portal.previewView(ctx, member(request), grantId);
+    const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => { try { return await work(); } catch { return empty; } };
+    return {
+      as: view.actorName, self: view.self, scopes: view.scopes, ...(await home(view)),
+      documents: await quiet(() => wired.listDocuments(view), { available: false, documents: [] }),
+      carePlan: await quiet(() => wired.carePlan(view), null), careTeam: await quiet(() => wired.careTeam(view), null),
+      messages: await quiet(() => portal.listMessages(view), null),
+    };
+  });
 }
