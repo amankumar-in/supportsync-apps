@@ -57,7 +57,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const body = z.object({
       separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
       eligibilityWindow: z.enum(['same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
-      contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), denialCategoryMap: z.record(z.string().regex(/^[A-Z0-9]{1,4}$/), z.enum(['eligibility', 'authorization', 'coding', 'duplicate', 'timely_filing', 'missing_information', 'provider_enrollment', 'coordination_of_benefits', 'medical_necessity', 'payer_error', 'other'])).refine((m) => Object.keys(m).length <= 200, 'At most 200 codes.'), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
+      contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), chargePolicy: z.enum(['contract', 'fee_schedule']), denialCategoryMap: z.record(z.string().regex(/^[A-Z0-9]{1,4}$/), z.enum(['eligibility', 'authorization', 'coding', 'duplicate', 'timely_filing', 'missing_information', 'provider_enrollment', 'coordination_of_benefits', 'medical_necessity', 'payer_error', 'other'])).refine((m) => Object.keys(m).length <= 200, 'At most 200 codes.'), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
       noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(),
       edi: z.object({ senderId: z.string().max(15).nullable(), senderQualifier: z.string().length(2), submitterName: z.string().max(60).nullable(), submitterId: z.string().max(80).nullable(), contactName: z.string().max(60).nullable(), contactPhone: z.string().max(20).nullable(), contactEmail: z.email().nullable(), usageIndicator: z.enum(['T', 'P']), transport: z.enum(['download', 'stedi', 'sftp']) }).partial(),
     }).partial().parse(request.body);
@@ -321,6 +321,9 @@ export async function billingRoutes(app: FastifyInstance) {
     return { ...(current ?? protectedValues), id: current?.id ?? null, _pending: pendingReply(change), _change: change.number };
   };
   app.post('/api/o/rate', async (request, reply) => stage(request, reply, 'rate', null, 'create'));
+  app.post('/api/o/fee_schedule_item', async (request, reply) => stage(request, reply, 'fee_schedule_item', null, 'create'));
+  app.patch<{ Params: { id: string } }>('/api/o/fee_schedule_item/:id', async (request, reply) => stage(request, reply, 'fee_schedule_item', params(request), 'update'));
+  app.delete<{ Params: { id: string } }>('/api/o/fee_schedule_item/:id', async (request, reply) => stage(request, reply, 'fee_schedule_item', params(request), 'delete'));
   // A new billing provider is saved only with the document and page its identity comes from (BILL-002).
   app.post('/api/o/billing_provider', async (request, reply) => {
     const ctx = await member(request, 'billing_provider.create');

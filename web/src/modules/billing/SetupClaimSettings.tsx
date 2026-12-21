@@ -200,6 +200,12 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
         </Row>
       </Card>
 
+      <Card size="small" title="Charges">
+        <Row id="s-policy" label="Charge on claim lines" help="What each claim line bills: the charge on the payer contract (its billed charge, or the rate when none is set), or the agency’s own fee schedule under Billing setup. What the payer is expected to pay always comes from the payer contract.">
+          <Segmented id="s-policy" disabled={!canEdit} value={values.chargePolicy ?? 'contract'} onChange={(v) => set('chargePolicy', v as Flat['chargePolicy'])} options={[{ value: 'contract', label: 'Payer contract' }, { value: 'fee_schedule', label: 'Agency fee schedule' }]} />
+        </Row>
+      </Card>
+
       <Card size="small" title="Posting payments">
         <Row id="s-autopost" label="Post matched lines when a remittance file is imported" help="When off, matched lines are only proposed and nothing is posted until a person confirms. Lines that cannot be matched with certainty always wait for a person.">
           <Switch id="s-autopost" disabled={!canEdit} checked={values.autoPost} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('autoPost', v)} />

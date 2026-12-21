@@ -101,6 +101,8 @@ export interface LineFacts {
   placeOfService?: string | null;
   /** Unmet Medi-Cal share of cost for the month of service (0 when none). */
   shareOfCost?: number;
+  /** Where the billed charge came from; 'fee_schedule_missing' when the agency bills its fee schedule and it has no row (BILL-013). */
+  chargeSource?: string | null;
   /** The rendering staff member's type on the date of service, from their license or certification, or set by hand. */
   staff?: { source: string | null; problem: string | null; classification: string | null; trainee?: boolean } | null;
 }
@@ -134,6 +136,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   else if (f.code === 'unlisted_modifiers') add('unlisted_modifiers', 'refuse', 'other', `${L.service_code} with ${L.modifiers.length ? `modifiers ${L.modifiers.join(', ')}` : 'no modifier'} is not a listed combination in the code library.`, 'Billing specialist');
 
   if (L.has_note && !['signed', 'amended'].includes(f.noteStatus ?? '')) add('note_not_signed', 'hold', 'note_not_signed', 'The note for this service is not signed yet.', 'Staff member who wrote the note');
+  if (f.chargeSource === 'fee_schedule_missing') add('fee_schedule_missing', 'warning', 'other', `The agency bills its own fee schedule, but it has no charge for ${L.service_code ?? 'this code'} on ${L.service_date}. The contract’s charge was used. Add the code to the fee schedule in Billing setup.`, 'Billing specialist');
   // A trainee's service waits until a billing specialist applies the agency's approved trainee rule, recorded as an override with its reason.
   if (f.staff?.trainee) add('trainee_review', 'hold', 'trainee_review', 'The service was given by a trainee. Apply the agency’s trainee rule (for example a co-signed note billed under the supervisor) and release it with the rule as the reason.', 'Billing specialist');
   if (f.staff?.problem) add('staff_classification_unverified', 'hold', 'staff_classification_unverified', `${f.staff.problem} Verify the license in Workforce, under Credentials.`, 'Supervisor');

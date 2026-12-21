@@ -10,10 +10,11 @@ import { SetupClaimSettings } from './SetupClaimSettings';
 import { SetupCodes } from './SetupCodes';
 import { SetupConnections } from './SetupConnections';
 import { SetupContracts } from './SetupContracts';
+import { SetupFeeSchedule } from './SetupFeeSchedule';
 import { SetupProviders } from './SetupProviders';
 import { SetupReferenceDrawer } from './SetupReference';
 
-const TABS = ['providers', 'contracts', 'codes', 'claims', 'connections', 'changes'] as const;
+const TABS = ['providers', 'contracts', 'fees', 'codes', 'claims', 'connections', 'changes'] as const;
 type TabKey = typeof TABS[number];
 
 export function BillingSetupPage() {
@@ -25,14 +26,15 @@ export function BillingSetupPage() {
   const canSettings = can('claim.view') || can('setup.agency');
   if (!canContracts && !canSettings && !can('billing_provider.view') && !can('service_code.view') && !can('billing_change.view')) return <NoAccess what="see billing setup" />;
 
-  const shown: TabKey[] = TABS.filter((key) => (key === 'providers' ? can('billing_provider.view') : key === 'contracts' ? canContracts : key === 'codes' ? can('service_code.view') : key === 'changes' ? can('billing_change.view') : canSettings));
+  const shown: TabKey[] = TABS.filter((key) => (key === 'providers' ? can('billing_provider.view') : key === 'contracts' ? canContracts : key === 'codes' ? can('service_code.view') : key === 'changes' ? can('billing_change.view') : key === 'fees' ? can('fee_schedule_item.view') : canSettings));
   const asked = params.get('tab') as TabKey | null;
   const tab = asked && shown.includes(asked) ? asked : params.get('contract') && shown.includes('contracts') ? 'contracts' : shown[0]!;
   const go = (key: string) => setParams({ tab: key });
-  const labels: Record<TabKey, string> = { providers: 'Billing providers', contracts: 'Payer contracts and rates', codes: 'Service codes', claims: 'Claim rules', connections: 'Connections', changes: 'Changes' };
+  const labels: Record<TabKey, string> = { providers: 'Billing providers', contracts: 'Payer contracts and rates', fees: 'Fee schedule', codes: 'Service codes', claims: 'Claim rules', connections: 'Connections', changes: 'Changes' };
   const body: Record<TabKey, React.ReactNode> = {
     providers: <SetupProviders readOnly={phone} />,
     contracts: <SetupContracts readOnly={phone} contractId={params.get('contract')} onOpen={(id) => setParams(id ? { tab: 'contracts', contract: id } : { tab: 'contracts' })} />,
+    fees: <SetupFeeSchedule readOnly={phone} />,
     codes: <SetupCodes readOnly={phone} />,
     claims: <SetupClaimSettings readOnly={phone} />,
     connections: <SetupConnections readOnly={phone} />,

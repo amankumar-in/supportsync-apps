@@ -360,3 +360,6 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-tab-money { color: var(--ant-color-text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .bl-stack-tight > .ant-tag { justify-self: start; }
 .bl-stack-tight > .ant-btn, .bl-stack-tight > .ant-space { justify-self: start; }
+.bl-fee-codes { display: grid; grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr)); gap: 0 8px; }
+.bl-fee-money { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; }
+@media (max-width: 600px) { .bl-fee-codes, .bl-fee-money { grid-template-columns: 1fr 1fr; } }

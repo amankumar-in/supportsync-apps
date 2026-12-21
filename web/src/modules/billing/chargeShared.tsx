@@ -11,7 +11,7 @@ import type { RecordRow } from '../../lib/types';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { DateInput, LookupInput, PicklistInput, TimeInput, UserInput } from '../../platform/FieldInput';
 import { billingPatch, billingPost, useBillingRefresh } from './data';
-import { codeText, count, DeadlineTag, errorText, fixFor, label, levelMeta, LoadError, Money, OVERRIDABLE, paths, PickTag, ReasonModal, usePhone, type ReasonRequest } from './shared';
+import { codeText, count, DeadlineTag, errorText, fixFor, label, levelMeta, LoadError, Money, OVERRIDABLE, paths, PickTag, ReasonModal, usePhone, usePickLabel, type ReasonRequest } from './shared';
 import type { Charge, Finding } from './types';
 
 // ----- Words -----
@@ -168,6 +168,7 @@ function AcceptedChecks({ charge }: { charge: Charge }) {
 }
 
 function ChargeFacts({ charge }: { charge: Charge }) {
+  const pickLabel = usePickLabel();
   const link = (object: string, field: keyof Charge, fallback = '—') => {
     const id = charge[field] as string | null;
     return id ? <Link to={paths.record(object, id)}>{label(charge, String(field), 'Open')}</Link> : <span className="ss-empty">{fallback}</span>;
@@ -198,8 +199,8 @@ function ChargeFacts({ charge }: { charge: Charge }) {
         <Descriptions.Item label="File by"><DeadlineTag date={charge.filing_deadline} /></Descriptions.Item>
       </Descriptions>
       <Descriptions size="small" column={{ xs: 1, sm: 3 }} bordered title="Amounts">
-        <Descriptions.Item label="Charge"><Money value={charge.charge} strong /></Descriptions.Item>
-        <Descriptions.Item label="Expected"><Money value={charge.expected} /></Descriptions.Item>
+        <Descriptions.Item label="Charge"><span className="bl-stack-tight"><Money value={charge.charge} strong />{charge.charge_source ? <span className="bl-hint">From {pickLabel('charge_source', charge.charge_source)}</span> : null}</span></Descriptions.Item>
+        <Descriptions.Item label="Expected"><span className="bl-stack-tight"><Money value={charge.expected} /><span className="bl-hint">From the payer contract</span></span></Descriptions.Item>
         <Descriptions.Item label="Allowed"><Money value={charge.allowed} /></Descriptions.Item>
         <Descriptions.Item label="Paid"><Money value={charge.paid} /></Descriptions.Item>
         <Descriptions.Item label="Adjusted"><Money value={charge.adjusted} /></Descriptions.Item>
