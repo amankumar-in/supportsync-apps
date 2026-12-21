@@ -420,6 +420,16 @@ function AgencyRules() {
         <SwitchRow label="Create a follow-up task after a late cancel" checked={d.follow_up_task_on_late_cancel} onChange={(on) => void save({ follow_up_task_on_late_cancel: on })} />
         <Row label={<span>Notes overdue after {unconfirmed('missing_note_days')}</span>} help="Completed appointments with no signed note after this many days are listed under Requests and approvals." htmlFor="ag-notes"><SaveOnBlurNumber id="ag-notes" value={d.missing_note_days} min={0} max={60} suffix="days" onSave={(v) => void save({ missing_note_days: v ?? 3 })} /></Row>
         <SwitchRow label="Time off needs a supervisor's approval" checked={d.time_off_needs_approval} onChange={(on) => void save({ time_off_needs_approval: on })} />
+        <SwitchRow label="A note can be started without an appointment" checked={d.note_without_appointment !== false} onChange={(on) => void save({ note_without_appointment: on })} />
+        <Row label="An appointment cannot be moved or deleted once it is" help="Its status is changed back first. This is your agency’s choice." htmlFor="ag-lock">
+          <Select id="ag-lock" mode="multiple" className="ss-full" value={d.locked_statuses ?? []} onChange={(v) => void save({ locked_statuses: v })} options={[{ value: 'confirmed', label: 'Confirmed' }, { value: 'checked_in', label: 'Checked in' }, { value: 'in_session', label: 'In session' }, { value: 'completed', label: 'Completed' }, { value: 'no_show', label: 'No-show' }]} />
+        </Row>
+        <Row label="A room booked twice at the same time" help="A room marked as shareable is never checked." htmlFor="ag-room">
+          <Select id="ag-room" className="ss-full" value={d.room_double_booking ?? 'block'} onChange={(v) => void save({ room_double_booking: v })} options={[{ value: 'block', label: 'Is refused' }, { value: 'warn', label: 'Needs a reason' }]} />
+        </Row>
+        <Row label="Staff with no current, verified license or certification" help="Checked on the appointment’s date, for staff whose credentials are kept in SupportSync or when the appointment type names what it needs. Billing checks credentials separately." htmlFor="ag-cred">
+          <Select id="ag-cred" className="ss-full" value={d.credential_rule ?? 'warn'} onChange={(v) => void save({ credential_rule: v })} options={[{ value: 'warn', label: 'Booking needs a reason' }, { value: 'block', label: 'Booking is refused' }, { value: 'off', label: 'Not checked when booking' }]} />
+        </Row>
       </Section>
       <Section title="Outside calendars, published links and invitations" description="By default anything that leaves SupportSync says only “Appointment” or “Busy” and the time: no member, program or service name, no notes and no address. A member's appointment in a published link is always “Appointment”.">
         <Row label="Agreement that covers fuller detail" help="For example the outside calendar provider's business associate agreement and its date. Needed before the switch below can be turned on." htmlFor="ag-outside" top stack><SaveOnBlurInput id="ag-outside" maxLength={500} value={outside.agreement} onSave={(text) => void save({ outside_detail: { allowed: outside.allowed && Boolean(text.trim()), agreement: text.trim() || null } } as never)} /></Row>

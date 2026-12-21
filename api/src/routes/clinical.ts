@@ -20,6 +20,7 @@ import * as notes from '../modules/clinical/notes.js';
 import * as referrals from '../modules/clinical/referrals.js';
 import { ascmiForms, carePlanDomains, clinicalSettingInfo, defaultClinicalSettings, disclosureCategories, loopClosureReasons, type DisclosureCategory } from '../modules/clinical/rules.js';
 import * as supervision from '../modules/clinical/supervision.js';
+import { badRequest } from '../lib/errors.js';
 
 const id = z.object({ id: z.uuid() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD.');
@@ -133,7 +134,15 @@ export async function clinicalRoutes(app: FastifyInstance) {
 
   // ----- Notes -----
   app.get<{ Querystring: { noteType?: string } }>('/api/clinical/note-templates', async (request) => notes.noteTemplatesFor(await requireMember(request), request.query.noteType));
-  app.post('/api/clinical/notes', async (request, reply) => reply.code(201).send(await notes.createNote(await requireMember(request), z.record(z.string(), z.unknown()).parse(request.body))));
+  app.post('/api/clinical/notes', async (request, reply) => {
+    const ctx = await requireMember(request);
+    const body = z.record(z.string(), z.unknown()).parse(request.body);
+    // Where the agency requires an appointment first, a note about a member starts from the appointment, not from here (SCHD-059).
+    const { schedulingSettings } = await import('../modules/scheduling/access.js');
+    if (schedulingSettings(ctx.agency).note_without_appointment === false && body.member_id && !['administrative', 'supervision', 'outreach'].includes(String(body.type ?? '')))
+      throw badRequest('Your agency requires an appointment before a note. Book the visit on the calendar, then start the note from the appointment.');
+    return reply.code(201).send(await notes.createNote(ctx, body));
+  });
   app.get<{ Querystring: { scope?: string; userId?: string } }>('/api/clinical/notes/unsigned', async (request) => {
     const ctx = await requireMember(request);
     await supervision.dailyUpkeep(ctx);

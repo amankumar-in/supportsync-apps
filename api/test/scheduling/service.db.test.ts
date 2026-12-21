@@ -114,10 +114,16 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const error = await actions.createEvent(ana, clash).catch((e) => e);
     expect(error).toBeInstanceOf(actions.ScheduleConflict);
     expect(error.warnings.map((w: { code: string }) => w.code).sort()).toEqual(['member_double_booked', 'room_double_booked', 'staff_double_booked']);
+    // A room booked twice is refused outright unless the agency chose to allow it with a reason (SCHD-163).
+    expect(error.warnings.find((w: { code: string; blocking?: boolean }) => w.code === 'room_double_booked').blocking).toBe(true);
+    const granted = new Set([...ana.permissions, 'scheduling.override_conflicts']);
+    const blocked = await actions.createEvent({ ...ana, permissions: granted, can: (p: string) => granted.has(p) }, clash, { override_reason: 'Member asked for this time' }).catch((e) => e);
+    expect(blocked).toBeInstanceOf(actions.ScheduleConflict);
+    await db.query(`update agency set settings = jsonb_set(settings, '{scheduling}', coalesce(settings->'scheduling', '{}'::jsonb) || '{"room_double_booking":"warn"}'::jsonb) where id = $1`, [ana.agency.id]);
+    ana = { ...ana, agency: (await db.query<typeof ana.agency>(`select * from agency where id = $1`, [ana.agency.id]))[0]! };
     // SCHD-057: a reason alone is not enough; the role must hold "scheduling.override_conflicts".
     const refused = await actions.createEvent(ana, clash, { override_reason: 'Member asked for this time' }).catch((e) => e);
     expect(refused).toMatchObject({ statusCode: 403 });
-    const granted = new Set([...ana.permissions, 'scheduling.override_conflicts']);
     const anaMayOverride = { ...ana, permissions: granted, can: (p: string) => granted.has(p) };
     const saved = await actions.createEvent(anaMayOverride, clash, { override_reason: 'Member asked for this time' });
     expect(saved.warnings).toHaveLength(3);
@@ -701,5 +707,34 @@ describe.skipIf(!url)('scheduling with a database', () => {
     // A member who was not reminded of anything: no guess is made.
     expect(await booking.memberTextReply(ana.agency, memberId, 'confirm', false)).toBeNull();
     setNow('2027-02-25T18:00:00Z');
+  });
+
+  it('locks an appointment once it is checked in, refuses a booking the agency blocks, and checks credentials where they are kept', async () => {
+    // Other warnings on these dates (hours, limits) are not what this test is about: they are accepted with a reason.
+    const boss = { ...ana, can: () => true };
+    const why = { override_reason: 'ZZTEST setup' };
+    const codes = (e: { warnings?: Array<{ code: string; blocking?: boolean }> }) => (e.warnings ?? []).filter((w) => w.code === 'credential').map((w) => [w.code, w.blocking ?? false]);
+    const made = await actions.createEvent(boss, { title: 'ZZTEST locked visit', kind: 'appointment', start_at: at(29, 9), end_at: at(29, 10), member_id: memberId }, why);
+    const id = String(made.event!.id);
+    await actions.changeStatus(ana, id, 'check_in');
+    await expect(actions.updateEvent(ana, id, { start_at: at(29, 11), end_at: at(29, 12) })).rejects.toThrow(/Change its status before moving it/);
+    await expect(actions.deleteEvent(ana, id)).rejects.toThrow(/Change its status before deleting it/);
+    // What does not move it can still be changed.
+    expect((await actions.updateEvent(ana, id, { description: 'ZZTEST brought the forms' })).event).toMatchObject({ status: 'checked_in' });
+    // Credentials: nobody is judged until the agency keeps theirs. An expired one then warns, and blocks where the agency says so.
+    const visit = { title: 'ZZTEST credential visit', kind: 'appointment', start_at: at(30, 9), end_at: at(30, 10), member_id: memberId };
+    const first = await actions.createEvent(boss, visit, why);
+    expect(codes(first)).toEqual([]);
+    await actions.deleteEvent(boss, String(first.event!.id));
+    await engine.createRecord(admin, 'staff_credential', { subject: 'staff', user_id: ana.user.id, type: 'professional_license', name: 'ZZTEST license', issue_date: '2020-01-01', expiry_date: '2027-01-31', verification_status: 'verified' }, { system: true });
+    const warned = await actions.createEvent(ana, visit).catch((e) => e);
+    expect(codes(warned)).toEqual([['credential', false]]);
+    await db.query(`update agency set settings = jsonb_set(settings, '{scheduling}', coalesce(settings->'scheduling', '{}'::jsonb) || '{"credential_rule":"block"}'::jsonb) where id = $1`, [ana.agency.id]);
+    const strict = { ...ana, agency: (await db.query<typeof ana.agency>(`select * from agency where id = $1`, [ana.agency.id]))[0]!, can: () => true };
+    const refused = await actions.createEvent(strict, visit, { override_reason: 'ZZTEST please' }).catch((e) => e);
+    expect(refused).toBeInstanceOf(actions.ScheduleConflict);
+    expect(codes(refused)).toEqual([['credential', true]]);
+    await db.query(`update o_staff_credential set expiry_date = '2029-12-31' where agency_id = $1 and user_id = $2`, [ana.agency.id, ana.user.id]);
+    expect(codes(await actions.createEvent(strict, visit, why))).toEqual([]);
   });
 });

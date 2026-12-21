@@ -189,6 +189,14 @@ export interface SchedulingSettings {
   /** Whether titles and details may leave the product (invitations to outside guests, published links, outside calendars).
    *  Off until an administrator records the agreement with the outside calendar provider that covers it. */
   outside_detail: { allowed: boolean; agreement: string | null; by: string | null; at: string | null };
+  /** Statuses after which an appointment cannot be moved or deleted until its status is changed back. */
+  locked_statuses: string[];
+  /** Two bookings of one room at the same time: refused, or allowed with a reason. A room marked as shareable is never checked. */
+  room_double_booking: 'block' | 'warn';
+  /** Booking a member with staff who hold no current, verified license or certification on that date: say so, refuse, or do not check. */
+  credential_rule: 'off' | 'warn' | 'block';
+  /** Whether a note can be started with no appointment behind it. */
+  note_without_appointment: boolean;
   /** Settings still on SupportSync's proposed default (shown as "not confirmed" in Setup). */
   not_confirmed: string[];
 }
@@ -208,13 +216,17 @@ export const DEFAULT_TEMPLATES_ES = {
   confirm_sms: '{agency}: por favor confirme su cita el {date} a las {time}: {link}',
 };
 
+/** Statuses an agency may choose to lock an appointment at. */
+export const LOCKABLE = ['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'];
+
 export function schedulingSettings(agency: { settings: Record<string, unknown> }): SchedulingSettings {
   const saved = ((agency.settings ?? {}).scheduling ?? {}) as Partial<SchedulingSettings>;
-  const defaults = { late_cancel_hours: 24, time_off_needs_approval: false, follow_up_task_on_no_show: true, follow_up_task_on_late_cancel: false, missing_note_days: 3 };
+  const defaults = { late_cancel_hours: 24, time_off_needs_approval: false, follow_up_task_on_no_show: true, follow_up_task_on_late_cancel: false, missing_note_days: 3, room_double_booking: 'block' as const, credential_rule: 'warn' as const, note_without_appointment: true };
   const notify = (saved.notify_member ?? {}) as Partial<SchedulingSettings['notify_member']>;
   return {
     ...defaults,
     ...Object.fromEntries(Object.entries(saved).filter(([k, v]) => k in defaults && v !== null && v !== undefined)),
+    locked_statuses: Array.isArray(saved.locked_statuses) ? saved.locked_statuses.filter((s) => LOCKABLE.includes(s)) : ['checked_in', 'in_session', 'completed', 'no_show'],
     notify_member: { created: notify.created === true, changed: notify.changed === true, cancelled: notify.cancelled === true },
     member_reminders: Array.isArray(saved.member_reminders) ? saved.member_reminders : [],
     reminder_templates: { ...(saved.reminder_templates ?? {}), en: { ...DEFAULT_TEMPLATES, ...(saved.reminder_templates?.en ?? {}) }, es: { ...DEFAULT_TEMPLATES_ES, ...(saved.reminder_templates?.es ?? {}) } },

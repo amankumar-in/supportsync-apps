@@ -3,7 +3,7 @@
 import { computeUnits, isUnitRule, type UnitRule } from '../billing/units.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
-import { calendarLevel, eventAccess, loadCalendars, personalCalendarIds, type CalendarRow, type Level } from './access.js';
+import { calendarLevel, eventAccess, loadCalendars, personalCalendarIds, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { detectConflicts, merge, workingBlocks, type BusyEvent, type ConflictWarning, type DayOverrides, type HoursBlock, type Interval, type Schedule, type WorkingBlock } from './availability.js';
 import type { Attendee, Reminder, RosterEntry } from './event-rules.js';
 import { expand } from './rrule.js';
@@ -249,6 +249,8 @@ export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labe
   out.version = row.updated_at.toISOString();
   out.access = 'details';
   out.can_edit = access.edit;
+  // Whether the agency's rule holds this appointment where it is until its status changes.
+  out.locked = row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(row.status));
   out.calendar_color = calendar?.color ?? null;
   const memberName = (id: string) => (seeMembers ? labels.members.get(id) ?? null : null);
   out._labels = {
@@ -361,6 +363,7 @@ export interface Candidate {
   start: Date; end: Date; all_day?: boolean; kind: string; show_as?: string | null;
   staff_ids: string[]; resource_ids: string[]; member_ids: string[];
   appointment_type_id?: string | null; authorization_id?: string | null; occurrence?: string | null;
+  program_id?: string | null; site_id?: string | null; room_id?: string | null;
 }
 
 export function partiesOf(row: Pick<EventRow, 'staff_id' | 'attendees' | 'room_id' | 'resource_ids' | 'member_id' | 'member_ids' | 'roster'>): { staff_ids: string[]; resource_ids: string[]; member_ids: string[] } {
@@ -377,6 +380,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   if (!list.length) return [];
   const agencyId = ctx.agency.id;
   const tz = ctx.agency.timezone;
+  const rules = schedulingSettings(ctx.agency);
   const from = new Date(Math.min(...list.map((c) => c.start.getTime())) - 4 * 3_600_000);
   const to = new Date(Math.max(...list.map((c) => c.end.getTime())) + 4 * 3_600_000);
   const staffIds = [...new Set(list.flatMap((c) => c.staff_ids))];
@@ -404,8 +408,8 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   if (memberIds.length && ctx.can('member.view')) for (const m of await query<{ id: string; name: string }>(`select id, first_name || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [agencyId, memberIds])) names[m.id] = m.name;
 
   const typeId = first.appointment_type_id ?? null;
-  const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null }>(
-    `select name, buffer_before, buffer_after, requires_authorization, allowed_staff from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
+  const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; required_credentials: string[] | null }>(
+    `select name, buffer_before, buffer_after, requires_authorization, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, required_credentials from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
   const [auth] = first.authorization_id ? await query<{ status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; service_code: string | null }>(
     `select status, start_date, end_date, units_authorized, units_used, service_code from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, first.authorization_id]) : [];
   // Units count what is already used and what is already booked against the authorization, so it
@@ -461,12 +465,37 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     // Meetings and other internal events only warn about double bookings. Working hours, holidays,
     // time off, buffers, limits and authorizations are about visits with members.
     const relevant = c.kind === 'appointment' ? found : found.filter((w) => ['staff_double_booked', 'room_double_booked', 'member_double_booked', 'room_over_capacity'].includes(w.code));
-    for (const w of relevant) out.push(c.occurrence ? { ...w, occurrence: c.occurrence } : w);
+    // A room booked twice is refused where the agency says so (a room marked shareable was never checked).
+    for (const w of relevant) out.push({ ...w, ...(c.occurrence ? { occurrence: c.occurrence } : {}), ...(w.code === 'room_double_booked' && rules.room_double_booking === 'block' ? { blocking: true } : {}) });
   }
   if (type && first.kind === 'appointment') {
     if (type.requires_authorization && !first.authorization_id) out.push({ code: 'authorization', message: `"${type.name}" needs a service authorization, and none is linked.` });
     if (Array.isArray(type.allowed_staff) && type.allowed_staff.length) {
       for (const staff of first.staff_ids) if (!type.allowed_staff.includes(staff)) out.push({ code: 'type_not_allowed', message: `${names[staff] ?? 'This person'} is not set up to provide "${type.name}".`, subject_id: staff, subject_name: names[staff] });
+    }
+    // The type's own limits on program, site and room.
+    const outside = (allowed: string[] | null, value: string | null | undefined) => Array.isArray(allowed) && allowed.length > 0 && Boolean(value) && !allowed.includes(String(value));
+    if (outside(type.allowed_programs, first.program_id)) out.push({ code: 'type_not_allowed', message: `"${type.name}" is not set up for this program.` });
+    if (outside(type.allowed_sites, first.site_id)) out.push({ code: 'type_not_allowed', message: `"${type.name}" is not set up for this site.` });
+    if (outside(type.allowed_rooms, first.room_id)) out.push({ code: 'type_not_allowed', message: `"${type.name}" is not set up for this room.` });
+  }
+  // Licenses and certifications: staff seeing a member need a current, verified one on the date; a type can name which kinds count.
+  if (first.kind === 'appointment' && first.member_ids.length && rules.credential_rule !== 'off' && staffIds.length) {
+    const day = localDate(first.start, tz);
+    // Only staff whose licenses and certifications are kept here are judged, unless the type names what it needs:
+    // an agency that has not entered anyone's credentials yet is not warned on every booking.
+    const all = await query<{ user_id: string; type: string | null; name: string | null; ok: boolean }>(
+      `select user_id, type, name, (verification_status = 'verified' and (issue_date is null or issue_date <= $3::date) and (expiry_date is null or expiry_date >= $3::date)) as ok
+         from o_staff_credential where agency_id = $1 and deleted_at is null and user_id = any($2::text[])`, [agencyId, first.staff_ids, day]).catch(() => null);
+    if (all) {
+      const wanted = (type?.required_credentials ?? []).map((w) => w.toLowerCase());
+      for (const staff of first.staff_ids) {
+        const mine = all.filter((h) => h.user_id === staff);
+        if (!mine.length && !wanted.length) continue;
+        const current = mine.filter((h) => h.ok);
+        const ok = wanted.length ? current.some((h) => wanted.some((w) => String(h.type ?? '').toLowerCase() === w || String(h.name ?? '').toLowerCase().includes(w))) : current.length > 0;
+        if (!ok) out.push({ code: 'credential', message: wanted.length ? `${names[staff] ?? 'This person'} has no current, verified ${type!.required_credentials!.join(' or ')} on ${day}, which "${type!.name}" needs.` : `${names[staff] ?? 'This person'} has no current, verified license or certification on ${day}.`, subject_id: staff, subject_name: names[staff], ...(rules.credential_rule === 'block' ? { blocking: true } : {}) });
+      }
     }
   }
   return out;

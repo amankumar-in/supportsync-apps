@@ -18,7 +18,7 @@ export interface EventLabels {
 
 export interface CalEvent {
   id: string; instance_id: string; series_id: string | null; occurrence: string | null; is_recurring: boolean; is_exception: boolean; version?: string;
-  access: 'details' | 'busy'; can_edit: boolean; calendar_id: string; calendar_color?: string | null;
+  access: 'details' | 'busy'; can_edit: boolean; locked?: boolean; calendar_id: string; calendar_color?: string | null;
   kind: EventKind; title: string; description?: string | null; status: string; color?: string | null;
   start_at: string; end_at: string; all_day: boolean; start_date?: string | null; end_date?: string | null; time_zone?: string | null; end_time_zone?: string | null;
   rrule?: string | null; exdates?: string[] | null; original_start?: string | null;
@@ -74,7 +74,7 @@ export interface CalSettings {
   selected_calendars: string[] | null; site_filter: string[]; keyboard_shortcuts: boolean; daily_agenda_email: boolean; daily_agenda_time: string; notify_on_arrival: boolean; saved_filters: SavedFilters;
 }
 export interface AgencySchedulingSettings {
-  late_cancel_hours: number; time_off_needs_approval: boolean; follow_up_task_on_no_show: boolean; follow_up_task_on_late_cancel: boolean; missing_note_days: number;
+  late_cancel_hours: number; time_off_needs_approval: boolean; follow_up_task_on_no_show: boolean; follow_up_task_on_late_cancel: boolean; missing_note_days: number; locked_statuses?: string[]; room_double_booking?: 'block' | 'warn'; credential_rule?: 'off' | 'warn' | 'block'; note_without_appointment?: boolean;
   notify_member: { created: boolean; changed: boolean; cancelled: boolean }; member_reminders: Reminder[];
   reminder_templates: Record<string, { sms?: string; email_subject?: string; email_body?: string; confirm_sms?: string }>; not_confirmed: string[];
   outside_detail?: { allowed: boolean; agreement: string | null; by: string | null; at: string | null };
@@ -94,7 +94,7 @@ export interface EventsResult {
   events: CalEvent[]; holidays?: Holiday[]; tasks?: CalEvent[]; working_hours?: Record<string, WorkingBlock[] | null>;
   skipped_holidays?: Array<{ series_id: string; date: string; holiday: string }>; range: { from: string; to: string };
 }
-export interface Warning { code: string; message: string; subject_id?: string; subject_name?: string; event_id?: string; occurrence?: string }
+export interface Warning { code: string; message: string; subject_id?: string; subject_name?: string; event_id?: string; occurrence?: string; /** The agency's rule refuses this; no reason overrides it. */ blocking?: boolean }
 export interface ActionResult {
   event: CalEvent | null; related?: CalEvent[]; warnings?: Warning[]; undo_id: string | null; deleted?: boolean;
   waitlist_suggestions?: WaitlistMatch[]; follow_up_task_id?: string | null; affected?: CalEvent[]; skipped_holidays?: Array<{ date: string; holiday: string }>; waitlisted?: string[]; promoted?: string[];

@@ -146,14 +146,24 @@ async function requireRow(ctx: Ctx, id: string): Promise<EventRow> {
 
 function enforceWarnings(ctx: Ctx, warnings: ConflictWarning[], options: WriteOptions): void {
   if (!warnings.length) return;
+  // What the agency's rules refuse cannot be overridden with a reason.
+  if (warnings.some((w) => w.blocking)) throw new ScheduleConflict(warnings);
   const reason = options.override_reason?.trim();
   if (!reason) throw new ScheduleConflict(warnings);
   if (!canOverrideConflicts(ctx)) throw forbidden('Your role does not allow scheduling over these warnings. Pick another time or ask a supervisor.');
 }
 
+/** True when a change would move an entry in time or give it to another person, room or member. */
+function movesIt(row: EventRow, patch: Record<string, unknown>): boolean {
+  const same = (a: unknown, b: unknown) => (a instanceof Date || b instanceof Date || /^\d{4}-\d{2}-\d{2}T/.test(String(a ?? ''))
+    ? (a ? new Date(a as string | Date).getTime() : null) === (b ? new Date(b as string | Date).getTime() : null)
+    : String(a ?? '') === String(b ?? ''));
+  return ['start_at', 'end_at', 'staff_id', 'room_id', 'member_id', 'rrule'].some((k) => k in patch && !same(patch[k], (row as unknown as Record<string, unknown>)[k]));
+}
+
 /** The times a stored or proposed entry would take up, for the conflict check (a repeating entry gives its next occurrences). */
 function candidatesOf(ctx: Ctx, row: EventRow, options: { excludeId?: string | null; seriesId?: string | null; skip?: string[] } = {}): Candidate[] {
-  const base = { ...partiesOf(row), kind: row.kind, show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, id: options.excludeId ?? null, seriesId: options.seriesId ?? null };
+  const base = { ...partiesOf(row), kind: row.kind, show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, program_id: (row as { program_id?: string | null }).program_id ?? null, site_id: (row as { site_id?: string | null }).site_id ?? null, room_id: row.room_id ?? null, id: options.excludeId ?? null, seriesId: options.seriesId ?? null };
   if (!row.rrule) return [{ ...base, start: row.start_at, end: row.end_at }];
   const tz = tzOf(row, ctx.agency.timezone);
   const duration = row.end_at.getTime() - row.start_at.getTime();
@@ -472,6 +482,8 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
   delete patch.cap_to_authorization;
   const t = await target(ctx, id, options.occurrence);
   await assertCanEdit(ctx, t.row);
+  // Once an appointment has reached a locked status it is not moved or given to someone else; its status is changed first.
+  if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status)) && movesIt(t.row, patch)) throw badRequest(`This appointment is ${String(t.row.status).replace(/_/g, ' ')}. Change its status before moving it or giving it to someone else.`);
   const undo = new UndoLog(ctx);
   const scope = options.scope ?? (t.row.rrule ? (t.key ? 'this' : 'all') : 'this');
   let result: { row: EventRow; warnings: ConflictWarning[] };
@@ -533,6 +545,7 @@ export async function deleteEvent(ctx: Ctx, id: string, options: WriteOptions = 
   if (!ctx.can('calendar_event.delete')) throw forbidden('Your role does not allow you to delete calendar entries.');
   const t = await target(ctx, id, options.occurrence);
   await assertCanEdit(ctx, t.row);
+  if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status))) throw badRequest(`This appointment is ${String(t.row.status).replace(/_/g, ' ')}. Change its status before deleting it.`);
   const undo = new UndoLog(ctx);
   const scope = options.scope ?? (t.row.rrule ? (t.key ? 'this' : 'all') : 'this');
   const remove = async (rowId: string) => { await undo.touch(rowId); await deleteRecord(ctx, 'calendar_event', rowId, { system: true }); };

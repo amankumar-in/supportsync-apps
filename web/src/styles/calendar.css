@@ -535,3 +535,4 @@
 .cal-details-exceptions .ant-collapse-header { padding-inline: 0 !important; }
 .cal-exception-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .cal-exception-list li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.cal-inline-tag { margin-inline-start: 8px; }

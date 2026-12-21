@@ -3,7 +3,7 @@
 // words; a person with the permission can give a reason and schedule anyway.
 import { ExclamationCircleFilled } from '@ant-design/icons';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Form, Input, List, Modal, Radio, Select, Space, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Form, Input, List, Modal, Radio, Select, Space, Tag, Typography } from 'antd';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useMeta } from '../../lib/meta';
@@ -45,7 +45,8 @@ export function useCalActions(): CalActions {
 
 export const LOCKED_STATUSES = ['checked_in', 'in_session', 'completed', 'no_show', 'cancelled_by_member', 'cancelled_by_agency', 'rescheduled'];
 export const CLOSED_STATUSES = ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'no_show'];
-export const isLocked = (event: CalEvent) => event.kind === 'appointment' && LOCKED_STATUSES.includes(event.status);
+/** Held where it is: by the agency's rule (the server says), or because it is cancelled or was rescheduled. */
+export const isLocked = (event: CalEvent) => event.kind === 'appointment' && (event.locked ?? LOCKED_STATUSES.includes(event.status)) || (event.kind === 'appointment' && CLOSED_STATUSES.includes(event.status));
 export const canDrag = (event: CalEvent) => event.can_edit && event.access === 'details' && !isLocked(event) && !event.external_source && !event._pending && event.kind !== 'task' && event.kind !== 'holiday';
 export const isRepeating = (event: CalEvent) => Boolean(event.occurrence || (event.rrule && event.is_recurring));
 
@@ -219,6 +220,7 @@ function ConflictDialog({ state, tz }: { state: ConflictState; tz: string }) {
   const [tried, setTried] = useState(false);
   const text = reason === 'Other' || !reasons.length ? other.trim() : reason ? (other.trim() ? `${reason}: ${other.trim()}` : reason) : '';
   const dated = state.warnings.filter((w) => w.occurrence);
+  const refused = state.warnings.some((w) => w.blocking);
   const dayFromKey = (key: string) => `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
   return (
     <Modal
@@ -227,14 +229,16 @@ function ConflictDialog({ state, tz }: { state: ConflictState; tz: string }) {
       footer={[
         <Button key="back" onClick={() => state.resolve(null)}>Go back</Button>,
         state.canSkip ? <Button key="skip" onClick={() => state.resolve({ skip: [...new Set(dated.map((w) => w.occurrence!))] })}>Skip {new Set(dated.map((w) => w.occurrence)).size === 1 ? 'that date' : 'those dates'}</Button> : null,
-        state.canOverride ? <Button key="ok" type="primary" danger onClick={() => { setTried(true); if (text) state.resolve({ reason: text }); }}>Schedule anyway</Button> : null,
+        state.canOverride && !refused ? <Button key="ok" type="primary" danger onClick={() => { setTried(true); if (text) state.resolve({ reason: text }); }}>Schedule anyway</Button> : null,
       ]}
     >
       <List
         size="small" className="cal-conflict-list" dataSource={state.warnings.filter((w, i, all) => all.findIndex((x) => x.message === w.message && x.occurrence === w.occurrence) === i)}
-        renderItem={(w) => <List.Item><span>{w.occurrence ? <strong>{shortDate(dayFromKey(w.occurrence))}: </strong> : null}{w.message}</span></List.Item>}
+        renderItem={(w) => <List.Item><span>{w.occurrence ? <strong>{shortDate(dayFromKey(w.occurrence))}: </strong> : null}{w.message}{w.blocking ? <Tag color="red" variant="filled" className="cal-inline-tag">Not allowed</Tag> : null}</span></List.Item>}
       />
-      {state.canOverride ? (
+      {refused ? (
+        <Alert className="ss-gap-top" type="error" showIcon title="Your agency’s rules do not allow this booking" description="A reason cannot override it. Pick another time, room or person. An administrator sets these rules under Calendar settings." />
+      ) : state.canOverride ? (
         <Form layout="vertical" className="ss-gap-top">
           <Form.Item label="Reason for scheduling anyway" required validateStatus={tried && !text ? 'error' : undefined} help={tried && !text ? 'Choose or type a reason. It is kept with the entry and in the audit trail.' : 'Kept with the entry and in the audit trail.'}>
             <Space orientation="vertical" className="ss-full">
