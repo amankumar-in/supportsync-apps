@@ -357,7 +357,7 @@ async function syncFixList(ctx: Ctx, owner: string | null): Promise<void> {
     `select line_number, message from billing_fix where agency_id = $1 and owner_id is not distinct from $2 order by created_at`, [ctx.agency.id, owner]);
   const charges = new Set(fixes.map((f) => f.line_number)).size;
   const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing fixes:%' and assignee_id is not distinct from $2 and status not in ('done','cancelled')`, [ctx.agency.id, owner]);
-  if (!charges) { for (const t of open) await update(ctx, 'task', t.id, { status: 'done' }, 'No billing fixes are left'); return; }
+  if (!charges) { if (open.length) await query(`update o_task set status = 'done', completed_at = $2, updated_at = $2 where id = any($1::uuid[])`, [open.map((t) => t.id), now()]); return; }
   const subject = `Billing fixes: ${charges} charge${charges === 1 ? ' is' : 's are'} on hold until you fix ${charges === 1 ? 'it' : 'them'}`;
   const description = `${fixes.slice(0, 25).map((f) => `${f.line_number}: ${f.message}`).join('\n')}${fixes.length > 25 ? `\n…and ${fixes.length - 25} more.` : ''}\n\nOpen your list: /billing/fixes. Each charge is checked again by itself when the fix is saved.`;
   if (open[0]) await update(ctx, 'task', open[0].id, { subject, description }, 'Billing fixes changed');
@@ -366,8 +366,8 @@ async function syncFixList(ctx: Ctx, owner: string | null): Promise<void> {
 
 /** Once: per-hold to-dos from before the fixes list are closed (the list replaces them). */
 export async function retireHoldTasks(ctx: Ctx): Promise<number> {
-  const old = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing hold on %' and status not in ('done','cancelled')`, [ctx.agency.id]);
-  for (const t of old) await update(ctx, 'task', t.id, { status: 'done' }, 'Replaced by the billing fixes list');
+  // Closed directly: a system process has no person to record as the one who completed them.
+  const old = await query<{ id: string }>(`update o_task set status = 'done', completed_at = $2, updated_at = $2 where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing hold on %' and status not in ('done','cancelled') returning id`, [ctx.agency.id, now()]);
   return old.length;
 }
 
