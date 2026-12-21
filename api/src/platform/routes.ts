@@ -231,6 +231,19 @@ export async function platformRoutes(app: FastifyInstance) {
         where a.agency_id = $1 and a.object = $2 and a.record_id = $3 and a.deleted_at is null order by a.pinned desc, a.occurred_at desc limit 500`,
       [ctx.agency.id, request.params.object, request.params.id],
     );
+    // A member's contact attempts are part of the same log: a call logged anywhere shows here once.
+    if (request.params.object === 'member' && ctx.can('outreach_attempt.view')) {
+      const TYPE: Record<string, string> = { phone: 'call', text: 'sms', email: 'email', in_person: 'meeting', video: 'meeting', street: 'meeting', mail: 'email', collateral: 'call' };
+      const attempts = await query<{ id: string; method: string; outcome: string; comment: string | null; duration_minutes: number | null; contact_used: string | null; next_attempt_on: string | null; attempted_at: Date; staff_id: string | null; user_name: string | null; created_at: Date }>(
+        `select t.id, t.method, t.outcome, t.comment, t.duration_minutes, t.contact_used, to_char(t.next_attempt_on, 'YYYY-MM-DD') as next_attempt_on, t.attempted_at, t.staff_id, u.name as user_name, t.created_at
+           from o_outreach_attempt t left join "user" u on u.id = t.staff_id where t.agency_id = $1 and t.member_id = $2 and t.deleted_at is null order by t.attempted_at desc limit 300`, [ctx.agency.id, request.params.id]);
+      const merged = [...(entries as Array<Record<string, unknown>>), ...attempts.map((t) => ({
+        id: `attempt:${t.id}`, type: TYPE[t.method] ?? 'call', subject: null, body: t.comment, pinned: false, occurred_at: t.attempted_at, user_id: t.staff_id, user_name: t.user_name, created_at: t.created_at, updated_at: t.created_at,
+        meta: { attempt: true, attempt_id: t.id, method: t.method, outcome: t.outcome, minutes: t.duration_minutes, contact_used: t.contact_used, next_attempt_on: t.next_attempt_on },
+      }))];
+      merged.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(String(b.occurred_at)).getTime() - new Date(String(a.occurred_at)).getTime());
+      return { entries: merged };
+    }
     return { entries };
   });
 

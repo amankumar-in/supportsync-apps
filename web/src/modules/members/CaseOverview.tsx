@@ -14,6 +14,7 @@ import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
+import { ContactDialog } from './ContactDialog';
 import '../../styles/members.css';
 
 interface Overview {
@@ -38,6 +39,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const client = useQueryClient();
   const q = useQuery({ queryKey: ['case', member.id], queryFn: () => api<Overview>(`/api/members/${member.id}/case`) });
   const [form, setForm] = useState<null | { object: string; defaults: Record<string, unknown>; title: string }>(null);
+  const [contact, setContact] = useState(false);
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="The case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Try again</Button>} />;
   const d = q.data;
@@ -54,7 +56,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     <div className="cs">
       <div className="cs-actions">
         <Space wrap>
-          {can('outreach_attempt.create') && ep && <Button icon={<PhoneOutlined />} onClick={() => setForm({ object: 'outreach_attempt', defaults: base, title: 'Log an outreach attempt' })}>Log attempt</Button>}
+          {can('outreach_attempt.view') && <Button type={ep?.stage === 'outreach' ? 'primary' : 'default'} icon={<PhoneOutlined />} onClick={() => setContact(true)}>Log a contact attempt</Button>}
           <Link to={`/notes/new?member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button icon={<PlusOutlined />}>New note</Button></Link>
           {can('task.create') && <Button onClick={() => setForm({ object: 'task', defaults: { ...base, status: 'open' }, title: 'New task' })}>New task</Button>}
           <Link to={`/referrals-out?new=1&member=${member.id}`}><Button>Refer out</Button></Link>
@@ -136,6 +138,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         </div>
       )}
       {ep && can('plan_form.view') && <div className="cs-forms"><PlanFormsCard subject={{ memberId: member.id, episodeId: ep.id }} /></div>}
+      {contact && <ContactDialog memberId={member.id} onClose={(logged) => { setContact(false); if (logged) void refresh(); }} />}
       {form && <RecordForm object={form.object} open defaults={form.defaults} title={form.title} onClose={() => setForm(null)} onSaved={() => { setForm(null); void refresh(); }} />}
     </div>
   );

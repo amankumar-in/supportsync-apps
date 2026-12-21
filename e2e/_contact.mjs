@@ -1,0 +1,22 @@
+import { chromium } from 'playwright';
+const live = process.argv.includes('--live'); const base = live ? process.env.LIVE_WEB_URL : 'http://localhost:5183';
+const width = Number(process.env.WIDTH ?? 1440); const sfx = width < 600 ? '_m' : '';
+const b = await chromium.launch(); const p = await b.newPage({ viewport: { width, height: width < 600 ? 844 : 900 } });
+const errs = []; p.on('pageerror', (e) => errs.push(String(e))); p.on('response', (r) => { if (r.status() >= 400 && !/sign-in|session/.test(r.url())) errs.push(r.status() + ' ' + r.url()); });
+await p.goto(base + '/sign-in'); await p.getByLabel('Work email').fill(live ? process.env.LIVE_ADMIN_EMAIL : process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password').fill(live ? process.env.LIVE_ADMIN_PASSWORD : process.env.SEED_ADMIN_PASSWORD);
+await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 20000 });
+let target = process.argv.slice(2).find((x) => x.startsWith('/'));
+if (!target) { await p.goto(base + '/o/member'); await p.waitForLoadState('networkidle'); await p.locator('.ant-table-row').first().click(); await p.waitForURL(/o\/member\/[0-9a-f-]{36}/); }
+else await p.goto(base + target);
+await p.waitForLoadState('networkidle'); await p.waitForTimeout(800);
+await p.getByRole('button', { name: 'Log a contact attempt' }).first().click(); await p.getByRole('dialog').getByText('What happened').first().waitFor({ timeout: 10000 }); await p.waitForTimeout(500);
+await p.screenshot({ path: `shots/_contact${sfx}.png` });
+const dlg = p.getByRole('dialog');
+await dlg.getByText('No answer', { exact: true }).click(); await dlg.getByLabel('What happened, in a sentence').fill('Fictional: rang out, no voicemail set up.');
+await p.waitForTimeout(300); await p.screenshot({ path: `shots/_contact_filled${sfx}.png` });
+await dlg.getByRole('button', { name: 'Save', exact: true }).click(); await p.getByText('Attempt logged').first().waitFor({ timeout: 10000 });
+await p.waitForTimeout(1200);
+console.log('activity:', (await p.locator('.ss-activity').first().innerText().catch(() => 'none')).replace(/\n+/g, ' | ').slice(0, 500));
+await p.screenshot({ path: `shots/_contact_after${sfx}.png` });
+console.log('url', p.url(), 'errors', errs.slice(0, 5));
+await b.close();

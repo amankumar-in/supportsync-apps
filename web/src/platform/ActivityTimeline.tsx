@@ -1,10 +1,11 @@
 import { CommentOutlined, DeleteOutlined, MailOutlined, MessageOutlined, PhoneOutlined, PushpinFilled, PushpinOutlined, SwapOutlined, TeamOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Empty, Form, Input, Segmented, Skeleton, Timeline, Tooltip, Typography } from 'antd';
+import { App, Button, Empty, Form, Input, Segmented, Skeleton, Tag, Timeline, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
-import { formatDateTime, fromNow } from '../lib/format';
+import { formatDate, formatDateTime, fromNow } from '../lib/format';
 import { useMeta } from '../lib/meta';
+import { ContactDialog } from '../modules/members/ContactDialog';
 import { DateInput } from './FieldInput';
 
 interface Entry { id: string; type: string; subject: string | null; body: string | null; pinned: boolean; occurred_at: string; user_id: string | null; user_name: string | null; meta: Record<string, unknown> }
@@ -18,8 +19,12 @@ const TYPES: Array<{ value: string; label: string; icon: ReactNode; verb: string
 ];
 
 export function ActivityTimeline({ object, id, canAdd }: { object: string; id: string; canAdd: boolean }) {
-  const { meta } = useMeta();
+  const { meta, option } = useMeta();
   const { message, modal } = App.useApp();
+  // On a member, a call, text, email or meeting is a contact attempt: one log, read by the outreach count, clocks and billing.
+  const contactLog = object === 'member';
+  const [contact, setContact] = useState<string | null>(null);
+  const METHOD: Record<string, string> = { call: 'phone', sms: 'text', email: 'email', meeting: 'in_person' };
   const client = useQueryClient();
   const [type, setType] = useState('note');
   const [form] = Form.useForm();
@@ -37,17 +42,28 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
 
   return (
     <div className="ss-activity">
+      {contact && <ContactDialog memberId={id} method={contact} onClose={() => { setContact(null); void refresh(); }} />}
       {canAdd && (
         <Form form={form} layout="vertical" className="ss-activity-composer" onFinish={(values) => add.mutate(values)}>
           <Segmented size="small" value={type} onChange={(value) => setType(String(value))} options={TYPES.map((t) => ({ value: t.value, label: t.label, icon: t.icon }))} />
-          {type !== 'note' && <Form.Item name="subject" className="ss-tight"><Input placeholder={type === 'call' ? 'Who you spoke with and the result' : 'Subject'} maxLength={300} /></Form.Item>}
-          <Form.Item name="body" className="ss-tight" rules={type === 'note' ? [{ required: true, message: 'Write something first.' }] : undefined}>
-            <Input.TextArea autoSize={{ minRows: 2, maxRows: 10 }} placeholder={type === 'note' ? 'Write a note…' : 'Details'} maxLength={50000} />
-          </Form.Item>
-          <div className="ss-activity-composer-foot">
-            {type !== 'note' ? <Form.Item name="occurredAt" className="ss-tight ss-activity-when"><DateInput showTime /></Form.Item> : <span />}
-            <Button type="primary" htmlType="submit" loading={add.isPending}>Save</Button>
-          </div>
+          {type !== 'note' && contactLog && (
+            <div className="ss-activity-contact">
+              <Typography.Text type="secondary">A {TYPES.find((t) => t.value === type)?.label.toLowerCase()} with a member is logged as a contact attempt, with what happened and when to try again.</Typography.Text>
+              <Button type="primary" icon={TYPES.find((t) => t.value === type)?.icon} onClick={() => setContact(METHOD[type] ?? 'phone')}>Log this {TYPES.find((t) => t.value === type)?.label.toLowerCase()}</Button>
+            </div>
+          )}
+          {type !== 'note' && !contactLog && <Form.Item name="subject" className="ss-tight"><Input placeholder={type === 'call' ? 'Who you spoke with and the result' : 'Subject'} maxLength={300} /></Form.Item>}
+          {(type === 'note' || !contactLog) && (
+            <>
+              <Form.Item name="body" className="ss-tight" rules={type === 'note' ? [{ required: true, message: 'Write something first.' }] : undefined}>
+                <Input.TextArea autoSize={{ minRows: 2, maxRows: 10 }} placeholder={type === 'note' ? 'Write a note…' : 'Details'} maxLength={50000} />
+              </Form.Item>
+              <div className="ss-activity-composer-foot">
+                {type !== 'note' ? <Form.Item name="occurredAt" className="ss-tight ss-activity-when"><DateInput showTime /></Form.Item> : <span />}
+                <Button type="primary" htmlType="submit" loading={add.isPending}>Save</Button>
+              </div>
+            </>
+          )}
         </Form>
       )}
       {isLoading ? <Skeleton active /> : !data?.entries.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No activity yet" /> : (
@@ -61,13 +77,19 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
                   <Typography.Text strong>{entry.user_name ?? 'System'}</Typography.Text>{' '}
                   <Typography.Text type="secondary">{entry.type === 'stage_change' ? 'changed the status' : TYPES.find((t) => t.value === entry.type)?.verb ?? entry.type}</Typography.Text>
                   <Tooltip title={formatDateTime(entry.occurred_at)}><Typography.Text type="secondary" className="ss-activity-time">{fromNow(entry.occurred_at)}</Typography.Text></Tooltip>
-                  {entry.type !== 'stage_change' && (
+                  {entry.type !== 'stage_change' && !entry.meta?.attempt && (
                     <span className="ss-activity-actions">
                       <Button type="text" size="small" aria-label={entry.pinned ? 'Unpin' : 'Pin to top'} icon={entry.pinned ? <PushpinFilled /> : <PushpinOutlined />} onClick={() => void pin(entry)} />
                       {entry.user_id === meta.user.id && <Button type="text" size="small" aria-label="Delete entry" icon={<DeleteOutlined />} onClick={() => remove(entry)} />}
                     </span>
                   )}
                 </div>
+                {Boolean(entry.meta?.attempt) && (
+                  <div className="ss-activity-subject">
+                    <Tag color={option('outreach_outcome', entry.meta.outcome)?.color ?? 'default'} variant="filled">{option('outreach_outcome', entry.meta.outcome)?.label ?? String(entry.meta.outcome)}</Tag>
+                    <Typography.Text type="secondary">{option('outreach_method', entry.meta.method)?.label ?? String(entry.meta.method)}{entry.meta.minutes ? ` · ${String(entry.meta.minutes)} min` : ''}{entry.meta.contact_used ? ` · ${String(entry.meta.contact_used)}` : ''}{entry.meta.next_attempt_on ? ` · try again ${formatDate(entry.meta.next_attempt_on)}` : ''}</Typography.Text>
+                  </div>
+                )}
                 {entry.subject && <div className="ss-activity-subject">{entry.subject}</div>}
                 {entry.body && <div className="ss-longtext">{entry.body}</div>}
               </div>

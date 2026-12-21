@@ -47,6 +47,13 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
   }
 }
 
+export interface Delivered { agencyId: string; channel: 'sms' | 'email'; address: string; memberId: string | null; userId: string | null; kind: string | null; messageId: string | null; broadcast: boolean; simulated: boolean }
+const deliveredListeners: Array<(event: Delivered) => Promise<void>> = [];
+/** Other parts of the product hear about each message that really went out (for example to count it as a contact attempt). */
+export const onDelivered = (listener: (event: Delivered) => Promise<void>) => { deliveredListeners.push(listener); };
+/** For tests: the registered listeners. */
+export const __test_delivered = deliveredListeners;
+
 async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<void> {
   const channel = row.channel === 'sms' || row.channel === 'email' ? row.channel : null;
   const address = row.to_address ?? row.to;
@@ -90,7 +97,11 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   if (!adapter) return finish(row, 'blocked', { error: `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet.` });
   const headers = channel === 'email' && !system && row.meta.staff !== true ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }; })() : undefined;
   const result = await adapter.send({ id: row.id, channel, to: address, subject, body, attachments: row.attachments ?? [], statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
-  if (result.ok) return finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
+  if (result.ok) {
+    await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
+    for (const listener of deliveredListeners) await listener({ agencyId: row.agency_id, channel, address, memberId: row.member_id, userId: row.user_id ?? row.created_by, kind: row.kind, messageId: typeof row.meta.message_id === 'string' ? row.meta.message_id : null, broadcast: typeof row.meta.broadcast_id === 'string', simulated: result.simulated }).catch(() => undefined);
+    return;
+  }
   if (result.retry && row.attempts < MAX_ATTEMPTS) {
     await query(`update outbox_message set next_attempt_at = $2, error = $3 where id = $1`, [row.id, new Date(now().getTime() + retryDelayMs(row.attempts)), result.error]);
     return;

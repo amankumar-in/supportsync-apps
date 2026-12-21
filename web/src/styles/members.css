@@ -31,3 +31,20 @@
 .cs-gap { margin-top: 6px; }
 
 .cs-forms { margin-top: 12px; }
+.cs-contact { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.cs-contact-how { display: grid; gap: 8px; padding-right: 20px; border-right: 1px solid var(--ant-color-border-secondary); }
+.cs-contact-how h5.ant-typography { margin: 6px 0 0; }
+.cs-contact-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 13px; }
+.cs-contact-facts dt { color: var(--ant-color-text-secondary); }
+.cs-contact-facts dd { margin: 0; overflow-wrap: anywhere; }
+.cs-contact-flags { display: flex; flex-wrap: wrap; gap: 4px; }
+.cs-contact-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13px; }
+.cs-contact-form { display: grid; gap: 0; min-width: 0; }
+.cs-contact-form .ant-alert { margin-bottom: 12px; }
+.cs-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.cs-choices .ant-radio-button-wrapper { border-inline-start-width: 1px; border-radius: var(--ant-border-radius); }
+.cs-choices .ant-radio-button-wrapper::before { display: none; }
+.cs-contact-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.cs-wide { width: 100%; }
+.cs-next { display: grid; gap: 4px; }
+@media (max-width: 767px) { .cs-contact { grid-template-columns: 1fr; } .cs-contact-how { padding-right: 0; border-right: 0; border-bottom: 1px solid var(--ant-color-border-secondary); padding-bottom: 12px; } .cs-contact-row { grid-template-columns: 1fr; } }

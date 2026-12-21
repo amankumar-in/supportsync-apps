@@ -594,3 +594,5 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
   .ant-picker-dropdown .ant-picker-panel-container { position: relative; padding-top: 14px; }
   .ant-picker-dropdown .ant-picker-panel-container::before { content: ''; position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--ant-color-border); }
 }
+
+.ss-activity-contact { display: grid; gap: 8px; justify-items: start; padding: 4px 0 8px; }
