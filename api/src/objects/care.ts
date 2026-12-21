@@ -2,6 +2,8 @@
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
 import { now } from '../lib/clock.js';
+import { enrollmentGaps } from '../modules/casework/gates.js';
+import { missingElements } from '../modules/intake/elements.js';
 import { badRequest } from '../lib/errors.js';
 import { guardSetup } from './setup-guard.js';
 import { defineObject } from '../platform/registry.js';
@@ -222,7 +224,7 @@ defineObject({
     date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
     multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Reason for referral'), area('needs', 'Needs identified'), area('other_programs', 'Other programs and care management', { help: 'Other care management, Health Homes, CCS, waiver programs or plan case management the member already has. Some cannot run alongside ECM.' }),
     pick('member_aware', 'Member knows about the referral', 'yes_no_unsure'), pick('guardian_consent', 'Guardian agreed (under 18)', 'yes_no_unsure'),
-    user('backup_owner_id', 'Backup owner'), date('acknowledge_by', 'Acknowledge by', { readOnly: true }), datetime('acknowledged_at', 'Acknowledged'), datetime('opened_at', 'First opened', { readOnly: true }), datetime('escalated_at', 'Sent to the backup and supervisors', { readOnly: true }),
+    user('backup_owner_id', 'Backup owner'), date('acknowledge_by', 'Acknowledge by', { readOnly: true }), datetime('acknowledged_at', 'Acknowledged'), datetime('opened_at', 'First opened', { readOnly: true }), datetime('identity_confirmed_at', 'Identity confirmed', { readOnly: true }), text('identity_confirmed_how', 'How identity was confirmed', { readOnly: true }), datetime('escalated_at', 'Sent to the backup and supervisors', { readOnly: true }),
     date('decision_due', 'Decision due'), datetime('decided_at', 'Decided', { readOnly: true }), text('decline_reason', 'Reason declined', { visibleWhen: { field: 'status', in: ['declined'] } }),
     ref('episode_id', 'Episode opened', 'episode', { readOnly: true }), ref('duplicate_of_id', 'Duplicate of', 'referral', { visibleWhen: { field: 'status', in: ['duplicate'] } }),
     pick('loop_status', 'Closed-loop status', 'engagement_status'), date('loop_status_date', 'Closed-loop status date'), text('plan_reference', 'Plan reference number'),
@@ -237,6 +239,39 @@ defineObject({
     { key: 'loop', label: 'Closing the loop', columns: 3, fields: ['loop_status', 'loop_status_date', 'plan_reference', 'notes'] },
   ],
   listColumns: ['number', 'person_last_name', 'person_first_name', 'program_id', 'status', 'urgency', 'received_at', 'origin', 'source_organization_id', 'owner_id', 'decision_due'],
+  hooks: {
+    // Every referral has an owner, a backup and its clocks from the moment it arrives (flow step a_inbox), and is
+    // accepted only with the intake checks done (phase 2). See modules/intake/inbox.ts for the inbox actions.
+    beforeSave: async (ctx, next, existing) => {
+      const at = now();
+      if (!existing) {
+        if (!next.received_at || new Date(String(next.received_at)).getTime() > at.getTime()) next.received_at = at.toISOString();
+        if (!next.owner_id || !next.backup_owner_id) {
+          const people = await ctx.query<{ user_id: string; open: number }>(
+            `select m.user_id, (select count(*)::int from o_referral r where r.agency_id = $1 and r.owner_id = m.user_id and r.deleted_at is null and r.status in ('new','in_review','waiting')) as open
+               from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ro.key = 'intake_coordinator' order by 2, m.created_at`, [ctx.agencyId]);
+          const supervisors = await ctx.query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ro.key = 'supervisor' order by m.created_at`, [ctx.agencyId]);
+          // The intake coordinator with the fewest open referrals owns it; the next one (or a supervisor) is the backup.
+          if (!next.owner_id && people[0]) next.owner_id = people[0].user_id;
+          if (!next.backup_owner_id) next.backup_owner_id = people.find((p) => p.user_id !== next.owner_id)?.user_id ?? supervisors.find((p) => p.user_id !== next.owner_id)?.user_id ?? null;
+        }
+        if (!next.acknowledge_by && next.payer_id) {
+          const [payer] = await ctx.query<{ days: number | null }>(`select ack_window_days as days from o_payer where id = $1`, [next.payer_id]);
+          if (payer?.days) next.acknowledge_by = new Date(at.getTime() + payer.days * 86_400_000).toISOString().slice(0, 10);
+        }
+      }
+      const status = next.status ?? existing?.status;
+      if (status === 'converted' && existing?.status !== 'converted') {
+        const merged = { ...(existing ?? {}), ...next } as RecordRow;
+        const missing = missingElements(merged);
+        if (missing.length) throw badRequest(`The referral cannot be accepted yet. Record: ${missing.map((m) => m.label.toLowerCase()).join(', ')}.`);
+        if (!merged.member_id) throw badRequest('The referral cannot be accepted until it is linked to a member. Use “Accept and open the case” on the referral, which creates or finds the member.');
+      }
+      if (status === 'declined' && !(next.decline_reason ?? existing?.decline_reason)) throw badRequest('Say why the referral is declined.');
+      const received = new Date(String(next.received_at ?? existing?.received_at ?? at.toISOString()));
+      if (next.decided_at && new Date(String(next.decided_at)).getTime() < received.getTime()) next.decided_at = received.toISOString();
+    },
+  },
   related: [{ object: 'task', field: 'referral_id' }, { object: 'outreach_attempt', field: 'referral_id', label: 'Outreach' }],
   defaultSort: { field: 'received_at', dir: 'desc' },
 });
@@ -280,6 +315,15 @@ defineObject({
       if (stage === 'closed' && !reason) throw badRequest('Choose the reason services ended before closing the episode.');
       if (stage === 'closed' && !(next.closed_on ?? existing?.closed_on)) next.closed_on = now().toISOString().slice(0, 10);
       if (existing?.stage === 'closed' && next.stage && next.stage !== 'closed') throw badRequest('A closed episode stays closed. Open a new episode linked to this one.');
+      // Enrolled is earned, not clicked (docs/ehr-flow.md phase 4): agreement, the consent choice, active coverage and
+      // the authorization must be on file, whichever screen or process asks for the change.
+      // A case brought over already enrolled (an import or migration, saved by the system) is created as it is.
+      if (stage === 'enrolled' && existing?.stage !== 'enrolled' && !(ctx.system && !existing)) {
+        const [agency] = await ctx.query<{ today: string }>(`select to_char((now() at time zone coalesce(timezone, 'America/Los_Angeles'))::date, 'YYYY-MM-DD') as today from agency where id = $1`, [ctx.agencyId]);
+        const on = String(next.enrolled_on ?? existing?.enrolled_on ?? agency?.today ?? now().toISOString().slice(0, 10)).slice(0, 10);
+        const gaps = await enrollmentGaps(ctx.query, ctx.agencyId, { ...(existing ?? {}), ...next }, on);
+        if (gaps.length) throw badRequest(`The episode cannot be Enrolled yet: ${gaps.join('; ')}.`);
+      }
     },
   },
 });

@@ -62,16 +62,43 @@ async function patchEpisode(ctx: Ctx, episode: RecordRow, patch: Record<string, 
  */
 async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: string, noteNumber: string) {
   if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || episode.engagement_status !== 'accepted') return;
-  await patchEpisode(ctx, episode, { stage: 'enrolled', enrolled_on: serviceDate, benefit_start: serviceDate }, `Enrolled: first ECM service (${noteNumber}) after the member agreed`);
+  const owner = typeof episode.care_manager_id === 'string' ? episode.care_manager_id : typeof episode.supervisor_id === 'string' ? episode.supervisor_id : null;
+  try {
+    await patchEpisode(ctx, episode, { stage: 'enrolled', enrolled_on: serviceDate, benefit_start: serviceDate }, `Enrolled: first ECM service (${noteNumber}) after the member agreed`);
+  } catch (error) {
+    // The enrollment gate refused (no consent choice, coverage or authorization): say what is missing, once.
+    const reason = (error as Error).message;
+    const open = await query(`select 1 from o_task where agency_id = $1 and episode_id = $2 and subject like 'Enrollment is waiting%' and status in ('open','in_progress','waiting') and deleted_at is null limit 1`, [ctx.agency.id, episode.id]);
+    if (!open.length) await createRecord(ctx, 'task', {
+      subject: 'Enrollment is waiting: record what is missing', type: 'follow_up', priority: 'high', status: 'open', assignee_id: owner, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case',
+      description: `Note ${noteNumber} on ${serviceDate} would be the first ECM service, but the member cannot be enrolled yet. ${reason}`,
+    }, { ...SYS, reason: 'Enrollment gate' });
+    return;
+  }
   if (typeof episode.member_id === 'string') {
     const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(() => null);
     if (member && member.status === 'prospect') await updateRecord(ctx, 'member', episode.member_id, { status: 'active' }, { ...SYS, reason: 'Enrolled in an episode' });
   }
-  const owner = typeof episode.care_manager_id === 'string' ? episode.care_manager_id : typeof episode.supervisor_id === 'string' ? episode.supervisor_id : null;
   await createRecord(ctx, 'task', {
     subject: `Confirm the ECM benefit start date: ${serviceDate}`, type: 'review', priority: 'normal', status: 'open', assignee_id: owner, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case',
     description: `The member agreed to ECM, and note ${noteNumber} on ${serviceDate} is the first ECM service, so the episode is now Enrolled with that benefit start date. Check the date is right; if this service was still outreach, change the episode back and correct the date.`,
   }, { ...SYS, reason: 'Enrollment to confirm' });
+}
+
+/** When the last missing piece arrives (the consent choice, an active coverage answer, the authorization), an episode
+ *  whose first ECM service is already signed is enrolled from that service's date. */
+async function retryEnrollment(ctx: Ctx, memberId: string) {
+  for (const { id } of await openEpisodes(ctx, memberId)) {
+    const episode = await getRecord(ctx, 'episode', id, SYS);
+    if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || episode.engagement_status !== 'accepted') continue;
+    const [first] = await query<{ number: string; service_date: string }>(
+      `select number, to_char(service_date, 'YYYY-MM-DD') as service_date from o_note where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('signed','amended')
+          and coalesce(type, '') <> 'outreach' and coalesce(encounter_status, 'completed') not in ('no_show','cancelled','failed','attempted') order by service_date, created_at limit 1`, [ctx.agency.id, id]);
+    if (!first) continue;
+    await enrollFromService(ctx, episode, first.service_date, first.number);
+    // The waiting task is done once the enrollment went through.
+    if ((await getRecord(ctx, 'episode', id, SYS)).stage === 'enrolled') await closeTasks(ctx, `episode_id = $2 and subject like 'Enrollment is waiting%'`, [id], 'Done: the member is enrolled');
+  }
 }
 
 /** Three attempts, or four for hard-to-reach members (see HARD_TO_REACH_POPULATIONS). */
@@ -226,6 +253,11 @@ export async function onEligibility(ctx: Ctx, check: RecordRow) {
     const episode = await getRecord(ctx, 'episode', id, SYS);
     await patchEpisode(ctx, episode, { eligibility_verified_on: day(check.run_at) ?? todayIn(ctx) }, 'Eligibility verified');
   }
+  await retryEnrollment(ctx, check.member_id);
+}
+
+export async function onConsent(ctx: Ctx, consent: RecordRow) {
+  if (typeof consent.member_id === 'string' && String(consent.type ?? '').startsWith('ascmi') && ['active', 'expiring', 'declined'].includes(String(consent.status))) await retryEnrollment(ctx, consent.member_id);
 }
 
 let installed = false;
@@ -240,7 +272,8 @@ export function installCasework(): void {
       case 'episode': return onEpisode(ctx, record, changes, event.type === 'created');
       case 'outreach_attempt': return event.type === 'created' || changes.outcome ? onOutreach(ctx, record) : undefined;
       case 'note': return onNote(ctx, record, changes);
-      case 'authorization': return onAuthorization(ctx, record, changes);
+      case 'authorization': await onAuthorization(ctx, record, changes); return typeof record.member_id === 'string' && ['approved', 'partial'].includes(String(record.status)) ? retryEnrollment(ctx, record.member_id) : undefined;
+      case 'consent': return onConsent(ctx, record);
       case 'eligibility_check': return event.type === 'created' || changes.active ? onEligibility(ctx, record) : undefined;
       default: return undefined;
     }

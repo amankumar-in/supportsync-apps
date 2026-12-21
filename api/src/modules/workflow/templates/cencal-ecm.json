@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 8",
+ "version": "1.0 (16 December 2026), revision 9",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -856,7 +856,18 @@
     "kind": "action",
     "lane": "system",
     "completion": {
-     "mode": "auto"
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "referral.origin",
+        "op": "eq",
+        "value": "plan_assignment_file"
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -911,7 +922,8 @@
       "Validation report"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the referral came in the plan’s member file."
     },
     "layout": {
      "col": 4,
@@ -1118,7 +1130,17 @@
     "kind": "document",
     "lane": "member",
     "completion": {
-     "mode": "auto"
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "referral.id",
+        "op": "is_not_empty"
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -1161,7 +1183,8 @@
       "A referral document or message"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when a referral record is on the case."
     },
     "layout": {
      "col": 1,
@@ -1244,7 +1267,21 @@
     "kind": "action",
     "lane": "system",
     "completion": {
-     "mode": "auto"
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "referral.owner_id",
+        "op": "is_not_empty"
+       },
+       {
+        "field": "referral.backup_owner_id",
+        "op": "is_not_empty"
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -1288,7 +1325,8 @@
       "Open closed-loop referral record"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the referral has an owner and a backup owner (they are set on arrival)."
     },
     "layout": {
      "col": 5,
@@ -1400,7 +1438,7 @@
        "match": "all",
        "conditions": [
         {
-         "field": "member.cin",
+         "field": "referral.identity_confirmed_at",
          "op": "is_not_empty"
         }
        ]
@@ -1432,7 +1470,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered Yes when the member record carries a Medi-Cal ID (matched on it); otherwise a person decides."
+     "conversionNote": "Answered Yes when the referral’s member was confirmed: matched on the Medi-Cal ID in the plan’s file, or chosen or created by a person on the referral. Otherwise a person decides."
     },
     "layout": {
      "col": 2,
@@ -1989,7 +2027,21 @@
     "kind": "milestone",
     "lane": "system",
     "completion": {
-     "mode": "auto"
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "referral.status",
+        "op": "in",
+        "value": [
+         "declined",
+         "duplicate"
+        ]
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -2030,7 +2082,8 @@
       "Closed referral"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the referral is declined or marked duplicate with its reason."
     },
     "layout": {
      "col": 8,
@@ -2740,7 +2793,12 @@
     "kind": "action",
     "lane": "member",
     "completion": {
-     "mode": "auto"
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "outreach_attempt",
+      "on": "created"
+     }
     },
     "source": {
      "labels": [
@@ -2783,7 +2841,8 @@
       "A conversation, or no contact"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when an outreach attempt is logged, reached or not; “Reached?” then reads its outcome."
     },
     "layout": {
      "col": 2,
@@ -2800,7 +2859,12 @@
     "role": "lead_care_manager",
     "roleLabel": "Lead Care Manager",
     "completion": {
-     "mode": "auto"
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "outreach_attempt",
+      "on": "created"
+     }
     },
     "source": {
      "labels": [
@@ -2855,7 +2919,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Logging the attempt is what completes \"Attempt contact\", so this step passes straight through."
+     "conversionNote": "Completes when the attempt is logged, credited to the person who logged it."
     },
     "layout": {
      "col": 3,
@@ -4186,7 +4250,23 @@
     "kind": "action",
     "lane": "system",
     "completion": {
-     "mode": "auto"
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "consent",
+      "on": "any",
+      "link": "member",
+      "conditions": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "status",
+         "op": "eq",
+         "value": "declined"
+        }
+       ]
+      }
+     }
     },
     "source": {
      "labels": [
@@ -4231,7 +4311,8 @@
       "'Not signed' status"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the member’s refusal to sign is recorded."
     },
     "layout": {
      "col": 6,
@@ -4246,7 +4327,26 @@
     "kind": "action",
     "lane": "system",
     "completion": {
-     "mode": "auto"
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "consent",
+      "on": "any",
+      "link": "member",
+      "conditions": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "status",
+         "op": "in",
+         "value": [
+          "active",
+          "expiring"
+         ]
+        }
+       ]
+      }
+     }
     },
     "source": {
      "labels": [
@@ -4295,7 +4395,8 @@
       "Consent record"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the signed ASCMI is on file as an active consent."
     },
     "layout": {
      "col": 7,
@@ -5116,7 +5217,18 @@
     "kind": "action",
     "lane": "plan",
     "completion": {
-     "mode": "auto"
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "authorization.status",
+        "op": "eq",
+        "value": "denied"
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -5160,7 +5272,8 @@
       "Denial notice"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the authorization is recorded as denied."
     },
     "layout": {
      "col": 7,
@@ -7092,7 +7205,8 @@
     "kind": "document",
     "lane": "member",
     "completion": {
-     "mode": "auto"
+     "mode": "manual",
+     "allowManual": true
     },
     "source": {
      "labels": [
@@ -7133,7 +7247,8 @@
       "Member's copy"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when staff record that the member got the plain-language summary."
     },
     "layout": {
      "col": 7,
@@ -7426,7 +7541,8 @@
     "lane": "member",
     "routine": true,
     "completion": {
-     "mode": "auto"
+     "mode": "manual",
+     "allowManual": true
     },
     "source": {
      "labels": [
@@ -7468,7 +7584,8 @@
       "Member input"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when staff record the member’s part."
     },
     "layout": {
      "col": 2,
@@ -8965,7 +9082,12 @@
     "lane": "system",
     "routine": true,
     "completion": {
-     "mode": "auto"
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "service_line",
+      "on": "created"
+     }
     },
     "source": {
      "labels": [
@@ -9041,7 +9163,8 @@
        "status": "TBC",
        "text": "Unit rule for the agency: per encounter (DHCS coding guidance) or 15-minute units, '1 minute up to 15 minutes' (CenCal's public training guide)."
       }
-     ]
+     ],
+     "conversionNote": "Completes when the billable line exists for the service."
     },
     "layout": {
      "col": 1,
@@ -9164,7 +9287,22 @@
     "lane": "system",
     "routine": true,
     "completion": {
-     "mode": "auto"
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "service_line",
+      "on": "any",
+      "conditions": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "status",
+         "op": "eq",
+         "value": "held"
+        }
+       ]
+      }
+     }
     },
     "source": {
      "labels": [
@@ -9205,7 +9343,8 @@
       "Hold task"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when a charge is held with its reasons."
     },
     "layout": {
      "col": 3,
@@ -9508,7 +9647,27 @@
     "lane": "system",
     "routine": true,
     "completion": {
-     "mode": "auto"
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "claim",
+      "on": "any",
+      "conditions": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "status",
+         "op": "in",
+         "value": [
+          "submitted",
+          "accepted",
+          "adjudicated",
+          "closed"
+         ]
+        }
+       ]
+      }
+     }
     },
     "source": {
      "labels": [
@@ -9589,7 +9748,8 @@
        "status": "TBC",
        "text": "The agency’s enrollment and testing for electronic claims. SupportSync is not connected, enrolled or approved."
       }
-     ]
+     ],
+     "conversionNote": "Completes when the claim goes out in a claim file."
     },
     "layout": {
      "col": 6,
@@ -9845,7 +10005,27 @@
     "lane": "plan",
     "routine": true,
     "completion": {
-     "mode": "auto"
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "claim",
+      "on": "any",
+      "conditions": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "status",
+         "op": "in",
+         "value": [
+          "accepted",
+          "rejected",
+          "adjudicated",
+          "closed"
+         ]
+        }
+       ]
+      }
+     }
     },
     "source": {
      "labels": [
@@ -9901,7 +10081,8 @@
        "status": "PUB",
        "text": "Acknowledgment 999 and claim status 276/277: listed in CenCal's published companion guide."
       }
-     ]
+     ],
+     "conversionNote": "Completes when the plan’s acknowledgment (277CA) or decision is recorded."
     },
     "layout": {
      "col": 8,
@@ -10042,7 +10223,25 @@
     "lane": "plan",
     "routine": true,
     "completion": {
-     "mode": "auto"
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "claim",
+      "on": "any",
+      "conditions": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "status",
+         "op": "in",
+         "value": [
+          "adjudicated",
+          "closed"
+         ]
+        }
+       ]
+      }
+     }
     },
     "source": {
      "labels": [
@@ -10102,7 +10301,8 @@
        "status": "TBC",
        "text": "Whether the agency is set up for 835 and electronic funds transfer."
       }
-     ]
+     ],
+     "conversionNote": "Completes when the remittance for the claim is posted."
     },
     "layout": {
      "col": 10,
@@ -10293,7 +10493,22 @@
     "lane": "system",
     "routine": true,
     "completion": {
-     "mode": "auto"
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "claim",
+      "on": "any",
+      "conditions": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "status",
+         "op": "eq",
+         "value": "closed"
+        }
+       ]
+      }
+     }
     },
     "source": {
      "labels": [
@@ -10330,7 +10545,8 @@
       "Closed period"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the claim is paid and closed."
     },
     "layout": {
      "col": 13,
@@ -12434,7 +12650,13 @@
     "kind": "milestone",
     "lane": "member",
     "completion": {
-     "mode": "auto"
+     "mode": "record_event",
+     "allowManual": true,
+     "event": {
+      "object": "transition_event",
+      "on": "created",
+      "link": "member"
+     }
     },
     "source": {
      "labels": [
@@ -12477,7 +12699,8 @@
       "News of a transition"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when a transition is recorded for the member."
     },
     "layout": {
      "col": 0,
@@ -13448,7 +13671,8 @@
     "kind": "action",
     "lane": "member",
     "completion": {
-     "mode": "auto"
+     "mode": "manual",
+     "allowManual": true
     },
     "source": {
      "labels": [
@@ -13486,7 +13710,8 @@
       "Member's view"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when staff record the discussion with the member."
     },
     "layout": {
      "col": 4,
@@ -13988,7 +14213,18 @@
     "kind": "milestone",
     "lane": "system",
     "completion": {
-     "mode": "auto"
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.stage",
+        "op": "eq",
+        "value": "closed"
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -14033,7 +14269,8 @@
       "History"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the episode is closed."
     },
     "layout": {
      "col": 12,

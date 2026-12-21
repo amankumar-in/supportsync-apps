@@ -38,7 +38,12 @@ describe.skipIf(!url)('case engine', () => {
     const payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Plan', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
     const member = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Delgado', date_of_birth: '1980-02-02' }, { system: true });
     expect(member.status).toBe('prospect');
-    const referral = await engine.createRecord(admin, 'referral', { member_id: member.id, program_id: program.id, payer_id: payer.id, status: 'new', direction: 'in', received_at: '2027-03-01T17:00:00Z' }, { system: true });
+    const referral = await engine.createRecord(admin, 'referral', {
+      member_id: member.id, program_id: program.id, payer_id: payer.id, status: 'new', direction: 'in', received_at: '2027-03-01T17:00:00Z', origin: 'hospital',
+      // The DHCS referral elements: a referral is accepted only with them on file.
+      person_first_name: 'Zztest', person_last_name: 'Delgado', person_dob: '1980-02-02', person_cin: '90000001D', person_phone: '8055550111', person_language: 'english',
+      referrer_name: 'ZZTEST Hospital', referrer_phone: '8055550122', referral_date: '2027-02-28', populations: ['avoidable_utilization'], member_aware: 'yes',
+    }, { system: true });
 
     // Accepting the referral opens the episode and links both ways.
     await engine.updateRecord(admin, 'referral', referral.id, { status: 'converted' });
@@ -82,7 +87,16 @@ describe.skipIf(!url)('case engine', () => {
     // the member becomes Active, and a person is asked to confirm the date. The note is linked and records the contact.
     const note = await engine.createRecord(admin, 'note', { member_id: member.id, type: 'care_coordination', service_date: '2027-03-05', status: 'draft' }, { system: true });
     expect((await get('note', note.id)).episode_id).toBe(episodeId);
+    // Without the member's ASCMI choice on file, the enrollment waits and says what is missing (the gate in casework/gates.ts).
     await engine.updateRecord(admin, 'note', note.id, { status: 'signed' }, { system: true });
+    expect((await get('episode', episodeId)).stage).toBe('outreach');
+    const [waiting] = await db.query<{ description: string }>(`select description from o_task where episode_id = $1 and subject like 'Enrollment is waiting%'`, [episodeId]);
+    expect(waiting!.description).toMatch(/ASCMI/);
+    await expect(engine.updateRecord(admin, 'episode', episodeId, { stage: 'enrolled' })).rejects.toThrow(/cannot be Enrolled yet: no ASCMI/);
+    // The member declined to sign the sharing form (allowed: the choice is what must be recorded). That was the last missing
+    // piece, so the episode enrolls from the signed service's date and the waiting task closes.
+    await engine.createRecord(admin, 'consent', { member_id: member.id, type: 'ascmi_ab133', declined: true, declined_on: '2027-03-04' }, { system: true });
+    expect((await db.query<{ status: string }>(`select status from o_task where episode_id = $1 and subject like 'Enrollment is waiting%'`, [episodeId]))[0]!.status).toBe('done');
     expect(await get('episode', episodeId)).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-05', benefit_start: '2027-03-05', last_contact_on: '2027-03-05', next_contact_due: '2027-04-04' });
     expect((await get('member', member.id)).status).toBe('active');
     const confirm = await db.query<{ subject: string }>(`select subject from o_task where agency_id = $1 and episode_id = $2 and subject like 'Confirm the ECM benefit start date%'`, [admin.agency.id, episodeId]);

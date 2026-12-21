@@ -11,6 +11,8 @@ import { createRecord, getRecord, listRecords, updateRecord } from '../../platfo
 import type { RecordRow } from '../../platform/types.js';
 import { audit } from '../../platform/audit.js';
 import { notify } from '../messaging/notify.js';
+import { missingElements } from './elements.js';
+export { missingElements };
 
 export type View = 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all';
 const OPEN = ['new', 'in_review', 'waiting'];
@@ -22,22 +24,6 @@ export const intakeSettings = (ctx: Pick<Ctx, 'agency'>): IntakeSettings => {
   // The research leaves the time to the agency; until it sets one, one working day is used and the screen says so.
   return { notOpenedHours: Number.isFinite(hours) && hours > 0 ? hours : 24 };
 };
-
-/** The DHCS ECM referral elements a person must have before a decision; each says where on the form it goes. */
-const ELEMENTS: Array<{ key: string; label: string; section: string; test: (r: RecordRow) => boolean }> = [
-  { key: 'person_first_name', label: 'Member first name', section: 'member', test: (r) => Boolean(r.person_first_name) },
-  { key: 'person_last_name', label: 'Member last name', section: 'member', test: (r) => Boolean(r.person_last_name) },
-  { key: 'person_dob', label: 'Date of birth', section: 'member', test: (r) => Boolean(r.person_dob) },
-  { key: 'person_cin', label: 'Medi-Cal ID (CIN)', section: 'member', test: (r) => Boolean(r.person_cin) },
-  { key: 'person_phone', label: 'Phone or address to reach the member', section: 'member', test: (r) => Boolean(r.person_phone || r.person_address) },
-  { key: 'person_language', label: 'Preferred language', section: 'member', test: (r) => Boolean(r.person_language) },
-  { key: 'referrer_name', label: 'Who referred', section: 'source', test: (r) => Boolean(r.referrer_name || r.source_organization_id || r.source_contact_id || r.origin === 'plan_assignment_file') },
-  { key: 'referrer_phone', label: 'How to reach the referrer', section: 'source', test: (r) => Boolean(r.referrer_phone || r.referrer_email || r.source_contact_id || r.origin === 'plan_assignment_file') },
-  { key: 'referral_date', label: 'Date on the referral', section: 'source', test: (r) => Boolean(r.referral_date) },
-  { key: 'populations', label: 'Population of Focus', section: 'eligibility', test: (r) => Array.isArray(r.populations) && r.populations.length > 0 },
-  { key: 'member_aware', label: 'Member knows about the referral', section: 'eligibility', test: (r) => r.member_aware === 'yes' || r.origin === 'plan_assignment_file' },
-];
-export const missingElements = (r: RecordRow) => ELEMENTS.filter((e) => !e.test(r)).map(({ key, label, section }) => ({ key, label, section }));
 
 /** Other open referrals or members that look like the same person (same CIN, or same last name and birth date). */
 async function duplicateMap(ctx: Ctx, rows: RecordRow[]): Promise<Map<string, Array<{ object: 'referral' | 'member'; id: string; number: string | null; name: string; why: string }>>> {
@@ -186,9 +172,14 @@ export async function requestInformation(ctx: Ctx, id: string, input: { what: st
 export async function accept(ctx: Ctx, id: string) {
   const r = await referralFor(ctx, id);
   if (!OPEN.includes(String(r.status))) throw badRequest('This referral is already decided.');
-  if (!r.member_id) throw badRequest('Link the referral to a member first: open the referral and create or choose the member.');
   const missing = missingElements(r);
   if (missing.length) throw badRequest(`Before accepting, record: ${missing.map((m) => m.label.toLowerCase()).join(', ')}. Or ask for the information.`);
+  if (!r.member_id) {
+    // Accepting finds or creates the member (flow b_ident): a person decides only when someone on file may be the same.
+    const maybe = ((await duplicateMap(ctx, [r])).get(id) ?? []).filter((d) => d.object === 'member');
+    if (maybe.length) throw badRequest(`Someone on file may be this person (${maybe.map((m) => `${m.number ?? ''} ${m.name}, ${m.why.toLowerCase()}`).join('; ')}). Choose the member or confirm a new one first.`);
+    await linkMember(ctx, id, { create: true });
+  }
   if (!r.owner_id) await updateRecord(ctx, 'referral', id, { owner_id: ctx.user.id }, { reason: 'Owner set when accepted' });
   await updateRecord(ctx, 'referral', id, { status: 'converted', acknowledged_at: r.acknowledged_at ?? now().toISOString() }, { reason: 'Accepted from the referral inbox' });
   return getRecord(ctx, 'referral', id);
@@ -206,7 +197,7 @@ export async function linkMember(ctx: Ctx, id: string, input: { memberId?: strin
   const r = await referralFor(ctx, id);
   if (input.memberId) {
     await getRecord(ctx, 'member', input.memberId);
-    return updateRecord(ctx, 'referral', id, { member_id: input.memberId }, { reason: 'Member linked from the referral' });
+    return updateRecord(ctx, 'referral', id, { member_id: input.memberId, identity_confirmed_at: now().toISOString(), identity_confirmed_how: `${ctx.user.name} chose the member on file` }, { reason: 'Member linked from the referral' });
   }
   if (!input.create) throw badRequest('Choose a member or create one.');
   if (!r.person_first_name || !r.person_last_name || !r.person_dob) throw badRequest('A member needs a first name, last name and date of birth. Record them on the referral first.');
@@ -214,7 +205,7 @@ export async function linkMember(ctx: Ctx, id: string, input: { memberId?: strin
     first_name: r.person_first_name, last_name: r.person_last_name, date_of_birth: r.person_dob, cin: r.person_cin ?? null, phone: r.person_phone ?? null,
     spoken_language: r.person_language ?? null, status: 'prospect',
   }, { reason: `Created from referral ${String(r.number)}` });
-  return updateRecord(ctx, 'referral', id, { member_id: member.id }, { reason: 'Member created from the referral' });
+  return updateRecord(ctx, 'referral', id, { member_id: member.id, identity_confirmed_at: now().toISOString(), identity_confirmed_how: `${ctx.user.name} confirmed a new person (nobody on file matched)` }, { reason: 'Member created from the referral' });
 }
 
 /** Detail for the referral page (CM-S04): the record, what is missing by section, possible duplicates, and the

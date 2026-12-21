@@ -138,7 +138,9 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     expect(tasks.every((t) => t.assignee_id === null)).toBe(true);
     const alma = await member('Alma');
     const [ref] = await recordsOf('o_referral', alma.id);
-    expect(ref!.owner_id).toBeNull();
+    // The referral itself gets an owner and a backup on arrival (flow a_inbox): an intake coordinator by workload.
+    const [owner] = await db.query<{ key: string }>(`select r.key from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [admin.agency.id, ref!.owner_id]);
+    expect(owner?.key).toBe('intake_coordinator');
   });
 
   let almaEpisode: RecordRow;
@@ -177,6 +179,11 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     await engine.updateRecord(casey, 'episode', String(almaEpisode.id), { engagement_status: 'accepted', engagement_status_date: '2026-12-09' }, { system: true });
     // Agreeing is not yet enrollment: the first ECM service is.
     expect((await engine.getRecord(admin, 'episode', String(almaEpisode.id), { system: true })).stage).toBe('outreach');
+    // The enrollment gate: her sharing choice, an active coverage answer and the plan's ECM authorization (the file only
+    // carried the outreach authorization, which never covers services).
+    await engine.createRecord(casey, 'authorization', { member_id: alma.id, episode_id: almaEpisode.id, payer_id: payer.id, type: 'initial', status: 'approved', decision_on: '2026-12-08', start_date: '2026-12-08', end_date: '2027-12-07' }, { system: true });
+    await engine.createRecord(casey, 'consent', { member_id: alma.id, type: 'ascmi_ab133', declined: true, declined_on: '2026-12-09' }, { system: true });
+    await engine.createRecord(casey, 'eligibility_check', { member_id: alma.id, payer_id: payer.id, service_date: '2026-12-09', active: true, run_at: '2026-12-09T18:00:00Z' }, { system: true });
     const note = await engine.createRecord(casey, 'note', { member_id: alma.id, episode_id: almaEpisode.id, type: 'care_coordination', service_date: '2026-12-10', status: 'draft' }, { system: true });
     await engine.updateRecord(casey, 'note', note.id, { status: 'signed' }, { system: true });
     const episode = await engine.getRecord(admin, 'episode', String(almaEpisode.id), { system: true });

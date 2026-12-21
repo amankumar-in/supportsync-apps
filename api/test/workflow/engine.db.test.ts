@@ -159,7 +159,8 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
   it('walks intake to assessment: records complete steps, deadlines come from their clocks', async () => {
     const { episode, member, instance } = await newCase('referral');
     const done = (key: string, input: Parameters<typeof finish>[3] = {}) => finish(instance.id, supervisor, key, input);
-    await done('b_dup', { outcome: 'Yes' }); await done('b_elem');
+    await done('b_dup', { outcome: 'Yes' });
+    await done('b_elem');
     // Nobody is named as "Qualified reviewer" yet, so the step goes to the supervisor and says so.
     let rows = await steps(instance.id);
     expect(rows.get('b_pof')!.owner_id).toBe(supervisor.user.id);

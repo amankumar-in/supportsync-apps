@@ -52,13 +52,18 @@ describe.skipIf(!url)('referral inbox', () => {
     person_first_name: 'Nora', person_last_name: 'Zztestvega', person_dob: '1975-04-04', person_phone: '8055550170', referrer_name: 'ZZTEST General Hospital', owner_id: null, ...extra,
   }, { system: true });
 
-  it('shows a new referral unclaimed, with its age, missing elements and counts beside each view', async () => {
+  it('gives a new referral an owner and a backup on arrival, and shows its age, missing elements and counts beside each view', async () => {
     const r = await hospitalReferral();
-    const page = await intake.inbox(intakeUser, { view: 'new' });
+    // The intake coordinator with the fewest open referrals owns it; with no second coordinator, a supervisor is the backup.
+    expect(r).toMatchObject({ owner_id: intakeUser.user.id, backup_owner_id: supervisorId });
+    const page = await intake.inbox(intakeUser, { view: 'mine' });
     const row = page.rows.find((x) => x.id === r.id)!;
-    expect(row).toMatchObject({ name: 'Nora Zztestvega', owner_id: null, age_hours: 3 });
+    expect(row).toMatchObject({ name: 'Nora Zztestvega', age_hours: 3 });
     expect(row.missing).toBeGreaterThan(0);
-    expect(page.counts.new).toBeGreaterThanOrEqual(1);
+    expect(page.counts.mine).toBeGreaterThanOrEqual(1);
+    // A referral time in the future (a fast clock on someone's computer) is taken as now.
+    const future = await hospitalReferral({ person_first_name: 'Tia', received_at: '2027-03-02T18:00:00Z' });
+    expect(new Date(String(future.received_at)).getTime()).toBeLessThanOrEqual(new Date('2027-03-01T18:01:00Z').getTime());
     const detail = await intake.detail(intakeUser, r.id);
     expect(detail.missing.map((m) => m.key)).toEqual(expect.arrayContaining(['person_cin', 'person_language', 'referrer_phone', 'referral_date', 'populations', 'member_aware']));
     // Opening it records that it was opened, so it is not sent on as unopened.
@@ -67,7 +72,8 @@ describe.skipIf(!url)('referral inbox', () => {
   });
 
   it('is claimed by one person, waits on missing information with a task, then is accepted and opens the case', async () => {
-    const r = await hospitalReferral({ person_first_name: 'Olga', person_last_name: 'Zztestruiz', person_dob: '1968-06-06' });
+    const r = await hospitalReferral({ person_first_name: 'Olga', person_last_name: 'Zztestruiz', person_dob: '1968-06-06', owner_id: null });
+    await db.query(`update o_referral set owner_id = null where id = $1`, [r.id]);
     await intake.claim(intakeUser, r.id);
     await expect(intake.claim(other, r.id)).rejects.toThrow(/already owns/);
     expect((await intake.inbox(intakeUser, { view: 'mine' })).rows.map((x) => x.id)).toContain(r.id);
@@ -82,10 +88,11 @@ describe.skipIf(!url)('referral inbox', () => {
     expect(task!.subject).toMatch(/Medi-Cal ID/);
 
     // Not accepted while elements are missing or no member is linked.
-    await expect(intake.accept(intakeUser, r.id)).rejects.toThrow(/member first|Link the referral/);
+    await expect(intake.accept(intakeUser, r.id)).rejects.toThrow(/Before accepting/);
+    // The stage bar or any other route is held to the same checks.
+    await expect(engine.updateRecord(intakeUser, 'referral', r.id, { status: 'converted' })).rejects.toThrow(/cannot be accepted yet/);
     await engine.updateRecord(intakeUser, 'referral', r.id, { person_cin: '91234567Z', person_language: 'spanish', referral_date: '2027-02-27', populations: ['homeless_adult'], member_aware: 'yes', referrer_phone: '8055550199' });
-    await expect(intake.accept(intakeUser, r.id)).rejects.toThrow(/Link the referral to a member/);
-    await intake.linkMember(intakeUser, r.id, { create: true });
+    // Accepting creates the member when nobody on file may be the same person.
     const accepted = await intake.accept(intakeUser, r.id);
     expect(accepted.status).toBe('converted');
     expect(accepted.episode_id).toBeTruthy();

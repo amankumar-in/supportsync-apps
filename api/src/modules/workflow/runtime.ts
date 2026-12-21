@@ -472,7 +472,21 @@ export class Run {
     let met = false;
     if (completion.mode === 'auto') met = true;
     else if (completion.mode === 'field_value') met = Boolean(completion.field?.conditions.length) && evaluate(completion.field, scope, options);
-    else if (completion.mode === 'record_event') met = Boolean(event && completion.event && this.matchesEvent(completion.event, event));
+    else if (completion.mode === 'record_event') {
+      // On a loop back, only a record made after the step opened again counts: the earlier one was used by the last round.
+      // (A step keeps one row across rounds, so the last round's completion comes from the workflow's event log.)
+      const [last] = row.iteration > 1 ? await query<{ at: Date | null }>(`select max(at) as at from wf_event where instance_id = $1 and step_key = $2 and type = 'step_completed'`, [this.inst.id, row.step_key]) : [];
+      const since = last?.at ? new Date(last.at) : null;
+      const madeAt = (r: Record<string, unknown>) => new Date(String(r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at)).getTime();
+      if (event && since && event.record.created_at && madeAt(event.record) < since.getTime()) event = null;
+      met = Boolean(event && completion.event && this.matchesEvent(completion.event, event));
+      // Work done before the case reached this step still counts: an outreach attempt logged while intake was
+      // open completes "attempt contact" when the case gets there, credited to the person who logged it.
+      if (!met && !event && completion.event) {
+        const earlier = await this.earlierRecord(completion.event, since);
+        if (earlier) { met = true; event = earlier; }
+      }
+    }
     else if (completion.mode === 'form_signed') met = Boolean(event && completion.form && this.isSignedForm(completion.form, event));
     else if (completion.mode === 'timer') { const due = row.due_at ?? (row.deadline?.at ? new Date(row.deadline.at) : null); const date = row.due_date ?? row.deadline?.date ?? null; met = due ? due.getTime() <= now().getTime() : Boolean(date && date <= options.today!); }
 
@@ -488,6 +502,32 @@ export class Run {
     if (!met) return false;
     await this.complete(row, def, { via: completion.mode === 'auto' ? 'auto' : completion.mode === 'timer' ? 'timer' : 'record', actor: completion.mode === 'auto' || completion.mode === 'timer' ? systemActor : event?.actor ?? systemActor });
     return true;
+  }
+
+  /** The newest existing record that would have completed a record-event step, as the event it was. */
+  private async earlierRecord(match: EventMatch, since: Date | null): Promise<WorkflowEvent | null> {
+    const object = getObject(match.object);
+    if (!object) return null;
+    const link = match.link === 'member' ? 'member_id' : match.link === 'subject' ? null : match.link ?? `${this.inst.subject_object}_id`;
+    const id = match.link === 'member' ? this.inst.member_id : this.inst.subject_id;
+    if (!id || (link && !object.fields.some((f) => f.key === link))) return null;
+    // On a loop back (another outreach attempt, say), only work done after the step opened again counts.
+    const rows = await query<Record<string, unknown>>(
+      `select * from o_${object.key} where agency_id = $1 and deleted_at is null and ${link ? `${link} = $2` : 'id = $2'} ${since ? 'and created_at > $3' : ''} order by created_at desc limit 50`, since ? [this.ctx.agency.id, id, since] : [this.ctx.agency.id, id]);
+    for (const record of rows) {
+      const candidate: WorkflowEvent = { agencyId: this.ctx.agency.id, type: 'created', object: object.key, record, previous: null, changes: {}, actor: await this.actorFor(record) };
+      if (match.on === 'created' || this.matchesEvent({ ...match, on: 'any' }, { ...candidate, type: 'updated' })) {
+        if (match.on !== 'created' || this.matchesEvent(match, candidate)) return candidate;
+      }
+    }
+    return null;
+  }
+
+  private async actorFor(record: Record<string, unknown>): Promise<Actor> {
+    const userId = typeof record.updated_by === 'string' ? record.updated_by : typeof record.created_by === 'string' ? record.created_by : null;
+    if (!userId) return systemActor;
+    const [u] = await query<{ name: string }>(`select name from "user" where id = $1`, [userId]);
+    return u ? { id: userId, name: u.name } : systemActor;
   }
 
   private matchesEvent(match: EventMatch, event: WorkflowEvent): boolean {

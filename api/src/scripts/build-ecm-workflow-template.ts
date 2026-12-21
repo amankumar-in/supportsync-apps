@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 8;
+const TEMPLATE_REVISION = 9;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -188,8 +188,37 @@ interface Override {
   branchWhen?: Record<string, ConditionGroup>; defaultBranch?: string; task?: StepDef['task']; note?: string; ends?: StepDef['ends'];
 }
 
+// Revision 9 (independent review, 21 Dec 2026): a step that says something happened completes only when a record shows
+// it happened, credited to whoever did it. Steps that only describe what the platform shows stay pass-through.
+const ev = (object: string, on: 'created' | 'updated' | 'any', link?: string, conditions?: ConditionGroup): Completion => ({ mode: 'record_event', allowManual: true, event: { object, on, ...(link ? { link } : {}), ...(conditions ? { conditions } : {}) } });
+const fv = (...conditions: ConditionGroup['conditions']): Completion => ({ mode: 'field_value', allowManual: true, field: all(...conditions) });
+const bound: Record<string, Override> = {
+  a_inbox: { completion: fv({ field: 'referral.owner_id', op: 'is_not_empty' }, { field: 'referral.backup_owner_id', op: 'is_not_empty' }), note: 'Completes when the referral has an owner and a backup owner (they are set on arrival).' },
+  a_import: { completion: fv({ field: 'referral.origin', op: 'eq', value: 'plan_assignment_file' }), note: 'Completes when the referral came in the plan’s member file.' },
+  a_refrec: { completion: fv({ field: 'referral.id', op: 'is_not_empty' }), note: 'Completes when a referral record is on the case.' },
+  b_endx: { ends: 'instance', completion: fv({ field: 'referral.status', op: 'in', value: ['declined', 'duplicate'] }), note: 'Completes when the referral is declined or marked duplicate with its reason.' },
+  c_member: { completion: ev('outreach_attempt', 'created'), note: 'Completes when an outreach attempt is logged, reached or not; “Reached?” then reads its outcome.' },
+  c_log: { completion: ev('outreach_attempt', 'created'), task: { create: false }, note: 'Completes when the attempt is logged, credited to the person who logged it.' },
+  d_ledger: { completion: ev('consent', 'any', 'member', all({ field: 'status', op: 'in', value: ['active', 'expiring'] })), note: 'Completes when the signed ASCMI is on file as an active consent.' },
+  d_nosign: { completion: ev('consent', 'any', 'member', all({ field: 'status', op: 'eq', value: 'declined' })), note: 'Completes when the member’s refusal to sign is recorded.' },
+  e_den: { completion: fv({ field: 'authorization.status', op: 'eq', value: 'denied' }), note: 'Completes when the authorization is recorded as denied.' },
+  j_line: { completion: ev('service_line', 'created'), note: 'Completes when the billable line exists for the service.' },
+  j_hold: { completion: ev('service_line', 'any', undefined, all({ field: 'status', op: 'eq', value: 'held' })), note: 'Completes when a charge is held with its reasons.' },
+  j_837: { completion: ev('claim', 'any', undefined, all({ field: 'status', op: 'in', value: ['submitted', 'accepted', 'adjudicated', 'closed'] })), note: 'Completes when the claim goes out in a claim file.' },
+  j_cc: { completion: ev('claim', 'any', undefined, all({ field: 'status', op: 'in', value: ['accepted', 'rejected', 'adjudicated', 'closed'] })), note: 'Completes when the plan’s acknowledgment (277CA) or decision is recorded.' },
+  j_remit: { completion: ev('claim', 'any', undefined, all({ field: 'status', op: 'in', value: ['adjudicated', 'closed'] })), note: 'Completes when the remittance for the claim is posted.' },
+  j_end: { ends: 'phase', completion: ev('claim', 'any', undefined, all({ field: 'status', op: 'eq', value: 'closed' })), note: 'Completes when the claim is paid and closed.' },
+  n_end: { ends: 'instance', completion: fv({ field: 'subject.stage', op: 'eq', value: 'closed' }), note: 'Completes when the episode is closed.' },
+  g_summary: { completion: manual, note: 'Completes when staff record that the member got the plain-language summary.' },
+  h_mem: { completion: manual, note: 'Completes when staff record the member’s part.' },
+  m_start: { completion: ev('transition_event', 'created', 'member'), note: 'Completes when a transition is recorded for the member.' },
+  n_mem: { completion: manual, note: 'Completes when staff record the discussion with the member.' },
+};
+
 const overrides: Record<string, Override> = {
-  b_dup: { role: 'intake', branchWhen: { Yes: all({ field: 'member.cin', op: 'is_not_empty' }) }, note: 'Answered Yes when the member record carries a Medi-Cal ID (matched on it); otherwise a person decides.' },
+  ...bound,
+  j_endo: { ends: 'phase' }, k_end: { ends: 'phase' },
+  b_dup: { role: 'intake', branchWhen: { Yes: all({ field: 'referral.identity_confirmed_at', op: 'is_not_empty' }) }, note: 'Answered Yes when the referral’s member was confirmed: matched on the Medi-Cal ID in the plan’s file, or chosen or created by a person on the referral. Otherwise a person decides.' },
   b_eligdec: { role: 'intake', branchWhen: { Yes: all({ field: 'subject.eligibility_verified_on', op: 'is_not_empty' }, { field: 'member.date_of_birth', op: 'is_not_empty' }) }, note: 'Answered Yes when an active eligibility answer is on the episode and the member’s date of birth is recorded; otherwise a person decides.' },
   b_excl: {
     role: 'intake',
@@ -213,7 +242,6 @@ const overrides: Record<string, Override> = {
   },
   c_d2: { branchWhen: { Yes: all({ field: 'subject.engagement_status', op: 'eq', value: 'accepted' }), No: all({ field: 'subject.engagement_status', op: 'eq', value: 'declined' }) }, note: 'Answered from the episode’s engagement status (Accepted or Declined).' },
   b_hold: { role: 'intake', completion: manual, exclusive: true, note: 'Made a step a person answers (resolved or unresolved). The dataset draws only the unresolved path; the "resolved" path back to the eligibility check was added by SupportSync.' },
-  b_endx: { ends: 'instance' },
   b_assign: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.care_manager_id', op: 'is_not_empty' }) }, onComplete: [{ type: 'update_fields', values: { assigned_on: '{{today}}' }, onlyIf: all({ field: 'subject.assigned_on', op: 'is_empty' }) }], note: 'Completes when the episode has a Lead Care Manager. The assignment date is filled in if it is empty.' },
   b_src: {
     role: 'intake',
@@ -223,8 +251,6 @@ const overrides: Record<string, Override> = {
   b_refsend: { evidence: confirmation },
   c_plan: { completion: { mode: 'record_event', allowManual: true, event: { object: 'outreach_attempt', on: 'created' } }, onEnter: [{ type: 'change_stage', stage: 'outreach', onlyIf: all({ field: 'subject.stage', op: 'eq', value: 'referral' }) }], note: 'Moves the episode to the Outreach stage (scope stage model: a case leaves Referral when eligibility is recorded and a Lead Care Manager is assigned).' },
   c_attempt: { deadline: { clock: 'outreach_period' }, completion: { mode: 'record_event', allowManual: false, event: { object: 'outreach_attempt', on: 'created' } }, note: 'Completes when an outreach attempt is logged for the episode.' },
-  c_member: { completion: auto },
-  c_log: { completion: auto, task: { create: false }, note: 'Logging the attempt is what completes "Attempt contact", so this step passes straight through.' },
   c_clock: { clock: 'outreach_period' },
   c_d1: { branchWhen: { Yes: all({ field: 'last_outreach.outcome', op: 'in', value: ['reached', 'reached_helper', 'booked'] }), No: all({ field: 'last_outreach.outcome', op: 'not_in', value: ['reached', 'reached_helper', 'booked'] }, { field: 'last_outreach.outcome', op: 'is_not_empty' }) }, note: 'Answered from the outcome of the latest outreach attempt.' },
   c_decl: { role: 'lead_care_manager', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.engagement_status', op: 'eq', value: 'declined' }) }, note: 'Completes when the episode’s engagement is Declined, which a "Declined services" outreach outcome sets.' },
@@ -256,7 +282,6 @@ const overrides: Record<string, Override> = {
   i_timer: { clock: 'referral_loop_stale' },
   i_end: { ends: 'phase' },
   j_over: { deadline: { clock: 'overpayment_return' } },
-  j_end: { ends: 'phase' }, j_endo: { ends: 'phase' }, k_end: { ends: 'phase' },
   l_start: { clock: 'reauthorization_alert' },
   l_lapse: { completion: { mode: 'timer' }, deadline: { amount: 1, unit: 'calendar_days', direction: 'after', anchor: { type: 'date_field', path: 'authorization.end_date' }, label: 'SS', text: 'The day after the authorization’s end date.', confirmed: true }, note: 'Waits until the day after the authorization ends. It is dropped if the renewal is recorded first.' },
   m_dec: { role: 'lead_care_manager', note: 'The Lead Care Manager answers “Yes” to acknowledge the alert. An unanswered alert is escalated like any overdue step.' },
@@ -264,7 +289,6 @@ const overrides: Record<string, Override> = {
   n_notice: { clock: 'closure_notice' },
   n_send: { evidence: confirmation, deadline: { clock: 'closure_notice' } },
   n_close: { role: 'lead_care_manager', completion: { mode: 'field_value', allowManual: false, field: all({ field: 'subject.stage', op: 'eq', value: 'closed' }) }, task: { create: true, subject: 'Close the episode: choose the reason services ended' }, note: 'Completes when a person closes the episode (the episode needs its reason services ended).' },
-  n_end: { ends: 'instance' },
   // Wired to the records they describe (the case engine keeps the episode fields current, see modules/casework/engine.ts).
   b_ident: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.member_id', op: 'is_not_empty' }) }, note: 'Completes when the episode is linked to a member record; matching happens when the referral is converted.' },
   b_elig: { completion: { mode: 'field_value', allowManual: false, field: all({ field: 'subject.eligibility_verified_on', op: 'is_not_empty' }) }, note: 'Completes only when an eligibility check comes back active for the member; the check is the dated evidence. It cannot be ticked off by hand (a supervisor can override with a reason).' },
