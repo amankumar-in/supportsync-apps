@@ -279,4 +279,19 @@ describe.skipIf(!url)('video visits', () => {
     expect(`${note?.title} ${note?.body}`).not.toMatch(/Rivera|Zed/);
     c.close();
   });
+  it('lets a member join their own appointment from the member app, and nobody else\'s', async () => {
+    setNow('2027-03-10T17:00:00Z');
+    const eventId = await video(ana, '2027-03-10T17:05:00Z');
+    const account = '11111111-1111-4111-8111-111111111111';
+    const seat = await visits.portalJoin(ana.agency, { eventRef: eventId, memberId, accountId: account, name: 'Zztest Rivera' });
+    expect(seat.role).toBe('member');
+    // Opening it again from the app is the same seat, and it waits to be let in like anyone else.
+    expect((await visits.portalJoin(ana.agency, { eventRef: eventId, memberId, accountId: account, name: 'Zztest Rivera' })).seatId).toBe(seat.seatId);
+    const [row] = await db.query<{ state: string }>(`select state from visit_seat where id = $1`, [seat.seatId]);
+    expect(row!.state).toBe('waiting');
+    // A helper joins under their own name and is shown as a helper.
+    expect((await visits.portalJoin(ana.agency, { eventRef: eventId, memberId, accountId: '22222222-2222-4222-8222-222222222222', name: 'Hana Helper', guestRole: 'Helper' })).role).toBe('guest');
+    const other = (await engine.createRecord(ana, 'member', { first_name: 'Zztest', last_name: 'Other', date_of_birth: '1975-05-05', status: 'active' }, { system: true })).id;
+    await expect(visits.portalJoin(ana.agency, { eventRef: eventId, memberId: other, accountId: account, name: 'Zztest Other' })).rejects.toThrow(/not valid/);
+  });
 });

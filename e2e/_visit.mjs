@@ -27,9 +27,9 @@ const s = await staffCtx.newPage(); s.setDefaultTimeout(20000); watch(s, 'staff'
 await s.goto(base + '/sign-in'); await s.getByLabel('Work email').fill(live ? process.env.LIVE_ADMIN_EMAIL : process.env.SEED_ADMIN_EMAIL); await s.getByLabel('Password').fill(live ? process.env.LIVE_ADMIN_PASSWORD : process.env.SEED_ADMIN_PASSWORD);
 await s.getByRole('button', { name: 'Sign in' }).click(); await s.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 20000 });
 // A fictional video appointment starting in a few minutes, for the signed-in person and a demo member.
-const made = await s.evaluate(async () => {
+const made = await s.evaluate(async (apiBase) => {
   const agency = localStorage.getItem('supportsync.agencyId');
-  const call = async (path, json) => { const r = await fetch(path, { credentials: 'include', method: json ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(agency ? { 'x-agency-id': agency } : {}) }, ...(json ? { body: JSON.stringify(json) } : {}) }); return { status: r.status, body: await r.json().catch(() => null) }; };
+  const call = async (path, json) => { const r = await fetch(apiBase + path, { credentials: 'include', method: json ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(agency ? { 'x-agency-id': agency } : {}) }, ...(json ? { body: JSON.stringify(json) } : {}) }); return { status: r.status, body: await r.json().catch(() => null) }; };
   const members = await call('/api/o/member/query', { pageSize: 5, q: 'ZZTEST' });
   const member = (members.body.records ?? members.body.rows ?? [])[0];
   const start = new Date(Date.now() + 3 * 60000); const end = new Date(start.getTime() + 30 * 60000);
@@ -39,7 +39,7 @@ const made = await s.evaluate(async () => {
   const visit = await call('/api/visits/for-event', { event: event.instance_id ?? event.id });
   const view = await call(`/api/visits/${visit.body.id}`);
   return { visit: visit.body.id, url: view.body?.join?.url, member: member?._name, problem: visit.status >= 400 ? visit.body : null };
-});
+}, live ? process.env.LIVE_API_URL : '');
 console.log('made:', JSON.stringify(made).slice(0, 300));
 if (!made.visit) { await b.close(); process.exit(1); }
 const joinPath = new URL(made.url).pathname;
