@@ -20,7 +20,7 @@ const queryClient = new QueryClient({
 });
 
 // The release, readable in the browser for support (document.documentElement.dataset.release).
-document.documentElement.dataset.release = '2026-12-21.1';
+document.documentElement.dataset.release = '2026-12-21.2';
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
