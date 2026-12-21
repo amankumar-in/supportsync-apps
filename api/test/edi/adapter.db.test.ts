@@ -77,7 +77,7 @@ describe.skipIf(!url)('EDI adapter', () => {
       'N1*P5*ZZTEST AGENCY*FI*123456789~', 'N1*IN*ZZTEST HEALTH PLAN*FI*953865941~',
       'INS*Y*18*021*28*A***FT~', 'REF*0F*91234567Q~', 'NM1*IL*1*ZZTESTQUINTERO*LUZ****34*91234567Q~', 'PER*IP**TE*8055550188~', 'N3*12 FICTIONAL ST~', 'N4*SANTA MARIA*CA*93454~', 'DMG*D8*19800202*F~', 'HD*021**HLT*ECM~', 'DTP*348*D8*20261201~',
       'INS*Y*18*024*28*A***FT~', 'REF*0F*99999999Z~', 'NM1*IL*1*ZZTESTNOBODY*ANA****34*99999999Z~', 'HD*024**HLT*ECM~', 'DTP*349*D8*20261130~',
-      'SE*20*0001~', 'GE*1*7~', 'IEA*1*000000001~',
+      'SE*19*0001~', 'GE*1*7~', 'IEA*1*000000001~',
     ].join('\n');
     remote.set('/out/enroll_20261221.834', Buffer.from(e834));
     const result = await adapter.collect(ctx, connectionId);
