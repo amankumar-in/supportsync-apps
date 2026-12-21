@@ -23,7 +23,7 @@ export interface PayerDecision {
 
 export interface LineMoney { charge: number; expected: number | null; encounterOnly: boolean }
 
-export interface PostingRules { contractualCarcs: string[]; caseRateCarcs: string[]; underpaymentTolerance: number }
+export interface PostingRules { contractualCarcs: string[]; caseRateCarcs: string[]; underpaymentTolerance: number; denialCategoryMap?: Record<string, string> }
 
 export interface LedgerEntry { type: 'payment' | 'adjustment' | 'other_adjustment' | 'patient_responsibility' | 'denial'; amount: number; group: string | null; reason: string | null; text: string | null }
 
@@ -70,7 +70,7 @@ export function planLine(decision: PayerDecision, line: LineMoney, rules: Postin
     if (decision.claimStatus === '4' || denying.length || !adjustments.length || (others.length > 0 && !pr.length)) {
       for (const a of others) entry('denial', a);
       for (const a of pr) entry('patient_responsibility', a);
-      const cause = rootCauseFor(denying.length ? denying : adjustments);
+      const cause = rootCauseFor(denying.length ? denying : adjustments, rules.denialCategoryMap);
       return {
         result: 'denied', isDenial: true, entries, patientResponsibility,
         workItem: { type: 'denial', amount: round2(line.expected && line.expected > 0 ? line.expected : line.charge), codes, text: text || 'The payer paid nothing and gave no reason.', rootCause: cause.cause, suggestion: cause.suggestion },
@@ -94,7 +94,7 @@ export function planLine(decision: PayerDecision, line: LineMoney, rules: Postin
     if (received < expected - rules.underpaymentTolerance) {
       const short = round2(expected - received);
       const reduced = others.filter((a) => !rules.contractualCarcs.includes(a.reason));
-      const cause = reduced.length ? rootCauseFor(reduced) : { cause: 'payer_error' as RootCause, suggestion: 'The payer paid less than the contract rate. Compare the payment with the rate on the contract and dispute the difference, or correct the rate if the contract changed.' };
+      const cause = reduced.length ? rootCauseFor(reduced, rules.denialCategoryMap) : { cause: 'payer_error' as RootCause, suggestion: 'The payer paid less than the contract rate. Compare the payment with the rate on the contract and dispute the difference, or correct the rate if the contract changed.' };
       return { result: 'underpaid', isDenial: false, entries, patientResponsibility, workItem: { type: 'underpayment', amount: short, codes, text: `Paid ${paid.toFixed(2)}; the contract rate gives ${expected.toFixed(2)}. ${text}`.trim().slice(0, 250), rootCause: cause.cause, suggestion: cause.suggestion } };
     }
     if (paid > expected + rules.underpaymentTolerance) {

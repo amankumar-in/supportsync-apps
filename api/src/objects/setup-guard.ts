@@ -11,7 +11,7 @@ export const PROTECTED: Record<string, string[] | 'all'> = {
   rate: 'all',
   payer_contract: ['unit_rule', 'filing_rule', 'filing_months', 'timely_filing_days', 'reduction_tiers', 'terms_confirmed', 'auth_required', 'auth_exempt_outreach', 'claim_grouping', 'max_lines_per_claim', 'claim_form', 'default_diagnosis', 'effective_from', 'effective_to', 'billing_provider_id', 'claim_filing_indicator', 'correction_days', 'dispute_days'],
   billing_provider: ['legal_name', 'display_name', 'npi', 'tax_id', 'taxonomy', 'medi_cal_provider_id', 'ptan', 'street', 'unit', 'city', 'state', 'zip', 'pay_to_street', 'pay_to_unit', 'pay_to_city', 'pay_to_state', 'pay_to_zip', 'submitter_id'],
-  payer: ['claim_route', 'correction_method', 'payer_id', 'edi_receiver_id', 'timely_filing_days'],
+  payer: ['claim_route', 'edi_test_mode', 'correction_method', 'payer_id', 'edi_receiver_id', 'timely_filing_days'],
 };
 
 export const protectedChanges = (object: string, next: Record<string, unknown>, existing: Record<string, unknown> | null): string[] => {

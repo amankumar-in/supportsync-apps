@@ -52,7 +52,14 @@ const nextSteps: Record<RootCause, string> = {
   other: 'Read the payer’s reason and remark codes, then choose the root cause and the next step.',
 };
 
-export function rootCauseFor(adjustments: Array<Pick<Adjustment, 'reason'>>): { cause: RootCause; suggestion: string } {
+export const ROOT_CAUSES = Object.keys(nextSteps) as RootCause[];
+
+/** The category of a denial: the agency's own mapping of reason codes first (BILL-200), then the standard grouping. */
+export function rootCauseFor(adjustments: Array<Pick<Adjustment, 'reason'>>, agencyMap: Record<string, string> = {}): { cause: RootCause; suggestion: string } {
+  for (const a of adjustments) {
+    const mapped = agencyMap[a.reason] as RootCause | undefined;
+    if (mapped && nextSteps[mapped]) return { cause: mapped, suggestion: nextSteps[mapped] };
+  }
   for (const a of adjustments) {
     for (const [cause, codes] of Object.entries(causeCodes) as Array<[RootCause, string[]]>) {
       if (codes.includes(a.reason)) return { cause, suggestion: nextSteps[cause] };

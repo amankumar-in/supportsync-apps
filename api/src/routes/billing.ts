@@ -57,7 +57,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const body = z.object({
       separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
       eligibilityWindow: z.enum(['same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
-      contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
+      contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), denialCategoryMap: z.record(z.string().regex(/^[A-Z0-9]{1,4}$/), z.enum(['eligibility', 'authorization', 'coding', 'duplicate', 'timely_filing', 'missing_information', 'provider_enrollment', 'coordination_of_benefits', 'medical_necessity', 'payer_error', 'other'])).refine((m) => Object.keys(m).length <= 200, 'At most 200 codes.'), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
       noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(),
       edi: z.object({ senderId: z.string().max(15).nullable(), senderQualifier: z.string().length(2), submitterName: z.string().max(60).nullable(), submitterId: z.string().max(80).nullable(), contactName: z.string().max(60).nullable(), contactPhone: z.string().max(20).nullable(), contactEmail: z.email().nullable(), usageIndicator: z.enum(['T', 'P']), transport: z.enum(['download', 'stedi', 'sftp']) }).partial(),
     }).partial().parse(request.body);
@@ -247,6 +247,11 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/worksheet', async (request) => {
     const ctx = await member(request, 'claim.view');
     return portalWorksheet(await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request))));
+  });
+
+  app.get<{ Params: { id: string } }>('/api/billing/claims/:id/correction-form', async (request) => {
+    const ctx = await member(request, 'claim.view');
+    return claims.correctionForm(ctx, params(request));
   });
 
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/invoice', async (request) => {

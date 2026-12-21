@@ -90,6 +90,12 @@ describe('posting a payer decision', () => {
     expect(plan.workItem!.suggestion).toContain('authorization');
   });
 
+  it('uses the agency’s own category for a reason code before the standard grouping', () => {
+    const plan = planLine(decision(2, 0), line, { ...rules, denialCategoryMap: { '197': 'provider_enrollment' } });
+    expect(plan.workItem).toMatchObject({ type: 'denial', rootCause: 'provider_enrollment' });
+    expect(plan.workItem!.suggestion).toContain('enrolled');
+  });
+
   it('denied for missing information (CO-16)', () => {
     const plan = planLine(decision(2, 1), line, rules);
     expect(plan.workItem).toMatchObject({ type: 'denial', codes: 'CO-16', rootCause: 'missing_information' });

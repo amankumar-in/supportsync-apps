@@ -118,11 +118,15 @@ export function DeliveryLevels({ claim, submission }: { claim: Claim; submission
   // Only a 277CA that actually arrived counts; a payer number from a remittance or a portal is not a claim acknowledgment.
   const rejectedBy999 = Boolean(submission?.ack_999_result && /reject/i.test(submission.ack_999_result));
   const claimAck: Level = !electronic ? 'none' : submission?.ack_277_at ? (/reject/i.test(String(submission.ack_277_result ?? '')) || submission.status === 'rejected' ? 'bad' : 'done') : rejectedBy999 ? 'none' : submission?.sent_at && !claim.adjudicated_at ? 'waiting' : 'none';
+  // Through a clearinghouse there are two acknowledgments: it took the claim, then the payer took it (BILL-155).
+  const viaClearinghouse = Boolean(submission?.clearinghouse_ack_at);
+  const clearing: Level = !viaClearinghouse ? 'none' : /reject/i.test(String(submission?.clearinghouse_ack_result ?? '')) ? 'bad' : 'done';
   const decided: Level = claim.adjudicated_at || ['adjudicated', 'closed'].includes(claim.status) ? 'done' : ['submitted', 'accepted'].includes(claim.status) ? 'waiting' : 'none';
   const items = [
     { title: 'Sent', level: sent, text: submission?.sent_at ? `${formatDateTime(submission.sent_at)}${submission.route && submission.route !== 'edi_837p' ? ` (${submission.route === 'portal' ? 'payer website' : submission.route})` : ''}` : submission?.errors ? 'The connection failed' : submission ? 'Prepared, not sent yet' : 'Not sent' },
     { title: 'File received (999)', level: file, text: !electronic ? 'Not used for this route' : submission?.ack_999_at ? `${submission.ack_999_result ?? ''} · ${formatDateTime(submission.ack_999_at)}` : file === 'waiting' ? 'Waiting for the payer' : '—' },
-    { title: 'Claim acknowledged (277CA)', level: claimAck, text: !electronic ? 'Not used for this route' : submission?.ack_277_at ? `${claimAck === 'bad' ? 'Rejected' : 'Accepted for processing'} · ${formatDateTime(submission.ack_277_at)}` : claimAck === 'waiting' ? 'Waiting' : 'None received' },
+    ...(viaClearinghouse ? [{ title: 'Clearinghouse accepted', level: clearing, text: `${submission?.clearinghouse_ack_result ?? ''} · ${formatDateTime(submission?.clearinghouse_ack_at)}` }] : []),
+    { title: viaClearinghouse ? 'Payer acknowledged (277CA)' : 'Claim acknowledged (277CA)', level: claimAck, text: !electronic ? 'Not used for this route' : submission?.ack_277_at ? `${claimAck === 'bad' ? 'Rejected' : 'Accepted for processing'} · ${formatDateTime(submission.ack_277_at)}` : claimAck === 'waiting' ? 'Waiting' : 'None received' },
     { title: 'Payer decided', level: decided, text: claim.adjudicated_at ? formatDateTime(claim.adjudicated_at) : decided === 'waiting' ? 'Waiting for a remittance' : '—' },
   ];
   return (

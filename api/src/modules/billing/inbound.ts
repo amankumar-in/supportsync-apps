@@ -101,6 +101,14 @@ async function apply277(ctx: Ctx, acks: Ack277[]) {
       }
       const all = [...c.statuses, ...c.lines.flatMap((l) => l.statuses)];
       const codes = [...new Set(all.map((x) => `${x.category}:${x.status}${x.entity ? `:${x.entity}` : ''}`))].join(', ');
+      // A clearinghouse's 277CA says it took the claim and passed it on; the claim waits for the payer's own (BILL-155).
+      if (ack.source.kind === 'clearinghouse') {
+        if (submission) await update(ctx, 'claim_submission', submission.id, { clearinghouse_ack_at: now().toISOString(), clearinghouse_ack_result: `${c.accepted ? 'Accepted' : 'Rejected'} by ${ack.source.name || 'the clearinghouse'}`.slice(0, 250), ...(c.accepted ? {} : { errors: c.summary.slice(0, 5000) }) });
+        if (!c.accepted && submission) await rejectClaim(ctx, submission, '277CA', codes, `Rejected by the clearinghouse before it reached the payer. ${c.summary}`);
+        else if (!c.accepted) exceptions.push(`Claim ${claim.number} was rejected by the clearinghouse, but no record shows it was sent. ${c.summary}`);
+        results.push({ claimId: claim.id, claimNumber: claim.number, accepted: c.accepted, payerClaimNumber: null, codes, from: 'clearinghouse', message: c.accepted ? `Accepted by the clearinghouse and passed to the payer. Waiting for the payer’s acknowledgment. ${c.summary}`.trim() : c.summary });
+        continue;
+      }
       if (submission) await update(ctx, 'claim_submission', submission.id, { ack_277_at: now().toISOString(), ack_277_result: (c.accepted ? 'Accepted for processing' : 'Rejected').slice(0, 250), status: c.accepted ? 'accepted' : 'rejected', errors: c.accepted ? submission.errors ?? null : c.summary.slice(0, 5000) });
       if (c.accepted) {
         const patch: Row = {};
@@ -111,7 +119,7 @@ async function apply277(ctx: Ctx, acks: Ack277[]) {
         await settleFollowUp(ctx, claim, null, `Accepted for processing after correction (277CA)`, ['rejection']);
       } else if (submission) await rejectClaim(ctx, submission, '277CA', codes, c.summary);
       else exceptions.push(`Claim ${claim.number} was rejected by the payer, but no record shows it was sent. ${c.summary}`);
-      results.push({ claimId: claim.id, claimNumber: claim.number, accepted: c.accepted, payerClaimNumber: c.payerClaimNumber, codes, message: c.summary });
+      results.push({ claimId: claim.id, claimNumber: claim.number, accepted: c.accepted, payerClaimNumber: c.payerClaimNumber, codes, from: 'payer', message: c.summary });
     }
   }
   return { results, exceptions };

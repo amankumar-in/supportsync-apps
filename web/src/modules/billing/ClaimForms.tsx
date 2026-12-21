@@ -13,11 +13,12 @@ interface Worksheet { claimNumber: string; payer: string; notice: string; fields
 interface Preview { text: string; valid: boolean; errors: string[]; note: string }
 type Invoice = Record<string, unknown> & { layout?: string; sent?: boolean };
 
-type View = 'cms1500' | '837p' | 'worksheet' | 'invoice';
+type View = 'cms1500' | '837p' | 'worksheet' | 'invoice' | 'correction';
 
 /** Which outputs fit the claim: everything electronic shows the 837P; portal, paper and invoice routes show their own sheet first. */
 export function ClaimForms({ claim, route }: { claim: Claim; route: string | null }) {
-  const first: View = route === 'portal' ? 'worksheet' : route === 'invoice' || claim.form === 'invoice' ? 'invoice' : route === 'paper' ? 'cms1500' : '837p';
+  const correction = claim.frequency === '7' || claim.frequency === '8';
+  const first: View = correction && route === 'portal' ? 'correction' : route === 'portal' ? 'worksheet' : route === 'invoice' || claim.form === 'invoice' ? 'invoice' : route === 'paper' ? 'cms1500' : '837p';
   const [view, setView] = useState<View>(first);
   const phone = usePhone();
   return (
@@ -25,12 +26,13 @@ export function ClaimForms({ claim, route }: { claim: Claim; route: string | nul
       <Typography.Paragraph type="secondary">Every output is drawn from the one stored claim, so they always carry the same data. {claim.status === 'draft' ? 'This draft changes as its charges are corrected; approval freezes it.' : 'This is the claim as approved.'}</Typography.Paragraph>
       <Segmented
         block={!phone} vertical={phone} value={view} onChange={(v) => setView(v as View)} aria-label="Which form to show"
-        options={[{ value: '837p', label: 'Electronic claim (837P)' }, { value: 'cms1500', label: 'CMS-1500 paper form' }, { value: 'worksheet', label: 'Payer website worksheet' }, { value: 'invoice', label: 'DHCS invoice' }]}
+        options={[...(correction ? [{ value: 'correction', label: 'Payer correction form' }] : []), { value: '837p', label: 'Electronic claim (837P)' }, { value: 'cms1500', label: 'CMS-1500 paper form' }, { value: 'worksheet', label: 'Payer website worksheet' }, { value: 'invoice', label: 'DHCS invoice' }]}
       />
       {view === 'cms1500' && <Cms1500View claim={claim} />}
       {view === '837p' && <EdiView claim={claim} />}
       {view === 'worksheet' && <WorksheetView claim={claim} />}
       {view === 'invoice' && <InvoiceView claim={claim} />}
+      {view === 'correction' && <CorrectionView claim={claim} />}
     </div>
   );
 }
@@ -123,16 +125,39 @@ function WorksheetView({ claim }: { claim: Claim }) {
   );
 }
 
+/** The data for the payer's own correction form or website correction, with what changed (BILL-208). */
+function CorrectionView({ claim }: { claim: Claim }) {
+  const query = useBilling<Record<string, unknown> & { layout: string; method: string }>(['claim-correction', claim.id, claim.updated_at], `/claims/${claim.id}/correction-form`);
+  if (query.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
+  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not build the correction form data" />;
+  const { layout, method, ...tables } = query.data;
+  return (
+    <div className="bl-stack">
+      <Alert type={method === 'not_confirmed' ? 'warning' : 'info'} showIcon title={layout} description="Copy these onto the payer’s correction form or website, send it, then record on this claim that it was sent. Sign and date the form as the payer asks." />
+      <KeyValueSections tables={tables} />
+    </div>
+  );
+}
+
 function InvoiceView({ claim }: { claim: Claim }) {
   const query = useBilling<Invoice>(['claim-invoice', claim.id, claim.updated_at], `/claims/${claim.id}/invoice`);
   if (query.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
   if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not build the invoice" />;
   const { layout, sent, ...tables } = query.data;
-  const sections = Object.entries(tables).filter(([, v]) => v && typeof v === 'object');
-  const cell = (v: unknown) => (v === null || v === undefined || v === '' ? <span className="ss-empty">—</span> : <span className="bl-mono">{String(v)}</span>);
   return (
     <div className="bl-stack">
       <Alert type={sent ? 'success' : 'info'} showIcon title={sent ? 'This is the invoice as it was sent' : 'Preview: the invoice number is given when it is sent'} description={layout} />
+      <KeyValueSections tables={tables} />
+    </div>
+  );
+}
+
+/** Named groups of values: an object becomes a list of labels and values, a list becomes a table. */
+function KeyValueSections({ tables }: { tables: Record<string, unknown> }) {
+  const sections = Object.entries(tables).filter(([, v]) => v && typeof v === 'object' && !(Array.isArray(v) && v.length === 0));
+  const cell = (v: unknown) => (v === null || v === undefined || v === '' ? <span className="ss-empty">—</span> : <span className="bl-mono">{String(v)}</span>);
+  return (
+    <>
       {sections.map(([name, value]) => (Array.isArray(value)
         ? (
           <div key={name} className="bl-stack-tight">
@@ -146,6 +171,6 @@ function InvoiceView({ claim }: { claim: Claim }) {
             <dl className="bl-kv">{Object.entries(value as Record<string, unknown>).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{cell(v)}</dd></Fragment>)}</dl>
           </div>
         )))}
-    </div>
+    </>
   );
 }

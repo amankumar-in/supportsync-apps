@@ -35,7 +35,7 @@ export interface ClaimDoc {
 }
 export interface Submission extends RecordRow {
   number: string; claim_id: string; route: string | null; transport: string | null; status: string | null; batch_id: string | null; batch_record_id: string | null; interchange_control: string | null; group_control: string | null; set_control: string | null;
-  file_name: string | null; file_sha256: string | null; sent_at: string | null; sent_by: string | null; ack_999_at: string | null; ack_999_result: string | null; ack_277_at: string | null; ack_277_result: string | null; errors: string | null; portal_confirmation: string | null;
+  file_name: string | null; file_sha256: string | null; sent_at: string | null; sent_by: string | null; ack_999_at: string | null; ack_999_result: string | null; clearinghouse_ack_at?: string | null; clearinghouse_ack_result?: string | null; ack_277_at: string | null; ack_277_result: string | null; errors: string | null; portal_confirmation: string | null;
 }
 export interface LedgerEntry extends RecordRow {
   number: string; type: string; status: string; amount: number; posted_on: string; claim_id: string | null; service_line_id: string | null; remittance_id: string | null; remittance_line_id: string | null;
@@ -70,7 +70,7 @@ export interface Batch extends RecordRow {
 export interface Transport { key: string; label: string; ok: boolean; message: string }
 export interface SinglePersonException { status: 'off' | 'requested' | 'on'; reason: string | null; requestedBy: string | null; requestedByName: string | null; requestedAt: string | null; approvedBy: string | null; approvedByName: string | null; approvedAt: string | null }
 export interface BillingSettings {
-  separationOfDuty: boolean; documenterCannotApprove: boolean; singlePersonException: SinglePersonException; telehealthMethods: string[]; outreachNoteTypes: string[]; eligibilityWindow: 'same_month' | 'same_day'; billUnreachedAttempts: boolean;
+  separationOfDuty: boolean; documenterCannotApprove: boolean; singlePersonException: SinglePersonException; denialCategoryMap: Record<string, string>; telehealthMethods: string[]; outreachNoteTypes: string[]; eligibilityWindow: 'same_month' | 'same_day'; billUnreachedAttempts: boolean;
   filingWarnDays: number; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoSecondary: boolean; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number; unbilledEligibility: "off" | "daily" | "weekly"; unbilledEligibilityLastRun: string | null; posByContactMethod: Record<string, string>;
   edi: { senderId: string | null; senderQualifier: string; submitterName: string | null; submitterId: string | null; contactName: string | null; contactPhone: string | null; contactEmail: string | null; usageIndicator: 'T' | 'P'; transport: string };
 }

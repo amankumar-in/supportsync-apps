@@ -456,6 +456,11 @@ describe.skipIf(!url)('billing with a database', () => {
       { line: 1, field: 'charge', label: 'Charge', before: '$75.00', after: '$50.00' },
     ]));
     expect(diff.changes.filter((c) => !['totalCharge', 'units', 'charge'].includes(c.field))).toEqual([]);
+    const form = await claims.correctionForm(ctx, replacement.id) as any;
+    expect(form['Claim being corrected']).toMatchObject({ 'Type of correction': 'Replace the claim with the corrected one', 'Our claim number': s.number });
+    expect(form['What to correct']).toEqual(expect.arrayContaining([{ Where: 'Line 1', What: 'Units', Was: '3', Now: '2' }]));
+    expect(form['Corrected lines']).toEqual([expect.objectContaining({ Line: 1, Units: 2, Charge: '$50.00' })]);
+    await expect(claims.correctionForm(ctx, s.claimId)).rejects.toThrow('Only a replacement or a void');
     await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const batch = await claims.createBatch(ctx, { claimIds: [replacement.id] });
     expect(String(batch.file_content)).toContain(`CLM*${replacement.number}*50***12:B:7*Y*A*Y*Y~`);
@@ -526,6 +531,38 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(ledgerView.balance).toBe(ledgerView.accountBalance);
     // The claim page lists the original's charges even though they moved to the replacement.
     expect((await claims.claimDetail(ctx, s.claimId)).lines.map((l) => l.id)).toEqual([s.lineId]);
+  });
+
+  it('sends test files only to a payer whose route is in test mode, even when the agency sends production files', async () => {
+    const m = await member();
+    const { line } = await signedNote(m.member.id, { service_date: '2026-11-18' });
+    const claim = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
+    await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
+    await sql(`update o_payer set edi_test_mode = true where id = $1`, [payer.id]);
+    try {
+      const batch = await claims.createBatch(approver, { claimIds: [claim.id] });
+      expect(batch.usage_indicator).toBe('Test');
+      expect(String(batch.file_content)).toMatch(/\*T\*:~/);
+      await claims.transmitBatch(approver, batch.id);
+      expect((await read('claim', claim.id)).status).toBe('approved');
+    } finally {
+      await sql(`update o_payer set edi_test_mode = false where id = $1`, [payer.id]);
+    }
+  });
+
+  it('keeps a clearinghouse acknowledgment apart from the payer’s', async () => {
+    const s = await sentClaim();
+    const ack = (source: string) => ['ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000301*0*T*:~', 'GS*HN*953865941*ZZTESTSENDER*20261218*0900*301*X*005010X214~', 'ST*277*0001*005010X214~', 'BHT*0085*08*ZZ1*20261218*0900*TH~',
+      'HL*1**20*1~', source, 'TRN*1*ZZBATCH~', 'DTP*050*D8*20261218~', 'DTP*009*D8*20261218~', 'HL*2*1*21*1~', 'NM1*41*2*ZZTEST COMMUNITY CARE*****46*ZZTESTSENDER~', 'TRN*2*ZZ1~', 'STC*A1:19*20261218*WQ*75~', 'QTY*90*1~', 'AMT*YU*75~',
+      'HL*3*2*19*1~', 'NM1*85*2*ZZTEST COMMUNITY CARE*****XX*1234567893~', 'HL*4*3*PT~', 'NM1*QC*1*ZZTEST*ALMA****MI*90000001A~', `TRN*2*${s.number}~`, 'STC*A2:20*20261218*WQ*75~', 'DTP*472*RD8*20261103-20261103~',
+      'SE*19*0001~', 'GE*1*301~', 'IEA*1*000000301~'].join('\n');
+    const before = (await read('claim', s.claimId)).status;
+    await inbound.importEdi(ctx, ack('NM1*AY*2*ZZTEST CLEARINGHOUSE*****46*ZZCH01~'));
+    const [sub] = await sql(`select clearinghouse_ack_result, ack_277_at from o_claim_submission where claim_id = $1`, [s.claimId]);
+    expect(sub).toMatchObject({ clearinghouse_ack_result: 'Accepted by ZZTEST CLEARINGHOUSE', ack_277_at: null });
+    expect((await read('claim', s.claimId)).status).toBe(before);
+    await inbound.importEdi(ctx, ack('NM1*PR*2*ZZTEST HEALTH PLAN*****PI*95386~').replace(/000000301/g, '000000302').replace('*301*', '*302*').replace('GE*1*301', 'GE*1*302'));
+    expect((await read('claim', s.claimId)).status).toBe('accepted');
   });
 
   it('closes a rejection when the corrected claim is accepted for processing', async () => {

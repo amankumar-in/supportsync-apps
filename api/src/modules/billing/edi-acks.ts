@@ -115,7 +115,8 @@ export interface Ack277Claim {
 }
 export interface Ack277 {
   setControl: string;
-  source: { name: string; id: string };
+  /** Who sent the acknowledgment: the payer itself (NM1*PR) or a clearinghouse passing the file on (NM1*AY), BILL-155. */
+  source: { name: string; id: string; kind: 'payer' | 'clearinghouse' };
   receiver: { name: string; id: string };
   /** The control number of the file this answers (our BHT03 batch reference), when given. */
   batchReference: string | null;
@@ -154,7 +155,7 @@ export function parse277CA(text: string): Ack277[] {
   const out: Ack277[] = [];
   for (const set of parsed.sets) {
     if (set.id !== '277') continue;
-    const ack: Ack277 = { setControl: set.control, source: { name: '', id: '' }, receiver: { name: '', id: '' }, batchReference: null, receiptDate: null, fileStatuses: [], providerStatuses: [], claims: [] };
+    const ack: Ack277 = { setControl: set.control, source: { name: '', id: '', kind: 'payer' }, receiver: { name: '', id: '' }, batchReference: null, receiptDate: null, fileStatuses: [], providerStatuses: [], claims: [] };
     let level = '';
     let claim: Ack277Claim | null = null;
     let line: Ack277Claim['lines'][number] | null = null;
@@ -167,8 +168,9 @@ export function parse277CA(text: string): Ack277[] {
           if (PATIENT_LEVELS.has(level)) patient = { lastName: '', firstName: '', memberId: '' };
           break;
         case 'NM1':
-          if (level === '20' && s.el[1] === 'PR') ack.source = { name: s.el[3] ?? '', id: s.el[9] ?? '' };
-          else if (level === '20' && !ack.source.name) ack.source = { name: s.el[3] ?? '', id: s.el[9] ?? '' };
+          if (level === '20' && s.el[1] === 'PR') ack.source = { name: s.el[3] ?? '', id: s.el[9] ?? '', kind: 'payer' };
+          else if (level === '20' && s.el[1] === 'AY') ack.source = { name: s.el[3] ?? '', id: s.el[9] ?? '', kind: 'clearinghouse' };
+          else if (level === '20' && !ack.source.name) ack.source = { name: s.el[3] ?? '', id: s.el[9] ?? '', kind: 'payer' };
           else if (level === '21') ack.receiver = { name: s.el[3] ?? '', id: s.el[9] ?? '' };
           else if (PATIENT_LEVELS.has(level) && (s.el[1] === 'QC' || s.el[1] === 'IL')) patient = { lastName: s.el[3] ?? '', firstName: s.el[4] ?? '', memberId: s.el[9] ?? '' };
           break;

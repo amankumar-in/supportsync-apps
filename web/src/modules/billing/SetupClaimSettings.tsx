@@ -74,6 +74,40 @@ function CodeList({ id, value, onChange, disabled, empty }: { id: string; value:
   );
 }
 
+/** The agency's own denial category for chosen reason codes, used before the standard grouping (BILL-200). */
+function CategoryMap({ id, value, onChange, disabled }: { id: string; value: Record<string, string>; onChange: (next: Record<string, string>) => void; disabled: boolean }) {
+  const { picklist } = useMeta();
+  const [search, setSearch] = useState('');
+  const found = useReference('carc', search, !disabled);
+  const all = useReference('carc', '', Object.keys(value).length > 0);
+  const meaning = useMemo(() => new Map((all.data?.codes ?? []).map((c) => [c.code, c.description])), [all.data]);
+  const categories = (picklist('denial_root_cause')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
+  const codes = Object.keys(value).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  return (
+    <div className="bl-stack-tight">
+      {codes.length === 0 ? <span className="bl-hint">No code mapped by the agency: every denial uses the standard grouping.</span> : (
+        <ul className="bl-set-codes">
+          {codes.map((code) => (
+            <li key={code} className="bl-row">
+              <span className="bl-code">{code}</span>
+              <span className="bl-grow bl-hint">{meaning.get(code) ?? (all.isLoading ? 'Looking up…' : 'Not in the national list')}</span>
+              <Select size="small" className="bl-filter" disabled={disabled} value={value[code]} options={categories} aria-label={`Category for ${code}`} onChange={(v) => onChange({ ...value, [code]: v })} />
+              {!disabled && <Button size="small" type="text" aria-label={`Remove ${code}`} onClick={() => { const { [code]: _gone, ...rest } = value; onChange(rest); }}>Remove</Button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!disabled && (
+        <Select
+          id={id} className="ss-full" value={null} placeholder="Add a reason code" onChange={(code: string) => onChange({ ...value, [code]: 'other' })}
+          showSearch={{ filterOption: false, onSearch: setSearch }} loading={found.isFetching} notFoundContent={found.isFetching ? 'Searching…' : 'No reason code matches'}
+          options={(found.data?.codes ?? []).filter((c) => !(c.code in value)).slice(0, 50).map((c) => ({ value: c.code, label: `${c.code}  ${c.description}` }))}
+        />
+      )}
+    </div>
+  );
+}
+
 function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: boolean }) {
   const { can, picklist } = useMeta();
   const { message, modal } = App.useApp();
@@ -178,6 +212,9 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
         </Row>
         <Row id="s-case" label="Reason codes that mean “paid under the case rate”" help="A line paid nothing with one of these codes is posted as a zero-pay encounter, not a denial. Add a code only after the payer confirms it uses that code this way.">
           <CodeList id="s-case" disabled={!canEdit} value={values.caseRateCarcs} onChange={(v) => set('caseRateCarcs', v)} empty="No code listed: every line paid nothing goes to the denial list for a person to decide." />
+        </Row>
+        <Row id="s-cats" label="Denial categories for reason codes" help="Each denial is filed under a category (eligibility, authorization, coding and so on) from its reason code. List a code here to file it under the agency’s own category instead of the standard one, for example when a plan uses a code differently.">
+          <CategoryMap id="s-cats" disabled={!canEdit} value={values.denialCategoryMap ?? {}} onChange={(v) => set('denialCategoryMap', v)} />
         </Row>
         <Row id="s-return" label="Return an overpayment within" help="An overpayment case gets a return-by date this many days after it was identified. It starts at 60 days. Set it shorter if a contract says so.">
           <InputNumber id="s-return" disabled={!canEdit} min={1} max={365} precision={0} suffix="days" value={values.overpaymentReturnDays} onChange={number('overpaymentReturnDays', 60)} />
