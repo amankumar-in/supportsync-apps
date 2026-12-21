@@ -92,7 +92,7 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     object: 'referral', filters: [f('direction', 'ne', 'outbound')], rows: [g('origin')],
     calcs: [{ id: 'days_to_contact', label: 'Days to first contact', formula: 'DATEDIFF([acknowledged_at], [received_at])', format: 'days' }],
     measures: [count('Referrals', undefined, 'total'), count('Accepted', [f('status', 'in', ['converted'])], 'accepted'), rate('conversion', 'Conversion rate', 'accepted', 'total'), { id: 'contact_days', fn: 'avg', field: 'calc:days_to_contact', label: 'Average days to first contact', format: 'days', decimals: 1 }],
-    sort: { by: 'total', dir: 'desc' }, chart: chart('bar', 'total'), dashboardFields: { date: 'received_at' },
+    sort: { by: 'total', dir: 'desc' }, chart: chart('bar'), dashboardFields: { date: 'received_at' },
   }),
   report('time_to_first_contact', 'Time to first contact', 'Referrals and outreach', 'Days from receiving a referral to acknowledging it, month by month.', {
     object: 'referral', filters: [f('acknowledged_at', 'is_not_empty')], rows: [g('received_at', 'month')], calcs: [{ id: 'days', label: 'Days to first contact', formula: 'DATEDIFF([acknowledged_at], [received_at])', format: 'days' }],
