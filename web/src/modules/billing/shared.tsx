@@ -93,12 +93,18 @@ export function AgeTag({ since }: { since: string | null | undefined }) {
 const GROUPS: Record<string, string> = {
   CO: 'Written down under the contract', PR: 'The member’s share', OA: 'Other adjustment', PI: 'Reduced by the payer', CR: 'Correction to an earlier decision',
 };
-export const groupWords = (group: string | null | undefined) => (group ? GROUPS[group] ?? group : '');
-/** "Written down under the contract: $20.00 (CO-45)". The official wording is given as a tooltip. */
+/** Reason codes that mean "paid as the contract allows" (fee schedule, case rate, bundling). Other CO reasons are denials or reductions. */
+const CONTRACTUAL = new Set(['45', '253', '59', '97', '24', '131', '144']);
+export const groupWords = (group: string | null | undefined, reason?: string | null) => {
+  if (!group) return '';
+  if (group === 'CO' && reason && !CONTRACTUAL.has(reason)) return 'Not paid by the payer (cannot be billed to the member)';
+  return GROUPS[group] ?? group;
+};
+/** "Written down under the contract: $20.00 (CO-45)"; "Not paid by the payer: $75.00 (CO-197)". The official wording is given as a tooltip. */
 export function AdjustmentLine({ adjustment }: { adjustment: Adjustment }) {
   return (
     <div className="bl-adjustment">
-      <span>{groupWords(adjustment.group)}: <Money value={adjustment.amount} strong /></span>
+      <span>{groupWords(adjustment.group, adjustment.reason)}: <Money value={adjustment.amount} strong /></span>
       <Tooltip title={adjustment.groupMeaning ?? undefined}><Tag className="bl-code">{adjustment.group}-{adjustment.reason}</Tag></Tooltip>
       {adjustment.meaning && <span className="bl-adjustment-meaning">{adjustment.meaning}</span>}
     </div>

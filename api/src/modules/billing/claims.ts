@@ -242,7 +242,7 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
   return { ...result, claim: saved };
 }
 
-export async function approveClaim(ctx: Ctx, claimId: string, input: { acknowledgeWarnings?: boolean } = {}): Promise<RecordRow> {
+export async function approveClaim(ctx: Ctx, claimId: string, input: { acknowledgeWarnings?: boolean; reason?: string | null } = {}): Promise<RecordRow> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'draft') throw badRequest('Only a draft claim can be approved.');
   const settings = billingSettings(ctx);
@@ -258,7 +258,7 @@ export async function approveClaim(ctx: Ctx, claimId: string, input: { acknowled
   const at = now().toISOString();
   return update(ctx, 'claim', claimId, {
     status: 'approved', approved_by: ctx.user.id, approved_at: at, snapshot: doc, total_charge: doc.totalCharge,
-    warnings_acknowledged: result.warnings.length ? { by: ctx.user.id, by_name: ctx.user.name, at, warnings: result.warnings } : null,
+    warnings_acknowledged: result.warnings.length ? { by: ctx.user.id, by_name: ctx.user.name, at, warnings: result.warnings, reason: input.reason?.trim() || null } : null,
   }, 'Reviewed and approved for sending');
 }
 
@@ -368,6 +368,11 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   for (const c of claims) {
     if (c.status !== 'approved') throw badRequest(`Claim ${c.number} is not approved. Only approved claims that have not been sent can go in a batch.`);
     if (c.form === 'invoice') throw badRequest(`Claim ${c.number} is an invoice, not an electronic claim.`);
+    if (c.frequency === '7' || c.frequency === '8') {
+      const p = await raw(ctx, 'payer', c.payer_id);
+      // BILL-125: a correction goes electronically only when the payer's route says it accepts electronic replacements.
+      if (p?.correction_method !== 'electronic_replacement') throw badRequest(`Claim ${c.number} is a ${c.frequency === '7' ? 'replacement' : 'void'}, and ${p?.name ?? 'this payer'} is not confirmed to accept electronic corrections. Send it by the payer’s own correction method (website or form), then record that it was sent. An administrator sets the payer’s correction method once the payer confirms it.`);
+    }
     const open = await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.status in ('drafted', 'transmitted', 'received', 'accepted')`, [c.id], 'limit 1');
     if (open[0]) throw conflict(`Claim ${c.number} is already in batch ${open[0].batch_id ?? ''}. A claim is never sent twice.`);
   }
@@ -404,6 +409,17 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   return get(ctx, 'billing_batch', batch.id);
 }
 
+/** Follow-up on a replaced claim moves with the correction: "being worked" once a replacement is started, "corrected and
+ * resent" once it is sent. It stays open until the payer pays or settles the replacement (BILL-207). */
+async function noteCorrection(ctx: Ctx, replacement: Row, step: 'started' | 'sent'): Promise<void> {
+  if (replacement.frequency !== '7' || !replacement.original_claim_id) return;
+  const open = await rows(ctx, 'work_item', `t.claim_id = $2 and t.status in ('open', 'working')`, [replacement.original_claim_id]);
+  for (const item of open) {
+    const action = step === 'started' ? `Corrected claim ${replacement.number} started` : `Corrected claim ${replacement.number} sent`;
+    await update(ctx, 'work_item', item.id, { status: step === 'started' ? 'working' : 'resubmitted', action_taken: [action, item.action_taken].filter(Boolean).join('\n').slice(0, 4000) }, action);
+  }
+}
+
 async function markSent(ctx: Ctx, submissions: Row[], extra: Row = {}, test = false): Promise<void> {
   const at = now().toISOString();
   for (const s of submissions) {
@@ -414,7 +430,7 @@ async function markSent(ctx: Ctx, submissions: Row[], extra: Row = {}, test = fa
       continue;
     }
     await update(ctx, 'claim_submission', s.id, { status: 'transmitted', sent_at: at, sent_by: ctx.user.id, ...extra });
-    await update(ctx, 'claim', s.claim_id, { status: 'submitted', submitted_at: at, submitted_by: ctx.user.id });
+    await noteCorrection(ctx, await update(ctx, 'claim', s.claim_id, { status: 'submitted', submitted_at: at, submitted_by: ctx.user.id }), 'sent');
   }
 }
 
@@ -469,6 +485,7 @@ export async function recordManualSubmission(ctx: Ctx, claimId: string, input: {
     sent_at: at, sent_by: ctx.user.id, portal_confirmation: input.confirmation ?? invoice?.number ?? null,
   });
   const saved = await update(ctx, 'claim', claimId, { status: 'submitted', submitted_at: at, submitted_by: ctx.user.id, ...(input.payerClaimNumber ? { payer_claim_number: input.payerClaimNumber } : {}) });
+  await noteCorrection(ctx, saved, 'sent');
   return { claim: saved, submission };
 }
 
@@ -488,6 +505,7 @@ export async function replaceClaim(ctx: Ctx, claimId: string, reason: string): P
   });
   for (const l of lines) await update(ctx, 'service_line', l.id, { claim_id: replacement.id, status: 'on_claim' }, `Moved to replacement claim ${replacement.number}`);
   await update(ctx, 'claim', original.id, { status: 'superseded' }, reason);
+  await noteCorrection(ctx, replacement, 'started');
   await recomputeClaim(ctx, replacement.id);
   return (await scrub(ctx, replacement.id)).claim;
 }

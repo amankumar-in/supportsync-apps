@@ -3,6 +3,7 @@
 // Authorization, Note, Task) so requirements trace to records one to one.
 import { now } from '../lib/clock.js';
 import { badRequest } from '../lib/errors.js';
+import { guardSetup } from './setup-guard.js';
 import { defineObject } from '../platform/registry.js';
 import { lateEntry, resolveClinicalSettings, signDueAt, toDay } from '../modules/clinical/rules.js';
 import { parseRule } from '../modules/tasks/recurrence.js';
@@ -55,7 +56,7 @@ defineObject({
     text('eligibility_endpoint', 'Eligibility web address', { help: 'Only for a direct connection to the payer. Sign-in details are kept on the server, never here.' }),
     text('eligibility_credential_key', 'Eligibility sign-in name', { help: 'The short name SupportSync gave this connection, for example CENCAL. Not a password.' }),
     num('eligibility_recheck_days', 'Re-check eligibility every (days)', { min: 1, max: 365, help: 'Coverage not checked within this many days counts as not verified. Leave empty to use the agency default.' }),
-    pick('claim_route', 'How claims are sent', 'claim_route'), num('timely_filing_days', 'Timely filing limit (days)', { help: 'Days from the date of service to submit a clean claim.' }),
+    pick('claim_route', 'How claims are sent', 'claim_route'), pick('correction_method', 'How the payer takes corrections', 'correction_method', { default: 'not_confirmed', help: 'Whether this payer accepts an electronic replacement (frequency 7) and void (8), or wants corrections on its website or its own form. Set it only from the payer’s written guidance.' }), num('timely_filing_days', 'Timely filing limit (days)', { help: 'Days from the date of service to submit a clean claim.' }), text('change_source', 'Source for this change', { help: "Required when you change a field that decides what is billed or paid. Name the document and page: the enrollment letter, the payer's companion guide or the contract amendment. It goes with the change request for a second person to check and is not kept on this record." }),
     text('provider_portal_url', 'Provider portal'), phone('provider_services_phone', 'Provider services phone'), email('edi_support_email', 'EDI support email'),
     text('claims_address', 'Paper claims address'), multi('counties', 'Counties served', 'county_ca'),
     bool('requires_auth_ecm', 'Authorization required before services'), num('ack_window_days', 'Days allowed to acknowledge a referral'),
@@ -63,13 +64,14 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Payer', columns: 2, fields: ['name', 'short_name', 'type', 'status', 'organization_id', 'counties'] },
-    { key: 'edi', label: 'Electronic connection', columns: 2, fields: ['payer_id', 'eligibility_payer_id', 'edi_receiver_id', 'dhcs_plan_code', 'claim_route', 'timely_filing_days', 'eligibility_transport', 'eligibility_endpoint', 'eligibility_credential_key', 'eligibility_recheck_days'] },
+    { key: 'edi', label: 'Electronic connection', columns: 2, fields: ['payer_id', 'eligibility_payer_id', 'edi_receiver_id', 'dhcs_plan_code', 'claim_route', 'correction_method', 'timely_filing_days', 'eligibility_transport', 'eligibility_endpoint', 'eligibility_credential_key', 'eligibility_recheck_days', 'change_source'] },
     { key: 'contact', label: 'Contacts', columns: 2, fields: ['provider_portal_url', 'provider_services_phone', 'edi_support_email', 'claims_address'] },
     { key: 'rules', label: 'Rules', columns: 2, fields: ['requires_auth_ecm', 'ack_window_days', 'notes'] },
   ],
   listColumns: ['name', 'type', 'payer_id', 'claim_route', 'timely_filing_days', 'status'],
   related: [{ object: 'coverage', field: 'payer_id', label: 'Members covered' }, { object: 'authorization', field: 'payer_id' }],
   defaultSort: { field: 'name', dir: 'asc' },
+  hooks: { beforeSave: guardSetup('payer', { allowCreate: true }) },
 });
 
 defineObject({

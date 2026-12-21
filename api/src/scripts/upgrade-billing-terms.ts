@@ -22,15 +22,15 @@ const contracts = await query<{ id: string; agency_id: string; name: string; pay
 );
 for (const c of contracts) {
   const ctx = await systemCtx(c.agency_id);
-  await updateRecord(ctx, 'payer_contract', c.id, { filing_rule: 'months_after_service_month', filing_months: 6, reduction_tiers: tiers, timely_filing_days: null }, { system: true });
+  await updateRecord(ctx, 'payer_contract', c.id, { filing_rule: 'months_after_service_month', filing_months: 6, reduction_tiers: tiers, timely_filing_days: null, [Symbol.for('supportsync.system_write')]: true }, { system: true });
   const [payer] = await query<{ id: string; timely_filing_days: number | null }>(`select id, timely_filing_days from o_payer where id = $1`, [c.payer_id]);
-  if (payer && Number(payer.timely_filing_days) === 180) await updateRecord(ctx, 'payer', payer.id, { timely_filing_days: null }, { system: true });
+  if (payer && Number(payer.timely_filing_days) === 180) await updateRecord(ctx, 'payer', payer.id, { timely_filing_days: null, [Symbol.for('supportsync.system_write')]: true }, { system: true });
   const result = await recheckWhere(ctx, `t.contract_id = $2 and t.status in ('ready', 'held', 'encounter_only') and t.claim_id is null`, [c.id]);
   console.log(`Contract "${c.name}": six months after the month of service, 25% less in months 7–9, 50% less in months 10–12. ${result.checked} open charges checked again.`);
 }
 // The demonstration billing provider was seeded with a 5-digit ZIP; electronic claims need ZIP+4. Only the fictional demo provider is touched.
 const demo = await query<{ id: string; agency_id: string }>(`select id, agency_id from o_billing_provider where deleted_at is null and legal_name like '%(fictional)%' and length(regexp_replace(coalesce(zip, ''), '\\D', '', 'g')) = 5`);
-for (const p of demo) await updateRecord(await systemCtx(p.agency_id), 'billing_provider', p.id, { zip: '93454-0001' }, { system: true });
+for (const p of demo) await updateRecord(await systemCtx(p.agency_id), 'billing_provider', p.id, { zip: '93454-0001', [Symbol.for('supportsync.system_write')]: true }, { system: true });
 if (demo.length) console.log(`${demo.length} fictional demo billing provider(s) given a ZIP+4.`);
 // Demo staff with a clinical license or a CHW certificate get their staff type, so their notes can be coded.
 const typed = await query(`update membership m set preferences = m.preferences || jsonb_build_object('staff_classification', case when m.credentials in ('LCSW', 'LMFT') then 'clinical' else 'non_clinical' end)

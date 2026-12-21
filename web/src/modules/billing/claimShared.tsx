@@ -1,10 +1,10 @@
 // Claims: tags, the release statement, the four delivery levels and the actions shared by the claim list and the claim page.
 import { CheckCircleFilled, CheckOutlined, CloseCircleFilled, ClockCircleOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import { useMeta } from '../../lib/meta';
-import { Alert, App, Checkbox, Modal, Steps, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Checkbox, Input, Modal, Steps, Tag, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
 import { formatDateTime } from '../../lib/format';
-import { billingPost, useBillingRefresh } from './data';
+import { billingPost, useBillingRefresh, useSettings } from './data';
 import { count, errorText, PickTag } from './shared';
 import type { Claim, ScrubIssue, Submission } from './types';
 
@@ -44,21 +44,27 @@ export function ScrubTag({ claim }: { claim: Pick<Claim, 'scrub_passed' | 'scrub
 export const RELEASE_STATEMENT = 'I reviewed these claims; they reflect documented services.';
 
 /** Approving runs the checks once more, shows the warnings to accept, and asks for the release statement. One claim or many. */
-export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<Claim, 'id' | 'number' | 'scrub_results'>> | null; onClose: () => void; onDone?: () => void }) {
+export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<Claim, 'id' | 'number' | 'scrub_results' | 'prepared_by'>> | null; onClose: () => void; onDone?: () => void }) {
   const { message } = App.useApp();
   const refresh = useBillingRefresh();
   const [agreed, setAgreed] = useState(false);
   const [acceptWarnings, setAcceptWarnings] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failures, setFailures] = useState<Array<{ number: string; message: string }>>([]);
+  const [why, setWhy] = useState('');
+  const { meta } = useMeta();
+  const settings = useSettings(Boolean(claims));
+  // Separation of duties: say at once which claims this person prepared and cannot approve.
+  const ownClaims = settings.data?.settings.separationOfDuty ? (claims ?? []).filter((c) => c.prepared_by === meta.user.id) : [];
   const warnings = (claims ?? []).flatMap((c) => (c.scrub_results?.warnings ?? []).map((w: ScrubIssue) => ({ number: c.number, message: w.message })));
-  const close = () => { setAgreed(false); setAcceptWarnings(false); setFailures([]); onClose(); };
+  const close = () => { setAgreed(false); setAcceptWarnings(false); setFailures([]); setWhy(''); onClose(); };
   const submit = async () => {
     if (!claims) return;
     setBusy(true); setFailures([]);
     const failed: Array<{ number: string; message: string }> = [];
     for (const c of claims) {
-      try { await billingPost(`/claims/${c.id}/approve`, { acknowledgeWarnings: acceptWarnings }); }
+      if (ownClaims.some((o) => o.id === c.id)) { failed.push({ number: c.number, message: 'You prepared this claim, so someone else must approve it.' }); continue; }
+      try { await billingPost(`/claims/${c.id}/approve`, { acknowledgeWarnings: acceptWarnings, reason: why.trim() || null }); }
       catch (e) { failed.push({ number: c.number, message: errorText(e) }); }
     }
     setBusy(false); refresh();
@@ -69,9 +75,10 @@ export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<C
   return (
     <Modal
       open={Boolean(claims)} title={claims?.length === 1 ? `Approve claim ${claims[0]!.number}` : `Approve ${count(claims?.length ?? 0, 'claim')}`}
-      okText="Approve" okButtonProps={{ disabled: !agreed || (warnings.length > 0 && !acceptWarnings), loading: busy }} onOk={() => void submit()} onCancel={close} destroyOnHidden
+      okText="Approve" okButtonProps={{ disabled: !agreed || (warnings.length > 0 && (!acceptWarnings || why.trim().length < 3)) || ownClaims.length === (claims?.length ?? 0), loading: busy }} onOk={() => void submit()} onCancel={close} destroyOnHidden
     >
       <div className="bl-stack">
+        {ownClaims.length > 0 && <Alert type="warning" showIcon title={ownClaims.length === (claims?.length ?? 0) ? 'You prepared this, so someone else must approve it' : `You prepared ${count(ownClaims.length, 'of these claims', 'of these claims')}; someone else must approve ${ownClaims.length === 1 ? 'it' : 'them'}`} description={ownClaims.length < (claims?.length ?? 0) ? `Approving here approves the other ${count((claims?.length ?? 0) - ownClaims.length, 'claim')} only.` : 'Your agency requires two people: one prepares, another approves.'} />}
         <Typography.Paragraph type="secondary">The checks run once more. Approval stores your name, the time and the checker’s results, and freezes what the claim says. It is a logged approval, not an electronic signature. Nothing is sent until the claim goes into a batch or you record a manual submission.</Typography.Paragraph>
         {warnings.length > 0 && (
           <Alert type="warning" showIcon title={`${count(warnings.length, 'warning')} to read`} description={(
@@ -79,6 +86,7 @@ export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<C
               <ul className="bl-plain-list">{warnings.slice(0, 12).map((w, i) => <li key={`${w.number}-${i}`}>{claims && claims.length > 1 ? <strong>{w.number}: </strong> : null}{w.message}</li>)}</ul>
               {warnings.length > 12 && <span className="bl-hint">And {count(warnings.length - 12, 'more warning')}.</span>}
               <Checkbox checked={acceptWarnings} onChange={(e) => setAcceptWarnings(e.target.checked)}>I read these warnings and the claims can go as they are</Checkbox>
+              {acceptWarnings && <Input.TextArea rows={2} maxLength={1000} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Why they can go as they are (kept with the approval)" aria-label="Why the warnings are accepted" />}
             </div>
           )} />
         )}

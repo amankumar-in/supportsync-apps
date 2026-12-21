@@ -78,7 +78,6 @@ export function BatchesPage() {
     { title: 'Sent', key: 'sent', render: (_, b) => (b.sent_at ? <span className="bl-nowrap">{formatDateTime(b.sent_at)} · {label(b, 'sent_by', '')}</span> : <span className="ss-empty">Not sent</span>) },
     { title: 'Waiting', key: 'age', render: (_, b) => (b.status === 'transmitted' ? <AgeTag since={b.sent_at} /> : <span className="ss-empty">—</span>) },
     { title: '999 result', key: '999', render: (_, b) => b.ack_999_result ?? <span className="ss-empty">—</span> },
-    { title: 'Interchange', key: 'isa', render: (_, b) => (b.interchange_control ? <span className="bl-code">{b.interchange_control}</span> : <span className="ss-empty">—</span>) },
   ];
   const tab = (key: Show, text: string, n?: number, tone = 'var(--ant-color-text-tertiary)') => ({ key, label: <span>{text} {n ? <Badge count={n} size="small" color={tone} /> : null}</span> });
 

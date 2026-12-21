@@ -22,6 +22,8 @@ export interface ServiceCode extends RecordRow {
 export interface UnitPreview { rule: string; units: number; explanation: string; needsMinutes: boolean; notReportable: boolean; price: { charge: number | null; expected: number | null; rateSet: boolean; encounterOnly: boolean } | null }
 
 export const createRecord = <T extends RecordRow = RecordRow>(object: string, values: Record<string, unknown>) => api<T>(`/api/o/${object}`, { json: values });
+/** The note sent back when a billing setup change waits for a second person's approval, or null when it was saved. */
+export const pendingOf = (saved: unknown): string | null => { const p = (saved as { _pending?: unknown } | null)?._pending; return typeof p === 'string' ? p : null; };
 export const patchRecord = <T extends RecordRow = RecordRow>(object: string, id: string, values: Record<string, unknown>) => api<T>(`/api/o/${object}/${id}`, { method: 'PATCH', json: values });
 
 export type Period = 'current' | 'future' | 'ended';

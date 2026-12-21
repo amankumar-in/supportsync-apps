@@ -10,7 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { DateInput, PicklistInput } from '../../platform/FieldInput';
 import { useAll, useBillingRefresh } from './data';
 import { count, errorText, LoadError, Money, NotConfirmedTag, NothingHere, saveCsv, usePhone, usePickLabel } from './shared';
-import { createRecord, hasAmount, patchRecord, periodOf, PERIOD_LABEL, type Contract, type Period, type Rate } from './setupData';
+import { createRecord, hasAmount, patchRecord, pendingOf, periodOf, PERIOD_LABEL, type Contract, type Period, type Rate } from './setupData';
 import { RATE_CSV_HEADER, rateCsvRow, SetupRatesImport } from './SetupRatesImport';
 
 const NEW = '__new';
@@ -21,6 +21,7 @@ function CopyToNewPeriod({ open, onClose, rates, contract }: { open: boolean; on
   const { message } = App.useApp();
   const refresh = useBillingRefresh();
   const [start, setStart] = useState<Dayjs | null>(null);
+  const [amendment, setAmendment] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -28,32 +29,37 @@ function CopyToNewPeriod({ open, onClose, rates, contract }: { open: boolean; on
   // Rows in force on the day before the new period, and not already replaced by a row that starts on it.
   const source = useMemo(() => (day ? rates.filter((r) => r.effective_from < day && (!r.effective_to || r.effective_to >= day)) : []), [rates, day]);
   const already = day ? rates.filter((r) => r.effective_from === day).length : 0;
-  const close = () => { setStart(null); setError(null); setDone(0); onClose(); };
+  const close = () => { setStart(null); setAmendment(''); setError(null); setDone(0); onClose(); };
   const run = async () => {
     if (!day) return;
     setBusy(true); setError(null); setDone(0);
     const before = dayjs(day).subtract(1, 'day').format('YYYY-MM-DD');
+    let pending = 0;
     try {
       for (const r of source) {
-        await createRecord('rate', {
+        const made = await createRecord('rate', {
           contract_id: contract.id, service_code: r.service_code, modifier_1: r.modifier_1, modifier_2: r.modifier_2, modifier_3: r.modifier_3, modifier_4: r.modifier_4, description: r.description, staff_classification: r.staff_classification,
           payment_basis: r.payment_basis, amount: r.amount ?? 0, charge_amount: r.charge_amount, max_units_per_day: r.max_units_per_day, max_units_per_month: r.max_units_per_month, effective_from: day, effective_to: r.effective_to,
-          telehealth: Boolean(r.telehealth), outreach: Boolean(r.outreach), contract_clause: r.contract_clause,
+          telehealth: Boolean(r.telehealth), outreach: Boolean(r.outreach), contract_clause: amendment.trim(), _effective_date: day,
         });
-        await patchRecord('rate', r.id, { effective_to: before });
+        const ended = await patchRecord('rate', r.id, { effective_to: before, _source: amendment.trim(), _effective_date: day });
+        if (pendingOf(made) || pendingOf(ended)) pending += 1;
         setDone((n) => n + 1);
       }
-      message.success(`${count(source.length, 'rate')} copied to the period starting ${formatDate(day)}. Now enter the new amounts.`);
+      if (pending) message.info(`${count(pending, 'rate')} sent for approval. Each takes effect when a second person approves it in Billing setup, under Changes.`, 8);
+      else message.success(`${count(source.length, 'rate')} copied to the period starting ${formatDate(day)}. Now enter the new amounts.`);
       refresh(); close();
     } catch (e) { setError(`${errorText(e)} Rows copied before this are saved; check the grid before trying again.`); refresh(); }
     finally { setBusy(false); }
   };
   return (
-    <Modal open={open} title="Copy rates to a new period" okText={busy ? `Copying ${done} of ${source.length}` : `Copy ${count(source.length, 'rate')}`} okButtonProps={{ disabled: !source.length, loading: busy }} onOk={() => void run()} onCancel={close} destroyOnHidden>
-      <Typography.Paragraph type="secondary">Use this when the payer changes its rates from a date. Each rate in force is ended the day before, and a copy starts on the date you choose with the same amount. No amount is changed or guessed: edit each copy to the new amount from the contract amendment. Charges keep the rate in force on their date of service.</Typography.Paragraph>
+    <Modal open={open} title="Copy rates to a new period" okText={busy ? `Copying ${done} of ${source.length}` : `Copy ${count(source.length, 'rate')}`} okButtonProps={{ disabled: !source.length || !amendment.trim(), loading: busy }} onOk={() => void run()} onCancel={close} destroyOnHidden>
+      <Typography.Paragraph type="secondary">Use this when the payer changes its rates from a date. Each rate in force is ended the day before, and a copy starts on the date you choose with the same amount. No amount is changed or guessed: once the copies are approved, edit each to the new amount from the amendment. To change one rate from a date, edit it instead and enter the new amount and the date it starts. Every change waits for a second person’s approval, and charges keep the rate in force on their date of service.</Typography.Paragraph>
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
       <label htmlFor="rates-new-start" className="bl-set-row-label">The new rates start on</label>
       <DatePicker id="rates-new-start" className="ss-full" value={start} onChange={setStart} format={{ format: 'MM/DD/YYYY', type: 'mask' }} />
+      <label htmlFor="rates-new-source" className="bl-set-row-label ss-gap-top">The contract amendment that sets these rates</label>
+      <Input id="rates-new-source" value={amendment} onChange={(e) => setAmendment(e.target.value)} maxLength={200} placeholder="Document and page, for example Amendment 3, page 2" />
       {day && (
         <div className="ss-gap-top">
           {source.length
@@ -114,9 +120,9 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
     };
     setBusy(true);
     try {
-      if (editing === NEW) await createRecord('rate', { ...values, contract_id: contract.id });
-      else await patchRecord('rate', editing!, values);
-      message.success(editing === NEW ? 'Rate added' : 'Rate saved');
+      const saved = editing === NEW ? await createRecord('rate', { ...values, contract_id: contract.id }) : await patchRecord('rate', editing!, values);
+      const pending = pendingOf(saved);
+      if (pending) message.info(pending, 8); else message.success(editing === NEW ? 'Rate added' : 'Rate saved');
       refresh();
       if (another) start(null); else cancel();
     } catch (e) { message.error(errorText(e)); }
@@ -125,7 +131,7 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
   const remove = (row: Rate) => modal.confirm({
     title: `Remove the rate for ${[row.service_code, mods(row)].filter(Boolean).join(' ')}?`, okText: 'Remove', okButtonProps: { danger: true },
     content: 'Use this only for a row entered by mistake. To stop a rate from a date, edit it and enter an end date instead: charges before that date keep their price.',
-    onOk: async () => { try { await api(`/api/o/rate/${row.id}`, { method: 'DELETE' }); message.success('Rate removed'); refresh(); } catch (e) { message.error(errorText(e)); } },
+    onOk: async () => { try { const done = await api(`/api/o/rate/${row.id}`, { method: 'DELETE', json: { _source: `Removed as a row entered by mistake${row.contract_clause ? ` (it cited ${row.contract_clause})` : ''}` } }); const pending = pendingOf(done); if (pending) message.info(pending, 8); else message.success('Rate removed'); refresh(); } catch (e) { message.error(errorText(e)); } },
   });
   const onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape') { event.stopPropagation(); cancel(); }
@@ -155,7 +161,7 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
     {
       title: 'Where the contract says so', key: 'clause', width: 240,
       render: (_, r) => cell(r, 'contract_clause', <Input aria-label="Contract document and page" maxLength={200} placeholder="Document and page" />, r.contract_clause ? <span className="bl-set-wrap">{r.contract_clause}</span> : <Typography.Text type="warning">No reference</Typography.Text>,
-        [({ getFieldValue }: { getFieldValue: (name: string) => unknown }) => ({ validator: (_: unknown, value: string | null) => (Number(getFieldValue('amount')) > 0 && !(value ?? '').trim() ? Promise.reject(new Error('Needed with an amount')) : Promise.resolve()) })]),
+        [() => ({ validator: (_: unknown, value: string | null) => (!(value ?? '').trim() ? Promise.reject(new Error('Needed: a second person checks the rate against it')) : Promise.resolve()) })]),
     },
     { title: 'Staff', key: 'staff', width: 150, render: (_, r) => cell(r, 'staff_classification', <PicklistInput picklist="staff_classification" />, pick('staff_classification', r.staff_classification) || <span className="bl-muted">Any</span>) },
     { title: 'Phone or video', key: 'telehealth', width: 110, render: (_, r) => cell(r, 'telehealth', <Switch aria-label="Phone or video" checkedChildren="Yes" unCheckedChildren="No" />, yes(r.telehealth), [], 'checked') },
@@ -225,7 +231,7 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
         </Form>
       )}
       {editing && <Typography.Text type="secondary" className="bl-hint">Tab moves between cells. Enter saves{editing === NEW ? ' and starts another row' : ''}. Esc cancels.</Typography.Text>}
-      {!editing && <Typography.Text type="secondary" className="bl-hint">A charge uses the rate in force on its date of service. Changing a rate never changes a claim that was already sent.</Typography.Text>}
+      {!editing && <Typography.Text type="secondary" className="bl-hint">A charge uses the rate in force on its date of service. Changing a rate never changes a claim that was already sent. To change a rate from a date, edit it and enter the new amount and the date it starts. Every rate change waits for a second person’s approval under Changes.</Typography.Text>}
       <CopyToNewPeriod open={copyOpen} onClose={() => setCopyOpen(false)} rates={all} contract={contract} />
       <SetupRatesImport open={importOpen} onClose={() => setImportOpen(false)} contract={contract} />
     </div>

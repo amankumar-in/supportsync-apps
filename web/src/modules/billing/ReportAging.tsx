@@ -1,5 +1,5 @@
 // Money owed by payers, by how long it has been owed. Every number opens the claims or charges behind it.
-import { Alert, Button, Drawer, Segmented, Table, Typography } from 'antd';
+import { Button, Drawer, Segmented, Table, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -7,7 +7,7 @@ import { formatDate } from '../../lib/format';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
 import { useReport } from './data';
-import { csvName, Legend, ReportCard, StackBar, Stats, useReportParams } from './reportShared';
+import { csvName, Legend, ReportCard, StackBar, useReportParams } from './reportShared';
 import { codeText, count, label, Loaded, LoadError, Money, money, NothingHere, paths, PickTag, saveCsv } from './shared';
 import type { AgingKey, Charge, Claim } from './types';
 
@@ -150,13 +150,13 @@ export function AgingReportTab() {
         <Loaded query={days} rows={2} title="Could not load days in AR">
           {(d) => (
             <>
-              <Stats items={[
-                { label: 'Days in AR', value: d.daysInAr === null ? 'Not enough data yet' : d.daysInAr.toLocaleString('en-US', { maximumFractionDigits: 1 }), hint: `${money(d.outstanding)} owed` },
-                { label: 'Charges, last 90 days', value: money(d.chargesLast90Days), hint: `${money(d.averageDailyCharges)} on an average day` },
-                { label: 'Days to payment (middle claim)', value: d.daysToPayment.median === null ? 'Not enough data yet' : count(d.daysToPayment.median, 'day'), hint: `from ${count(d.daysToPayment.claims, 'paid claim')}` },
-                { label: 'Days to payment (9 in 10 claims)', value: d.daysToPayment.p90 === null ? 'Not enough data yet' : `${count(d.daysToPayment.p90, 'day')} or less` },
-              ]} />
-              {d.daysToPayment.claims > 0 && d.daysToPayment.claims < 20 && <Alert type="info" showIcon className="ss-gap-top" title={`Based on only ${count(d.daysToPayment.claims, 'paid claim')}`} description="These numbers settle down as more claims are paid." />}
+              <dl className="bl-money-strip" aria-label="How fast money comes in">
+                <div><dt>Days in AR</dt><dd>{d.daysInAr === null ? 'Not enough data yet' : d.daysInAr.toLocaleString('en-US', { maximumFractionDigits: 1 })} <span className="bl-hint">{money(d.outstanding)} owed</span></dd></div>
+                <div><dt>Charges, last 90 days</dt><dd>{money(d.chargesLast90Days)} <span className="bl-hint">{money(d.averageDailyCharges)} a day</span></dd></div>
+                <div><dt>Days to payment, middle claim</dt><dd>{d.daysToPayment.median === null ? 'Not enough data yet' : count(d.daysToPayment.median, 'day')}</dd></div>
+                <div><dt>Days to payment, 9 in 10 claims</dt><dd>{d.daysToPayment.p90 === null ? 'Not enough data yet' : `${count(d.daysToPayment.p90, 'day')} or less`}</dd></div>
+              </dl>
+              <Typography.Text type="secondary" className="bl-hint">Days to payment are from {count(d.daysToPayment.claims, 'paid claim')}{d.daysToPayment.claims > 0 && d.daysToPayment.claims < 20 ? ', too few to rely on yet' : ''}.</Typography.Text>
             </>
           )}
         </Loaded>

@@ -65,7 +65,7 @@ const rates: Array<[string, string, string | null, string, string, boolean, bool
   ['G9012', 'U8', null, 'Outreach attempt in person, non-clinical staff', 'non_clinical', false, true, 0], ['G9012', 'U8', 'GQ', 'Outreach attempt by phone, non-clinical staff', 'non_clinical', true, true, 0],
 ];
 for (const [code, m1, m2, description, cls, telehealth, outreach, amount] of rates) {
-  await make('rate', { contract_id: contract.id, service_code: code, modifier_1: m1, modifier_2: m2, description, staff_classification: cls, payment_basis: 'per_unit', amount, effective_from: '2026-01-01', telehealth, outreach, contract_clause: 'Rate not on file: enter the contract rate' });
+  await make('rate', { [Symbol.for('supportsync.system_write')]: true, contract_id: contract.id, service_code: code, modifier_1: m1, modifier_2: m2, description, staff_classification: cls, payment_basis: 'per_unit', amount, effective_from: '2026-01-01', telehealth, outreach, contract_clause: 'Rate not on file: enter the contract rate' });
 }
 
 // Fictional members. Names start with ZZTEST as in the research data so they can never be mistaken for real people.

@@ -10,7 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords, useSaveRecord } from '../../lib/records';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { DateInput } from '../../platform/FieldInput';
-import { CorrectChargeModal, diagnosesOf, VerdictTag } from './chargeShared';
+import { CorrectChargeModal, diagnosesOf } from './chargeShared';
 import { ClaimForms } from './ClaimForms';
 import { ApproveModal, ClaimTags, DeliveryLevels } from './claimShared';
 import { billingPost, fetchText, useBillingRefresh, useClaim, useClaimFiling } from './data';
@@ -47,7 +47,9 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const tab: Tab = TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'lines';
   const setTab = (next: Tab) => setParams((p) => { const n = new URLSearchParams(p); if (next === 'lines') n.delete('tab'); else n.set('tab', next); return n; }, { replace: true });
   const payer = useRecord('payer', claim.payer_id);
-  const route = (payer.data?.claim_route as string | undefined) ?? 'edi_837p';
+  // A correction (7 or 8) goes electronically only to a payer confirmed to accept electronic corrections (BILL-125).
+  const correctionElectronic = payer.data?.correction_method === 'electronic_replacement';
+  const route = (claim.frequency === '7' || claim.frequency === '8') && !correctionElectronic ? 'portal' : (payer.data?.claim_route as string | undefined) ?? 'edi_837p';
   const filing = useClaimFiling(claim.status === 'draft' || claim.status === 'approved' || claim.status === 'rejected' ? claim.id : null);
   const [busy, setBusy] = useState<string | null>(null);
   const [reason, setReason] = useState<ReasonRequest | null>(null);
@@ -76,7 +78,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const returnToDraft = () => ask({ title: 'Return to draft', okText: 'Return to draft', about: claim.status === 'rejected' ? 'The claim goes back to draft so you can fix what the payer named. It keeps its number, and its rejected submission stays on its history.' : 'The approval is set aside (it stays on the history) and the claim can be changed again.', onSubmit: async (why) => { await billingPost(`/claims/${claim.id}/return-to-draft`, { reason: why }); refresh(); } });
   const replace = () => ask({
     title: `Correct claim ${claim.number} with a replacement`, okText: 'Start the replacement',
-    about: <>A replacement (claim frequency code 7) carries the payer’s claim number{claim.payer_claim_number ? ` ${claim.payer_claim_number}` : ''} and replaces the claim the payer has. The charges move to a new draft for you to correct; this claim stays as it was sent and is marked replaced.{route !== 'edi_837p' ? ' This payer is not set up for electronic replacements, so the correction goes by its own method (website or form).' : ''}</>,
+    about: <>A replacement (claim frequency code 7) carries the payer’s claim number{claim.payer_claim_number ? ` ${claim.payer_claim_number}` : ''} and replaces the claim the payer has. The charges move to a new draft for you to correct; this claim stays as it was sent and is marked replaced.{correctionElectronic ? '' : ` ${label(claim, 'payer_id', 'This payer')} is not confirmed to accept electronic replacements, so after approval you send the correction by the payer’s own method (website or correction form) and record it here.`}</>,
     onSubmit: async (why) => { const { claim: next } = await billingPost<{ claim: Claim }>(`/claims/${claim.id}/replace`, { reason: why }); refresh(); navigate(paths.claim(next.id)); },
   });
   const voidIt = () => ask({
@@ -145,6 +147,8 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   more.push({ key: 'print', icon: <PrinterOutlined />, label: 'Print CMS-1500', onClick: () => navigate(`${paths.claims}/print?ids=${claim.id}`) });
   more.push({ key: 'record', icon: <ExclamationCircleOutlined />, label: 'Open the full record', onClick: () => navigate(paths.record('claim', claim.id)) });
 
+  // A replacement's charges keep what the payer paid on the claim it replaced; that money is on the earlier claim's ledger.
+  const paidEarlier = claim.original_claim_id && claim.frequency === '7' ? Math.round((lines.reduce((sum, l) => sum + Number(l.paid ?? 0), 0) - Number(claim.total_paid ?? 0)) * 100) / 100 : 0;
   const scrubResult = claim.scrub_results;
   const rejection = submissions.find((s) => s.status === 'rejected');
   const openWork = workItems.filter((w) => !['resolved', 'closed'].includes(String(w.status)));
@@ -159,13 +163,17 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
       <Breadcrumb className="ss-gap-bottom" items={[{ title: <Link to={paths.claims}>Claims</Link> }, { title: <Link to={`${paths.claims}?show=${['submitted', 'accepted'].includes(claim.status) ? 'submitted' : ['closed', 'voided', 'superseded'].includes(claim.status) ? 'closed' : claim.status}`}><PickTag list="claim_status" value={claim.status} /></Link> }, { title: claim.number }]} />
 
       <ClaimTagEditor claim={claim} />
-      <div className="bl-tiles">
-        <div className="bl-tile"><span className="bl-tile-label">Total charge</span><span className="bl-tile-value"><Money value={claim.total_charge} /></span><span className="bl-hint">{count(Number(claim.line_count ?? lines.length), 'line')}</span></div>
-        <div className="bl-tile"><span className="bl-tile-label">Expected</span><span className="bl-tile-value"><Money value={claim.total_expected} /></span></div>
-        <div className="bl-tile"><span className="bl-tile-label">Paid</span><span className="bl-tile-value"><Money value={claim.total_paid} /></span>{claim.paid_on && <span className="bl-hint">{formatDate(claim.paid_on)}</span>}</div>
-        <div className="bl-tile"><span className="bl-tile-label">Adjusted, member share, written off</span><span className="bl-tile-value bl-tile-small"><Money value={claim.total_adjusted} /> · <Money value={claim.patient_responsibility} /> · <Money value={claim.written_off} /></span></div>
-        <div className={`bl-tile${Number(claim.balance ?? 0) > 0 && ['adjudicated'].includes(claim.status) ? ' bl-tile-warn' : ''}`}><span className="bl-tile-label">Balance</span><span className="bl-tile-value"><Money value={claim.balance} /></span></div>
-      </div>
+      {/* One line of money, as on Waystar's and athenaOne's claim header, so the lines stay in view. */}
+      <dl className="bl-money-strip" aria-label="Claim money">
+        <div><dt>Charge</dt><dd><Money value={claim.total_charge} /> <span className="bl-hint">{count(Number(claim.line_count ?? lines.length), 'line')}</span></dd></div>
+        <div><dt>Expected</dt><dd><Money value={claim.total_expected} /></dd></div>
+        <div><dt>Paid on this claim</dt><dd><Money value={claim.total_paid} />{claim.paid_on && <span className="bl-hint"> {formatDate(claim.paid_on)}</span>}</dd></div>
+        {paidEarlier > 0.005 && <div><dt>Paid on the claim it replaces</dt><dd><Money value={paidEarlier} /> <Link to={paths.claim(String(claim.original_claim_id))} className="bl-hint">{label(claim, 'original_claim_id', 'Open')}</Link></dd></div>}
+        <div><dt>Adjusted</dt><dd><Money value={claim.total_adjusted} /></dd></div>
+        <div><dt>Member share</dt><dd><Money value={claim.patient_responsibility} /></dd></div>
+        <div><dt>Written off</dt><dd><Money value={claim.written_off} /></dd></div>
+        <div className={Number(claim.balance ?? 0) > 0 && ['adjudicated'].includes(claim.status) ? 'bl-money-warn' : undefined}><dt>Balance</dt><dd><Money value={claim.balance} strong /></dd></div>
+      </dl>
 
       {!draft && claim.status !== 'approved' && claim.status !== 'voided' && claim.status !== 'superseded' && <div className="bl-levels-wrap"><DeliveryLevels claim={claim} submission={latest} /></div>}
 
@@ -284,7 +292,7 @@ function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove, onS
       expandable={{ rowExpandable: (l) => remitFor(l).length > 0, expandedRowRender: (l) => <div className="bl-stack-tight">{remitFor(l).flatMap((r) => (r.adjustments ?? []).map((a, i) => <AdjustmentLine key={`${r.id}-${i}`} adjustment={a} />))}</div> }}
       columns={[
         { title: '#', key: 'n', render: (_, __, i) => i + 1, width: 40 },
-        { title: 'Charge', key: 'charge', render: (_, l) => <Link to={`${paths.charges}?charge=${l.id}`}>{l.number}</Link> },
+        { title: 'Charge', key: 'charge', render: (_, l) => <span className="bl-stack-tight"><Link to={`${paths.charges}?charge=${l.id}`}>{l.number}</Link>{l.note_id ? <Link to={paths.record('note', l.note_id)} className="bl-hint">Signed note</Link> : <span className="bl-hint">Entered by hand</span>}</span> },
         { title: 'Date of service', key: 'date', render: (_, l) => <span className="bl-nowrap">{formatDate(l.service_date)}</span> },
         { title: 'Code and modifiers', key: 'code', render: (_, l) => <span className="bl-code bl-nowrap">{codeText(l)}</span> },
         { title: 'Units', key: 'units', align: 'right', render: (_, l) => l.units },
@@ -292,21 +300,19 @@ function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove, onS
         { title: 'Place', key: 'pos', render: (_, l) => l.place_of_service ?? '—' },
         { title: 'Staff', key: 'staff', render: (_, l) => label(l, 'rendering_user_id') },
         { title: 'Authorization', key: 'auth', render: (_, l) => (l.authorization_id ? <Link to={paths.record('authorization', l.authorization_id)}>{label(l, 'authorization_id', 'Open')}</Link> : <span className="ss-empty">—</span>) },
-        { title: 'Source', key: 'note', render: (_, l) => (l.note_id ? <Link to={paths.record('note', l.note_id)}>Signed note</Link> : <span className="bl-hint">Entered by hand</span>) },
         { title: 'Charge', key: 'amt', align: 'right', render: (_, l) => <Money value={l.charge} /> },
         { title: 'Expected', key: 'exp', align: 'right', render: (_, l) => <Money value={l.expected} /> },
         { title: 'Paid', key: 'paid', align: 'right', render: (_, l) => <Money value={l.paid} /> },
         { title: 'Balance', key: 'bal', align: 'right', render: (_, l) => <Money value={l.balance} strong /> },
         { title: 'Result', key: 'result', render: (_, l) => <span className="bl-row"><PickTag list="line_status" value={l.status} />{l.result ? <Tag variant="filled">{l.result}</Tag> : null}</span> },
-        { title: 'Checks', key: 'checks', render: (_, l) => <VerdictTag verdict={l.check_status} /> },
         ...(canEdit || onRemove ? [{ title: '', key: 'act', render: (_: unknown, l: Charge) => <Space size={4}>{canEdit && <Button size="small" onClick={() => onCorrect(l)}>Correct</Button>}{onRemove && <Button size="small" onClick={() => onRemove(l)}>Take off</Button>}</Space> }] : []),
       ]}
       summary={() => (
         <Table.Summary.Row>
-          <Table.Summary.Cell index={0} colSpan={10}><strong>Total</strong></Table.Summary.Cell>
+          <Table.Summary.Cell index={0} colSpan={10 + (tools ? 1 : 0)}><strong>Total</strong></Table.Summary.Cell>
           <Table.Summary.Cell index={1} align="right"><Money value={claim.total_charge} strong /></Table.Summary.Cell>
           <Table.Summary.Cell index={2} align="right"><Money value={claim.total_expected} /></Table.Summary.Cell>
-          <Table.Summary.Cell index={3} align="right"><Money value={claim.total_paid} /></Table.Summary.Cell>
+          <Table.Summary.Cell index={3} align="right"><Money value={Math.round(lines.reduce((sum, l) => sum + Number(l.paid ?? 0), 0) * 100) / 100} /></Table.Summary.Cell>
           <Table.Summary.Cell index={4} align="right"><Money value={claim.balance} strong /></Table.Summary.Cell>
           <Table.Summary.Cell index={5} colSpan={3} />
         </Table.Summary.Row>
@@ -328,7 +334,7 @@ function ChecksTab({ claim, onScrub, busy }: { claim: Claim; onScrub?: () => voi
       {r && !r.errors.length && !r.warnings.length && <Result status="success" title="Clean" subTitle="Every claim check passed." />}
       {r && r.errors.length > 0 && <Alert type="error" showIcon title="Must be fixed" description={<ul className="bl-plain-list">{r.errors.map((e, i) => <li key={`${e.code}-${i}`}>{e.message}{e.line ? <span className="bl-hint"> (line {e.line})</span> : null}{e.field ? <span className="bl-hint"> · {e.field}</span> : null} <Tag className="bl-code">{e.code}</Tag></li>)}</ul>} />}
       {r && r.warnings.length > 0 && <Alert type="warning" showIcon title="Warnings (read and accept at approval)" description={<ul className="bl-plain-list">{r.warnings.map((e, i) => <li key={`${e.code}-${i}`}>{e.message}{e.line ? <span className="bl-hint"> (line {e.line})</span> : null} <Tag className="bl-code">{e.code}</Tag></li>)}</ul>} />}
-      {ack && <Alert type="info" showIcon title={`Warnings accepted by ${ack.by_name ?? 'the approver'} on ${formatDateTime(ack.at)}`} description={<ul className="bl-plain-list">{ack.warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul>} />}
+      {ack && <Alert type="info" showIcon title={`Warnings accepted by ${ack.by_name ?? 'the approver'} on ${formatDateTime(ack.at)}`} description={<div className="bl-stack-tight"><ul className="bl-plain-list">{ack.warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul>{(ack as { reason?: string | null }).reason && <span>Reason: {(ack as { reason?: string | null }).reason}</span>}</div>} />}
     </div>
   );
 }

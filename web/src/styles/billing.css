@@ -347,3 +347,14 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
   .bl-sheet { box-shadow: none; page-break-after: always; break-after: page; }
   .ss-page-head, .ss-gap-bottom.ant-alert, .ant-breadcrumb { display: none !important; }
 }
+
+/* Billing setup changes: the value before a change, struck through */
+.bl-was, .bl-was * { text-decoration: line-through; color: var(--ant-color-text-tertiary); }
+
+/* Claim header money: one compact line instead of tiles */
+.bl-money-strip { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 16px; padding: 10px 14px; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
+.bl-money-strip > div { display: grid; gap: 2px; min-width: 0; }
+.bl-money-strip dt { color: var(--ant-color-text-secondary); font-size: 12px; }
+.bl-money-strip dd { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+.bl-money-strip .bl-money-warn dd { color: var(--ant-color-warning-text); }
+.bl-tab-money { color: var(--ant-color-text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
