@@ -2,14 +2,13 @@
 // the description, reminders, and every action the person is allowed to take.
 import {
   BellOutlined, CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EnvironmentOutlined,
-  FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined,
-} from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+  FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Collapse, Divider, Dropdown, Input, Segmented, Space, Tag, Timeline, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { API_URL } from '../../config';
-import { formatPhone } from '../../lib/format';
+import { formatPhone, fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import { RichTextView } from '../../lib/richtext';
@@ -48,6 +47,15 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const navigate = useNavigate();
   const { message } = App.useApp();
   const [openingVisit, setOpeningVisit] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const queryClient = useQueryClient();
+  // Runs an eligibility check for this member and shows the new answer here.
+  const checkCoverage = async () => {
+    setChecking(true);
+    try { await cal('/api/eligibility/checks', { json: { memberId: event.member_id, force: true } }); await queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); void message.success('Coverage checked'); }
+    catch (e) { void message.error(errorText(e)); }
+    finally { setChecking(false); }
+  };
   // The same visit opens from here, from the member's chart and from the waiting list.
   const openVisit = async () => {
     setOpeningVisit(true);
@@ -61,6 +69,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const { data, error } = useEvent(initial.access === 'details' ? initial.instance_id : null);
   const event: CalEvent = data?.event ? { ...initial, ...data.event } : initial;
   const series = data?.series ?? null;
+  const care = data?.care ?? null;
   const me = boot?.me.id ?? '';
   const color = eventColor(event, { typeById, calendarById, calendarColors: boot?.settings.saved_filters.calendar_colors ?? {} });
   const calendar = calendarById.get(event.calendar_id);
@@ -227,6 +236,16 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           <Alert type="info" showIcon className="ss-gap-top" title={event.no_show_reason ? `No-show: ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Cancelled${event.cancelled_by ? ` by ${event.cancelled_by === 'member' ? 'the member' : 'the agency'}` : ''}: ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}`} description={event.cancel_note ?? undefined} />
         )}
         {event.rescheduled_to_id && <Alert type="info" showIcon className="ss-gap-top" title="This appointment was moved to a new time." action={<Button size="small" onClick={() => void fetchAndShow(event.rescheduled_to_id!, host)}>Open the new one</Button>} />}
+        {care?.coverage && (
+          <Row icon={<SafetyCertificateOutlined />}>
+            <Space wrap size={8}>
+              <span>{care.coverage.checked_at ? <>Coverage: <strong>{care.coverage.active === true ? 'Active' : care.coverage.active === false ? 'Not active' : care.coverage.status ?? 'Not answered'}</strong>{care.coverage.payer ? ` · ${care.coverage.payer}` : ''} · last checked {fromNow(care.coverage.checked_at)}</> : 'Coverage has not been checked'}</span>
+              {care.can_check && event.member_id && <Button size="small" loading={checking} onClick={() => void checkCoverage()}>Check now</Button>}
+              {care.coverage.check_id && <Link to={`/o/eligibility_check/${care.coverage.check_id}`} onClick={onClose}>Open the check</Link>}
+            </Space>
+          </Row>
+        )}
+        {care?.consent && !care.consent.on_file && <Alert type="warning" showIcon className="ss-gap-top" title={`No telehealth consent for ${care.consent.type === 'telehealth_video' ? 'video' : 'phone'} visits is on file`} description="Video and phone are separate consents. Record it on the member's chart, or take it at the start of the visit." action={event.member_id ? <Link to={`/o/member/${event.member_id}?group=documents&tab=chart-consents`} onClick={onClose}><Button size="small">Open consents</Button></Link> : undefined} />}
         {event.rescheduled_from_id && <Typography.Paragraph type="secondary" className="cal-note">Rescheduled from an earlier time{event.reschedule_reason ? ` (${option('appointment_reschedule_reason', event.reschedule_reason)?.label ?? event.reschedule_reason})` : ''}. <a onClick={() => void fetchAndShow(event.rescheduled_from_id!, host)}>Open the earlier one</a></Typography.Paragraph>}
         {event.conflict_override_reason && <Typography.Paragraph type="secondary" className="cal-note">Conflict override: {event.conflict_override_reason}</Typography.Paragraph>}
         {event.booked_online && event.booking_answers ? <BookingAnswers answers={event.booking_answers as BookingAnswerData} pageId={event.booking_page_id ?? null} /> : null}

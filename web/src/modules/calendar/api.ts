@@ -81,7 +81,8 @@ export function useEvents(params: EventsParams | null) {
     staleTime: 20_000, refetchInterval: 120_000, refetchOnWindowFocus: true,
   });
 }
-export const fetchEvent = (id: string) => cal<{ event: CalEvent; series: SeriesInfo | null }>(`/api/calendar/events/${encodeURIComponent(id)}`);
+export interface CareFacts { coverage: { check_id: string | null; status: string | null; active: boolean | null; headline: string | null; payer: string | null; checked_at: string | null } | null; can_check: boolean; consent: { type: 'telehealth_video' | 'telehealth_audio'; on_file: boolean } | null }
+export const fetchEvent = (id: string) => cal<{ event: CalEvent; series: SeriesInfo | null; care?: CareFacts | null }>(`/api/calendar/events/${encodeURIComponent(id)}`);
 export function useEvent(id: string | null | undefined) {
   return useQuery({ queryKey: ['cal', 'event', id], queryFn: () => fetchEvent(id!), enabled: Boolean(id), staleTime: 10_000 });
 }

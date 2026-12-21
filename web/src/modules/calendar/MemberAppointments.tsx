@@ -4,6 +4,7 @@ import { CalendarOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Empty, Segmented, Skeleton, Space, Statistic, Table, Typography } from 'antd';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { cal, errorText, useCalContext } from './api';
@@ -60,6 +61,7 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
           { title: 'With', key: 'staff', render: (_, e: CalEvent) => e._labels?.staff_id ?? '' },
           { title: 'Where', key: 'where', render: (_, e: CalEvent) => e._labels?.room_id ?? e._labels?.site_id ?? (e.location_type === 'telehealth' ? 'Video' : e.location_type === 'phone' ? 'Phone' : e.address ?? '') },
           { title: 'Status', key: 'status', render: (_, e: CalEvent) => <StatusTag status={e.status} /> },
+          { title: 'Note', key: 'note', render: (_, e: CalEvent) => (e.note_id ? <Link to={`/notes/${e.note_id}`}>Open the note</Link> : e.status === 'completed' ? <Typography.Text type="warning">Not written yet</Typography.Text> : null) },
           { title: '', key: 'act', width: 120, render: (_, e: CalEvent) => <RowActions event={e} get={get} label={e.title} /> },
         ]}
       />

@@ -639,4 +639,26 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(await interop.feedIcs(token)).toBeNull();
     expect(await db.query(`select 1 from calendar_connection where agency_id = $1 and user_id = $2`, [ben.agency.id, ben.user.id])).toHaveLength(0);
   });
+  it('brings the member\'s chart to the appointment: interpreter, ride, coverage and telehealth consent', async () => {
+    const maria = await make('member', { first_name: 'Zztest', last_name: 'Maria', date_of_birth: '1970-02-02', status: 'active', spoken_language: 'spanish', interpreter_needed: true, care_manager_id: ana.user.id });
+    const visitType = (await make('appointment_type', { name: 'Field visit', default_duration: 30, interpreter_task: true, ride_task: true, telehealth_allowed: true })).id;
+    const booked = await actions.createEvent(ana, { kind: 'appointment', appointment_type_id: visitType, member_id: maria.id, start_at: at(12, 9, 0, 4), end_at: at(12, 9, 30, 4), transportation_needed: true, location_type: 'telehealth' }, { override_reason: 'Test' });
+    // The interpreter need and language came from the chart; both tasks were made once, for the person who booked.
+    expect(booked.event).toMatchObject({ interpreter_needed: true, language: 'spanish', transportation_needed: true });
+    expect(booked.tasks).toEqual(['Arrange an interpreter', 'Request a ride']);
+    const tasks = await db.query<{ subject: string; assignee_id: string; member_id: string }>(`select subject, assignee_id, member_id from o_task where agency_id = $1 and source_key in ($2, $3) order by subject`, [ana.agency.id, `interpreter:${booked.event!.id}`, `ride:${booked.event!.id}`]);
+    expect(tasks.map((t) => t.subject)).toEqual([expect.stringMatching(/^Arrange an interpreter \(spanish\) for the appointment on /), expect.stringMatching(/^Request a ride for the appointment on /)]);
+    expect(tasks.every((t) => t.assignee_id === ana.user.id && t.member_id === maria.id)).toBe(true);
+    // A type that does not ask for them makes none.
+    const plain = await actions.createEvent(ana, { kind: 'appointment', appointment_type_id: typeId, member_id: maria.id, start_at: at(13, 9, 0, 4), end_at: at(13, 10, 0, 4), transportation_needed: true }, { override_reason: 'Test' });
+    expect(plain.tasks).toBeUndefined();
+    // The appointment shows coverage as last checked and that no consent for video is on file.
+    const detail = await queries.getEvent(admin, String(booked.event!.id));
+    expect(detail.care).toMatchObject({ coverage: { checked_at: null }, consent: { type: 'telehealth_video', on_file: false } });
+    // (The consent's own save rules are tested with consents; here it is put on file directly.)
+    await engine.createRecord(admin, 'consent', { member_id: maria.id, type: 'telehealth_video', method: 'written', signed_on: '2027-02-20', signers: ['member'], signer_name: 'Zztest Maria' }, { system: true, skipHooks: true });
+    expect((await queries.getEvent(admin, String(booked.event!.id))).care!.consent).toEqual({ type: 'telehealth_video', on_file: true });
+    // A colleague who may not see this member gets none of it.
+    expect((await queries.getEvent(cara, String(booked.event!.id))).care).toBeNull();
+  });
 });

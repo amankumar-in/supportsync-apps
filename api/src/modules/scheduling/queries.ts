@@ -90,7 +90,25 @@ export async function getEvent(ctx: Ctx, id: string, occurrence?: string | null)
   if (!event) throw notFound('Calendar entry');
   const master = row.rrule ? row : row.series_id ? await loadEventRow(ctx.agency.id, row.series_id) : null;
   const series = master?.rrule ? { id: master.id, rrule: master.rrule, description: describeRRule(master.rrule, toLocal(master.start_at, master.time_zone || ctx.agency.timezone)), start_at: master.start_at.toISOString(), end_at: master.end_at.toISOString(), exdates: master.exdates ?? [], version: master.updated_at.toISOString() } : null;
-  return { event, series };
+  return { event, series, care: event.access === 'details' ? await careFacts(ctx, row) : null };
+}
+
+/** What the member's chart says that matters for this appointment: coverage as last checked, and whether the telehealth
+ *  consent for this kind of visit is on file. Only for a person who may see the member. */
+async function careFacts(ctx: Ctx, row: EventRow) {
+  if (row.kind !== 'appointment' || !row.member_id) return null;
+  const { visibleIds } = await import('../../platform/engine.js');
+  if (!(await visibleIds(ctx, 'member', [row.member_id])).has(row.member_id)) return null;
+  const [check] = ctx.can('eligibility_check.view') ? await query<{ id: string; status: string | null; active: boolean | null; headline: string | null; run_at: Date | null; created_at: Date; payer: string | null }>(
+    `select c.id, c.status, c.active, c.headline, c.run_at, c.created_at, p.name as payer from o_eligibility_check c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by coalesce(c.run_at, c.created_at) desc limit 1`, [ctx.agency.id, row.member_id]) : [];
+  const kind = row.location_type === 'telehealth' ? 'telehealth_video' : row.location_type === 'phone' ? 'telehealth_audio' : null;
+  const today = now().toLocaleDateString('en-CA', { timeZone: ctx.agency.timezone });
+  const { consentInForce } = await import('../clinical/consents.js');
+  const consent = kind && ctx.can('consent.view') ? { type: kind, on_file: Boolean(await consentInForce(ctx.agency.id, row.member_id, kind, today)) } : null;
+  return {
+    coverage: ctx.can('eligibility_check.view') ? (check ? { check_id: check.id, status: check.status, active: check.active, headline: check.headline, payer: check.payer, checked_at: (check.run_at ?? check.created_at).toISOString() } : { check_id: null, status: null, active: null, headline: null, payer: null, checked_at: null }) : null,
+    can_check: ctx.can('eligibility.run'), consent,
+  };
 }
 
 export async function agenda(ctx: Ctx, date: string, days: number, staffIds: string[] | undefined, calendarIds?: string[]) {

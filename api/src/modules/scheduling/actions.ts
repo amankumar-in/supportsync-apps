@@ -246,6 +246,12 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   if (calendar.program_id && data.program_id === undefined) data.program_id = calendar.program_id;
   // A visit with a member carries the member's open episode, its program and its current approved authorization.
   if (kind === 'appointment' && typeof data.member_id === 'string') {
+    // The member's interpreter need and language come from the chart unless the person booking says otherwise.
+    if (data.interpreter_needed === undefined || data.language === undefined) {
+      const [m] = await query<{ interpreter_needed: boolean | null; spoken_language: string | null }>(`select interpreter_needed, spoken_language from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, data.member_id]);
+      if (m && data.interpreter_needed === undefined && m.interpreter_needed === true) data.interpreter_needed = true;
+      if (m && data.language === undefined && m.spoken_language && (m.interpreter_needed === true || data.interpreter_needed === true)) data.language = m.spoken_language;
+    }
     if (!data.episode_id) {
       const open = await query<{ id: string; program_id: string | null }>(`select id, program_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, 'referral') in ('referral','outreach','enrolled','closing') limit 2`, [ctx.agency.id, data.member_id]);
       if (open.length === 1) { data.episode_id = open[0]!.id; if (!data.program_id && open[0]!.program_id) data.program_id = open[0]!.program_id; }
@@ -289,9 +295,31 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   const row = (await loadEventRow(ctx.agency.id, saved.id))!;
   await tellOthers(ctx, row, 'invited', options, `${ctx.user.name} added "${row.title}" to your calendar`);
   const extra: Record<string, unknown> = { warnings };
+  const made = await bookingTasks(ctx, row, type);
+  if (made.length) extra.tasks = made;
   if (row.kind === 'out_of_office') extra.affected = await affectedAppointments(ctx, row);
   if (row.rrule && row.skip_holidays) extra.skipped_holidays = (await expandRows(ctx.agency.id, [row], row.start_at, new Date(row.start_at.getTime() + 370 * 86_400_000), ctx.agency.timezone)).skippedHolidays;
   return finish(ctx, undo, `Added "${row.title}"`, [saved.id], extra);
+}
+
+/** Tasks the appointment type asks for at booking: arrange an interpreter, request a ride. One of each per appointment. */
+async function bookingTasks(ctx: Ctx, row: EventRow, type: Record<string, unknown> | null | undefined): Promise<string[]> {
+  if (row.kind !== 'appointment' || !row.member_id || !type) return [];
+  const { createTask } = await import('../clinical/common.js');
+  const tz = row.time_zone || ctx.agency.timezone;
+  const when = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(row.start_at);
+  const due = localDate(new Date(Math.max(now().getTime(), row.start_at.getTime() - 2 * 86_400_000)), tz);
+  const out: string[] = [];
+  if (type.interpreter_task === true && row.interpreter_needed === true) {
+    const language = row.language ? String(row.language).replace(/_/g, ' ') : null;
+    await createTask(ctx, { subject: `Arrange an interpreter${language ? ` (${language})` : ''} for the appointment on ${when}`, assignee_id: ctx.user.id, member_id: row.member_id, episode_id: row.episode_id, due_date: due, type: 'follow_up', source: 'Calendar', source_key: `interpreter:${row.id}` });
+    out.push('Arrange an interpreter');
+  }
+  if (type.ride_task === true && row.transportation_needed === true) {
+    await createTask(ctx, { subject: `Request a ride for the appointment on ${when}`, assignee_id: ctx.user.id, member_id: row.member_id, episode_id: row.episode_id, due_date: due, type: 'follow_up', source: 'Calendar', source_key: `ride:${row.id}` });
+    out.push('Request a ride');
+  }
+  return out;
 }
 
 /** Appointments a person already has during their time off, so they can be moved. */

@@ -117,6 +117,8 @@ defineObject({
     pick('default_location_type', 'Usual place', 'event_location_type'), pick('place_of_service', 'Place of service', 'place_of_service'),
     text('service_code', 'Usual procedure code', { format: 'hcpcs' }), pick('note_type', 'Note type to start', 'note_type'),
     num('buffer_before', 'Buffer before (minutes)', { default: 0, min: 0, max: 240 }), num('buffer_after', 'Buffer after (minutes)', { default: 0, min: 0, max: 240 }),
+    bool('interpreter_task', 'Make an “arrange an interpreter” task when the member needs one', { default: false, help: 'When an appointment of this type is booked for a member who needs an interpreter, a task is made for the person who booked it.' }),
+    bool('ride_task', 'Make a “request a ride” task when transportation is needed', { default: false, help: 'When an appointment of this type is booked with “Transportation needed” ticked, a task is made for the person who booked it.' }),
     bool('telehealth_allowed', 'Can be a video visit', { default: false }), bool('group_allowed', 'Can be a group session', { default: false }), num('capacity', 'Group size limit', { min: 1, visibleWhen: { field: 'group_allowed', in: [true] } }),
     bool('requires_authorization', 'Needs a service authorization', { default: false }), text('intake_form', 'Form to send when booked'), tags('consent_documents', 'Consent documents needed'),
     num('min_notice_minutes', 'Shortest notice (minutes)', { min: 0 }), num('max_advance_days', 'Furthest ahead (days)', { min: 1 }), num('slot_increment', 'Offer start times every (minutes)', { min: 5, max: 240 }),
@@ -126,7 +128,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Appointment type', columns: 2, fields: ['name', 'color', 'default_duration', 'modalities', 'default_location_type', 'status', 'description'] },
-    { key: 'rules', label: 'Booking rules', columns: 2, fields: ['buffer_before', 'buffer_after', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization'] },
+    { key: 'rules', label: 'Booking rules', columns: 2, fields: ['buffer_before', 'buffer_after', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization', 'interpreter_task', 'ride_task'] },
     { key: 'who', label: 'Who and where', columns: 2, fields: ['allowed_staff', 'allowed_programs', 'allowed_sites', 'allowed_rooms', 'required_credentials'] },
     { key: 'docs', label: 'Documentation and billing', columns: 2, fields: ['service_code', 'place_of_service', 'note_type', 'intake_form', 'consent_documents', 'default_reminders', 'follow_up_on_no_show'] },
   ],
