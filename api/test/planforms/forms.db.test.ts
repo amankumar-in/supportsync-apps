@@ -1,0 +1,310 @@
+// The plan's own forms, end to end on the plan's real blank PDFs: what applies to a case, what is prefilled and what is
+// left blank and why, finalizing, corrections, sending and the plan's confirmation. Every case here is fictional.
+// The blanks are the plan's files and are not in this repository, so these tests run where the research folder is.
+import { existsSync } from 'node:fs';
+import { copyFile, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Ctx } from '../../src/lib/context.js';
+
+const url = process.env.TEST_DATABASE_URL;
+const blanks = process.env.PLANFORM_BLANK_DIR ?? path.resolve(process.cwd(), '../../research/SupportSync_Handoff_Addendum_A1/blanks');
+
+describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan forms', () => {
+  let db: typeof import('../../src/db/client.js');
+  let engine: typeof import('../../src/platform/engine.js');
+  let clock: typeof import('../../src/lib/clock.js');
+  let forms: typeof import('../../src/modules/planforms/forms.js');
+  let pdf: typeof import('../../src/modules/planforms/pdf.js');
+  let maps: typeof import('../../src/modules/planforms/maps.js');
+  let blankStore: typeof import('../../src/modules/planforms/blanks.js');
+  let files: typeof import('../../src/modules/documents/files.js');
+  let intake: Ctx; let outsider: Ctx; let readOnly: Ctx;
+  let program: { id: string }; let cencal: { id: string }; let otherPlan: { id: string };
+  type View = Awaited<ReturnType<typeof forms.view>>;
+  const control = (v: View, label: RegExp) => v.controls.find((c) => label.test(c.label))!;
+
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', PLANFORM_BLANK_DIR: blanks, UPLOAD_DIR: await mkdtemp(path.join(os.tmpdir(), 'zztest-planforms-')) });
+    await import('../../src/objects/index.js');
+    db = await import('../../src/db/client.js');
+    engine = await import('../../src/platform/engine.js');
+    clock = await import('../../src/lib/clock.js');
+    forms = await import('../../src/modules/planforms/forms.js');
+    pdf = await import('../../src/modules/planforms/pdf.js');
+    maps = await import('../../src/modules/planforms/maps.js');
+    blankStore = await import('../../src/modules/planforms/blanks.js');
+    files = await import('../../src/modules/documents/files.js');
+    const { runMigrations } = await import('../../src/db/migrate.js');
+    const { syncObjectTables } = await import('../../src/platform/ddl.js');
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    await runMigrations();
+    await syncObjectTables();
+    await db.query(`delete from plan_form_blank`);
+    const build = async (label: string) => {
+      const slug = `zztest-pf-${label}-${Date.now()}`;
+      const agency = await createAgency({ name: `ZZTEST Forms Agency ${label}`, slug, timezone: 'America/Los_Angeles' });
+      await db.query(`update agency set phone = '8055550100', legal_name = 'ZZTEST Community Care (fictional)' where id = $1`, [agency.id]);
+      const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
+      return async (name: string, role: string, can: (p: string) => boolean = () => true): Promise<Ctx> => {
+        const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'zztest-Password-1!' });
+        const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
+        return { user: { id, name, email: `${id}@x.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles[role]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[role]!, key: role, name: role, record_access: 'all' }, permissions: new Set(), can, ip: 'test', userAgent: 'test' };
+      };
+    };
+    const person = await build('a');
+    intake = await person('Ida Intake', 'intake_coordinator');
+    readOnly = await person('Avery Auditor', 'auditor', (p) => p.endsWith('.view'));
+    outsider = await (await build('b'))('Olive Outsider', 'intake_coordinator');
+    clock.setClockOffset(new Date('2027-01-12T18:00:00Z').getTime() - Date.now());
+    program = await engine.createRecord(intake, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
+    cencal = await engine.createRecord(intake, 'payer', { name: 'CenCal Health', payer_id: '95386', type: 'medi_cal_mcp', form_ack_days: 5 }, { system: true });
+    otherPlan = await engine.createRecord(intake, 'payer', { name: 'ZZTEST Other Plan', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
+  });
+  afterAll(async () => { clock.setClockOffset(0); await db?.pool.end(); });
+
+  let n = 0;
+  /** A fictional adult referred by a hospital, linked to a member. */
+  const adultCase = async (extra: { member?: Record<string, unknown>; referral?: Record<string, unknown>; payer?: string; verified?: boolean } = {}) => {
+    n += 1;
+    const cin = `9${String(1000000 + n)}A`;
+    const member = await engine.createRecord(intake, 'member', { first_name: 'Nora', last_name: `Zztestvega${n}`, date_of_birth: '1975-04-04', cin, phone: '8055550170', spoken_language: 'spanish', street: '12 Fictional St', city: 'Santa Maria', state: 'CA', zip: '93454', email: 'nora@example.invalid', ...extra.member }, { system: true });
+    const org = await engine.createRecord(intake, 'organization', { name: `ZZTEST General Hospital ${n}` }, { system: true });
+    const referral = await engine.createRecord(intake, 'referral', {
+      direction: 'in', status: 'in_review', program_id: program.id, payer_id: extra.payer ?? cencal.id, origin: 'hospital', received_at: '2027-01-10T15:00:00Z', referral_date: '2027-01-10', urgency: 'routine',
+      member_id: member.id, person_first_name: 'Nora', person_last_name: `Zztestvega${n}`, person_dob: '1975-04-04', person_cin: cin, source_organization_id: org.id,
+      referrer_name: 'Casey Planner', referrer_phone: '8055550140', referrer_email: 'casey@example.invalid', reason: 'Fictional: frequent emergency visits.', ...extra.referral,
+    }, { system: true });
+    if (extra.verified !== false) await engine.createRecord(intake, 'eligibility_check', { member_id: member.id, payer_id: extra.payer ?? cencal.id, service_date: '2027-01-11', status: 'complete', active: true, run_at: '2027-01-11T18:00:00Z', method: 'manual' }, { system: true });
+    return { member, referral, org, cin };
+  };
+  const requiredEntries = async (id: string) => {
+    const v = await forms.view(intake, id);
+    const text: Record<string, string> = {};
+    for (const t of v.todo.filter((x) => x.kind === 'entry')) text[t.control] = 'Fictional';
+    return text;
+  };
+
+  it('has a map for every control of every blank, and each blank is the edition the map was made for', async () => {
+    const set = maps.formSet('cencal_ecm')!;
+    expect(set.forms).toHaveLength(12);
+    for (const form of set.forms) {
+      const bytes = await blankStore.blank(set, form);
+      const { PDFDocument } = await import('@cantoo/pdf-lib');
+      const doc = await PDFDocument.load(bytes, pdf.protectionOf(bytes) ? { password: '' } : {});
+      const inPdf = new Set(doc.getForm().getFields().map((f) => f.getName()));
+      const inMap = new Set(form.controls.map((c) => c.name));
+      expect([...inPdf].filter((x) => !inMap.has(x)), `${form.id}: controls in the PDF with no map`).toEqual([]);
+      expect([...inMap].filter((x) => !inPdf.has(x)), `${form.id}: mapped controls missing from the PDF`).toEqual([]);
+    }
+  });
+
+  it('offers only the forms that fit the case and says why the others do not', async () => {
+    const { member, referral } = await adultCase();
+    const o = await forms.options(intake, { referralId: referral.id });
+    expect(o.plan).toBe('CenCal Health');
+    expect(o.accepted).toBe(false);
+    const by = new Map(o.forms.map((f) => [f.id, f]));
+    expect(by.get('REF-ADULT')!.refusal).toBeNull();
+    expect(by.get('REF-CHILD')!.refusal).toMatch(/ages 0 to 20.*was 51/);
+    expect(by.get('FORM-C-EN')!.refusal).toMatch(/approved service authorization/);
+    expect(by.get('FORM-H-EN')!.refusal).toMatch(/ages 0 to 20/);
+    await expect(forms.start(intake, { formId: 'REF-CHILD', referralId: referral.id })).rejects.toThrow(/ages 0 to 20/);
+    await expect(forms.start(intake, { formId: 'FORM-E', memberId: member.id })).rejects.toThrow(/approved service authorization/);
+    // Another plan's member gets none of these forms.
+    const elsewhere = await adultCase({ payer: otherPlan.id });
+    expect((await forms.options(intake, { referralId: elsewhere.referral.id })).forms).toEqual([]);
+    await expect(forms.start(intake, { formId: 'REF-ADULT', referralId: elsewhere.referral.id })).rejects.toThrow(/no such form/);
+  });
+
+  it('prefills only verified facts, in the form’s own formats, and leaves the rest blank with the reason', async () => {
+    const unverified = await adultCase({ verified: false });
+    const draft = await forms.start(intake, { formId: 'REF-ADULT', referralId: unverified.referral.id });
+    let v = await forms.view(intake, draft.id);
+    expect(v.identity.ok).toBe(false);
+    expect(control(v, /Member First Name/)).toMatchObject({ mode: 'record', text: '' });
+    expect(control(v, /Member First Name/).why).toMatch(/identity has not been verified/);
+    expect(v.todo.find((t) => /Member First Name/.test(t.label))).toMatchObject({ kind: 'record', fix: { label: 'Check eligibility' } });
+    // What the referrer wrote needs no eligibility answer.
+    expect(control(v, /Date of Referral/).text).toBe('01/10/2027');
+    expect(control(v, /Referring Individual Name/).text).toBe('Casey Planner');
+
+    await engine.createRecord(intake, 'eligibility_check', { member_id: unverified.member.id, payer_id: cencal.id, service_date: '2027-01-12', status: 'complete', active: true, run_at: '2027-01-12T17:00:00Z', method: 'manual' }, { system: true });
+    v = await forms.view(intake, draft.id);
+    expect(v.identity.ok).toBe(true);
+    expect(control(v, /Member First Name/).text).toBe('Nora');
+    expect(control(v, /Client Index Number/).text).toBe(unverified.cin);
+    expect(control(v, /Date of Birth/).text).toBe('04/04/1975');
+    expect(control(v, /Member Primary Phone/).text).toBe('(805) 555-0170');
+    expect(control(v, /Preferred Language/).text).toBe('Spanish');
+    expect(control(v, /Residential Zip/).text).toBe('93454');
+    expect(v.controls.find((c) => c.name === 'Group26' && c.on === 'Routine')).toMatchObject({ mode: 'record', checked: true });
+    expect(v.controls.find((c) => c.name === 'Group26' && c.on === 'Expedited')).toMatchObject({ mode: 'record', checked: false });
+    // The member has not agreed to email, so the address on file is not printed.
+    expect(control(v, /Member Email/)).toMatchObject({ text: '' });
+    expect(control(v, /Member Email/).why).toMatch(/not agreed to contact by email/);
+    // No helper with checked authority: the caregiver lines stay blank and nobody is asked for them.
+    expect(control(v, /Caregiver Name/).text).toBe('');
+    expect(v.todo.some((t) => /Caregiver/.test(t.label))).toBe(false);
+  });
+
+  it('holds contact details back under a safety hold and holds the whole form when records disagree', async () => {
+    const guarded = await adultCase({ member: { safety_hold: true } });
+    const a = await forms.view(intake, (await forms.start(intake, { formId: 'REF-ADULT', referralId: guarded.referral.id })).id);
+    expect(control(a, /Member Primary Phone/).text).toBe('');
+    expect(control(a, /Member Primary Phone/).why).toMatch(/safety hold/);
+    expect(control(a, /Residential Address/).text).toBe('');
+
+    const clash = await adultCase({ referral: { person_dob: '1975-04-14' } });
+    const id = (await forms.start(intake, { formId: 'REF-ADULT', referralId: clash.referral.id })).id;
+    const b = await forms.view(intake, id);
+    expect(control(b, /Date of Birth/).text).toBe('');
+    expect(b.todo.find((t) => /Date of Birth/.test(t.label))).toMatchObject({ kind: 'conflict' });
+    await forms.save(intake, id, { text: await requiredEntries(id) });
+    await expect(forms.finalize(intake, id, { statement: true })).rejects.toThrow(/Records disagree.*Date of Birth/);
+  });
+
+  it('takes from the screen only what a person may enter, and credits each attested tick to its person', async () => {
+    const { referral } = await adultCase();
+    const id = (await forms.start(intake, { formId: 'REF-ADULT', referralId: referral.id })).id;
+    const before = await forms.view(intake, id);
+    const first = control(before, /Member First Name/);
+    const comments = before.controls.find((c) => c.mode === 'entry' && c.type === 'text')!;
+    const attestable = before.controls.find((c) => c.mode === 'entry' && c.type === 'check' && c.attests === 'population_of_focus')!;
+    // A prefilled control cannot be overwritten from the screen.
+    const after = await forms.save(intake, id, { text: { [first.name]: 'Somebody Else', [comments.name]: 'Fictional note for the plan.' }, checks: { [attestable.name]: attestable.on!, Group26: 'Expedited' } });
+    expect(control(after, /Member First Name/).text).toBe('Nora');
+    expect(after.controls.find((c) => c.name === 'Group26' && c.on === 'Expedited')!.checked).toBe(false);
+    expect(after.controls.find((c) => c.key === comments.key)!.text).toBe('Fictional note for the plan.');
+    expect(after.controls.find((c) => c.key === attestable.key)!.checked).toBe(true);
+    expect(after.attested[attestable.name]).toMatchObject({ by: intake.user.id, name: 'Ida Intake' });
+    // Unticking removes the attestation with it.
+    expect((await forms.save(intake, id, { checks: { [attestable.name]: '' } })).attested[attestable.name]).toBeUndefined();
+    await expect(forms.save(intake, id, { text: { [comments.name]: 'Nguyễn' } })).rejects.toThrow(/cannot print “ễ”/);
+    await expect(forms.save(intake, id, { checks: { [attestable.name]: 'Not a choice' } })).rejects.toThrow(/not on the form/);
+    // The generic record routes cannot change a plan form, and a read-only role cannot save.
+    await expect(engine.updateRecord(intake, 'plan_form', id, { status: 'sent' })).rejects.toThrow(/completed on the form itself/);
+    await expect(forms.save(readOnly, id, { text: { [comments.name]: 'x' } })).rejects.toThrow(/cannot work on plan forms/);
+    await expect(forms.view(outsider, id)).rejects.toThrow(/not found/i);
+  });
+
+  it('finalizes a form with no signature line from the records, locks the copy, and proves the file says what the screen says', async () => {
+    const { referral, member } = await adultCase({ referral: { referrer_email: null } });
+    const id = (await forms.start(intake, { formId: 'REF-ADULT', referralId: referral.id })).id;
+    expect((await forms.start(intake, { formId: 'REF-ADULT', referralId: referral.id })).id).toBe(id);
+    // The form marks the referrer's email as required, and the referral does not have it.
+    await expect(forms.finalize(intake, id, { statement: true })).rejects.toThrow(/One item is still missing: Referring Individual Email Address/);
+    await engine.updateRecord(intake, 'referral', referral.id, { referrer_email: 'casey@example.invalid' }, { system: true });
+    await forms.save(intake, id, { text: await requiredEntries(id) });
+    await expect(forms.finalize(intake, id, { statement: false })).rejects.toThrow(/Confirm the statement/);
+    await expect(forms.send(intake, id, { via: 'portal' })).rejects.toThrow(/Finalize the form before sending/);
+    const done = await forms.finalize(intake, id, { statement: true });
+    expect(done.status).toBe('finalized');
+    expect(done.final).toMatchObject({ by: 'Ida Intake', signedHow: 'No signature line on this form' });
+    expect(done.final!.sha256).toMatch(/^[0-9a-f]{64}$/);
+    const doc = await files.getDocument(intake, String(done.final!.documentId), { viaRecord: true });
+    expect(doc).toMatchObject({ locked: true, member_id: member.id, sha256: done.final!.sha256 });
+    const file = await forms.pdf(intake, id);
+    const back = await pdf.readBack(file.bytes);
+    expect(back.text.Text27).toBe('Nora');
+    expect(back.checks.Group26).toBe('Routine');
+    // The plan's protection settings are the same on the filled copy as on the blank.
+    expect(pdf.protectionOf(file.bytes)).toEqual(pdf.protectionOf(await readFile(path.join(blanks, 'REF-ADULT.pdf'))));
+    expect(pdf.protectionOf(file.bytes)).toMatchObject({ fillingForms: true, modifying: false });
+    await expect(forms.save(intake, id, { text: { Text55: 'late change' } })).rejects.toThrow(/This form is final/);
+    await expect(forms.finalize(intake, id, { statement: true })).rejects.toThrow(/already final/);
+    // A later change to the member does not change what the final form shows.
+    await engine.updateRecord(intake, 'member', member.id, { first_name: 'Norah' }, { system: true });
+    expect(control(await forms.view(intake, id), /Member First Name/).text).toBe('Nora');
+  });
+
+  it('records one send per version, tracks the plan’s confirmation, and corrects by a new version', async () => {
+    const { referral } = await adultCase();
+    const id = (await forms.start(intake, { formId: 'REF-ADULT', referralId: referral.id })).id;
+    await forms.save(intake, id, { text: await requiredEntries(id) });
+    const final = await forms.finalize(intake, id, { statement: true });
+    await expect(forms.acknowledge(intake, id, { reference: 'X' })).rejects.toThrow(/was sent before/);
+    await expect(forms.send(intake, id, { via: 'portal', sentAt: '2027-02-01T00:00:00Z' })).rejects.toThrow(/future/);
+    const sent = await forms.send(intake, id, { via: 'portal', reference: 'Upload 4411' });
+    expect(sent).toMatchObject({ status: 'sent', sent: { by: 'Ida Intake', via: 'portal', reference: 'Upload 4411', acknowledgeBy: expect.stringMatching(/^2027-01-17/), late: false } });
+    await expect(forms.send(intake, id, { via: 'fax' })).rejects.toThrow(/already recorded as sent/);
+
+    // Six days on with no confirmation: the sender is told once.
+    clock.setClockOffset(new Date('2027-01-18T18:00:00Z').getTime() - Date.now());
+    expect((await forms.view(intake, id)).sent!.late).toBe(true);
+    const flagged = async () => (await db.query(`select 1 from audit_log where object = 'plan_form' and record_id = $1 and action = 'flag'`, [id])).length;
+    await forms.flagMissingConfirmations();
+    await forms.flagMissingConfirmations();
+    expect(await flagged()).toBe(1);
+
+    // A correction is a new version; the final copy it corrects keeps its fingerprint and stays current until replaced.
+    await expect(forms.correct(intake, id, ' ')).rejects.toThrow(/what is being corrected/);
+    const v2 = await forms.correct(intake, id, 'The referrer’s phone number was wrong.');
+    expect((await forms.correct(intake, id, 'again')).id).toBe(v2.id);
+    let second = await forms.view(intake, v2.id);
+    expect(second).toMatchObject({ version: 2, status: 'draft', correction: { of: id } });
+    expect((await forms.view(intake, id)).status).toBe('sent');
+    second = await forms.finalize(intake, v2.id, { statement: true });
+    const first = await forms.view(intake, id);
+    expect(first.status).toBe('superseded');
+    expect(first.final!.sha256).toBe(final.final!.sha256);
+    await expect(forms.send(intake, id, { via: 'portal' })).rejects.toThrow(/was replaced/);
+    await forms.send(intake, v2.id, { via: 'portal' });
+    await expect(forms.acknowledge(intake, v2.id, { reference: '  ' })).rejects.toThrow(/confirmation number/);
+    expect(await forms.acknowledge(intake, v2.id, { reference: 'CCH-778' })).toMatchObject({ status: 'acknowledged', acknowledged: { reference: 'CCH-778', by: 'Ida Intake' } });
+    expect(second.versions.map((x) => x.version)).toEqual([2, 1]);
+    clock.setClockOffset(new Date('2027-01-12T18:00:00Z').getTime() - Date.now());
+  });
+
+  it('never signs: a form with a signature line is finalized only with the copy a person signed', async () => {
+    const { member, referral } = await adultCase();
+    const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: cencal.id, referral_id: referral.id, stage: 'outreach', care_manager_id: intake.user.id }, { system: true });
+    const auth = await engine.createRecord(intake, 'authorization', { member_id: member.id, payer_id: cencal.id, episode_id: episode.id, program_id: program.id, type: 'initial', status: 'approved', plan_reference: 'AUTH-1', start_date: '2027-01-11', end_date: '2027-07-11' }, { system: true });
+    const id = (await forms.start(intake, { formId: 'FORM-C-EN', episodeId: episode.id })).id;
+    let v = await forms.view(intake, id);
+    expect(v.form.hasSignature).toBe(true);
+    const signature = v.controls.find((c) => c.type === 'signature')!;
+    expect(signature.mode).toBe('never');
+    // The plan's authorization number is printed only in the plan's own format.
+    const authLine = v.controls.find((c) => c.mode === 'record' && /Authorization/i.test(c.label))!;
+    expect(authLine.text).toBe('');
+    expect(authLine.why).toMatch(/W and 7 digits/);
+    await engine.updateRecord(intake, 'authorization', auth.id, { plan_reference: 'W1234567' }, { system: true });
+    v = await forms.view(intake, id);
+    expect(v.controls.find((c) => c.key === authLine.key)!.text).toBe('W1234567');
+    expect(v.controls.find((c) => c.mode === 'record' && /Lead Care Manager|LCM/i.test(c.label) && c.text)!.text).toBe('Ida Intake');
+    // Nothing typed into the signature line is kept or printed.
+    await forms.save(intake, id, { text: { [signature.name]: 'Ida Intake' } });
+    const draftCopy = await forms.pdf(intake, id);
+    expect((await pdf.readBack(draftCopy.bytes)).text[signature.name]).toBeUndefined();
+
+    await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true })).rejects.toThrow(/Software never signs/);
+    const unsigned = await files.createDocumentFromBuffer(intake, draftCopy.bytes, { name: 'unsigned.pdf', mime: 'application/pdf', memberId: member.id });
+    await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: unsigned.id })).rejects.toThrow(/unsigned copy made here/);
+    const scan = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draftCopy.bytes), Buffer.from('\n% fictional signed scan\n')]), { name: 'signed scan.pdf', mime: 'application/pdf', memberId: member.id });
+    const done = await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: scan.id, signedHow: 'Signed on paper by the member' });
+    expect(done).toMatchObject({ status: 'finalized', final: { documentId: scan.id, sha256: scan.sha256, signedHow: 'Signed on paper by the member' } });
+    expect(await files.getDocument(intake, scan.id, { viaRecord: true })).toMatchObject({ locked: true });
+  });
+
+  it('holds a form when the plan has posted a different edition than the one mapped', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'zztest-blanks-'));
+    await copyFile(path.join(blanks, 'FORM-B.pdf'), path.join(dir, 'FORM-B.pdf'));
+    await writeFile(path.join(dir, 'FORM-B.pdf'), Buffer.concat([await readFile(path.join(blanks, 'FORM-B.pdf')), Buffer.from('\n% a later edition\n')]));
+    const { referral } = await adultCase();
+    const kept = process.env.PLANFORM_BLANK_DIR;
+    process.env.PLANFORM_BLANK_DIR = dir;
+    blankStore.forgetBlanks();
+    await db.query(`delete from plan_form_blank where form_id = 'FORM-B'`);
+    try {
+      await expect(forms.start(intake, { formId: 'FORM-B', referralId: referral.id })).rejects.toThrow(/posted a different edition/);
+      expect((await forms.options(intake, { referralId: referral.id })).forms.find((f) => f.id === 'FORM-B')!.edition).toBe('changed');
+    } finally {
+      process.env.PLANFORM_BLANK_DIR = kept;
+      blankStore.forgetBlanks();
+      await db.query(`delete from plan_form_edition_check where form_id = 'FORM-B'`);
+    }
+    expect((await forms.start(intake, { formId: 'FORM-B', referralId: referral.id })).created).toBe(true);
+  });
+});

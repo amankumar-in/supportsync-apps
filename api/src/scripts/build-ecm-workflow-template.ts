@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 10;
+const TEMPLATE_REVISION = 11;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -233,6 +233,10 @@ const OPEN: Record<string, { label: string; path: string }> = {
   j_queue: { label: 'Open charges', path: '/billing/charges?member={member}' }, j_release: { label: 'Open claims', path: '/billing/claims' }, j_submit: { label: 'Open claims', path: '/billing/claims' }, j_fix: { label: 'My billing fixes', path: '/billing/fixes' },
   k_ready: { label: 'Open health plan files', path: '/exchange?tab=send' }, k_send: { label: 'Open health plan files', path: '/exchange?tab=send' },
   l_submit: { label: 'Open authorizations', path: '/o/member/{member}?group=coverage&tab=rel-authorization-member_id' }, m_rec: { label: 'Hospital follow-ups', path: '/clinical/hospital-follow-ups' },
+  b_refform: { label: 'Open the plan’s referral form', path: '/plan-forms/for?episode={episode}&kind=referral,screening' }, b_refsend: { label: 'Open the plan’s referral form', path: '/plan-forms/for?episode={episode}&kind=referral,screening' },
+  f_sign: { label: 'Open the plan’s assessment form', path: '/plan-forms/for?episode={episode}&kind=assessment' }, f_up: { label: 'Open the plan’s assessment form', path: '/plan-forms/for?episode={episode}&kind=assessment' },
+  g_sign: { label: 'Open the plan’s care plan form', path: '/plan-forms/for?episode={episode}&kind=care_plan' }, g_up: { label: 'Open the plan’s care plan form', path: '/plan-forms/for?episode={episode}&kind=care_plan' },
+  n_forme: { label: 'Open the plan’s discontinuation form', path: '/plan-forms/for?episode={episode}&kind=discontinuation' }, n_send: { label: 'Open the plan’s discontinuation form', path: '/plan-forms/for?episode={episode}&kind=discontinuation' },
   n_reason: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' }, n_close: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' },
 };
 
@@ -269,7 +273,7 @@ const overrides: Record<string, Override> = {
     branchWhen: { Yes: all({ field: 'referral.origin', op: 'eq', value: 'plan_assignment_file' }), No: all({ field: 'referral.origin', op: 'in', value: ['hospital', 'provider', 'community_partner', 'county', 'self_or_family', 'staff_identified'] }) },
     note: 'Answered from where the referral came from when that is clear; otherwise a person answers.',
   },
-  b_refsend: { evidence: confirmation },
+  b_refsend: { evidence: confirmation, completion: ev('plan_form', 'any', undefined, all({ field: 'form_kind', op: 'eq', value: 'referral' }, { field: 'status', op: 'in', value: ['sent', 'acknowledged'] })), note: 'Completes when the plan’s referral form for this case is recorded as sent. A person who entered it on the plan’s portal instead records the confirmation here.' },
   c_plan: { completion: manual, onEnter: [{ type: 'change_stage', stage: 'outreach', onlyIf: all({ field: 'subject.stage', op: 'eq', value: 'referral' }) }], note: 'Moves the episode to the Outreach stage (scope stage model: a case leaves Referral when eligibility is recorded and a Lead Care Manager is assigned).' },
   c_attempt: { deadline: { clock: 'outreach_period' }, completion: { mode: 'record_event', allowManual: false, event: { object: 'outreach_attempt', on: 'created' } }, note: 'Completes when an outreach attempt is logged for the episode.' },
   c_clock: { clock: 'outreach_period' },
@@ -296,10 +300,10 @@ const overrides: Record<string, Override> = {
   f_form: { role: 'lead_care_manager', branchWhen: { Yes: all({ field: 'member.date_of_birth', op: 'is_not_empty' }) }, defaultBranch: 'No', note: 'Treated as verified when a date of birth is on the member record. Change this if the agency verifies age another way.' },
   f_hold: { role: 'lead_care_manager', completion: manual },
   f_sign: { evidence: signedCopy, completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.assessment_done', op: 'is_not_empty' }) }, onComplete: [{ type: 'update_fields', values: { assessment_done: '{{today}}' }, onlyIf: all({ field: 'subject.assessment_done', op: 'is_empty' }) }] },
-  f_up: { evidence: confirmation, deadline: { clock: 'assessment_due' } },
+  f_up: { evidence: confirmation, deadline: { clock: 'assessment_due' }, completion: ev('plan_form', 'any', undefined, all({ field: 'form_kind', op: 'eq', value: 'assessment' }, { field: 'status', op: 'in', value: ['sent', 'acknowledged'] })), note: 'Completes when the plan’s assessment form (Form C or H) for this case is recorded as sent.' },
   g_timer: { clock: 'care_plan_due' },
   g_sign: { evidence: signedCopy, completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.care_plan_done', op: 'is_not_empty' }) }, onComplete: [{ type: 'update_fields', values: { care_plan_done: '{{today}}' }, onlyIf: all({ field: 'subject.care_plan_done', op: 'is_empty' }) }] },
-  g_up: { evidence: confirmation, deadline: { clock: 'care_plan_due' } },
+  g_up: { evidence: confirmation, deadline: { clock: 'care_plan_due' }, completion: ev('plan_form', 'any', undefined, all({ field: 'form_kind', op: 'eq', value: 'care_plan' }, { field: 'status', op: 'in', value: ['sent', 'acknowledged'] })), note: 'Completes when the plan’s care plan form (Form D) for this case is recorded as sent.' },
   i_timer: { clock: 'referral_loop_stale' },
   i_end: { ends: 'phase' },
   j_over: { deadline: { clock: 'overpayment_return' } },
@@ -308,7 +312,7 @@ const overrides: Record<string, Override> = {
   m_dec: { role: 'lead_care_manager', note: 'The Lead Care Manager answers “Yes” to acknowledge the alert. An unanswered alert is escalated like any overdue step.' },
   n_sup: { completion: { mode: 'manual', allowManual: true, approval: 'episode_closure' }, note: 'Also answered when a “Closing an episode” approval request for the episode is approved or rejected.' },
   n_notice: { clock: 'closure_notice' },
-  n_send: { evidence: confirmation, deadline: { clock: 'closure_notice' } },
+  n_send: { evidence: confirmation, deadline: { clock: 'closure_notice' }, completion: ev('plan_form', 'any', undefined, all({ field: 'form_kind', op: 'eq', value: 'discontinuation' }, { field: 'status', op: 'in', value: ['sent', 'acknowledged'] })), note: 'Completes when the plan’s discontinuation request (Form E) for this case is recorded as sent.' },
   n_close: { role: 'lead_care_manager', completion: { mode: 'field_value', allowManual: false, field: all({ field: 'subject.stage', op: 'eq', value: 'closed' }) }, task: { create: true, subject: 'Close the episode: choose the reason services ended' }, note: 'Completes when a person closes the episode (the episode needs its reason services ended).' },
   // Wired to the records they describe (the case engine keeps the episode fields current, see modules/casework/engine.ts).
   b_ident: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.member_id', op: 'is_not_empty' }) }, note: 'Completes when the episode is linked to a member record; matching happens when the referral is converted.' },

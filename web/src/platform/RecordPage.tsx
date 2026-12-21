@@ -134,6 +134,8 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   if ((props.object ?? params.object) === 'task' && params.id) return <Navigate to={`/tasks?task=${params.id}`} replace />;
   // Incoming referrals open on the referral page (research CM-S04).
   if ((props.object ?? params.object) === 'referral' && params.id) return <Navigate to={`/referrals/${params.id}`} replace />;
+  // A plan form opens on the form itself.
+  if ((props.object ?? params.object) === 'plan_form' && params.id) return <Navigate to={`/plan-forms/${params.id}`} replace />;
   return <RecordPageInner {...props} />;
 }
 

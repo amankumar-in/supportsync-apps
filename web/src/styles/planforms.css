@@ -1,0 +1,64 @@
+/* Plan forms: the plan's own PDF with its controls laid over each page. Control boxes are sized in the page's own
+   points (the overlay's coordinate system), so text sizes here are in points of the printed form. */
+.pf-back { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 4px; }
+.pf-save { font-size: 12px; }
+.pf-alert { margin-bottom: 12px; }
+.pf-columns { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.pf-doc { min-width: 0; }
+.pf-tools { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.pf-scroll { overflow: auto; max-height: calc(100vh - 210px); background: var(--ant-color-fill-quaternary); padding: 12px; border-radius: var(--ant-border-radius-lg); }
+.pf-scroll .pf-pages { align-items: flex-start; max-width: 1000px; margin: 0 auto; }
+.pf-scroll .pf-pages.ss-pdf-zoom-125, .pf-scroll .pf-pages.ss-pdf-zoom-150, .pf-scroll .pf-pages.ss-pdf-zoom-200 { max-width: none; margin: 0; }
+.pf-pages .ss-pdf-overlay { touch-action: auto; }
+.pf-pages .ss-pdf-page-number { pointer-events: none; }
+
+.pf-box { box-sizing: border-box; display: block; width: 100%; height: 100%; margin: 0; padding: 0 2px; border: 0.6px solid transparent; border-radius: 1px; font: 400 9px/1.25 Helvetica, Arial, sans-serif; color: #111; overflow: hidden; }
+.pf-input { background: #fff; border-color: var(--ant-color-primary-border); outline: none; resize: none; }
+input.pf-input { white-space: nowrap; }
+.pf-input:hover { border-color: var(--ant-color-primary); }
+.pf-input:focus { border-color: var(--ant-color-primary); box-shadow: 0 0 0 1.5px var(--ant-color-primary-bg-hover); }
+.pf-locked { display: flex; align-items: center; background: #eef1f5; border-color: #c9d1dc; white-space: nowrap; text-overflow: ellipsis; cursor: default; }
+.pf-locked.is-multi { align-items: flex-start; white-space: pre-wrap; }
+.pf-locked.is-missing { background: #fff7e6; border-color: #d48806; border-style: dashed; }
+.pf-check { display: flex; align-items: center; justify-content: center; padding: 0; background: #fff; border: 0.9px solid var(--ant-color-primary); border-radius: 1.5px; font-size: 8.5px; font-weight: 700; line-height: 1; cursor: pointer; }
+.pf-check:hover { border-color: var(--ant-color-primary); }
+.pf-check:focus-visible { outline: 1.2px solid var(--ant-color-primary); outline-offset: 0.6px; }
+.pf-check.is-on { background: var(--ant-color-primary); border-color: var(--ant-color-primary); color: #fff; }
+.pf-check.is-locked { background: #eef1f5; border-color: #c9d1dc; cursor: default; }
+.pf-check.is-locked.is-on { background: #5b6b80; border-color: #5b6b80; color: #fff; }
+.pf-never { display: flex; align-items: center; justify-content: center; background: repeating-linear-gradient(135deg, #f5f5f5 0 3px, #e6e6e6 3px 6px); border-color: #bfbfbf; color: #595959; font-size: 7px; cursor: default; }
+.pf-box.is-focus { box-shadow: 0 0 0 2px #fa8c16; }
+
+.pf-side { display: grid; gap: 12px; position: sticky; top: 72px; max-height: calc(100vh - 88px); overflow: auto; }
+.pf-card { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 14px 16px; min-width: 0; }
+.pf-card h5.ant-typography { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+.pf-card .ant-alert { margin-bottom: 10px; }
+.pf-hash { margin: 8px 0 0 !important; font-size: 12px; word-break: break-all; }
+.pf-ok { color: var(--ant-color-success); }
+.pf-todo, .pf-attested, .pf-versions, .pf-options { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.pf-todo li { display: grid; gap: 2px; padding-left: 10px; border-left: 3px solid var(--ant-color-warning); font-size: 13px; }
+.pf-todo li.is-conflict { border-left-color: var(--ant-color-error); }
+.pf-todo-items { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.pf-todo-items > .anticon { color: var(--ant-color-warning); }
+.pf-todo li.is-conflict .pf-todo-items > .anticon { color: var(--ant-color-error); }
+.pf-todo-go { display: inline-flex; align-items: baseline; gap: 5px; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: var(--ant-color-text); cursor: pointer; }
+.pf-todo-go:hover strong { text-decoration: underline; }
+.pf-todo-go span { font-size: 12px; color: var(--ant-color-text-secondary); }
+.pf-attested li { display: grid; gap: 2px; font-size: 13px; }
+.pf-versions li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.pf-history { margin-top: 4px; }
+.pf-history .ant-timeline-item { padding-bottom: 12px; }
+.pf-wide { width: 100%; }
+
+.pf-option { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.pf-option:last-child { border-bottom: 0; padding-bottom: 0; }
+.pf-option-main { display: grid; gap: 2px; min-width: 0; }
+.pf-option-title { font-weight: 600; }
+.pf-option-meta { font-size: 12px; }
+.pf-option-act { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; flex-shrink: 0; }
+.pf-options.is-muted { margin-top: 10px; opacity: 0.85; }
+.pf-more { padding-left: 0; margin-top: 6px; }
+.pf-for .pf-card { max-width: 880px; }
+
+@media (max-width: 1199px) { .pf-columns { grid-template-columns: 1fr; } .pf-side { position: static; max-height: none; } .pf-scroll { max-height: 75vh; } }
+@media (max-width: 767px) { .pf-scroll { padding: 6px; } .pf-option { flex-direction: column; } .pf-option-act { justify-content: flex-start; } }

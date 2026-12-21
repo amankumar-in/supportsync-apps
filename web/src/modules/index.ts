@@ -2,6 +2,7 @@
 import './setup';
 import './crm';
 import './intake';
+import './planforms';
 import './eligibility';
 import './workflow';
 import './tasks';

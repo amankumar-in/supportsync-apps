@@ -12,3 +12,4 @@ import './documents.js';
 import './compliance.js'; import './workforce.js';
 import './exchange.js';
 import './portal.js';
+import './planforms.js';

@@ -13,6 +13,7 @@ import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, FieldInput, LookupInput, UserInput } from '../../platform/FieldInput';
 import { FieldValue } from '../../platform/FieldValue';
+import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import '../../styles/intake.css';
 
 interface Detail {
@@ -170,6 +171,7 @@ export function ReferralPage() {
               </div>
             )}
           </section>
+          {can('plan_form.view') && Boolean(r.payer_id) && <PlanFormsCard subject={{ referralId: id }} kinds={['referral', 'screening']} />}
           {d.duplicates.length > 0 && (
             <section className="ri-card ri-card-warn" aria-label="Possible duplicates">
               <Typography.Title level={5}>Possible duplicates</Typography.Title>

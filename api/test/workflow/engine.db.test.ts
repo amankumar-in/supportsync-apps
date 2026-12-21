@@ -2,6 +2,10 @@
 // Runs only when TEST_DATABASE_URL points at a throwaway Postgres database:
 //   createdb supportsync_test_wf && TEST_DATABASE_URL=postgres://localhost:5432/supportsync_test_wf npm test
 // Every person and record here is fictional.
+import { existsSync } from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 import type { Run } from '../../src/modules/workflow/runtime.js';
@@ -197,7 +201,26 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect((await engine.getRecord(admin, 'episode', episode.id, { system: true })).assigned_on).toBeTruthy();
     // Sending the referral to the plan needs the confirmation.
     await expect(done('b_refsend')).rejects.toThrow(/Confirmation reference/);
-    await done('b_refsend', { evidence: { confirmation: 'Fictional portal reference 0001' } });
+    // The plan's own referral form, completed here and recorded as sent, completes the step from that record. (Where
+    // the plan's blank PDFs are not on this machine, the person's confirmation completes it instead.)
+    const blanks = process.env.PLANFORM_BLANK_DIR ?? path.resolve(process.cwd(), '../../research/SupportSync_Handoff_Addendum_A1/blanks');
+    if (existsSync(path.join(blanks, 'REF-ADULT.pdf'))) {
+      process.env.PLANFORM_BLANK_DIR = blanks;
+      process.env.UPLOAD_DIR ??= await mkdtemp(path.join(os.tmpdir(), 'zztest-wf-'));
+      const forms = await import('../../src/modules/planforms/forms.js');
+      await engine.updateRecord(admin, 'payer', payer.id, { form_set: 'cencal_ecm' }, { system: true });
+      const org = await make('organization', { name: 'ZZTEST Referring Clinic' });
+      await engine.updateRecord(admin, 'referral', referral.id, { source_organization_id: org.id, referrer_name: 'Casey Planner', referrer_phone: '8055550140', referrer_email: 'casey@example.invalid', referral_date: '2026-11-01' }, { system: true });
+      await engine.updateRecord(admin, 'member', member.id, { phone: '8055550170' }, { system: true });
+      const form = await forms.start(supervisor, { formId: 'REF-ADULT', episodeId: episode.id });
+      expect((await forms.view(supervisor, form.id)).todo).toEqual([]);
+      await forms.finalize(supervisor, form.id, { statement: true });
+      await settle();
+      expect((await steps(instance.id)).get('b_refsend')!.status).not.toBe('done');
+      await forms.send(supervisor, form.id, { via: 'portal', reference: 'Fictional portal reference 0001' });
+      await settle();
+      expect((await steps(instance.id)).get('b_refsend')).toMatchObject({ status: 'done' });
+    } else await done('b_refsend', { evidence: { confirmation: 'Fictional portal reference 0001' } });
     await done('e_d1', { outcome: 'No' });
     rows = await steps(instance.id);
     expect(rows.get('e_d2')!.status).toBe('available');

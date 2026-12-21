@@ -13,6 +13,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
+import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import '../../styles/members.css';
 
 interface Overview {
@@ -134,6 +135,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           </section>
         </div>
       )}
+      {ep && can('plan_form.view') && <div className="cs-forms"><PlanFormsCard subject={{ memberId: member.id, episodeId: ep.id }} /></div>}
       {form && <RecordForm object={form.object} open defaults={form.defaults} title={form.title} onClose={() => setForm(null)} onSaved={() => { setForm(null); void refresh(); }} />}
     </div>
   );

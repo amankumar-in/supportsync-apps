@@ -1,0 +1,56 @@
+// Plan forms: the health plan's own fillable forms, completed on the plan's PDF.
+import { api } from '../../lib/api';
+
+export interface Fix { label: string; path: string }
+export interface ControlState {
+  key: string; name: string; on?: string; page: number; type: 'text' | 'check' | 'signature'; x: number; y: number; w: number; h: number; label: string;
+  mode: 'record' | 'entry' | 'never'; text?: string; checked?: boolean; required: boolean; attests?: string; why?: string; fix?: Fix; from?: string;
+}
+export interface Todo { control: string; page: number; label: string; message: string; fix?: Fix; kind: 'conflict' | 'record' | 'entry' | 'print' }
+export interface VersionRow { id: string; number: string; formId: string; title: string; version: number; status: string; finalizedAt: string | null; sentAt: string | null; acknowledgeBy: string | null; acknowledgedAt: string | null }
+export interface PlanFormView {
+  id: string; number: string; version: number; status: 'draft' | 'finalized' | 'sent' | 'acknowledged' | 'superseded' | 'cancelled';
+  form: { id: string; title: string; number: string; language: string; pages: number; purpose: string; channel: string; kind: string; hasSignature: boolean; url: string };
+  plan: { name: string; accepted: boolean; acceptanceNote: string; retrieved: string; ackDays: number | null };
+  member: { id: string; name: string; number: string } | null; referral: { id: string; number: string } | null; episode: { id: string; number: string } | null;
+  identity: { ok: boolean; why: string; fix?: Fix }; refusal: string | null;
+  controls: ControlState[]; todo: Todo[]; limits: Record<string, { maxLength?: number; multiline?: boolean }>; attested: Record<string, { by: string; name: string; at: string }>;
+  final: { documentId: string; sha256: string; at: string; by: string | null; signedHow: string | null; statement: string | null } | null;
+  sent: { at: string; by: string | null; via: string; reference: string | null; acknowledgeBy: string | null; late: boolean } | null;
+  acknowledged: { at: string; by: string | null; reference: string | null } | null;
+  correction: { of: string; reason: string | null } | null;
+  versions: VersionRow[]; history: Array<{ id: number; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null }>;
+  can: { edit: boolean; act: boolean };
+}
+export interface FormOption {
+  id: string; title: string; number: string; language: string; kind: string; phase: number; purpose: string; channel: string; pages: number; hasSignature: boolean;
+  refusal: string | null; edition: 'current' | 'changed'; versions: VersionRow[];
+}
+export interface Options {
+  plan: string | null; accepted: boolean; acceptanceNote: string | null; retrieved: string | null; payer: { id: string; name: string } | null; member: { id: string; name: string } | null;
+  referralId: string | null; episodeId: string | null; identity: { ok: boolean; why: string; fix?: Fix }; age: number | null; canEdit: boolean; forms: FormOption[];
+}
+export interface Subject { memberId?: string | null; referralId?: string | null; episodeId?: string | null }
+
+const qs = (values: Record<string, string | null | undefined>) => Object.entries(values).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
+
+export const getOptions = (subject: Subject, kind?: string) => api<Options>(`/api/plan-forms/options?${qs({ ...subject, kind })}`);
+export const startForm = (subject: Subject, formId: string) => api<{ id: string; created: boolean }>('/api/plan-forms', { json: { ...subject, formId } });
+export const getForm = (id: string) => api<PlanFormView>(`/api/plan-forms/${id}`);
+export const saveEntries = (id: string, body: { text?: Record<string, string>; checks?: Record<string, string> }) => api<PlanFormView>(`/api/plan-forms/${id}/entries`, { method: 'PUT', json: body });
+export const getStatement = () => api<{ statement: string }>('/api/plan-forms/statement');
+export const finalizeForm = (id: string, body: { statement: boolean; signedDocumentId?: string | null; signedHow?: string | null; acceptMissing?: boolean }) => api<PlanFormView>(`/api/plan-forms/${id}/finalize`, { json: body });
+export const correctForm = (id: string, reason: string) => api<{ id: string; created: boolean }>(`/api/plan-forms/${id}/correct`, { json: { reason } });
+export const sendForm = (id: string, body: { via: string; reference?: string | null; sentAt?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/send`, { json: body });
+export const acknowledgeForm = (id: string, body: { reference: string; at?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/acknowledge`, { json: body });
+export const cancelForm = (id: string, reason: string) => api<{ ok: boolean }>(`/api/plan-forms/${id}/cancel`, { json: { reason } });
+
+export const STATUS: Record<string, { label: string; color: string }> = {
+  draft: { label: 'Draft', color: 'default' }, finalized: { label: 'Final, not sent', color: 'blue' }, sent: { label: 'Sent, waiting for confirmation', color: 'gold' },
+  acknowledged: { label: 'Plan confirmed receipt', color: 'green' }, superseded: { label: 'Replaced by a correction', color: 'default' }, cancelled: { label: 'Cancelled', color: 'default' },
+};
+export const ROUTES: Array<{ value: string; label: string }> = [
+  { value: 'portal', label: 'Plan’s provider portal' }, { value: 'secure_email', label: 'Secure email' }, { value: 'fax', label: 'Fax' },
+  { value: 'phone', label: 'Phone' }, { value: 'mail', label: 'Mail' }, { value: 'in_person', label: 'Handed over in person' },
+];
+export const KIND: Record<string, string> = { referral: 'Referral', screening: 'Screening', assessment: 'Assessment', care_plan: 'Care plan', discontinuation: 'Ending services' };

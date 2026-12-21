@@ -1,0 +1,47 @@
+// Plan forms: the health plan's own fillable forms, completed on the plan's PDF (flow steps b_refform, f_up, g_up, n_forme).
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { requireMember } from '../lib/context.js';
+import { checkEditions } from '../modules/planforms/blanks.js';
+import * as forms from '../modules/planforms/forms.js';
+
+const id = z.object({ id: z.string().uuid() });
+const uuid = z.string().uuid();
+const subject = z.object({ memberId: uuid.nullable().optional(), referralId: uuid.nullable().optional(), episodeId: uuid.nullable().optional() });
+let timer: NodeJS.Timeout | null = null;
+
+export async function planFormRoutes(app: FastifyInstance) {
+  app.addHook('onReady', async () => {
+    if (process.env.DISABLE_JOBS === 'true' || timer) return;
+    const tick = () => {
+      forms.flagMissingConfirmations().then((n) => { if (n) app.log.info({ forms: n }, 'Plan forms with overdue confirmation flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form confirmation check failed'));
+      checkEditions().then((r) => { if (r.changed.length) app.log.warn({ changed: r.changed }, 'A plan has posted a new edition of a mapped form'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form edition check failed'));
+    };
+    timer = setInterval(tick, 24 * 60 * 60 * 1000); timer.unref();
+  });
+
+  app.get('/api/plan-forms/options', async (request) => forms.options(await requireMember(request), subject.extend({ kind: z.enum(['referral', 'screening', 'assessment', 'care_plan', 'discontinuation']).optional() }).parse(request.query)));
+  app.post('/api/plan-forms', async (request) => forms.start(await requireMember(request), subject.extend({ formId: z.string().min(1).max(40) }).parse(request.body)));
+  app.get('/api/plan-forms/statement', async (request) => { await requireMember(request); return { statement: forms.finalStatement() }; });
+  app.get<{ Params: { id: string } }>('/api/plan-forms/:id', async (request) => forms.view(await requireMember(request), id.parse(request.params).id));
+  app.put<{ Params: { id: string } }>('/api/plan-forms/:id/entries', async (request) => forms.save(await requireMember(request), id.parse(request.params).id,
+    z.object({ text: z.record(z.string().max(200), z.string().max(20_000)).optional(), checks: z.record(z.string().max(200), z.string().max(200)).optional() }).parse(request.body)));
+  app.get<{ Params: { id: string } }>('/api/plan-forms/:id/blank', async (request, reply) => {
+    const bytes = await forms.blankFor(await requireMember(request), id.parse(request.params).id);
+    return reply.header('content-type', 'application/pdf').header('cache-control', 'private, max-age=3600').send(Buffer.from(bytes));
+  });
+  app.get<{ Params: { id: string } }>('/api/plan-forms/:id/pdf', async (request, reply) => {
+    const file = await forms.pdf(await requireMember(request), id.parse(request.params).id);
+    const download = (request.query as { download?: string }).download === '1';
+    return reply.header('content-type', file.mime).header('cache-control', 'no-store')
+      .header('content-disposition', `${download ? 'attachment' : 'inline'}; filename="${file.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`).send(Buffer.from(file.bytes));
+  });
+  app.post<{ Params: { id: string } }>('/api/plan-forms/:id/finalize', async (request) => forms.finalize(await requireMember(request), id.parse(request.params).id,
+    z.object({ statement: z.boolean(), signedDocumentId: uuid.nullable().optional(), signedHow: z.string().max(200).nullable().optional(), acceptMissing: z.boolean().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/plan-forms/:id/correct', async (request) => forms.correct(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().min(1).max(2000) }).parse(request.body).reason));
+  app.post<{ Params: { id: string } }>('/api/plan-forms/:id/send', async (request) => forms.send(await requireMember(request), id.parse(request.params).id,
+    z.object({ via: z.enum(['portal', 'secure_email', 'fax', 'phone', 'mail', 'in_person']), reference: z.string().max(200).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/plan-forms/:id/acknowledge', async (request) => forms.acknowledge(await requireMember(request), id.parse(request.params).id,
+    z.object({ reference: z.string().min(1).max(200), at: z.string().datetime({ offset: true }).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/plan-forms/:id/cancel', async (request) => forms.cancel(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().min(1).max(1000) }).parse(request.body).reason));
+}

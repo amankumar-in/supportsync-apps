@@ -26,5 +26,6 @@ export async function moduleRoutes(app: FastifyInstance) {
   await app.register((await import('./exchange.js')).exchangeRoutes);
   await app.register((await import('./tasks.js')).taskRoutes);
   await app.register((await import('./intake.js')).intakeRoutes);
+  await app.register((await import('./planforms.js')).planFormRoutes);
   await app.register((await import('./edi.js')).ediRoutes);
 }
