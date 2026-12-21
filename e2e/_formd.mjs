@@ -1,0 +1,16 @@
+import { chromium } from 'playwright';
+const live = process.argv.includes('--live'); const base = live ? process.env.LIVE_WEB_URL : 'http://localhost:5183';
+const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1440, height: 1000 } });
+const errs = []; p.on('pageerror', (e) => errs.push(String(e))); p.on('console', (m) => { if (m.type() === 'error' && !/deprecated|element.ref|Failed to load/.test(m.text())) errs.push(m.text().slice(0, 200)); }); p.on('response', (r) => { if (r.status() >= 400 && !/sign-in|session/.test(r.url())) errs.push(r.status() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '')); });
+await p.goto(base + '/sign-in'); await p.getByLabel('Work email').fill(live ? process.env.LIVE_ADMIN_EMAIL : process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password').fill(live ? process.env.LIVE_ADMIN_PASSWORD : process.env.SEED_ADMIN_PASSWORD);
+await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 20000 });
+await p.goto(base + process.argv.slice(2).find((x) => x.startsWith('/'))); const row = p.locator('section[aria-label="Plan forms"] li', { hasText: 'Care Management Plan (Form D)' }).filter({ hasNotText: 'Continued' }).filter({ hasNotText: 'Formulario' }).first(); await row.waitFor({ timeout: 20000 });
+console.log('row:', (await row.innerText()).replace(/\n+/g, ' | ').slice(0, 200));
+await row.getByRole('button', { name: /^(Start|Open)$/ }).click(); await p.waitForURL(/plan-forms\/[0-9a-f-]{36}/, { timeout: 30000 }); await p.waitForSelector('.ss-pdf-canvas', { timeout: 60000 }); await p.waitForTimeout(1200);
+await p.getByRole('button', { name: 'Bring in the care plan' }).click(); await p.waitForTimeout(2500);
+console.log('message:', (await p.locator('.ant-message, .pf-alert').allInnerTexts()).join(' | ').slice(0, 500));
+const filled = await p.locator('.ss-pdf-page[data-page="3"] textarea.pf-input, .ss-pdf-page[data-page="3"] input.pf-input').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
+console.log('page 3 values:', JSON.stringify(filled).slice(0, 400));
+await p.locator('.ss-pdf-page[data-page="3"]').scrollIntoViewIfNeeded(); await p.waitForTimeout(500); await p.screenshot({ path: 'shots/_formd.png' });
+console.log('errors:', [...new Set(errs)].slice(0, 5));
+await b.close();

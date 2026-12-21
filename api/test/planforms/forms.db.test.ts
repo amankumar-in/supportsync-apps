@@ -358,4 +358,40 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const [row] = await db.query<{ source: string }>(`select source from plan_form_blank where form_id = 'ASCMI-AB133'`);
     expect(row!.source).toBe('added by Ida Intake');
   });
+  it('brings the care plan onto Form D by area, keeps what staff typed, and reports what does not fit', async () => {
+    const { member, referral } = await adultCase();
+    const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: cencal.id, referral_id: referral.id, stage: 'enrolled', care_manager_id: intake.user.id }, { system: true, skipHooks: true });
+    await engine.createRecord(intake, 'authorization', { member_id: member.id, payer_id: cencal.id, episode_id: episode.id, program_id: program.id, type: 'initial', status: 'approved', plan_reference: 'W7654321', start_date: '2027-01-11', end_date: '2027-07-11' }, { system: true });
+    const id = (await forms.start(intake, { formId: 'FORM-D-EN', episodeId: episode.id })).id;
+    await expect(forms.bringInCarePlan(intake, id)).rejects.toThrow(/no care plan to bring in yet/);
+    const plan = await engine.createRecord(intake, 'care_plan', { member_id: member.id, episode_id: episode.id, title: 'Fictional plan' }, { system: true, skipHooks: true });
+    const goal = (domain: string, text: string, extra: Record<string, unknown> = {}) => engine.createRecord(intake, 'care_plan_goal', { care_plan_id: plan.id, member_id: member.id, domain, goal: text, ...extra }, { system: true, skipHooks: true });
+    const g1 = await goal('physical_developmental', 'See the primary care doctor every three months', { status: 'in_progress', target_date: '2027-04-15' });
+    await engine.createRecord(intake, 'care_plan_intervention', { care_plan_id: plan.id, goal_id: g1.id, member_id: member.id, description: 'Book the visit' }, { system: true, skipHooks: true });
+    await engine.createRecord(intake, 'care_plan_intervention', { care_plan_id: plan.id, goal_id: g1.id, member_id: member.id, description: 'Arrange a ride' }, { system: true, skipHooks: true });
+    await goal('housing', 'Move into stable housing', { status: 'met', target_date: '2027-03-01' });
+    for (const n of [1, 2, 3]) await goal('substance_use', `Substance use goal ${n}`);
+    // A row staff already used is not overwritten.
+    await forms.save(intake, id, { text: { Text273: 'Typed by staff first' } });
+    const r = await forms.bringInCarePlan(intake, id);
+    expect(r).toMatchObject({ placed: 4, kept: 0, plan: { id: plan.id } });
+    // The third substance use goal has no row: Form D prints two.
+    expect(r.left).toEqual([{ goal: 'Substance use goal 3', why: expect.stringMatching(/No free row under Substance use disorder.*continuation form/) }]);
+    const at = (name: string) => r.form.controls.find((c) => c.name === name)!;
+    expect(at('Text273').text).toBe('Typed by staff first');
+    // Physical health, second row: the goal, both interventions, the target date and "in progress" ticked.
+    expect([at('Text280').text, at('Text281').text, at('Date282_af_date').text]).toEqual(['See the primary care doctor every three months', 'Book the visit; Arrange a ride', '04/15/27']);
+    const rows = (await import('../../src/modules/planforms/careplan.js')).goalRows(maps.formSet('cencal_ecm')!.forms.find((f) => f.id === 'FORM-D-EN')!);
+    const physical2 = rows[1]!; const housing = rows[15]!;
+    expect(r.form.controls.filter((c) => c.name === physical2.boxes[0]!.name && c.on === physical2.boxes[0]!.on)[0]!.checked).toBe(true);
+    // Housing goes under community supports, with "completed" ticked.
+    expect(at(housing.goal).text).toBe('Move into stable housing');
+    expect(r.form.controls.filter((c) => c.name === housing.boxes[2]!.name && c.on === housing.boxes[2]!.on)[0]!.checked).toBe(true);
+    expect([at('Text297').text, at('Text300').text]).toEqual(['Substance use goal 1', 'Substance use goal 2']);
+    // Bringing in again places nothing twice.
+    expect(await forms.bringInCarePlan(intake, id)).toMatchObject({ placed: 0, kept: 4 });
+    // The Spanish edition prints one row fewer for oral health and is read the same way.
+    const careplan = await import('../../src/modules/planforms/careplan.js');
+    expect(careplan.goalRows(maps.formSet('cencal_ecm')!.forms.find((f) => f.id === 'FORM-D-ES')!)).toHaveLength(25);
+  });
 });

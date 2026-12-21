@@ -19,6 +19,7 @@ import { readBlob } from '../documents/storage.js';
 import { notify } from '../messaging/notify.js';
 import { blank, editionChecks, storeBlank, storedBlanks } from './blanks.js';
 import { ab133Criteria, loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
+import { fromCarePlan } from './careplan.js';
 import { internal } from './internal.js';
 import { recordConsent } from '../clinical/consents.js';
 import { formDef, formSet, groups, needsSignedCopy, type Control, type FormDef, type FormSet } from './maps.js';
@@ -305,6 +306,24 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
   return view(ctx, id);
 }
 
+/** Brings the member's care plan onto the plan's care plan form: each goal into the first free row of its area. What
+ *  staff already typed stays. Returns what was placed and what did not fit. */
+export async function bringInCarePlan(ctx: Ctx, id: string) {
+  need(ctx, 'edit');
+  const { record, set, form, subject } = await load(ctx, id);
+  if (record.status !== 'draft') throw conflict('This form is final. Make a correction to change it.');
+  if (form.kind !== 'care_plan' || /DII/.test(form.id)) throw badRequest('The care plan is brought in on the care plan form (Form D).');
+  if (!subject.member) throw badRequest('This form has no member.');
+  if (!ctx.can('care_plan.view')) throw forbidden('Your role cannot see care plans.');
+  const before = entriesOf(record);
+  let brought;
+  try { brought = await fromCarePlan(ctx.agency.id, String(subject.member.id), form, before, await limits(set, form)); }
+  catch (e) { throw conflict((e as Error).message); }
+  if (!brought.plan) throw badRequest('The member has no care plan to bring in yet. Build the goals with the member first.');
+  if (brought.placed) await updateRecord(ctx, 'plan_form', id, internal({ entries: { ...before, text: { ...before.text, ...brought.text }, checks: { ...before.checks, ...brought.checks } }, ...ties(subject, record) }), { reason: `Goals brought in from care plan ${brought.plan.number}` });
+  return { placed: brought.placed, kept: brought.kept, left: brought.left, plan: brought.plan, form: await view(ctx, id) };
+}
+
 /** The filled PDF: made now for a draft, the stored final copy otherwise. */
 export async function pdf(ctx: Ctx, id: string): Promise<{ bytes: Uint8Array; name: string; mime: string }> {
   const { record, set, form, subject } = await load(ctx, id);
@@ -425,6 +444,11 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
     authorization_id: form.needsAuth ? subject.authorization?.id ?? null : record.authorization_id ?? null,
     record_values: { values: state.values, controls: state.controls.map((c) => ({ ...c, mode: c.mode === 'never' ? 'never' : 'record', fix: undefined, why: undefined })), generatedSha256: generatedSha, acceptedMissing: hasSignature && missing.length ? missing.map((t) => t.label) : [] },
   }));
+  // The case's own dates follow the signed form: the assessment is complete when its form is final, and so is the care plan.
+  if (subject.episode && !record.correction_of_id) {
+    const field = form.kind === 'assessment' ? 'assessment_done' : form.kind === 'care_plan' && !/DII/.test(form.id) ? 'care_plan_done' : null;
+    if (field && !subject.episode[field]) await engineUpdate(ctx, 'episode', String(subject.episode.id), { [field]: subject.today }, { system: true, reason: `${form.title} finalized` });
+  }
   // The version this corrects stops being the current one only now, when its replacement is final.
   if (record.correction_of_id) await updateRecord(ctx, 'plan_form', String(record.correction_of_id), internal({ status: 'superseded' }), { system: true });
   return view(ctx, id);

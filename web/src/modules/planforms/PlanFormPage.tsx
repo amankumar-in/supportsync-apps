@@ -15,7 +15,7 @@ import { errorText, fetchBytes, saveBytes, uploadFile } from '../documents/api';
 import { PdfPages, type PageInfo } from '../documents/PdfPages';
 import '../../styles/documents.css';
 import '../../styles/planforms.css';
-import { acknowledgeForm, cancelForm, correctForm, finalizeForm, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
+import { acknowledgeForm, bringInCarePlan, cancelForm, correctForm, finalizeForm, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
 
 type Dialog = null | 'finalize' | 'send' | 'confirm' | 'correct' | 'cancel';
 const clean = (label: string) => label.replace(/\*/g, '').replace(/:\s*$/, '').trim();
@@ -48,6 +48,8 @@ export function PlanFormPage() {
   const [focus, setFocus] = useState<string | null>(null);
   const [form] = Form.useForm();
   const [signed, setSigned] = useState<{ id: string; name: string } | null>(null);
+  // Text boxes keep their own typing; after values are placed from elsewhere they are drawn afresh.
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     if (!v) return;
@@ -115,9 +117,10 @@ export function PlanFormPage() {
     }
     if (c.mode === 'entry' && editable) {
       const limit = v?.limits[c.name];
+      const fresh = `${c.key}-${version}`;
       const common = { 'data-control': c.key, 'aria-label': name, defaultValue: c.text ?? '', maxLength: limit?.maxLength, className: `pf-box pf-input${on}`,
         onChange: (event: { target: { value: string } }) => { text.current[c.name] = event.target.value; pending.current.text[c.name] = event.target.value; queue(); }, onBlur: () => void flush() };
-      return <foreignObject key={c.key} {...box}>{limit?.multiline || c.h > 34 ? <textarea {...common} /> : <input type="text" autoComplete="off" {...common} />}</foreignObject>;
+      return <foreignObject key={c.key} {...box}>{limit?.multiline || c.h > 34 ? <textarea key={fresh} {...common} /> : <input key={fresh} type="text" autoComplete="off" {...common} />}</foreignObject>;
     }
     const missing = needed.has(c.key);
     return (
@@ -127,7 +130,7 @@ export function PlanFormPage() {
         </Tooltip>
       </foreignObject>
     );
-  }), [byPage, checks, editable, flush, focus, needed, queue, v?.limits]);
+  }), [byPage, checks, editable, flush, focus, needed, queue, v?.limits, version]);
 
   if (q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 14 }} /></div>;
   if (q.error || !v) return <div className="ss-page"><Alert type="error" showIcon title="This form could not be opened." description={errorText(q.error)} action={<Button onClick={() => navigate(-1)}>Go back</Button>} /></div>;
@@ -161,6 +164,18 @@ export function PlanFormPage() {
       else window.open(URL.createObjectURL(new Blob([file.data], { type: 'application/pdf' })), '_blank', 'noopener');
     } catch (e) { setProblem(errorText(e)); }
   };
+  // Goals already on the member's care plan are placed in the form's rows by area, so they are not typed twice.
+  const bring = async () => {
+    if (!(await flush())) return;
+    setBusy(true); setProblem(null);
+    try {
+      const r = await bringInCarePlan(id);
+      set(r.form); setVersion((n) => n + 1);
+      if (r.left.length) setProblem(`${r.placed} ${r.placed === 1 ? 'goal was' : 'goals were'} placed. ${r.left.length === 1 ? 'One did' : `${r.left.length} did`} not fit: ${r.left.map((x) => `“${x.goal}” (${x.why})`).join(' ')}`);
+      else void message.success(r.placed ? `${r.placed} ${r.placed === 1 ? 'goal' : 'goals'} brought in from care plan ${r.plan?.number ?? ''}. Check each row.` : 'Every goal on the care plan is already on the form.');
+    } catch (e) { setProblem(errorText(e)); }
+    finally { setBusy(false); }
+  };
   const open = async (next: Dialog) => { if (await flush()) { setProblem(null); setDialog(next); } };
 
   return (
@@ -179,6 +194,7 @@ export function PlanFormPage() {
         <Space wrap>
           <Button icon={<PrinterOutlined />} onClick={() => void openCopy(false)}>{v.status === 'draft' ? 'Review or print' : 'Open the final copy'}</Button>
           <Button onClick={() => void openCopy(true)}>Download</Button>
+          {v.status === 'draft' && v.can.edit && v.form.kind === 'care_plan' && !/DII/.test(v.form.id) && <Button loading={busy} onClick={() => void bring()}>Bring in the care plan</Button>}
           {v.status === 'draft' && v.can.edit && <Button danger onClick={() => void open('cancel')}>Cancel draft</Button>}
           {v.status === 'draft' && v.can.edit && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records disagree. Correct them first.' : blockedByMissing ? `Complete the ${v.todo.length === 1 ? 'item' : `${v.todo.length} items`} still needed first.` : '')}><Button type="primary" icon={<FileDoneOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0 || blockedByMissing} onClick={() => void open('finalize')}>Finalize</Button></Tooltip>}
           {v.status === 'finalized' && v.can.act && !onFile && <Button type="primary" icon={<SendOutlined />} onClick={() => void open('send')}>Record sending</Button>}
