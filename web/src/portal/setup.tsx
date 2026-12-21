@@ -1,0 +1,77 @@
+// Getting in: setting the account up from an invitation link, and signing in afterwards.
+import { useQuery } from '@tanstack/react-query';
+import { Alert, Button, Checkbox, Form, Input, Result, Select, Skeleton, Typography } from 'antd';
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { papi, PortalError } from './api';
+import { usePortal } from './context';
+import type { Lang } from './strings';
+
+function Frame({ title, intro, children }: { title: string; intro?: string; children: React.ReactNode }) {
+  const { lang, setLang, t } = usePortal();
+  return (
+    <div className="pt-gate">
+      <div className="pt-gate-card">
+        <div className="pt-gate-lang"><Select size="small" value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} /></div>
+        <Typography.Title level={2}>{title}</Typography.Title>
+        {intro && <Typography.Paragraph className="pt-lead">{intro}</Typography.Paragraph>}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function StartPage() {
+  const { token = '' } = useParams();
+  const { t, lang } = usePortal();
+  const state = useQuery({ queryKey: ['portal-invite', token], queryFn: () => papi<{ ok: boolean; kind: string; needs_date_of_birth: boolean; needs_email: boolean; min_password: number }>(`/api/portal/invite/${token}`) });
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  if (state.isLoading) return <Frame title={t.setUp}><Skeleton active /></Frame>;
+  if (state.error) return <Frame title={t.setUp}><Result status="info" title={(state.error as PortalError).message || t.linkDead} /></Frame>;
+  if (done) return <Frame title={t.setUp}><Result status="success" title={t.setUpDone} extra={<Link to="/my/sign-in"><Button type="primary" size="large">{t.signIn}</Button></Link>} /></Frame>;
+  const submit = async (values: { email?: string; dob?: string; password: string; terms: boolean }) => {
+    setBusy(true); setProblem(null);
+    try { await papi(`/api/portal/invite/${token}`, { json: { password: values.password, email: values.email ?? null, date_of_birth: values.dob ?? null, lang, accept_terms: values.terms === true } }); setDone(true); }
+    catch (e) { const error = e as PortalError; setProblem(error.status === 0 ? t.offline : error.message || t.problem); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Frame title={t.setUp} intro={t.setUpIntro}>
+      {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
+      <Form layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
+        {state.data!.needs_email && <Form.Item name="email" label={t.email} rules={[{ required: true, type: 'email', message: t.email }]}><Input type="email" autoComplete="email" /></Form.Item>}
+        {state.data!.needs_date_of_birth && <Form.Item name="dob" label={t.dob} extra={t.dobWhy} rules={[{ required: true, message: t.dob }]}><Input type="date" autoComplete="bday" /></Form.Item>}
+        <Form.Item name="password" label={t.newPassword} extra={t.passwordRule} rules={[{ required: true, min: state.data!.min_password, message: t.passwordRule }]}><Input.Password autoComplete="new-password" /></Form.Item>
+        <Form.Item name="terms" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error(t.terms))) }]}><Checkbox>{t.terms}</Checkbox></Form.Item>
+        <Button type="primary" htmlType="submit" block loading={busy}>{t.create}</Button>
+      </Form>
+      <Typography.Paragraph className="pt-gate-alt"><Link to="/my/sign-in">{t.haveSignIn}</Link></Typography.Paragraph>
+    </Frame>
+  );
+}
+
+export function SignInPage() {
+  const { t } = usePortal();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const submit = async (values: { email: string; password: string }) => {
+    setBusy(true); setProblem(null);
+    try { await papi('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password } }); navigate('/my'); }
+    catch (e) { const error = e as PortalError; setProblem(error.status === 0 ? t.offline : t.wrongSignIn); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Frame title={t.signIn}>
+      {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
+      <Form layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
+        <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.email }]}><Input type="email" autoComplete="username" /></Form.Item>
+        <Form.Item name="password" label={t.password} rules={[{ required: true, message: t.password }]}><Input.Password autoComplete="current-password" /></Form.Item>
+        <Button type="primary" htmlType="submit" block loading={busy}>{t.signIn}</Button>
+      </Form>
+      <Typography.Paragraph className="pt-gate-alt"><Link to="/forgot-password">{t.forgot}</Link></Typography.Paragraph>
+    </Frame>
+  );
+}

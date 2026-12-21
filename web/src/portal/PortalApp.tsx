@@ -1,3 +1,113 @@
+// The member app (/my): what a member, or someone helping them, sees on their own phone or computer. One calm column,
+// large type, English or Spanish, a "leave quickly" button on every screen, and nothing that names a diagnosis in a
+// title or a notification. Precedents: MyChart (to-dos first, then visits, messages, documents) and the plan's own
+// member portals; the safety behaviors (quick exit, neutral messages) follow domestic-violence service sites.
+import { CalendarOutlined, FileTextOutlined, HeartOutlined, HomeOutlined, LogoutOutlined, MessageOutlined, SettingOutlined } from '@ant-design/icons';
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Button, Result, Select, Skeleton } from 'antd';
+import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, Navigate, NavLink, Route, Routes, useNavigate } from 'react-router';
+import { formatPhone } from '../lib/format';
+import '../styles/portal.css';
+import { acting, papi, PortalError, type Me } from './api';
+import { PortalContext, usePortal } from './context';
+import { AppointmentsPage, CarePlanPage, DocumentsPage, HomePage, MessagesPage, SettingsPage } from './pages';
+import { SignInPage, StartPage } from './setup';
+import { STRINGS, type Lang } from './strings';
+
+const PublicSignPage = lazy(() => import('../modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
+const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true, staleTime: 15_000 } } });
+
+function Shell({ me, children }: { me: Me; children: ReactNode }) {
+  const { t, setLang, lang } = usePortal();
+  const navigate = useNavigate();
+  const queries = useQueryClient();
+  const person = me.acting;
+  const tabs = [
+    { to: '/my', label: t.home, icon: <HomeOutlined />, end: true, show: true },
+    { to: '/my/messages', label: t.messages, icon: <MessageOutlined />, show: Boolean(person?.scopes.includes('messages')) },
+    { to: '/my/appointments', label: t.appointments, icon: <CalendarOutlined />, show: Boolean(person?.scopes.includes('appointments')) },
+    { to: '/my/documents', label: t.tabDocuments, icon: <FileTextOutlined />, show: Boolean(person?.scopes.includes('documents')) },
+    { to: '/my/care-plan', label: t.tabPlan, icon: <HeartOutlined />, show: Boolean(person?.scopes.includes('care_plan')) },
+    { to: '/my/settings', label: t.more, icon: <SettingOutlined />, show: true },
+  ].filter((x) => x.show);
+  const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
+  // Leaving quickly replaces this page in the history, so the Back button does not return to it.
+  const leave = () => { void papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); window.location.replace(me.quick_exit_url || 'https://www.google.com/search?q=weather'); };
+  return (
+    <div className="pt-app">
+      <header className="pt-head">
+        <div className="pt-head-in">
+          <div className="pt-brand"><strong>{me.agency?.name ?? t.appName}</strong>{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
+          <div className="pt-head-actions">
+            <Select size="small" value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />
+            <Button size="small" icon={<LogoutOutlined />} onClick={() => void signOut()}>{t.signOut}</Button>
+            <Button size="small" danger type="primary" onClick={leave}>{t.quickExit}</Button>
+          </div>
+        </div>
+        {me.people.length > 1 && (
+          <div className="pt-head-in pt-people">
+            <label htmlFor="pt-person">{t.switchPerson}</label>
+            <Select id="pt-person" value={person?.member_id} onChange={(id: string) => { acting.set(id); queries.clear(); void queries.invalidateQueries(); navigate('/my'); }} options={me.people.map((p) => ({ value: p.member_id, label: p.self ? `${p.name} (${t.you})` : p.name }))} className="pt-person" />
+          </div>
+        )}
+      </header>
+      <nav className="pt-tabs" aria-label={t.appName}>
+        {tabs.map((tab) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{tab.icon}<span>{tab.label}</span></NavLink>)}
+      </nav>
+      <main className="pt-main">{children}</main>
+      <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}</footer>
+    </div>
+  );
+}
+
+function SignedIn() {
+  const { t, setLang } = usePortal();
+  const me = useQuery({ queryKey: ['portal-me', acting.get()], queryFn: () => papi<Me>('/api/portal/me') });
+  useEffect(() => { if (me.data?.lang && !localStorage.getItem('ss-portal-lang')) setLang(me.data.lang); }, [me.data?.lang, setLang]);
+  if (me.isLoading) return <div className="pt-center"><Skeleton active paragraph={{ rows: 6 }} /></div>;
+  if (me.error) {
+    const error = me.error as PortalError;
+    if (error.status === 401) return <Navigate to="/my/sign-in" replace />;
+    return <div className="pt-center"><Result status="info" title={error.code === 'no_portal_account' ? t.notSetUp : error.message || t.problem} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></div>;
+  }
+  const data = me.data!;
+  if (data.nothing) return <div className="pt-center"><Result status="info" title={data.message ?? t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
+  return (
+    <Shell me={data}>
+      <Routes>
+        <Route index element={<HomePage me={data} />} />
+        <Route path="messages" element={<MessagesPage me={data} />} />
+        <Route path="appointments" element={<AppointmentsPage />} />
+        <Route path="documents" element={<DocumentsPage />} />
+        <Route path="care-plan" element={<CarePlanPage />} />
+        <Route path="settings" element={<SettingsPage me={data} />} />
+        <Route path="*" element={<Navigate to="/my" replace />} />
+      </Routes>
+    </Shell>
+  );
+}
+
 export function PortalApp() {
-  return null;
+  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem('ss-portal-lang') === 'es' || (!localStorage.getItem('ss-portal-lang') && navigator.language.toLowerCase().startsWith('es')) ? 'es' : 'en'));
+  const value = useMemo(() => ({ lang, t: STRINGS[lang], setLang: (next: Lang) => { localStorage.setItem('ss-portal-lang', next); setLangState(next); } }), [lang]);
+  useEffect(() => { document.documentElement.lang = lang; return () => { document.documentElement.lang = 'en'; }; }, [lang]);
+  return (
+    <QueryClientProvider client={client}>
+      <PortalContext.Provider value={value}>
+        <Routes>
+          <Route path="start/:token" element={<StartPage />} />
+          <Route path="sign-in" element={<SignInPage />} />
+          <Route path="sign/:token" element={<PublicSignPage />} />
+          <Route path="*" element={<SignedIn />} />
+        </Routes>
+      </PortalContext.Provider>
+    </QueryClientProvider>
+  );
+}
+
+export function PortalProblem({ error }: { error: unknown }) {
+  const { t } = usePortal();
+  const e = error as PortalError;
+  return <Alert type="info" showIcon title={e?.status === 0 ? t.offline : e?.message || t.problem} />;
 }

@@ -1,0 +1,55 @@
+// The member app talks only to /api/portal. It never sends an agency header: the server works out whose app this is
+// from the sign-in. When a helper helps several people, the chosen person travels in a header.
+import { API_URL } from '../config';
+
+export class PortalError extends Error {
+  status: number; code: string;
+  constructor(status: number, code: string, message: string) { super(message); this.status = status; this.code = code; }
+}
+
+let actingMember: string | null = sessionStorage.getItem('ss-portal-member');
+export const acting = { get: () => actingMember, set: (id: string | null) => { actingMember = id; if (id) sessionStorage.setItem('ss-portal-member', id); else sessionStorage.removeItem('ss-portal-member'); } };
+
+export async function papi<T>(path: string, init: { method?: string; json?: unknown; form?: FormData } = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      credentials: 'include', method: init.method ?? (init.json !== undefined || init.form ? 'POST' : 'GET'),
+      headers: { ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...(actingMember ? { 'x-portal-member': actingMember } : {}) },
+      body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
+    });
+  } catch { throw new PortalError(0, 'offline', ''); }
+  const body = response.status === 204 ? null : await response.json().catch(() => null);
+  if (!response.ok) throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? '');
+  return body as T;
+}
+
+export async function portalDownload(path: string): Promise<void> {
+  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', headers: actingMember ? { 'x-portal-member': actingMember } : {} });
+  if (!response.ok) { const body = await response.json().catch(() => null); throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
+  const header = response.headers.get('content-disposition') ?? '';
+  const name = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1];
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url; link.download = name ? decodeURIComponent(name) : 'document'; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export interface Person { member_id: string; name: string; self: boolean; scopes: string[]; grant_id: string | null }
+export interface Me {
+  signed_in: boolean; nothing: boolean; name: string; message?: string; kind?: 'member' | 'helper'; lang?: 'en' | 'es';
+  agency?: { name: string; phone: string | null; color: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
+  quick_exit_url?: string; response_time_text?: string; is_adult?: boolean | null;
+}
+export interface Todo { id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'review'; title: string; detail: string | null; question: string | null; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; at: string | null } | null }
+export interface ToSign { id: string; source: 'sign'; title: string; due_on: string | null; needs_staff: boolean }
+export interface FormItem { id: string; source: 'form'; title: string; due_on: string | null; can_open: boolean }
+export interface Appointment { id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null; how: string | null; where: string | null; video_link: string | null; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean; can_confirm: boolean; can_ask: boolean }
+export interface Home { todos: Todo[]; waiting: Todo[]; toSign: ToSign[]; forms: FormItem[]; nextAppointment: Appointment | null; appointmentsAvailable: boolean; unread: number }
+export interface Message { id: string; from_team: boolean; name: string; role: string | null; body: string; at: string; unread: boolean }
+export interface Doc { id: string; name: string; signed: boolean; date: string; size: number; is_new: boolean; only_you: boolean }
+export interface CarePlan { available: boolean; shared: boolean; summary?: string | null; in_your_words?: string | null; strengths?: string | null; review_due?: string | null; goals?: Array<{ id: string; goal: string; in_your_words: string | null; status: string | null; target_date: string | null; progress: number | null; actions: Array<{ what: string; who: string | null; how_often: string | null; due: string | null; status: string | null }> }> }
+export interface CareTeam { office: { name: string; phone: string | null } | null; people: Array<{ name: string; role: string | null; phone: string | null; lead: boolean }> }
+export interface Prefs { calls_voicemail: boolean; texts: boolean; email: boolean; mail: boolean; quiet_start: string | null; quiet_end: string | null; app_language: 'en' | 'es'; phone_on_file: string | null; email_on_file: string | null }
+export interface Helper { id: string; name: string; relationship: string | null; can_see_words: string[]; ends_on: string | null }
+export interface RecordsRequest { id: string; want: 'inspect' | 'copies'; format: string | null; status: string; requested_at: string; status_note: string | null }

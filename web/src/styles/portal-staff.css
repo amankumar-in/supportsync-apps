@@ -1,0 +1,26 @@
+/* The "Member app" tab on a member's record. */
+.ps-tab { display: grid; gap: 12px; }
+.ps-card { display: grid; gap: 10px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 14px 16px; }
+.ps-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ps-head h5.ant-typography { margin: 0; }
+.ps-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.ps-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ps-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.ps-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+.ps-main { min-width: 0; }
+.ps-block { display: block; }
+.ps-answer { margin-top: 4px; padding: 6px 8px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius); }
+.ps-link { word-break: break-all; }
+.ps-alert { margin-bottom: 12px; }
+.ps-choices { display: grid; gap: 8px; }
+.ps-wide { width: 100%; }
+.ps-thread { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 10px; max-height: 50vh; overflow: auto; }
+.ps-thread li { display: grid; gap: 2px; max-width: 85%; }
+.ps-thread li.is-out { justify-self: end; text-align: right; }
+.ps-bubble { padding: 8px 12px; border-radius: 12px; background: var(--ant-color-fill-tertiary); white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
+.ps-thread li.is-out .ps-bubble { background: var(--ant-color-primary-bg); }
+.ps-meta { font-size: 12px; }
+.ps-reply { display: grid; gap: 8px; justify-items: end; }
+.ps-reply textarea { width: 100%; }
+.ps-preview li { display: grid; }
+@media (max-width: 767px) { .ps-list li { flex-direction: column; } .ps-actions { justify-content: flex-start; } }
