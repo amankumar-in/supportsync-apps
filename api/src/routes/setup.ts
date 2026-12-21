@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { myWork } from '../modules/casework/my-work.js';
 import { recheckWhere } from '../modules/billing/lines.js';
 import { endAllSessions, IDLE_MINUTES, liveSessions, MAX_HOURS, resetTwoStep } from '../auth/sessions.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
@@ -507,6 +508,12 @@ export async function setupRoutes(app: FastifyInstance) {
   });
 
   // ----- A member's whole story (Overview tab) -----
+  /** My Work: what to do now, for the signed-in person (CM-S01). */
+  app.get('/api/home/my-work', async (request) => {
+    const ctx = await requireMember(request);
+    return myWork(ctx);
+  });
+
   app.get<{ Params: { id: string }; Querystring: { before?: string; objects?: string } }>('/api/members/:id/timeline', async (request) => {
     const ctx = await requireMember(request);
     if (!isUuid(request.params.id)) throw notFound('Member');
