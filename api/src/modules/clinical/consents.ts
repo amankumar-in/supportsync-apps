@@ -186,3 +186,10 @@ export async function consentUpkeep(ctx: Ctx): Promise<{ reminders: number; stat
   }
   return { reminders, statusChanges };
 }
+
+/** Whether a consent of one type is in force for a member today. Used by video and phone visits before they start. */
+export async function consentInForce(agencyId: string, memberId: string, type: string, today: string, reminderDays = 30): Promise<{ id: string; signedOn: string | null; method: string | null } | null> {
+  const rows = await query<Row>(`select * from o_consent where agency_id = $1 and member_id = $2 and type = $3 and deleted_at is null order by signed_on desc nulls last, created_at desc`, [agencyId, memberId, type]);
+  const live = rows.find((row) => ['active', 'expiring'].includes(consentStatus(facts(row), today, reminderDays)));
+  return live ? { id: String(live.id), signedOn: toDay(live.signed_on), method: (live.method as string | null) ?? null } : null;
+}

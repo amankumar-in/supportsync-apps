@@ -39,7 +39,7 @@ async function staffNames(agencyId: string, ids: Array<string | null | undefined
 
 export interface PortalAppointment {
   id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null;
-  how: string | null; where: string | null; video_link: string | null; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
+  how: string | null; where: string | null; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
   can_confirm: boolean; can_ask: boolean;
 }
 
@@ -69,7 +69,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           with_name: person?.first ?? null, with_role: person?.title ?? null,
           // The kind of visit is shown to the member only. A helper sees "Appointment".
           kind_name: view.self && row.appointment_type_id ? typeName.get(row.appointment_type_id) ?? null : null,
-          how: row.location_type, where: (row.address as string | null) || null, video_link: video && !past ? (row.telehealth_url as string | null) || null : null,
+          how: row.location_type, where: (row.address as string | null) || null, video_link: video && !past ? (row.telehealth_url as string | null) || null : null, video_here: video && !past && !row.telehealth_url && Boolean(row.telehealth_room),
           response: row.confirmation_status === 'confirmed' || row.status === 'confirmed' ? 'confirmed' : row.confirmation_status === 'declined' ? 'declined' : 'no_reply',
           waiting_for_approval: row.status === 'requested', past,
           can_confirm: !past && oneOff && row.status === 'scheduled', can_ask: !past,
@@ -87,6 +87,15 @@ async function appointmentFor(view: View, id: string): Promise<{ row: EventRow; 
   const memberIds = Array.isArray(row?.member_ids) ? (row!.member_ids as string[]) : [];
   if (!row || row.kind !== 'appointment' || (row.member_id !== view.member.id && !memberIds.includes(view.member.id))) throw neutral();
   return { row, occurrence };
+}
+/** Joins the video visit for the member's own appointment, from the member app, with no second sign-in. A helper joins under their own name, shown as a helper. */
+export async function joinVisit(view: View, id: string, userAgent?: string | null) {
+  noPreview(view);
+  const { row } = await appointmentFor(view, id);
+  const { portalJoin } = await import('../visits/service.js');
+  const name = view.self ? `${String(view.member.preferred_name || view.member.first_name)} ${String(view.member.last_name)}` : view.actorName;
+  const seat = await portalJoin(view.agency, { eventRef: id, memberId: view.member.id, accountId: view.account!.id, name, guestRole: view.self ? null : 'Helper', language: null }, userAgent);
+  return { ...seat, room: row.telehealth_room as string };
 }
 const whenText = (view: View, at: Date) => new Intl.DateTimeFormat('en-US', { timeZone: view.agency.timezone, dateStyle: 'full', timeStyle: 'short' }).format(at);
 

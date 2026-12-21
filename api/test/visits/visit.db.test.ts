@@ -1,0 +1,282 @@
+// Video visits against a real database and a real live-room connection: one visit per appointment, the join window,
+// the waiting room, admit and remove, lock and passcode, guest links, coming back after a drop, the start-of-visit
+// checks, the outcome and the log. Everyone here is fictional.
+//   TEST_DATABASE_URL=postgres://localhost:5432/supportsync_test_main npx vitest run test/visits
+import Fastify, { type FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { WebSocket } from 'ws';
+import type { Ctx } from '../../src/lib/context.js';
+
+const url = process.env.TEST_DATABASE_URL;
+const LA = 'America/Los_Angeles';
+
+describe.skipIf(!url)('video visits', () => {
+  let db: typeof import('../../src/db/client.js');
+  let engine: typeof import('../../src/platform/engine.js');
+  let clock: typeof import('../../src/lib/clock.js');
+  let actions: typeof import('../../src/modules/scheduling/actions.js');
+  let visits: typeof import('../../src/modules/visits/service.js');
+  let app: FastifyInstance;
+  let admin: Ctx; let ana: Ctx; let ben: Ctx; let outsider: Ctx;
+  let memberId: string;
+
+  const setNow = (iso: string) => clock.setClockOffset(new Date(iso).getTime() - Date.now());
+  /** One side of the live room, with everything it was sent. */
+  const connect = async (ticket: string) => {
+    const got: Array<Record<string, any>> = [];
+    const ws: WebSocket = await app.injectWS(`/api/visits/live?ticket=${ticket}`);
+    ws.on('message', (data) => got.push(JSON.parse(data.toString())));
+    const until = async (test: (m: Record<string, any>) => boolean, ms = 4000) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) { const hit = got.find(test); if (hit) return hit; await new Promise((r) => setTimeout(r, 15)); }
+      throw new Error(`No such message. Got: ${got.map((m) => m.t).join(', ')}`);
+    };
+    return { ws, got, until, send: (m: Record<string, unknown>) => ws.send(JSON.stringify(m)), close: () => ws.terminate() };
+  };
+  const video = async (ctx: Ctx, startIso: string, extra: Record<string, unknown> = {}) => {
+    const start = new Date(startIso); const end = new Date(start.getTime() + 30 * 60_000);
+    const made = await actions.createEvent(ctx, { title: 'Check-in', kind: 'appointment', member_id: memberId, staff_id: ctx.user.id, start_at: start.toISOString(), end_at: end.toISOString(), location_type: 'telehealth', ...extra });
+    return String(made.event!.id);
+  };
+  const roomOf = async (eventId: string) => (await db.query<{ telehealth_room: string }>(`select telehealth_room from o_calendar_event where id = $1`, [eventId]))[0]!.telehealth_room;
+  const kinds = async (visitId: string) => (await db.query<{ kind: string }>(`select kind from visit_log where visit_id = $1 order by at, id`, [visitId])).map((r) => r.kind);
+
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', PUBLIC_WEB_URL: 'https://app.example.test', CALENDAR_TOKEN_KEY: 'zztest-only-calendar-token-key-0123456789' });
+    await import('../../src/objects/index.js');
+    db = await import('../../src/db/client.js');
+    engine = await import('../../src/platform/engine.js');
+    clock = await import('../../src/lib/clock.js');
+    const { runMigrations } = await import('../../src/db/migrate.js');
+    const { syncObjectTables } = await import('../../src/platform/ddl.js');
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    const { ensureSchedulingTables } = await import('../../src/modules/scheduling/tables.js');
+    visits = await import('../../src/modules/visits/service.js');
+    await runMigrations(); await syncObjectTables(); await ensureSchedulingTables();
+    actions = await import('../../src/modules/scheduling/actions.js');
+    const access = await import('../../src/modules/scheduling/access.js');
+    const build = async (label: string) => {
+      const slug = `zztest-visit-${label}-${Date.now()}`;
+      const agency = await createAgency({ name: `ZZTEST Visit Agency ${label}`, slug, timezone: LA });
+      const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
+      return async (name: string, roleKey: string, recordAccess: 'team' | 'all' = 'team'): Promise<Ctx> => {
+        const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[roleKey]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'zztest-Password-1!' });
+        const [role] = await db.query<{ permissions: string[] }>(`select permissions from role where id = $1`, [agency.roles[roleKey]]);
+        const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
+        const permissions = new Set(role!.permissions);
+        const ctx: Ctx = { user: { id, name, email: `${id}@x.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles[roleKey]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[roleKey]!, key: roleKey, name: roleKey, record_access: recordAccess }, permissions, can: (p: string) => permissions.has(p), ip: 'test', userAgent: 'test' };
+        await access.ensurePersonalCalendar(ctx);
+        return ctx;
+      };
+    };
+    const person = await build('a');
+    admin = await person('Avery Admin', 'agency_admin', 'all'); ana = await person('Ana Ortiz', 'care_manager'); ben = await person('Ben Cho', 'care_manager');
+    outsider = await (await build('b'))('Olive Outsider', 'care_manager');
+    setNow('2027-03-02T17:00:00Z');
+    memberId = (await engine.createRecord(ana, 'member', { first_name: 'Zztest', last_name: 'Rivera', date_of_birth: '1980-01-15', status: 'active', phone: '805-555-0142', ok_text: false, ok_email: false, care_manager_id: ana.user.id }, { system: true })).id;
+    app = Fastify();
+    await app.register((await import('@fastify/websocket')).default);
+    await app.register((await import('../../src/routes/visits.js')).visitRoutes);
+    await app.ready();
+  }, 180_000);
+  afterAll(async () => { clock?.setClockOffset(0); await app?.close(); await new Promise((r) => setTimeout(r, 300)); await db?.pool.end(); });
+
+  it('opens one visit per appointment however it is started, and only for a video appointment', async () => {
+    const eventId = await video(ana, '2027-03-02T17:10:00Z');
+    const first = await visits.openForEvent(ana, eventId);
+    expect((await visits.openForEvent(ana, eventId)).id).toBe(first.id);
+    expect((await visits.openForEvent(admin, eventId)).id).toBe(first.id);
+    await expect(visits.openForEvent(outsider, eventId)).rejects.toThrow();
+    const inPerson = await actions.createEvent(ana, { title: 'Home visit', kind: 'appointment', member_id: memberId, staff_id: ana.user.id, start_at: '2027-03-03T17:00:00Z', end_at: '2027-03-03T17:30:00Z', location_type: 'member_home' });
+    await expect(visits.openForEvent(ana, String(inPerson.event!.id))).rejects.toThrow(/not a video visit/);
+    // What the staff screen shows about the member comes from the chart, and the link holds only a random value.
+    const view = await visits.visitView(ana, first.id);
+    expect(view.member).toMatchObject({ name: 'Zztest Rivera', callbackPhone: '+18055550142' });
+    expect(view.join.url).toMatch(/^https:\/\/app\.example\.test\/visit\/[A-Za-z0-9_-]{12,}$/);
+    expect(view.join.url).not.toMatch(/rivera|zztest|check/i);
+    expect(view.checks.consent).toMatchObject({ type: 'telehealth_video', onFile: null });
+    await expect(visits.visitView(outsider, first.id)).rejects.toThrow();
+  });
+
+  it('keeps the link to its window and says nothing about the member', async () => {
+    const eventId = await video(ana, '2027-03-02T19:00:00Z');
+    const room = await roomOf(eventId);
+    const early = await visits.publicInfo(room);
+    expect(early.state).toBe('early');
+    expect(JSON.stringify(early)).not.toMatch(/Rivera|Zztest|Check-in/);
+    expect(early).toMatchObject({ agency: 'ZZTEST Visit Agency a', withName: 'Ana Ortiz', consent: null });
+    await expect(visits.publicJoin(room, { name: 'Zed' })).rejects.toThrow(/not open yet/);
+    setNow('2027-03-02T18:46:00Z');
+    expect((await visits.publicInfo(room)).state).toBe('open');
+    setNow('2027-03-03T19:31:00Z');
+    expect((await visits.publicInfo(room)).state).toBe('expired');
+    await expect(visits.publicJoin(room, { name: 'Zed' })).rejects.toThrow(/expired/);
+    await expect(visits.publicInfo('not-a-real-room-token')).rejects.toThrow(/not valid/);
+    setNow('2027-03-02T17:00:00Z');
+  });
+
+  it('runs the waiting room: people wait unseen, staff let them in or remove them, and the two sides can reach each other', async () => {
+    setNow('2027-03-04T17:00:00Z');
+    const eventId = await video(ana, '2027-03-04T17:05:00Z');
+    const room = await roomOf(eventId);
+    const { id } = await visits.openForEvent(ana, eventId);
+    const memberSeat = await visits.publicJoin(room, { name: 'Zed R.' }, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Mobile Safari/605');
+    const member = await connect(memberSeat.ticket);
+    const hello = await member.until((m) => m.t === 'welcome');
+    expect(hello).toMatchObject({ state: 'waiting', peers: [] });
+    expect(hello.waitingMessage).toMatch(/let you in shortly/);
+    // A second person waiting is never told about the first.
+    const strangerSeat = await visits.publicJoin(room, { name: 'Somebody Else' });
+    const stranger = await connect(strangerSeat.ticket);
+    expect((await stranger.until((m) => m.t === 'welcome')).peers).toEqual([]);
+    expect(JSON.stringify(stranger.got)).not.toMatch(/Zed/);
+
+    const hostSeat = await visits.staffSeat(ana, id, 'Mozilla/5.0 (Macintosh) Chrome/140');
+    expect(hostSeat.role).toBe('host');
+    expect((await visits.staffSeat(ana, id)).seatId).toBe(hostSeat.seatId);
+    const host = await connect(hostSeat.ticket);
+    const hostHello = await host.until((m) => m.t === 'welcome');
+    expect(hostHello.state).toBe('admitted');
+    expect(hostHello.waiting.map((w: { name: string }) => w.name).sort()).toEqual(['Somebody Else', 'Zed R.']);
+
+    // A message to one person in the waiting room reaches only that person.
+    host.send({ t: 'waiting_message', seat: memberSeat.seatId, text: 'I am running about 5 minutes late.' });
+    expect(await member.until((m) => m.t === 'message')).toMatchObject({ text: 'I am running about 5 minutes late.', from: 'Ana Ortiz' });
+    expect(stranger.got.some((m) => m.t === 'message')).toBe(false);
+    // Someone waiting cannot act as a host or reach the room.
+    member.send({ t: 'admit', seat: memberSeat.seatId }); member.send({ t: 'chat', text: 'hello?' });
+
+    host.send({ t: 'admit', seat: memberSeat.seatId });
+    const inNow = await member.until((m) => m.t === 'welcome' && m.state === 'admitted');
+    expect(inNow.peers).toEqual([expect.objectContaining({ id: hostSeat.seatId, name: 'Ana Ortiz', role: 'host' })]);
+    expect(await host.until((m) => m.t === 'peer_joined')).toMatchObject({ peer: { id: memberSeat.seatId, name: 'Zed R.', role: 'member' } });
+    expect(host.got.some((m) => m.t === 'chat')).toBe(false);
+    // The devices find each other through the room; the room passes the message on untouched.
+    member.send({ t: 'signal', to: hostSeat.seatId, data: { description: { type: 'offer', sdp: 'fictional' } } });
+    expect(await host.until((m) => m.t === 'signal')).toMatchObject({ from: memberSeat.seatId, data: { description: { type: 'offer' } } });
+    member.send({ t: 'chat', text: 'Can you hear me?' });
+    expect(await host.until((m) => m.t === 'chat')).toMatchObject({ name: 'Zed R.', text: 'Can you hear me?' });
+    // A weak connection: the switch to audio only is shown to the other side and logged.
+    member.send({ t: 'state', mic: true, cam: false, audioOnly: true, quality: 'poor', reason: 'weak connection' });
+    expect(await host.until((m) => m.t === 'peer_state' && m.audioOnly === true)).toMatchObject({ id: memberSeat.seatId, quality: 'poor' });
+
+    // Removing the stranger from the waiting room: a neutral message, and no way back in on that seat.
+    host.send({ t: 'remove', seat: strangerSeat.seatId });
+    await stranger.until((m) => m.t === 'removed');
+    const again = await connect(strangerSeat.ticket);
+    await again.until((m) => m.t === 'removed');
+    await expect(visits.publicJoin(room, { name: 'x', resume: strangerSeat.ticket })).resolves.toMatchObject({ resumed: false });
+
+    // A dropped connection comes back to the same seat without the waiting room.
+    member.close();
+    await host.until((m) => m.t === 'peer_left');
+    const back = await visits.publicJoin(room, { name: 'ignored', resume: memberSeat.ticket });
+    expect(back).toMatchObject({ resumed: true, seatId: memberSeat.seatId });
+    const member2 = await connect(back.ticket);
+    expect((await member2.until((m) => m.t === 'welcome')).state).toBe('admitted');
+
+    // Locked: a valid link no longer gets anyone in. Passcode: needed once set.
+    await visits.setLock(ana, id, true);
+    await expect(visits.publicJoin(room, { name: 'Late Guest' })).rejects.toThrow(/locked/);
+    await visits.setLock(ana, id, false);
+    await visits.setPasscode(ana, id, 'blue42');
+    expect((await visits.publicInfo(room)).needsPasscode).toBe(true);
+    await expect(visits.publicJoin(room, { name: 'Late Guest' })).rejects.toThrow(/passcode is not right/);
+    await expect(visits.setPasscode(ben, id, 'x')).rejects.toThrow(/Only the staff on this appointment|4 to 12/);
+    await visits.setPasscode(ana, id, null);
+
+    // A guest link names a role, works once, and is logged.
+    const guest = await visits.guestLink(ana, id, 'Interpreter');
+    const g = new URL(guest.url).searchParams.get('g')!;
+    expect(await visits.publicInfo(room, g)).toMatchObject({ guestRole: 'Interpreter' });
+    const guestSeat = await visits.publicJoin(room, { name: 'Ines', guest: g });
+    expect(guestSeat.role).toBe('guest');
+    await expect(visits.publicJoin(room, { name: 'Copy', guest: g })).rejects.toThrow(/already used/);
+    expect((await visits.publicInfo(room, g)).state).toBe('used');
+
+    // Another staff member is never hidden: they wait to be let in and are shown by name.
+    const benSeat = await visits.staffSeat(ben, id);
+    expect(benSeat.role).toBe('staff');
+    const benConn = await connect(benSeat.ticket);
+    expect((await benConn.until((m) => m.t === 'welcome')).state).toBe('waiting');
+    host.send({ t: 'admit_all' });
+    await benConn.until((m) => m.t === 'welcome' && m.state === 'admitted');
+    host.send({ t: 'cohost', seat: benSeat.seatId });
+    await member2.until((m) => m.t === 'peer_role' && m.role === 'host');
+    host.send({ t: 'cohost', seat: memberSeat.seatId });
+
+    // End for everyone.
+    host.send({ t: 'end' });
+    await member2.until((m) => m.t === 'ended');
+    await expect(visits.publicJoin(room, { name: 'After' })).rejects.toThrow(/ended/);
+    const log = await kinds(id);
+    for (const k of ['visit_opened', 'waiting', 'message_to_waiting_room', 'admitted', 'joined', 'audio_only', 'removed_from_waiting_room', 'disconnected', 'rejoined', 'locked', 'unlocked', 'passcode_set', 'guest_invited', 'made_cohost', 'ended_for_everyone']) expect(log, k).toContain(k);
+    const [seat] = await db.query<{ role: string; how: string; device: string }>(`select role, how, device from visit_seat where id = $1`, [memberSeat.seatId]);
+    expect(seat).toEqual({ role: 'member', how: 'audio_only', device: 'Phone, Safari' });
+    // Admits and removals are also in the agency's audit trail.
+    const trail = await db.query<{ action: string }>(`select action from audit_log where agency_id = $1 and record_id = $2`, [ana.agency.id, eventId]);
+    expect(trail.map((t) => t.action)).toEqual(expect.arrayContaining(['visit.admit', 'visit.remove', 'visit.lock', 'visit.guest_invite', 'visit.cohost', 'visit.end']));
+    for (const c of [host, member2, benConn, stranger, again]) c.close();
+  });
+
+  it('records the start-of-visit checks, an outcome a person chooses, and never a charge', async () => {
+    setNow('2027-03-05T17:00:00Z');
+    const eventId = await video(ana, '2027-03-05T17:08:00Z');
+    const { id } = await visits.openForEvent(ana, eventId);
+    await expect(visits.saveChecks(ben, id, { location: { description: 'At home', state: 'CA' } })).rejects.toThrow(/Only the staff on this appointment/);
+    await expect(visits.saveChecks(ana, id, { location: { description: '', state: 'CA' } })).rejects.toThrow(/where the member is/);
+    let v = await visits.saveChecks(ana, id, { identity: { identifiers: ['Full name', 'Date of birth', 'Not on the list'] }, location: { description: 'Visiting family in Reno', state: 'nv' }, callback: { phone: '805-555-0142', confirmed: true } });
+    expect(v.checks.identity.done).toMatchObject({ identifiers: ['Full name', 'Date of birth'], byName: 'Ana Ortiz' });
+    expect(v.checks.location).toMatchObject({ state: 'NV' });
+    expect(v.log.find((l) => l.kind === 'location_confirmed')!.detail).toMatchObject({ outsideCalifornia: true });
+    // An agency that asks for two identifiers gets two.
+    await db.query(`update agency set settings = jsonb_set(settings, '{visits}', '{"identifiersRequired": 2}'::jsonb) where id = $1`, [ana.agency.id]);
+    const strict: Ctx = { ...ana, agency: { ...ana.agency, settings: { ...ana.agency.settings, visits: { identifiersRequired: 2 } } } };
+    await expect(visits.saveChecks(strict, id, { identity: { identifiers: ['Full name'] } })).rejects.toThrow(/asks for 2 ways/);
+    await db.query(`update agency set settings = settings - 'visits' where id = $1`, [ana.agency.id]);
+    // Video to phone: logged with the time, and the consent that applies changes with it.
+    v = await visits.setModality(ana, id, 'audio_only');
+    expect(v.checks.consent.type).toBe('telehealth_audio');
+    v = await visits.logFallback(ana, id, { what: 'called_callback_number', note: 'Video froze; finished by phone.' });
+    const charges = async () => Number((await db.query<{ n: string }>(`select count(*) as n from o_service_line where agency_id = $1`, [ana.agency.id]))[0]!.n);
+    const before = await charges();
+    v = await visits.setOutcome(ana, id, { outcome: 'no_show' });
+    expect(v.outcome).toMatchObject({ value: 'no_show', label: 'No-show', by: 'Ana Ortiz' });
+    expect(v.status).toBe('ended');
+    await expect(visits.setOutcome(ana, id, { outcome: 'completed' })).rejects.toThrow(/Say why it is being changed/);
+    v = await visits.setOutcome(ana, id, { outcome: 'completed', note: 'Member joined by phone ten minutes late.' });
+    expect(await charges()).toBe(before);
+    // The log is corrected by adding to it.
+    const entry = v.log.find((l) => l.kind === 'location_confirmed')!;
+    v = await visits.correctLog(ana, id, { entryId: Number(entry.id), reason: 'Typed the wrong city', correction: 'The member was in Sparks, NV.' });
+    expect(v.log.filter((l) => l.kind === 'location_confirmed')).toHaveLength(1);
+    expect(v.log.at(-1)).toMatchObject({ kind: 'correction', correction_of: entry.id });
+    expect(v.log.map((l) => l.kind)).toEqual(expect.arrayContaining(['identity_confirmed', 'callback_confirmed', 'modality_changed', 'fallback', 'outcome_set', 'outcome_changed']));
+  });
+
+  it('sends the link only when the member’s contact rules allow it', async () => {
+    setNow('2027-03-08T17:00:00Z');
+    const eventId = await video(ana, '2027-03-08T17:12:00Z');
+    const { id } = await visits.openForEvent(ana, eventId);
+    await expect(visits.sendInvite(ana, id, 'sms')).rejects.toThrow(/was not sent by text/);
+    expect(await kinds(id)).toContain('invite_refused');
+    expect(await db.query(`select 1 from outbox_message where agency_id = $1 and kind = 'visit_invite'`, [ana.agency.id])).toHaveLength(0);
+  });
+
+  it('lists today’s video visits with who is waiting, for the people who may see them', async () => {
+    setNow('2027-03-09T17:00:00Z');
+    const eventId = await video(ana, '2027-03-09T17:14:00Z');
+    const room = await roomOf(eventId);
+    const seat = await visits.publicJoin(room, { name: 'Zed R.' });
+    const c = await connect(seat.ticket); await c.until((m) => m.t === 'welcome');
+    const mine = (await visits.queue(ana)).visits.find((x) => x.eventRef === eventId)!;
+    expect(mine).toMatchObject({ mine: true, memberName: 'Zztest Rivera', window: 'open', status: 'not_started' });
+    expect((mine.waiting as Array<{ name: string }>).map((w) => w.name)).toEqual(['Zed R.']);
+    expect((await visits.queue(outsider)).visits).toHaveLength(0);
+    // The appointment's staff are told someone is waiting, with no health detail in the notification.
+    const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where agency_id = $1 and user_id = $2 order by created_at desc limit 1`, [ana.agency.id, ana.user.id]);
+    expect(`${note?.title} ${note?.body}`).toMatch(/Someone is waiting for a video visit/);
+    expect(`${note?.title} ${note?.body}`).not.toMatch(/Rivera|Zed/);
+    c.close();
+  });
+});

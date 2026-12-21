@@ -41,7 +41,7 @@ export function toIcsEvent(row: EventRow, agencyTz: string, options: { minimal?:
     rrule: options.recurrenceId || options.start ? null : row.rrule, exdates: options.recurrenceId || options.start ? [] : row.exdates ?? [],
     recurrenceId: options.recurrenceId ?? null, status: cancelled ? 'CANCELLED' : row.status === 'requested' ? 'TENTATIVE' : 'CONFIRMED',
     transparent: row.show_as === 'free', private: row.visibility === 'private', sequence: Number(row.sequence ?? 0), updatedAt: row.updated_at, createdAt: row.created_at,
-    url: options.minimal ? null : (row.telehealth_url as string | null) ?? null, organizer: options.organizer ?? null, attendees: options.attendees ?? [],
+    url: options.minimal ? null : (row.telehealth_url as string | null) ?? (row.location_type === 'telehealth' && row.telehealth_room ? `${publicBaseUrl()}/visit/${String(row.telehealth_room)}` : null), organizer: options.organizer ?? null, attendees: options.attendees ?? [],
   };
 }
 

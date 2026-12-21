@@ -1,0 +1,27 @@
+// Video visits. One visit per appointment occurrence. A seat is one person's place in a visit; the log is the
+// permanent record of who joined, how and when, and of every host action. The log is only ever added to.
+import { registerDdl } from '../../platform/ddl.js';
+
+registerDdl(
+  `create table if not exists video_visit (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null, event_id uuid not null, occurrence text not null default '', room text not null,
+     member_id uuid, episode_id uuid, host_id text, status text not null default 'not_started', modality text not null default 'video',
+     locked boolean not null default false, passcode_hash text, started_at timestamptz, ended_at timestamptz, ended_by text,
+     outcome text, outcome_by text, outcome_at timestamptz, outcome_note text,
+     identity_check jsonb, location_check jsonb, callback_check jsonb, consent_check jsonb, late_prompt_at timestamptz,
+     created_at timestamptz not null default now(), unique (agency_id, event_id, occurrence))`,
+  `create index if not exists video_visit_room_idx on video_visit (room)`,
+  `create table if not exists visit_seat (
+     id uuid primary key default gen_random_uuid(), visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null,
+     ticket text not null unique, role text not null, user_id text, portal_account_id uuid, name text not null, guest_role text, language text,
+     state text not null default 'waiting', how text not null default 'video', device text, consent jsonb,
+     joined_at timestamptz not null default now(), admitted_at timestamptz, left_at timestamptz, last_seen_at timestamptz, removed_at timestamptz)`,
+  `create index if not exists visit_seat_visit_idx on visit_seat (visit_id)`,
+  `create table if not exists visit_guest_link (
+     token text primary key, visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, role_label text not null,
+     created_by text not null, created_at timestamptz not null default now(), expires_at timestamptz not null, used_at timestamptz, seat_id uuid)`,
+  `create table if not exists visit_log (
+     id bigserial primary key, visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, at timestamptz not null,
+     kind text not null, seat_id uuid, label text, role text, user_id text, how text, device text, detail jsonb, correction_of bigint)`,
+  `create index if not exists visit_log_visit_idx on visit_log (visit_id, at)`,
+);

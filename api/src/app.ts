@@ -1,6 +1,7 @@
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
+import websocket from '@fastify/websocket';
 import { fromNodeHeaders } from 'better-auth/node';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { ZodError } from 'zod';
@@ -39,6 +40,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     maxAge: 86400,
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
+  // The live room of a video visit. Messages are small: they only help two devices find each other.
+  await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
