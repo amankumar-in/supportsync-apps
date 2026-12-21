@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Builds docs/ehr-flow.md: the whole EHR as one flow, from the research workflow dataset.
+
+Every step of the 14-phase ECM lifecycle is listed with who does it, the screen it happens on (the research screen
+and the product route), the data it takes in and passes on, the next steps, and the module that owns it. The step IDs
+are the same IDs the product's workflow template uses (api/src/modules/workflow/templates/cencal-ecm.json), so a
+step here is a step a running case goes through.
+
+Run:  python3 docs/scripts/build_ehr_flow.py [path/to/workflow_steps.json]
+The dataset lives in the private research checkout (research/SupportSync_Workflow_Visual/workflow_steps.json). The
+customer's name is replaced with "the agency" so the public repository carries no customer names.
+"""
+import json
+import re
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent / 'research' / 'SupportSync_Workflow_Visual' / 'workflow_steps.json'
+OUT = ROOT / 'docs' / 'ehr-flow.md'
+
+
+def scrub(text):
+    if not isinstance(text, str):
+        return text
+    text = re.sub(r'\bSOS,? dba Chesed Community Care Services\b', 'the agency', text)
+    text = text.replace('Chesed Community Care Services', 'the agency')
+    text = re.sub(r"\bSOS's\b", "the agency's", text)
+    text = re.sub(r'\bSOS staff\b', 'Agency staff', text)
+    text = re.sub(r'\bSOS\b', 'the agency', text)
+    text = re.sub(r'(^|[.:;!?]\s+)the agency', lambda m: m.group(1) + 'The agency', text)
+    return text
+
+
+# Modules of the one product. Every step and every screen belongs to exactly one.
+MODULES = {
+    'exchange': ('Health plan files', 'Member files in, return files and outreach trackers out (api/src/modules/exchange, /exchange)'),
+    'intake': ('Referrals and intake', 'Referral inbox, entry, identity, Population of Focus, eligibility, assignment (/o/referral, /eligibility)'),
+    'case': ('Members and cases', 'Member record, episode (case), caseload, outreach, authorizations, closing (/o/member, /o/episode, /o/authorization)'),
+    'clinical': ('Clinical', 'Consent, assessment and screening, care plan, notes, review and co-sign, transitions (/notes, /forms, /care-plans, /supervision)'),
+    'scheduling': ('Calendar', 'Visits and contacts on the calendar, day sheet, reminders (/calendar)'),
+    'documents': ('Documents and signing', 'Files, signature requests, ASCMI and consent forms (/documents)'),
+    'work': ('Work and tasks', 'My Work, Tasks, clocks, supervisor dashboard, workflow engine (/, /tasks, /setup/workflows)'),
+    'billing': ('Billing', 'Charges, claims, 837P, acknowledgments, remittances, denials, overpayments, month-end (/billing)'),
+    'referrals_out': ('Closed-loop referrals', 'Referrals to other services and their loop status (/referrals-out)'),
+    'messaging': ('Inbox', 'Secure messages, texts, email, member contact (/inbox)'),
+    'setup': ('Setup', 'Program settings, payer setups, roles, rules (/setup, /admin)'),
+    'external': ('Outside the product', 'Done by the health plan, DHCS or the member outside SupportSync; the product records what comes back'),
+}
+
+# Research screen -> (module, product route, state today). State comes from docs/requirements/screen-precedents.md.
+SCREENS = {
+    'CM-S01': ('work', '/ (My Work home)', 'Built to research (CM-S01)'),
+    'CM-S02': ('case', '/o/member (list)', 'Generic list; needs the CM-S02 columns'),
+    'CM-S03': ('intake', '/o/referral (list)', 'Generic list; rebuild to CM-S03'),
+    'CM-S04': ('intake', '/o/referral/:id', 'Generic record page; rebuild to CM-S04'),
+    'CM-S05': ('intake', 'Workflow step evidence on the episode', 'Answers recorded as yes/no evidence; no dedicated checklist screen'),
+    'CM-S06': ('case', '/o/member/:id and /o/episode/:id', 'Generic record pages; rebuild to CM-S06'),
+    'CM-S07': ('intake', '/eligibility', 'Single-member form plus batches; needs the coverage worklist'),
+    'CM-S08': ('case', 'Outreach attempts on the episode', 'Record list and form; no quick capture'),
+    'CM-S09': ('case', '/o/authorization', 'Generic list and record'),
+    'CM-S10': ('clinical', 'Consent wizard on the member', 'Built (e-signature or uploaded paper scan)'),
+    'CM-S11': ('clinical', '/forms', 'Form runner; instrument list needs a table'),
+    'CM-S12': ('clinical', '/forms', 'Form runner'),
+    'CM-S13': ('clinical', '/care-plans/:id', 'Built'),
+    'CM-S14': ('clinical', '/notes, /notes/:id', 'Built; counter tiles to replace with tab counts'),
+    'CM-S15': ('work', '/tasks', 'Built (Asana-style My Tasks, queues, workload)'),
+    'CM-S16': ('referrals_out', '/referrals-out', 'Built; counter tiles to remove'),
+    'CM-S17': ('clinical', '/clinical/hospital-follow-ups', 'Built; counter tiles to replace'),
+    'CM-S18': ('case', 'Episode closing', 'Generic stage change; no closing workflow screen'),
+    'CM-S19': ('work', '/ (supervisor home)', 'Built to research (CM-S19)'),
+    'CM-S20': ('clinical', '/supervision', 'Built; needs document beside its evidence checklist'),
+    'CM-S21': ('case', 'Episode activity timeline', 'Activity feed on the record page'),
+    'CM-S25': ('setup', '/setup (programs)', 'Generic setup'),
+    'BL-S01': ('billing', '/billing/charges', 'Built (BL-S01 queue)'),
+    'BL-S02': ('billing', '/billing/claims/:id', 'Built'),
+    'BL-S03': ('billing', '/billing/charges (my fixes)', 'Built as holds with owners'),
+    'BL-S04': ('billing', '/billing/claims/print', 'Built (portal worksheet and CMS-1500)'),
+    'BL-S05': ('billing', '/billing/batches', 'Built'),
+    'BL-S06': ('billing', '/billing/remittances', 'Built'),
+    'BL-S07': ('billing', '/billing/follow-up', 'Built'),
+    'BL-S08': ('billing', '/o/overpayment_case', 'Generic list and record'),
+    'BL-S09': ('billing', '/billing/reports and Executive home', 'Partly built'),
+    'BL-S11': ('billing', '/billing/setup', 'Built (rules, fee schedule, change control)'),
+    'BL-S12': ('billing', '/billing/setup (connections)', 'Built'),
+    'BL-S13': ('billing', '/billing (month-end close)', 'Partly built'),
+    'BL-S15': ('billing', '/billing/claims/:id (history)', 'Built'),
+}
+
+# Where a step has no screen, its phase decides the owner; lanes outside the agency are external.
+PHASE_OWNER = {'p1': 'exchange', 'p2': 'intake', 'p3': 'case', 'p4': 'clinical', 'p5': 'case', 'p6': 'clinical', 'p7': 'clinical',
+               'p8': 'clinical', 'p9': 'referrals_out', 'p10': 'billing', 'p11': 'exchange', 'p12': 'case', 'p13': 'clinical', 'p14': 'case'}
+
+
+# Modules that own no step but every listed step depends on: the step is not done until they work there too.
+SUPPORTS = {
+    'scheduling': ['c_attempt', 'd_first', 'f_assess', 'h_contact'],
+    'messaging': ['c_attempt', 'c_log', 'h_contact'],
+    'documents': ['d_sign', 'e_packet', 'f_assess', 'g_draft', 'n_hand'],
+    'work': ['b_hold', 'c_clock', 'h_tasks', 'h_clock'],
+}
+
+
+# The builder's reading of where each phase stands, to be proved or corrected by each phase's full-flow test.
+PHASE_STATE = {
+    'p1': 'Member file import, validation, matching, additions vs full list: built and tested. Referral by another route: generic form only.',
+    'p2': 'Duplicate match review and eligibility checks exist; Population of Focus and exclusions are workflow answers. The CM-S03 referral inbox and CM-S04 detail are not built.',
+    'p3': 'Outreach attempts, clocks and billing of attempts work. No quick capture; the unable-to-reach path to closure is not wired end to end.',
+    'p4': 'Consent with e-signature or uploaded paper, AB 133 answers, enrollment from the first signed service: built and tested.',
+    'p5': 'Authorizations arrive from the member file; the request packet and denial path are not built.',
+    'p6': 'Forms and scoring run; the instrument list and assessment due clocks need the CM-S11 screen.',
+    'p7': 'Care plan built; review and member signature path to verify.',
+    'p8': 'Notes, co-sign, charges from signed notes and visits on the calendar work; tasks and clocks work.',
+    'p9': 'Referrals out with loop status built; counter tiles to remove.',
+    'p10': 'Charge to claim to 837P to 999/277CA to 835 to deposit works and is tested; denial work to an outcome is unfinished.',
+    'p11': 'Return file and outreach tracker are built and checked; reconciliation with billed services (k_recon) is not built.',
+    'p12': 'Reauthorization clock exists in workflow revision 8; the packet is not built.',
+    'p13': 'Hospital events from the member file and the follow-up list exist; the full transitions path is not verified.',
+    'p14': 'Closing is a stage change; the CM-S18 closing workflow (reason, warm handoff, final return-file row) is not built.',
+}
+
+
+def owner(step):
+    if step['lane'] in ('dhcs', 'cencal', 'member'):
+        return 'external'
+    for screen in (step.get('tech') or {}).get('screens') or []:
+        code = screen.split(' ')[0]
+        if code in SCREENS:
+            return SCREENS[code][0]
+    return PHASE_OWNER[step['phase']]
+
+
+def main():
+    data = json.loads(SOURCE.read_text())
+    steps = data['steps']
+    by_id = {s['id']: s for s in steps}
+    phase_of = {s['id']: s['phase'] for s in steps}
+    phases = {p['id']: p for p in data['phases']}
+    lanes = {l['id']: scrub(l['name']) for l in data['lanes']}
+    nexts, prevs = defaultdict(list), defaultdict(list)
+    for edge in data['edges']:
+        if edge.get('kind') == 'governs':
+            continue
+        nexts[edge['from']].append((edge['to'], edge.get('label')))
+        prevs[edge['to']].append(edge['from'])
+
+    out = []
+    w = out.append
+    w('# SupportSync EHR flow')
+    w('')
+    w('This is the whole product as one flow. A member enters from a health plan file or a referral, is reached, consents, '
+      'is authorized, assessed and planned for, receives services that become notes, charges and claims, is paid for, '
+      'reported back to the plan each month, reauthorized, supported through transitions and finally closed. Every '
+      'module is a part of this flow, not a separate app. **A feature is done only when it works at its step here, '
+      'takes in what the step before it passes on, and hands on what the next step needs.**')
+    w('')
+    w(f"Source: the research workflow dataset ({scrub(data['meta'].get('title', ''))}, version {data['meta'].get('dataset_version', '')}, "
+      f"{data['meta'].get('date', '')}), {len(steps)} steps in {len(phases)} phases. Generated by `docs/scripts/build_ehr_flow.py`; "
+      'edit the generator, not this file. Step IDs are the IDs of the running workflow template '
+      '(`api/src/modules/workflow/templates/cencal-ecm.json`), so each step here is a step a case passes through in the product.')
+    w('')
+    w('Markers: **SIGN** a person signs (software never signs); **TO VERIFY** not confirmed with the plan, so the product '
+      'must not present it as a rule; sources LAW, PLAN (health plan document), SS (SupportSync design choice).')
+    w('')
+    w('## How to build into this flow')
+    w('')
+    w('1. Pick a phase, not a requirement row. Build every step of it that the product owns, at the level of the industry leader for that module.')
+    w('2. At each step, the record named in "Takes in" must already exist from the step before; create it there if it does not. What "Passes on" lists must be written where the next step reads it, not only shown on screen.')
+    w('3. Hand-offs between modules go through records and events (for example `note signed` creates a charge; `MIF applied` creates or updates the member, coverage, authorization and referral), never through a person retyping.')
+    w('4. Test each phase end to end in one test that crosses the modules it touches, with fictional data, then click through it in the browser as each role named on its steps.')
+    w('5. After a phase works, record in `docs/requirements/tracker.csv` which requirements it meets. The tracker records; it does not decide what to build.')
+    w('')
+    w('## Modules')
+    w('')
+    w('| Module | What it covers | Steps owned | Also needed at |')
+    w('| --- | --- | --- | --- |')
+    counts = defaultdict(int)
+    for s in steps:
+        counts[owner(s)] += 1
+    for key, (name, what) in MODULES.items():
+        w(f"| {name} | {what} | {counts.get(key, 0)} | {', '.join('`' + i + '`' for i in SUPPORTS.get(key, [])) or ''} |")
+    w('')
+    w('## Screens on the flow')
+    w('')
+    w('Research screen IDs come from the research appendix A. "State today" is the honest current state, from the screen precedent audit.')
+    w('')
+    w('| Research screen | Module | Product route | State today | Steps |')
+    w('| --- | --- | --- | --- | --- |')
+    screen_steps = defaultdict(list)
+    for s in steps:
+        for screen in (s.get('tech') or {}).get('screens') or []:
+            screen_steps[screen.split(' ')[0]].append(s['id'])
+    names = {}
+    for s in steps:
+        for screen in (s.get('tech') or {}).get('screens') or []:
+            code, _, name = screen.partition(' ')
+            if name:
+                names[code] = name
+    for code in sorted(SCREENS, key=lambda c: (c[:2], int(c.split('S')[1]))):
+        mod, route, state = SCREENS[code]
+        ids = ', '.join(f'`{i}`' for i in screen_steps.get(code, [])) or 'none'
+        w(f'| {code} {names.get(code, "")} | {MODULES[mod][0]} | `{route}` | {state} | {ids} |')
+    w('')
+    w('## Phases at a glance')
+    w('')
+    w('"Where it stands" is the builder\'s current reading; each phase\'s full-flow test proves or corrects it.')
+    w('')
+    w('| Phase | Steps | Owners | Continues to | Where it stands |')
+    w('| --- | --- | --- | --- | --- |')
+    for p in data['phases']:
+        mine = [s for s in steps if s['phase'] == p['id']]
+        owners = sorted({MODULES[owner(s)][0] for s in mine})
+        onward = [b for a, b in data['phase_links'] if a == p['id']]
+        w(f"| {p['n']}. [{scrub(p['title'])}](#phase-{p['n']}) | {len(mine)} | {', '.join(owners)} | {', '.join(str(phases[x]['n']) for x in onward) or 'end'} | {PHASE_STATE.get(p['id'], '')} |")
+    w('')
+
+    for p in data['phases']:
+        w(f"## Phase {p['n']}")
+        w('')
+        w(f"**{scrub(p['title'])}.** {scrub(p['summary'])}")
+        w('')
+        for s in [x for x in steps if x['phase'] == p['id']]:
+            tech = s.get('tech') or {}
+            role = scrub(s.get('role')) or lanes.get(s['lane'], s['lane'])
+            flags = [f for f, on in (('SIGN', s.get('human_signature')), ('TO VERIFY', s.get('to_verify'))) if on]
+            labels = '/'.join(s.get('labels') or [])
+            w(f"### `{s['id']}` {scrub(s['title'])}")
+            w('')
+            w(f"- **Who:** {role}{' (' + scrub(s['who']) + ')' if s.get('who') and s.get('role') else ''}{'  **' + ', '.join(flags) + '**' if flags else ''}{'  Source: ' + labels if labels else ''}")
+            mod = owner(s)
+            screens = tech.get('screens') or []
+            if screens:
+                shown = []
+                for screen in screens:
+                    code = screen.split(' ')[0]
+                    shown.append(f"{screen} → `{SCREENS[code][1]}`" if code in SCREENS else screen)
+                w(f"- **Screen:** {'; '.join(shown)}")
+            helpers = [MODULES[k][0] for k, ids in SUPPORTS.items() if s['id'] in ids and k != mod]
+            w(f"- **Module:** {MODULES[mod][0]}{' (also ' + ', '.join(helpers) + ')' if helpers else ''}")
+            if s.get('what'):
+                w(f"- **What happens:** {scrub(s['what'])}")
+            if s.get('inputs'):
+                w(f"- **Takes in:** {'; '.join(scrub(x) for x in s['inputs'])}")
+            if s.get('outputs'):
+                w(f"- **Passes on:** {'; '.join(scrub(x) for x in s['outputs'])}")
+            if tech.get('entities'):
+                w(f"- **Records:** {', '.join(tech['entities'])}")
+            if tech.get('events'):
+                w(f"- **Events:** {', '.join('`' + e + '`' for e in tech['events'])}")
+            if s.get('timing'):
+                w(f"- **Clock:** {'; '.join(scrub(t if isinstance(t, str) else t.get('text', '')) for t in s['timing'])}")
+            if s.get('platform'):
+                w(f"- **Product does:** {' '.join(scrub(x) for x in s['platform'])}")
+            if s.get('human'):
+                w(f"- **People do:** {' '.join(scrub(x) for x in s['human'])}")
+            rules = [r for r in (s.get('required') or []) if isinstance(r, dict)]
+            if rules:
+                w(f"- **Rules:** {' '.join(scrub(r['text']) + ' (' + r.get('label', '') + ')' for r in rules)}")
+            onward = nexts.get(s['id'], [])
+            if onward:
+                parts = []
+                for target, label in onward:
+                    t = by_id.get(target)
+                    where = '' if phase_of.get(target) == s['phase'] else f" (phase {phases[phase_of[target]]['n']})"
+                    parts.append(f"{'[' + scrub(label) + '] ' if label else ''}`{target}` {scrub(t['title']) if t else ''}{where}")
+                w(f"- **Next:** {'; '.join(parts)}")
+            else:
+                w('- **Next:** end of this path')
+            if s.get('to_verify_items'):
+                w(f"- **Open with the plan:** {' '.join(scrub(x if isinstance(x, str) else x.get('text', '')) for x in s['to_verify_items'])}")
+            w('')
+
+    text = '\n'.join(out) + '\n'
+    if re.search(r'\bSOS\b|Chesed', text):
+        raise SystemExit('A customer name is left in the output.')
+    OUT.write_text(text)
+    print(f'Wrote {OUT.relative_to(ROOT)}: {len(steps)} steps, {len(text.splitlines())} lines')
+
+
+if __name__ == '__main__':
+    main()
