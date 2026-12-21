@@ -32,6 +32,8 @@ export interface BillingSettings {
    * unless this exception is on. Turning it on itself needs a second person's approval (BILL-275).
    */
   singlePersonException: SinglePersonException;
+  /** The agency's own denial category for a payer reason code (CARC), used before the standard grouping (BILL-200). */
+  denialCategoryMap: Record<string, string>;
   /** Contact methods that count as phone or telehealth (modifier GQ). */
   telehealthMethods: string[];
   /** Note types that are outreach attempts. Services before enrollment are outreach as well. */
@@ -69,7 +71,7 @@ export interface BillingSettings {
 }
 
 export const defaultSettings: BillingSettings = {
-  separationOfDuty: true, documenterCannotApprove: false, singlePersonException: EXCEPTION_OFF,
+  separationOfDuty: true, documenterCannotApprove: false, singlePersonException: EXCEPTION_OFF, denialCategoryMap: {},
   telehealthMethods: ['phone', 'video', 'text', 'email'], outreachNoteTypes: ['outreach'], eligibilityWindow: 'same_month', billUnreachedAttempts: false,
   filingWarnDays: 30, maxLinesPerClaim: 50, underpaymentTolerance: 0.01, contractualCarcs: defaultContractualCarcs, caseRateCarcs: [],
   autoPost: true, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null, followUpOwnerId: null, posByContactMethod: { phone: '02', video: '02', text: '02', email: '02', street: '27', home: '12', in_person_home: '12' },

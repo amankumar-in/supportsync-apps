@@ -338,7 +338,7 @@ export async function envelope(ctx: Ctx, payer: Row, provider: ClaimDoc['billing
     senderId, senderQualifier: edi.senderQualifier, receiverId, receiverQualifier: 'ZZ', submitterName: edi.submitterName ?? provider.name, submitterId: edi.submitterId ?? senderId,
     contactName: edi.contactName ?? provider.contactName ?? null, contactPhone: edi.contactPhone ?? provider.phone ?? null, contactEmail: edi.contactEmail, receiverName: String(payer.name),
     interchangeControl: await nextControl(ctx.agency.id, 'edi_interchange'), groupControl: await nextControl(ctx.agency.id, 'edi_group'), firstSetControl: firstSet,
-    usage: edi.usageIndicator === 'P' ? 'P' : 'T', date: today(ctx), time: clockTime(ctx), batchReference,
+    usage: edi.usageIndicator === 'P' && !payer.edi_test_mode ? 'P' : 'T', date: today(ctx), time: clockTime(ctx), batchReference,
   };
 }
 
@@ -366,7 +366,9 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   if (ids.length > settings.claimsPerBatch) throw badRequest(`A batch holds at most ${settings.claimsPerBatch} claims.`);
   const claims: RecordRow[] = [];
   for (const id of ids) claims.push(await get(ctx, 'claim', id));
-  const usageNow = settings.edi.usageIndicator === 'P' ? 'P' : 'T';
+  // Production only when the agency sends production files and this payer's route is not in test mode (BILL-121).
+  const routePayer = await raw(ctx, 'payer', claims[0]!.payer_id);
+  const usageNow = settings.edi.usageIndicator === 'P' && !routePayer?.edi_test_mode ? 'P' : 'T';
   const key = input.idempotencyKey?.trim() || sha256(`${usageNow}|${claims.map((c) => `${c.id}:${new Date(c.approved_at as string).toISOString()}`).sort().join('|')}`);
   const existing = await rows(ctx, 'billing_batch', `t.idempotency_key = $2 and t.status not in ('failed', 'test_sent')`, [key], 'limit 1');
   if (existing[0]) return get(ctx, 'billing_batch', existing[0].id);
@@ -388,7 +390,7 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   for (const c of claims) docs.push(await buildClaimDoc(ctx, c));
   const providerRow = await raw(ctx, 'billing_provider', claims[0]!.billing_provider_id);
 
-  const batch = await create(ctx, 'billing_batch', { payer_id: payer.id, route: 'edi_837p', transport, status: 'prepared', claim_count: claims.length, total_charge: round2(docs.reduce((s, d) => s + d.totalCharge, 0)), idempotency_key: key, usage_indicator: settings.edi.usageIndicator === 'P' ? 'Production' : 'Test' });
+  const batch = await create(ctx, 'billing_batch', { payer_id: payer.id, route: 'edi_837p', transport, status: 'prepared', claim_count: claims.length, total_charge: round2(docs.reduce((s, d) => s + d.totalCharge, 0)), idempotency_key: key, usage_indicator: usageNow === 'P' ? 'Production' : 'Test' });
   // A clearinghouse API takes one claim per request; a file for upload carries them all.
   const groups = transport === 'stedi' ? docs.map((d) => [d]) : [docs];
   const files: Array<{ name: string; text: string; hash: string; interchange: string; group: string; sets: Array<{ claimNumber: string; setControl: string }> }> = [];
@@ -740,6 +742,41 @@ export async function claimDetail(ctx: Ctx, claimId: string) {
   return {
     claim, document: doc, lines, difference, submissions: submissions.map(({ file_content: _file, ...s }) => s), ledger: transactions, workItems, remittanceLines,
     related: related.map((c) => ({ id: c.id, number: c.number, status: c.status, frequency: c.frequency, relation: c.id === claim.original_claim_id ? 'original' : c.id === claim.primary_claim_id ? 'earlier_payer' : c.original_claim_id === claimId ? (c.frequency === '8' ? 'void' : 'replacement') : 'later_payer' })),
+  };
+}
+
+/**
+ * The data a payer's own correction form or website correction asks for (BILL-208): who bills, the member, the claim being
+ * corrected with the payer's claim number, what changes field by field, the corrected lines and the reason. Laid out
+ * like the common payer claim correction and claims inquiry forms; the agency copies it onto the payer's form.
+ */
+export async function correctionForm(ctx: Ctx, claimId: string) {
+  const claim = await get(ctx, 'claim', claimId);
+  if (!['7', '8'].includes(String(claim.frequency)) || !claim.original_claim_id) throw badRequest('Only a replacement or a void has a correction to send.');
+  const original = await get(ctx, 'claim', String(claim.original_claim_id));
+  const payer = await find(ctx, 'payer', claim.payer_id);
+  const doc = (claim.snapshot as ClaimDoc | null) ?? await buildClaimDoc(ctx, claim);
+  const before = original.snapshot as ClaimDoc | null;
+  const changes = before && claim.frequency === '7' ? diffClaimDocs(before, doc) : [];
+  const method = String(payer?.correction_method ?? 'not_confirmed');
+  const us = (d: string | null | undefined) => (d ? `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)}` : null);
+  const name = String(payer?.name ?? 'the payer');
+  return {
+    layout: method === 'paper_form' ? `Data for ${name}’s correction form` : method === 'payer_portal' ? `Data for a correction on ${name}’s website` : 'Data for the payer’s correction method (not confirmed yet: check with the payer)',
+    method,
+    'Billing provider': { Name: doc.billingProvider.name, NPI: doc.billingProvider.npi, 'Tax ID': doc.billingProvider.taxId, Address: [doc.billingProvider.street, doc.billingProvider.city, doc.billingProvider.state, doc.billingProvider.zip].filter(Boolean).join(', '), Phone: doc.billingProvider.phone ?? null },
+    Member: { Name: `${doc.subscriber.lastName}, ${doc.subscriber.firstName}`, 'Member ID': doc.subscriber.memberId, 'Date of birth': us(doc.subscriber.dob) },
+    'Claim being corrected': {
+      'Type of correction': claim.frequency === '8' ? 'Cancel (void) the whole claim' : 'Replace the claim with the corrected one',
+      'Payer’s claim number (ICN/CCN)': original.payer_claim_number ?? claim.payer_claim_number ?? null,
+      'Our claim number': original.number,
+      'Dates of service': [us(String(original.service_from ?? '')), us(String(original.service_to ?? ''))].filter(Boolean).join(' to '),
+      'Billed on the original': `$${n(original.total_charge).toFixed(2)}`,
+      'Paid on the original': `$${n(original.total_paid).toFixed(2)}`,
+    },
+    'What to correct': claim.frequency === '8' ? [{ Where: 'Claim', What: 'Whole claim', Was: 'Billed', Now: 'Cancelled' }] : changes.map((c) => ({ Where: c.line === null ? 'Claim' : `Line ${c.line}`, What: c.label, Was: c.before ?? '—', Now: c.after ?? '—' })),
+    'Corrected lines': claim.frequency === '8' ? [] : doc.lines.map((l) => ({ Line: l.lineNumber, 'Date of service': us(l.serviceDate), Code: [l.code, ...l.modifiers].join(' '), Units: l.units, Charge: `$${l.charge.toFixed(2)}`, 'Place of service': l.placeOfService ?? doc.placeOfService })),
+    Reason: { 'Reason for the correction': String(claim.notes ?? '').replace(/^Replaces [^:]+: /, '') || null, 'Signed by': null, Date: null },
   };
 }
 
