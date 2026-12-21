@@ -150,3 +150,18 @@
   .vv-public-room { height: calc(100dvh - 53px - 24px); }
 }
 @media (prefers-reduced-motion: reduce) { .vv-reaction { animation: none; } .vv-level::-webkit-progress-value { transition: none; } }
+
+/* Shared whiteboard: the drawing fills the main stage; people sit in the strip beside it. */
+.vv-board { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; width: 100%; height: 100%; min-height: 0; }
+.vv-board-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; background: var(--ant-color-bg-container); border-radius: var(--ant-border-radius); padding: 6px 10px; }
+.vv-board-canvas { width: 100%; max-height: 100%; aspect-ratio: 16 / 9; background: #ffffff; border-radius: var(--ant-border-radius); touch-action: none; justify-self: center; }
+.vv-board-canvas.is-draw { cursor: crosshair; }
+.vv-board-color { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
+.vv-board-color.is-on { border-color: var(--ant-color-primary); box-shadow: 0 0 0 2px var(--ant-color-bg-container) inset; }
+.vv-board-c0 { background: #1f2937; } .vv-board-c1 { background: #1d4ed8; } .vv-board-c2 { background: #b91c1c; } .vv-board-c3 { background: #15803d; } .vv-board-c4 { background: #b45309; } .vv-board-c5 { background: #7e22ce; }
+.vv-board-width { width: 26px; height: 26px; display: inline-grid; place-items: center; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius-sm); background: var(--ant-color-bg-container); cursor: pointer; padding: 0; }
+.vv-board-width.is-on { border-color: var(--ant-color-primary); }
+.vv-board-dot { display: block; border-radius: 50%; background: var(--ant-color-text); }
+.vv-board-dot0 { width: 4px; height: 4px; } .vv-board-dot1 { width: 8px; height: 8px; } .vv-board-dot2 { width: 12px; height: 12px; }
+.vv-board-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--ant-color-text); }
+.vv-board-bar { color: var(--ant-color-text); }

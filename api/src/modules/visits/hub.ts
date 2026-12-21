@@ -15,7 +15,21 @@ registerNotificationEvent({ key: 'visit.waiting', group: 'Video visits', label: 
 
 interface Live { mic: boolean; cam: boolean; sharing: boolean; hand: number | null; audioOnly: boolean; quality: 'good' | 'fair' | 'poor' | null }
 interface Conn { seat: SeatRow; socket: WebSocket; live: Live; alive: boolean }
-interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number }
+/** One line drawn on the shared whiteboard. Points are fractions of the board's width and height, so every screen size shows the same drawing. */
+interface Stroke { id: string; by: string; color: string; width: number; points: number[] }
+/** The whiteboard lives only while the room does: it is never written to the database or the visit log. */
+interface Board { open: boolean; everyone: boolean; strokes: Stroke[] }
+interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board }
+const BOARD_COLORS = ['#1f2937', '#1d4ed8', '#b91c1c', '#15803d', '#b45309', '#7e22ce'];
+const MAX_STROKES = 1500;
+function readStroke(raw: unknown, by: string): Stroke | null {
+  const s = (raw ?? {}) as Record<string, unknown>;
+  const id = typeof s.id === 'string' && /^[A-Za-z0-9_-]{6,40}$/.test(s.id) ? s.id : null;
+  const points = Array.isArray(s.points) ? s.points : null;
+  if (!id || !points || points.length < 2 || points.length > 1200 || points.length % 2 !== 0) return null;
+  if (!points.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= -0.05 && n <= 1.05)) return null;
+  return { id, by, color: BOARD_COLORS.includes(String(s.color)) ? String(s.color) : BOARD_COLORS[0]!, width: Math.min(12, Math.max(1, Number(s.width) || 3)), points: points.map((n) => Math.round((n as number) * 10000) / 10000) };
+}
 const rooms = new Map<string, Room>();
 
 const send = (conn: Conn | undefined, message: Record<string, unknown>) => { if (conn && conn.socket.readyState === 1) conn.socket.send(JSON.stringify(message)); };
@@ -40,6 +54,7 @@ function welcome(room: Room, conn: Conn, visit: VisitRow, waitingMessage: string
     peers: inRoom ? admitted(room).filter((c) => c.seat.id !== conn.seat.id).map(peerOf) : [], spotlight: inRoom ? room.spotlight : null,
     waiting: inRoom && isHost(conn.seat) ? waitingList(room) : undefined, waitingMessage: inRoom ? undefined : waitingMessage,
     topology: mediaProvider().topology, maxParticipants: mediaProvider().maxParticipants,
+    board: inRoom ? room.board : undefined,
   });
 }
 
@@ -63,7 +78,7 @@ export function attach(socket: WebSocket, ticket: string): void {
     if (visit.status === 'ended') { socket.send(JSON.stringify({ t: 'ended' })); socket.close(); return; }
     const agency = await agencyOf(visit.agency_id);
     const settings = visitSettings(agency ?? { settings: {} });
-    room = rooms.get(visit.id) ?? { visitId: visit.id, agencyId: visit.agency_id, conns: new Map(), spotlight: null, hands: 0 };
+    room = rooms.get(visit.id) ?? { visitId: visit.id, agencyId: visit.agency_id, conns: new Map(), spotlight: null, hands: 0, board: { open: false, everyone: false, strokes: [] } };
     rooms.set(visit.id, room);
     const earlier = room.conns.get(seat.id);
     if (earlier) { earlier.socket.removeAllListeners('close'); try { earlier.socket.close(); } catch { /* already closed */ } }
@@ -146,6 +161,24 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       if (message) broadcast(room, { t: 'chat', from: conn.seat.id, name: conn.seat.name, text: message, at: new Date().toISOString() });
       return;
     }
+    case 'board_stroke': {
+      // Drawing is for the host, and for everyone once the host says so.
+      if (!room.board.open || !(host || room.board.everyone)) return;
+      const stroke = readStroke(m.stroke, conn.seat.id);
+      if (!stroke || room.board.strokes.some((s) => s.id === stroke.id)) return;
+      room.board.strokes.push(stroke);
+      if (room.board.strokes.length > MAX_STROKES) room.board.strokes.splice(0, room.board.strokes.length - MAX_STROKES);
+      broadcast(room, { t: 'board_stroke', stroke }, conn.seat.id);
+      return;
+    }
+    case 'board_undo': {
+      // Each person takes back only their own last line.
+      const index = room.board.strokes.map((s) => s.by).lastIndexOf(conn.seat.id);
+      if (index < 0) return;
+      const [gone] = room.board.strokes.splice(index, 1);
+      broadcast(room, { t: 'board_remove', id: gone!.id });
+      return;
+    }
     case 'reaction': {
       const what = String(m.kind ?? '');
       if (['thumbs_up', 'clap', 'heart', 'yes', 'no'].includes(what)) broadcast(room, { t: 'reaction', from: conn.seat.id, kind: what });
@@ -155,6 +188,20 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
   }
   if (!host) return;
   switch (kind) {
+    case 'board_open': {
+      const on = m.on === true; const everyone = m.everyone === true;
+      const changed = room.board.open !== on;
+      room.board = { ...room.board, open: on, everyone: on && everyone };
+      broadcast(room, { t: 'board', open: room.board.open, everyone: room.board.everyone });
+      // The log says that a whiteboard was used and by whom. What was drawn is not kept.
+      if (changed) await writeLog(await visit(), { kind: on ? 'whiteboard_opened' : 'whiteboard_closed', seat: conn.seat });
+      return;
+    }
+    case 'board_clear': {
+      room.board.strokes = [];
+      broadcast(room, { t: 'board_clear', by: conn.seat.name });
+      return;
+    }
     case 'admit': case 'admit_all': {
       const who = kind === 'admit_all' ? [...room.conns.values()].filter((c) => c.seat.state === 'waiting') : target && target.seat.state === 'waiting' ? [target] : [];
       const v = await visit();

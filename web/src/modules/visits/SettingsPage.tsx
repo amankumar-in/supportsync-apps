@@ -15,7 +15,7 @@ import type { TwoLang } from './api';
 interface Settings {
   opensMinutesBefore: number; closesHoursAfter: number; joinButtonMinutes: number; lateAfterMinutes: number; rejoinMinutes: number; endWarningMinutes: number;
   waitingMessage: TwoLang; closingMessage: TwoLang; identifiers: string[]; identifiersRequired: number; quickReplies: string[];
-  features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean }; consentText: TwoLang; consentApprovedBy: string | null; consentApprovedOn: string | null;
+  features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean; whiteboard?: boolean }; consentText: TwoLang; consentApprovedBy: string | null; consentApprovedOn: string | null;
 }
 interface Answer { settings: Settings; defaults: Settings; notes: Record<string, string>; canEdit: boolean; media: { label: string; maxParticipants: number; carriesMedia: boolean; addressDiscovery: boolean; relay: boolean; agreementOnRecord: boolean } }
 
@@ -54,6 +54,7 @@ function Rules() {
         <SwitchRow label="Screen sharing" help="Staff are reminded to share one window, so other members' records are not shown." checked={s.features.screenShare} onChange={(on) => void save({ features: { ...s.features, screenShare: on } })} />
         <SwitchRow label="Guest links" help="A single-use link for an interpreter, family member or supervisor. A guest sees no chart content." checked={s.features.guests} onChange={(on) => void save({ features: { ...s.features, guests: on } })} />
         <SwitchRow label="Reactions" checked={s.features.reactions} onChange={(on) => void save({ features: { ...s.features, reactions: on } })} />
+        <SwitchRow label="Whiteboard" help="The host can open a shared drawing board. What is drawn is not kept with the visit." checked={s.features.whiteboard !== false} onChange={(on) => void save({ features: { ...s.features, whiteboard: on } })} />
       </Section>
       <Section title="Words members see" extra={languagePick}>
         <Row label="Waiting room message" help="Shown under the name of the staff member who will let them in." htmlFor="vs-wait" top stack><SaveOnBlurInput id="vs-wait" key={`w-${lang}`} area rows={2} maxLength={500} value={s.waitingMessage[lang]} onSave={(text) => void save({ waitingMessage: { ...s.waitingMessage, [lang]: text } })} /></Row>

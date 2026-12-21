@@ -90,6 +90,19 @@ await m.getByRole('button', { name: 'Chat' }).click();
 await m.getByRole('button', { name: 'Mute', exact: true }).click();
 await s.locator('.vv-tile:not(.vv-self) [aria-label="Muted"]').waitFor({ timeout: 8000 }); console.log('member mute shown to staff: true');
 await s.screenshot({ path: 'shots/_visit_room_staff.png' }); await m.screenshot({ path: 'shots/_visit_room_member.png' });
+// Whiteboard: the host opens it and draws; the member sees the line, cannot draw until the host allows it, then can.
+const ink = (p) => p.evaluate(() => { const c = document.querySelector('.vv-board-canvas'); if (!c) return -1; const g = c.getContext('2d'); const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i] < 200 || d[i + 1] < 200 || d[i + 2] < 200) n++; return n; });
+const drawOn = async (p, y) => { const box = await p.locator('.vv-board-canvas').boundingBox(); await p.mouse.move(box.x + box.width * 0.2, box.y + box.height * y); await p.mouse.down(); await p.mouse.move(box.x + box.width * 0.7, box.y + box.height * (y + 0.1), { steps: 14 }); await p.mouse.up(); await p.waitForTimeout(700); };
+await s.getByRole('button', { name: 'More' }).click(); await s.getByRole('menuitem', { name: 'Open a whiteboard' }).click();
+await m.locator('.vv-board-canvas').waitFor({ timeout: 8000 }); await s.locator('.vv-board-canvas').waitFor();
+await drawOn(s, 0.3);
+const afterHost = [await ink(s), await ink(m)];
+await m.mouse.move(100, 300); const before = await ink(s); await drawOn(m, 0.6).catch(() => undefined); const blocked = (await ink(s)) === before;
+await s.getByLabel('Everyone can draw').click(); await m.waitForTimeout(600); await drawOn(m, 0.6);
+const afterMember = [await ink(s), await ink(m)];
+console.log('whiteboard: host line seen by both:', afterHost[0] > 0 && afterHost[1] > 0, '| member blocked until allowed:', blocked, '| member line seen by host:', afterMember[0] > afterHost[0]);
+await s.screenshot({ path: 'shots/_visit_board_staff.png' }); await m.screenshot({ path: 'shots/_visit_board_member.png' });
+await s.getByRole('button', { name: 'Close the whiteboard' }).click(); await m.locator('.vv-board-canvas').waitFor({ state: 'detached', timeout: 8000 }); console.log('whiteboard closed for both: true');
 // Start-of-visit checks beside the picture.
 await s.getByRole('button', { name: 'Start-of-visit checks' }).click();
 await s.getByLabel('Where the member is').fill('At home in Santa Maria'); await s.locator('.vv-panel').getByRole('button', { name: 'Confirm' }).nth(1).click();

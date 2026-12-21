@@ -24,7 +24,7 @@ export interface VisitSettings {
   /** How many identifiers must be ticked before the check counts; 0 turns the check off. */
   identifiersRequired: number;
   quickReplies: string[];
-  features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean };
+  features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean; whiteboard: boolean };
   /** The agency's own telehealth consent wording, shown to a member who joins with no consent on file. Empty until
    *  the agency records its lawyer's approval; until then consent is taken by staff, not on the join page. */
   consentText: { en: string; es: string };
@@ -38,7 +38,7 @@ export const VISIT_DEFAULTS: VisitSettings = {
   identifiers: ['Full name', 'Date of birth', 'Address', 'Medi-Cal ID (CIN)', 'Photo ID shown on camera', 'Known to staff by sight or voice'],
   identifiersRequired: 0,
   quickReplies: ['I am running about 5 minutes late.', 'I will be with you in a moment.', 'Please check that your camera and microphone are on.'],
-  features: { chat: true, screenShare: true, guests: true, reactions: true },
+  features: { chat: true, screenShare: true, guests: true, reactions: true, whiteboard: true },
   consentText: { en: '', es: '' }, consentApprovedBy: null, consentApprovedOn: null,
 };
 
@@ -67,7 +67,7 @@ export function visitSettings(agency: Pick<AgencyRow, 'settings'>): VisitSetting
     waitingMessage: two(raw.waitingMessage, d.waitingMessage), closingMessage: two(raw.closingMessage, d.closingMessage),
     identifiers, identifiersRequired: num(raw.identifiersRequired, d.identifiersRequired, 0, identifiers.length),
     quickReplies: list(raw.quickReplies, d.quickReplies),
-    features: { chat: f.chat !== false, screenShare: f.screenShare !== false, guests: f.guests !== false, reactions: f.reactions !== false },
+    features: { chat: f.chat !== false, screenShare: f.screenShare !== false, guests: f.guests !== false, reactions: f.reactions !== false, whiteboard: f.whiteboard !== false },
     consentText: two(raw.consentText, d.consentText),
     consentApprovedBy: typeof raw.consentApprovedBy === 'string' && raw.consentApprovedBy.trim() ? raw.consentApprovedBy.trim().slice(0, 200) : null,
     consentApprovedOn: typeof raw.consentApprovedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.consentApprovedOn) ? raw.consentApprovedOn : null,

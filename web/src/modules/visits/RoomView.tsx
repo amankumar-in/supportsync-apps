@@ -6,9 +6,10 @@
 import {
   AppstoreOutlined, AudioMutedOutlined, AudioOutlined, CheckOutlined, CloseOutlined, CompressOutlined, DesktopOutlined, EllipsisOutlined, ExpandOutlined, EyeInvisibleOutlined, EyeOutlined,
   HeartOutlined, LikeOutlined, MessageOutlined, PhoneOutlined, PushpinFilled, PushpinOutlined, SettingOutlined, SmileOutlined, SwitcherOutlined, TeamOutlined, UserOutlined, VideoCameraAddOutlined,
-  VideoCameraOutlined, WifiOutlined,
+  VideoCameraOutlined, WifiOutlined, EditOutlined,
 } from '@ant-design/icons';
 import { Alert, App, Badge, Button, Dropdown, Input, Popover, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
+import { Whiteboard } from './Whiteboard';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatClock } from '../../lib/format';
 import type { LocalMedia } from './devices';
@@ -18,7 +19,7 @@ import type { Room, RoomPeer } from './useRoom';
 
 export interface SideTab { key: string; label: string; icon: ReactNode; badge?: number; content: ReactNode; /** Also gets a button in the control row. The rest are reached from the panel's own tabs. */ inBar?: boolean }
 interface Props {
-  room: Room; media: LocalMedia; t: VisitStrings; features: { chat: boolean; screenShare: boolean; reactions: boolean };
+  room: Room; media: LocalMedia; t: VisitStrings; features: { chat: boolean; screenShare: boolean; reactions: boolean; whiteboard?: boolean };
   /** Staff are reminded to share one window before a screen share starts. */
   staff?: boolean; tabs?: SideTab[]; header?: ReactNode; quickReplies?: string[];
   /** Shown when this device cannot reach another person's device at all: the documented fallback. */
@@ -250,8 +251,13 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
           ))}
           {unreached.map((p) => <div key={p.id}>{unreachable!(p)}</div>)}
         </div>
-        <div className={`vv-stage${focused ? ' vv-focused' : ''}`} data-count={Math.min(count, 9)}>
-          {focused ? (
+        <div className={`vv-stage${focused || room.board.open ? ' vv-focused' : ''}`} data-count={Math.min(count, 9)}>
+          {room.board.open ? (
+            <>
+              <div className="vv-stage-main"><Whiteboard board={room.board} me={room.me.id} host={host} onStroke={actions.boardStroke} onUndo={actions.boardUndo} onClear={actions.boardClear} onClose={() => actions.boardOpen(false, false)} onEveryone={(on) => actions.boardOpen(true, on)} /></div>
+              <div className="vv-strip">{room.peers.map((p) => tile(p))}{selfTile}</div>
+            </>
+          ) : focused ? (
             <>
               <div className="vv-stage-main">{focusScreen ? screenTile(focusScreen) : tile(focusPeer!, true)}</div>
               <div className="vv-strip">{focusScreen ? room.peers.map((p) => tile(p)) : others.map((p) => tile(p))}{selfTile}</div>
@@ -271,6 +277,7 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
           <Dropdown trigger={['click']} placement="topRight" menu={{ items: [
             ...allTabs.filter((tab) => !tab.inBar).map((tab) => ({ key: `tab:${tab.key}`, icon: tab.icon, label: tab.label, onClick: () => setPanel(tab.key) })),
             ...(allTabs.some((tab) => !tab.inBar) ? [{ type: 'divider' as const }] : []),
+            ...(host && features.whiteboard !== false ? [{ key: 'board', icon: <EditOutlined />, label: room.board.open ? 'Close the whiteboard' : 'Open a whiteboard', onClick: () => actions.boardOpen(!room.board.open, false) }] : []),
             { key: 'self', icon: hideSelf ? <EyeOutlined /> : <EyeInvisibleOutlined />, label: hideSelf ? t.showSelf : t.hideSelf, onClick: () => setHideSelf(!hideSelf) },
             ...(document.pictureInPictureEnabled ? [{ key: 'pip', icon: <SwitcherOutlined />, label: t.pip, onClick: () => void pip() }] : []),
             { key: 'full', icon: full ? <CompressOutlined /> : <ExpandOutlined />, label: full ? t.exitFullScreen : t.fullScreen, onClick: fullScreen },
