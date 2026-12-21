@@ -330,3 +330,20 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-wq-sub .bl-wq-item { padding-inline-start: 28px; }
 .bl-wq-sub .bl-wq-item-name { font-weight: 400; }
 .bl-wrap { display: inline-block; max-width: 460px; white-space: normal; overflow-wrap: anywhere; }
+
+.bl-claim-tags { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+
+/* ----- CMS-1500 printing: 8.5 x 11 in, 10 characters per inch, 6 lines per inch ----- */
+.bl-sheets { display: grid; gap: 24px; justify-content: center; --ox: 0mm; --oy: 0mm; }
+.bl-sheet { position: relative; width: 8.5in; height: 11in; background: #fff; color: #000; box-shadow: var(--ant-box-shadow-tertiary); overflow: hidden; font-family: 'Courier New', Courier, monospace; font-size: 10pt; line-height: 1; }
+.bl-p { position: absolute; top: calc(0.33in + (var(--r) - 1) * 1in / 6 + var(--oy)); left: calc(0.25in + (var(--c) - 1) * 0.1in + var(--ox)); white-space: pre; max-width: calc(var(--w, 80) * 0.1in); overflow: hidden; }
+.bl-pright { text-align: right; width: calc(var(--w, 8) * 0.1in); }
+.bl-pbox { height: calc(var(--h) * 1in / 6); width: calc(var(--w) * 0.1in); border: 1px solid #000; max-width: none; }
+.bl-plabel { position: absolute; top: 1px; left: 2px; font-family: Arial, Helvetica, sans-serif; font-size: 5.5pt; color: #000; white-space: nowrap; }
+.bl-ptitle { font-family: Arial, Helvetica, sans-serif; font-size: 8pt; font-weight: 700; }
+@media print {
+  @page { size: letter; margin: 0; }
+  .bl-sheets { display: block; }
+  .bl-sheet { box-shadow: none; page-break-after: always; break-after: page; }
+  .ss-page-head, .ss-gap-bottom.ant-alert, .ant-breadcrumb { display: none !important; }
+}

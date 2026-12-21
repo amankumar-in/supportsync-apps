@@ -9,6 +9,24 @@ export function startBilling(): void {
   if (started) return;
   started = true;
   onRecordEvent((event) => onBillingRecordEvent(event));
+  // Scheduled batch eligibility for unbilled charges (agencies that switched it on). One server at a time, by database lock.
+  if (process.env.NODE_ENV !== 'test' && !['1', 'true', 'yes', 'on'].includes(String(process.env.DISABLE_JOBS ?? '').toLowerCase())) {
+    setInterval(() => { void runBillingJobs(); }, 30 * 60_000).unref();
+  }
+}
+
+async function runBillingJobs(): Promise<void> {
+  try {
+    const { transaction, query } = await import('../../db/client.js');
+    const { systemCtx } = await import('../workflow/store.js');
+    const { runScheduledUnbilledEligibility } = await import('./eligibility-batch.js');
+    await transaction(async (q) => {
+      const [got] = await q<{ ok: boolean }>(`select pg_try_advisory_xact_lock($1) as ok`, [81611]);
+      if (!got?.ok) return;
+      const agencies = await query<{ id: string }>(`select id from agency where coalesce(settings->'billing'->>'unbilledEligibility', 'off') <> 'off'`);
+      for (const a of agencies) await runScheduledUnbilledEligibility(await systemCtx(a.id));
+    });
+  } catch (error) { console.error('Billing job failed', error); }
 }
 startBilling();
 

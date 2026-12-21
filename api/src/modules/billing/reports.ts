@@ -5,6 +5,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { daysBetween } from './deadlines.js';
 import { carcText } from './reference.js';
+import { eligibilityNoAnswer } from './eligibility-batch.js';
 import { billingSettings, create, n, round2, rows, today, update, type Row } from './store.js';
 
 const q = <T = Row>(ctx: Ctx, sql: string, params: unknown[] = []) => query<T>(sql, [ctx.agency.id, ...params]);
@@ -255,6 +256,7 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; queues: Work
     one(`${base('amount')}, min(identified_on)::text as oldest, count(*) filter (where return_by between $2::date and $2::date + 14)::int as due_soon, count(*) filter (where return_by < $2::date)::int as overdue from o_overpayment_case where agency_id = $1 and deleted_at is null and status in ('open', 'confirmed', 'notice_sent')`, [day]),
     one(`${base('balance')}, min(adjudicated_at)::date::text as oldest from o_claim where agency_id = $1 and deleted_at is null and status = 'adjudicated' and balance > 0.005`),
   ]);
+  const noElig = await eligibilityNoAnswer(ctx);
   const row = (key: string, stage: WorkQueue['stage'], label: string, about: string, owner: string, r: { count: number; amount: number; oldest: string | null; due_soon?: number; overdue?: number }, extra: Partial<WorkQueue> = {}): WorkQueue =>
     ({ key, stage, label, about, owner, count: r.count, amount: round2(r.amount), oldest: r.oldest, dueSoon: r.due_soon ?? 0, overdue: r.overdue ?? 0, ...extra });
   return {
@@ -262,6 +264,7 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; queues: Work
     queues: [
       row('held', 'charges', 'Charges on hold', 'Stopped by a check. Most clear by themselves once the owner saves the fix.', 'Billing specialist and the hold’s owner', held, { children: holdKids.map((k) => ({ key: k.key, label: k.key, count: k.count, amount: round2(k.amount), oldest: k.oldest })) }),
       row('deadline', 'charges', 'Near the filing deadline', `Unbilled charges due within ${s.filingWarnDays} days. Oldest shows the earliest deadline.`, 'Billing specialist', deadline),
+      row('eligibility', 'charges', 'Eligibility checks with no answer', 'Members in a billing eligibility batch whose check got no answer. Their charges stay on hold until coverage is confirmed.', 'Intake coordinator', { count: noElig.count, amount: 0, oldest: noElig.oldest }),
       row('ready', 'charges', 'Ready to bill', 'Passed every check; waiting to be put on a claim.', 'Billing specialist', ready),
       row('draft', 'claims', 'Draft claims to approve', 'Need a person to read the checks and confirm the release statement.', 'Billing approver', draft),
       row('approved', 'claims', 'Approved, not sent', 'Waiting for a batch, a website entry or the mail.', 'Billing specialist', approved),

@@ -40,6 +40,9 @@ export interface BillingSettings {
   overpaymentReturnDays: number;
   noResponseDays: number;
   claimsPerBatch: number;
+  /** Check eligibility for every member with unbilled charges on a schedule. */
+  unbilledEligibility: 'off' | 'daily' | 'weekly';
+  unbilledEligibilityLastRun: string | null;
   edi: {
     senderId: string | null; senderQualifier: string; submitterName: string | null; submitterId: string | null;
     contactName: string | null; contactPhone: string | null; contactEmail: string | null;
@@ -53,7 +56,7 @@ export const defaultSettings: BillingSettings = {
   separationOfDuty: true, documenterCannotApprove: false, writeOffSecondPerson: true,
   telehealthMethods: ['phone', 'video', 'text', 'email'], outreachNoteTypes: ['outreach'], eligibilityWindow: 'same_month', billUnreachedAttempts: false,
   filingWarnDays: 30, maxLinesPerClaim: 50, underpaymentTolerance: 0.01, contractualCarcs: defaultContractualCarcs, caseRateCarcs: [],
-  autoPost: true, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, claimsPerBatch: 100,
+  autoPost: true, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null,
   edi: { senderId: null, senderQualifier: 'ZZ', submitterName: null, submitterId: null, contactName: null, contactPhone: null, contactEmail: null, usageIndicator: 'T', transport: 'download' },
 };
 

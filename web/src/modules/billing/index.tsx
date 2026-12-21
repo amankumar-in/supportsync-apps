@@ -26,6 +26,7 @@ registerModule({
     { path: '/billing', element: page(() => import('./BillingHome'), 'BillingHome') },
     { path: '/billing/charges', element: page(() => import('./ChargesPage'), 'ChargesPage') },
     { path: '/billing/claims', element: page(() => import('./ClaimsPage'), 'ClaimsPage') },
+    { path: '/billing/claims/print', element: page(() => import('./ClaimPrint'), 'ClaimPrintPage') },
     { path: '/billing/claims/:id', element: page(() => import('./ClaimPage'), 'ClaimPage') },
     { path: '/billing/batches', element: page(() => import('./BatchesPage'), 'BatchesPage') },
     { path: '/billing/batches/:id', element: page(() => import('./BatchPage'), 'BatchPage') },

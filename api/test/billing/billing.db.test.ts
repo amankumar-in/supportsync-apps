@@ -47,6 +47,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const [row] = await sql(`select id from o_service_line where note_id = $1 and deleted_at is null`, [note.id]);
     return { note, line: row ? await read('service_line', row.id) : null };
   };
+  const n2 = (v: unknown) => Number(v ?? 0);
   const findings = (line: RecordRow) => ((line.check_results as any)?.findings ?? []).filter((f: any) => f.level === 'hold' || f.level === 'refuse').map((f: any) => f.code);
   /** A sent, accepted claim with one charge of $75. */
   const sentClaim = async (over: Record<string, unknown> = {}) => {
@@ -545,6 +546,59 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await dep.importBankLines(ctx, lines, 'again'))).toMatchObject({ added: 0, skipped: 2 });
     await dep.unmatchDeposit(ctx, waiting.id);
     expect((await read('remittance', rb.summary.remittances[0].remittanceId))).toMatchObject({ status: 'posted', deposit_amount: null });
+  });
+
+  it('puts charges entered by hand in a charge batch per person and day, closed against the day’s count and total', async () => {
+    const m = await member();
+    const before = await lines.recountChargeBatch(ctx, String((await lines.openChargeBatch(ctx)).id));
+    const one = await lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-12', service_code: 'G9008', modifiers: ['U1'], minutes: 30, rendering_user_id: clinicianId, diagnoses: ['Z59.00'] });
+    const two = await lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-13', service_code: 'G9008', modifiers: ['U1'], minutes: 30, rendering_user_id: clinicianId, diagnoses: ['Z59.00'] });
+    expect(one.charge_batch_id).toBeTruthy();
+    expect(two.charge_batch_id).toBe(one.charge_batch_id);
+    const batch = await lines.recountChargeBatch(ctx, String(one.charge_batch_id));
+    expect(batch).toMatchObject({ id: before.id, status: 'open', charge_count: n2(before.charge_count) + 2, charge_total: n2(before.charge_total) + n2(one.charge) + n2(two.charge) });
+    await expect(lines.closeChargeBatch(ctx, String(batch.id), { controlCount: n2(batch.charge_count) + 1, controlTotal: 0 })).rejects.toThrow('does not match');
+    const closed = await lines.closeChargeBatch(ctx, String(batch.id), { controlCount: n2(batch.charge_count), controlTotal: Number(batch.charge_total) });
+    expect(closed).toMatchObject({ matches: true, batch: { status: 'closed', control_count: n2(batch.charge_count) } });
+    const three = await lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-14', service_code: 'G9008', modifiers: ['U1'], minutes: 30, rendering_user_id: clinicianId, diagnoses: ['Z59.00'] });
+    expect(three.charge_batch_id).not.toBe(one.charge_batch_id);
+    expect((await lines.reopenChargeBatch(ctx, String(batch.id), 'Found one more form')).status).toBe('open');
+  });
+
+  it('tags claims, marks them worked, splits a draft by date and combines same-day lines', async () => {
+    const m = await member();
+    const a = (await signedNote(m.member.id, { service_date: '2026-11-03' })).line!;
+    const b = (await signedNote(m.member.id, { service_date: '2026-11-03', start_time: '13:00', end_time: '13:38' })).line!;
+    const c = (await signedNote(m.member.id, { service_date: '2026-11-05' })).line!;
+    for (const l of [a, b]) await lines.overrideCheck(approver, l.id, 'possible_duplicate', 'Two separate visits that day');
+    const draft = (await claims.buildClaims(ctx, { lineIds: [a.id, b.id, c.id] })).claims[0]!;
+    expect(draft.line_count).toBe(3);
+    await claims.tagClaims(ctx, [draft.id], ['needs_review', 'high_dollar'], []);
+    await claims.tagClaims(ctx, [draft.id], [], ['high_dollar']);
+    expect((await read('claim', draft.id)).tags).toEqual(['needs_review']);
+    expect((await claims.markWorked(ctx, [draft.id], true))[0]).toMatchObject({ worked: true, worked_by: ctx.user.id });
+    const split = await claims.splitClaim(ctx, draft.id, { by: 'date' });
+    expect(split.claims).toHaveLength(2);
+    expect(split.claims[0]).toMatchObject({ line_count: 2 });
+    expect(split.claims[1]).toMatchObject({ line_count: 1, status: 'draft' });
+    expect((await read('service_line', c.id)).claim_id).toBe(split.claims[1]!.id);
+    const combined = await claims.combineLines(ctx, draft.id);
+    expect(combined).toMatchObject({ combined: 1, claim: { line_count: 1 } });
+    expect(await read('service_line', a.id)).toMatchObject({ units: 6, claim_id: draft.id });
+    expect(await read('service_line', b.id)).toMatchObject({ status: 'non_billable', claim_id: null });
+    await expect(claims.splitClaim(ctx, draft.id, { by: 'date' })).rejects.toThrow('one line');
+  });
+
+  it('starts eligibility checks for everyone with unbilled charges, one batch per service month', async () => {
+    const elig = await import('../../src/modules/billing/eligibility-batch.js');
+    const m = await member();
+    await signedNote(m.member.id, { service_date: '2026-10-07' });
+    await signedNote(m.member.id, { service_date: '2026-11-21' });
+    const r = await elig.startUnbilledEligibility(ctx, { from: '2026-10-01', to: '2026-11-30' });
+    expect(r.members).toBeGreaterThan(0);
+    expect(r.batches.map((b) => String(b.title)).some((t) => t.includes('2026-10'))).toBe(true);
+    expect(r.batches.map((b) => String(b.title)).some((t) => t.includes('2026-11'))).toBe(true);
+    await expect(elig.startUnbilledEligibility(ctx, { from: '2020-01-01', to: '2020-01-31' })).rejects.toThrow('No unbilled charges');
   });
 
   it('writes off a balance only after a second person approves', async () => {

@@ -1,5 +1,6 @@
 // Claims: tags, the release statement, the four delivery levels and the actions shared by the claim list and the claim page.
-import { CheckCircleFilled, CloseCircleFilled, ClockCircleOutlined, MinusCircleOutlined } from '@ant-design/icons';
+import { CheckCircleFilled, CheckOutlined, CloseCircleFilled, ClockCircleOutlined, MinusCircleOutlined } from '@ant-design/icons';
+import { useMeta } from '../../lib/meta';
 import { Alert, App, Checkbox, Modal, Steps, Tag, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
 import { formatDateTime } from '../../lib/format';
@@ -15,6 +16,19 @@ export function ClaimTags({ claim }: { claim: Pick<Claim, 'status' | 'frequency'
       {claim.frequency === '7' && <Tooltip title="Claim frequency code 7: replaces a claim the payer already has."><Tag color="purple" variant="filled">Replacement (7)</Tag></Tooltip>}
       {claim.frequency === '8' && <Tooltip title="Claim frequency code 8: tells the payer to cancel a claim it already has."><Tag color="magenta" variant="filled">Void (8)</Tag></Tooltip>}
       {Number(claim.payer_rank ?? 1) > 1 && <Tooltip title="Billed to the member’s next payer after the first one decided."><Tag variant="filled">{Number(claim.payer_rank) === 2 ? 'Secondary' : 'Tertiary'}</Tag></Tooltip>}
+    </span>
+  );
+}
+
+/** The agency's own tags on a claim, and whether someone has worked it. */
+export function ClaimTagList({ claim }: { claim: Pick<Claim, 'tags' | 'worked'> }) {
+  const { option } = useMeta();
+  const tags = claim.tags ?? [];
+  if (!tags.length && !claim.worked) return null;
+  return (
+    <span className="bl-row">
+      {claim.worked && <Tag color="green" variant="outlined" icon={<CheckOutlined />}>Worked</Tag>}
+      {tags.map((t) => { const o = option('claim_tag', t); return <Tag key={t} color={o?.color && o.color !== 'default' ? o.color : undefined}>{o?.label ?? t}</Tag>; })}
     </span>
   );
 }

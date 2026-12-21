@@ -3,7 +3,7 @@
 import { now } from '../lib/clock.js';
 import { badRequest } from '../lib/errors.js';
 import { defineObject, definePicklist } from '../platform/registry.js';
-import { address, addressKeys, area, bool, date, datetime, json, money, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
+import { address, addressKeys, area, bool, date, datetime, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
 const o = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 definePicklist('filing_rule', 'How the filing deadline is counted', [o('days_from_service', 'A number of days after the date of service'), o('months_after_service_month', 'The end of a number of months after the month of service')], true);
@@ -98,7 +98,7 @@ defineObject({
   description: 'One billable service. Created from a signed note, checked against coverage, authorization and the contract, then placed on a claim.',
   nameTemplate: '{number} {service_code}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('note_id', 'Note', 'note'), ref('outreach_attempt_id', 'Outreach attempt', 'outreach_attempt'), ref('payer_id', 'Payer', 'payer'), ref('coverage_id', 'Coverage', 'coverage'),
+    ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('note_id', 'Note', 'note'), ref('outreach_attempt_id', 'Outreach attempt', 'outreach_attempt'), ref('charge_batch_id', 'Charge batch', 'charge_batch', { readOnly: true }), ref('payer_id', 'Payer', 'payer'), ref('coverage_id', 'Coverage', 'coverage'),
     ref('contract_id', 'Contract', 'payer_contract'), ref('rate_id', 'Rate', 'rate'), ref('authorization_id', 'Authorization', 'authorization'), ref('program_id', 'Program', 'program'),
     date('service_date', 'Date of service', { required: true }), num('minutes', 'Minutes'), text('service_code', 'Procedure code', { format: 'hcpcs', help: 'Empty only while billing waits for what is needed to choose the code (for example the staff type).' }),
     text('modifier_1', 'Modifier 1', { maxLength: 2 }), text('modifier_2', 'Modifier 2', { maxLength: 2 }), text('modifier_3', 'Modifier 3', { maxLength: 2 }), text('modifier_4', 'Modifier 4', { maxLength: 2 }),
@@ -153,7 +153,7 @@ defineObject({
     area('notes', 'Notes'),
     user('prepared_by', 'Prepared by', { readOnly: true }), num('payer_rank', 'Order billed', { default: 1, readOnly: true, help: '1 is the primary payer, 2 the secondary.' }), ref('primary_claim_id', 'Claim to the earlier payer', 'claim', { readOnly: true }),
     json('prior_payments', 'What the earlier payer decided', { readOnly: true }), json('snapshot', 'Claim as approved', { readOnly: true }), json('warnings_acknowledged', 'Warnings accepted at approval', { readOnly: true }),
-    text('claim_period', 'Service month', { readOnly: true }), text('last_status', 'Last status from the payer', { readOnly: true }), datetime('last_status_at', 'Status last checked', { readOnly: true }), text('delay_reason', 'Delay reason code', { maxLength: 2, help: 'The standard code that explains a late claim, when the payer accepts one.' }),
+    text('claim_period', 'Service month', { readOnly: true }), multi('tags', 'Tags', 'claim_tag'), bool('worked', 'Worked', { help: 'Marked when someone has worked the claim; filters on every claim list.' }), datetime('worked_at', 'Worked on', { readOnly: true }), user('worked_by', 'Worked by', { readOnly: true }), text('last_status', 'Last status from the payer', { readOnly: true }), datetime('last_status_at', 'Status last checked', { readOnly: true }), text('delay_reason', 'Delay reason code', { maxLength: 2, help: 'The standard code that explains a late claim, when the payer accepts one.' }),
     money('written_off', 'Written off', { readOnly: true, default: 0 }), datetime('voided_at', 'Voided', { readOnly: true }), text('void_reason', 'Why it was voided', { readOnly: true }),
   ],
   sections: [
@@ -347,6 +347,25 @@ defineObject({
   sections: [{ key: 'main', label: 'File', columns: 3, fields: ['number', 'kind', 'file_name', 'file_sha256', 'received_at', 'imported_by', 'result', 'exception_count', 'content'] }],
   listColumns: ['number', 'kind', 'file_name', 'received_at', 'imported_by', 'result', 'exception_count'],
   hooks: { beforeSave: engineOwned('Payer files') },
+});
+
+definePicklist('claim_tag', 'Claim tags', [o('needs_review', 'Needs review', 'gold'), o('waiting_on_plan', 'Waiting on the plan', 'blue'), o('appeal_candidate', 'Appeal candidate', 'purple'), o('high_dollar', 'High dollar', 'red'), o('call_payer', 'Call the payer', 'cyan')]);
+definePicklist('charge_batch_status', 'Charge batch status', [o('open', 'Open', 'blue'), o('closed', 'Closed', 'green', true)], true);
+defineObject({
+  key: 'charge_batch', label: 'Charge batch', plural: 'Charge batches', group: 'billing', icon: 'inbox', numberPrefix: 'CB', hidden: true, stageField: 'status', dateField: 'batch_date',
+  description: 'Charges one person entered by hand on one day, with the count and total they reconcile to the day’s work before closing it.',
+  nameTemplate: '{number} {batch_date}',
+  fields: [
+    user('user_id', 'Entered by', { readOnly: true }), date('batch_date', 'Day', { readOnly: true }), pick('status', 'Status', 'charge_batch_status', { default: 'open', required: true }),
+    num('charge_count', 'Charges', { readOnly: true, default: 0 }), money('charge_total', 'Total', { readOnly: true, default: 0 }),
+    num('control_count', 'Count from the day’s work', { readOnly: true }), money('control_total', 'Total from the day’s work', { readOnly: true }),
+    user('closed_by', 'Closed by', { readOnly: true }), datetime('closed_at', 'Closed', { readOnly: true }), area('note', 'Note'),
+  ],
+  sections: [{ key: 'main', label: 'Charge batch', columns: 3, fields: ['number', 'user_id', 'batch_date', 'status', 'charge_count', 'charge_total', 'control_count', 'control_total', 'closed_by', 'closed_at', 'note'] }],
+  listColumns: ['number', 'batch_date', 'user_id', 'status', 'charge_count', 'charge_total', 'control_count', 'control_total'],
+  defaultSort: { field: 'batch_date', dir: 'desc' },
+  related: [{ object: 'service_line', field: 'charge_batch_id', label: 'Charges in this batch' }],
+  hooks: { beforeSave: engineOwned('Charge batches', ['note']) },
 });
 
 defineObject({

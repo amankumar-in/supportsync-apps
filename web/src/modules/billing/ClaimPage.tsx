@@ -1,6 +1,6 @@
 // One claim: what it bills, whether it passes its checks, where it is on its way to the payer, what the payer decided, and every action on it.
-import { CheckOutlined, DollarOutlined, DownloadOutlined, EditOutlined, ExclamationCircleOutlined, FileSearchOutlined, MoreOutlined, ReloadOutlined, RollbackOutlined, SafetyCertificateOutlined, SendOutlined, StopOutlined, SwapOutlined } from '@ant-design/icons';
-import { Alert, App, Breadcrumb, Button, Descriptions, Dropdown, Form, Input, Modal, Result, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { CheckOutlined, DollarOutlined, DownloadOutlined, EditOutlined, ExclamationCircleOutlined, FileSearchOutlined, MoreOutlined, PrinterOutlined, ReloadOutlined, RollbackOutlined, SafetyCertificateOutlined, SendOutlined, StopOutlined, SwapOutlined } from '@ant-design/icons';
+import { Alert, App, Breadcrumb, Button, Checkbox, Descriptions, Dropdown, Form, Input, Modal, Result, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -96,6 +96,16 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
     if (!r.claim) throw new Error(r.message ?? 'No claim to the next payer was made.');
     navigate(paths.claim(r.claim.id));
   }, 'Claim to the next payer made as a draft.');
+  const split = (input: { lineIds?: string[]; by?: 'date' | 'staff' }) => modal.confirm({
+    title: input.lineIds ? `Move ${count(input.lineIds.length, 'line')} to a new claim?` : `Split this claim by ${input.by === 'staff' ? 'staff member' : 'date of service'}?`, okText: 'Split',
+    content: 'The lines move to new draft claims with the same member, payer and provider. Every claim is checked again, and the split is kept on each claim’s history.',
+    onOk: async () => { try { const r = await billingPost<{ claims: Claim[] }>(`/claims/${claim.id}/split`, input); refresh(); message.success(`Split into ${r.claims.map((c) => c.number).join(', ')}.`); } catch (e) { message.error(errorText(e)); } },
+  });
+  const combine = (lineIds?: string[]) => modal.confirm({
+    title: lineIds ? `Combine ${count(lineIds.length, 'line')} into one?` : 'Combine same-day lines?', okText: 'Combine',
+    content: 'Lines for the same date, code, modifiers and staff member become one line with their units and charges added together, for payers that want one line per day. The other charges leave the claim marked “combined”; nothing is deleted.',
+    onOk: async () => { try { const r = await billingPost<{ combined: number }>(`/claims/${claim.id}/combine`, lineIds ? { lineIds } : {}); refresh(); message.success(`${count(r.combined, 'line')} combined.`); } catch (e) { message.error(errorText(e)); } },
+  });
   const removeLine = (line: Charge) => modal.confirm({
     title: `Take charge ${line.number} off this claim?`, okText: 'Take it off',
     content: 'The charge goes back to the charge queue and is checked again. It can go on a later claim.',
@@ -132,6 +142,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   if (['adjudicated'].includes(claim.status) && Number(claim.balance ?? 0) > 0 && can('billing.post')) primary.push(<Button key="wo" icon={<DollarOutlined />} onClick={() => setWriteOff({ claimId: claim.id, label: `claim ${claim.number}`, balance: claim.balance })}>Write off the balance</Button>);
   if (['submitted', 'accepted', 'adjudicated', 'rejected'].includes(claim.status) && claim.frequency !== '8') primary.push(<Button key="inquire" icon={<FileSearchOutlined />} loading={busy === 'inquire'} onClick={() => void run('inquire', async () => { await billingPost('/status-inquiry', { claimIds: [claim.id] }); setTab('status'); }, 'The payer answered. Its answer is on the Status checks tab.')}>Ask the payer for status</Button>);
   if (['submitted', 'accepted'].includes(claim.status)) more.push({ key: 'status', icon: <FileSearchOutlined />, label: 'Log a phone or website status check', onClick: () => setStatusCheck(true) });
+  more.push({ key: 'print', icon: <PrinterOutlined />, label: 'Print CMS-1500', onClick: () => navigate(`${paths.claims}/print?ids=${claim.id}`) });
   more.push({ key: 'record', icon: <ExclamationCircleOutlined />, label: 'Open the full record', onClick: () => navigate(paths.record('claim', claim.id)) });
 
   const scrubResult = claim.scrub_results;
@@ -147,6 +158,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
     >
       <Breadcrumb className="ss-gap-bottom" items={[{ title: <Link to={paths.claims}>Claims</Link> }, { title: <Link to={`${paths.claims}?show=${['submitted', 'accepted'].includes(claim.status) ? 'submitted' : ['closed', 'voided', 'superseded'].includes(claim.status) ? 'closed' : claim.status}`}><PickTag list="claim_status" value={claim.status} /></Link> }, { title: claim.number }]} />
 
+      <ClaimTagEditor claim={claim} />
       <div className="bl-tiles">
         <div className="bl-tile"><span className="bl-tile-label">Total charge</span><span className="bl-tile-value"><Money value={claim.total_charge} /></span><span className="bl-hint">{count(Number(claim.line_count ?? lines.length), 'line')}</span></div>
         <div className="bl-tile"><span className="bl-tile-label">Expected</span><span className="bl-tile-value"><Money value={claim.total_expected} /></span></div>
@@ -177,7 +189,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
       <Tabs
         activeKey={tab} onChange={(k) => setTab(k as Tab)}
         items={[
-          { key: 'lines', label: `Lines (${lines.length})`, children: <LinesTab claim={claim} lines={lines} remits={remittanceLines} canEdit={draft && can('service_line.edit')} onCorrect={setCorrecting} onRemove={draft && can('claim.edit') && lines.length > 1 ? removeLine : undefined} /> },
+          { key: 'lines', label: `Lines (${lines.length})`, children: <LinesTab claim={claim} lines={lines} remits={remittanceLines} canEdit={draft && can('service_line.edit')} onCorrect={setCorrecting} onRemove={draft && can('claim.edit') && lines.length > 1 ? removeLine : undefined} onSplit={draft && can('claim.edit') && !isVoid && claim.frequency !== '7' && !claim.primary_claim_id ? split : undefined} onCombine={draft && can('claim.edit') && !isVoid && claim.frequency !== '7' && !claim.primary_claim_id ? combine : undefined} /> },
           { key: 'checks', label: 'Checks', children: <ChecksTab claim={claim} onScrub={draft ? () => void scrub() : undefined} busy={busy === 'scrub'} /> },
           { key: 'forms', label: 'Claim form', children: <ClaimForms claim={claim} route={route} /> },
           { key: 'submissions', label: `Submissions (${submissions.length})`, children: <SubmissionsTab submissions={submissions} canDownload={can('billing.submit')} /> },
@@ -200,9 +212,40 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   );
 }
 
+/** The agency's own tags and the "worked" mark, editable on any claim (they never go to the payer). */
+function ClaimTagEditor({ claim }: { claim: Claim }) {
+  const { picklist, can } = useMeta();
+  const { message } = App.useApp();
+  const refresh = useBillingRefresh();
+  const [busy, setBusy] = useState(false);
+  const canEdit = can('claim.edit');
+  const current = claim.tags ?? [];
+  const setTags = async (next: string[]) => {
+    setBusy(true);
+    try { await billingPost('/claims/tags', { claimIds: [claim.id], add: next.filter((t) => !current.includes(t)), remove: current.filter((t) => !next.includes(t)) }); refresh(); }
+    catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
+  };
+  const setWorked = async (worked: boolean) => {
+    setBusy(true);
+    try { await billingPost('/claims/worked', { claimIds: [claim.id], worked }); refresh(); }
+    catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="bl-claim-tags">
+      <span className="bl-hint">Tags</span>
+      <Select
+        mode="multiple" allowClear disabled={!canEdit || busy} className="bl-filter-wide" placeholder="Add a tag" aria-label="Claim tags" value={current} onChange={(v: string[]) => void setTags(v)}
+        options={(picklist('claim_tag')?.options ?? []).filter((o) => o.active !== false || current.includes(o.value)).map((o) => ({ value: o.value, label: o.label }))}
+      />
+      <Checkbox checked={Boolean(claim.worked)} disabled={!canEdit || busy} onChange={(e) => void setWorked(e.target.checked)}>Worked{claim.worked && claim.worked_at ? ` (${formatDateTime(claim.worked_at)}${label(claim, 'worked_by', '') ? `, ${label(claim, 'worked_by', '')}` : ''})` : ''}</Checkbox>
+    </div>
+  );
+}
+
 // ----- Tabs -----
-function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove }: { claim: Claim; lines: Charge[]; remits: RemitLine[]; canEdit: boolean; onCorrect: (c: Charge) => void; onRemove?: (c: Charge) => void }) {
+function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove, onSplit, onCombine }: { claim: Claim; lines: Charge[]; remits: RemitLine[]; canEdit: boolean; onCorrect: (c: Charge) => void; onRemove?: (c: Charge) => void; onSplit?: (input: { lineIds?: string[]; by?: 'date' | 'staff' }) => void; onCombine?: (lineIds?: string[]) => void }) {
   const phone = usePhone();
+  const [chosen, setChosen] = useState<string[]>([]);
   // The claim's own lines come without display names; the record list adds the names of staff, authorizations and notes.
   const named = useRecords('service_line', { filters: [{ field: 'claim_id', op: 'eq', value: claim.id }], pageSize: 100 }, !claim.primary_claim_id);
   const labels = new Map(((named.data?.records ?? []) as Charge[]).map((r) => [r.id, r._labels]));
@@ -210,9 +253,17 @@ function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove }: {
   const diagnoses = String(claim.diagnosis_codes ?? '').split(/,\s*/).filter(Boolean);
   const pointer = (line: Charge) => diagnosesOf(line).map((d) => { const i = diagnoses.indexOf(d); return i >= 0 ? String.fromCharCode(65 + i) : d; }).join(' ');
   const remitFor = (line: Charge) => remits.filter((r) => r.service_line_id === line.id && !r.reversed);
+  const tools = onSplit && onCombine && raw.length > 1 ? (
+    <div className="bl-row ss-gap-bottom" role="toolbar" aria-label="Split or combine lines">
+      {!phone && <Button size="small" disabled={!chosen.length || chosen.length === raw.length} onClick={() => { onSplit({ lineIds: chosen }); setChosen([]); }}>Move chosen lines to a new claim{chosen.length ? ` (${chosen.length})` : ''}</Button>}
+      <Button size="small" disabled={new Set(raw.map((l) => l.service_date)).size < 2} onClick={() => onSplit({ by: 'date' })}>Split by date of service</Button>
+      <Button size="small" disabled={new Set(raw.map((l) => l.rendering_user_id)).size < 2} onClick={() => onSplit({ by: 'staff' })}>Split by staff member</Button>
+      {!phone && chosen.length > 1 ? <Button size="small" onClick={() => { onCombine(chosen); setChosen([]); }}>Combine chosen lines</Button> : <Button size="small" onClick={() => onCombine()}>Combine same-day lines</Button>}
+    </div>
+  ) : null;
   if (phone) {
     return (
-      <div className="bl-card-list">
+      <>{tools}<div className="bl-card-list">
         {lines.map((l, i) => (
           <div className="bl-card-item" key={l.id}>
             <div className="bl-card-item-head"><span><strong>{i + 1}.</strong> <span className="bl-code">{codeText(l)}</span></span><Money value={l.charge} strong /></div>
@@ -221,12 +272,15 @@ function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove }: {
             <span className="bl-row"><Link to={`${paths.charges}?charge=${l.id}`}>Open the charge</Link>{canEdit && <Button size="small" onClick={() => onCorrect(l)}>Correct</Button>}{onRemove && <Button size="small" onClick={() => onRemove(l)}>Take off</Button>}</span>
           </div>
         ))}
-      </div>
+      </div></>
     );
   }
   return (
+    <>
+    {tools}
     <Table
       className="bl-table" size="small" rowKey="id" pagination={false} dataSource={lines} scroll={{ x: 'max-content' }}
+      rowSelection={tools ? { selectedRowKeys: chosen, onChange: (keys) => setChosen(keys as string[]) } : undefined}
       expandable={{ rowExpandable: (l) => remitFor(l).length > 0, expandedRowRender: (l) => <div className="bl-stack-tight">{remitFor(l).flatMap((r) => (r.adjustments ?? []).map((a, i) => <AdjustmentLine key={`${r.id}-${i}`} adjustment={a} />))}</div> }}
       columns={[
         { title: '#', key: 'n', render: (_, __, i) => i + 1, width: 40 },
@@ -258,6 +312,7 @@ function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove }: {
         </Table.Summary.Row>
       )}
     />
+    </>
   );
 }
 

@@ -9,14 +9,16 @@ import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
+import { ChargeBatches } from './ChargeBatches';
+import { UnbilledEligibilityButton } from './UnbilledEligibility';
 import { ChargeDrawer, ChargeFindings, NewChargeDrawer, nonBillableRequest, openFindings, VerdictTag } from './chargeShared';
 import { billingPost, listAll, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { BillingPage, codeText, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, FilterFold, NothingHere, paths, PickTag, ReasonModal, saveCsv, usePhone, usePickLabel, type ReasonRequest } from './shared';
 import type { RecordRow } from '../../lib/types';
 import type { Charge } from './types';
 
-type Show = 'ready' | 'held' | 'encounter_only' | 'deadline' | 'on_claim' | 'non_billable' | 'billed' | 'all';
-const SHOWS: Show[] = ['ready', 'held', 'encounter_only', 'deadline', 'on_claim', 'non_billable', 'billed', 'all'];
+type Show = 'ready' | 'held' | 'encounter_only' | 'deadline' | 'on_claim' | 'non_billable' | 'billed' | 'all' | 'batches';
+const SHOWS: Show[] = ['ready', 'held', 'encounter_only', 'deadline', 'on_claim', 'non_billable', 'billed', 'all', 'batches'];
 const EMPTY: Record<Show, string> = {
   ready: 'Nothing is waiting to be billed. New charges appear here when billable notes are signed and pass their checks.',
   held: 'No charges are on hold.',
@@ -26,6 +28,7 @@ const EMPTY: Record<Show, string> = {
   non_billable: 'No charges have been marked not billable.',
   billed: 'No charges have been paid, denied or written off yet.',
   all: 'No charges yet. They are made when billable notes are signed, or entered by hand.',
+  batches: '',
 };
 
 function presetFilters(show: Show, warnDays: number): Filter[] {
@@ -64,6 +67,7 @@ export function ChargesPage() {
   const staffId = params.get('staff') ?? undefined;
   const hold = params.get('hold') ?? undefined;
   const authorizationId = params.get('authorization') ?? undefined;
+  const batchId = params.get('batch') ?? undefined;
   const from = params.get('from'); const to = params.get('to');
   const chargeId = params.get('charge');
   const statusFilter = show === 'all' || show === 'billed' ? params.get('state') ?? undefined : undefined;
@@ -90,10 +94,11 @@ export function ChargesPage() {
     ...(programId ? [{ field: 'program_id', op: 'eq' as const, value: programId }] : []),
     ...(staffId ? [{ field: 'rendering_user_id', op: 'eq' as const, value: staffId }] : []),
     ...(authorizationId ? [{ field: 'authorization_id', op: 'eq' as const, value: authorizationId }] : []),
+    ...(batchId ? [{ field: 'charge_batch_id', op: 'eq' as const, value: batchId }] : []),
     ...(hold ? [{ field: 'hold_reasons', op: 'contains' as const, value: hold }] : []),
     ...(from && to ? [{ field: 'service_date', op: 'between' as const, value: [from, to] }] : []),
     ...(statusFilter ? [{ field: 'status', op: 'eq' as const, value: statusFilter }] : []),
-  ], [statusFilter, show, warnDays, memberId, payerId, programId, staffId, authorizationId, hold, from, to]);
+  ], [batchId, statusFilter, show, warnDays, memberId, payerId, programId, staffId, authorizationId, hold, from, to]);
   const listParams = { q: search || undefined, filters, sort: [{ field: 'service_date', dir: (show === 'deadline' ? 'asc' : 'desc') as 'asc' | 'desc' }, { field: 'number', dir: 'desc' as const }] };
   const list = useRecords('service_line', { ...listParams, page, pageSize }, canView);
   const queue = useQueue(canView);
@@ -197,6 +202,7 @@ export function ChargesPage() {
       actions={(
         <>
           <Button icon={<DownloadOutlined />} loading={busy === 'export'} onClick={() => void exportCsv()}>Export</Button>
+          <UnbilledEligibilityButton />
           {can('service_line.create') && <Button icon={<PlusOutlined />} onClick={() => setAdding(true)}>Enter a charge</Button>}
           {canBuild && <Button type="primary" icon={<FileAddOutlined />} onClick={buildAllReady} disabled={!c?.ready && !c?.encounter_only}>Build claims from all ready</Button>}
         </>
@@ -220,8 +226,11 @@ export function ChargesPage() {
           tab('on_claim', 'On a claim'),
           tab('non_billable', 'Not billable', nonBillableCount.data?.total),
           tab('all', 'All'),
+          tab('batches', 'Charge batches'),
         ]}
       />
+      {show === 'batches' ? <ChargeBatches /> : (
+        <>
       {show === 'held' && queue.data?.holds?.length ? (
         <div className="bl-hold-reasons" role="group" aria-label="Filter by hold reason">
           <Typography.Text type="secondary">Hold reasons:</Typography.Text>
@@ -249,9 +258,9 @@ export function ChargesPage() {
         <Button icon={<ReloadOutlined />} aria-label="Reload the list" onClick={() => { void list.refetch(); void queue.refetch(); }} />
         {filtered && <Button type="link" onClick={() => { setSearch(''); update({ state: null, member: null, payer: null, program: null, staff: null, hold: null, authorization: null, from: null, to: null }); resetPage(); }}>Clear filters</Button>}
       </div>
-      {(memberId || authorizationId) && (
+      {(memberId || authorizationId || batchId) && (
         <Alert type="info" showIcon className="ss-gap-bottom"
-          title={<>Showing {memberId ? 'one member’s' : 'one authorization’s'} charges. <Button type="link" size="small" onClick={() => update({ member: null, authorization: null })}>Show everyone’s</Button></>} />
+          title={<>Showing {memberId ? 'one member’s' : authorizationId ? 'one authorization’s' : 'one charge batch’s'} charges. <Button type="link" size="small" onClick={() => update({ member: null, authorization: null, batch: null })}>Show all</Button></>} />
       )}
 
       {selected.length > 0 && (
@@ -297,6 +306,8 @@ export function ChargesPage() {
         />
       )}
 
+        </>
+      )}
       <ChargeDrawer chargeId={chargeId} onClose={() => openCharge(null)} onBuild={canBuild ? (ids) => void buildClaims(ids) : undefined} />
       <NewChargeDrawer open={adding} onClose={() => { setAdding(false); update({ add: null }); }} memberId={memberId} onCreated={(charge) => update({ show: charge.status === 'held' ? 'held' : 'ready' })} />
       <ReasonModal request={reason} onClose={() => setReason(null)} />

@@ -549,6 +549,111 @@ export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string): Pr
   return (await scrub(ctx, claim.id)).claim;
 }
 
+// ---------- Splitting and combining a draft claim ----------
+
+function assertSplittable(claim: Row): void {
+  if (claim.status !== 'draft') throw badRequest('Only a draft claim can be split or have lines combined. Return an approved claim to draft first.');
+  if (claim.frequency === '7' || claim.frequency === '8') throw badRequest('A replacement or a void must carry the same lines as the claim it corrects, so it cannot be split.');
+  if (claim.primary_claim_id) throw badRequest('A claim to the next payer follows the first payer’s claim; split that one instead.');
+}
+
+/**
+ * Splits a draft claim: the chosen lines, or each service date or each staff member after the first, move to new draft
+ * claims with the same member, payer and provider. Both claims are checked again and the split is kept on each history.
+ */
+export async function splitClaim(ctx: Ctx, claimId: string, input: { lineIds?: string[]; by?: 'date' | 'staff' }): Promise<{ claims: RecordRow[] }> {
+  const claim = await get(ctx, 'claim', claimId);
+  assertSplittable(claim);
+  const lines = await loadClaimLines(ctx, claim);
+  if (lines.length < 2) throw badRequest('A claim with one line cannot be split.');
+  let groups: Row[][];
+  if (input.lineIds?.length) {
+    const moving = lines.filter((l) => input.lineIds!.includes(l.id));
+    if (!moving.length) throw badRequest('None of those charges are on this claim.');
+    if (moving.length === lines.length) throw badRequest('Leave at least one line on this claim.');
+    groups = [moving];
+  } else {
+    const keyOf = (l: Row) => (input.by === 'staff' ? String(l.rendering_user_id ?? '') : String(l.service_date));
+    const map = new Map<string, Row[]>();
+    for (const l of lines) { const k = keyOf(l); map.set(k, [...(map.get(k) ?? []), l]); }
+    if (map.size < 2) throw badRequest(input.by === 'staff' ? 'Every line has the same staff member.' : 'Every line has the same date of service.');
+    groups = [...map.values()].slice(1);
+  }
+  const made: RecordRow[] = [];
+  for (const group of groups) {
+    const next = await create(ctx, 'claim', {
+      member_id: claim.member_id, payer_id: claim.payer_id, coverage_id: claim.coverage_id ?? null, billing_provider_id: claim.billing_provider_id ?? null, contract_id: claim.contract_id ?? null,
+      form: claim.form ?? '837p', frequency: '1', status: 'draft', payer_rank: claim.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: claim.claim_period ?? null, delay_reason: claim.delay_reason ?? null,
+      notes: `Split from ${claim.number}.`, owner_id: ctx.user.id,
+    });
+    for (const l of group) await update(ctx, 'service_line', l.id, { claim_id: next.id }, `Moved from claim ${claim.number} to ${next.number} (split)`);
+    await recomputeClaim(ctx, next.id);
+    made.push((await scrub(ctx, next.id)).claim);
+  }
+  await recomputeClaim(ctx, claimId);
+  await scrub(ctx, claimId);
+  await logBilling(ctx, `Split claim ${claim.number}${input.by ? ` by ${input.by === 'staff' ? 'staff member' : 'date of service'}` : ''}: ${made.map((c) => c.number).join(', ')}`, 'claim', claimId);
+  return { claims: [await get(ctx, 'claim', claimId), ...made] };
+}
+
+/**
+ * Combines lines for one member, day, code and modifiers into one line with summed units and charge, where the payer
+ * wants one line per day. The kept line carries the totals; the others leave the claim marked "combined" (never deleted).
+ * With no line ids, every group of same-day lines on the claim is combined.
+ */
+export async function combineLines(ctx: Ctx, claimId: string, lineIds?: string[]): Promise<{ claim: RecordRow; combined: number }> {
+  const claim = await get(ctx, 'claim', claimId);
+  assertSplittable(claim);
+  const lines = await loadClaimLines(ctx, claim);
+  const keyOf = (l: Row) => [l.service_date, l.service_code, ...modifiersOf(l), l.rate_id ?? '', l.rendering_user_id ?? ''].join('|');
+  const pool = lineIds?.length ? lines.filter((l) => lineIds.includes(l.id)) : lines;
+  const groups = new Map<string, Row[]>();
+  for (const l of pool) groups.set(keyOf(l), [...(groups.get(keyOf(l)) ?? []), l]);
+  if (lineIds?.length && groups.size > 1) throw badRequest('Only lines with the same date, code, modifiers and staff member can be combined.');
+  let combined = 0;
+  const auths = new Set<string>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const [keep, ...rest] = group;
+    const sum = (f: string) => round2(group.reduce((t, l) => t + n(l[f]), 0));
+    const minutes = group.every((l) => l.minutes === null || l.minutes === undefined) ? null : sum('minutes');
+    const overrides = Array.isArray(keep!.overrides) ? [...(keep!.overrides as Row[])] : [];
+    for (const code of ['manual_units', 'manual_price']) if (!overrides.some((o) => o.code === code)) overrides.push({ code, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason: `Combined with ${rest.map((r) => r.number).join(', ')}` });
+    await update(ctx, 'service_line', keep!.id, { units: sum('units'), minutes, charge: sum('charge'), expected: sum('expected'), balance: round2(sum('charge') - sum('paid') - sum('adjusted')), overrides }, `Combined with ${rest.map((r) => r.number).join(', ')} (one line per day)`);
+    for (const r of rest) {
+      await update(ctx, 'service_line', r.id, { claim_id: null, status: 'non_billable', voided_at: now().toISOString(), void_reason: `Combined into ${keep!.number}`, non_billable_reason: `Combined into ${keep!.number} on claim ${claim.number}`, auth_counted: false, expected: 0, balance: 0 }, `Combined into ${keep!.number}`);
+      combined++;
+      if (r.authorization_id) auths.add(String(r.authorization_id));
+    }
+    if (keep!.authorization_id) auths.add(String(keep!.authorization_id));
+  }
+  if (!combined) throw badRequest('There are no lines with the same date, code, modifiers and staff member to combine.');
+  for (const a of auths) await recomputeAuthorization(ctx, a);
+  await recomputeClaim(ctx, claimId);
+  const checked = await scrub(ctx, claimId);
+  await logBilling(ctx, `Combined ${combined} ${combined === 1 ? 'line' : 'lines'} on claim ${claim.number} into one line per day`, 'claim', claimId);
+  return { claim: checked.claim, combined };
+}
+
+/** Adds and removes agency-defined tags on claims (any status: tags are for the agency's own work, not the payer). */
+export async function tagClaims(ctx: Ctx, claimIds: string[], add: string[], remove: string[]): Promise<RecordRow[]> {
+  const out: RecordRow[] = [];
+  for (const id of claimIds) {
+    const claim = await get(ctx, 'claim', id);
+    const current = Array.isArray(claim.tags) ? (claim.tags as string[]) : [];
+    const next = [...new Set([...current.filter((t) => !remove.includes(t)), ...add])];
+    out.push(next.length === current.length && next.every((t) => current.includes(t)) ? claim : await update(ctx, 'claim', id, { tags: next }));
+  }
+  return out;
+}
+
+/** Marks claims as worked (or not), with who and when, so worked claims can be filtered out of a list. */
+export async function markWorked(ctx: Ctx, claimIds: string[], worked: boolean): Promise<RecordRow[]> {
+  const out: RecordRow[] = [];
+  for (const id of claimIds) out.push(await update(ctx, 'claim', id, worked ? { worked: true, worked_at: now().toISOString(), worked_by: ctx.user.id } : { worked: false, worked_at: null, worked_by: null }, worked ? 'Marked worked' : 'Marked not worked'));
+  return out;
+}
+
 /** Everything a claim screen needs in one call. */
 export async function claimDetail(ctx: Ctx, claimId: string) {
   const claim = await get(ctx, 'claim', claimId);

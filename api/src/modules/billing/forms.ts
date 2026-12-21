@@ -14,6 +14,8 @@ export interface FormBox { box: string; label: string; value: string | null; not
 
 export interface Cms1500 {
   form: 'CMS-1500 (02/12)';
+  /** Values split the way the paper form places them. */
+  print: Record<string, unknown>;
   carrier: { name: string; address: string | null };
   boxes: FormBox[];
   /** Box 24, one entry per service line (six fit on a page). */
@@ -90,7 +92,18 @@ export function cms1500(doc: ClaimDoc): Cms1500 {
     b('33a', 'Billing provider NPI', bp.npi),
     b('33b', 'Billing provider other ID (taxonomy)', bp.taxonomy ? `ZZ${bp.taxonomy}` : null),
   ];
-  return { form: 'CMS-1500 (02/12)', carrier: { name: doc.payer.name, address: doc.payer.address ?? null }, boxes, lines: doc.lines.map((l, i) => line24(doc, l, i)), pages: Math.max(1, Math.ceil(doc.lines.length / 6)) };
+  // The same values split the way the paper form places them, for printing on the form or on plain paper.
+  const print = {
+    insuranceType: insuranceType(doc.payer.filingIndicator), insuredId: s.memberId ?? '', patientName: fullName(s.lastName, s.firstName, s.middleName?.slice(0, 1)).toUpperCase(),
+    dob: s.dob ? `${s.dob.slice(5, 7)} ${s.dob.slice(8, 10)} ${s.dob.slice(0, 4)}` : '', sex: s.sex === 'F' || s.sex === 'M' ? s.sex : '',
+    street: address.toUpperCase(), city: (s.city ?? '').toUpperCase(), state: (s.state ?? '').toUpperCase(), zip: (s.zip ?? '').replace(/\D/g, ''), phone: (s.phone ?? '').replace(/\D/g, '').slice(-10),
+    groupNumber: s.groupNumber ?? '', planName: doc.payer.name.toUpperCase(), otherPlan: Boolean(other), note: doc.note ?? '',
+    diagnoses: doc.diagnoses.map(noDot), resubmission: doc.frequency === '1' ? '' : doc.frequency, originalRef: doc.frequency === '1' ? '' : doc.originalPayerClaimNumber ?? '', authorization: doc.authorizationNumber ?? '',
+    taxId: (bp.taxId ?? '').replace(/\D/g, ''), account: doc.claimNumber, total: doc.totalCharge.toFixed(2), paid: paid ? paid.toFixed(2) : '',
+    provider: { name: (bp.name ?? '').toUpperCase(), street: [bp.street, bp.unit].filter(Boolean).join(' ').toUpperCase(), cityStateZip: [bp.city, bp.state, (bp.zip ?? '').replace(/\D/g, '')].filter(Boolean).join(' ').toUpperCase(), phone: (bp.phone ?? '').replace(/\D/g, '').slice(-10), npi: bp.npi ?? '', taxonomy: bp.taxonomy ?? '' },
+    carrier: { name: doc.payer.name.toUpperCase(), address: (doc.payer.address ?? '').toUpperCase() },
+  };
+  return { form: 'CMS-1500 (02/12)', print, carrier: { name: doc.payer.name, address: doc.payer.address ?? null }, boxes, lines: doc.lines.map((l, i) => line24(doc, l, i)), pages: Math.max(1, Math.ceil(doc.lines.length / 6)) };
 }
 
 /** Values in CMS-1500 order for typing into a payer portal, each ready to copy. */

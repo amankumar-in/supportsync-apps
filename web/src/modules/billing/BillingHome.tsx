@@ -28,7 +28,7 @@ interface QueueRow { id: string; key: string; stage: string; label: string; abou
 
 const STAGES: Record<string, string> = { charges: 'Charges', claims: 'Claims', payer: 'Payer response', payments: 'Payments', follow_up: 'Follow-up' };
 const LINKS: Record<string, string> = {
-  held: `${paths.charges}?show=held`, deadline: `${paths.charges}?show=deadline`, ready: `${paths.charges}?show=ready`,
+  held: `${paths.charges}?show=held`, eligibility: '/eligibility', deadline: `${paths.charges}?show=deadline`, ready: `${paths.charges}?show=ready`,
   draft: `${paths.claims}?show=draft`, approved: `${paths.claims}?show=approved`, batches: `${paths.batches}?show=prepared`,
   waiting999: `${paths.batches}?show=waiting`, rejected: `${paths.claims}?show=rejected`, no_answer: `${paths.claims}?show=no_response`,
   to_post: `${paths.remittances}?show=to-post`, unmatched: `${paths.remittances}?show=unmatched`, deposits: `${paths.remittances}?show=unreconciled`,

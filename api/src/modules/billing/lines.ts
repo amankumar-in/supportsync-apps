@@ -392,6 +392,40 @@ export interface ManualCharge {
   place_of_service?: string | null; diagnoses?: string[]; rendering_user_id?: string | null; charge?: number | null; is_outreach?: boolean; telehealth?: boolean; start_time?: string | null; end_time?: string | null;
 }
 
+/** The open charge batch for this person and day, made when the first charge of the day is entered by hand. */
+export async function openChargeBatch(ctx: Ctx): Promise<RecordRow> {
+  const day = today(ctx);
+  const found = await rows(ctx, 'charge_batch', `t.user_id = $2 and t.batch_date = $3 and t.status = 'open'`, [ctx.user.id, day], 'order by t.created_at desc limit 1');
+  if (found[0]) return found[0] as RecordRow;
+  return create(ctx, 'charge_batch', { user_id: ctx.user.id, batch_date: day, status: 'open', charge_count: 0, charge_total: 0, owner_id: ctx.user.id });
+}
+
+/** Brings a charge batch's count and total up to date from its charges (voided charges do not count). */
+export async function recountChargeBatch(ctx: Ctx, batchId: string): Promise<RecordRow> {
+  const [sum] = await query<{ count: number; total: number }>(`select count(*)::int as count, coalesce(sum(charge), 0)::float as total from o_service_line where agency_id = $1 and deleted_at is null and charge_batch_id = $2 and voided_at is null`, [ctx.agency.id, batchId]);
+  return update(ctx, 'charge_batch', batchId, { charge_count: sum!.count, charge_total: round2(sum!.total) });
+}
+
+/**
+ * Closes a charge batch after the person enters the count and total from the day's work (encounter forms, logs).
+ * If they differ from what was entered, the batch closes only with a note saying why.
+ */
+export async function closeChargeBatch(ctx: Ctx, batchId: string, input: { controlCount: number; controlTotal: number; note?: string | null }): Promise<{ batch: RecordRow; matches: boolean }> {
+  const batch = await recountChargeBatch(ctx, batchId);
+  if (batch.status !== 'open') throw badRequest('This batch is already closed.');
+  const matches = n(batch.charge_count) === input.controlCount && Math.abs(n(batch.charge_total) - input.controlTotal) < 0.005;
+  if (!matches && !(input.note ?? '').trim()) throw badRequest(`The batch has ${batch.charge_count} charges for $${n(batch.charge_total).toFixed(2)}, which does not match ${input.controlCount} for $${input.controlTotal.toFixed(2)}. Find the difference, or say why in a note to close it anyway.`);
+  const saved = await update(ctx, 'charge_batch', batchId, { status: 'closed', control_count: input.controlCount, control_total: round2(input.controlTotal), closed_by: ctx.user.id, closed_at: now().toISOString(), ...(input.note ? { note: input.note.slice(0, 2000) } : {}) }, matches ? 'Closed: matches the day’s work' : `Closed with a difference: ${input.note}`);
+  return { batch: saved, matches };
+}
+
+export async function reopenChargeBatch(ctx: Ctx, batchId: string, reason: string): Promise<RecordRow> {
+  const batch = await get(ctx, 'charge_batch', batchId);
+  if (batch.status !== 'closed') throw badRequest('This batch is open.');
+  if (batch.user_id !== ctx.user.id && !ctx.can('billing.write_off')) throw badRequest('Only the person who entered it, or a billing manager, can reopen a batch.');
+  return update(ctx, 'charge_batch', batchId, { status: 'open', closed_by: null, closed_at: null }, reason);
+}
+
 /** A charge entered by hand (no note). The code must be in the code library; price and units still come from the contract unless given. */
 export async function createCharge(ctx: Ctx, input: ManualCharge): Promise<RecordRow> {
   const codes = await loadCodes(ctx);
@@ -402,6 +436,7 @@ export async function createCharge(ctx: Ctx, input: ManualCharge): Promise<Recor
   const coverage = await resolveCoverage(ctx, input.member_id, input.service_date, input.payer_id ?? null);
   const staffId = input.rendering_user_id ?? ctx.user.id;
   const staff = await staffFacts(ctx, staffId);
+  const batch = await openChargeBatch(ctx);
   const overrides: Row[] = [];
   if (typeof input.charge === 'number') overrides.push({ code: 'manual_price', by: ctx.user.id, at: now().toISOString(), reason: 'Charge entered by hand' });
   if (typeof input.units === 'number' && (input.minutes === null || input.minutes === undefined)) overrides.push({ code: 'manual_units', by: ctx.user.id, at: now().toISOString(), reason: 'Units entered by hand' });
@@ -411,9 +446,11 @@ export async function createCharge(ctx: Ctx, input: ManualCharge): Promise<Recor
     units: input.units ?? 0, place_of_service: input.place_of_service ?? null, diagnosis_1: input.diagnoses?.[0] ?? null, diagnosis_2: input.diagnoses?.[1] ?? null, diagnosis_3: input.diagnoses?.[2] ?? null, diagnosis_4: input.diagnoses?.[3] ?? null,
     rendering_user_id: staffId, staff_classification: staff?.classification ?? null, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
     charge: input.charge ?? null, balance: input.charge ?? null, expected: null, paid: 0, adjusted: 0, status: 'held', hold_detail: 'Being checked.', is_outreach: Boolean(input.is_outreach), telehealth: Boolean(input.telehealth),
-    start_time: input.start_time ?? null, end_time: input.end_time ?? null, overrides,
+    start_time: input.start_time ?? null, end_time: input.end_time ?? null, overrides, charge_batch_id: batch.id,
   });
-  return recheckLine(ctx, line.id);
+  const checked = await recheckLine(ctx, line.id);
+  await recountChargeBatch(ctx, String(batch.id));
+  return checked;
 }
 
 /** A person with billing rights accepts a check (for example "these were two separate contacts") and gives the reason. */
@@ -433,6 +470,7 @@ export async function setNonBillable(ctx: Ctx, lineId: string, reason: string, v
   if (!OPEN.includes(String(line.status))) throw badRequest('Only a charge that has not been billed can be marked not billable.');
   const saved = await update(ctx, 'service_line', lineId, { status: 'non_billable', non_billable_reason: reason.slice(0, 250), hold_reason: null, hold_detail: null, hold_reasons: [], auth_counted: false, ...(voided ? { voided_at: now().toISOString(), void_reason: reason.slice(0, 250) } : {}) }, reason);
   await recomputeAuthorization(ctx, line.authorization_id as string);
+  if (line.charge_batch_id && voided) await recountChargeBatch(ctx, String(line.charge_batch_id));
   return saved;
 }
 

@@ -21,6 +21,7 @@ import * as ref from '../modules/billing/reference.js';
 import * as reports from '../modules/billing/reports.js';
 import { inquireNoResponse, inquireStatus } from '../modules/billing/status-inquiry.js';
 import { requestAuthorization } from '../modules/billing/auth-request.js';
+import { startUnbilledEligibility } from '../modules/billing/eligibility-batch.js';
 import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../modules/billing/deposits.js';
 import { billingSettings, find, get, rows, saveBillingSettings, today, type Row } from '../modules/billing/store.js';
 import { transportStatus } from '../modules/billing/transports.js';
@@ -54,7 +55,7 @@ export async function billingRoutes(app: FastifyInstance) {
       separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), writeOffSecondPerson: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
       eligibilityWindow: z.enum(['same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
       contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
-      noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500),
+      noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']),
       edi: z.object({ senderId: z.string().max(15).nullable(), senderQualifier: z.string().length(2), submitterName: z.string().max(60).nullable(), submitterId: z.string().max(80).nullable(), contactName: z.string().max(60).nullable(), contactPhone: z.string().max(20).nullable(), contactEmail: z.email().nullable(), usageIndicator: z.enum(['T', 'P']), transport: z.enum(['download', 'stedi', 'sftp']) }).partial(),
     }).partial().parse(request.body);
     return { settings: await saveBillingSettings(ctx, body as Parameters<typeof saveBillingSettings>[1]) };
@@ -144,6 +145,21 @@ export async function billingRoutes(app: FastifyInstance) {
     }).parse(request.body);
     const { reason: why, ...patch } = body;
     return { charge: await claims.correctLine(ctx, params(request), patch, why) };
+  });
+
+  // ----- Charge batches (charges entered by hand, per person and day) -----
+  app.post<{ Params: { id: string } }>('/api/billing/charge-batches/:id/close', async (request) => {
+    const ctx = await member(request, 'service_line.create');
+    const body = z.object({ controlCount: z.number().int().min(0), controlTotal: z.number().min(0), note: z.string().max(2000).nullable().optional() }).parse(request.body);
+    return lines.closeChargeBatch(ctx, params(request), body);
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/charge-batches/:id/reopen', async (request) => {
+    const ctx = await member(request, 'service_line.create');
+    return { batch: await lines.reopenChargeBatch(ctx, params(request), z.object({ reason }).parse(request.body).reason) };
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/charge-batches/:id/recount', async (request) => {
+    const ctx = await member(request, 'service_line.view');
+    return { batch: await lines.recountChargeBatch(ctx, params(request)) };
   });
 
   /** Counts for the tabs of the billing queue. The lists themselves come from the record routes (POST /api/o/service_line/query). */
@@ -251,6 +267,38 @@ export async function billingRoutes(app: FastifyInstance) {
     const claim = await get(ctx, 'claim', params(request));
     const terms = filingTerms(await find(ctx, 'payer_contract', claim.contract_id), await find(ctx, 'payer', claim.payer_id));
     return { terms, status: claim.service_from ? filingStatus(String(claim.service_from), terms, today(ctx), billingSettings(ctx).filingWarnDays) : null, submittedAt: claim.submitted_at ?? null };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/billing/claims/:id/split', async (request) => {
+    const ctx = await member(request, 'claim.edit');
+    const body = z.object({ lineIds: z.array(id).max(50).optional(), by: z.enum(['date', 'staff']).optional() }).refine((b) => b.lineIds?.length || b.by, 'Choose the lines to move, or split by date or staff.').parse(request.body);
+    return claims.splitClaim(ctx, params(request), body);
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/claims/:id/combine', async (request) => {
+    const ctx = await member(request, 'claim.edit');
+    const body = z.object({ lineIds: z.array(id).max(50).optional() }).parse(request.body ?? {});
+    return claims.combineLines(ctx, params(request), body.lineIds);
+  });
+
+  // ----- Claim tags and "worked" -----
+  app.post('/api/billing/claims/tags', async (request) => {
+    const ctx = await member(request, 'claim.edit');
+    const body = z.object({ claimIds: z.array(id).min(1).max(500), add: z.array(z.string().max(60)).max(20).default([]), remove: z.array(z.string().max(60)).max(20).default([]) }).parse(request.body);
+    return { claims: await claims.tagClaims(ctx, body.claimIds, body.add, body.remove) };
+  });
+  app.post('/api/billing/claims/worked', async (request) => {
+    const ctx = await member(request, 'claim.edit');
+    const body = z.object({ claimIds: z.array(id).min(1).max(500), worked: z.boolean() }).parse(request.body);
+    return { claims: await claims.markWorked(ctx, body.claimIds, body.worked) };
+  });
+
+  // ----- Batch eligibility for unbilled charges -----
+  app.post('/api/billing/eligibility/unbilled', async (request, reply) => {
+    const ctx = await member(request, 'eligibility.run');
+    const body = z.object({ from: date.nullable().optional(), to: date.nullable().optional(), payerId: id.nullable().optional() }).parse(request.body ?? {});
+    reply.code(202);
+    const r = await startUnbilledEligibility(ctx, body);
+    return { members: r.members, batches: r.batches.map((b) => ({ id: b.id, number: b.number, title: b.title, total: b.total })) };
   });
 
   // ----- Claim status inquiry (276/277) -----

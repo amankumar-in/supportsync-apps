@@ -23,6 +23,7 @@ export interface Claim extends RecordRow {
   line_count: number | null; scrub_results: ScrubResult | null; scrub_passed: boolean | null; prepared_by: string | null; approved_by: string | null; approved_at: string | null; submitted_at: string | null; submitted_by: string | null;
   filing_deadline: string | null; adjudicated_at: string | null; paid_on: string | null; batch_id: string | null; notes: string | null; payer_rank: number | null; delay_reason: string | null; voided_at: string | null; void_reason: string | null;
   warnings_acknowledged: { at: string; by: string; by_name?: string; warnings: ScrubIssue[] } | null;
+  tags?: string[] | null; worked?: boolean | null; worked_at?: string | null; last_status?: string | null; last_status_at?: string | null;
 }
 export interface DocParty { name?: string | null; npi?: string | null; taxId?: string | null; taxonomy?: string | null; street?: string | null; unit?: string | null; city?: string | null; state?: string | null; zip?: string | null; phone?: string | null }
 export interface ClaimDocLine { lineNumber: number; controlNumber: string; serviceLineId: string; serviceDate: string; code: string; modifiers: string[]; charge: number; units: number; minutes: number | null; placeOfService: string | null; pointers: number[]; authorizationNumber: string | null; rendering: { lastName?: string; firstName?: string; npi?: string } | null }
@@ -68,7 +69,7 @@ export interface Batch extends RecordRow {
 export interface Transport { key: string; label: string; ok: boolean; message: string }
 export interface BillingSettings {
   separationOfDuty: boolean; documenterCannotApprove: boolean; writeOffSecondPerson: boolean; telehealthMethods: string[]; outreachNoteTypes: string[]; eligibilityWindow: 'same_month' | 'same_day'; billUnreachedAttempts: boolean;
-  filingWarnDays: number; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoSecondary: boolean; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number;
+  filingWarnDays: number; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoSecondary: boolean; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number; unbilledEligibility: "off" | "daily" | "weekly"; unbilledEligibilityLastRun: string | null;
   edi: { senderId: string | null; senderQualifier: string; submitterName: string | null; submitterId: string | null; contactName: string | null; contactPhone: string | null; contactEmail: string | null; usageIndicator: 'T' | 'P'; transport: string };
 }
 export interface SettingsResponse { settings: BillingSettings; transports: Transport[]; unitRules: string[] }
