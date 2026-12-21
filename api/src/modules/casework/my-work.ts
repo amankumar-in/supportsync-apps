@@ -1,0 +1,86 @@
+// My Work: the home screen for care managers and intake coordinators (research appendix A, CM-S01 and CM-100;
+// requirements TASK-221 to TASK-232). One prioritized list of what to do now: tasks due today and overdue, clocks at
+// risk with their source label, plan assignments to acknowledge, member responses to verify, members with no contact
+// this month, consents expiring and authorizations ending, plus this week's appointments for the calendar strip.
+// Every list is limited to what the person may see (TASK-232): their caseload is the episodes they lead or back up
+// (or, for intake, the referrals they own or that nobody owns yet), read through the record engine's access rules.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+
+const dayIn = (tz: string, at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+
+/** Lead times (TASK-230): consents 30 days; authorizations 30 days (with 14 and 7 shown as more urgent); clocks 3 days. */
+const CONSENT_DAYS = 30;
+const AUTH_DAYS = 30;
+const CLOCK_DAYS = 3;
+
+export async function myWork(ctx: Ctx) {
+  const today = dayIn(ctx.agency.timezone, now());
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const weekStart = addDays(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7));
+  const me = ctx.user.id;
+  const A = ctx.agency.id;
+  // Intake staff and supervisors also see plan assignments and referrals nobody has taken yet.
+  const intake = ['intake_coordinator', 'supervisor', 'agency_admin'].includes(ctx.role.key);
+  // My caseload: open episodes I lead or back up.
+  const caseload = `select e.id from o_episode e where e.agency_id = $1 and e.deleted_at is null and coalesce(e.stage, 'referral') <> 'closed' and (e.care_manager_id = $2 or e.backup_care_manager_id = $2)`;
+
+  const [tasks, clocks, acknowledge, responses, noContact, consents, auths, week, counts] = await Promise.all([
+    query<Record<string, unknown>>(
+      `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.source, t.member_id, t.episode_id, m.first_name, m.last_name
+         from o_task t left join o_member m on m.id = t.member_id
+        where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status in ('open','in_progress','waiting') and t.due_date <= $3::date
+        order by t.due_date, case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, t.subject limit 100`, [A, me, today]),
+    query<Record<string, unknown>>(
+      `select s.id, s.title, to_char(s.due_date, 'YYYY-MM-DD') as due_date, s.deadline->>'name' as clock, s.deadline->>'label' as label, coalesce((s.deadline->>'confirmed')::boolean, false) as confirmed,
+              i.subject_id as episode_id, e.member_id, m.first_name, m.last_name, s.task_id
+         from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active' and i.subject_object = 'episode'
+         join o_episode e on e.id = i.subject_id and e.deleted_at is null left join o_member m on m.id = e.member_id
+        where s.agency_id = $1 and s.status in ('available','in_progress','blocked') and s.due_date is not null and s.due_date <= $3::date
+          and (s.owner_id = $2 or e.id in (${caseload}))
+        order by s.due_date limit 50`, [A, me, addDays(today, CLOCK_DAYS)]),
+    query<Record<string, unknown>>(
+      `select r.id, r.number, r.person_first_name as first_name, r.person_last_name as last_name, to_char(r.acknowledge_by, 'YYYY-MM-DD') as acknowledge_by, r.origin, to_char(r.received_at, 'YYYY-MM-DD') as received_on, r.member_id, r.owner_id
+         from o_referral r
+        where r.agency_id = $1 and r.deleted_at is null and r.direction = 'in' and r.status in ('new','in_review') and (r.owner_id = $2 or ($3::boolean and r.owner_id is null))
+        order by r.acknowledge_by nulls last, r.received_at limit 50`, [A, me, intake]),
+    query<Record<string, unknown>>(
+      `select p.id, p.title, p.kind, to_char(p.responded_at, 'YYYY-MM-DD') as responded_on, p.responded_name, p.member_id, m.first_name, m.last_name
+         from portal_todo p join o_member m on m.id = p.member_id
+        where p.agency_id = $1 and p.responded_at is not null and p.verified_at is null and p.status not in ('cancelled','returned')
+          and p.member_id in (select member_id from (${caseload}) c join o_episode e2 on e2.id = c.id)
+        order by p.responded_at limit 50`, [A, me]).catch(() => []),
+    query<Record<string, unknown>>(
+      `select e.id as episode_id, e.member_id, m.first_name, m.last_name, to_char(e.last_contact_on, 'YYYY-MM-DD') as last_contact_on, e.stage, m.spoken_language
+         from o_episode e join o_member m on m.id = e.member_id
+        where e.id in (${caseload}) and e.stage in ('outreach','enrolled') and (e.last_contact_on is null or e.last_contact_on < $3::date)
+        order by e.last_contact_on nulls first limit 100`, [A, me, monthStart]),
+    query<Record<string, unknown>>(
+      `select c.id, c.type, to_char(c.expires_on, 'YYYY-MM-DD') as expires_on, c.member_id, m.first_name, m.last_name
+         from o_consent c join o_member m on m.id = c.member_id
+        where c.agency_id = $1 and c.deleted_at is null and c.signed_on is not null and coalesce(c.declined, false) = false and c.revocation_signed_on is null and c.superseded_on is null
+          and c.expires_on between $3::date and $4::date and c.member_id in (select e.member_id from o_episode e where e.id in (${caseload}))
+        order by c.expires_on limit 50`, [A, me, today, addDays(today, CONSENT_DAYS)]),
+    query<Record<string, unknown>>(
+      `select a.id, a.number, a.type, to_char(a.end_date, 'YYYY-MM-DD') as end_date, a.member_id, a.episode_id, m.first_name, m.last_name
+         from o_authorization a join o_member m on m.id = a.member_id
+        where a.agency_id = $1 and a.deleted_at is null and a.status in ('approved','partial') and coalesce(a.type, 'initial') <> 'outreach'
+          and a.end_date between $3::date and $4::date and (a.episode_id in (${caseload}) or a.member_id in (select e.member_id from o_episode e where e.id in (${caseload})))
+        order by a.end_date limit 50`, [A, me, today, addDays(today, AUTH_DAYS)]),
+    query<Record<string, unknown>>(
+      `select ev.id, ev.title, ev.start_at, ev.end_at, ev.member_id, ev.kind, ev.status, m.first_name, m.last_name
+         from o_calendar_event ev left join o_member m on m.id = ev.member_id
+        where ev.agency_id = $1 and ev.deleted_at is null and coalesce(ev.status, '') not in ('cancelled','canceled')
+          and (ev.staff_id = $2 or ev.organizer_id = $2) and ev.start_at >= ($3::date)::timestamp at time zone $5 and ev.start_at < ($4::date)::timestamp at time zone $5
+        order by ev.start_at limit 200`, [A, me, weekStart, addDays(weekStart, 7), ctx.agency.timezone]),
+    query<{ caseload: number }>(`select count(*)::int as caseload from (${caseload}) c`, [A, me]),
+  ]);
+  return {
+    today, monthStart, weekStart,
+    caseload: counts[0]?.caseload ?? 0,
+    sections: { tasks, clocks, acknowledge, responses, noContact, consents, authorizations: auths },
+    week,
+  };
+}

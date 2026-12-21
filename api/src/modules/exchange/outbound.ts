@@ -135,6 +135,8 @@ const ASSIGNED_SQL = `
     from latest l join o_member m on m.id = l.member_id and m.deleted_at is null
     left join lateral (select * from o_referral x where x.member_id = m.id and x.payer_id = $2 and x.deleted_at is null order by x.created_at desc limit 1) rf on true
     left join "user" u on u.id = m.care_manager_id
+   -- A member Termed in this period gets their final row; one Termed before it is gone. (Someone the plan marks Termed who
+   -- was never assigned here is not set up at all, so never appears.)
    where (l.record_type is distinct from 'Termed' or coalesce(l.period_end, $3::date) >= $3::date)
      and not exists (select 1 from o_episode e join o_program p on p.id = e.program_id where e.member_id = m.id and e.payer_id = $2 and e.deleted_at is null and p.type = 'ecm'
                        and (e.closed_on is null or e.closed_on >= $3::date))

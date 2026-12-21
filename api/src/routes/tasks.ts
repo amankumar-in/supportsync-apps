@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
 import { notFound } from '../lib/errors.js';
-import { addComment, dayIn, deletedTasks, installTaskEvents, restoreTask, runTaskJobsForAll, taskCounts } from '../modules/tasks/service.js';
+import { addComment, dayIn, deletedTasks, installTaskEvents, restoreTask, runTaskJobsForAll, taskCounts, workloadByDay } from '../modules/tasks/service.js';
 import { addSection, changeSection, deleteSection, installMyTasks, myBoard, placeTask, queuesFor, saveTodoSettings, takeTasks, todoSettingsOf } from '../modules/tasks/my.js';
 
 let timer: NodeJS.Timeout | null = null;
@@ -93,12 +93,13 @@ export async function taskRoutes(app: FastifyInstance) {
     const body = z.object({
       statuses: z.array(z.object({ key: z.string().max(40), label: z.string().min(1).max(60), category: z.enum(['open', 'in_progress', 'waiting', 'done', 'cancelled']), active: z.boolean() })).max(60),
       memberRequired: z.array(z.string().max(60)).max(100),
+      dailyCapacity: z.number().int().min(1).max(50).optional(),
     }).parse(request.body);
     return saveTodoSettings(ctx, body);
   });
 
   /** Tasks per person: open, overdue, due today, undated, high priority, completed in the last week. */
-  app.get<{ Querystring: { scope?: string } }>('/api/tasks/workload', async (request) => {
+  app.get<{ Querystring: { scope?: string; from?: string; days?: string } }>('/api/tasks/workload', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'task.view');
     const today = dayIn(now(), ctx.agency.timezone);
@@ -108,6 +109,10 @@ export async function taskRoutes(app: FastifyInstance) {
       const team = ctx.membership.team_id;
       ids = team ? (await (await import('../db/client.js')).query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and team_id = $2 and status = 'active'`, [ctx.agency.id, team])).map((r) => r.user_id) : [ctx.user.id];
     }
-    return { today, people: await taskCounts(ctx.agency.id, today, ids) };
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(String((request.query as { from?: string }).from ?? '')) ? String((request.query as { from?: string }).from) : today;
+    const days = Math.min(Math.max(Number((request.query as { days?: string }).days ?? 7) || 7, 1), 28);
+    const to = new Date(new Date(`${from}T12:00:00Z`).getTime() + (days - 1) * 86_400_000).toISOString().slice(0, 10);
+    const capacity = Number(((ctx.agency.settings.todo ?? {}) as { dailyCapacity?: number }).dailyCapacity ?? 6) || 6;
+    return { today, from, to, capacity, people: await taskCounts(ctx.agency.id, today, ids), byDay: await workloadByDay(ctx.agency.id, from, to, today, ids) };
   });
 }

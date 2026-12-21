@@ -3,7 +3,7 @@
 // evidence) finishes the task and moves the member's workflow on.
 import { ArrowDownOutlined, ArrowUpOutlined, BellOutlined, BranchesOutlined, CheckOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, RetweetOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Avatar, Button, Checkbox, DatePicker, Divider, Drawer, Empty, Input, InputNumber, Mentions, Popover, Radio, Select, Skeleton, Space, Tabs, Tag, TimePicker, Tooltip, Typography } from 'antd';
+import { Alert, App, Avatar, Button, Checkbox, DatePicker, Divider, Drawer, Empty, Input, InputNumber, Mentions, Modal, Popover, Radio, Select, Skeleton, Space, Tabs, Tag, TimePicker, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -18,7 +18,7 @@ import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, 
 
 interface ChecklistItem { id: string; text: string; done: boolean }
 interface ActivityEntry { id: string; type: string; subject: string | null; body: string | null; user_name: string | null; occurred_at: string }
-interface HistoryEntry { id: string; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null }
+interface HistoryEntry { id: string; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null; changes: Record<string, { from: unknown; to: unknown }> | null }
 
 /** "@[Name](id)" tokens shown as highlighted names. */
 function CommentText({ text }: { text: string }) {
@@ -27,7 +27,7 @@ function CommentText({ text }: { text: string }) {
 }
 
 export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }: { taskId: string | null; onClose: () => void; onChanged: () => void; onOpenTask: (id: string) => void; onDeleted: (task: TaskRow) => void }) {
-  const { meta, picklist, can, personName } = useMeta();
+  const { meta, picklist, can, personName, option, object: getObject } = useMeta();
   const { message } = App.useApp();
   const client = useQueryClient();
   const tz = meta.agency.timezone;
@@ -56,6 +56,21 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
     try { await api(`/api/o/task/${t.id}`, { method: 'PATCH', json: values }); if (done) void message.success(done); void task.refetch(); void history.refetch(); onChanged(); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); void task.refetch(); }
   };
+  // Status: the five fixed ones, with the agency's own statuses (To Do setup) listed under the one they belong to.
+  const setup = useQuery({ queryKey: ['tasks', 'setup'], queryFn: () => api<{ statuses: Array<{ key: string; label: string; category: string; active: boolean }> }>('/api/tasks/setup') });
+  const fixed = picklist('task_status')?.options ?? [];
+  const statusOptions = fixed.map((o) => {
+    const own = (setup.data?.statuses ?? []).filter((x) => x.category === o.value && (x.active || x.key === t?.status_detail));
+    return own.length ? { label: o.label, options: [{ value: o.value, label: o.label }, ...own.map((x) => ({ value: `detail:${x.key}`, label: x.label }))] } : { value: o.value, label: o.label };
+  });
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const changeStatus = (v: string) => {
+    if (v.startsWith('detail:')) { void save({ status_detail: v.slice(7) }); return; }
+    if (fromWorkflow && v === 'done') { setStepOpen(true); return; }
+    if (v === 'cancelled') { setCancelReason(''); setCancelOpen(true); return; }
+    void save({ status: v, status_detail: null });
+  };
   // The checklist changes on screen at once and saves behind.
   const setChecklist = (items: ChecklistItem[]) => { setChecklistState(items); void save({ checklist: items }); };
   const addSub = async () => {
@@ -80,6 +95,26 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const comments = (activity.data?.entries ?? []).filter((a) => a.type === 'comment' || a.type === 'note');
   const createdBy = t?.created_by ? meta.people.find((p) => p.id === t.created_by)?.name : null;
   const when = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+  // Every change in words: which field, from what, to what (TASK-103).
+  const fieldDefs = getObject('task')?.fields ?? [];
+  const shown = (key: string, v: unknown): string => {
+    if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return 'nothing';
+    const f = fieldDefs.find((x) => x.key === key);
+    if (f?.type === 'user') return personName(String(v));
+    if (f?.type === 'picklist' && f.picklist) return option(f.picklist, v)?.label ?? String(v);
+    if (f?.type === 'date' && typeof v === 'string') return dayjs(v.slice(0, 10)).format('MMM D, YYYY');
+    if (f?.type === 'datetime' && typeof v === 'string') return when(v);
+    if (key === 'checklist' && Array.isArray(v)) return `${v.filter((c: { done?: boolean }) => c.done).length} of ${v.length} checked`;
+    if (Array.isArray(v)) return v.map((x) => (f?.key === 'watcher_ids' ? personName(String(x)) : String(x))).join(', ');
+    if (f?.type === 'lookup') return 'a linked record';
+    const text = String(v);
+    return text.length > 80 ? `${text.slice(0, 80)}…` : text;
+  };
+  const describeChanges = (h: HistoryEntry): string | null => {
+    const entries = Object.entries(h.changes ?? {}).filter(([k]) => !['updated_at', 'updated_by', 'owner_id', 'completed_at', 'completed_by', 'reminded_at', 'position'].includes(k));
+    if (!entries.length) return null;
+    return entries.map(([k, c]) => `changed ${(fieldDefs.find((f) => f.key === k)?.label ?? k).toLowerCase()} from ${shown(k, c.from)} to ${shown(k, c.to)}`).join('; ');
+  };
   const links = t ? (['referral_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id'] as const).filter((k) => t[k]).map((k) => ({ key: k, object: k.replace(/_id$/, ''), id: t[k] as string, label: labels[k] ?? k.replace(/_id$/, '') })) : [];
 
   return (
@@ -100,14 +135,15 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
               description="Completing it records the step's outcome and any required evidence, then starts the next steps." action={<Button size="small" onClick={() => setStepOpen(true)}>Open the step</Button>} />
           )}
           <dl className="tk-fields">
-            <div><dt>Status</dt><dd><Select size="small" value={t.status} onChange={(v) => (fromWorkflow && v === 'done' ? setStepOpen(true) : void save({ status: v }))} options={(picklist('task_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} className="tk-field" disabled={!editable} aria-label="Status" /></dd></div>
+            <div><dt>Status</dt><dd><Select size="small" value={t.status_detail ? `detail:${String(t.status_detail)}` : t.status} onChange={(v: string) => changeStatus(v)} options={statusOptions} className="tk-field" disabled={!editable} aria-label="Status" />
+              {t.status === 'cancelled' && t.cancel_reason ? <Typography.Text type="secondary" className="tk-cancel-reason">Cancelled: {String(t.cancel_reason)}</Typography.Text> : null}</dd></div>
             <div><dt>Assigned to</dt><dd><Select size="small" showSearch={{ optionFilterProp: 'label' }} allowClear value={t.assignee_id ?? undefined} placeholder="Unassigned" onChange={(v) => void save({ assignee_id: v ?? null })} options={people} className="tk-field" disabled={!editable} aria-label="Assigned to" /></dd></div>
             <div><dt>Due</dt><dd className="tk-due-cell"><DatePicker size="small" value={t.due_date ? dayjs(t.due_date) : null} onChange={(d) => void save({ due_date: d ? d.format('YYYY-MM-DD') : null })} format={['ddd, MMM D, YYYY', 'M/D/YYYY', 'YYYY-MM-DD']} disabled={!editable} aria-label="Due date" className="tk-date" /><TimePicker size="small" use12Hours format="h:mm a" minuteStep={15} value={t.due_time ? dayjs(`2000-01-01T${t.due_time}`) : null} onChange={(d) => void save({ due_time: d ? d.format('HH:mm') : null })} placeholder="Time" disabled={!editable} aria-label="Due time" className="tk-time" /></dd></div>
             <div><dt>Remind me</dt><dd><DatePicker size="small" showTime={{ use12Hours: true, format: 'h:mm a', minuteStep: 5 }} format="ddd, MMM D, h:mm a" value={t.remind_at ? dayjs(t.remind_at) : null} onChange={(d) => void save({ remind_at: d ? d.toISOString() : null }, d ? 'Reminder set' : 'Reminder removed')} disabled={!editable} placeholder="No reminder" aria-label="Remind me" suffixIcon={<BellOutlined />} className="tk-date" /></dd></div>
             <div><dt>Repeats</dt><dd><RepeatPicker value={t.recurrence} disabled={!editable || fromWorkflow} onChange={(v) => void save({ recurrence: v }, v ? 'Repeat set' : 'No longer repeats')} /></dd></div>
             <div><dt>Priority</dt><dd><Select size="small" value={t.priority ?? 'normal'} onChange={(v) => void save({ priority: v })} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} className="tk-field" disabled={!editable} aria-label="Priority" /></dd></div>
             <div><dt>Type</dt><dd><Select size="small" value={t.type ?? undefined} onChange={(v) => void save({ type: v })} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} className="tk-field" disabled={!editable} aria-label="Type" /></dd></div>
-            <div><dt>Queue</dt><dd><LookupSelect object="program" value={t.team_queue} label={labels.team_queue} placeholder="No queue" disabled={!editable} onChange={(v) => void save({ team_queue: v })} ariaLabel="Queue" /></dd></div>
+            <div><dt>Queue</dt><dd><LookupSelect object="task_queue" value={(t.queue_id as string | null) ?? null} label={labels.queue_id} placeholder="No queue" disabled={!editable} onChange={(v) => void save(v ? { queue_id: v } : { queue_id: null }, v ? 'Put in the queue' : 'Taken out of the queue')} ariaLabel="Queue" /></dd></div>
             <div><dt>Backup</dt><dd><Select size="small" showSearch={{ optionFilterProp: 'label' }} allowClear value={t.backup_assignee_id ?? undefined} placeholder="No backup" onChange={(v) => void save({ backup_assignee_id: v ?? null })} options={people} className="tk-field" disabled={!editable} aria-label="Backup" /></dd></div>
             <div><dt>Followers</dt><dd><Select size="small" mode="multiple" showSearch={{ optionFilterProp: 'label' }} value={t.watcher_ids ?? []} placeholder="Nobody" onChange={(v) => void save({ watcher_ids: v })} options={people} className="tk-field" disabled={!editable} aria-label="Followers" maxTagCount="responsive" /></dd></div>
             <div><dt>Start</dt><dd><DatePicker size="small" value={t.start_date ? dayjs(t.start_date) : null} onChange={(d) => void save({ start_date: d ? d.format('YYYY-MM-DD') : null })} format="ddd, MMM D, YYYY" disabled={!editable} aria-label="Start date" placeholder="No start date" className="tk-date" /></dd></div>
@@ -173,7 +209,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             { key: 'history', label: 'History', children: (
               <div className="tk-history">
                 {(history.data?.entries ?? []).length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No changes yet." /> : history.data!.entries.map((h) => (
-                  <div key={h.id} className="tk-history-row"><Typography.Text type="secondary">{when(h.at)}</Typography.Text><span><strong>{h.user_name ?? 'System'}</strong> {h.summary ?? h.action}{h.reason ? ` (${h.reason})` : ''}</span></div>
+                  <div key={h.id} className="tk-history-row"><Typography.Text type="secondary">{when(h.at)}</Typography.Text><span><strong>{h.user_name ?? 'System'}</strong> {describeChanges(h) ?? h.summary ?? h.action}{h.reason ? ` (${h.reason})` : ''}</span></div>
                 ))}
               </div>
             ) },
@@ -188,6 +224,11 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
       )}
       {/* The step's Complete, Skip and Hand over dialogs. */}
       {stepActions.element}
+      <Modal open={cancelOpen} title="Cancel this task?" okText="Cancel the task" okButtonProps={{ danger: true, disabled: cancelReason.trim().length < 3 }} cancelText="Keep it"
+        onOk={() => { void save({ status: 'cancelled', status_detail: null, cancel_reason: cancelReason.trim() }, 'Cancelled'); setCancelOpen(false); }} onCancel={() => setCancelOpen(false)} destroyOnHidden>
+        <Typography.Paragraph type="secondary">Say why, so whoever looks at it later knows. The reason stays on the task.</Typography.Paragraph>
+        <Input.TextArea autoFocus value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} maxLength={250} placeholder="For example: the member already did this at the clinic" aria-label="Why it is cancelled" />
+      </Modal>
     </Drawer>
   );
 }

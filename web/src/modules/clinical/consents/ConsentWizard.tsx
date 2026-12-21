@@ -1,6 +1,8 @@
 // Record a consent in guided steps: which form applies, explain it, capture the choices, who signed, review.
 // Nothing is pre-selected and no name is prefilled. The ASCMI permission wording comes from the server.
-import { Alert, App, Button, Checkbox, Drawer, Form, Input, Radio, Select, Spin, Steps, Typography } from 'antd';
+import { UploadOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Checkbox, Drawer, Form, Input, Radio, Select, Spin, Steps, Typography, Upload } from 'antd';
+import { uploadFile as uploadDocument } from '../../documents/api';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -17,13 +19,13 @@ interface Draft {
   kind: 'ascmi' | 'other' | null; type: string | null; criteria: Criteria; explained: boolean; choices: Record<string, string>; contact_choice: string | null; contact_phone: string;
   categories: string[]; recipient_name: string; recipient_organization_id: string | null; purpose: string; expires_on: string | null; expiry_event: string; title: string;
   signers: string[]; signer_name: string; signer_relationship: string | null; legal_rep_authority: boolean; determined_by: string | null; method: string | null;
-  signed_on: string | null; received_on: string | null; document_ref: string; witness: string; recording_ref: string; notes: string; episode_id: string | null; signature_request_id: string | null;
+  signed_on: string | null; received_on: string | null; document_ref: string; witness: string; recording_ref: string; notes: string; episode_id: string | null; signature_request_id: string | null; document_id: string | null;
 }
 const blank = (today: string, type?: string | null): Draft => ({
   kind: type ? (isAscmiType(type) ? 'ascmi' : 'other') : null, type: type && !isAscmiType(type) ? type : null, criteria: {}, explained: false, choices: {}, contact_choice: null, contact_phone: '',
   categories: [], recipient_name: '', recipient_organization_id: null, purpose: '', expires_on: null, expiry_event: '', title: '',
   signers: [], signer_name: '', signer_relationship: null, legal_rep_authority: false, determined_by: null, method: null, signed_on: today, received_on: null,
-  document_ref: '', witness: '', recording_ref: '', notes: '', episode_id: null, signature_request_id: null,
+  document_ref: '', witness: '', recording_ref: '', notes: '', episode_id: null, signature_request_id: null, document_id: null,
 });
 const STEPS = ['Which form', 'Explain', 'Choices', 'Signature', 'Review'];
 
@@ -114,7 +116,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
       if (ascmi && !draft.determined_by) out.push('Choose the staff member who determined who signs.');
       if (!draft.method) out.push('Choose how it was signed.');
       if (draft.method === 'electronic' && !draft.signature_request_id) out.push('Pick the completed signature request. An electronic signature is made by the signer in their own session, not typed here.');
-      if (draft.method === 'written' && !draft.document_ref.trim()) out.push('Say where the scanned paper copy is kept.');
+      if (draft.method === 'written' && !draft.document_id) out.push('Upload the scanned signed form.');
       if (!draft.signed_on) out.push('Enter the date signed.');
       else if (draft.signed_on > today) out.push('The date signed cannot be in the future.');
     }
@@ -140,7 +142,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
         ...(!ascmi ? { expires_on: draft.expires_on, expiry_event: draft.expiry_event.trim() || null } : {}),
         signers: draft.signers, signer_name: draft.signer_name.trim(), signer_relationship: draft.signers.includes('representative') ? draft.signer_relationship : null,
         legal_rep_authority: draft.legal_rep_authority, determined_by: draft.determined_by, method: draft.method, signed_on: draft.signed_on, received_on: draft.received_on,
-        document_ref: draft.document_ref.trim() || null, signature_request_id: draft.method === 'electronic' ? draft.signature_request_id : null, witness: draft.witness.trim() || null, recording_ref: draft.method === 'verbal' ? draft.recording_ref.trim() || null : null, notes: draft.notes.trim() || null,
+        document_ref: draft.document_ref.trim() || null, document_id: draft.method === 'written' ? draft.document_id : null, signature_request_id: draft.method === 'electronic' ? draft.signature_request_id : null, witness: draft.witness.trim() || null, recording_ref: draft.method === 'verbal' ? draft.recording_ref.trim() || null : null, notes: draft.notes.trim() || null,
       });
       message.success('Consent recorded');
       refresh(); onClose();
@@ -317,8 +319,22 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                       options={(signed.data?.records ?? []).map((r) => ({ value: String(r.id), label: `${String(r.number ?? '')} ${String(r.title ?? '')}${r.completed_at ? ` · signed ${formatDate(String(r.completed_at))}` : ''}`.trim() }))} />
                   </Form.Item>
                 )}
+                {draft.method === 'written' && (
+                  <Form.Item label="Scanned signed form" required extra="The scan is filed with the member’s documents and linked to this consent.">
+                    <Upload accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff" maxCount={1} showUploadList={false} customRequest={({ file, onSuccess, onError }) => {
+                      const f = file as File;
+                      const sent = uploadDocument('/api/documents/upload', f, { object: 'member', record_id: panel.member.id, on_duplicate: 'keep_both' }, () => undefined);
+                      sent.done.then((r) => {
+                        const doc = (r.results ?? []).find((x) => x.document)?.document as { id: string; name: string } | undefined;
+                        if (!doc) throw new Error((r.results ?? [])[0]?.message ?? 'The scan was not saved.');
+                        set({ document_id: doc.id, document_ref: doc.name }); onSuccess?.(doc);
+                      }).catch((e: unknown) => { setProblems([errorText(e)]); onError?.(e as Error); });
+                    }}>
+                      <Button icon={<UploadOutlined />}>{draft.document_id ? `Uploaded: ${draft.document_ref}` : 'Upload the scan'}</Button>
+                    </Upload>
+                  </Form.Item>
+                )}
                 <div className="clc-form-grid">
-                  <Form.Item label="Where the signed copy is kept" htmlFor="clc-document-ref" required={draft.method === 'written'} extra="The scanned document’s name or number."><Input id="clc-document-ref" maxLength={250} value={draft.document_ref} onChange={(e) => set({ document_ref: e.target.value })} /></Form.Item>
                   <Form.Item label="Date received (if different)" htmlFor="clc-received-on"><DateInput id="clc-received-on" value={draft.received_on ?? undefined} onChange={(v) => set({ received_on: v })} /></Form.Item>
                   <Form.Item label="Witness (optional)" htmlFor="clc-witness"><Input id="clc-witness" autoComplete="off" maxLength={200} value={draft.witness} onChange={(e) => set({ witness: e.target.value })} /></Form.Item>
                   {draft.method === 'verbal' && <Form.Item label="Where the recording is kept" htmlFor="clc-recording"><Input id="clc-recording" maxLength={250} value={draft.recording_ref} onChange={(e) => set({ recording_ref: e.target.value })} /></Form.Item>}

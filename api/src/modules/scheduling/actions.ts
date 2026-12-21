@@ -251,7 +251,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
       if (open.length === 1) { data.episode_id = open[0]!.id; if (!data.program_id && open[0]!.program_id) data.program_id = open[0]!.program_id; }
     }
     if (!data.authorization_id && typeof data.episode_id === 'string' && typeof data.start_at === 'string') {
-      const [auth] = await query<{ id: string }>(`select id from o_authorization where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('approved','partial') and (start_date is null or start_date <= $3::date) and (end_date is null or end_date >= $3::date) order by start_date desc nulls last limit 1`,
+      const [auth] = await query<{ id: string }>(`select id from o_authorization where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('approved','partial') and coalesce(type, 'initial') <> 'outreach' and (start_date is null or start_date <= $3::date) and (end_date is null or end_date >= $3::date) order by start_date desc nulls last limit 1`,
         [ctx.agency.id, data.episode_id, localDate(new Date(data.start_at), ctx.agency.timezone)]);
       if (auth) data.authorization_id = auth.id;
     }

@@ -128,6 +128,30 @@ export async function taskCounts(agencyId: string, today: string, userIds?: stri
   );
 }
 
+/**
+ * Workload by day, after Asana Workload: for each person and each day of the range, how many open tasks are due and
+ * their estimated minutes, plus what is overdue and undated, against the person's daily capacity (agency setting, in
+ * tasks per day; Asana lets each person set their own, which comes later).
+ */
+export async function workloadByDay(agencyId: string, from: string, to: string, today: string, userIds?: string[]) {
+  const rows = await query<{ user_id: string; day: string | null; tasks: number; minutes: number }>(
+    `select t.assignee_id as user_id, to_char(t.due_date, 'YYYY-MM-DD') as day, count(*)::int as tasks, coalesce(sum(t.estimate_minutes), 0)::int as minutes
+       from o_task t where t.agency_id = $1 and t.deleted_at is null and t.status in ('open','in_progress','waiting') and t.assignee_id is not null
+        and (t.due_date between $2::date and $3::date or t.due_date < $4::date or t.due_date is null) ${userIds ? 'and t.assignee_id = any($5::text[])' : ''}
+      group by 1, 2`, userIds ? [agencyId, from, to, today, userIds] : [agencyId, from, to, today]);
+  const people = await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' ${userIds ? 'and user_id = any($2::text[])' : ''}`, userIds ? [agencyId, userIds] : [agencyId]);
+  return people.map((p) => {
+    const mine = rows.filter((r) => r.user_id === p.user_id);
+    const days: Record<string, { tasks: number; minutes: number }> = {};
+    for (const r of mine) if (r.day && r.day >= from && r.day <= to) days[r.day] = { tasks: r.tasks, minutes: r.minutes };
+    return {
+      user_id: p.user_id, days,
+      overdue: mine.filter((r) => r.day && r.day < today).reduce((n, r) => n + r.tasks, 0),
+      undated: mine.filter((r) => !r.day).reduce((n, r) => n + r.tasks, 0),
+    };
+  });
+}
+
 /** Undo a delete: the person who deleted it, or anyone who may restore records, within 30 days. */
 export async function restoreTask(ctx: Ctx, id: string): Promise<RecordRow> {
   const [row] = await query<{ updated_by: string | null; deleted_at: Date | null }>(`select updated_by, deleted_at from o_task where id = $1 and agency_id = $2`, [id, ctx.agency.id]);

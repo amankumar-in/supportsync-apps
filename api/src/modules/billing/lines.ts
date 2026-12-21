@@ -436,7 +436,9 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
   const existing = await rows(ctx, 'service_line', 't.outreach_attempt_id = $2 and t.voided_at is null', [attemptId], 'limit 1');
   if (existing[0]) return { created: false, line: await get(ctx, 'service_line', existing[0].id), reason: 'This attempt already has a charge.' };
   const settings = billingSettings(ctx);
-  const date = isoDate(attempt.attempted_at) ?? today(ctx);
+  // The attempt's date in the agency's time zone, as the outreach tracker and every screen show it (not the UTC date).
+  const at = attempt.attempted_at instanceof Date ? attempt.attempted_at : typeof attempt.attempted_at === 'string' ? new Date(attempt.attempted_at) : null;
+  const date = at && !Number.isNaN(at.getTime()) ? new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at) : today(ctx);
   const episode = await find(ctx, 'episode', attempt.episode_id);
   const programId = (episode?.program_id as string) ?? null;
   const program = await find(ctx, 'program', programId);

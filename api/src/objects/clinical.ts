@@ -597,7 +597,7 @@ defineObject({
  * signature request the signer finished in their own session (sealed copy); a paper signature names where the
  * scanned copy is kept. Typing a name is not a signature.
  */
-async function signatureProof(ctx: HookContext, method: string, requestId: string | null | undefined, documentRef: string | null | undefined, memberId: string | null | undefined): Promise<string[]> {
+async function signatureProof(ctx: HookContext, method: string, requestId: string | null | undefined, documentId: string | null | undefined, memberId: string | null | undefined): Promise<string[]> {
   if (method === 'electronic') {
     if (!requestId) return ['An electronic signature is collected in the signer’s own session: send the form for signature (Documents › Signature requests), then pick the completed request here.'];
     const [request] = await ctx.query<{ status: string; member_id: string | null }>(`select status, member_id from o_signature_request where id = $1 and agency_id = $2 and deleted_at is null`, [requestId, ctx.agencyId]);
@@ -606,7 +606,12 @@ async function signatureProof(ctx: HookContext, method: string, requestId: strin
     if (memberId && request.member_id && request.member_id !== memberId) return ['That signature request is for another member.'];
     return [];
   }
-  if (method === 'written' && !String(documentRef ?? '').trim()) return ['Say where the signed paper copy is kept (the scanned document’s name or number).'];
+  if (method === 'written') {
+    // A paper signature is the scan itself, uploaded to the member's documents; a typed location is not proof.
+    if (!documentId) return ['Upload the scanned signed form. A paper signature is recorded with its scan.'];
+    const [doc] = await ctx.query<{ id: string }>(`select id from o_document where id = $1 and agency_id = $2 and deleted_at is null`, [documentId, ctx.agencyId]);
+    if (!doc) return ['The scanned form was not found.'];
+  }
   return [];
 }
 
@@ -628,7 +633,7 @@ defineObject({
     date('guardianship_changed_on', 'Guardianship changed on'),
     date('revocation_signed_on', 'Revocation signed'), date('revocation_received_on', 'Revocation received'), date('revocation_effective_on', 'Revocation applies from', { readOnly: true }), pick('revocation_method', 'How it was revoked', 'consent_method'), text('revocation_form', 'Revocation form', { readOnly: true }),
     date('superseded_on', 'Replaced on', { readOnly: true }), ref('superseded_by_id', 'Replaced by', 'consent', { readOnly: true }), date('ended_on', 'Ended on'), text('ended_reason', 'Why it ended'),
-    ref('signature_request_id', 'Electronic signature request', 'signature_request'), text('document_ref', 'Signed copy (document)', { help: 'The document holding the signed form.' }), text('document_sha256', 'Checksum of the signed copy', { maxLength: 64 }), text('recording_ref', 'Recording (verbal consent)'), text('witness', 'Witness'),
+    ref('signature_request_id', 'Electronic signature request', 'signature_request'), ref('document_id', 'Scanned signed copy', 'document'), text('document_ref', 'Signed copy (document)', { help: 'The document holding the signed form.' }), text('document_sha256', 'Checksum of the signed copy', { maxLength: 64 }), text('recording_ref', 'Recording (verbal consent)'), text('witness', 'Witness'),
     ref('form_response_id', 'Completed form', 'form_response'), user('collected_by', 'Collected by', { default: '$me' }), date('reminder_on', 'Reminder date', { readOnly: true }), ref('reminder_task_id', 'Reminder task', 'task', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [
@@ -667,12 +672,12 @@ defineObject({
             legal_rep_authority: value<boolean>('legal_rep_authority') === true, criteria: (value('criteria') ?? undefined) as { managed_care?: unknown } | undefined,
           }, settings);
           if (!value('criteria')) problems.push('Answer the three AB 133 questions so the right form is used.');
-          problems.push(...await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_ref'), memberId));
+          problems.push(...await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_id'), memberId));
           if (problems.length) throw badRequest(problems.join(' '));
         }
       } else if (signedOn && !existing?.signed_on && !declined) {
         if (!value('method')) throw badRequest('Choose how it was signed.');
-        const proof = await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_ref'), memberId);
+        const proof = await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_id'), memberId);
         if (proof.length) throw badRequest(proof.join(' '));
         if (value('method') === 'verbal' && !settings.verbalConsentAccepted) throw badRequest('A recorded verbal consent can be used only after the agency records that its plans accept it.');
         if (type === 'release_of_information') {

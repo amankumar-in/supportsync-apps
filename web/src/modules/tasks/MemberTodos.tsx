@@ -49,10 +49,10 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
           </div>
         )}
         {list.isPending ? <Skeleton active /> : rows.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No open tasks for this member." /> : (
-          <div className="tk-list">{rows.map((t) => <TaskRowView key={t.id} task={t} today={today} open={taskId === t.id} onOpen={setTaskId} actions={actions} />)}</div>
+          <div className="tk-list">{rows.map((t) => <TaskRowView key={t.id} task={t} today={today} open={taskId === t.id} onOpen={setTaskId} actions={actions} showAssignee />)}</div>
         )}
       </Drawer>
-      <TaskDrawer taskId={taskId} onClose={() => setTaskId(null)} onChanged={actions.refresh} onOpenTask={setTaskId} onDeleted={(t) => actions.undoable('Task deleted', () => void actions.restore([t.id]))} />
+      <TaskDrawer taskId={taskId} onClose={() => setTaskId(null)} onChanged={actions.refresh} onOpenTask={setTaskId} onDeleted={(t) => { actions.refresh(); actions.undoable('Task deleted', () => void actions.restore([t.id])); }} />
     </>
   );
 }

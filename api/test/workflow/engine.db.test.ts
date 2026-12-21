@@ -146,7 +146,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await settle();
     expect((await steps(instance.id)).get('b_pof')!.owner_id).toBe(careManager.user.id);
     // Cancelling a task skips its step with the reason on record, and the workflow moves on.
-    await engine.updateRecord(careManager, 'task', pof.task_id!, { status: 'cancelled' }, { system: true });
+    await engine.updateRecord(careManager, 'task', pof.task_id!, { status: 'cancelled', cancel_reason: 'ZZTEST no longer needed' }, { system: true });
     await settle();
     rows = await steps(instance.id);
     expect(rows.get('b_pof')!.status).toBe('skipped');
@@ -165,7 +165,14 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(rows.get('b_pof')!.owner_id).toBe(supervisor.user.id);
     const pofTask = await engine.getRecord(admin, 'task', rows.get('b_pof')!.task_id!, { system: true });
     expect(String(pofTask.description)).toContain('Nobody is named as Qualified reviewer yet');
-    await done('b_pof'); await done('b_elig'); await done('b_eligdec', { outcome: 'Yes' }); await done('b_excl', { evidence: { duplicative: false } });
+    await done('b_pof');
+    // The eligibility step cannot be ticked off by hand: it completes when an eligibility check is on the episode.
+    await expect(done('b_elig')).rejects.toThrow(/completes by itself/);
+    await engine.updateRecord(admin, 'episode', episode.id, { eligibility_verified_on: '2026-11-15' }, { system: true });
+    await settle();
+    expect((await steps(instance.id)).get('b_elig')!.status).toBe('done');
+    // With the check and the date of birth on record, "Eligible?" answers itself.
+    expect((await steps(instance.id)).get('b_eligdec')).toMatchObject({ status: 'done', outcome: 'Yes' }); await done('b_excl', { evidence: { duplicative: false } });
     rows = await steps(instance.id);
     // The episode already has a Lead Care Manager, so "assign" completes from the record; the referral came from a hospital, so the plan did not assign it.
     expect(rows.get('b_assign')!.status).toBe('done');

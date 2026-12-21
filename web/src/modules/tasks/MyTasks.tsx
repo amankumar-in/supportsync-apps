@@ -4,7 +4,7 @@
 // menu to move it without dragging.
 import { CalendarOutlined, DeleteOutlined, DownOutlined, EditOutlined, LeftOutlined, MoreOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Empty, Input, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Dropdown, Empty, Input, Modal, Skeleton, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useState, type DragEvent } from 'react';
 import { api } from '../../lib/api';
@@ -27,7 +27,8 @@ const sorters: Record<Exclude<MySort, 'manual'>, (a: TaskRow, b: TaskRow) => num
   alpha: (a, b) => a.subject.localeCompare(b.subject),
 };
 
-export function MyTasks({ layout, show, sort, openId, onOpen }: { layout: MyLayout; show: MyShow; sort: MySort; openId: string | null; onOpen: (id: string) => void }) {
+export interface MyFilter { q: string; type: string | null; priority: string | null; due: 'week' | 'overdue' | null }
+export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay }: { layout: MyLayout; show: MyShow; sort: MySort; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
   const { meta } = useMeta();
   const { message, modal } = App.useApp();
   const actions = useTaskActions(onOpen);
@@ -46,7 +47,12 @@ export function MyTasks({ layout, show, sort, openId, onOpen }: { layout: MyLayo
   const today = board.data?.today ?? dayjs().format('YYYY-MM-DD');
 
   const bySection = useMemo(() => {
-    const rows = new Map(((tasks.data?.records ?? []) as unknown as TaskRow[]).map((t) => [t.id, t]));
+    const term = filter.q.trim().toLowerCase();
+    const weekEnd = dayjs(board.data?.today).add(7, 'day').format('YYYY-MM-DD');
+    const keep = (t: TaskRow) => (!term || [t.subject, t.description, (t._labels as Record<string, string | null> | undefined)?.member_id, ...(t.labels ?? [])].some((v) => v && String(v).toLowerCase().includes(term)))
+      && (!filter.type || t.type === filter.type) && (!filter.priority || t.priority === filter.priority)
+      && (!filter.due || (filter.due === 'overdue' ? Boolean(t.due_date && t.due_date < String(board.data?.today)) : Boolean(t.due_date && t.due_date <= weekEnd)));
+    const rows = new Map(((tasks.data?.records ?? []) as unknown as TaskRow[]).filter(keep).map((t) => [t.id, t]));
     const map = new Map<string, Array<TaskRow & { _pos: number }>>();
     for (const p of board.data?.placements ?? []) {
       const t = rows.get(p.taskId);
@@ -54,7 +60,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen }: { layout: MyLayo
     }
     for (const [key, list] of map) map.set(key, [...list].sort(sort === 'manual' ? (a, b) => a._pos - b._pos || compareTasks(a, b) : sorters[sort]));
     return map;
-  }, [tasks.data, board.data, sort]);
+  }, [tasks.data, board.data, sort, filter]);
 
   if (board.error || tasks.error) return <Alert type="error" showIcon title="Your tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Try again</Button>} />;
   if (board.isPending || tasks.isPending) return <Skeleton active paragraph={{ rows: 8 }} />;
@@ -81,7 +87,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen }: { layout: MyLayo
     let value = s.name;
     modal.confirm({
       title: 'Rename section', icon: null, okText: 'Rename',
-      content: <Input defaultValue={s.name} maxLength={80} autoFocus onChange={(e) => { value = e.target.value; }} aria-label="Section name" />,
+      content: <Input defaultValue={s.name} maxLength={80} autoFocus onChange={(e) => { value = e.target.value; }} onPressEnter={() => { void api(`/api/tasks/my/sections/${s.id}`, { method: 'PATCH', json: { name: value } }).then(actions.refresh); Modal.destroyAll(); }} aria-label="Section name" />,
       onOk: async () => { await api(`/api/tasks/my/sections/${s.id}`, { method: 'PATCH', json: { name: value } }); actions.refresh(); },
     });
   };
@@ -101,7 +107,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen }: { layout: MyLayo
     let value = '';
     modal.confirm({
       title: 'Add a section', icon: null, okText: 'Add',
-      content: <Input placeholder="For example: Waiting on the county" maxLength={80} autoFocus onChange={(e) => { value = e.target.value; }} aria-label="Section name" />,
+      content: <Input placeholder="For example: Waiting on the county" maxLength={80} autoFocus onChange={(e) => { value = e.target.value; }} onPressEnter={() => { if (value.trim()) { void api('/api/tasks/my/sections', { json: { name: value } }).then(actions.refresh); Modal.destroyAll(); } }} aria-label="Section name" />,
       onOk: async () => { await api('/api/tasks/my/sections', { json: { name: value } }); actions.refresh(); },
     });
   };
@@ -114,13 +120,27 @@ export function MyTasks({ layout, show, sort, openId, onOpen }: { layout: MyLayo
     ],
     onClick: ({ key }: { key: string }) => { if (key === 'rename') renameSection(s); else if (key === 'up') void moveSection(s, -1); else if (key === 'down') void moveSection(s, 1); else if (key === 'delete') deleteSection(s); },
   });
-  const moveMenu = (t: TaskRow, current: string) => (
-    <Dropdown trigger={['click']} menu={{ items: sections.filter((s) => s.id !== current).map((s) => ({ key: s.id, label: `Move to ${s.name}` })), onClick: ({ key }) => void place(t.id, key) }}>
-      <Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Move ${t.subject} to another section`} />
+  const moveMenu = (t: TaskRow, current: string) => {
+    const list = bySection.get(current) ?? [];
+    const at = list.findIndex((x) => x.id === t.id);
+    const shift = (dir: -1 | 1) => {
+      const other = list[at + dir];
+      if (!other) return;
+      // Above the one before it, or below the one after it.
+      const position = dir === -1 ? (list[at - 2] ? (list[at - 2]!._pos + other._pos) / 2 : other._pos - 1) : (list[at + 2] ? (other._pos + list[at + 2]!._pos) / 2 : other._pos + 1);
+      void api('/api/tasks/my/place', { json: { taskId: t.id, sectionId: current, position } }).then(actions.refresh);
+    };
+    return (
+    <Dropdown trigger={['click']} menu={{ items: [
+      ...(sort === 'manual' ? [{ key: 'up', label: 'Move up', disabled: at <= 0 }, { key: 'down', label: 'Move down', disabled: at < 0 || at >= list.length - 1 }, { type: 'divider' as const }] : []),
+      ...sections.filter((s) => s.id !== current).map((s) => ({ key: s.id, label: `Move to ${s.name}` })),
+    ], onClick: ({ key }) => (key === 'up' ? shift(-1) : key === 'down' ? shift(1) : void place(t.id, key)) }}>
+      <Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Move ${t.subject}`} />
     </Dropdown>
-  );
+    );
+  };
 
-  if (layout === 'calendar') return <MonthCalendar tasks={(tasks.data?.records ?? []) as unknown as TaskRow[]} today={today} onOpen={onOpen} actions={actions} />;
+  if (layout === 'calendar') return <MonthCalendar tasks={[...bySection.values()].flat()} today={today} onOpen={onOpen} actions={actions} onAddOnDay={onAddOnDay} />;
 
   if (layout === 'board') {
     return (
@@ -194,8 +214,11 @@ function InlineAdd({ sectionId, section, today, onAdded }: { sectionId: string; 
     try {
       const due = parsed.due ?? (section.builtin === 'today' ? today : null);
       const created = await api<{ id: string }>('/api/o/task', { json: { subject: parsed.subject, due_date: due, due_time: parsed.time, priority: parsed.priority ?? 'normal', assignee_id: parsed.assigneeId ?? meta.user.id, labels: parsed.labels.length ? parsed.labels : undefined, recurrence: parsed.recurrence, status: 'open', type: 'to_do' } });
-      if (!parsed.assigneeId || parsed.assigneeId === meta.user.id) await api('/api/tasks/my/place', { json: { taskId: created.id, sectionId } });
+      const mine = !parsed.assigneeId || parsed.assigneeId === meta.user.id;
+      if (mine) await api('/api/tasks/my/place', { json: { taskId: created.id, sectionId } });
       setText(''); onAdded();
+      const person = meta.people.find((p) => p.id === parsed.assigneeId)?.name;
+      void message.success(mine ? `Added to ${section.name}${due ? `, due ${dayjs(due).format('ddd, MMM D')}` : ''}` : `Given to ${person ?? 'them'}${due ? `, due ${dayjs(due).format('ddd, MMM D')}` : ''}. It is in their tasks, not yours.`);
     } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not add.'); } finally { setBusy(false); }
   };
   return (
@@ -207,14 +230,17 @@ function InlineAdd({ sectionId, section, today, onAdded }: { sectionId: string; 
 }
 
 /** Month calendar of my tasks by due date (Asana My Tasks calendar). Drag a task to another day to change its due date. */
-function MonthCalendar({ tasks, today, onOpen, actions }: { tasks: TaskRow[]; today: string; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions> }) {
+function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: { tasks: TaskRow[]; today: string; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>; onAddOnDay?: (day: string) => void }) {
   const [month, setMonth] = useState(() => dayjs(today).startOf('month'));
   const start = month.startOf('week');
   const days = Array.from({ length: 42 }, (_, i) => start.add(i, 'day'));
   const byDay = new Map<string, TaskRow[]>();
   for (const t of tasks) if (t.due_date) byDay.set(t.due_date.slice(0, 10), [...(byDay.get(t.due_date.slice(0, 10)) ?? []), t]);
-  const undated = tasks.filter((t) => !t.due_date).length;
-  const dropOn = (day: string) => (e: DragEvent) => { e.preventDefault(); const id = e.dataTransfer.getData('text/task'); const t = tasks.find((x) => x.id === id); if (t && t.due_date?.slice(0, 10) !== day) void actions.patch(t, { due_date: day }, `Due ${dayjs(day).format('ddd, MMM D')}`); };
+  const undatedList = tasks.filter((t) => !t.due_date);
+  const dropOn = (day: string) => (e: DragEvent) => {
+    e.preventDefault(); const id = e.dataTransfer.getData('text/task'); const t = tasks.find((x) => x.id === id);
+    if (t && t.due_date?.slice(0, 10) !== day) { const before = t.due_date; void actions.patch(t, { due_date: day }).then(() => actions.undoable(`Due ${dayjs(day).format('ddd, MMM D')}`, () => void actions.patch(t, { due_date: before }, 'Date put back'))); }
+  };
   return (
     <div className="tk-cal">
       <div className="tk-cal-head">
@@ -222,8 +248,9 @@ function MonthCalendar({ tasks, today, onOpen, actions }: { tasks: TaskRow[]; to
         <Button onClick={() => setMonth(dayjs(today).startOf('month'))}>Today</Button>
         <Button icon={<RightOutlined />} aria-label="Next month" onClick={() => setMonth(month.add(1, 'month'))} />
         <Typography.Title level={5} className="tk-cal-title">{month.format('MMMM YYYY')}</Typography.Title>
-        {undated > 0 && <Typography.Text type="secondary">{undated} {undated === 1 ? 'task has' : 'tasks have'} no due date and {undated === 1 ? 'is' : 'are'} not shown.</Typography.Text>}
+
       </div>
+      <div className="tk-cal-wrap">
       <div className="tk-cal-grid" role="grid" aria-label={month.format('MMMM YYYY')}>
         {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d} className="tk-cal-dow" role="columnheader">{d}</div>)}
         {days.map((d) => {
@@ -231,7 +258,7 @@ function MonthCalendar({ tasks, today, onOpen, actions }: { tasks: TaskRow[]; to
           const list = byDay.get(key) ?? [];
           return (
             <div key={key} role="gridcell" className={`tk-cal-cell${d.month() !== month.month() ? ' is-other' : ''}${key === today ? ' is-today' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={dropOn(key)}>
-              <span className="tk-cal-date">{d.date()}</span>
+              {onAddOnDay ? <button type="button" className="tk-cal-date tk-cal-add" onClick={() => onAddOnDay(key)} aria-label={`Add a task on ${d.format('dddd, MMMM D')}`} title="Add a task on this day">{d.date()}</button> : <span className="tk-cal-date">{d.date()}</span>}
               {list.slice(0, 4).map((t) => (
                 <button key={t.id} type="button" draggable onDragStart={(e) => e.dataTransfer.setData('text/task', t.id)} className={`tk-cal-item${t.status === 'done' ? ' is-done' : ''}${key < today && t.status !== 'done' ? ' is-overdue' : ''}`} onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button>
               ))}
@@ -239,6 +266,12 @@ function MonthCalendar({ tasks, today, onOpen, actions }: { tasks: TaskRow[]; to
             </div>
           );
         })}
+      </div>
+      <aside className="tk-cal-tray" aria-label="Tasks with no due date" onDragOver={(e) => e.preventDefault()}>
+        <Typography.Text strong>No due date <span className="tk-group-count">{undatedList.length}</span></Typography.Text>
+        <Typography.Text type="secondary" className="tk-cal-tray-hint">Drag one onto a day to give it a date.</Typography.Text>
+        {undatedList.slice(0, 40).map((t) => <button key={t.id} type="button" draggable onDragStart={(e) => e.dataTransfer.setData('text/task', t.id)} className="tk-cal-item" onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button>)}
+      </aside>
       </div>
     </div>
   );

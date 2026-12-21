@@ -23,7 +23,7 @@ const RELATION_BY_CODE: Record<string, string> = { '1': 'spouse_or_partner', '2'
 
 const CONDITION_PREFIX = 'Clinical chronic condition indicator: ';
 /** Words a plan puts in a free-text cell to say there is nothing: never turned into a record. */
-const NOTHING = /^(none|none on file|no data|not available|n\/?a|na|unknown|nothing on file|no medications?|0|-|\.)$/i;
+const NOTHING = /^(none|none on file|none reported|no data|not available|not applicable|n\/?a|na|unknown|unk|nothing on file|no medications?|0|-|\.)$/i;
 export const isNothing = (value: string) => !value.trim() || NOTHING.test(value.trim());
 
 export interface PlanFacts { language: { spoken: string | null; written: string | null; unknown: string[] }; sex: string | null; raceCode: string | null }
@@ -72,15 +72,19 @@ export async function applyPlanClinical(a: PlanApply, member: RecordRow, v: (id:
 
   // Emergency and inpatient use in the six months before the file.
   const erCount = v(M('Emergency Room admissions in previous six (6) months, count'));
-  const erDate = isNothing(erCount) && erCount !== '' ? null : statewideToIso(v(M('Emergency Room admission, last date (MM/DD/YYYY)')));
+  // Only a real visit: a count above zero and a date. Placeholder text in any of the cells means there is none.
+  const count = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : 0);
+  const erFacility = v(M('Emergency Room admission, facility name'));
+  const erDate = count(erCount) > 0 && !isNothing(erFacility || 'x') ? statewideToIso(v(M('Emergency Room admission, last date (MM/DD/YYYY)'))) : null;
   if (erDate) await once(`ed:${erDate}`, 'transition_event', {
-    member_id: member.id, type: 'ed_visit', facility: v(M('Emergency Room admission, facility name')) || null, admit_date: erDate, source: 'plan', owner_user_id: member.care_manager_id ?? null,
+    member_id: member.id, type: 'ed_visit', facility: isNothing(erFacility) ? null : erFacility, admit_date: erDate, source: 'plan', owner_user_id: member.care_manager_id ?? null,
     notes: `${from} The plan counts ${erCount || 'an unknown number of'} emergency visits in the six months before the file; this is the most recent.`,
   });
   const ipDays = v(M('Inpatient days in previous six (6) months, count'));
-  const ipDate = statewideToIso(v(M('Inpatient admission, last date (MM/DD/YYYY)')));
+  const ipFacility = v(M('Inpatient admission, facility name'));
+  const ipDate = count(ipDays) > 0 && !isNothing(ipFacility || 'x') ? statewideToIso(v(M('Inpatient admission, last date (MM/DD/YYYY)'))) : null;
   if (ipDate) await once(`ip:${ipDate}`, 'transition_event', {
-    member_id: member.id, type: 'hospital_admission', facility: v(M('Inpatient admission, facility name')) || null, admit_date: ipDate, source: 'plan', owner_user_id: member.care_manager_id ?? null,
+    member_id: member.id, type: 'hospital_admission', facility: isNothing(ipFacility) ? null : ipFacility, admit_date: ipDate, source: 'plan', owner_user_id: member.care_manager_id ?? null,
     notes: `${from} The plan counts ${ipDays || 'an unknown number of'} inpatient days in the six months before the file; this is the most recent admission.`,
   });
 

@@ -219,7 +219,7 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     // A name with neither _W_ nor _M_, as a plan might send it.
     const { file } = await receive('ZZFRESH_CenCal_weekly_2026-12-19.csv', additions);
     expect(file.scope).toBe('additions');
-    expect((file.counts as { scopeReason: string }).scopeReason).toMatch(/Continuing/);
+    expect((file.counts as { scopeReason: string }).scopeReason).toMatch(/current list|Continuing|days/);
     expect((file.changes as { dropped: unknown[] } | null)?.dropped ?? []).toEqual([]);
     // Said to be a full list by mistake: everyone else would count as gone. Correcting it back clears that.
     const asFull = await inbound.setScope(admin, file.id, 'full');
@@ -243,12 +243,71 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     expect(team.map((t) => t.name)).toEqual(['ZZ Fictional Skilled Nursing']);
   });
 
+  // ---- second live review (21 Dec): regressions ----
+  const parseCsv = (line: string) => { const out: string[] = []; let cur = ''; let q = false; for (const ch of line) { if (ch === '"') q = !q; else if (ch === ',' && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
+  const toCsv = (cells: string[]) => cells.map((c) => (/[",]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(',');
+  const novLines = () => fixture(NOV).toString('utf8').split('\n').filter(Boolean);
+  const edited = (base: string, changes: Record<string, string>) => {
+    const header = parseCsv(novLines()[0]!);
+    const cells = parseCsv(base);
+    for (const [label, value] of Object.entries(changes)) { const i = header.indexOf(label); if (i < 0) throw new Error(`no column ${label}`); cells[i] = value; }
+    return toCsv(cells);
+  };
+  const PERIOD = 'Member Information File Reporting Period';
+  const TYPE = 'ECM Member Record: New/Continuing/Returned/Termed (final report)';
+
+  it('a file reporting one week is additions, even with a member resent as Continuing and no "weekly" in its name', async () => {
+    const lines = novLines();
+    const alma = lines.find((l) => l.startsWith('91000001A'))!;
+    const rows = [
+      edited(alma, { [PERIOD]: '12/13/2026.12/19/2026', [TYPE]: 'Continuing' }),
+      edited(alma.replace(/91000001A/g, '91000088Q').replace(/Alma/g, 'Quinn'), { [PERIOD]: '12/13/2026.12/19/2026', [TYPE]: 'New' }),
+    ];
+    const { file } = await receive('ZZFRESH_plan_file_2026-12-19.csv', Buffer.from([lines[0], ...rows].join('\n') + '\n'));
+    expect(file.scope).toBe('additions');
+    expect((file.counts as { scopeReason: string }).scopeReason).toMatch(/7 days/);
+    expect((file.changes as { dropped: unknown[] } | null)?.dropped ?? []).toEqual([]);
+  });
+
+  it('a row with a wrong value waits for a person; placeholders and zero counts never become records; a Termed stranger is not set up', async () => {
+    const lines = novLines();
+    const base = lines.find((l) => l.startsWith('91000002B'))!;
+    const rows = [
+      // A phone that breaks the layout: held for a person.
+      edited(base.replace(/91000002B/g, '91000089R').replace(/Bruno/g, 'Rex'), { 'Member Primary Phone Number': '12345', 'Member Homelessness Indicator': '0', 'Member Residential Zip Code': '93454', 'Member Mailing Zip Code': '93454', 'Member Residential Address': '5 Fictional Rd', 'Member Mailing Address': '5 Fictional Rd' }),
+      // Zero ER visits with "None on file" as the facility, and "Unknown" as the best time.
+      edited(base.replace(/91000002B/g, '91000090S').replace(/Bruno/g, 'Saul'), { 'Emergency Room admissions in previous six (6) months, count': '0', 'Emergency Room admission, facility name': 'None on file', 'Inpatient days in previous six (6) months, count': '0', 'Inpatient admission, facility name': 'None on file', 'Best Contact Time for Member/Caregiver': 'Unknown' }),
+      // Someone the plan lists as Termed who was never assigned here.
+      edited(base.replace(/91000002B/g, '91000091T').replace(/Bruno/g, 'Tess'), { [TYPE]: 'Termed' }),
+    ];
+    const { file } = await receive('ZZFRESH_review_rows.csv', Buffer.from([lines[0], ...rows].join('\n') + '\n'), admin);
+    const stored = await rowsOf(file.id);
+    expect(stored.find((r) => r.raw['Member First Name'] === 'Rex')!.match_status).toBe('review');
+    await inbound.applyInbound(admin, file.id, { acknowledgeNotConfirmed: true });
+    const saul = await member('Saul');
+    expect(await recordsOf('o_transition_event', saul.id)).toEqual([]);
+    expect(saul.best_time).toBeNull();
+    expect(await db.query(`select 1 from o_member where agency_id = $1 and first_name = 'Tess' and last_name = 'ZZFRESH'`, [admin.agency.id])).toEqual([]);
+    expect(await db.query(`select 1 from o_member where agency_id = $1 and first_name = 'Rex' and last_name = 'ZZFRESH'`, [admin.agency.id])).toEqual([]);
+  });
+
+  it('a service note never carries the plan’s outreach authorization', async () => {
+    const bruno = await member('Bruno');
+    const [episode] = await recordsOf('o_episode', bruno.id);
+    const [outreachAuth] = await recordsOf('o_authorization', bruno.id, `and type = 'outreach'`);
+    expect(outreachAuth).toBeDefined();
+    const note = await engine.createRecord(casey, 'note', { member_id: bruno.id, episode_id: episode!.id, type: 'care_coordination', service_date: '2026-12-16', status: 'draft' }, { system: true });
+    expect((await engine.getRecord(admin, 'note', note.id, { system: true })).authorization_id ?? null).toBeNull();
+    const attempt = await engine.createRecord(casey, 'note', { member_id: bruno.id, episode_id: episode!.id, type: 'outreach', service_date: '2026-12-16', status: 'draft' }, { system: true });
+    expect((await engine.getRecord(admin, 'note', attempt.id, { system: true })).authorization_id).toBe(outreachAuth!.id);
+  });
+
   it('the December return file has a row for every member on the plan’s list, with ID and name, and does not send old details as new', async () => {
     const file = await outbound.startOutbound(admin, { kind: 'ECM_RTF', payerId: payer.id, periodStart: '2026-12-01', periodEnd: '2026-12-31' });
     const rows = await rowsOf(file.id);
     const names = await db.query<{ first_name: string }>(`select first_name from o_member where id = any($1::uuid[]) order by first_name`, [rows.map((r) => r.member_id)]);
     // Everyone on the December list (Dario left), including those still waiting for outreach and Carmen, Termed this month.
-    expect(names.map((n) => n.first_name)).toEqual(['Alma', 'Bruno', 'Carmen', 'Elena', 'Felix', 'Gil', 'Ines', 'Petra']); // Ines and Petra came in additions files
+    expect(names.map((n) => n.first_name)).toEqual(['Alma', 'Bruno', 'Carmen', 'Elena', 'Felix', 'Gil', 'Ines', 'Petra', 'Saul']); // Ines, Petra and Saul came in additions files
     const row = (first: string) => rows.find((r) => r.member_label?.endsWith(first))!;
     expect(row('Alma').values).toMatchObject({ 'ECM_RTF.T5.02': '0', 'ECM_RTF.T5.06': '0', 'ECM_RTF.T5.27': '3', 'ECM_RTF.T5.29': 'Casey Caremanager' });
     expect(row('Elena').values['ECM_RTF.T5.27']).toBe('1'); // Pending Outreach

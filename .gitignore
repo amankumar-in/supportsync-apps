@@ -12,3 +12,6 @@ uploads/
 
 # Private research digests stay on this machine only
 docs/research/
+
+# Independent review reports name the benchmark products; they stay on this machine
+docs/reviews/

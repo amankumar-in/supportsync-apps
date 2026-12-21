@@ -12,6 +12,7 @@ import { useRecords } from '../lib/records';
 import type { SavedDashboard } from '../modules/reports/api';
 import { DashboardView } from '../modules/reports/Dashboard';
 import { recordPath } from '../platform/FieldValue';
+import { MyWork } from './MyWork';
 
 function MyTasks() {
   const { can, object: getObject } = useMeta();
@@ -37,10 +38,12 @@ function MyTasks() {
 
 export function HomePage() {
   const { meta, can } = useMeta();
+  // Care staff and intake land on My Work, a list of what to do now (CM-S01), not a chart dashboard.
+  const workHome = ['care_manager', 'clinician', 'trainee', 'intake_coordinator'].includes(meta.role.key);
   const hour = dayjs().hour();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const canReports = can('reports.view');
-  const home = useQuery({ queryKey: ['reports', 'home-dashboard'], queryFn: () => api<{ dashboard: SavedDashboard | null; canBuild: boolean }>('/api/dashboards/home'), enabled: canReports, retry: false });
+  const home = useQuery({ queryKey: ['reports', 'home-dashboard'], queryFn: () => api<{ dashboard: SavedDashboard | null; canBuild: boolean }>('/api/dashboards/home'), enabled: canReports && !workHome, retry: false });
   const dashboard = home.data?.dashboard;
   const hasTasksWidget = dashboard?.definition.widgets.some((w) => w.kind === 'tasks');
   return (
@@ -48,15 +51,17 @@ export function HomePage() {
       <header className="ss-page-head">
         <div>
           <Typography.Title level={3} className="ss-page-title">{greeting}, {meta.user.name.split(' ')[0]}</Typography.Title>
-          <Typography.Text type="secondary">{dayjs().format('dddd, MMMM D, YYYY')} · {meta.agency.name}{dashboard ? ` · ${dashboard.name}` : ''}</Typography.Text>
+          <Typography.Text type="secondary">{dayjs().format('dddd, MMMM D, YYYY')} · {workHome ? 'My Work' : `${meta.agency.name}${dashboard ? ` · ${dashboard.name}` : ''}`}</Typography.Text>
         </div>
-        {canReports && <Link to="/reports?view=dashboards"><Button icon={<DashboardOutlined />}>Choose another dashboard</Button></Link>}
+        {canReports && !workHome && <Link to="/reports?view=dashboards"><Button icon={<DashboardOutlined />}>Choose another dashboard</Button></Link>}
       </header>
+      {workHome ? <MyWork /> : (<>
       {canReports && home.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
       {canReports && home.error && <Alert className="ss-gap-bottom" type="warning" showIcon title="Your dashboard could not be loaded" description={(home.error as Error).message} />}
       {dashboard && <DashboardView dashboard={dashboard} embedded onChanged={() => void home.refetch()} />}
       {(!dashboard || !hasTasksWidget) && !home.isLoading && <div className={dashboard ? 'ss-gap-top' : undefined}><MyTasks /></div>}
       {canReports && !home.isLoading && !home.error && !dashboard && <Empty className="ss-dash-empty" description="No home dashboard is set for your role yet."><Link to="/reports?view=dashboards"><Button type="primary">Choose a dashboard</Button></Link></Empty>}
+      </>)}
     </div>
   );
 }

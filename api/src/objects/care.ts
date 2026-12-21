@@ -440,7 +440,7 @@ defineObject({
 
 defineObject({
   key: 'task_queue', label: 'Task queue', plural: 'Task queues', group: 'setup', icon: 'inbox',
-  description: 'A shared list of tasks a team works from, like a Salesforce queue: the queue holds a task until one of its members takes it.',
+  description: 'A shared list of tasks a team works from: the queue holds a task until one of its members takes it.',
   nameField: 'name',
   fields: [
     text('name', 'Queue name', { required: true, searchable: true }), area('description', 'What goes here'), json('member_ids', 'Members'),
@@ -471,7 +471,7 @@ defineObject({
   fields: [
     text('subject', 'Task', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
     date('due_date', 'Due date'), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Remind me'),
-    user('assignee_id', 'Assigned to', { default: '$me' }), user('backup_assignee_id', 'Backup'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('status_detail', 'Detailed status', { help: 'One of the agency’s own statuses (To Do setup), within the status above.' }), pick('subject_code', 'Standard subject', 'task_subject'),
+    user('assignee_id', 'Assigned to', { default: '$me' }), user('backup_assignee_id', 'Backup'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Why it was cancelled'), text('status_detail', 'Detailed status', { help: 'One of the agency’s own statuses (To Do setup), within the status above.' }), pick('subject_code', 'Standard subject', 'task_subject'),
     ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'), ref('lead_id', 'Lead', 'lead'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Part of task', 'task'), ref('blocked_by_id', 'Waiting on task', 'task'),
     area('description', 'Details'), { key: 'checklist', label: 'Checklist', type: 'json' }, tags('labels', 'Labels'),
@@ -502,6 +502,13 @@ defineObject({
       const type = String(next.type !== undefined ? next.type : existing?.type ?? '');
       const memberId = next.member_id !== undefined ? next.member_id : existing?.member_id;
       if ((todo.memberRequired ?? []).includes(type) && !memberId) throw badRequest('Tasks in this category must be linked to a member.');
+      // Cancelling needs a reason (TASK-005); reopening clears it.
+      if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Say why the task is cancelled.');
+      if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;
+      // Every task says where it came from (TASK-004): a person, unless a workflow, rule or file set it.
+      if (!existing && !next.source) next.source = 'person';
+      // A task put in a team queue waits there for someone to take it: it is not given to whoever created it.
+      if (!existing && typeof next.queue_id === 'string' && next.queue_id && next.assignee_id === ctx.userId) next.assignee_id = null;
       const closing = next.status && ['done'].includes(String(next.status)) && existing?.status !== 'done';
       if (closing) { next.completed_at = now().toISOString(); next.completed_by = ctx.userId; }
       if (next.status && next.status !== 'done' && existing?.status === 'done') { next.completed_at = null; next.completed_by = null; }

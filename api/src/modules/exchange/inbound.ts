@@ -18,7 +18,7 @@ import { NOT_CONFIRMED_WARNING, requireProfile, toProfile } from './profiles.js'
 import { codeMeaning, col, columnsOf, FILE_NAMES, SCHEMA_VERSION, type FileKind } from './schema.js';
 import { getSettings, logEvent, todayIn, type ExchangeSettings } from './settings.js';
 import { keepFile } from './store.js';
-import { applyPlanClinical, planDemographics, planValues, rememberPlanValues } from './plan-data.js';
+import { applyPlanClinical, isNothing, planDemographics, planValues, rememberPlanValues } from './plan-data.js';
 import { countProblems, validateRows, type Problem, type Row } from './validate.js';
 
 export type InboundKind = 'MIF' | 'CS_AUTH';
@@ -108,7 +108,23 @@ async function scopeOf(ctx: Ctx, input: ReceiveInput, periodStart: string | null
   const [anyFull] = await query<{ id: string }>(`select id from o_exchange_file where agency_id = $1 and payer_id = $2 and kind = 'MIF' and direction = 'inbound' and status = 'applied' and deleted_at is null and coalesce(scope, 'full') = 'full' limit 1`, [ctx.agency.id, payerId]);
   const recordType = M('ECM Member Record: New/Continuing/Returned/Termed (final report)');
   const continuing = rows.filter((r) => (r[recordType] ?? '').trim() === 'Continuing').length;
-  if (anyFull && rows.length && continuing === 0) return { scope: 'additions', why: 'No member in the file is marked Continuing, so it lists only additions.' };
+  // The period the file reports: a monthly list covers the month; a weekly one a few days.
+  const periodCell = (rows[0]?.[M('Member Information File Reporting Period')] ?? '').split('.');
+  const pStart = statewideToIso(periodCell[0]); const pEnd = statewideToIso(periodCell[1]);
+  const days = pStart && pEnd ? Math.round((Date.parse(`${pEnd}T00:00:00Z`) - Date.parse(`${pStart}T00:00:00Z`)) / 86_400_000) + 1 : null;
+  if (days !== null && days > 0 && days <= 14) return { scope: 'additions', why: `The file reports ${days} days (${periodCell[0]} to ${periodCell[1]}), not a month, so it lists only additions.` };
+  if (anyFull) {
+    // Far fewer members than the plan's current list: a partial file, not the whole list.
+    const [roster] = await query<{ n: number }>(
+      `select count(distinct r.row_key)::int as n from exchange_file_row r join o_exchange_file f on f.id = r.file_id
+        where f.agency_id = $1 and f.payer_id = $2 and f.kind = 'MIF' and f.direction = 'inbound' and f.status = 'applied' and f.deleted_at is null and r.row_key is not null
+          and coalesce(r.match_status, '') not in ('invalid', 'skipped')
+          and f.created_at >= (select max(created_at) from o_exchange_file where agency_id = $1 and payer_id = $2 and kind = 'MIF' and direction = 'inbound' and status = 'applied' and deleted_at is null and coalesce(scope, 'full') = 'full')`,
+      [ctx.agency.id, payerId]);
+    const current = roster?.n ?? 0;
+    if (current >= 4 && rows.length < current / 2) return { scope: 'additions', why: `It lists ${rows.length} members against ${current} on the plan's current list, so it lists only additions.` };
+    if (rows.length && continuing === 0) return { scope: 'additions', why: 'No member in the file is marked Continuing, so it lists only additions.' };
+  }
   if (/_W_/i.test(input.fileName)) return { scope: 'additions', why: 'The file name marks it as a weekly file (_W_).' };
   if (/_M_/i.test(input.fileName)) return { scope: 'full', why: 'The file name marks it as the monthly file (_M_).' };
   if (!periodStart) return { scope: 'full', why: 'Nothing in the file says it is partial.' };
@@ -143,7 +159,7 @@ export async function setScope(ctx: Ctx, fileId: string, scope: 'full' | 'additi
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { scope, changes, counts }, { system: true, reason: 'What the file covers was corrected' });
   if (scope === 'additions') {
     const [link] = await query<{ record_id: string }>(`select record_id from exchange_record_link where agency_id = $1 and link_key = $2`, [ctx.agency.id, `MIF-dropped:${fileId}`]);
-    if (link) await updateRecord(ctx, 'task', link.record_id, { status: 'cancelled' }, { system: true, reason: 'The file lists only additions, so nobody left' }).catch(() => undefined);
+    if (link) await updateRecord(ctx, 'task', link.record_id, { status: 'cancelled', cancel_reason: 'The file lists only additions, so nobody left' }, { system: true, reason: 'The file lists only additions, so nobody left' }).catch(() => undefined);
   } else if (file.status === 'applied' && dropped.length) {
     const a = await applyContext(ctx, file);
     await task(a, `MIF-dropped:${fileId}`, {
@@ -231,7 +247,16 @@ export async function receiveInbound(ctx: Ctx, input: ReceiveInput): Promise<{ f
     let match: Awaited<ReturnType<typeof matchMember>> | { status: 'invalid' | 'skipped'; memberId: null; label: null; reason: string; candidates: Candidate[] };
     if (blocked || identityError) match = { status: 'invalid', memberId: null, label: null, reason: 'The Medi-Cal ID, name or date of birth is missing or not readable, so this row cannot be matched to a person.', candidates: [] };
     else if (repeatOf !== undefined) match = { status: 'skipped', memberId: null, label: null, reason: `Same member as row ${repeatOf + 1}, which is the row used.`, candidates: [] };
-    else match = await matchMember(ctx, personOf(input.kind, row), settings);
+    else {
+      match = await matchMember(ctx, personOf(input.kind, row), settings);
+      // A row whose values break the layout (a wrong date, phone, ZIP or code) is not applied on its own: a person looks
+      // at it first. Missing optional or referrer details alone do not hold a row; those cells are simply left empty.
+      const errors = rowProblems.filter((p) => p.level === 'error' && (p.code === 'format' || p.code === 'code')).length;
+      if (errors && match.status !== 'review') {
+        const candidates = match.memberId ? [{ id: match.memberId, name: match.label ?? '', reasons: ['Same Medi-Cal ID'], score: 100 }] : match.candidates;
+        match = { ...match, status: 'review', reason: `This row has ${errors} value${errors === 1 ? '' : 's'} that break the plan file layout. Check them, then choose who it is (or set it aside).`, candidates };
+      }
+    }
     if (match.status === 'skipped') counts.skipped += 1; else counts[match.status] += 1;
 
     let change: string | null = null;
@@ -355,7 +380,9 @@ async function upsertMember(a: ApplyContext, row: FileRowRecord, kind: InboundKi
     } : {}),
   };
   if (!SYSTEM_CIN.test(cin)) notes.push(`The plan’s member ID (${cin}) is not in the usual Medi-Cal form (8 digits and a letter). It was saved as the plan’s member ID instead of the Medi-Cal ID.`);
-  const filled = Object.fromEntries(Object.entries(fromPlan).filter(([, value]) => value !== '' && value !== null && value !== undefined));
+  // Placeholders the plan types in free-text cells ("Unknown", "None on file") are not values.
+  const PLACEHOLDER_FIELDS = new Set(['best_time', 'email', 'mrn', 'street', 'city', 'mailing_street', 'mailing_city']);
+  const filled = Object.fromEntries(Object.entries(fromPlan).filter(([key, value]) => value !== '' && value !== null && value !== undefined && !(PLACEHOLDER_FIELDS.has(key) && isNothing(String(value)))));
 
   if (row.member_id) {
     const member = await getRecord(a.ctx, 'member', row.member_id, { system: true });
@@ -434,6 +461,10 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   if (!a.programs.ecm) throw badRequest('Add an Enhanced Care Management program (Setup > Programs, type ECM) before applying a member file.');
   const result: RowResult = { action: 'unchanged', notes: [] };
   const v = reader(row);
+  // The plan's final report for someone who was never assigned here: nothing to set up.
+  if (v(M('ECM Member Record: New/Continuing/Returned/Termed (final report)')) === 'Termed' && !row.member_id) {
+    return { action: 'skipped', notes: ['The plan lists this person as ended (Termed), and they were never assigned to the agency, so no member was set up.'] };
+  }
   const member = await upsertMember(a, row, 'MIF', result);
   const name = `${v(M('Member Last Name'))}, ${v(M('Member First Name'))}`;
   const cin = v(M('Medi-Cal Member Client Index Number (CIN)')).toUpperCase();

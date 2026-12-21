@@ -40,8 +40,8 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * The research dataset names the first customer and cites internal documents. A template any agency installs
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
-/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. */
-const TEMPLATE_REVISION = 7;
+/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
+const TEMPLATE_REVISION = 8;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -267,7 +267,7 @@ const overrides: Record<string, Override> = {
   n_end: { ends: 'instance' },
   // Wired to the records they describe (the case engine keeps the episode fields current, see modules/casework/engine.ts).
   b_ident: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.member_id', op: 'is_not_empty' }) }, note: 'Completes when the episode is linked to a member record; matching happens when the referral is converted.' },
-  b_elig: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.eligibility_verified_on', op: 'is_not_empty' }) }, note: 'Completes when an eligibility check comes back active for the member; the check is the dated evidence.' },
+  b_elig: { completion: { mode: 'field_value', allowManual: false, field: all({ field: 'subject.eligibility_verified_on', op: 'is_not_empty' }) }, note: 'Completes only when an eligibility check comes back active for the member; the check is the dated evidence. It cannot be ticked off by hand (a supervisor can override with a reason).' },
   c_eng: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.engagement_status', op: 'eq', value: 'accepted' }) }, note: 'Completes when the episode’s engagement is Accepted.' },
   g_draft: { completion: { mode: 'record_event', allowManual: true, event: { object: 'care_plan', on: 'created' } }, note: 'Completes when a care plan is started for the member.' },
   h_contact: { completion: { mode: 'record_event', allowManual: true, event: { object: 'calendar_event', on: 'any', conditions: all({ field: 'status', op: 'eq', value: 'completed' }) } }, note: 'Completes when a visit with the member is marked completed.' },
