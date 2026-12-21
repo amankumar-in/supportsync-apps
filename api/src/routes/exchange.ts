@@ -69,8 +69,8 @@ async function fileView(ctx: Ctx, id: string) {
 async function calendar(ctx: Ctx, today: string) {
   const from = addDays(today, -45);
   const to = addDays(today, 45);
-  const profiles = await query<{ id: string; name: string; payer_id: string; payer_name: string; status: string; files: Profile['files'] }>(
-    `select pr.id, pr.name, pr.payer_id, p.name as payer_name, pr.status, pr.files from o_exchange_profile pr join o_payer p on p.id = pr.payer_id where pr.agency_id = $1 and pr.deleted_at is null and pr.payer_id is not null`, [ctx.agency.id]);
+  const profiles = await query<{ id: string; name: string; payer_id: string; payer_name: string; status: string; files: Profile['files']; set_up_on: string }>(
+    `select pr.id, pr.name, pr.payer_id, p.name as payer_name, pr.status, pr.files, to_char((pr.created_at at time zone '${(ctx.agency.timezone || 'America/Los_Angeles').replace(/'/g, '')}')::date, 'YYYY-MM-DD') as set_up_on from o_exchange_profile pr join o_payer p on p.id = pr.payer_id where pr.agency_id = $1 and pr.deleted_at is null and pr.payer_id is not null`, [ctx.agency.id]);
   const files = await query<{ id: string; number: string; kind: string; payer_id: string; direction: string; status: string; period_start: string | null; period_end: string | null; created_on: string; delivered_on: string | null }>(
     `select id, number, kind, payer_id, direction, status, to_char(period_start, 'YYYY-MM-DD') as period_start, to_char(period_end, 'YYYY-MM-DD') as period_end,
             to_char((created_at at time zone $2)::date, 'YYYY-MM-DD') as created_on, to_char((delivered_at at time zone $2)::date, 'YYYY-MM-DD') as delivered_on
@@ -85,7 +85,8 @@ async function calendar(ctx: Ctx, today: string) {
       const mine = files.filter((f) => f.kind === kind && f.payer_id === profile.payer_id);
       const used = new Set<string>();
       for (const cadence of (spec.cadences ?? []) as Cadence[]) {
-        const expected = expectedDates(cadence, from, to);
+        // Nothing was expected before the plan's file setup existed: a new agency does not start with a list of overdue files.
+        const expected = expectedDates(cadence, profile.set_up_on > from ? profile.set_up_on : from, to);
         expected.forEach((e, index) => {
           const next = expected[index + 1]?.due ?? addDays(e.due, cadence.every === 'month' ? 31 : cadence.every === 'two_weeks' ? 14 : 7);
           let match = direction === 'outbound'

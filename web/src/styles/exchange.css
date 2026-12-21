@@ -108,3 +108,13 @@
   .exch-values { grid-template-columns: minmax(0, 1fr); }
 }
 .exch-scope { margin-bottom: 12px; }
+/* Queues with counts beside their names (replaces counter tiles). */
+.exch-queues { display: flex; flex-wrap: wrap; gap: 6px; }
+.exch-queue { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid var(--ant-color-border-secondary); border-radius: 999px; background: var(--ant-color-bg-container); color: var(--ant-color-text); font: inherit; cursor: pointer; }
+.exch-queue:hover { border-color: var(--ant-color-primary-border-hover); }
+.exch-queue-n { font-weight: 600; font-variant-numeric: tabular-nums; }
+.exch-queue.is-empty { color: var(--ant-color-text-secondary); }
+.exch-queue.is-empty .exch-queue-n { font-weight: 400; color: var(--ant-color-text-tertiary); }
+.exch-row-late > td:first-child { box-shadow: inset 3px 0 0 var(--ant-color-error); }
+.exch-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.exch-small { font-size: 12px; }

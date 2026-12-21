@@ -1,5 +1,6 @@
-// Where things stand: what needs doing, the calendar of expected files, and the last runs.
-import { Alert, Button, Empty, Segmented, Skeleton, Statistic, Table, Tag, Typography } from 'antd';
+// Where things stand: work queues with their counts, expected files as one status table (screen-precedents.md,
+// Health plan files: a clearinghouse-style file log with overdue as a row status), and the last files.
+import { Alert, Button, Empty, Segmented, Skeleton, Table, Tag, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
@@ -12,60 +13,65 @@ const STATE: Record<CalendarItem['state'], { label: string; color: string }> = {
   done: { label: 'Done', color: 'green' }, overdue: { label: 'Overdue', color: 'red' }, in_progress: { label: 'In progress', color: 'gold' }, due_today: { label: 'Due today', color: 'gold' }, upcoming: { label: 'Coming up', color: 'blue' },
 };
 
-function Tiles({ counts, go }: { counts: Record<string, number>; go: Go }) {
-  const tiles: Array<{ key: string; title: string; hint: string; tone?: string; to: Record<string, string | null> }> = [
-    { key: 'overdue', title: 'Overdue', hint: 'expected files past their date', tone: counts.overdue ? 'bad' : undefined, to: { tab: 'overview' } },
-    { key: 'to_apply', title: 'Received, not applied', hint: 'inbound files pending apply', tone: counts.to_apply ? 'warn' : undefined, to: { tab: 'log', status: 'checked' } },
-    { key: 'review', title: 'Manual match review', hint: 'rows that may match an existing member', tone: counts.review ? 'warn' : undefined, to: { tab: 'review' } },
-    { key: 'drafts', title: 'Drafts', hint: 'outbound files not yet submitted for approval', to: { tab: 'send' } },
-    { key: 'awaiting_approval', title: 'Waiting for approval', hint: 'files a second person must approve', tone: counts.awaiting_approval ? 'warn' : undefined, to: { tab: 'send' } },
-    { key: 'to_send', title: 'Approved, not sent', hint: 'files ready to make or send', tone: counts.to_send ? 'warn' : undefined, to: { tab: 'send' } },
-    { key: 'awaiting_plan', title: 'Sent, not confirmed', hint: 'files the plan has not confirmed receiving', to: { tab: 'log', status: 'sent' } },
+/** Work queues with their counts beside the name (Gmail and Front side lists), not a row of counter tiles. */
+function Queues({ counts, go }: { counts: Record<string, number>; go: Go }) {
+  const queues: Array<{ key: string; title: string; hint: string; to: Record<string, string | null> }> = [
+    { key: 'to_apply', title: 'Received, not applied', hint: 'Inbound files checked and waiting to be applied', to: { tab: 'log', status: 'checked' } },
+    { key: 'review', title: 'Match review', hint: 'Rows that may match an existing member', to: { tab: 'review' } },
+    { key: 'drafts', title: 'Drafts', hint: 'Outbound files not yet submitted for approval', to: { tab: 'send' } },
+    { key: 'awaiting_approval', title: 'Waiting for approval', hint: 'Files a second person must approve', to: { tab: 'send' } },
+    { key: 'to_send', title: 'Approved, not sent', hint: 'Files ready to make or send', to: { tab: 'send' } },
+    { key: 'awaiting_plan', title: 'Sent, not confirmed', hint: 'Files the plan has not confirmed receiving', to: { tab: 'log', status: 'sent' } },
   ];
   return (
-    <div className="exch-tiles">
-      {tiles.map((t) => (
-        <button type="button" key={t.key} className="exch-tile exch-tile-button" onClick={() => go({ file: null, status: null, ...t.to })} aria-label={`${t.title}: ${counts[t.key] ?? 0}. ${t.hint}.`}>
-          <Statistic title={t.title} value={counts[t.key] ?? 0} className={t.tone ? `exch-tile-${t.tone}` : undefined} />
-          <span className="exch-tile-hint">{t.hint}</span>
-        </button>
-      ))}
-    </div>
+    <nav className="exch-queues" aria-label="Work queues">
+      {queues.map((q) => {
+        const n = counts[q.key] ?? 0;
+        return (
+          <Tooltip key={q.key} title={q.hint}>
+            <button type="button" className={`exch-queue${n ? '' : ' is-empty'}`} onClick={() => go({ file: null, status: null, ...q.to })}>
+              <span>{q.title}</span><span className="exch-queue-n" aria-label={`${n} ${n === 1 ? 'file' : 'files'}`}>{n}</span>
+            </button>
+          </Tooltip>
+        );
+      })}
+    </nav>
   );
 }
 
+/** Expected files as one status table, like a clearinghouse file log: overdue is a row status, not a card. */
 function Calendar({ items, today, go }: { items: CalendarItem[]; today: string; go: Go }) {
   const [show, setShow] = useState<'open' | 'all' | 'overdue'>('open');
-  const shown = items.filter((i) => (show === 'all' ? true : show === 'overdue' ? i.state === 'overdue' : i.state !== 'done' && (i.state === 'overdue' || i.due >= today)));
+  const isOpen = (i: CalendarItem) => i.state !== 'done' && (i.state === 'overdue' || i.due >= today);
+  const overdue = items.filter((i) => i.state === 'overdue').length;
+  // When no plan has confirmed its timing, say it once instead of on every row.
+  const noneConfirmed = items.length > 0 && items.every((i) => !i.timingConfirmed);
+  const shown = items.filter((i) => (show === 'all' ? true : show === 'overdue' ? i.state === 'overdue' : isOpen(i)));
   const act = (item: CalendarItem) => {
     if (item.file) return go({ tab: item.direction === 'inbound' ? 'receive' : 'send', file: item.file.id });
     if (item.direction === 'inbound') return go({ tab: 'receive', file: null, kind: item.kind, payer: item.payerId });
     return go({ tab: 'send', file: null, kind: item.kind, payer: item.payerId, from: item.periodStart, to: item.periodEnd });
   };
   return (
-    <section aria-label="Calendar of expected files">
+    <section aria-label="Expected files">
       <div className="exch-card-head">
         <Typography.Title level={5}>Expected files</Typography.Title>
-        <Segmented value={show} onChange={(v) => setShow(v as typeof show)} options={[{ value: 'open', label: 'To do' }, { value: 'overdue', label: 'Overdue' }, { value: 'all', label: 'All (90 days)' }]} />
+        <Segmented value={show} onChange={(v) => setShow(v as typeof show)} options={[{ value: 'open', label: `To do ${items.filter(isOpen).length}` }, { value: 'overdue', label: `Overdue ${overdue}` }, { value: 'all', label: 'All (90 days)' }]} aria-label="Show" />
       </div>
-      {!items.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No timing is set on any plan’s setup yet. Add when each file is expected in Plan setups." />}
-      {items.length > 0 && !shown.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={show === 'overdue' ? 'Nothing is overdue.' : 'Nothing is waiting.'} />}
-      <ul className="exch-cal">
-        {shown.map((item) => (
-          <li key={item.key} className={`exch-cal-item exch-cal-${item.state}`}>
-            <div className="exch-cal-date">{formatDate(item.due)}<span>{item.direction === 'inbound' ? 'expected' : item.windowStart ? `from ${formatDate(item.windowStart)}` : 'due'}</span></div>
-            <div className="exch-cal-main">
-              <div className="exch-cal-title">{item.kindName}<Tag variant="filled" color={STATE[item.state].color}>{STATE[item.state].label}</Tag>{!item.timingConfirmed && <Tag variant="outlined" color="orange">Timing not confirmed</Tag>}</div>
-              <div className="exch-cal-sub">{DIRECTION[item.direction]} · {item.payerName} · {item.label}{item.direction === 'outbound' && item.periodStart ? ` · covers ${period(item.periodStart, item.periodEnd)}` : ''}</div>
-              {item.message && <div className="exch-cal-sub"><Typography.Text type="danger">{item.message}</Typography.Text></div>}
-            </div>
-            <div className="exch-cal-action">
-              {item.file ? <Button size="small" onClick={() => act(item)}>Open {item.file.number}</Button> : item.state !== 'done' && <Button size="small" type={item.state === 'overdue' || item.state === 'due_today' ? 'primary' : 'default'} onClick={() => act(item)}>{item.direction === 'inbound' ? 'Receive it' : 'Prepare it'}</Button>}
-            </div>
-          </li>
-        ))}
-      </ul>
-      <Typography.Paragraph className="exch-muted ss-gap-top">Business days are Monday to Friday. Public holidays are not taken out, because which holidays each plan observes is not known.</Typography.Paragraph>
+      <Table<CalendarItem>
+        rowKey="key" size="small" pagination={false} dataSource={shown} scroll={{ x: 820 }}
+        rowClassName={(item) => (item.state === 'overdue' ? 'exch-row-late' : '')}
+        locale={{ emptyText: !items.length ? 'No timing is set on any plan’s setup yet. Add when each file is expected in Plan setups.' : show === 'overdue' ? 'Nothing is overdue.' : 'Nothing is waiting.' }}
+        columns={[
+          { title: 'Due', dataIndex: 'due', width: 130, render: (v: string, i) => <><div>{formatDate(v)}</div><Typography.Text type="secondary" className="exch-small">{i.direction === 'inbound' ? 'expected' : i.windowStart ? `from ${formatDate(i.windowStart)}` : 'due'}</Typography.Text></> },
+          { title: 'File', dataIndex: 'kindName', render: (v: string, i) => <><div>{v}</div><Typography.Text type="secondary" className="exch-small">{DIRECTION[i.direction]} · {i.label}{i.direction === 'outbound' && i.periodStart ? ` · covers ${period(i.periodStart, i.periodEnd)}` : ''}</Typography.Text></> },
+          { title: 'Plan', dataIndex: 'payerName' },
+          { title: 'Status', dataIndex: 'state', width: 240, render: (v: CalendarItem['state'], i) => <span className="exch-status"><Tag variant="filled" color={STATE[v].color}>{STATE[v].label}</Tag>{!i.timingConfirmed && !noneConfirmed && <Tooltip title="The plan has not confirmed when this file is due."><Tag variant="outlined" color="orange">Timing not confirmed</Tag></Tooltip>}{i.message && <Typography.Text type="secondary" className="exch-small">{i.message}</Typography.Text>}</span> },
+          { title: <span className="ss-sr-only">Action</span>, key: 'act', width: 150, align: 'right', render: (_: unknown, i) => (i.file ? <Button size="small" onClick={() => act(i)}>Open {i.file.number}</Button> : i.state !== 'done' && <Button size="small" type={i.state === 'overdue' || i.state === 'due_today' ? 'primary' : 'default'} onClick={() => act(i)}>{i.direction === 'inbound' ? 'Receive it' : 'Prepare it'}</Button>) },
+        ]}
+      />
+      {noneConfirmed && <Typography.Paragraph className="exch-muted ss-gap-top">No plan has confirmed when its files are due yet, so these dates follow the DHCS guidance and the agency’s setup.</Typography.Paragraph>}
+      <Typography.Paragraph className="exch-muted">Business days are Monday to Friday. Public holidays are not taken out, because which holidays each plan observes is not known.</Typography.Paragraph>
     </section>
   );
 }
@@ -83,7 +89,7 @@ export function OverviewTab({ go }: { go: Go }) {
           description={<>The statewide DHCS layout stands in for {o.unconfirmed.map((u, i) => <span key={u.id}>{i > 0 && ', '}<Link to={`/exchange?tab=setup&profile=${u.id}`}>{u.payer_name}</Link></span>)}. Files can be checked and practice files made, but nothing can be sent to these plans until each confirms its layout.</>}
         />
       )}
-      <Tiles counts={o.counts} go={go} />
+      <Queues counts={o.counts} go={go} />
       <Calendar items={o.calendar} today={o.today} go={go} />
       <section aria-label="Last files">
         <div className="exch-card-head"><Typography.Title level={5}>Last files</Typography.Title><Button type="link" onClick={() => go({ tab: 'log', file: null })}>See the full log</Button></div>
