@@ -10,7 +10,8 @@ import type { Ctx } from '../../lib/context.js';
 import { getSettings, saveSettings } from './store.js';
 import type { BucketSpec, CalcSpec, ChartType, DashboardDefinition, GroupSpec, MeasureSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
-export const LIBRARY_VERSION = 1;
+/** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
+export const LIBRARY_VERSION = 2;
 
 export function normalizeDefinition(partial: Partial<ReportDefinition> & { object: string }): ReportDefinition {
   return {
@@ -266,7 +267,8 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
     metric('Referrals received in period', 'referral', [], { dashboardFields: { date: 'received_at' } }, true),
     metric('Open balance', 'claim', [f('balance', 'gt', 0), f('status', 'not_in', ['draft', 'voided', 'superseded'])], { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
-    lib('enrollment_trend'), lib('caseload_by_manager_stage'), lib('referrals_by_source'), lib('closure_reasons'), lib('claims_by_status'), lib('ecm_populations_mix'), tasks(),
+    // Care first (CM-S19), then money (research revenue dashboard BL-S09: unbilled and held, aging, days to payment).
+    lib('enrollment_trend'), lib('caseload_by_manager_stage'), lib('referrals_by_source'), lib('ecm_populations_mix'), lib('unbilled_charges'), lib('ar_aging'), lib('days_to_payment'), lib('closure_reasons'), tasks(),
   ], 'this_quarter'),
   dashboard('home_community_relations', 'Community relations home', 'Leads, partners and pipeline.', ['outreach_marketing'], [
     metric('Open leads', 'lead', [f('status', 'in', ['new', 'attempting', 'contacted', 'qualified'])], noDate),
@@ -347,8 +349,37 @@ export async function installLibrary(agencyId: string, by: Pick<Ctx['user'], 'id
     if (rows.length) { dashboards += 1; roles.forEach((role) => takenRoles.add(role)); }
   }
   const settings = await getSettings(agencyId);
-  if (settings.libraryVersion < LIBRARY_VERSION) await saveSettings(agencyId, { libraryVersion: LIBRARY_VERSION });
+  if (settings.libraryVersion < LIBRARY_VERSION) {
+    await refreshUntouched(agencyId, live, at);
+    await saveSettings(agencyId, { libraryVersion: LIBRARY_VERSION });
+  }
   return { reports, dashboards };
+}
+
+const canonical = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined).sort(([a], [b]) => a.localeCompare(b))) : v));
+
+/** Brings ready-made reports and dashboards the agency never changed up to the current library. A report someone
+ *  saved again (more than its first version) or a dashboard someone edited keeps the agency's own version. */
+async function refreshUntouched(agencyId: string, live: Map<string, string>, at: Date): Promise<void> {
+  const untouched = await query<{ id: string; library_key: string; definition: unknown }>(
+    `select r.id, r.library_key, r.definition from report r where r.agency_id = $1 and r.deleted_at is null and r.kind = 'report' and r.library_key is not null
+        and not exists (select 1 from report_version v where v.report_id = r.id and v.saved_by_name <> 'SupportSync' and v.version > 1)`, [agencyId]);
+  for (const row of untouched) {
+    const item = LIBRARY_REPORTS.find((r) => r.key === row.library_key);
+    // Stored definitions come back from jsonb with keys reordered, so compare with keys sorted.
+    if (!item || canonical(item.definition) === canonical(row.definition)) continue;
+    await query(`update report set definition = $2, updated_at = $3 where id = $1`, [row.id, JSON.stringify(item.definition), at]);
+    await query(`insert into report_version (agency_id, report_id, version, name, description, definition, note, saved_by, saved_by_name, saved_at) values ($1,$2,(select coalesce(max(version), 0) + 1 from report_version where report_id = $2),$3,$4,$5,'Ready-made report updated',null,'SupportSync',$6)`,
+      [agencyId, row.id, item.name, item.description, JSON.stringify(item.definition), at]);
+  }
+  const boards = await query<{ id: string; library_key: string }>(
+    `select id, library_key from dashboard where agency_id = $1 and deleted_at is null and library_key is not null and updated_at = created_at`, [agencyId]);
+  for (const row of boards) {
+    const board = LIBRARY_DASHBOARDS.find((b) => b.key === row.library_key);
+    if (!board) continue;
+    const widgets = board.definition.widgets.map((widget) => (widget.libraryKey ? { ...widget, reportId: live.get(widget.libraryKey) } : widget)).filter((widget) => !widget.libraryKey || widget.reportId);
+    await query(`update dashboard set definition = $2 where id = $1`, [row.id, JSON.stringify({ ...board.definition, widgets })]);
+  }
 }
 
 /** Installs the library the first time an agency opens Reports or Home. */

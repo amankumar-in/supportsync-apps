@@ -90,9 +90,9 @@ export default function ReportChart({ result, type: asked, measure, measure2, he
         x: { ...axisText, title: false as const, labelAutoHide: true, labelAutoEllipsis: true },
         y: { ...axisText, title: false as const, labelFormatter: (value: number) => (whole && !Number.isInteger(Number(value)) ? '' : formatCompact(Number(value), meta?.format)) },
       },
-      legend: many || type === 'pie' || type === 'donut' ? { color: { position: 'bottom' as const, itemLabelFill: palette.text, itemLabelFillOpacity: 1, layout: { justifyContent: 'center' as const } } } : false as const,
+      legend: many || type.startsWith('stacked') || type === 'pie' || type === 'donut' ? { color: { position: 'bottom' as const, itemLabelFill: palette.text, itemLabelFillOpacity: 1, layout: { justifyContent: 'center' as const } } } : false as const,
       tooltip: { title: (d: { x: string }) => d.x, items: [(d: { y: number; series: string }) => ({ name: d.series, value: fmt(d.y) })] },
-      label: labelled ? { text: (d: { y: number }) => formatCompact(d.y, meta?.format), fill: palette.text, fillOpacity: 1, fontSize: 11, ...(bars && !type.startsWith('stacked') ? { ...(type.endsWith('bar') ? { position: 'right' as const, textAlign: 'start' as const, textBaseline: 'middle' as const, dx: 6 } : { position: 'top' as const, textAlign: 'center' as const, textBaseline: 'bottom' as const, dy: -4 }) } : {}) } : undefined,
+      label: labelled ? { text: (d: { y: number }) => formatCompact(d.y, meta?.format), fill: palette.text, fillOpacity: 1, fontSize: 11, ...(bars && (!type.startsWith('stacked') || !many) ? { ...(type.endsWith('bar') ? { position: 'right' as const, textAlign: 'start' as const, textBaseline: 'middle' as const, dx: 6 } : { position: 'top' as const, textAlign: 'center' as const, textBaseline: 'bottom' as const, dy: -4 }) } : {}) } : undefined,
       onReady: (ready: unknown) => {
         if (!onDrill || result.suppressed) return;
         const plot = ready as { chart?: { on: (event: string, handler: (event: { data?: { data?: { index?: number } } }) => void) => void } };
