@@ -8,6 +8,16 @@ export default defineConfig({
   // ("Invalid hook call" on Home in development).
   cacheDir: '.vite-cache',
   resolve: { dedupe: ['react', 'react-dom'] },
+  build: {
+    rolldownOptions: {
+      output: {
+        // The PDF reader's worker ships as .mjs, which a plain static file server sends as a download type, and a
+        // browser refuses to run a module script that is not served as JavaScript. Emitting it as .js keeps PDF pages
+        // drawing wherever the built site is hosted.
+        assetFileNames: (asset) => (asset.names.some((name) => name.endsWith('.mjs')) ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]'),
+      },
+    },
+  },
   server: {
     port: 5183,
     strictPort: true,
