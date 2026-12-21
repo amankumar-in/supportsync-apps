@@ -154,7 +154,7 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     `select episode_id, contact_method, count(*)::int as n from o_note where agency_id = $1 and episode_id = any($2::uuid[]) and deleted_at is null and coalesce(status, 'draft') <> 'draft' and service_date between $3::date and $4::date group by 1, 2`,
     [b.ctx.agency.id, ids, b.periodStart, b.periodEnd]) : [];
   const attempts = ids.length ? await query<{ episode_id: string; method: string; n: number }>(
-    `select o.episode_id, o.method, count(*)::int as n from o_outreach_attempt o where o.agency_id = $1 and o.episode_id = any($2::uuid[]) and o.deleted_at is null
+    `select o.episode_id, o.method, count(*)::int as n from o_outreach_attempt o where o.agency_id = $1 and o.episode_id = any($2::uuid[]) and o.deleted_at is null and coalesce(o.method, '') <> 'mass'
         and (o.attempted_at at time zone $5)::date between $3::date and $4::date
         and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null) group by 1, 2`,
     [b.ctx.agency.id, ids, b.periodStart, b.periodEnd, tz]) : [];

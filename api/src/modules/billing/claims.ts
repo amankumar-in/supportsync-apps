@@ -242,7 +242,7 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
   return { ...result, claim: saved };
 }
 
-export async function approveClaim(ctx: Ctx, claimId: string, input: { acknowledgeWarnings?: boolean; reason?: string | null } = {}): Promise<RecordRow> {
+export async function approveClaim(ctx: Ctx, claimId: string, input: { acknowledgeWarnings?: boolean; reason?: string | null; reasons?: Record<string, string> } = {}): Promise<RecordRow> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'draft') throw badRequest('Only a draft claim can be approved.');
   const settings = billingSettings(ctx);
@@ -254,11 +254,15 @@ export async function approveClaim(ctx: Ctx, claimId: string, input: { acknowled
   const result = await scrub(ctx, claimId);
   if (!result.passed) throw badRequest(`This claim cannot be approved yet. ${result.errors.map((e) => e.message).join(' ')}`);
   if (result.warnings.length && !input.acknowledgeWarnings) throw badRequest(`Read and accept the warnings before approving. ${result.warnings.map((w) => w.message).join(' ')}`);
+  // Each warning is accepted with its own reason (BILL-083); one reason given for all fills any warning without its own.
+  const why = (code: string) => (input.reasons?.[code] ?? input.reason ?? '').trim();
+  const unexplained = result.warnings.filter((w) => why(w.code).length < 3);
+  if (unexplained.length) throw badRequest(`Give a reason for accepting each warning: ${unexplained.map((w) => w.message).join(' ')}`);
   const doc = await buildClaimDoc(ctx, result.claim);
   const at = now().toISOString();
   return update(ctx, 'claim', claimId, {
     status: 'approved', approved_by: ctx.user.id, approved_at: at, snapshot: doc, total_charge: doc.totalCharge,
-    warnings_acknowledged: result.warnings.length ? { by: ctx.user.id, by_name: ctx.user.name, at, warnings: result.warnings, reason: input.reason?.trim() || null } : null,
+    warnings_acknowledged: result.warnings.length ? { by: ctx.user.id, by_name: ctx.user.name, at, warnings: result.warnings.map((w) => ({ ...w, reason: why(w.code) })), reason: input.reason?.trim() || null } : null,
   }, 'Reviewed and approved for sending');
 }
 

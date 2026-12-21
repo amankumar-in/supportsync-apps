@@ -45,10 +45,11 @@ defineObject({
     text('tax_id', 'Tax ID (EIN)', { format: 'ein', sensitive: true }), text('taxonomy', 'Taxonomy code', { maxLength: 10 }), text('medi_cal_provider_id', 'Medi-Cal provider number'), text('ptan', 'Medicare PTAN'),
     ...address(), phone('phone', 'Phone'), ...address('pay_to'), text('contact_name', 'Billing contact'), text('submitter_id', 'Submitter ID (ISA06)'),
     date('effective_from', 'Effective from'), date('effective_to', 'Effective to'), bool('is_default', 'Use by default'),
-    text('change_source', 'Source for this change', { help: "Required when you change a field that decides what is billed or paid. Name the document and page: the enrollment letter, the payer's companion guide or the contract amendment. It goes with the change request for a second person to check and is not kept on this record." }),
+    text('evidence_reference', 'Where these details come from', { readOnly: true, help: 'The document and page named when this billing provider was added. Later changes keep their own source on the change request.' }),
+    text('change_source', 'Source for this change', { help: "Required when you add a billing provider and when you change a field that decides what is billed or paid. Name the document and page: the enrollment letter, the payer's companion guide or the contract amendment. It goes with the change request for a second person to check and is not kept on this record." }),
   ],
   sections: [
-    { key: 'main', label: 'Billing provider', columns: 2, fields: ['legal_name', 'display_name', 'npi', 'tax_id', 'taxonomy', 'medi_cal_provider_id', 'ptan', 'submitter_id', 'contact_name', 'phone', 'is_default', 'effective_from', 'effective_to', 'change_source'] },
+    { key: 'main', label: 'Billing provider', columns: 2, fields: ['legal_name', 'display_name', 'npi', 'tax_id', 'taxonomy', 'medi_cal_provider_id', 'ptan', 'submitter_id', 'contact_name', 'phone', 'is_default', 'effective_from', 'effective_to', 'evidence_reference', 'change_source'] },
     { key: 'address', label: 'Service address', columns: 2, fields: addressKeys() },
     { key: 'payto', label: 'Pay-to address', columns: 2, collapsed: true, fields: addressKeys('pay_to') },
   ],

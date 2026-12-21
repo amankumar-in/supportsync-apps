@@ -101,7 +101,7 @@ for (const [i, m] of members.entries()) {
 const settingsBefore = (base.agency.settings?.billing ?? {}) as Record<string, unknown>;
 await saveBillingSettings(prep, { edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'P' } } as never);
 const october = (await claims.buildClaims(prep, { payerId: plan.id, through: '2026-10-31' })).claims;
-for (const c of october) await claims.approveClaim(approver, c.id, { acknowledgeWarnings: true });
+for (const c of october) await claims.approveClaim(approver, c.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
 const batch = await claims.createBatch(approver, { claimIds: october.map((c) => c.id) });
 await claims.transmitBatch(approver, batch.id, { reference: 'ZZTEST-UPLOAD-1' });
 const subs = await query<{ claim_id: string; set_control: string }>(`select claim_id, set_control from o_claim_submission where batch_record_id = $1`, [batch.id]);
@@ -140,7 +140,7 @@ if (remitId) await recordDeposit(prep, remitId, { date: '2026-12-02', amount: to
 
 // November: two claims built as drafts (one approved and waiting for a batch); December stays ready to bill.
 const november = (await claims.buildClaims(prep, { payerId: plan.id, through: '2026-11-30' })).claims;
-if (november[0]) await claims.approveClaim(approver, november[0].id, { acknowledgeWarnings: true });
+if (november[0]) await claims.approveClaim(approver, november[0].id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
 await saveBillingSettings(prep, { edi: { ...(settingsBefore.edi as object ?? {}), usageIndicator: 'T' } } as never);
 
 console.log(`Fictional billing demo added: plan, ${rates.length} rates, ${members.length} members, ${lines.flat().length} charges, ${october.length} October claims sent (batch ${batch.number}) with 999, 277CA and an 835 of $${total.toFixed(2)}, ${november.length} November drafts.`);

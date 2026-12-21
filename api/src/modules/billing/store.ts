@@ -128,6 +128,8 @@ export interface StaffFacts {
   source: 'license' | 'certification' | 'manual' | null;
   /** Why the classification is not usable on the date (expired or unverified license), for the hold message. */
   problem: string | null;
+  /** The person works under the agency's Trainee role: their charges wait for the agency's trainee rule (BILL-050). */
+  trainee?: boolean;
 }
 
 /**
@@ -139,7 +141,7 @@ export interface StaffFacts {
 export async function staffFacts(ctx: Ctx, userId: unknown, onDate?: string | null): Promise<StaffFacts | null> {
   if (typeof userId !== 'string' || !userId) return null;
   const found = await query<Row>(
-    `select u.name, m.npi, m.credentials, m.preferences from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`,
+    `select u.name, m.npi, m.credentials, m.preferences, r.key as role_key from membership m join "user" u on u.id = m.user_id left join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`,
     [ctx.agency.id, userId],
   );
   const row = found[0];
@@ -147,7 +149,7 @@ export async function staffFacts(ctx: Ctx, userId: unknown, onDate?: string | nu
   const prefs = (row.preferences ?? {}) as Row;
   const cls = prefs.staff_classification;
   const manual = cls === 'clinical' || cls === 'non_clinical' ? String(cls) : null;
-  const base = { name: row.name, npi: row.npi ?? null, credentials: row.credentials ?? null, taxonomy: typeof prefs.taxonomy === 'string' ? prefs.taxonomy : null };
+  const base = { name: row.name, npi: row.npi ?? null, credentials: row.credentials ?? null, taxonomy: typeof prefs.taxonomy === 'string' ? prefs.taxonomy : null, trainee: row.role_key === 'trainee' };
   const day = onDate ?? today(ctx);
   let creds: Row[] = [];
   try {
