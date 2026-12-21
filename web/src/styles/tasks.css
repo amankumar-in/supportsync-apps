@@ -136,3 +136,52 @@
 .tk-assignee.is-me.ant-select { width: 64px; }
 .tk-assignee.is-me .tk-assignee-name { display: none; }
 .tk-quick-wrap:not(:focus-within) .tk-quick-hint { display: none; }
+
+/* My tasks (Asana My Tasks): sections, inline add, drag targets, board and month calendar. */
+.tk-row-my { grid-template-columns: 24px minmax(220px, 1fr) auto 104px 32px; }
+.tk-row-my:has(> .tk-select) { grid-template-columns: 24px 24px minmax(220px, 1fr) auto 104px auto; }
+.tk-row-my[draggable="true"] { cursor: grab; }
+.tk-section { padding-bottom: 4px; }
+.tk-section.is-drop { background: var(--ant-color-fill-quaternary); }
+.tk-section-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 4px 12px; }
+.tk-section-toggle { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 2px 0; font: inherit; font-weight: 600; color: var(--ant-color-text); cursor: pointer; }
+.tk-section-toggle .anticon { font-size: 10px; color: var(--ant-color-text-secondary); transition: transform 0.15s; }
+.tk-section-toggle .anticon.is-closed { transform: rotate(-90deg); }
+.tk-section-name { font-size: 14px; }
+.tk-inline-add { display: flex; align-items: center; gap: 8px; padding: 2px 12px 2px 46px; color: var(--ant-color-text-tertiary); }
+.tk-inline-add .ant-input { padding-inline: 0; }
+.tk-add-section.ant-btn { margin: 6px 8px 10px; color: var(--ant-color-text-secondary); }
+.tk-empty-my.ant-empty { margin: 16px 0 4px; }
+.tk-view-note.ant-typography { display: block; padding: 2px 12px; font-size: 12px; }
+.tk-filter-sm.ant-select { min-width: 160px; }
+.tk-board-my { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(240px, 280px); }
+.tk-col.is-drop { outline: 1px dashed var(--ant-color-border); }
+.tk-col .tk-inline-add { padding: 2px 4px; }
+.tk-add-section-col.ant-btn { align-self: start; }
+.tk-cal { display: grid; gap: 10px; }
+.tk-cal-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tk-cal-title.ant-typography { margin: 0 8px; }
+.tk-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); overflow: hidden; background: var(--ant-color-bg-container); }
+.tk-cal-dow { padding: 6px 8px; font-size: 12px; font-weight: 600; color: var(--ant-color-text-secondary); border-bottom: 1px solid var(--ant-color-border-secondary); }
+.tk-cal-cell { min-height: 108px; padding: 4px 6px; border-inline-end: 1px solid var(--ant-color-border-secondary); border-bottom: 1px solid var(--ant-color-border-secondary); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tk-cal-cell:nth-child(7n) { border-inline-end: 0; }
+.tk-cal-cell.is-other { background: var(--ant-color-fill-quaternary); }
+.tk-cal-cell.is-other .tk-cal-date { color: var(--ant-color-text-quaternary); }
+.tk-cal-date { font-size: 12px; color: var(--ant-color-text-secondary); }
+.tk-cal-cell.is-today .tk-cal-date { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ant-color-primary); color: var(--ant-color-white); font-weight: 600; }
+.tk-cal-item { border: 0; text-align: start; font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 4px; background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-cal-item.is-overdue { background: var(--ant-color-error-bg); color: var(--ant-color-error-text); }
+.tk-cal-item.is-done { text-decoration: line-through; opacity: 0.6; }
+.tk-cal-more.ant-tag { margin: 0; align-self: start; font-size: 11px; }
+@media (max-width: 767px) {
+  .tk-row.tk-row-my { grid-template-columns: auto 24px minmax(0, 1fr) auto; grid-template-areas: "sel chk main more" "sel chk due due"; }
+  .tk-row-my > :last-child:not(.tk-due) { grid-area: more; justify-self: end; }
+  .tk-row-my .tk-due { justify-self: start; }
+  .tk-row-my .tk-priority-cell { display: none; }
+  .tk-cal-cell { min-height: 64px; }
+  .tk-cal-item { font-size: 11px; padding: 1px 3px; }
+  .tk-inline-add { padding-inline-start: 12px; }
+}
+.tk-status-select.ant-select { width: 100%; }
+.todo-subjects { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; }
+.tk-inline-add-boxed { border: 1px dashed var(--ant-color-border); border-radius: var(--ant-border-radius-lg); padding: 4px 12px; margin-bottom: 12px; }

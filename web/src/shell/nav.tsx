@@ -70,6 +70,9 @@ const ADMIN: AdminGroupDef[] = [
   { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined />, description: 'Form and note templates, the goal and action library.', pages: [
     { label: 'Forms and note templates', path: '/setup/forms', keywords: 'assessment builder progress notes questionnaires screening' }, { label: 'Goal and action library', path: '/care-plans/library', object: 'care_plan_template', keywords: 'care plan templates interventions goals' },
   ] },
+  { key: 'tasks', label: 'Tasks', icon: <Icons.CheckSquareOutlined />, description: 'To Do setup, team queues and task templates.', pages: [
+    { label: 'To Do setup', path: '/admin/todo', keywords: 'task statuses categories colors subjects member required to-do configuration' }, { label: 'Task queues', object: 'task_queue', keywords: 'team queue pool intake queue members' }, { label: 'Task templates', object: 'task_template', keywords: 'task template checklist due' },
+  ] },
   { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, description: 'Billing setup and payer contracts. Payers and service codes are under Billing.', pages: [
     { label: 'Billing setup', path: '/billing/setup', keywords: 'claim scrubber clearinghouse billing rules EDI 837 submitter' }, { label: 'Payer contracts', object: 'payer_contract', keywords: 'rates fee schedule contracts reimbursement' },
   ] },

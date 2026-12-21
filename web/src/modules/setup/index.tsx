@@ -7,6 +7,7 @@ registerModule({
     { path: 'account', element: lazy(() => import('./PersonalSettingsPage').then((m) => ({ default: m.AccountRedirect }))) },
     { path: 'settings', element: lazy(() => import('./PersonalSettingsPage').then((m) => ({ default: m.AccountRedirect }))) },
     { path: 'settings/:section', element: lazy(() => import('./PersonalSettingsPage').then((m) => ({ default: m.PersonalSettingsPage }))) },
+    { path: 'admin/todo', element: lazy(() => import('./TodoSetupPage').then((m) => ({ default: m.TodoSetupPage }))) },
     { path: 'admin/security', element: lazy(() => import('./AdminSecurityPage').then((m) => ({ default: m.AdminSecurityPage }))) },
     { path: 'admin', element: lazy(() => import('./AdminHomePage').then((m) => ({ default: m.AdminHomePage }))) },
   ],

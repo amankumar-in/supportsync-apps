@@ -1,5 +1,6 @@
 // The strip across the top of a member's chart: who they are at a glance, and what must not be missed
 // (allergies, safety flags, an interpreter, alerts from screenings, a recent hospital stay).
+import { MemberTodos } from '../../tasks/MemberTodos';
 import { AlertOutlined, MedicineBoxOutlined, SafetyOutlined, TranslationOutlined, WarningOutlined } from '@ant-design/icons';
 import { formatDate } from '../../../lib/format';
 import { Space, Tag, Tooltip, Typography } from 'antd';
@@ -29,6 +30,7 @@ export function MemberBanner({ member }: { member: RecordRow }) {
     <div className="cl-banner" role="region" aria-label="Member at a glance">
       <Typography.Text className="cl-banner-facts">{facts.join(' · ')}</Typography.Text>
       <Space size={[6, 6]} wrap className="cl-banner-tags">
+        <MemberTodos memberId={String(member.id)} memberName={String(m.first_name ?? member._name ?? 'this member')} />
         {Boolean(m.safety_hold) && <Tooltip title={String(m.safety_notes ?? 'No messages are sent to this member.')}><Tag color="red" icon={<SafetyOutlined />}>Safety hold</Tag></Tooltip>}
         {safety.map((f) => <Tag key={f} color="volcano" icon={<WarningOutlined />}>{label('safety_flag', f) ?? f}</Tag>)}
         {Boolean(m.interpreter_needed) && <Tag color="purple" icon={<TranslationOutlined />}>Interpreter{m.spoken_language ? `: ${label('language', m.spoken_language) ?? m.spoken_language}` : ''}</Tag>}

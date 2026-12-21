@@ -5,11 +5,13 @@ import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
 import { notFound } from '../lib/errors.js';
 import { addComment, dayIn, deletedTasks, installTaskEvents, restoreTask, runTaskJobsForAll, taskCounts } from '../modules/tasks/service.js';
+import { addSection, changeSection, deleteSection, installMyTasks, myBoard, placeTask, queuesFor, saveTodoSettings, takeTasks, todoSettingsOf } from '../modules/tasks/my.js';
 
 let timer: NodeJS.Timeout | null = null;
 
 export async function taskRoutes(app: FastifyInstance) {
   installTaskEvents();
+  installMyTasks();
   if (!timer && process.env.NODE_ENV !== 'test' && !['1', 'true', 'yes', 'on'].includes(String(process.env.DISABLE_JOBS ?? '').toLowerCase())) {
     timer = setInterval(() => void runTaskJobsForAll(), 60_000);
     timer.unref();
@@ -33,6 +35,66 @@ export async function taskRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'task.view');
     return { tasks: await deletedTasks(ctx) };
+  });
+
+
+  // ----- My tasks (Asana My Tasks: personal sections) -----
+  app.get<{ Querystring: { show?: string } }>('/api/tasks/my', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'task.view');
+    const show = request.query.show === 'completed' ? 'completed' : request.query.show === 'all' ? 'all' : 'incomplete';
+    return myBoard(ctx, { show });
+  });
+  app.post('/api/tasks/my/sections', async (request, reply) => {
+    const ctx = await requireMember(request);
+    const body = z.object({ name: z.string().max(80) }).parse(request.body);
+    reply.code(201);
+    return addSection(ctx, body.name);
+  });
+  app.patch<{ Params: { id: string } }>('/api/tasks/my/sections/:id', async (request) => {
+    const ctx = await requireMember(request);
+    if (!isUuid(request.params.id)) throw notFound('Section');
+    return changeSection(ctx, request.params.id, z.object({ name: z.string().max(80).optional(), position: z.number().optional() }).parse(request.body));
+  });
+  app.delete<{ Params: { id: string } }>('/api/tasks/my/sections/:id', async (request) => {
+    const ctx = await requireMember(request);
+    if (!isUuid(request.params.id)) throw notFound('Section');
+    await deleteSection(ctx, request.params.id);
+    return { ok: true };
+  });
+  app.post('/api/tasks/my/place', async (request) => {
+    const ctx = await requireMember(request);
+    const body = z.object({ taskId: z.uuid(), sectionId: z.uuid(), position: z.number().optional() }).parse(request.body);
+    await placeTask(ctx, body);
+    return { ok: true };
+  });
+
+  // ----- Team queues (Salesforce queues) -----
+  app.get('/api/tasks/queues', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'task.view');
+    return queuesFor(ctx);
+  });
+  app.post('/api/tasks/take', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'task.edit');
+    return takeTasks(ctx, z.object({ ids: z.array(z.uuid()).min(1).max(200) }).parse(request.body).ids);
+  });
+
+  // ----- To Do setup (benchmark EHR To Do Configuration) -----
+  app.get('/api/tasks/setup', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'task.view');
+    return { ...todoSettingsOf(ctx.agency.settings), canEdit: ctx.can('setup.customize') };
+  });
+  app.put('/api/tasks/setup', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'setup.customize');
+    const body = z.object({
+      statuses: z.array(z.object({ key: z.string().max(40), label: z.string().min(1).max(60), category: z.enum(['open', 'in_progress', 'waiting', 'done', 'cancelled']), active: z.boolean() })).max(60),
+      memberRequired: z.array(z.string().max(60)).max(100),
+    }).parse(request.body);
+    return saveTodoSettings(ctx, body);
   });
 
   /** Tasks per person: open, overdue, due today, undated, high priority, completed in the last week. */

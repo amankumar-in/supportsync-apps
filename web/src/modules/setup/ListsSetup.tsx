@@ -11,7 +11,8 @@ export function ListsSetup() {
   const { meta, refresh } = useMeta();
   const { message, modal } = App.useApp();
   const [search, setSearch] = useState('');
-  const [key, setKey] = useState<string | null>(null);
+  // ?list=task_type opens that list straight away (links from other setup pages).
+  const [key, setKey] = useState<string | null>(() => new URLSearchParams(window.location.search).get('list'));
   const [options, setOptions] = useState<PicklistOption[]>([]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);

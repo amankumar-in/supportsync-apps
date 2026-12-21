@@ -1,0 +1,83 @@
+// One task row, as in Asana's list: a round checkbox that completes with Undo, the title, what it is about, the
+// category color, priority and due date (red when overdue). Shared by My tasks and the queues
+// (docs/requirements/tasks-rebuild-precedents.md, "My tasks" rows).
+import { CheckOutlined, RetweetOutlined, UndoOutlined } from '@ant-design/icons';
+import { useQueryClient } from '@tanstack/react-query';
+import { App, Button, DatePicker, Tag, Tooltip } from 'antd';
+import dayjs from 'dayjs';
+import type { ReactNode } from 'react';
+import { useCallback } from 'react';
+import { api } from '../../lib/api';
+import { useMeta } from '../../lib/meta';
+import { describeRepeat, sourceLabel, type TaskRow } from './taskUtils';
+
+export function useTaskActions(onOpen: (id: string) => void) {
+  const { message } = App.useApp();
+  const client = useQueryClient();
+  const refresh = useCallback(() => { void client.invalidateQueries({ queryKey: ['records', 'task'] }); void client.invalidateQueries({ queryKey: ['tasks'] }); }, [client]);
+  const undoable = (text: string, undo: () => void) => {
+    const key = `undo-${Date.now()}`;
+    void message.success({ key, duration: 8, content: <span>{text} <Button size="small" type="link" icon={<UndoOutlined />} onClick={() => { message.destroy(key); undo(); }}>Undo</Button></span> });
+  };
+  const patch = async (task: { id: string }, values: Record<string, unknown>, done?: string) => {
+    try { await api(`/api/o/task/${task.id}`, { method: 'PATCH', json: values }); if (done) void message.success(done); refresh(); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
+  };
+  const complete = async (task: TaskRow) => {
+    // A workflow step may need an answer or evidence: its drawer asks for it.
+    if (task.source === 'workflow' && task.status !== 'done') { onOpen(task.id); return; }
+    const reopening = task.status === 'done';
+    try {
+      await api(`/api/o/task/${task.id}`, { method: 'PATCH', json: { status: reopening ? 'open' : 'done' } });
+      refresh();
+      if (reopening) void message.success('Reopened');
+      else undoable(task.recurrence ? `Completed. It repeats (${describeRepeat(task.recurrence).toLowerCase()}), so the next one was added.` : 'Completed', () => void patch(task, { status: task.status }, 'Reopened'));
+    } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
+  };
+  const restore = async (ids: string[]) => {
+    const results = await Promise.allSettled(ids.map((id) => api(`/api/tasks/${id}/restore`, { json: {} })));
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    if (failed) void message.error(`${failed} could not be restored.`); else void message.success(ids.length === 1 ? 'Task restored' : `${ids.length} tasks restored`);
+    refresh();
+  };
+  return { refresh, undoable, patch, complete, restore };
+}
+
+export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps }: {
+  task: TaskRow; today: string; open: boolean; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>;
+  leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>;
+}) {
+  const { option } = useMeta();
+  const done = task.status === 'done';
+  const overdue = !done && task.due_date && task.due_date < today;
+  const labels = (task._labels ?? {}) as Record<string, string | null>;
+  const from = sourceLabel(task.source);
+  const category = task.type && task.type !== 'to_do' ? option('task_type', task.type) : null;
+  const priority = task.priority && task.priority !== 'normal' ? option('priority', task.priority) : null;
+  return (
+    <div className={`tk-row tk-row-my${done ? ' is-done' : ''}${open ? ' is-open' : ''}`} {...draggableProps}>
+      {leading}
+      <Tooltip title={task.source === 'workflow' && !done ? 'Complete the workflow step' : done ? 'Reopen' : 'Mark complete'}>
+        <button type="button" className={`tk-check${done ? ' is-on' : ''}`} aria-label={done ? `Reopen ${task.subject}` : `Complete ${task.subject}`} aria-pressed={done} onClick={() => void actions.complete(task)}>{done && <CheckOutlined />}</button>
+      </Tooltip>
+      <button type="button" className="tk-main" onClick={() => onOpen(task.id)}>
+        <span className="tk-subject" title={task.subject}>{task.subject}</span>
+        <span className="tk-meta">
+          {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag">{category.label}</Tag>}
+          {from && <span>{from}</span>}
+          {task.recurrence && <Tooltip title={describeRepeat(task.recurrence)}><RetweetOutlined aria-label={describeRepeat(task.recurrence)} /></Tooltip>}
+          {task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
+          {task.due_time && <span>{dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}</span>}
+          {(task.checklist as Array<{ done?: boolean }> | null)?.length ? <span>{(task.checklist as Array<{ done?: boolean }>).filter((c) => c.done).length}/{(task.checklist as unknown[]).length} checked</span> : null}
+          {(task.labels ?? []).map((l) => <span key={l} className="tk-label">#{l}</span>)}
+        </span>
+      </button>
+      <span className="tk-priority-cell">{priority && <Tag color={priority.color} className="tk-priority">{priority.label}</Tag>}</span>
+      <DatePicker
+        size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format="MMM D" placeholder="No date" allowClear
+        value={task.due_date ? dayjs(task.due_date) : null} onChange={(d) => void actions.patch(task, { due_date: d ? d.format('YYYY-MM-DD') : null })} aria-label={`Due date for ${task.subject}`}
+      />
+      {trailing}
+    </div>
+  );
+}

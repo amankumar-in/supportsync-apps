@@ -437,13 +437,39 @@ defineObject({
 });
 
 defineObject({
+  key: 'task_queue', label: 'Task queue', plural: 'Task queues', group: 'setup', icon: 'inbox',
+  description: 'A shared list of tasks a team works from, like a Salesforce queue: the queue holds a task until one of its members takes it.',
+  nameField: 'name',
+  fields: [
+    text('name', 'Queue name', { required: true, searchable: true }), area('description', 'What goes here'), json('member_ids', 'Members'),
+    pick('color', 'Color', 'tag_color'), bool('active', 'Active', { default: true }),
+  ],
+  sections: [{ key: 'main', label: 'Queue', columns: 2, fields: ['name', 'color', 'active', 'description'] }],
+  listColumns: ['name', 'active', 'description'],
+  defaultSort: { field: 'name', dir: 'asc' },
+});
+
+defineObject({
+  key: 'task_template', label: 'Task template', plural: 'Task templates', group: 'setup', icon: 'copy',
+  description: 'A saved task to start from: title, category, priority, details, checklist and how many days until it is due.',
+  nameField: 'name',
+  fields: [
+    text('name', 'Template name', { required: true, searchable: true }), text('subject', 'Task title', { required: true }), pick('type', 'Category', 'task_type'), pick('priority', 'Priority', 'priority', { default: 'normal' }),
+    num('due_in_days', 'Due after (days)', { min: 0, max: 365 }), area('description', 'Details'), { key: 'checklist', label: 'Checklist', type: 'json' }, ref('queue_id', 'Queue', 'task_queue'), bool('active', 'Active', { default: true }),
+  ],
+  sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'queue_id', 'active', 'description'] }],
+  listColumns: ['name', 'subject', 'type', 'priority', 'due_in_days', 'active'],
+  defaultSort: { field: 'name', dir: 'asc' },
+});
+
+defineObject({
   key: 'task', label: 'Task', plural: 'Tasks', group: 'work', icon: 'check-square', stageField: 'status', dateField: 'due_date', route: '/tasks',
   description: 'Tasks with an owner and due date, including workflow steps.',
   nameField: 'subject',
   fields: [
     text('subject', 'Task', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
     date('due_date', 'Due date'), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Remind me'),
-    user('assignee_id', 'Assigned to', { default: '$me' }), user('backup_assignee_id', 'Backup'), ref('team_queue', 'Queue', 'program'),
+    user('assignee_id', 'Assigned to', { default: '$me' }), user('backup_assignee_id', 'Backup'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('status_detail', 'Detailed status', { help: 'One of the agency’s own statuses (To Do setup), within the status above.' }), pick('subject_code', 'Standard subject', 'task_subject'),
     ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'), ref('lead_id', 'Lead', 'lead'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Part of task', 'task'), ref('blocked_by_id', 'Waiting on task', 'task'),
     area('description', 'Details'), { key: 'checklist', label: 'Checklist', type: 'json' }, tags('labels', 'Labels'),
@@ -452,7 +478,7 @@ defineObject({
     num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Followers'), num('occurrence', 'Occurrence', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Task', columns: 2, fields: ['subject', 'type', 'status', 'priority', 'assignee_id', 'backup_assignee_id', 'due_date', 'due_time', 'start_date', 'remind_at', 'recurrence', 'estimate_minutes'] },
+    { key: 'main', label: 'Task', columns: 2, fields: ['subject', 'type', 'status', 'status_detail', 'priority', 'assignee_id', 'backup_assignee_id', 'queue_id', 'due_date', 'due_time', 'start_date', 'remind_at', 'recurrence', 'estimate_minutes'] },
     { key: 'about', label: 'About', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id', 'parent_task_id', 'blocked_by_id'] },
     { key: 'detail', label: 'Details', columns: 1, fields: ['description', 'labels'] },
     { key: 'done', label: 'Completion', columns: 2, fields: ['completed_at', 'completed_by', 'source'] },
@@ -461,7 +487,19 @@ defineObject({
   related: [{ object: 'task', field: 'parent_task_id', label: 'Subtasks' }],
   defaultSort: { field: 'due_date', dir: 'asc' },
   hooks: {
-    beforeSave: (ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      // To Do setup: an agency status decides the fixed status it belongs to; some categories must be linked to a member.
+      const [agency] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
+      const todo = (agency?.settings?.todo ?? {}) as { statuses?: Array<{ key: string; label: string; category: string; active: boolean }>; memberRequired?: string[] };
+      if (typeof next.status_detail === 'string' && next.status_detail) {
+        const detail = (todo.statuses ?? []).find((s) => s.key === next.status_detail);
+        if (!detail) throw badRequest('That status is not in the agency’s list.');
+        if (!detail.active && next.status_detail !== existing?.status_detail) throw badRequest(`The status “${detail.label}” is no longer used.`);
+        next.status = detail.category;
+      } else if (next.status !== undefined && next.status !== existing?.status && existing?.status_detail && next.status_detail === undefined) next.status_detail = null;
+      const type = String(next.type !== undefined ? next.type : existing?.type ?? '');
+      const memberId = next.member_id !== undefined ? next.member_id : existing?.member_id;
+      if ((todo.memberRequired ?? []).includes(type) && !memberId) throw badRequest('Tasks in this category must be linked to a member.');
       const closing = next.status && ['done'].includes(String(next.status)) && existing?.status !== 'done';
       if (closing) { next.completed_at = now().toISOString(); next.completed_by = ctx.userId; }
       if (next.status && next.status !== 'done' && existing?.status === 'done') { next.completed_at = null; next.completed_by = null; }
