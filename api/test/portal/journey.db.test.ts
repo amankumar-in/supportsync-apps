@@ -121,6 +121,51 @@ describe.skipIf(!url)('member app journey', () => {
     expect(preview).toMatchObject({ self: true, as: 'Mila Zztestportal' });
   });
 
+  it('lets the member sign a document from the member app, as themselves', async () => {
+    const { PDFDocument } = await import('pdf-lib');
+    const pdf = await PDFDocument.create();
+    pdf.addPage([612, 792]).drawText('Fictional agreement to take part. Not a real form.', { x: 60, y: 700, size: 14 });
+    const boundary = '----zztestboundary';
+    const file = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="object"\r\n\r\nmember\r\n--${boundary}\r\nContent-Disposition: form-data; name="record_id"\r\n\r\n${memberId}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="agreement.pdf"\r\nContent-Type: application/pdf\r\n\r\n`),
+      Buffer.from(await pdf.save()), Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const up = await app.inject({ method: 'POST', url: '/api/documents/upload', headers: { ...staff, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: file });
+    expect(up.statusCode).toBeLessThan(300);
+    const documentId = up.json().results[0].document.id as string;
+    const made = await call('POST', '/api/esign/requests', staff, { document_id: documentId, title: 'Agreement to take part', member_id: memberId, signers: [{ kind: 'member', name: 'Mila Zztestportal', member_id: memberId, email: memberEmail }] });
+    expect(made.statusCode).toBe(201);
+    const requestId = (made.json().request?.id ?? made.json().id) as string;
+    // Staff place the signature box (on the screen this is drawn on the page).
+    expect((await call('PUT', `/api/esign/requests/${requestId}`, staff, { fields: [{ signer: 0, type: 'signature', page: 1, x: 0.1, y: 0.75, w: 0.35, h: 0.06 }] })).statusCode).toBe(200);
+    // Nothing shows to the member until staff send it.
+    expect((await call('GET', '/api/portal/sign', member)).json()).toEqual([]);
+    const sent = await call('POST', `/api/esign/requests/${requestId}/send`, staff, {});
+    expect(sent.statusCode, sent.body).toBe(200);
+    const waiting = (await call('GET', '/api/portal/sign', member)).json() as Array<{ id: string; title: string; needs_staff: boolean }>;
+    expect(waiting).toMatchObject([{ title: 'Agreement to take part', needs_staff: false }]);
+    expect((await call('GET', '/api/portal/home', member)).json().toSign).toHaveLength(1);
+    // Opening it from the app gives a one-time signing address for this signer only.
+    const opened = (await call('POST', `/api/portal/sign/${waiting[0]!.id}/open`, member, {})).json() as { path: string };
+    expect(opened.path).toMatch(/^\/my\/sign\/[A-Za-z0-9_-]{20,}$/);
+    const token = opened.path.split('/').pop()!;
+    let state = (await call('GET', `/api/public/sign/${token}`, {})).json() as { step: string; title?: string };
+    // Signed in to the app, the member is not asked to prove who they are again; they agree to sign electronically first.
+    expect(state).toMatchObject({ step: 'consent', title: 'Agreement to take part' });
+    expect((await call('POST', `/api/public/sign/${token}/consent`, {}, { agree: true })).statusCode).toBe(200);
+    state = (await call('GET', `/api/public/sign/${token}`, {})).json();
+    expect(state.step).toBe('sign');
+    // Signing is refused until the document itself has been opened.
+    expect((await call('POST', `/api/public/sign/${token}/sign`, {}, { method: 'type', typed: 'Mila Zztestportal' })).json().message).toMatch(/read the document before signing/);
+    expect((await call('GET', `/api/public/sign/${token}/document`, {})).statusCode).toBe(200);
+    const signed = await call('POST', `/api/public/sign/${token}/sign`, {}, { method: 'type', typed: 'Mila Zztestportal' });
+    expect(signed.statusCode, signed.body).toBe(200);
+    expect((await call('GET', `/api/public/sign/${token}`, {})).json()).toMatchObject({ step: 'done', completed: true });
+    expect((await call('GET', '/api/portal/sign', member)).json()).toEqual([]);
+    const [request] = await db.query<{ status: string }>(`select status from o_signature_request where id = $1`, [requestId]);
+    expect(request!.status).toBe('completed');
+  });
+
   it('ends access when staff take it back', async () => {
     expect((await call('POST', `/api/members/${memberId}/portal/revoke`, staff, { reason: 'Fictional: the member asked us to close it.' })).statusCode).toBe(200);
     // The member's sessions are ended, and the account no longer opens the app.
