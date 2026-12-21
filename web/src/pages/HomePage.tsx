@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link, Navigate } from 'react-router';
 import { api } from '../lib/api';
-import { formatDate } from '../lib/format';
+import { formatDate, agencyToday, agencyHour } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { useRecords } from '../lib/records';
 import type { SavedDashboard } from '../modules/reports/api';
@@ -19,7 +19,7 @@ function MyTasks() {
   const { can, object: getObject } = useMeta();
   const allowed = can('task.view') && Boolean(getObject('task'));
   const tasks = useRecords('task', { filters: [{ field: 'assignee_id', op: 'in', value: ['me'] }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 12 }, allowed);
-  const today = dayjs().format('YYYY-MM-DD');
+  const today = agencyToday();
   if (!allowed) return null;
   return (
     <Card title="My next tasks" size="small" extra={<Link to="/o/task">All tasks <ArrowRightOutlined /></Link>} className="ss-home-card">
@@ -44,7 +44,7 @@ export function HomePage() {
   // Supervisors land on the supervisor dashboard (CM-S19).
   const supervisorHome = meta.role.key === 'supervisor';
 
-  const hour = dayjs().hour();
+  const hour = agencyHour();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const canReports = can('reports.view');
   const home = useQuery({ queryKey: ['reports', 'home-dashboard'], queryFn: () => api<{ dashboard: SavedDashboard | null; canBuild: boolean }>('/api/dashboards/home'), enabled: canReports && !workHome && !supervisorHome, retry: false });
@@ -57,7 +57,7 @@ export function HomePage() {
       <header className="ss-page-head">
         <div>
           <Typography.Title level={3} className="ss-page-title">{greeting}, {meta.user.name.split(' ')[0]}</Typography.Title>
-          <Typography.Text type="secondary">{dayjs().format('dddd, MMMM D, YYYY')} · {workHome ? 'My Work' : supervisorHome ? 'Supervisor dashboard' : `${meta.agency.name}${dashboard ? ` · ${dashboard.name}` : ''}`}</Typography.Text>
+          <Typography.Text type="secondary">{dayjs(agencyToday()).format('dddd, MMMM D, YYYY')} · {workHome ? 'My Work' : supervisorHome ? 'Supervisor dashboard' : `${meta.agency.name}${dashboard ? ` · ${dashboard.name}` : ''}`}</Typography.Text>
         </div>
         {canReports && !workHome && !supervisorHome && <Link to="/reports?view=dashboards"><Button icon={<DashboardOutlined />}>Choose another dashboard</Button></Link>}
       </header>

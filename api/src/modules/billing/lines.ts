@@ -66,7 +66,19 @@ const unitRuleFor = (contract: Row | null, rate: RateFacts | null, codeRow: Code
   return { rule: null, from: 'none' };
 };
 
-async function caseRateCounted(ctx: Ctx, line: Row, contractId: string): Promise<boolean> {
+const CASE_RATES = ['case_rate_month', 'case_rate_authorization'];
+async function caseRateCounted(ctx: Ctx, line: Row, contractId: string, basis: string = 'case_rate_month'): Promise<boolean> {
+  if (basis === 'case_rate_authorization') {
+    // Paid once per member per authorization: another charge under the same authorization (or, with none on the line,
+    // another charge of the same kind for the member under this contract) already carries the money.
+    const found = await query(
+      `select 1 from o_service_line t where t.agency_id = $1 and t.deleted_at is null and t.member_id = $2 and t.contract_id = $3
+          and (($4::uuid is not null and t.authorization_id = $4) or ($4::uuid is null and t.authorization_id is null and coalesce(t.is_outreach, false) = $5))
+          and t.status <> 'non_billable' and coalesce(t.encounter_only, false) = false and coalesce(t.expected, 0) > 0 and ($6::uuid is null or t.id <> $6) limit 1`,
+      [ctx.agency.id, line.member_id, contractId, line.authorization_id ?? null, Boolean(line.is_outreach), line.id ?? null],
+    );
+    return found.length > 0;
+  }
   const month = String(line.service_date).slice(0, 7);
   const found = await query(
     `select 1 from o_service_line t where t.agency_id = $1 and t.deleted_at is null and t.member_id = $2 and t.contract_id = $3 and to_char(t.service_date, 'YYYY-MM') = $4
@@ -178,7 +190,7 @@ export async function repriceLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const rate = selectRate(rates, { date, code: String(line.service_code), modifiers, classification: (line.staff_classification as string) ?? null, telehealth: Boolean(line.telehealth), outreach: Boolean(line.is_outreach) }).rate;
   if (!rate) return update(ctx, 'service_line', lineId, { rate_id: null, charge: null, expected: null, balance: null }, 'No contract rate matches the corrected code');
   const units = n(line.units);
-  const counted = rate.payment_basis === 'case_rate_month' ? await caseRateCounted(ctx, line, contract.id) : false;
+  const counted = CASE_RATES.includes(rate.payment_basis) ? await caseRateCounted(ctx, line, contract.id, rate.payment_basis) : false;
   const billed = await chargeRateFor(ctx, line, rate, date);
   const price = priceLine({ rate: rate.amount, chargeRate: billed.chargeRate, basis: rate.payment_basis as PaymentBasis, units, caseRateAlreadyCounted: counted });
   return update(ctx, 'service_line', lineId, {
@@ -221,7 +233,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   }
   let encounterOnly = Boolean(line.encounter_only);
   if (rate && !manualPrice) {
-    const counted = rate.payment_basis === 'case_rate_month' && contract ? await caseRateCounted(ctx, line, contract.id) : false;
+    const counted = CASE_RATES.includes(rate.payment_basis) && contract ? await caseRateCounted(ctx, line, contract.id, rate.payment_basis) : false;
     const billed = await chargeRateFor(ctx, line, rate, date);
     const price = priceLine({ rate: rate.amount, chargeRate: billed.chargeRate, basis: rate.payment_basis as PaymentBasis, units, caseRateAlreadyCounted: counted });
     patch.charge = price.charge; patch.expected = price.expected; patch.charge_source = billed.source; encounterOnly = price.encounterOnly;
@@ -442,9 +454,7 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
     // The service is still billable work: keep it as a held charge with no code, so it shows in billing with the reason,
     // instead of disappearing. The code is filled in when what is missing (usually the signer's staff type) is fixed.
     const reason = !classification ? `The staff type (clinical or non-clinical) of the person who signed note ${note.number} is not set, so the code and modifier cannot be chosen.` : `No code could be chosen for note ${note.number}: ${chosen.why}`;
-    try {
-      await create(ctx, 'task', { subject: `Charge needs a code: note ${note.number}`, type: 'billing', priority: 'normal', member_id: memberId, episode_id: note.episode_id ?? null, description: `${reason} ${!classification ? 'Set the staff type under Setup, Users and teams' : 'Put a procedure code on the note’s billing section or add a matching rate to the contract'}; the charge is checked again and coded by itself.`, source: 'Billing' });
-    } catch (error) { console.error('Billing: could not create the follow-up task', error); }
+    // No to-do of its own: the held charge puts "no code" (and a missing staff type) on the hold owner's one Billing fixes list.
     await logBilling(ctx, reason, 'note', noteId);
   }
 

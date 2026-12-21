@@ -5,7 +5,7 @@ import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, agencyToday, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
@@ -92,7 +92,7 @@ export function ClaimsPage() {
     ...(statusFilter && (show === 'all' || show === 'adjudicated' || show === 'closed') ? [{ field: 'status', op: 'eq' as const, value: statusFilter }] : []),
     ...(from && to ? [{ field: 'service_from', op: 'between' as const, value: [from, to] }] : []),
     ...(minBalance ? [{ field: 'balance', op: 'gte' as const, value: minBalance }] : []),
-    ...(filingRisk ? [{ field: 'filing_deadline', op: 'lte' as const, value: dayjs().add(warnDays, 'day').format('YYYY-MM-DD') }, { field: 'status', op: 'in' as const, value: ['draft', 'approved', 'rejected'] }] : []),
+    ...(filingRisk ? [{ field: 'filing_deadline', op: 'lte' as const, value: agencyDay().add(warnDays, 'day').format('YYYY-MM-DD') }, { field: 'status', op: 'in' as const, value: ['draft', 'approved', 'rejected'] }] : []),
   ], [tagFilter, workedFilter, show, noResponseDays, memberId, payerId, preparedBy, frequency, batch, statusFilter, from, to, minBalance, filingRisk, warnDays]);
   const sortField = show === 'draft' || show === 'approved' ? 'created_at' : show === 'adjudicated' || show === 'balance' ? 'adjudicated_at' : 'submitted_at';
   const listParams = { q: search || undefined, filters, sort: [{ field: sortField, dir: (show === 'no_response' ? 'asc' : 'desc') as 'asc' | 'desc' }, { field: 'number', dir: 'desc' as const }] };
@@ -165,7 +165,7 @@ export function ClaimsPage() {
     setBusy('export');
     try {
       const all = await listAll<Claim>('claim', listParams, 10000);
-      saveCsv(`claims-${dayjs().format('YYYY-MM-DD')}.csv`,
+      saveCsv(`claims-${agencyToday()}.csv`,
         ['Claim', 'Type', 'Status', 'Member', 'Payer', 'Payer claim number', 'Service from', 'Service to', 'Lines', 'Total charge', 'Expected', 'Paid', 'Adjusted', 'Member owes', 'Written off', 'Balance', 'Batch', 'Sent', 'Processed', 'File by', 'Prepared by', 'Approved by'],
         all.map((r) => [r.number, pick('claim_frequency', r.frequency), pick('claim_status', r.status), label(r, 'member_id', ''), label(r, 'payer_id', ''), r.payer_claim_number, r.service_from, r.service_to, r.line_count, r.total_charge, r.total_expected, r.total_paid, r.total_adjusted, r.patient_responsibility, r.written_off, r.balance, r.batch_id, r.submitted_at, r.adjudicated_at, r.filing_deadline, label(r, 'prepared_by', ''), label(r, 'approved_by', '')]));
       message.success(`${count(all.length, 'claim')} saved as a spreadsheet file.`);

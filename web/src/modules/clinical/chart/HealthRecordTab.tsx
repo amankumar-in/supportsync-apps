@@ -6,7 +6,7 @@ import { Alert, App, AutoComplete, Button, Card, Checkbox, Empty, Form, Input, M
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../../lib/api';
-import { formatDate, formatDateTime } from '../../../lib/format';
+import { formatDate, formatDateTime, agencyToday } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { RecordForm } from '../../../platform/RecordForm';
@@ -37,8 +37,8 @@ export function HealthRecordTab({ member }: { member: RecordRow }) {
           { key: 'allergies', label: `Allergies${count(c.allergies.list.length)}`, children: <Allergies chart={c} memberId={memberId} onAdd={() => add('allergy', { status: 'active' })} onEdit={(r) => edit('allergy', r)} onChanged={refresh} /> },
           { key: 'vitals', label: 'Vital signs', children: <Vitals chart={c} memberId={memberId} onAdd={() => add('vital_sign', { taken_at: new Date().toISOString() })} onEdit={(r) => edit('vital_sign', r)} /> },
           { key: 'immunizations', label: `Immunizations${count(c.immunizations.length)}`, children: <SimpleList rows={c.immunizations} empty="No immunizations recorded." onAdd={() => add('immunization')} onEdit={(r) => edit('immunization', r)} columns={[['vaccine', 'Vaccine'], ['given_on', 'Date', 'date'], ['dose_number', 'Dose'], ['status', 'Status', 'immunization_status'], ['next_due', 'Next due', 'date']]} /> },
-          { key: 'labs', label: `Lab results${count(c.labs.length)}`, children: <SimpleList rows={c.labs} empty="No lab results recorded. Results are typed in by hand until a lab connection is set up." onAdd={() => add('lab_result', { collected_on: new Date().toISOString().slice(0, 10) })} onEdit={(r) => edit('lab_result', r)} columns={[['test_name', 'Test'], ['value', 'Result'], ['unit', 'Unit'], ['reference_range', 'Normal range'], ['flag', 'Flag', 'lab_flag'], ['collected_on', 'Collected', 'date']]} /> },
-          { key: 'stays', label: `Hospital and ER${count(c.transitions.length)}`, children: <Stays chart={c} onAdd={() => add('transition_event', { learned_on: new Date().toISOString().slice(0, 10) })} onEdit={(r) => edit('transition_event', r)} onChanged={refresh} /> },
+          { key: 'labs', label: `Lab results${count(c.labs.length)}`, children: <SimpleList rows={c.labs} empty="No lab results recorded. Results are typed in by hand until a lab connection is set up." onAdd={() => add('lab_result', { collected_on: agencyToday() })} onEdit={(r) => edit('lab_result', r)} columns={[['test_name', 'Test'], ['value', 'Result'], ['unit', 'Unit'], ['reference_range', 'Normal range'], ['flag', 'Flag', 'lab_flag'], ['collected_on', 'Collected', 'date']]} /> },
+          { key: 'stays', label: `Hospital and ER${count(c.transitions.length)}`, children: <Stays chart={c} onAdd={() => add('transition_event', { learned_on: agencyToday() })} onEdit={(r) => edit('transition_event', r)} onChanged={refresh} /> },
         ]}
       />
       {adding && <RecordForm object={adding.object} open record={adding.record} defaults={adding.defaults} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); refresh(); }} />}
@@ -57,7 +57,7 @@ function Problems({ chart, memberId, onEdit, onChanged }: { chart: ChartView; me
   const [show, setShow] = useState<'active' | 'resolved'>('active');
   const [adding, setAdding] = useState(false);
   const rows = show === 'active' ? chart.problems.active : chart.problems.resolved;
-  const resolve = async (r: RecordRow) => { try { await api(`/api/o/diagnosis/${r.id}`, { method: 'PATCH', json: { status: 'resolved', resolved_date: new Date().toISOString().slice(0, 10) } }); onChanged(); } catch (e) { void message.error(errorText(e)); } };
+  const resolve = async (r: RecordRow) => { try { await api(`/api/o/diagnosis/${r.id}`, { method: 'PATCH', json: { status: 'resolved', resolved_date: agencyToday() } }); onChanged(); } catch (e) { void message.error(errorText(e)); } };
   const makePrimary = async (r: RecordRow) => { try { await api(`/api/o/diagnosis/${r.id}`, { method: 'PATCH', json: { is_primary: true } }); onChanged(); } catch (e) { void message.error(errorText(e)); } };
   return (
     <>
@@ -242,7 +242,7 @@ function Stays({ chart, onAdd, onEdit, onChanged }: { chart: ChartView; onAdd: (
   const navigate = useNavigate();
   const [follow, setFollow] = useState<RecordRow | null>(null);
   const [how, setHow] = useState('phone');
-  const done = async () => { if (!follow) return; try { await cPost(`/transitions/${follow.id}/follow-up`, { doneOn: new Date().toISOString().slice(0, 10), how }); setFollow(null); onChanged(); } catch (e) { void message.error(errorText(e)); } };
+  const done = async () => { if (!follow) return; try { await cPost(`/transitions/${follow.id}/follow-up`, { doneOn: agencyToday(), how }); setFollow(null); onChanged(); } catch (e) { void message.error(errorText(e)); } };
   return (
     <>
       <SectionHead title="Hospital, ER and facility stays" note="A discharge starts the follow-up clock and a medication review." extra={<Space><Button onClick={() => navigate('/clinical/hospital-follow-ups')}>All follow-ups</Button>{can('transition_event.create') && <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>Record a stay</Button>}</Space>} />
@@ -252,7 +252,7 @@ function Stays({ chart, onAdd, onEdit, onChanged }: { chart: ChartView; onAdd: (
           { title: 'Where', dataIndex: 'facility' },
           { title: 'In', key: 'a', render: (_, r: RecordRow) => formatDate(r.admit_date) },
           { title: 'Out', key: 'd', render: (_, r: RecordRow) => formatDate(r.discharge_date) },
-          { title: 'Follow-up', key: 'f', render: (_, r: RecordRow) => (r.follow_up_done_on ? <Tag color="green">Done {formatDate(r.follow_up_done_on)}</Tag> : r.follow_up_due ? <Tag color={String(r.follow_up_due) < new Date().toISOString().slice(0, 10) ? 'red' : 'gold'}>Due {formatDate(r.follow_up_due)}</Tag> : null) },
+          { title: 'Follow-up', key: 'f', render: (_, r: RecordRow) => (r.follow_up_done_on ? <Tag color="green">Done {formatDate(r.follow_up_done_on)}</Tag> : r.follow_up_due ? <Tag color={String(r.follow_up_due) < agencyToday() ? 'red' : 'gold'}>Due {formatDate(r.follow_up_due)}</Tag> : null) },
           { title: '', key: 'x', render: (_, r: RecordRow) => (!r.follow_up_done_on && r.discharge_date && can('transition_event.edit') ? <Button size="small" onClick={() => setFollow(r)}>Follow-up done</Button> : null) },
         ]} />
       <Modal open={Boolean(follow)} title="Record the follow-up" okText="Save" onOk={() => void done()} onCancel={() => setFollow(null)} destroyOnHidden>

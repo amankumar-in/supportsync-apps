@@ -1,11 +1,11 @@
 // Charges: the charge review queue. Ready, held, reported-only and the rest, with filters, bulk actions and claim building.
 import { DownloadOutlined, FileAddOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, StopOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, Checkbox, DatePicker, Input, Modal, Select, Space, Table, Tabs, Typography } from 'antd';
+import { Alert, App, Badge, Button, Checkbox, DatePicker, Input, Modal, Select, Space, Table, Tabs, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { formatDate } from '../../lib/format';
+import { formatDate, agencyToday, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
@@ -36,7 +36,7 @@ function presetFilters(show: Show, warnDays: number): Filter[] {
     case 'ready': return [{ field: 'status', op: 'eq', value: 'ready' }, { field: 'claim_id', op: 'is_empty' }];
     case 'held': return [{ field: 'status', op: 'eq', value: 'held' }];
     case 'encounter_only': return [{ field: 'status', op: 'eq', value: 'encounter_only' }, { field: 'claim_id', op: 'is_empty' }];
-    case 'deadline': return [{ field: 'status', op: 'in', value: ['ready', 'held', 'encounter_only'] }, { field: 'claim_id', op: 'is_empty' }, { field: 'filing_deadline', op: 'lte', value: dayjs().add(warnDays, 'day').format('YYYY-MM-DD') }];
+    case 'deadline': return [{ field: 'status', op: 'in', value: ['ready', 'held', 'encounter_only'] }, { field: 'claim_id', op: 'is_empty' }, { field: 'filing_deadline', op: 'lte', value: agencyDay().add(warnDays, 'day').format('YYYY-MM-DD') }];
     case 'on_claim': return [{ field: 'status', op: 'eq', value: 'on_claim' }];
     case 'non_billable': return [{ field: 'status', op: 'eq', value: 'non_billable' }];
     case 'billed': return [{ field: 'status', op: 'in', value: ['paid', 'denied', 'written_off'] }];
@@ -45,6 +45,20 @@ function presetFilters(show: Show, warnDays: number): Filter[] {
 }
 
 interface BuildResult { claims: Array<RecordRow & { number: string; status: string; scrub_passed: boolean | null; total_charge: number | null }>; skipped: Array<{ line: string; reason: string }> }
+
+/** Everything a held charge still needs, not only the first thing: two lines in the row, the rest one hover away. */
+function HoldNeeds({ messages, fallback }: { messages: string[]; fallback: string }) {
+  if (!messages.length) return <span className="bl-hold-cell">{fallback}</span>;
+  const shown = messages.slice(0, 2);
+  const more = messages.slice(2);
+  return (
+    <span className="bl-hold-cell">
+      {messages.length > 1 && <Typography.Text strong>{messages.length} things: </Typography.Text>}
+      {shown.join(' ')}
+      {more.length > 0 && <Tooltip title={<ul className="bl-hold-more">{more.map((m) => <li key={m}>{m}</li>)}</ul>}> <Typography.Link>and {more.length} more</Typography.Link></Tooltip>}
+    </span>
+  );
+}
 
 export function ChargesPage() {
   const { can, picklist, meta } = useMeta();
@@ -159,7 +173,7 @@ export function ChargesPage() {
     setBusy('export');
     try {
       const all = await listAll<Charge>('service_line', listParams, 10000);
-      saveCsv(`charges-${dayjs().format('YYYY-MM-DD')}.csv`,
+      saveCsv(`charges-${agencyToday()}.csv`,
         ['Charge', 'Date of service', 'Member', 'Procedure code', 'Modifiers', 'Units', 'Minutes', 'Diagnoses', 'Place of service', 'Rendering staff', 'Payer', 'Program', 'Authorization', 'Charge amount', 'Expected', 'Paid', 'Balance', 'Status', 'Hold reason', 'Check result', 'File by', 'Claim'],
         all.map((r) => [r.number, r.service_date, label(r, 'member_id', ''), r.service_code, [r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4].filter(Boolean).join(' '), r.units, r.minutes, [r.diagnosis_1, r.diagnosis_2, r.diagnosis_3, r.diagnosis_4].filter(Boolean).join(' '), r.place_of_service, label(r, 'rendering_user_id', ''), label(r, 'payer_id', ''), label(r, 'program_id', ''), label(r, 'authorization_id', ''), r.charge, r.expected, r.paid, r.balance, pick('line_status', r.status), pick('hold_reason', r.hold_reason), r.check_status, r.filing_deadline, label(r, 'claim_id', '')]));
       message.success(`${count(all.length, 'charge')} saved as a spreadsheet file.`);
@@ -183,7 +197,7 @@ export function ChargesPage() {
     ...(['on_claim', 'billed', 'all'].includes(show) ? [{ title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r.balance} strong /> }] : []),
     { title: 'Status', key: 'status', render: (_, r) => <PickTag list="line_status" value={r.status} /> },
     { title: show === 'held' ? 'What it needs' : 'Checks', key: 'checks', render: (_, r) => (r.status === 'held'
-      ? <span className="bl-hold-cell">{openFindings(r).filter((f) => f.level === 'hold' || f.level === 'refuse').map((f) => f.message)[0] ?? pick('hold_reason', r.hold_reason) ?? r.hold_detail}</span>
+      ? <HoldNeeds messages={openFindings(r).filter((f) => f.level === 'hold' || f.level === 'refuse').map((f) => f.message)} fallback={pick('hold_reason', r.hold_reason) ?? r.hold_detail ?? ''} />
       : <VerdictTag verdict={r.check_status} />) },
     ...(['on_claim', 'billed', 'non_billable'].includes(show) ? [] : [{ title: 'File by', key: 'deadline', render: (_: unknown, r: Charge) => (r.claim_id || !['ready', 'held', 'encounter_only'].includes(r.status) ? <span className="ss-empty">—</span> : <DeadlineTag date={r.filing_deadline} warnDays={warnDays} />) }]),
     ...(['on_claim', 'billed', 'all'].includes(show) ? [{ title: 'Claim', key: 'claim', render: (_: unknown, r: Charge) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Open')}</Link> : <span className="ss-empty">—</span>) }] : []),

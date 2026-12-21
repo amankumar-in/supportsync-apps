@@ -382,6 +382,11 @@ export async function fileRoutes(app: FastifyInstance) {
     const list = await listDocuments(ctx, { q: request.query.q, pageSize: Math.min(Number(request.query.limit ?? 20) || 20, 50), sort: 'name', dir: 'asc' });
     return { options: list.documents.map((d) => ({ id: d.id, name: d.name })) };
   });
+  // Saved list views for documents. Declared here because "/api/o/document/:id" below would otherwise read "views" as a record.
+  app.get('/api/o/document/views', async (request) => {
+    const ctx = await requireMember(request);
+    return { views: await query(`select id, name, config, position, user_id is null as shared, user_id from saved_view where agency_id = $1 and object = 'document' and (user_id is null or user_id = $2) order by position, created_at`, [ctx.agency.id, ctx.user.id]) };
+  });
   app.get<{ Params: { id: string } }>('/api/o/document/:id', async (request) => {
     const ctx = await requireMember(request);
     const doc = await getDocument(ctx, request.params.id, { deleted: true });

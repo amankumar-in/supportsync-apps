@@ -1,4 +1,5 @@
 // Pieces shared by the billing reports: the period in the address bar, the report frame, numbers and bars.
+import { agencyDay } from '../../lib/format';
 import { DownloadOutlined } from '@ant-design/icons';
 import { Button, Card, DatePicker, Select, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -19,7 +20,7 @@ const PRESETS: Array<{ value: string; label: string; range: (now: Dayjs) => [Day
   { value: 'year', label: 'Year to date', range: (n) => [n.startOf('year'), n] },
 ];
 const presetRange = (key: string): [string, string] => {
-  const [from, to] = (PRESETS.find((p) => p.value === key) ?? PRESETS[3]!).range(dayjs());
+  const [from, to] = (PRESETS.find((p) => p.value === key) ?? PRESETS[3]!).range(agencyDay());
   return [from.format(DAY), to.format(DAY)];
 };
 
@@ -147,5 +148,5 @@ export function ColumnChart({ rows, series, name, format }: { rows: Array<{ labe
   );
 }
 
-export const csvName = (report: string, from?: string, to?: string) => `billing-${report}${from && to ? `-${from}-to-${to}` : `-${dayjs().format(DAY)}`}.csv`;
+export const csvName = (report: string, from?: string, to?: string) => `billing-${report}${from && to ? `-${from}-to-${to}` : `-${agencyDay().format(DAY)}`}.csv`;
 export const monthLabel = (period: string | undefined) => (period ? dayjs(`${period}-01`).format('MMM YYYY') : '');

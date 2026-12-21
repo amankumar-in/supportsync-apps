@@ -65,7 +65,7 @@ describe.skipIf(!url)('case engine', () => {
     expect(episode).toMatchObject({ outreach_attempts: 2, outreach_started_on: '2027-03-01', last_contact_on: '2027-03-02', engagement_status: 'outreach_initiated' });
     // CenCal's minimum: three attempts with one in person (four for hard-to-reach members). Two phone calls are not enough.
     expect(episode).toMatchObject({ outreach_attempts_required: 3, outreach_in_person: 0, outreach_minimum_met: false });
-    await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, attempted_at: '2027-03-03T18:00:00Z', method: 'in_person', outcome: 'not_home' });
+    await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, attempted_at: '2027-03-03T18:00:00Z', method: 'in_person', place_of_service: '12', outcome: 'not_home' });
     expect(await get('episode', episodeId)).toMatchObject({ outreach_attempts: 3, outreach_in_person: 1, outreach_minimum_met: true });
     await engine.updateRecord(admin, 'episode', episodeId, { populations: ['homeless_adult'] });
     expect(await get('episode', episodeId)).toMatchObject({ outreach_attempts_required: 4, outreach_minimum_met: false });
@@ -112,7 +112,9 @@ describe.skipIf(!url)('case engine', () => {
 
     // Closing: closing date, and the member becomes Inactive with no other open episode.
     const [reason] = (await engine.agencyPicklists(admin.agency.id)).find((l) => l.key === 'closure_reason')!.options;
-    await engine.updateRecord(admin, 'episode', episodeId, { stage: 'closed', closure_reason: reason!.value });
+    // A person cannot close a case from the record form: the closing screen does it, with its reasons and handoff.
+    await expect(engine.updateRecord(admin, 'episode', episodeId, { stage: 'closed', closure_reason: reason!.value })).rejects.toThrow(/Close this case/);
+    await engine.updateRecord(admin, 'episode', episodeId, { stage: 'closed', closure_reason: reason!.value }, { system: true });
     expect((await get('episode', episodeId)).closed_on).toBe('2027-03-01');
     expect((await get('member', member.id)).status).toBe('inactive');
   });

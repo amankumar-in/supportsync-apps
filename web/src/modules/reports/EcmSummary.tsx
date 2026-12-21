@@ -6,7 +6,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, download } from '../../lib/api';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useFilterOptions, type ReportResult } from './api';
 import { SummaryTable } from './ResultView';
@@ -18,14 +18,14 @@ export function EcmSummaryPage() {
   const { message } = App.useApp();
   const { can } = useMeta();
   const options = useFilterOptions();
-  const [range, setRange] = useState<[string, string]>(() => [dayjs().subtract(1, 'month').startOf('month').format('YYYY-MM-DD'), dayjs().subtract(1, 'month').endOf('month').format('YYYY-MM-DD')]);
+  const [range, setRange] = useState<[string, string]>(() => [agencyDay().subtract(1, 'month').startOf('month').format('YYYY-MM-DD'), agencyDay().subtract(1, 'month').endOf('month').format('YYYY-MM-DD')]);
   const [programId, setProgramId] = useState<string>();
   const [payerId, setPayerId] = useState<string>();
   const body = { from: range[0], to: range[1], programId: programId ?? null, payerId: payerId ?? null };
   const summary = useQuery({ queryKey: ['reports', 'ecm-summary', body], queryFn: () => api<Summary>('/api/reports/ecm-summary', { json: body }), retry: false });
   if (!can('reports.view')) return <div className="ss-page"><Result status="403" title="Your role does not include reports" /></div>;
   const quick = (key: string) => {
-    const now = dayjs();
+    const now = agencyDay();
     const q = Math.floor(now.month() / 3) * 3;
     const picked = key === 'last_month' ? [now.subtract(1, 'month').startOf('month'), now.subtract(1, 'month').endOf('month')] : key === 'this_month' ? [now.startOf('month'), now.endOf('month')]
       : key === 'last_quarter' ? [now.month(q).subtract(3, 'month').startOf('month'), now.month(q).subtract(1, 'month').endOf('month')] : [now.startOf('year'), now.endOf('year')];

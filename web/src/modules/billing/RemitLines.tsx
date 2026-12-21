@@ -5,7 +5,7 @@ import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { formatDate } from '../../lib/format';
+import { formatDate, agencyDay } from '../../lib/format';
 import { LookupInput } from '../../platform/FieldInput';
 import { billingPost, useAll, useBillingRefresh, useClaim } from './data';
 import { DecisionTag, LineStateTag, MatchTag, isMatched, lineState, sum } from './remitShared';
@@ -178,7 +178,7 @@ export function RemitLines({ remittance, lines, unmatched, canPost, only }: { re
           <span className="bl-grow">{count(waiting.length, 'line')} waiting to be posted{phone ? '' : `. ${selectedWaiting.length ? `${selectedWaiting.length} ticked.` : 'Tick the lines you accept; lines left unticked stay waiting.'}`}</span>
           <span className="bl-hint">Posting date</span>
           <DatePicker
-            className="bl-rem-postdate" aria-label="Posting date" placeholder="Today" format="MM/DD/YYYY" value={postingDate ? dayjs(postingDate) : null} maxDate={dayjs()}
+            className="bl-rem-postdate" aria-label="Posting date" placeholder="Today" format="MM/DD/YYYY" value={postingDate ? dayjs(postingDate) : null} maxDate={agencyDay()}
             onChange={(d) => setPostingDate(d ? d.format('YYYY-MM-DD') : null)}
           />
           {!phone && <Button icon={<CheckOutlined />} disabled={!selectedWaiting.length} loading={busy === 'selected'} onClick={() => void post(selectedWaiting, 'selected')}>Post ticked ({selectedWaiting.length})</Button>}

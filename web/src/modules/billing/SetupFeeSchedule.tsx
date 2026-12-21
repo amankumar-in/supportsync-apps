@@ -4,7 +4,7 @@
 import { EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Form, Input, InputNumber, Modal, Segmented, Table, Typography } from 'antd';
 import { useMemo, useState } from 'react';
-import { formatDate } from '../../lib/format';
+import { formatDate, agencyToday } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DateInput } from '../../platform/FieldInput';
@@ -14,7 +14,7 @@ import { createRecord, patchRecord, pendingOf } from './setupData';
 
 interface FeeRow extends RecordRow { id: string; service_code: string; modifier_1: string | null; modifier_2: string | null; modifier_3: string | null; modifier_4: string | null; description: string | null; amount: number; effective_from: string; effective_to: string | null }
 const mods = (r: Pick<FeeRow, 'modifier_1' | 'modifier_2' | 'modifier_3' | 'modifier_4'>) => [r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4].filter(Boolean).join(' ');
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => agencyToday();
 const inForce = (r: FeeRow, day: string) => r.effective_from <= day && (!r.effective_to || r.effective_to >= day);
 const code = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().toUpperCase() : null);
 

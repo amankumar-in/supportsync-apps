@@ -2,11 +2,11 @@
 import { PlusOutlined, StopOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, DatePicker, Drawer, Empty, Form, Input, InputNumber, Popconfirm, Progress, Radio, Result, Segmented, Select, Space, Statistic, Steps, Table, Tag, Typography } from 'antd';
-import dayjs, { type Dayjs } from 'dayjs';
+import type { Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { Filter } from '../../lib/types';
 import { FilterBuilder, filterIsComplete } from '../../platform/FilterBuilder';
@@ -87,7 +87,7 @@ function Wizard({ open, onClose, onStarted }: { open: boolean; onClose: () => vo
           <Form.Item label="Name of this broadcast" className="ss-gap-top"><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="For example: Holiday office hours" /></Form.Item>
           <Space size="middle" wrap className="msg-form-row">
             <Form.Item label="Messages per minute" extra="Sending slowly avoids carrier filtering."><InputNumber min={1} max={600} value={throttle} onChange={(v) => setThrottle(v ?? 30)} /></Form.Item>
-            <Form.Item label="When" extra="Leave empty to start now. Quiet hours still apply to each person."><DatePicker showTime={{ format: 'h:mm A', minuteStep: 15 }} format="MMM D, YYYY h:mm A" value={when} onChange={setWhen} disabledDate={(d) => d.isBefore(dayjs(), 'day')} /></Form.Item>
+            <Form.Item label="When" extra="Leave empty to start now. Quiet hours still apply to each person."><DatePicker showTime={{ format: 'h:mm A', minuteStep: 15 }} format="MMM D, YYYY h:mm A" value={when} onChange={setWhen} disabledDate={(d) => d.isBefore(agencyDay(), 'day')} /></Form.Item>
           </Space>
         </Form>
       )}

@@ -2,6 +2,7 @@
 // arrange (Recently assigned, Today, Upcoming, Later and my own), shown as a list, a board or a month calendar.
 // Dates move tasks up on their own (the server decides where each task sits); I can drag a task anywhere, or use its
 // menu to move it without dragging.
+import { agencyToday } from '../../lib/format';
 import { CalendarOutlined, DeleteOutlined, DownOutlined, EditOutlined, LeftOutlined, MoreOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Dropdown, Empty, Input, Modal, Skeleton, Tag, Typography } from 'antd';
@@ -44,7 +45,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
   });
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [dragging, setDragging] = useState<string | null>(null);
-  const today = board.data?.today ?? dayjs().format('YYYY-MM-DD');
+  const today = board.data?.today ?? agencyToday();
 
   const bySection = useMemo(() => {
     const term = filter.q.trim().toLowerCase();

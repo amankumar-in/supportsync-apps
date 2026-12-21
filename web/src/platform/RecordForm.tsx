@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
+import { agencyToday } from '../lib/format';
 import { useSaveRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { FieldInput } from './FieldInput';
@@ -26,16 +27,15 @@ const span = (columns: number | undefined) => ({ xs: 24, md: columns === 1 ? 24 
 function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
   const map = new Map<string, FieldDef>();
   for (const field of def.fields) {
-    if (field.type === 'autonumber' || field.type === 'json' || field.readOnly) continue;
+    if (field.type === 'autonumber' || field.type === 'json' || field.readOnly || (field.ownControl && !creating)) continue;
     map.set(field.key, field);
   }
   map.set('owner_id', SYSTEM_FIELDS.owner_id!);
-  void creating;
   return map;
 }
 
 export function RecordForm({ object, open, onClose, record, defaults, defaultLabels, onSaved, title }: Props) {
-  const { object: getObject } = useMeta();
+  const { object: getObject, meta } = useMeta();
   const def = getObject(object)!;
   const { message, modal } = App.useApp();
   const [form] = Form.useForm();
@@ -55,12 +55,16 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
       for (const field of fields.values()) {
         if (field.default !== undefined && typeof field.default !== 'string') initial[field.key] = field.default;
         else if (typeof field.default === 'string' && !field.default.startsWith('$')) initial[field.key] = field.default;
+        // Defaults that mean "now", "today" or "me" are shown filled in, so nobody types what the form already knows.
+        else if (field.default === '$now') initial[field.key] = new Date().toISOString();
+        else if (field.default === '$today') initial[field.key] = agencyToday();
+        else if (field.default === '$me') initial[field.key] = meta.user.id;
       }
       Object.assign(initial, defaults);
     }
     form.setFieldsValue(initial);
     setDirty(false);
-  }, [open, record, defaults, fields, form]);
+  }, [open, record, defaults, fields, form, meta.user.id]);
 
   const close = () => {
     if (!dirty) return onClose();

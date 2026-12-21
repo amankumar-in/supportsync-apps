@@ -208,7 +208,7 @@ export function ReferralPage() {
           </section>
           <section className="ri-card" aria-label="Deadlines">
             <Typography.Title level={5}>Deadlines</Typography.Title>
-            <Descriptions size="small" column={1} items={['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'opened_at', 'escalated_at'].filter((k) => field('referral', k)).map((k) => ({ key: k, label: field('referral', k)!.label, children: r[k] ? <FieldValue field={field('referral', k)!} record={r} /> : <Typography.Text type="secondary">Not yet</Typography.Text> }))} />
+            <Descriptions size="small" column={1} items={['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'opened_at', 'escalated_at'].filter((k) => field('referral', k)).map((k) => ({ key: k, label: field('referral', k)!.label, children: r[k] ? <FieldValue field={field('referral', k)!} record={r} /> : <Typography.Text type="secondary">{k === 'acknowledge_by' ? 'No time is set on the payer' : k === 'decision_due' ? 'Not set' : 'Not yet'}</Typography.Text> }))} />
             {d.settings.notOpenedHours && <Typography.Text type="secondary" className="ri-small">If nobody opens a referral within {d.settings.notOpenedHours} hours, the backup and the supervisors are told.</Typography.Text>}
           </section>
         </aside>

@@ -44,7 +44,7 @@ export async function platformRoutes(app: FastifyInstance) {
       agencyObjects(ctx.agency.id),
       agencyPicklists(ctx.agency.id),
       query(
-        `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
+        `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
         [ctx.agency.id],
       ),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]),
@@ -222,6 +222,7 @@ export async function platformRoutes(app: FastifyInstance) {
     pinned: z.boolean().optional(),
   });
 
+  const byTime = (a: Record<string, unknown>, b: Record<string, unknown>) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(String(b.occurred_at)).getTime() - new Date(String(a.occurred_at)).getTime();
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/activity', async (request) => {
     const ctx = await requireMember(request);
     await getRecord(ctx, request.params.object, request.params.id);
@@ -241,8 +242,16 @@ export async function platformRoutes(app: FastifyInstance) {
         id: `attempt:${t.id}`, type: TYPE[t.method] ?? 'call', subject: null, body: t.comment, pinned: false, occurred_at: t.attempted_at, user_id: t.staff_id, user_name: t.user_name, created_at: t.created_at, updated_at: t.created_at,
         meta: { attempt: true, attempt_id: t.id, method: t.method, outcome: t.outcome, minutes: t.duration_minutes, contact_used: t.contact_used, next_attempt_on: t.next_attempt_on },
       }))];
-      merged.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(String(b.occurred_at)).getTime() - new Date(String(a.occurred_at)).getTime());
-      return { entries: merged };
+      const { relatedActivity } = await import('../modules/casework/activity.js');
+      merged.push(...(await relatedActivity(ctx, 'member', request.params.id)) as unknown as Array<Record<string, unknown>>);
+      merged.sort(byTime);
+      return { entries: merged.slice(0, 600) };
+    }
+    if (request.params.object === 'member' || request.params.object === 'episode') {
+      const { relatedActivity } = await import('../modules/casework/activity.js');
+      const merged = [...(entries as Array<Record<string, unknown>>), ...(await relatedActivity(ctx, request.params.object, request.params.id)) as unknown as Array<Record<string, unknown>>];
+      merged.sort(byTime);
+      return { entries: merged.slice(0, 600) };
     }
     return { entries };
   });

@@ -166,6 +166,29 @@ describe.skipIf(!url)('member app journey', () => {
     expect(request!.status).toBe('completed');
   });
 
+  it('sends the state consent form for an electronic signature, and the consent is recorded when the member signs', async () => {
+    const draft = { member_id: memberId, type: 'ascmi_ab133', criteria: { managed_care: true, bh_services: false, ji_prerelease: false }, choices: { SUD_PART2: 'No / Does not apply to me', HOUSING: 'Yes' }, contact_choice: 'No', signers: ['member'], signer_name: 'Mila Zztestportal' };
+    // Nothing is pre-selected: a missing answer stops it before anything is sent.
+    const incomplete = await call('POST', '/api/clinical/consents/for-signature', staff, { ...draft, choices: { HOUSING: 'Yes' } });
+    expect(incomplete.statusCode).toBe(400);
+    const sent = await call('POST', '/api/clinical/consents/for-signature', staff, draft);
+    expect(sent.statusCode, sent.body).toBe(201);
+    const { requestId } = sent.json() as { requestId: string };
+    expect((await db.query(`select 1 from o_consent where member_id = $1 and deleted_at is null and type = 'ascmi_ab133'`, [memberId])).length).toBe(0);
+    const waiting = (await call('GET', '/api/portal/sign', member)).json() as Array<{ id: string; title: string }>;
+    expect(waiting.map((w) => w.title)).toContain('Consent to share information (DHCS 0303)');
+    const mine = waiting.find((w) => w.title.startsWith('Consent to share'))!;
+    const token = ((await call('POST', `/api/portal/sign/${mine.id}/open`, member, {})).json() as { path: string }).path.split('/').pop()!;
+    expect((await call('POST', `/api/public/sign/${token}/consent`, {}, { agree: true })).statusCode).toBe(200);
+    expect((await call('GET', `/api/public/sign/${token}/document`, {})).statusCode).toBe(200);
+    const signed = await call('POST', `/api/public/sign/${token}/sign`, {}, { method: 'type', typed: 'Mila Zztestportal' });
+    expect(signed.statusCode, signed.body).toBe(200);
+    // The consent is on the member's record with the answers as sent, the request as its evidence, and nothing typed again.
+    const [consent] = await db.query<{ method: string; signature_request_id: string; choices: Record<string, string>; contact_choice: string; signed_on: string | null }>(`select method, signature_request_id, choices, contact_choice, signed_on from o_consent where member_id = $1 and deleted_at is null and type = 'ascmi_ab133'`, [memberId]);
+    expect(consent).toMatchObject({ method: 'electronic', signature_request_id: requestId, choices: draft.choices, contact_choice: 'No' });
+    expect(consent!.signed_on).toBeTruthy();
+  });
+
   it('lets the member say "I\'m here", ask for an appointment, and join a video visit, from the member app', async () => {
     const at = Date.now();
     const iso = (minutes: number) => new Date(at + minutes * 60_000).toISOString();

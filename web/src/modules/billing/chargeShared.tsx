@@ -1,10 +1,9 @@
 // Charges: tags, check findings with their fixes, the charge drawer, correcting a charge and entering one by hand.
 import { EditOutlined, ExportOutlined, FileAddOutlined, ReloadOutlined, StopOutlined, UndoOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Col, Descriptions, Divider, Drawer, Form, Input, InputNumber, Modal, Row, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
-import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { formatDate, formatDateTime, formatTime } from '../../lib/format';
+import { formatDate, formatDateTime, formatTime, agencyToday } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { listRecords, useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
@@ -325,7 +324,7 @@ export function NewChargeDrawer({ open, onClose, memberId, onCreated }: { open: 
   const dateValue = Form.useWatch('service_date', form);
   const codeValue = Form.useWatch('service_code', form);
 
-  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ member_id: memberId ?? undefined, service_date: dayjs().format('YYYY-MM-DD'), modifiers: [], diagnoses: [] } as Partial<NewValues>); setError(null); setDuplicates([]); } }, [open, memberId, form]);
+  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ member_id: memberId ?? undefined, service_date: agencyToday(), modifiers: [], diagnoses: [] } as Partial<NewValues>); setError(null); setDuplicates([]); } }, [open, memberId, form]);
 
   // Code library search by code or description.
   useEffect(() => {

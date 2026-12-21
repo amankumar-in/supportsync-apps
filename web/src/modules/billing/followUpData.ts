@@ -1,7 +1,6 @@
 // Words, filters and letter text for the denials and follow-up screens.
-import dayjs from 'dayjs';
 import { api } from '../../lib/api';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, agencyDay } from '../../lib/format';
 import type { Filter } from '../../lib/types';
 import type { Claim, RemitLine, WorkItem } from './types';
 
@@ -33,7 +32,7 @@ export const AGE_BANDS = [
 export const DEADLINES = [
   { value: 'overdue', label: 'Deadline passed' }, { value: '7', label: 'Due in 7 days' }, { value: '14', label: 'Due in 14 days' }, { value: '30', label: 'Due in 30 days' }, { value: 'none', label: 'No deadline entered' },
 ];
-const day = (offset: number) => dayjs().add(offset, 'day').format('YYYY-MM-DD');
+const day = (offset: number) => agencyDay().add(offset, 'day').format('YYYY-MM-DD');
 export function toFilters(f: WorklistFilters): Filter[] {
   const out: Filter[] = [];
   if (f.payer) out.push({ field: 'payer_id', op: 'eq', value: f.payer });

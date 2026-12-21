@@ -12,7 +12,7 @@ import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import { Link } from 'react-router';
 import { api, download } from '../../lib/api';
-import { formatDate, fromNow } from '../../lib/format';
+import { formatDate, fromNow, agencyToday, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
@@ -40,7 +40,7 @@ export function DashboardFilterBar({ value, onChange }: { value: DashboardFilter
     <div className="ss-dash-filters" role="group" aria-label="Filters for every widget">
       <Select
         className="ss-dash-filter" aria-label="Period" value={custom ? 'custom' : value.date ?? 'all_time'}
-        onChange={(next) => set({ date: next === 'custom' ? [dayjs().startOf('month').format('YYYY-MM-DD'), dayjs().format('YYYY-MM-DD')] : next === 'all_time' ? null : next })}
+        onChange={(next) => set({ date: next === 'custom' ? [agencyDay().startOf('month').format('YYYY-MM-DD'), agencyToday()] : next === 'all_time' ? null : next })}
         options={[...PERIODS, { value: 'custom', label: 'Custom dates' }]} showSearch={{ optionFilterProp: 'label' }}
       />
       {custom && (
@@ -64,7 +64,7 @@ function TasksWidget() {
   const { can, object: getObject } = useMeta();
   const allowed = can('task.view') && Boolean(getObject('task'));
   const tasks = useRecords('task', { filters: [{ field: 'assignee_id', op: 'in', value: ['me'] }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 8 }, allowed);
-  const today = dayjs().format('YYYY-MM-DD');
+  const today = agencyToday();
   if (!allowed) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Your role does not include tasks" />;
   if (tasks.isLoading) return <Skeleton active />;
   if (!tasks.data?.records.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing waiting on you" />;

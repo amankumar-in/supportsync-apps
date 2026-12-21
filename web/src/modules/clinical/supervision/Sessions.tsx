@@ -5,7 +5,7 @@ import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { api } from '../../../lib/api';
-import { formatDate, formatDateTime, formatTime } from '../../../lib/format';
+import { formatDate, formatDateTime, formatTime, agencyToday } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
@@ -41,7 +41,7 @@ function SessionDrawer({ session, creating, onClose }: { session: RecordRow | nu
     form.resetFields();
     form.setFieldsValue(session
       ? { ...session, start_time: session.start_time ? String(session.start_time).slice(0, 5) : undefined, topics: session.topics ?? [], cases_discussed: session.cases_discussed ?? [], action_items: session.action_items ?? [] }
-      : { supervisor_id: meta.user.id, session_date: dayjs().format('YYYY-MM-DD'), format: 'individual', duration_minutes: 60, counts_toward_hours: false, topics: [], cases_discussed: [], action_items: [] });
+      : { supervisor_id: meta.user.id, session_date: agencyToday(), format: 'individual', duration_minutes: 60, counts_toward_hours: false, topics: [], cases_discussed: [], action_items: [] });
   }, [open, editing, session, form, meta.user.id]);
 
   const save = async (): Promise<RecordRow | null> => {

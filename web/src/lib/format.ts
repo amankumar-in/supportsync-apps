@@ -1,19 +1,37 @@
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
+import utc from 'dayjs/plugin/utc';
+import timezone from 'dayjs/plugin/timezone';
 
 dayjs.extend(relativeTime);
 dayjs.extend(customParseFormat);
+dayjs.extend(utc);
+dayjs.extend(timezone);
 
 export const formatDate = (value: unknown) => {
   if (!value) return '';
   const text = value instanceof Date ? value.toISOString() : String(value);
-  // A date-time (with a T) is shown on the viewer's own calendar day; a plain date is shown as written.
-  return (text.includes('T') ? dayjs(text) : dayjs(text.slice(0, 10))).format('MMM D, YYYY');
+  // A moment (with a T) is shown on the agency's calendar day, the same day every other screen counts from; a plain date is shown as written.
+  if (!text.includes('T')) return dayjs(text.slice(0, 10)).format('MMM D, YYYY');
+  const moment = new Date(text);
+  if (Number.isNaN(moment.getTime())) return '';
+  return new Intl.DateTimeFormat('en-US', { timeZone: displayZone, month: 'short', day: 'numeric', year: 'numeric' }).format(moment);
 };
 /** Times are shown in the agency's time zone everywhere (set once the agency is known), so the same visit reads the same on every screen. */
 let displayZone: string | undefined;
-export const setDisplayTimeZone = (tz: string | undefined) => { displayZone = tz; };
+export const setDisplayTimeZone = (tz: string | undefined) => {
+  displayZone = tz;
+  // Date pickers take "today" from here too, so the day they mark is the agency's day wherever the person is sitting.
+  try { if (tz) dayjs.tz.setDefault(tz); else dayjs.tz.setDefault(); } catch { /* an unknown zone leaves the browser's own */ }
+};
+/** The agency's day as a date object (midnight), for date pickers, default dates and day comparisons. */
+export const agencyDay = () => dayjs(agencyToday());
+/** The hour of the day (0 to 23) at the agency. */
+export const agencyHour = (): number => {
+  try { return Number(new Intl.DateTimeFormat('en-US', { timeZone: displayZone, hour: 'numeric', hourCycle: 'h23' }).format(new Date())); }
+  catch { return new Date().getHours(); }
+};
 const dateTimeFormat = () => new Intl.DateTimeFormat('en-US', { timeZone: displayZone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 export const formatDateTime = (value: unknown) => {
   if (!value) return '';
@@ -37,7 +55,7 @@ export function formatPhone(value: unknown): string {
 }
 export function ageFrom(dob: unknown): number | null {
   if (!dob) return null;
-  return dayjs().diff(dayjs(String(dob).slice(0, 10)), 'year');
+  return agencyDay().diff(dayjs(String(dob).slice(0, 10)), 'year');
 }
 export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('');
 

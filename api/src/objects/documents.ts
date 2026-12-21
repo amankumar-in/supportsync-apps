@@ -206,7 +206,7 @@ defineObject({
     ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), text('related_object', 'About (record type)', { readOnly: true }), text('related_id', 'About (record)', { readOnly: true }),
     pick('order_mode', 'Signing order', 'signing_order', { default: 'sequential' }), pick('identity_check', 'Identity check', 'signer_identity_check', { default: 'none' }),
     area('message', 'Message to signers'), datetime('expires_at', 'Expires'), num('remind_every_days', 'Remind every (days)', { min: 0, max: 30 }),
-    bool('require_explanation', 'Explain before signing'), json('explanation', 'Explanation shown', { readOnly: true }),
+    bool('require_explanation', 'Explain before signing'), json('explanation', 'Explanation shown', { readOnly: true }), json('payload', 'What this request records when it is signed', { readOnly: true }),
     bool('verbal_allowed', 'Verbal consent may be recorded'), pick('category', 'File the signed copy under', 'document_category'),
     text('source_sha256', 'Fingerprint of the document sent', { readOnly: true }), text('signed_sha256', 'Fingerprint of the signed copy', { readOnly: true }),
     ref('signed_document_id', 'Signed copy', 'document', { readOnly: true }), text('progress', 'Progress', { readOnly: true }),

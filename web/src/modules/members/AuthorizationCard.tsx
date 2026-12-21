@@ -5,11 +5,11 @@
 import { AuditOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled, MinusCircleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
-import dayjs, { type Dayjs } from 'dayjs';
+import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { formatDate } from '../../lib/format';
+import { formatDate, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { RenewalSteps, type Renewal } from './AuthorizationRenewal';
 import '../../styles/members.css';
@@ -136,9 +136,9 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         onOk={() => void sendForm.validateFields().then((v: { route: string; requestedOn: Dayjs; expedited?: boolean; unitsRequested?: number; reference?: string; overrideReason?: string }) => run(() => api(`/api/members/${memberId}/authorization/request`, { json: { route: v.route, requestedOn: iso(v.requestedOn), expedited: v.expedited === true, unitsRequested: v.unitsRequested ?? null, reference: v.reference?.trim() || null, overrideReason: v.overrideReason?.trim() || null } }), 'Recorded. The plan’s decision clock has started.'))}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
         <Typography.Paragraph type="secondary">SupportSync does not send this for you unless the plan’s electronic route is set up. Send it the way the plan asks, then record it here.</Typography.Paragraph>
-        <Form form={sendForm} layout="vertical" requiredMark={false} initialValues={{ route: 'portal', requestedOn: dayjs(), expedited: false }}>
+        <Form form={sendForm} layout="vertical" requiredMark={false} initialValues={{ route: 'portal', requestedOn: agencyDay(), expedited: false }}>
           <Form.Item name="route" label="Sent through" rules={[{ required: true }]}><Select options={ROUTES} /></Form.Item>
-          <Form.Item name="requestedOn" label="Date sent" rules={[{ required: true, message: 'Enter the date sent.' }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(), 'day')} className="cs-wide" /></Form.Item>
+          <Form.Item name="requestedOn" label="Date sent" rules={[{ required: true, message: 'Enter the date sent.' }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           <Form.Item name="expedited" valuePropName="checked" extra="An urgent request is decided in 72 hours; a routine one in up to 5 business days."><Checkbox>This is an urgent request</Checkbox></Form.Item>
           <Form.Item name="unitsRequested" label="Units asked for (optional)"><InputNumber min={0} max={100000} className="cs-wide" /></Form.Item>
           <Form.Item name="reference" label="Confirmation shown when sending (optional)"><Input maxLength={200} /></Form.Item>
@@ -149,9 +149,9 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
       <Modal open={dialog === 'info'} title="The plan asked for more information" okText="Record it" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void infoForm.validateFields().then((v: { what: string; askedOn: Dayjs; dueOn: Dayjs }) => run(() => api(`/api/authorizations/${a!.id}/info-request`, { json: { what: v.what, askedOn: iso(v.askedOn), dueOn: iso(v.dueOn) } }), 'Recorded. The decision clock waits for the reply.'))}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
-        <Form form={infoForm} layout="vertical" requiredMark={false} initialValues={{ askedOn: dayjs() }}>
+        <Form form={infoForm} layout="vertical" requiredMark={false} initialValues={{ askedOn: agencyDay() }}>
           <Form.Item name="what" label="What the plan asked for" rules={[{ required: true, whitespace: true, message: 'Say what the plan asked for.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
-          <Form.Item name="askedOn" label="The plan asked on" rules={[{ required: true }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(), 'day')} className="cs-wide" /></Form.Item>
+          <Form.Item name="askedOn" label="The plan asked on" rules={[{ required: true }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           <Form.Item name="dueOn" label="Reply due, as the plan stated" rules={[{ required: true, message: 'Enter the date the plan gave.' }]}><DatePicker format="MMM D, YYYY" className="cs-wide" /></Form.Item>
         </Form>
       </Modal>
@@ -159,8 +159,8 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
       <Modal open={dialog === 'reply'} title="Record the reply to the plan" okText="Record it" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void replyForm.validateFields().then((v: { repliedOn: Dayjs; reference?: string }) => run(() => api(`/api/authorizations/${a!.id}/info-reply`, { json: { repliedOn: iso(v.repliedOn), reference: v.reference?.trim() || null } }), 'Recorded. The decision clock has started again.'))}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
-        <Form form={replyForm} layout="vertical" requiredMark={false} initialValues={{ repliedOn: dayjs() }}>
-          <Form.Item name="repliedOn" label="Date the reply was sent" rules={[{ required: true }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(), 'day')} className="cs-wide" /></Form.Item>
+        <Form form={replyForm} layout="vertical" requiredMark={false} initialValues={{ repliedOn: agencyDay() }}>
+          <Form.Item name="repliedOn" label="Date the reply was sent" rules={[{ required: true }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           <Form.Item name="reference" label="Confirmation shown when sending (optional)"><Input maxLength={200} /></Form.Item>
         </Form>
       </Modal>
@@ -169,9 +169,9 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         onOk={() => void decisionForm.validateFields().then((v: { decision: 'approved' | 'partial' | 'denied'; decisionOn: Dayjs; planReference?: string; period?: [Dayjs, Dayjs]; unitsAuthorized?: number; reason?: string }) => run(() => api(`/api/authorizations/${a!.id}/decision`, { json: { decision: v.decision, decisionOn: iso(v.decisionOn), planReference: v.planReference?.trim() || null, startDate: iso(v.period?.[0]), endDate: iso(v.period?.[1]), unitsAuthorized: v.unitsAuthorized ?? null, reason: v.reason?.trim() || null } }), v.decision === 'denied' ? 'Denial recorded. A task was made to decide the next step.' : 'Approval recorded. The assessment and care plan clocks run from the decision date.'))}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
         <Typography.Paragraph type="secondary">Enter it from the plan’s own notice or portal, not from memory.</Typography.Paragraph>
-        <Form form={decisionForm} layout="vertical" requiredMark={false} initialValues={{ decision: 'approved', decisionOn: dayjs() }}>
+        <Form form={decisionForm} layout="vertical" requiredMark={false} initialValues={{ decision: 'approved', decisionOn: agencyDay() }}>
           <Form.Item name="decision" label="The plan"><Radio.Group options={[{ value: 'approved', label: 'Approved it' }, { value: 'partial', label: 'Approved part of it' }, { value: 'denied', label: 'Denied it' }]} /></Form.Item>
-          <Form.Item name="decisionOn" label="Decision date on the notice" rules={[{ required: true }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(), 'day')} className="cs-wide" /></Form.Item>
+          <Form.Item name="decisionOn" label="Decision date on the notice" rules={[{ required: true }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           {decisionKind !== 'denied' && (
             <>
               <Form.Item name="planReference" label="The plan’s authorization number" rules={[{ required: true, whitespace: true, message: 'Enter the number from the notice.' }]}><Input maxLength={60} /></Form.Item>

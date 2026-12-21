@@ -5,7 +5,7 @@ import { Alert, App, Button, Checkbox, Drawer, Form, Input, Radio, Select, Spin,
 import { uploadFile as uploadDocument } from '../../documents/api';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { listRecords } from '../../../lib/records';
 import { formatDate, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -43,6 +43,8 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
   const [formBusy, setFormBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [sending, setSending] = useState(false);
+  const navigate = useNavigate();
   const [declining, setDeclining] = useState(false);
   const [declineNote, setDeclineNote] = useState('');
   const set = (patch: Partial<Draft>) => { setDraft((d) => ({ ...d, ...patch })); setProblems([]); };
@@ -115,7 +117,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
       if (draft.signers.includes('representative') && !draft.signer_relationship) out.push('Choose the representative’s relationship to the member.');
       if (ascmi && !draft.determined_by) out.push('Choose the staff member who determined who signs.');
       if (!draft.method) out.push('Choose how it was signed.');
-      if (draft.method === 'electronic' && !draft.signature_request_id) out.push('Pick the completed signature request. An electronic signature is made by the signer in their own session, not typed here.');
+      if (draft.method === 'electronic' && !draft.signature_request_id) out.push(ascmi ? 'Use “Send for signature” above: the consent is recorded when the signer signs. Or pick a request they already signed.' : 'Pick the completed signature request. An electronic signature is made by the signer in their own session, not typed here.');
       if (draft.method === 'written' && !draft.document_id) out.push('Upload the scanned signed form.');
       if (!draft.signed_on) out.push('Enter the date signed.');
       else if (draft.signed_on > today) out.push('The date signed cannot be in the future.');
@@ -148,6 +150,22 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
       refresh(); onClose();
     } catch (e) { setProblems([errorText(e)]); }
     finally { setSaving(false); }
+  };
+  // Electronic signature of the state's form: the request carries the answers, and the consent is recorded when it is signed.
+  const sendForSignature = async () => {
+    const found = [0, 1, 2].flatMap(check);
+    if (!draft.signer_name.trim()) found.push('Enter the name of the person who signs.');
+    if (found.length) { setProblems(found); return; }
+    setSending(true); setProblems([]);
+    try {
+      const sent = await cPost<{ requestId: string; number: string }>('/consents/for-signature', {
+        ...base(), choices: draft.choices, contact_choice: draft.contact_choice, contact_phone: draft.contact_choice === 'No' ? null : draft.contact_phone.trim(),
+        signers: draft.signers, signer_name: draft.signer_name.trim(), signer_relationship: draft.signers.includes('representative') ? draft.signer_relationship : null, legal_rep_authority: draft.legal_rep_authority, determined_by: draft.determined_by, notes: draft.notes.trim() || null,
+      });
+      message.success(`Sent for signature (${sent.number}). The consent is recorded when it is signed.`);
+      refresh(); onClose(); navigate(`/documents/signing/${sent.requestId}`);
+    } catch (e) { setProblems([errorText(e)]); }
+    finally { setSending(false); }
   };
   const saveDeclined = async () => {
     setSaving(true);
@@ -314,10 +332,17 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                 </Form.Item>
                 {draft.method === 'electronic' && (
                   <Form.Item label="Completed signature request" required htmlFor="clc-sig-request"
-                    extra={<>The signer signs in their own session; this records which request. <Link to={`/documents/signing?member=${panel.member.id}`}>Send the form for signature</Link>, then come back once it is signed.</>}>
+                    extra={ascmi ? 'Only if the member already signed a request. Otherwise send the form below: the consent is recorded by itself when they sign.' : <>The signer signs in their own session; this records which request. <Link to={`/documents/signing?member=${panel.member.id}`}>Send the form for signature</Link>, then come back once it is signed.</>}>
                     <Select id="clc-sig-request" allowClear placeholder={signed.data?.records.length ? 'Choose the signed request' : 'No completed signature request for this member yet'} value={draft.signature_request_id ?? undefined} onChange={(v) => set({ signature_request_id: v ?? null })}
                       options={(signed.data?.records ?? []).map((r) => ({ value: String(r.id), label: `${String(r.number ?? '')} ${String(r.title ?? '')}${r.completed_at ? ` · signed ${formatDate(String(r.completed_at))}` : ''}`.trim() }))} />
                   </Form.Item>
+                )}
+                {draft.method === 'electronic' && ascmi && !draft.signature_request_id && (
+                  <Alert
+                    className="ss-gap-bottom" type="info" showIcon title="Send the form to the signer"
+                    description="The signer sees the form with the answers recorded here, and signs or declines in their own session: in the member app, from their own link, or in person on this device. When they sign, the consent is recorded with those answers. Nobody signs for them."
+                    action={<Button type="primary" loading={sending} onClick={() => void sendForSignature()}>Send for signature</Button>}
+                  />
                 )}
                 {draft.method === 'written' && (
                   <Form.Item label="Scanned signed form" required extra="The scan is filed with the member’s documents and linked to this consent.">

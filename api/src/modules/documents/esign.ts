@@ -144,7 +144,7 @@ function helperProblem(helper: { may_sign: boolean | null; valid_until: string |
 
 export interface SignerInput { key?: string; kind: SignerRow['kind']; name: string; email?: string | null; phone?: string | null; member_id?: string | null; contact_id?: string | null; user_id?: string | null; relationship?: string | null; position?: number; language?: string }
 export interface FieldInput { signer: string | number; type: FieldRow['type']; page: number; x: number; y: number; w: number; h: number; required?: boolean; label?: string | null }
-export interface CreateInput { documentId?: string; templateId?: string; title?: string; memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; signers?: SignerInput[] }
+export interface CreateInput { /** A page written for this one request: title, body and footer. Signature lines are added for each signer. */ text?: { title: string; body: string; footer: string; category?: string }; /** Kept with the request for whoever asked for it (for example the consent it will record). */ payload?: Record<string, unknown> | null; documentId?: string; templateId?: string; title?: string; memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; signers?: SignerInput[] }
 
 async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentRow> {
   if (doc.mime === 'application/pdf') return doc;
@@ -177,6 +177,13 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', category: template.category ?? 'consent', kind: 'generated', source: 'template', memberId: subject.memberId, links, documentDate: today, text: merged.text, signatureStatus: 'draft', description: `Made from the template “${template.name}” (version ${template.version ?? 1}) to be signed.` });
     explanation = { summary: template.summary ?? undefined, what_it_means: template.what_it_means ?? undefined, question: template.check_question ?? undefined, options: template.check_options ?? undefined, answer: template.check_answer ?? undefined, verbal_script: template.verbal_script ?? undefined, anchors };
     await query(`update o_document_template set times_used = coalesce(times_used, 0) + 1 where id = $1 and agency_id = $2`, [template.id, ctx.agency.id]);
+  } else if (input.text) {
+    const lines = (input.signers ?? []).map((s) => `${s.name} (${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${s.relationship}` : ''})`);
+    const { bytes, anchors } = await textToPdfWithAnchors({ title: input.text.title, body: input.text.body, agencyName: ctx.agency.name, footer: input.text.footer, signatureLines: lines });
+    const today = todayIn(ctx.agency.timezone);
+    const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
+    document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || input.text.title} ${today}.pdf`, mime: 'application/pdf', category: input.text.category ?? 'consent', kind: 'generated', source: 'system', memberId: subject.memberId, links, documentDate: today, text: input.text.body });
+    explanation = { anchors };
   } else if (input.documentId) {
     const original = await getDocument(ctx, input.documentId);
     if (original.kind === 'form_draft') throw badRequest('This is a draft nobody has checked yet. Finish the form before sending it for signature.');
@@ -190,7 +197,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     member_id: subject.memberId ?? document.member_id, episode_id: subject.episodeId, related_object: subject.object, related_id: subject.recordId, order_mode: 'sequential', identity_check: 'none',
     expires_at: new Date(now().getTime() + settings.signing_expiry_days * 86400_000).toISOString(), remind_every_days: settings.reminder_days,
     require_explanation: Boolean(explanation?.question), explanation, verbal_allowed: Boolean(template?.verbal_allowed) && settings.verbal_consent_allowed, category: template?.category ?? document.category ?? 'consent',
-    source_sha256: document.sha256, progress: 'Not sent yet',
+    source_sha256: document.sha256, progress: 'Not sent yet', payload: input.payload ?? null,
   }), { system: true })) as RequestRow;
   await record(ctx.agency.id, request.id, null, 'created', { by: ctx.user.id, by_name: ctx.user.name, document_sha256: document.sha256, template_id: template?.id ?? null, template_version: template?.version ?? null });
   if (input.signers?.length) await saveSetup(ctx, request.id, { signers: input.signers });
@@ -828,6 +835,10 @@ async function afterSignature(agencyId: string, requestId: string, signerId: str
 }
 
 /** Everyone has signed: draw the marks on the pages, add the certificate, keep the result unchangeable and file it with the member. */
+const completedListeners: Array<(ctx: Ctx, request: RequestRow) => Promise<void>> = [];
+/** Other parts of the product hear when every signer has signed. The context is the person who made the request. */
+export const onRequestCompleted = (listener: (ctx: Ctx, request: RequestRow) => Promise<void>) => { completedListeners.push(listener); };
+
 async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   const system = await systemCtx(agency.id, request.created_by);
   const [signers, fields, events] = await Promise.all([loadSigners(agency.id, request.id), loadFields(agency.id, request.id), requestEvents(query, agency.id, request.id)]);
@@ -873,6 +884,11 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     // Links stay usable for 30 days so each signer can come back for their copy.
     await q(`update sig_signer set token_expires_at = $2 where request_id = $1 and token_hash is not null`, [request.id, new Date(completedAt.getTime() + 30 * 86400_000)]);
   });
+  // Whoever asked for this signature hears that it is complete (for example the consent it records).
+  for (const listener of completedListeners) {
+    try { await listener(system, { ...request, status: 'completed', completed_at: completedAt, signed_sha256: kept.sha256, signed_document_id: signedDoc.id } as unknown as RequestRow); }
+    catch (error) { console.error('A step after signing failed', request.id, error); if (request.owner_id) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'warning',$3,$4,$5,$6)`, [agency.id, request.owner_id, 'A signed document could not be recorded automatically', error instanceof Error ? error.message.slice(0, 300) : 'Open the request and record it by hand.', `/documents/signing/${request.id}`, now()]); }
+  }
   if (request.owner_id) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'info',$3,$4,$5,$6)`, [agency.id, request.owner_id, 'A document you sent is fully signed', 'The signed copy is filed in Documents.', `/documents/signing/${request.id}`, now()]);
   for (const signer of signers) {
     if (signer.kind === 'staff' || signer.in_person_host || !signer.token_hash || (!signer.email && !signer.phone)) continue;

@@ -4,12 +4,12 @@
 // Precedent: call logging in a CRM (Salesforce "Log a Call", HubSpot call outcome), with the outreach rules on top.
 import { CheckCircleFilled, StopOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, AutoComplete, Button, DatePicker, Form, Input, InputNumber, Modal, Radio, Skeleton, Tag, Typography } from 'antd';
-import dayjs, { type Dayjs } from 'dayjs';
+import { Alert, App, AutoComplete, Button, DatePicker, Form, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import type { Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { formatDate, formatDateTime, formatPhone, formatTime } from '../../lib/format';
+import { formatDate, formatDateTime, formatPhone, formatTime, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
 import '../../styles/members.css';
@@ -22,7 +22,7 @@ export interface ContactContext {
   unableToReach: { applies: boolean; eligible: boolean; needs: string[]; review: null | { id: string; status: string; comment: string | null } };
   attempts: Array<{ id: string; attempted_at: string; method: string; outcome: string; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null }>;
 }
-interface Values { method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
+interface Values { agreed?: 'yes' | 'not_yet'; placeOfService?: string | null; method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
 
 const METHODS = ['phone', 'text', 'email', 'in_person', 'street', 'video', 'mail', 'collateral'];
 const OUTCOMES = ['reached', 'reached_helper', 'left_message', 'no_answer', 'wrong_number', 'not_home', 'declined', 'booked', 'deceased'];
@@ -44,9 +44,14 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   const chosenMethod = Form.useWatch('method', form);
   const outcome = Form.useWatch('outcome', form);
   const d = q.data;
+  // Meeting in person can be at the office, at home, at a shelter or on the street: the place is asked, never guessed, because the charge needs it.
+  const inPerson = ['in_person', 'street'].includes(String(chosenMethod ?? ''));
   const label = (list: string, value: string) => option(list, value)?.label ?? value;
+  // Asked only when the member was reached on a case that is not enrolled and has not agreed yet.
+  const askAgreed = Boolean(d?.episode && ['referral', 'outreach'].includes(d.episode.stage) && d.episode.engagement_status !== 'accepted' && outcome && ['reached', 'booked'].includes(outcome));
+  const askAgreedNow = askAgreed;
 
-  useEffect(() => { if (outcome && NOT_REACHED.includes(outcome) && !form.getFieldValue('nextAttemptOn')) form.setFieldValue('nextAttemptOn', nextTry(dayjs())); if (outcome && !NOT_REACHED.includes(outcome)) form.setFieldValue('nextAttemptOn', null); }, [outcome, form]);
+  useEffect(() => { if (outcome && NOT_REACHED.includes(outcome) && !form.getFieldValue('nextAttemptOn')) form.setFieldValue('nextAttemptOn', nextTry(agencyDay())); if (outcome && !NOT_REACHED.includes(outcome)) form.setFieldValue('nextAttemptOn', null); }, [outcome, form]);
 
   const save = async (another: boolean) => {
     let values: Values;
@@ -54,7 +59,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
     setBusy(true); setProblem(null);
     try {
       const result = await api<{ next: Array<{ label: string; path: string }> }>(`/api/members/${memberId}/contact`, { json: {
-        method: values.method, outcome: values.outcome, attemptedAt: new Date(values.attemptedAt).toISOString(), minutes: values.minutes ?? null, contactUsed: values.contactUsed?.trim() || null,
+        agreed: askAgreedNow ? values.agreed ?? null : null, method: values.method, outcome: values.outcome, attemptedAt: new Date(values.attemptedAt).toISOString(), minutes: values.minutes ?? null, contactUsed: values.contactUsed?.trim() || null, placeOfService: inPerson ? values.placeOfService ?? null : null,
         nextAttemptOn: values.nextAttemptOn ? values.nextAttemptOn.format('YYYY-MM-DD') : null, comment: values.comment?.trim() || null, source: 'quick_capture',
       } });
       await Promise.all([client.invalidateQueries({ queryKey: ['member-contact', memberId] }), client.invalidateQueries({ queryKey: ['activity', 'member', memberId] }), client.invalidateQueries({ queryKey: ['case', memberId] }), client.invalidateQueries({ queryKey: ['list'] })]);
@@ -134,14 +139,24 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               <Form.Item name="outcome" label="What happened" rules={[{ required: true, message: 'Choose what happened.' }]}>
                 <Radio.Group optionType="button" className="cs-choices" options={OUTCOMES.filter((value) => !(value === 'left_message' && chosenMethod === 'phone' && !d.member.ok_voicemail)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
               </Form.Item>
+              {askAgreed && (
+                <Form.Item name="agreed" label="Did the member agree to take part in ECM?" rules={[{ required: true, message: 'Choose one. If the member said no, choose “Declined” above.' }]} extra="“Yes” marks the case as Accepted from this day. The consent form comes next.">
+                  <Radio.Group options={[{ value: 'yes', label: 'Yes, they agreed' }, { value: 'not_yet', label: 'Not decided yet' }]} />
+                </Form.Item>
+              )}
               {chosenMethod === 'phone' && !d.member.ok_voicemail && <Typography.Paragraph type="secondary">“Left message” is not offered: the member has not agreed to voicemail.</Typography.Paragraph>}
               <div className="cs-contact-row">
                 <Form.Item name="attemptedAt" label="When" rules={[{ required: true, message: 'Enter when.' }]}><DateInput showTime /></Form.Item>
                 <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={600} className="cs-wide" /></Form.Item>
               </div>
+              {inPerson && (
+                <Form.Item name="placeOfService" label="Where you met" rules={[{ required: true, message: 'Choose where you met. The charge for this contact needs it.' }]}>
+                  <Select showSearch optionFilterProp="label" placeholder="Choose the place" options={(picklist('place_of_service')?.options ?? []).filter((o) => o.active !== false && !['02', '10'].includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} />
+                </Form.Item>
+              )}
               <div className="cs-contact-row">
                 <Form.Item name="contactUsed" label="Number or address used"><AutoComplete options={numbers} placeholder="Choose or type" allowClear /></Form.Item>
-                <Form.Item name="nextAttemptOn" label="Try again on" extra={outcome && NOT_REACHED.includes(outcome) ? 'Set two working days on. Change it if you agreed another time.' : undefined}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isBefore(dayjs(), 'day')} className="cs-wide" /></Form.Item>
+                <Form.Item name="nextAttemptOn" label="Try again on" extra={outcome && NOT_REACHED.includes(outcome) ? 'Set two working days on. Change it if you agreed another time.' : undefined}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isBefore(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
               </div>
               <Form.Item name="comment" label="What happened, in a sentence"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
             </Form>

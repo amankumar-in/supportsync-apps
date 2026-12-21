@@ -1,5 +1,5 @@
 // Types and small helpers shared by the billing setup screens.
-import dayjs from 'dayjs';
+import { agencyToday } from '../../lib/format';
 import { api } from '../../lib/api';
 import type { RecordRow } from '../../lib/types';
 
@@ -28,7 +28,7 @@ export const patchRecord = <T extends RecordRow = RecordRow>(object: string, id:
 
 export type Period = 'current' | 'future' | 'ended';
 /** Where a dated row stands today: in force, not started yet, or ended. */
-export function periodOf(row: { effective_from?: string | null; effective_to?: string | null }, on = dayjs().format('YYYY-MM-DD')): Period {
+export function periodOf(row: { effective_from?: string | null; effective_to?: string | null }, on = agencyToday()): Period {
   const from = row.effective_from ? String(row.effective_from).slice(0, 10) : null;
   const to = row.effective_to ? String(row.effective_to).slice(0, 10) : null;
   if (to && to < on) return 'ended';

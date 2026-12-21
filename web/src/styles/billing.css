@@ -402,3 +402,6 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-rebill-number { min-width: 130px; }
 .bl-rebill-send { min-width: 120px; }
 .bl-rebill { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+
+.bl-hold-more { margin: 0; padding-left: 16px; }
+.bl-hold-more li { margin-bottom: 4px; }

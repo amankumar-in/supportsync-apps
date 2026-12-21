@@ -66,7 +66,9 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
 
 export function UserInput({ value, onChange, id, disabled, multiple, roles }: InputProps<string | string[]> & { multiple?: boolean; roles?: string[] }) {
   const { meta } = useMeta();
-  const people = meta.people.filter((p) => ((p.status === 'active' && (!roles?.length || roles.includes(p.role))) || p.id === value));
+  // A field can be limited to certain roles by key. A role the agency made itself is not in any such list, so its people are offered too.
+  const fits = (p: (typeof meta.people)[number]) => !roles?.length || roles.includes(p.role_key ?? '') || p.role_system === false;
+  const people = meta.people.filter((p) => (p.status === 'active' && fits(p)) || p.id === value || (Array.isArray(value) && value.includes(p.id)));
   return (
     <Select
       id={id}

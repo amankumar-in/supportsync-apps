@@ -1,4 +1,5 @@
-import { CommentOutlined, DeleteOutlined, MailOutlined, MessageOutlined, PhoneOutlined, PushpinFilled, PushpinOutlined, SwapOutlined, TeamOutlined } from '@ant-design/icons';
+import { Link } from 'react-router';
+import { CommentOutlined, DeleteOutlined, MailOutlined, MessageOutlined, PhoneOutlined, PushpinFilled, PushpinOutlined, SwapOutlined, TeamOutlined, CheckSquareOutlined, SafetyCertificateOutlined, FileTextOutlined, IdcardOutlined, UserSwitchOutlined, FileDoneOutlined, ShareAltOutlined, EditOutlined, FormOutlined, ProfileOutlined, MedicineBoxOutlined, CalendarOutlined, DollarOutlined, FolderOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Empty, Form, Input, Segmented, Skeleton, Tag, Timeline, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -17,6 +18,13 @@ const TYPES: Array<{ value: string; label: string; icon: ReactNode; verb: string
   { value: 'sms', label: 'Text', icon: <MessageOutlined />, verb: 'logged a text message' },
   { value: 'meeting', label: 'Meeting', icon: <TeamOutlined />, verb: 'logged a meeting' },
 ];
+
+/** One icon per kind of related record, so the list can be scanned. */
+const RELATED_ICON: Record<string, ReactNode> = {
+  task: <CheckSquareOutlined />, consent: <SafetyCertificateOutlined />, note: <FileTextOutlined />, eligibility_check: <IdcardOutlined />, outreach_attempt: <PhoneOutlined />, assignment: <UserSwitchOutlined />,
+  authorization: <FileDoneOutlined />, referral_out: <ShareAltOutlined />, signature_request: <EditOutlined />, form_response: <FormOutlined />, care_plan: <ProfileOutlined />, transition_event: <MedicineBoxOutlined />,
+  calendar_event: <CalendarOutlined />, service_line: <DollarOutlined />, claim: <DollarOutlined />, document: <FolderOutlined />,
+};
 
 export function ActivityTimeline({ object, id, canAdd }: { object: string; id: string; canAdd: boolean }) {
   const { meta, option } = useMeta();
@@ -38,7 +46,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
   });
   const pin = async (entry: Entry) => { await api(`/api/activity/${entry.id}`, { method: 'PATCH', json: { pinned: !entry.pinned } }); void refresh(); };
   const remove = (entry: Entry) => modal.confirm({ title: 'Delete this entry?', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/activity/${entry.id}`, { method: 'DELETE' }); void refresh(); } });
-  const icon = (t: string) => (t === 'stage_change' ? <SwapOutlined /> : TYPES.find((x) => x.value === t)?.icon ?? <CommentOutlined />);
+  const icon = (t: string, kind?: unknown) => (t === 'related' ? RELATED_ICON[String(kind)] ?? <FileTextOutlined /> : t === 'stage_change' ? <SwapOutlined /> : TYPES.find((x) => x.value === t)?.icon ?? <CommentOutlined />);
 
   return (
     <div className="ss-activity">
@@ -70,20 +78,26 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
         <Timeline
           items={data.entries.map((entry) => ({
             key: entry.id,
-            icon: icon(entry.type),
+            icon: icon(entry.type, entry.meta?.kind),
             content: (
               <div className={entry.pinned ? 'ss-activity-entry ss-activity-pinned' : 'ss-activity-entry'}>
                 <div className="ss-activity-head">
-                  <Typography.Text strong>{entry.user_name ?? 'System'}</Typography.Text>{' '}
-                  <Typography.Text type="secondary">{entry.type === 'stage_change' ? 'changed the status' : TYPES.find((t) => t.value === entry.type)?.verb ?? entry.type}</Typography.Text>
+                  {(entry.type !== 'related' || entry.user_name) && <><Typography.Text strong>{entry.user_name ?? 'System'}</Typography.Text>{' '}</>}
+                  <Typography.Text type="secondary">{entry.type === 'related' ? String(entry.meta.verb ?? '') : entry.type === 'stage_change' ? 'changed the status' : TYPES.find((t) => t.value === entry.type)?.verb ?? entry.type}</Typography.Text>
                   <Tooltip title={formatDateTime(entry.occurred_at)}><Typography.Text type="secondary" className="ss-activity-time">{fromNow(entry.occurred_at)}</Typography.Text></Tooltip>
-                  {entry.type !== 'stage_change' && !entry.meta?.attempt && (
+                  {entry.type !== 'stage_change' && entry.type !== 'related' && !entry.meta?.attempt && (
                     <span className="ss-activity-actions">
                       <Button type="text" size="small" aria-label={entry.pinned ? 'Unpin' : 'Pin to top'} icon={entry.pinned ? <PushpinFilled /> : <PushpinOutlined />} onClick={() => void pin(entry)} />
                       {entry.user_id === meta.user.id && <Button type="text" size="small" aria-label="Delete entry" icon={<DeleteOutlined />} onClick={() => remove(entry)} />}
                     </span>
                   )}
                 </div>
+                {entry.type === 'related' && (
+                  <div className="ss-activity-subject">
+                    {entry.meta.link ? <Link to={String(entry.meta.link)}>{String(entry.meta.text ?? '')}</Link> : <Typography.Text>{String(entry.meta.text ?? '')}</Typography.Text>}
+                    {Boolean(entry.meta.when) && <Typography.Text type="secondary"> · {formatDateTime(entry.meta.when)}</Typography.Text>}
+                  </div>
+                )}
                 {Boolean(entry.meta?.attempt) && (
                   <div className="ss-activity-subject">
                     <Tag color={option('outreach_outcome', entry.meta.outcome)?.color ?? 'default'} variant="filled">{option('outreach_outcome', entry.meta.outcome)?.label ?? String(entry.meta.outcome)}</Tag>

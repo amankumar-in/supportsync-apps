@@ -235,7 +235,7 @@ async function raiseChange(ctx: Ctx, prepared: Prepared, check: RecordRow, chang
   const assignee = candidates.find((id) => people.some((p) => p.user_id === id)) ?? null;
   const urgent = important.some((c) => ['lost_coverage', 'not_active', 'not_found'].includes(c.type));
   const payerName = str(payer.short_name) || str(payer.name);
-  const subject = urgent ? `Coverage problem with ${payerName}: follow up with the member` : `Coverage changed with ${payerName}: review`;
+  const subject = urgent ? `Coverage problem with ${payerName}: follow up with the member` : check.previous_check_id ? `Coverage changed with ${payerName}: review` : `Coverage with ${payerName} needs a look: ${important.some((c) => c.type === 'new_other_coverage') ? 'other health coverage on file' : 'review the first check'}`;
   const description = [
     ...important.map((c) => `• ${c.message}`),
     ...changes.filter((c) => c.importance !== 'important').map((c) => `• ${c.message}`),

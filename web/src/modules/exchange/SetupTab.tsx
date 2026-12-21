@@ -3,10 +3,10 @@
 import { ConnectionsPanel } from './ConnectionsPanel';
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, DownloadOutlined, PlusOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Collapse, DatePicker, Empty, Form, Input, InputNumber, Modal, Segmented, Select, Skeleton, Switch, Table, Tag, Typography } from 'antd';
-import dayjs, { type Dayjs } from 'dayjs';
+import type { Dayjs } from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { api, download } from '../../lib/api';
-import { formatDate } from '../../lib/format';
+import { formatDate, agencyDay } from '../../lib/format';
 import { useExchangeRefresh, useProfile, useSchemas } from './data';
 import { errorText, plural, ProfileTag } from './shared';
 import type { Cadence, ExtraColumn, FileKind, FilePackaging, Options, ProfileDetail, SchemaColumn, Schemas } from './types';
@@ -137,7 +137,7 @@ function Columns({ kind, spec, schemas, onChange, disabled }: { kind: FileKind; 
 function ConfirmModal({ detail, onClose }: { detail: ProfileDetail; onClose: (done: boolean) => void }) {
   const { message } = App.useApp();
   const [ref, setRef] = useState('');
-  const [on, setOn] = useState<Dayjs>(dayjs());
+  const [on, setOn] = useState<Dayjs>(agencyDay());
   const [busy, setBusy] = useState(false);
   const confirm = async () => {
     setBusy(true);

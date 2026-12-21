@@ -150,7 +150,7 @@ function PrintSheet({ data, facts, benefits, alsoCovered, onDone }: { data: Resu
         </>
       )}
       {alsoCovered.length > 0 && <p>Covered, with no amounts given: {alsoCovered.join(', ')}.</p>}
-      {(data.changes?.length ?? 0) > 0 && (<><h2>Changed since the last check</h2><ul>{data.changes!.map((c, i) => <li key={i}>{c.message}</li>)}</ul></>)}
+      {(data.changes?.length ?? 0) > 0 && (<><h2>{data.check?.previous_check_id ? 'Changed since the last check' : 'Worth a look'}</h2><ul>{data.changes!.map((c, i) => <li key={i}>{c.message}</li>)}</ul></>)}
       {(summary?.messages.length ?? 0) > 0 && (<><h2>Notes from the payer</h2><ul>{summary!.messages.map((m, i) => <li key={i}>{m}</li>)}</ul></>)}
       {check && (
         <p className="elig-print-foot">
@@ -238,7 +238,7 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, actions }
 
       {changes.length > 0 && (
         <div className="elig-changes elig-block">
-          <Typography.Title level={5} className="elig-section-title">Changed since the last check</Typography.Title>
+          <Typography.Title level={5} className="elig-section-title">{check?.previous_check_id ? 'Changed since the last check' : 'Worth a look (this is the first check)'}</Typography.Title>
           <ul className="elig-change-list">
             {changes.map((change, i) => (
               <li key={i} className={change.importance === 'important' ? 'elig-change elig-change-important' : 'elig-change'}>

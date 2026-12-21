@@ -54,7 +54,7 @@ export function computeUnits(rule: UnitRule, minutes: number | null | undefined)
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
-export type PaymentBasis = 'per_unit' | 'per_encounter' | 'per_diem' | 'case_rate_month' | 'flat';
+export type PaymentBasis = 'per_unit' | 'per_encounter' | 'per_diem' | 'case_rate_month' | 'case_rate_authorization' | 'flat';
 
 /**
  * Charge and expected payment for a line. Returns null amounts when the rate is missing or zero:
@@ -64,8 +64,9 @@ export function priceLine(input: { rate: number | null | undefined; chargeRate?:
   const rate = typeof input.rate === 'number' && Number.isFinite(input.rate) ? input.rate : null;
   if (rate === null || rate <= 0) return { charge: null, expected: null, rateSet: false, encounterOnly: false };
   const chargeRate = typeof input.chargeRate === 'number' && input.chargeRate > 0 ? input.chargeRate : rate;
-  if (input.basis === 'case_rate_month') {
-    // The plan pays one amount per member per month. Every service is still reported; only the first carries the money.
+  if (input.basis === 'case_rate_month' || input.basis === 'case_rate_authorization') {
+    // The plan pays one amount per member per month, or once per authorization (an outreach case rate). Every service is
+    // still reported; only the first carries the money.
     const first = !input.caseRateAlreadyCounted;
     const charge = typeof input.chargeRate === 'number' && input.chargeRate > 0 ? round2(input.chargeRate * input.units) : first ? rate : 0;
     return { charge, expected: first ? rate : 0, rateSet: true, encounterOnly: !first };

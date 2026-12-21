@@ -5,7 +5,7 @@ import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { download } from '../../lib/api';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
@@ -86,8 +86,8 @@ export function HistoryTab({ preset, onOpenCheck }: { preset: HistoryPreset; onO
           value={range ? [dayjs(range[0]), dayjs(range[1])] : null}
           onChange={(dates) => change(setRange)(dates?.[0] && dates[1] ? [dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD')] : null)}
           presets={[
-            { label: 'Today', value: [dayjs(), dayjs()] }, { label: 'Last 7 days', value: [dayjs().subtract(6, 'day'), dayjs()] },
-            { label: 'This month', value: [dayjs().startOf('month'), dayjs()] }, { label: 'Last month', value: [dayjs().subtract(1, 'month').startOf('month'), dayjs().subtract(1, 'month').endOf('month')] },
+            { label: 'Today', value: [agencyDay(), agencyDay()] }, { label: 'Last 7 days', value: [agencyDay().subtract(6, 'day'), agencyDay()] },
+            { label: 'This month', value: [agencyDay().startOf('month'), agencyDay()] }, { label: 'Last month', value: [agencyDay().subtract(1, 'month').startOf('month'), agencyDay().subtract(1, 'month').endOf('month')] },
           ]}
         />
         <Select

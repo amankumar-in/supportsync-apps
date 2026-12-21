@@ -5,7 +5,7 @@ const errs = []; p.on('pageerror', (e) => errs.push(String(e))); p.on('response'
 await p.goto(base + '/sign-in'); await p.getByLabel('Work email').fill(live ? process.env.LIVE_ADMIN_EMAIL : process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password').fill(live ? process.env.LIVE_ADMIN_PASSWORD : process.env.SEED_ADMIN_PASSWORD);
 await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'));
 let path = process.argv.slice(2).find((x) => x.startsWith('/'));
-if (!path) { await p.goto(base + '/referrals'); const first = p.locator('a[href^="/referrals/"], a[href^="/o/referral/"]').first(); await first.waitFor(); path = await first.getAttribute('href'); }
+if (!path) { const id = await p.evaluate(async (apiBase) => { const agency = localStorage.getItem('supportsync.agencyId'); const r = await fetch(apiBase + '/api/o/referral/query', { credentials: 'include', method: 'POST', headers: { 'content-type': 'application/json', ...(agency ? { 'x-agency-id': agency } : {}) }, body: JSON.stringify({ pageSize: 1 }) }); const b = await r.json(); return (b.records ?? b.rows ?? [])[0]?.id; }, live ? process.env.LIVE_API_URL : ''); path = `/o/referral/${id}`; }
 await p.goto(base + path); const sec = p.locator('section[aria-label="Activity"]'); await sec.waitFor(); await sec.scrollIntoViewIfNeeded(); await p.waitForTimeout(1200);
 await sec.getByText('Every change to this referral').click(); await p.waitForTimeout(1500);
 console.log('history rows:', await sec.locator('.ant-table-row').count());

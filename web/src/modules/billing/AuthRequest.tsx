@@ -3,7 +3,7 @@ import { AuditOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Col, Form, Input, InputNumber, Modal, Row, Table, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
@@ -34,7 +34,7 @@ function AuthRequestModal({ open, authorization, onClose }: { open: boolean; aut
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [answer, setAnswer] = useState<string | null>(null);
-  const start = (authorization.end_date as string | null) && dayjs(String(authorization.end_date)).isAfter(dayjs()) ? dayjs(String(authorization.end_date)).add(1, 'day') : dayjs();
+  const start = (authorization.end_date as string | null) && dayjs(String(authorization.end_date)).isAfter(agencyDay()) ? dayjs(String(authorization.end_date)).add(1, 'day') : agencyDay();
   const close = () => { form.resetFields(); setError(null); setAnswer(null); onClose(); };
   const submit = async () => {
     const v = await form.validateFields();

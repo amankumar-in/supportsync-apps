@@ -7,7 +7,7 @@ import {
 import { Alert, App, Button, Card, Collapse, Dropdown, Empty, Form, Input, InputNumber, Modal, Progress, Radio, Select, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { formatDate, formatDateTime, formatPhone } from '../../../lib/format';
+import { formatDate, formatDateTime, formatPhone, agencyToday } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useRefreshClinical, useToday } from '../api';
@@ -242,7 +242,7 @@ function TeamCard({ view, run, onEdit, onAdd }: { view: PlanView; run: Run; onEd
       {canEdit && (
         <div className="clp-action-side">
           <Tooltip title="Change"><Button size="small" type="text" icon={<EditOutlined />} aria-label={`Change ${t.name}`} onClick={() => onEdit(t)} /></Tooltip>
-          <Tooltip title="Take off the care team"><Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={`Take ${t.name} off the care team`} onClick={() => modal.confirm({ title: `Take ${t.name} off the care team?`, content: 'They stay in the history. Nothing more is shared with them.', okText: 'Take off', okButtonProps: { danger: true }, onOk: () => run(() => saveRow('care_team_member', t.id, { active: false, end_date: new Date().toISOString().slice(0, 10) }), 'Taken off the care team') })} /></Tooltip>
+          <Tooltip title="Take off the care team"><Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={`Take ${t.name} off the care team`} onClick={() => modal.confirm({ title: `Take ${t.name} off the care team?`, content: 'They stay in the history. Nothing more is shared with them.', okText: 'Take off', okButtonProps: { danger: true }, onOk: () => run(() => saveRow('care_team_member', t.id, { active: false, end_date: agencyToday() }), 'Taken off the care team') })} /></Tooltip>
         </div>
       )}
     </li>

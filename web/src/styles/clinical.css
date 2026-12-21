@@ -175,3 +175,6 @@
 @media (max-width: 420px) {
   .cl-facts, .cl-facts-2, .cl-facts-4 { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The sign button stays in view: the dialog fits the window and only its body scrolls. */
+.cln-sign-modal .ant-modal-body { max-height: calc(100vh - 190px); overflow-y: auto; }

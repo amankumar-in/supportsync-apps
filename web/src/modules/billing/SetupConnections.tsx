@@ -151,9 +151,16 @@ function Eligibility() {
   const simulated = transport === 'simulator' || Boolean(query.data.simulator);
   const names: Record<string, string> = { simulator: 'the built-in simulator', stedi: 'the Stedi clearinghouse', caqh_core: 'a direct connection to the payer', manual: 'checks made by hand on the payer’s portal' };
   return (
+    <>
     <Line name="Eligibility checks (270 and 271)" state={simulated ? 'simulated' : transport === 'manual' ? 'off' : 'works'} stateLabel={transport === 'manual' ? 'By hand' : undefined}>
       {simulated ? 'Coverage checks are answered by the built-in simulator with fictional answers. Nothing is sent to a payer.' : `Coverage checks use ${names[transport] ?? transport}.`} A payer can have its own setting. <Link to="/eligibility">Open eligibility</Link>
     </Line>
+    <Line name="Direct to the payer (CAQH CORE)" state={transport === 'caqh_core' ? 'works' : 'off'} stateLabel={transport === 'caqh_core' ? undefined : 'Built, needs the payer’s account'}>
+      Coverage checks can go straight to a payer’s own real-time connection, with no clearinghouse between. Each payer needs its web address and the account it issues after its trading partner agreement is signed. Choose it for a payer on the payer’s eligibility settings.
+    </Line>
+    <Line name="Stedi clearinghouse" state={transport === 'stedi' ? 'works' : 'off'} stateLabel={transport === 'stedi' ? undefined : 'Optional'}>An optional route for payers with no direct connection. It needs the agency’s Stedi key and enrollment with each payer.</Line>
+    <Line name="Availity" state="none">No Availity connection is built. Payers reached only through Availity are checked by hand on its portal and recorded here.</Line>
+    </>
   );
 }
 
@@ -183,16 +190,20 @@ export function SetupConnections({ readOnly }: { readOnly: boolean }) {
             <Card size="small" title="Receiving answers from payers">
               <Line name="File acknowledgment (999), claim acknowledgment (277CA) and remittance (835)" state="works" stateLabel="Upload or paste">A person uploads or pastes each file under Batches and payer files, or Remittances. It is read, matched and applied once; the same file is refused a second time.</Line>
               <Line name="Fetching answers automatically" state="none">Answer files are not collected from a clearinghouse or payer automatically yet.</Line>
-              <Eligibility />
+              <Line name="Claim status (276 and 277)" state="simulated">The question and the answer are built and stored on the claim. Until a payer or clearinghouse connection is signed, the answer comes from the built-in simulator; a status a person looks up can also be noted on the claim.</Line>
+            </Card>
+            <Card size="small" title="Coverage checks"><Eligibility /></Card>
+            <Card size="small" title="Disputes and appeals">
+              <Line name="Dispute and appeal packets" state="works" stateLabel="Print or save as PDF">Each follow-up item assembles its packet: a cover sheet with an index, the letter, the claim as billed, the payer’s remittance for it, what was already sent, and the evidence a person chose. A person completes, signs and sends it, then records the date sent.</Line>
             </Card>
             <Identifiers data={data} canEdit={canEdit} />
             <Payers canEditPayer={can('payer.edit') && !readOnly} />
             <Card size="small" title="Not built yet">
               <ul className="bl-set-list">
                 <li>Institutional claims (837I and the UB-04 form). Professional claims (837P and CMS-1500) are built.</li>
-                <li>Asking a payer for a claim’s status electronically (276 and 277). A status a person looks up can be noted on the claim.</li>
                 <li>Sending attachments electronically (275).</li>
-                <li>Appeal packets assembled for you, card payments, and printing and mailing member statements.</li>
+                <li>Card payments, and printing and mailing member statements.</li>
+                <li>An Availity connection.</li>
                 <li>The DHCS invoice as a spreadsheet file. The invoice data is shown on the claim for copying.</li>
               </ul>
             </Card>

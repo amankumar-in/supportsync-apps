@@ -78,7 +78,7 @@ function ActionModal({ open, canOverride, onClose }: { open: Open; canOverride: 
             )}
             {step.evidence.map((e) => (
               e.type === 'yes_no' ? (
-                <Form.Item key={e.key} name={`ev_${e.key}`} label={e.label} extra={e.help} rules={[{ validator: (_, value) => (typeof value === 'boolean' || !e.required || needsOverride ? Promise.resolve() : Promise.reject(new Error('Answer Yes or No.'))) }]}>
+                <Form.Item key={e.key} name={`ev_${e.key}`} label={e.label} extra={e.help} required={Boolean(e.required) && !needsOverride} rules={[{ validator: (_, value) => (typeof value === 'boolean' || !e.required || needsOverride ? Promise.resolve() : Promise.reject(new Error('Answer Yes or No.'))) }]}>
                   <Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} />
                 </Form.Item>
               ) : e.type === 'checkbox' ? (

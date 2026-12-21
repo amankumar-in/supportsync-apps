@@ -96,7 +96,7 @@ export async function billingRoutes(app: FastifyInstance) {
   /** Shows how minutes would become units and money under a rule, without saving anything. */
   app.post('/api/billing/units/preview', async (request) => {
     await member(request);
-    const body = z.object({ rule: z.enum(unitRules as [string, ...string[]]), minutes: z.number().min(0).max(1440).nullable().optional(), rate: z.number().min(0).nullable().optional(), chargeRate: z.number().min(0).nullable().optional(), basis: z.enum(['per_unit', 'per_encounter', 'per_diem', 'case_rate_month', 'flat']).optional() }).parse(request.body);
+    const body = z.object({ rule: z.enum(unitRules as [string, ...string[]]), minutes: z.number().min(0).max(1440).nullable().optional(), rate: z.number().min(0).nullable().optional(), chargeRate: z.number().min(0).nullable().optional(), basis: z.enum(['per_unit', 'per_encounter', 'per_diem', 'case_rate_month', 'case_rate_authorization', 'flat']).optional() }).parse(request.body);
     const units = computeUnits(body.rule as Parameters<typeof computeUnits>[0], body.minutes ?? null);
     return { ...units, price: body.rate === undefined ? null : priceLine({ rate: body.rate, chargeRate: body.chargeRate, basis: body.basis ?? 'per_unit', units: units.units }) };
   });

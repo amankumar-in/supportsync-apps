@@ -6,10 +6,10 @@
 import { ArrowLeftOutlined, CheckCircleFilled, ExclamationCircleFilled, FileDoneOutlined, PrinterOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
-import dayjs, { type Dayjs } from 'dayjs';
+import type { Dayjs } from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, agencyDay } from '../../lib/format';
 import { UserInput } from '../../platform/FieldInput';
 import { useMeta } from '../../lib/meta';
 import { errorText, fetchBytes, saveBytes, uploadFile } from '../documents/api';
@@ -326,7 +326,7 @@ export function PlanFormPage() {
           {v.form.consent && (
             <>
               <Alert className="pf-alert" type="info" showIcon title="Finalizing records the consent" description="The member’s answers are taken from the boxes you marked on this form, which must match the signed copy. Nothing is assumed for a box left unmarked." />
-              <Form.Item name="signedOn" label="Date signed" rules={[{ required: true, message: 'Enter the date on the signed form.' }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(), 'day')} className="pf-wide" /></Form.Item>
+              <Form.Item name="signedOn" label="Date signed" rules={[{ required: true, message: 'Enter the date on the signed form.' }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
               <Form.Item name="signers" label="Who signed" rules={[{ required: true, message: 'Say who signed.' }]}><Checkbox.Group options={[{ value: 'member', label: 'The member' }, { value: 'representative', label: 'A parent, guardian or legal representative' }]} /></Form.Item>
               <Form.Item name="signerName" label="Name as signed" rules={[{ required: true, whitespace: true, message: 'Enter the name as signed.' }]}><Input maxLength={200} /></Form.Item>
               <Form.Item noStyle shouldUpdate={(a, b) => a.signers !== b.signers}>
@@ -356,7 +356,7 @@ export function PlanFormPage() {
         <Typography.Paragraph>SupportSync does not send this form for you. Send the final copy the way the plan asks ({v.form.channel}), then record it here. Each version is recorded as sent once.</Typography.Paragraph>
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item name="via" label="Sent through" initialValue="portal" rules={[{ required: true }]}><Select options={ROUTES} /></Form.Item>
-          <Form.Item name="sentAt" label="When" initialValue={dayjs()} rules={[{ required: true, message: 'Enter when it was sent.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(dayjs(), 'day')} className="pf-wide" /></Form.Item>
+          <Form.Item name="sentAt" label="When" initialValue={agencyDay()} rules={[{ required: true, message: 'Enter when it was sent.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
           <Form.Item name="reference" label="Confirmation or reference shown when sending" extra="For example the upload number the portal shows. Leave empty if there was none."><Input maxLength={200} /></Form.Item>
         </Form>
       </Modal>
@@ -366,7 +366,7 @@ export function PlanFormPage() {
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item name="reference" label="The plan’s confirmation number, or how the plan confirmed it" rules={[{ required: true, whitespace: true, message: 'Enter the confirmation number, or how the plan confirmed it.' }]}><Input maxLength={200} /></Form.Item>
-          <Form.Item name="at" label="When the plan confirmed" initialValue={dayjs()} rules={[{ required: true, message: 'Enter when the plan confirmed.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(dayjs(), 'day')} className="pf-wide" /></Form.Item>
+          <Form.Item name="at" label="When the plan confirmed" initialValue={agencyDay()} rules={[{ required: true, message: 'Enter when the plan confirmed.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
         </Form>
       </Modal>
 

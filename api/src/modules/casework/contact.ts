@@ -12,6 +12,7 @@ import { openReview } from '../clinical/common.js';
 import { notify } from '../messaging/notify.js';
 import { onDelivered } from '../messaging/sender.js';
 import { systemCtx } from '../workflow/store.js';
+import { dayIn } from '../clinical/rules.js';
 
 const REACHED = ['reached', 'reached_helper', 'booked'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -90,6 +91,8 @@ export async function contactContext(ctx: Ctx, memberId: string) {
 export interface ContactInput {
   method: string; outcome: string; attemptedAt?: string | null; minutes?: number | null; contactUsed?: string | null; comment?: string | null; nextAttemptOn?: string | null; placeOfService?: string | null;
   source?: string; messageId?: string | null; staffId?: string | null;
+  /** When the member was reached before enrollment: did they agree to take part? */
+  agreed?: 'yes' | 'not_yet' | null;
 }
 
 /** Logs one attempt to reach a member on their open case. Returns the attempt and what should happen next. */
@@ -110,7 +113,11 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   const stage = String(episode?.stage ?? '');
   const reached = REACHED.includes(input.outcome);
   const next: Array<{ label: string; path: string }> = [];
-  if (reached && episode && ['referral', 'outreach'].includes(stage)) next.push({ label: 'Record whether the member agreed', path: `/o/episode/${String(episode.id)}?edit=1` });
+  // The member's answer is recorded with the contact that got it: the case shows Accepted from that day, in the member's words through the comment.
+  if (reached && episode && ['referral', 'outreach'].includes(stage) && input.agreed === 'yes' && episode.engagement_status !== 'accepted') {
+    await updateRecord(ctx, 'episode', String(episode.id), { engagement_status: 'accepted', engagement_status_date: dayIn(ctx.agency.timezone, at) }, { system: true, reason: 'The member agreed to take part (recorded with the contact)' });
+    next.push({ label: 'Record the consent', path: `/o/member/${memberId}?group=documents&tab=chart-consents` });
+  } else if (reached && episode && ['referral', 'outreach'].includes(stage) && episode.engagement_status !== 'accepted') next.push({ label: 'Record whether the member agreed', path: `/o/member/${memberId}?contact=1` });
   if (reached && episode && stage === 'enrolled') next.push({ label: 'Write the note for this contact', path: `/notes/new?member=${memberId}&episode=${String(episode.id)}` });
   if (input.outcome === 'wrong_number') next.push({ label: 'Correct the member’s phone number', path: `/o/member/${memberId}?edit=1` });
   if (input.outcome === 'deceased') next.push({ label: 'Record the date of death', path: `/o/member/${memberId}?edit=1` });

@@ -545,8 +545,14 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   const populations = [...new Set(Object.entries(a.settings.crosswalks.populationFromMif).filter(([column]) => v(column) === '1').map(([, value]) => value))];
   const address = [v(M('Member Residential Address')), v(M('Member Residential City')), v(M('Member Residential Zip Code'))].filter(Boolean).join(', ');
   const referrerPhone = v(M('Referring Individual Phone Number'));
+  // The referring organization is linked when the file names one the agency already knows; when the file names none,
+  // the plan itself assigned the member. An organization is never made up from a name in a file.
+  const referringOrg = v(M('Referring Organization Name'));
+  const [knownOrg] = referringOrg ? await query<{ id: string }>(`select id from o_organization where agency_id = $1 and deleted_at is null and lower(btrim(name)) = lower(btrim($2)) order by created_at limit 1`, [a.ctx.agency.id, referringOrg]) : [];
+  const sourceOrganizationId = knownOrg?.id ?? (!referringOrg && typeof a.payer.organization_id === 'string' ? a.payer.organization_id : null);
   const referral = await createRecord(a.ctx, 'referral', {
     direction: 'in', status: 'new', program_id: a.programs.ecm, payer_id: a.payer.id, received_at: now().toISOString(), referral_date: assigned, origin: 'plan_assignment_file',
+    source_organization_id: sourceOrganizationId,
     referrer_name: [v(M('Referring Individual Name')), v(M('Referring Organization Name'))].filter(Boolean).join(' · ').slice(0, 250), referrer_phone: zeroPhone(referrerPhone) ? null : normalizePhone(referrerPhone), referrer_email: v(M('Referring Individual Email Address')).toLowerCase() || null,
     referrer_relationship: codeMeaning('referrer_rel', v(M('Referring Individual Relationship to Member'))),
     member_id: member.id, person_first_name: v(M('Member First Name')), person_last_name: v(M('Member Last Name')), person_dob: statewideToIso(v(M('Member Date of Birth (MM/DD/YYYY)'))),

@@ -5,7 +5,7 @@ import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { formatDate } from '../../lib/format';
+import { formatDate, agencyToday } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
@@ -118,7 +118,7 @@ export function RemittancesPage() {
     setExporting(true);
     try {
       const all = await listAll<Remittance>('remittance', listParams, 5000);
-      saveCsv(`remittances-${dayjs().format('YYYY-MM-DD')}.csv`,
+      saveCsv(`remittances-${agencyToday()}.csv`,
         ['Number', 'Payer', 'Check or trace number', 'Payment date', 'Method', 'Source', 'Paid', 'Paid on claims', 'Provider-level adjustments', 'Posted', 'Still to post', 'Status', 'Deposit date', 'Deposit amount', 'Deposit reference'],
         all.map((r) => [r.number, label(r, 'payer_id', ''), r.payment_reference, r.payment_date, pick('payment_method', r.payment_method), pick('remit_source', r.source), r.total_paid, r.claims_paid, r.provider_adjustment_total, r.posted, r.unposted, pick('remit_status', r.status), r.deposit_date, r.deposit_amount, r.deposit_reference]));
       message.success(`${count(all.length, 'remittance')} saved as a spreadsheet file.`);

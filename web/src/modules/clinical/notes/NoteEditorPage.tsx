@@ -94,7 +94,8 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
     Object.assign(pending.current, patch);
     setSaveState('dirty');
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => void save(), 1500);
+    // Saved a moment after typing stops, so "not saved yet" is on screen only briefly.
+    timer.current = window.setTimeout(() => void save(), 700);
   }, [save]);
 
   // Leaving with unsaved changes: the browser warns; moving inside the app saves on the way out.

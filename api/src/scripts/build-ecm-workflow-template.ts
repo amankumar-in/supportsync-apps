@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 16;
+const TEMPLATE_REVISION = 17;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -225,7 +225,8 @@ const OPEN: Record<string, { label: string; path: string }> = {
   b_pof: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' }, b_assign: { label: 'Assign on the case', path: '/o/episode/{episode}?edit=1' },
   b_elig: { label: 'Check eligibility', path: '/eligibility?member={member}' }, b_eligdec: { label: 'Check eligibility', path: '/eligibility?member={member}' }, b_hold: { label: 'Check eligibility', path: '/eligibility?member={member}' },
   c_plan: { label: 'Open the member', path: '/o/member/{member}' }, c_attempt: { label: 'Log an attempt', path: '/o/member/{member}' }, c_eng: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' }, c_decl: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' },
-  d_crit: { label: 'Open consents', path: '/o/member/{member}?group=documents&tab=chart-consents' }, d_sign: { label: 'Open the state’s consent form', path: '/plan-forms/for?episode={episode}&kind=consent' }, d_first: { label: 'Write the note', path: '/notes/new?member={member}&episode={episode}' },
+  d_crit: { label: 'Open consents', path: '/o/member/{member}?group=documents&tab=chart-consents' }, d_signer: { label: 'Open consents', path: '/o/member/{member}?group=documents&tab=chart-consents' }, d_choice: { label: 'Open consents', path: '/o/member/{member}?group=documents&tab=chart-consents' }, d_sign: { label: 'Open consents', path: '/o/member/{member}?group=documents&tab=chart-consents' },
+  d_enroll: { label: 'Open the case', path: '/o/member/{member}' }, c_d2: { label: 'Record what the member said', path: '/o/member/{member}?contact=1' }, d_first: { label: 'Write the note', path: '/notes/new?member={member}&episode={episode}' },
   e_req: { label: 'Open the authorization', path: '/o/member/{member}#authorization' }, e_d2: { label: 'Open the authorization', path: '/o/member/{member}#authorization' }, e_rec: { label: 'Open the authorization', path: '/o/member/{member}#authorization' }, e_denrec: { label: 'Open the authorization', path: '/o/member/{member}#authorization' },
   f_assess: { label: 'Open assessments', path: '/o/member/{member}?group=care&tab=chart-assessments' }, f_tool: { label: 'Open assessments', path: '/o/member/{member}?group=care&tab=chart-assessments' }, f_rev: { label: 'Open the review queue', path: '/supervision' },
   g_draft: { label: 'Open the care plan', path: '/o/member/{member}?group=care&tab=chart-care-plan' }, g_rev: { label: 'Open the review queue', path: '/supervision' },
@@ -286,8 +287,11 @@ const overrides: Record<string, Override> = {
   c_clock: { clock: 'outreach_period' },
   c_d1: { branchWhen: { Yes: all({ field: 'last_outreach.outcome', op: 'in', value: ['reached', 'reached_helper', 'booked'] }), No: all({ field: 'last_outreach.outcome', op: 'not_in', value: ['reached', 'reached_helper', 'booked'] }, { field: 'last_outreach.outcome', op: 'is_not_empty' }) }, note: 'Answered from the outcome of the latest outreach attempt.' },
   c_decl: { role: 'lead_care_manager', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.engagement_status', op: 'eq', value: 'declined' }) }, note: 'Completes when the episode’s engagement is Declined, which a "Declined services" outreach outcome sets.' },
-  d_choice: { role: 'intake' },
-  d_sign: { role: 'intake', completion: { mode: 'form_signed', allowManual: true, form: 'ascmi' }, evidence: signedCopy, note: 'The member signs; staff record that it happened. The software never signs.' },
+  // The consent can be recorded three ways (the consent screen, the state's PDF form, an electronic signature). Each makes the
+  // same consent record, and the case carries its result, so these steps read the case and accept any of the three.
+  d_signer: { role: 'intake', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.consent_status', op: 'is_not_empty' }) }, note: 'Completes when the consent or the refusal is recorded (the record names who signed), or when a person answers.' },
+  d_choice: { role: 'intake', branchWhen: { Yes: all({ field: 'subject.consent_status', op: 'eq', value: 'signed' }), No: all({ field: 'subject.consent_status', op: 'eq', value: 'declined' }) }, note: 'Answered from the member’s consent record: signed, or recorded as not signed.' },
+  d_sign: { role: 'intake', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.consent_status', op: 'eq', value: 'signed' }) }, evidence: signedCopy, note: 'Completes when the signed ASCMI is on the member’s consents, whichever way it was recorded. The member signs; the software never signs.' },
   d_timer: { clock: 'consent_expiry' },
   d_first: { completion: { mode: 'record_event', allowManual: true, event: { object: 'note', on: 'any', conditions: all({ field: 'status', op: 'in', value: ['signed', 'amended'] }, { field: 'billable', op: 'eq', value: true }) } }, note: 'Completes when a signed, billable note is on the episode.' },
   d_enroll: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.stage', op: 'eq', value: 'enrolled' }) }, onComplete: [{ type: 'change_stage', stage: 'enrolled', onlyIf: all({ field: 'subject.stage', op: 'in', value: ['referral', 'outreach'] }) }] },

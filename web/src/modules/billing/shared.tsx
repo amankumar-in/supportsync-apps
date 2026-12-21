@@ -6,7 +6,7 @@ import dayjs from 'dayjs';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
-import { agencyToday, formatDate, formatMoney } from '../../lib/format';
+import { agencyToday, formatDate, formatMoney, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import type { Adjustment, Charge, Finding } from './types';
@@ -17,7 +17,7 @@ export const isForbidden = (error: unknown) => error instanceof ApiError && erro
 export const money = (value: unknown) => (value === null || value === undefined || value === '' ? '—' : formatMoney(value));
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 export const percent = (value: number | null | undefined) => (value === null || value === undefined ? 'Not enough data yet' : `${Number(value).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`);
-export const today = () => dayjs().format('YYYY-MM-DD');
+export const today = () => agencyToday();
 export const shortHash = (hash: string | null | undefined) => (hash ? `${hash.slice(0, 12)}…` : '');
 
 export function Money({ value, strong, muted }: { value: unknown; strong?: boolean; muted?: boolean }) {
@@ -84,7 +84,7 @@ export function DeadlineTag({ date, warnDays, showDate = true }: { date: string 
 /** Age of an open item, with the color bands billers use (0–30, 31–60, 61–90, over 90 days). */
 export function AgeTag({ since }: { since: string | null | undefined }) {
   if (!since) return <span className="ss-empty">—</span>;
-  const days = Math.max(0, dayjs().startOf('day').diff(dayjs(String(since).slice(0, 10)).startOf('day'), 'day'));
+  const days = Math.max(0, agencyDay().startOf('day').diff(dayjs(String(since).slice(0, 10)).startOf('day'), 'day'));
   const color = days > 90 ? 'red' : days > 60 ? 'volcano' : days > 30 ? 'orange' : undefined;
   return <Tag color={color} variant="filled">{days === 0 ? 'Today' : count(days, 'day')}</Tag>;
 }

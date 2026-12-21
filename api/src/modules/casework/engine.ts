@@ -259,7 +259,16 @@ export async function onEligibility(ctx: Ctx, check: RecordRow) {
 }
 
 export async function onConsent(ctx: Ctx, consent: RecordRow) {
-  if (typeof consent.member_id === 'string' && String(consent.type ?? '').startsWith('ascmi') && ['active', 'expiring', 'declined'].includes(String(consent.status))) await retryEnrollment(ctx, consent.member_id);
+  if (typeof consent.member_id !== 'string' || !String(consent.type ?? '').startsWith('ascmi') || !['active', 'expiring', 'declined'].includes(String(consent.status))) return;
+  // However the consent was recorded (the consent screen, the state's PDF form, an electronic signature), the case carries
+  // the result, so the case screen and the workflow's consent steps read the same fact.
+  const status = consent.status === 'declined' ? 'declined' : 'signed';
+  const on = day(consent.signed_on ?? consent.declined_on ?? consent.effective_date) ?? todayIn(ctx);
+  for (const { id } of await openEpisodes(ctx, consent.member_id)) {
+    const episode = await getRecord(ctx, 'episode', id, SYS);
+    if (episode.consent_status !== status || day(episode.consent_recorded_on) !== on) await patchEpisode(ctx, episode, { consent_status: status, consent_recorded_on: on }, status === 'signed' ? 'ASCMI consent recorded as signed' : 'ASCMI consent recorded as not signed');
+  }
+  await retryEnrollment(ctx, consent.member_id);
 }
 
 let installed = false;

@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 16",
+ "version": "1.0 (16 December 2026), revision 17",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -3335,7 +3335,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered from the episode’s engagement status (Accepted or Declined)."
+     "conversionNote": "Answered from the episode’s engagement status (Accepted or Declined).",
+     "open": {
+      "label": "Record what the member said",
+      "path": "/o/member/{member}?contact=1"
+     }
     },
     "layout": {
      "col": 5,
@@ -4079,8 +4083,17 @@
     ],
     "roleLabel": "Intake Coordinator or Lead Care Manager",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.consent_status",
+        "op": "is_not_empty"
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -4125,7 +4138,12 @@
       "Signer decision"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the consent or the refusal is recorded (the record names who signed), or when a person answers.",
+     "open": {
+      "label": "Open consents",
+      "path": "/o/member/{member}?group=documents&tab=chart-consents"
+     }
     },
     "layout": {
      "col": 4,
@@ -4228,12 +4246,32 @@
      {
       "to": "d_sign",
       "label": "Yes",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.consent_status",
+         "op": "eq",
+         "value": "signed"
+        }
+       ]
+      }
      },
      {
       "to": "d_nosign",
       "label": "No",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.consent_status",
+         "op": "eq",
+         "value": "declined"
+        }
+       ]
+      }
      }
     ],
     "guidance": {
@@ -4255,7 +4293,12 @@
       "Sign, or do not sign"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Answered from the member’s consent record: signed, or recorded as not signed.",
+     "open": {
+      "label": "Open consents",
+      "path": "/o/member/{member}?group=documents&tab=chart-consents"
+     }
     },
     "layout": {
      "col": 5,
@@ -4271,9 +4314,18 @@
     "lane": "member",
     "role": "intake",
     "completion": {
-     "mode": "form_signed",
+     "mode": "field_value",
      "allowManual": true,
-     "form": "ascmi"
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.consent_status",
+        "op": "eq",
+        "value": "signed"
+       }
+      ]
+     }
     },
     "evidence": [
      {
@@ -4349,10 +4401,10 @@
        "text": "Recorded verbal consent on the ASCMI form: accepted only after the agency records that CenCal accepts it. It stays off until then."
       }
      ],
-     "conversionNote": "The member signs; staff record that it happened. The software never signs.",
+     "conversionNote": "Completes when the signed ASCMI is on the member’s consents, whichever way it was recorded. The member signs; the software never signs.",
      "open": {
-      "label": "Open the state’s consent form",
-      "path": "/plan-forms/for?episode={episode}&kind=consent"
+      "label": "Open consents",
+      "path": "/o/member/{member}?group=documents&tab=chart-consents"
      }
     },
     "layout": {
@@ -4769,7 +4821,11 @@
       "Status 'Enrolled'"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open the case",
+      "path": "/o/member/{member}"
+     }
     },
     "layout": {
      "col": 9,

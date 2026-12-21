@@ -163,7 +163,7 @@ export function SignDialog({ open, onClose, view, template, problems, cosign, fl
   };
   return (
     <Modal
-      open={open} onCancel={onClose} title="Sign this note" width={820} destroyOnHidden className="cln-sign-modal"
+      open={open} onCancel={onClose} title="Sign this note" width={820} destroyOnHidden centered className="cln-sign-modal"
       footer={[<Button key="back" onClick={onClose}>Keep editing</Button>, <Button key="sign" type="primary" loading={busy} disabled={!ready} onClick={() => void sign()}>{willCosign ? 'Sign and send for co-signature' : 'Sign and lock'}</Button>]}
     >
       <div className="cl-stack">

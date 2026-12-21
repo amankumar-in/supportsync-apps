@@ -6,7 +6,7 @@ export interface FieldDef {
   /** For a person field: only people with these roles are offered. */
   roles?: string[];
   key: string; label: string; type: FieldType; required?: boolean; picklist?: string; ref?: string; help?: string; placeholder?: string;
-  sensitive?: boolean; readOnly?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
+  sensitive?: boolean; readOnly?: boolean; ownControl?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
   visibleWhen?: { field: string; in: unknown[] }; custom?: boolean; searchable?: boolean; unique?: boolean;
 }
 export interface SectionDef { key: string; label: string; columns?: 1 | 2 | 3 | 4; fields: string[]; collapsed?: boolean }
@@ -18,7 +18,7 @@ export interface ObjectDef {
 }
 export interface PicklistOption { value: string; label: string; color?: string; active?: boolean; closed?: boolean }
 export interface Picklist { key: string; label: string; locked: boolean; options: PicklistOption[] }
-export interface Person { id: string; name: string; email: string; image: string | null; title: string | null; credentials: string | null; status: string; team_id: string | null; role: string }
+export interface Person { id: string; name: string; email: string; image: string | null; title: string | null; credentials: string | null; status: string; team_id: string | null; /** The role's name as the agency sees it. */ role: string; /** The role's fixed key; an agency's own role has its own key. */ role_key?: string; role_system?: boolean }
 export interface Meta {
   user: { id: string; name: string; email: string };
   agency: { id: string; name: string; slug: string; timezone: string; legal_name: string | null; npi: string | null; tax_id: string | null; phone: string | null; address: Record<string, string> | null; branding: { primaryColor?: string; logoUrl?: string; appName?: string }; settings: Record<string, unknown> };

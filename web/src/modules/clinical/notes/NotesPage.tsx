@@ -1,4 +1,5 @@
 // Notes work list: my drafts, co-signatures waiting for me, notes returned to me, unsigned notes by age, and every note with filters.
+import { agencyDay } from '../../../lib/format';
 import { PlusOutlined, SearchOutlined, TeamOutlined } from '@ant-design/icons';
 import { Alert, Button, DatePicker, Input, Segmented, Select, Table, Tabs, Typography } from 'antd';
 import dayjs from 'dayjs';
@@ -45,7 +46,7 @@ function AllNotes() {
         <PersonFilter placeholder="Written by anyone" value={authorId} onChange={(v) => { setAuthorId(v); setPage(1); }} />
         <Select className="cln-filter" mode="multiple" allowClear maxTagCount="responsive" placeholder="Any status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={[{ value: 'draft', label: 'Draft' }, { value: 'pending_cosign', label: 'Waiting for co-signature' }, { value: 'signed', label: 'Signed' }, { value: 'amended', label: 'Amended' }]} />
         <Select className="cln-filter-small" allowClear placeholder="Billable or not" aria-label="Billable" value={billable ?? undefined} onChange={(v) => { setBillable(v ?? null); setPage(1); }} options={[{ value: 'yes', label: 'Billable' }, { value: 'no', label: 'Not billable' }]} />
-        <DatePicker.RangePicker className="cln-filter-range" format="MM/DD/YYYY" aria-label="Date of service" value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(dates) => { setRange(dates?.[0] && dates[1] ? [dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD')] : null); setPage(1); }} presets={[{ label: 'Last 7 days', value: [dayjs().subtract(6, 'day'), dayjs()] }, { label: 'Last 30 days', value: [dayjs().subtract(29, 'day'), dayjs()] }, { label: 'This month', value: [dayjs().startOf('month'), dayjs()] }]} />
+        <DatePicker.RangePicker className="cln-filter-range" format="MM/DD/YYYY" aria-label="Date of service" value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(dates) => { setRange(dates?.[0] && dates[1] ? [dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD')] : null); setPage(1); }} presets={[{ label: 'Last 7 days', value: [agencyDay().subtract(6, 'day'), agencyDay()] }, { label: 'Last 30 days', value: [agencyDay().subtract(29, 'day'), agencyDay()] }, { label: 'This month', value: [agencyDay().startOf('month'), agencyDay()] }]} />
         {active ? <Button type="link" onClick={clear}>Clear filters</Button> : null}
       </div>
       {notes.error

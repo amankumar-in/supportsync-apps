@@ -1,7 +1,7 @@
 // Gates between the phases of docs/ehr-flow.md. The record itself refuses a step the flow has not earned, whichever
 // screen or route tries it (a stage bar click, a form, an import, the case engine). Each gate names what is missing
 // in plain words, so the person knows what to do next. The research's decision points: eligible? (p2 b_eligdec),
-// agreed and consent recorded? (p4 c_eng, d_sign or d_nosign), authorized? (p5 e_rec), then enrolled (p4 d_enroll).
+// agreed and consent recorded? (p4 c_eng, d_sign or d_nosign), then enrolled (p4 d_enroll). The authorization (p5) follows enrollment.
 import type { HookContext } from '../../platform/types.js';
 
 type Q = HookContext['query'];
@@ -26,17 +26,9 @@ export async function enrollmentGaps(query: Q, agencyId: string, episode: Record
   if (!latest) gaps.push('coverage has not been checked');
   else if (latest.active !== true) gaps.push(`the latest eligibility check (${latest.run_at}) says coverage is not active`);
   else if (new Date(`${on}T12:00:00Z`).getTime() - new Date(`${latest.run_at}T12:00:00Z`).getTime() > 30 * 86_400_000) gaps.push(`coverage was last checked on ${latest.run_at}, more than 30 days before`);
-  // Authorization, when the payer requires one before ECM services (p5).
-  if (episode.payer_id) {
-    const [payer] = await query<{ requires_auth_ecm: boolean | null; name: string }>(`select requires_auth_ecm, name from o_payer where id = $1`, [episode.payer_id]).catch(() => []);
-    if (payer?.requires_auth_ecm !== false) {
-      const auths = await query(
-        `select 1 from o_authorization where agency_id = $1 and deleted_at is null and coalesce(type, 'initial') <> 'outreach' and status in ('approved','partial')
-            and (episode_id = $2 or (episode_id is null and member_id = $3)) and (start_date is null or start_date <= $4::date) and (end_date is null or end_date >= $4::date) limit 1`,
-        [agencyId, episode.id ?? null, memberId, on]).catch(() => []);
-      if (!auths.length) gaps.push(`no approved ECM authorization${payer?.name ? ` from ${payer.name}` : ''} covers ${on}`);
-    }
-  }
+  // No authorization is asked for here. The flow enrolls on the first billable service (p4 d_enroll) and requests the
+  // services authorization afterwards (p5); the plan's own form allows services for up to 30 days after engagement
+  // before it. Charges for dates no authorization covers wait in billing, which is where that rule is kept.
   return gaps;
 }
 

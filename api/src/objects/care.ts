@@ -287,7 +287,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('program_id', 'Program', 'program', { required: true }), ref('payer_id', 'Payer', 'payer'), ref('site_id', 'Site', 'site'),
     ref('referral_id', 'Referral', 'referral'), ref('prior_episode_id', 'Earlier episode', 'episode'),
-    pick('stage', 'Stage', 'episode_stage', { required: true, default: 'referral' }), pick('engagement_status', 'Engagement status', 'engagement_status'), date('engagement_status_date', 'Engagement status date'),
+    pick('stage', 'Stage', 'episode_stage', { required: true, default: 'referral', ownControl: true }), pick('engagement_status', 'Engagement status', 'engagement_status'), date('engagement_status_date', 'Engagement status date'),
     multi('populations', 'ECM populations of focus', 'ecm_population'), pick('acuity', 'Acuity', 'priority'),
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('supervisor_id', 'Supervisor'),
     date('assigned_on', 'Assigned on'), date('outreach_started_on', 'Outreach started'), date('eligibility_verified_on', 'Eligibility verified on', { readOnly: true }), bool('hard_to_reach', 'Hard to reach', { help: 'Remote location, literacy barrier or other reason the plan’s higher attempt count applies. Homelessness, serious mental illness or substance use, and needing an interpreter count automatically.' }), num('outreach_in_person', 'In-person attempts', { readOnly: true }), num('outreach_attempts_required', 'Attempts required', { readOnly: true }), bool('outreach_minimum_met', 'Outreach minimum met', { readOnly: true }), date('enrolled_on', 'Enrolled on'), date('benefit_start', 'Benefit start'), date('benefit_end', 'Benefit end'),
@@ -299,6 +299,7 @@ defineObject({
     area('summary', 'Summary'),
     // Intake screening and the AB 133 answers, recorded by the workflow's steps (or here).
     date('exclusion_screened_on', 'Program and exclusion screening done'), bool('duplicative_program', 'Gets duplicative care management elsewhere'), text('duplicative_program_name', 'Which program'),
+    text('consent_status', 'ASCMI consent', { readOnly: true, help: 'Signed or declined, as recorded on the member’s consents.' }), date('consent_recorded_on', 'ASCMI consent recorded on', { readOnly: true }),
     bool('ab133_managed_care', 'AB 133: enrolled in a Medi-Cal managed care plan'), bool('ab133_bh_services', 'AB 133: receiving Medi-Cal behavioral health services'), bool('ab133_ji_prerelease', 'AB 133: qualifies for pre-release Medi-Cal benefits'),
   ],
   sections: [
@@ -321,6 +322,13 @@ defineObject({
       if (stage === 'closed' && !reason) throw badRequest('Choose the reason services ended before closing the episode.');
       if (stage === 'closed' && !(next.closed_on ?? existing?.closed_on)) next.closed_on = now().toISOString().slice(0, 10);
       if (existing?.stage === 'closed' && next.stage && next.stage !== 'closed') throw badRequest('A closed episode stays closed. Open a new episode linked to this one.');
+      // The stage follows the work. A person cannot push a case backwards, and a case is closed from its closing
+      // screen, where the reasons, the talk with the member and the handoff are recorded (docs/ehr-flow.md phase 14).
+      if (existing && !ctx.system && next.stage && next.stage !== existing.stage) {
+        const ORDER = ['referral', 'outreach', 'enrolled', 'closing', 'closed'];
+        if (next.stage === 'closing' || next.stage === 'closed') throw badRequest('A case is closed from “Close this case” on the case, where the reasons, the talk with the member and the handoff are recorded.');
+        if (ORDER.indexOf(String(next.stage)) < ORDER.indexOf(String(existing.stage))) throw badRequest(existing.stage === 'closing' ? 'To keep this case open, stop the closing on its closing screen.' : 'A case does not move back a stage. If it was moved by mistake, ask a supervisor to correct the record that moved it.');
+      }
       // Enrolled is earned, not clicked (docs/ehr-flow.md phase 4): agreement, the consent choice, active coverage and
       // the authorization must be on file, whichever screen or process asks for the change.
       // A case brought over already enrolled (an import or migration, saved by the system) is created as it is.
@@ -351,7 +359,9 @@ defineObject({
   listColumns: ['attempted_at', 'member_id', 'method', 'outcome', 'duration_minutes', 'staff_id', 'next_attempt_on'],
   defaultSort: { field: 'attempted_at', dir: 'desc' },
   hooks: {
-    beforeSave: (_ctx, next) => {
+    beforeSave: (ctx, next, existing) => {
+      // Meeting in person can be at the office, a home, a shelter or the street: a person says where, because the charge needs the place and it is never guessed.
+      if (!existing && !ctx.system && next.method === 'in_person' && !next.place_of_service) throw badRequest('Choose the place where you met the member. The charge for an in-person contact needs it.');
       // DHCS: a mass mailing, distribution email or bulk text is not an outreach attempt and never counts (BILL-045).
       if (next.method === 'mass') { next.billable = false; next.not_billable_reason = 'mass_communication_not_outreach'; }
       else if (next.billable === true) next.not_billable_reason = null;

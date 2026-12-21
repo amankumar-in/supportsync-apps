@@ -25,6 +25,8 @@ export interface FieldDef {
   sensitive?: boolean;
   /** Set by the system, not editable in forms. */
   readOnly?: boolean;
+  /** Changed from its own control (for example the stage path), so it is left out of the edit form. */
+  ownControl?: boolean;
   default?: unknown;
   unique?: boolean;
   searchable?: boolean;

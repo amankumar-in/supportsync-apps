@@ -39,6 +39,9 @@ describe('pricing a line', () => {
   it('multiplies the rate by units and bills the charge rate when one is set', () => {
     expect(priceLine({ rate: 25, basis: 'per_unit', units: 3 })).toEqual({ charge: 75, expected: 75, rateSet: true, encounterOnly: false });
     expect(priceLine({ rate: 25, chargeRate: 40, basis: 'per_unit', units: 3 })).toMatchObject({ charge: 120, expected: 75 });
+    // A one-time case rate per authorization: the first charge carries the money, later ones are reported as encounters.
+    expect(priceLine({ rate: 150, basis: 'case_rate_authorization', units: 2 })).toEqual({ charge: 150, expected: 150, rateSet: true, encounterOnly: false });
+    expect(priceLine({ rate: 150, basis: 'case_rate_authorization', units: 2, caseRateAlreadyCounted: true })).toEqual({ charge: 0, expected: 0, rateSet: true, encounterOnly: true });
     expect(priceLine({ rate: 300, basis: 'flat', units: 4 })).toMatchObject({ charge: 300, expected: 300 });
   });
 

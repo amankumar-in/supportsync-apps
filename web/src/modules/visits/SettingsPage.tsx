@@ -1,5 +1,6 @@
 // Admin › Video visits: what an agency can change about video visits without a code change. Laid out and saved the
 // same way as Admin › Scheduling rules: each change saves as it is made.
+import { agencyDay } from '../../lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, DatePicker, Segmented, Select, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
@@ -68,7 +69,7 @@ function Rules() {
         {approved ? <Alert type="success" showIcon title={`Approved by ${s.consentApprovedBy} on ${dayjs(s.consentApprovedOn).format('MMM D, YYYY')}. Members with no consent on file are shown this wording.`} /> : <Alert type="info" showIcon title="Not in use" description="No approved wording is recorded, so the join page does not ask for consent." />}
         <Row label="Consent wording" help="Changing the wording clears the approval: record the approval of the new wording below." htmlFor="vs-consent" top stack><SaveOnBlurInput id="vs-consent" key={`k-${lang}`} area rows={8} maxLength={4000} value={s.consentText[lang]} onSave={(text) => void save({ consentText: { ...s.consentText, [lang]: text } })} /></Row>
         <Row label="Approved by" help="The lawyer or officer who approved this exact wording." htmlFor="vs-by"><SaveOnBlurInput id="vs-by" maxLength={200} value={s.consentApprovedBy} onSave={(text) => void save({ consentApprovedBy: text.trim() || null })} /></Row>
-        <Row label="Approved on" htmlFor="vs-on"><DatePicker id="vs-on" value={s.consentApprovedOn ? dayjs(s.consentApprovedOn) : null} format="MMM D, YYYY" disabledDate={(d) => d.isAfter(dayjs(), 'day')} onChange={(d) => void save({ consentApprovedOn: d ? d.format('YYYY-MM-DD') : null })} /></Row>
+        <Row label="Approved on" htmlFor="vs-on"><DatePicker id="vs-on" value={s.consentApprovedOn ? dayjs(s.consentApprovedOn) : null} format="MMM D, YYYY" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} onChange={(d) => void save({ consentApprovedOn: d ? d.format('YYYY-MM-DD') : null })} /></Row>
       </Section>
       <Section title="How sound and picture travel" description="Set by SupportSync for the whole service, shown here so the agency can see it.">
         <Typography.Paragraph>{data.media.label}: encrypted, up to {data.media.maxParticipants} people in one visit. {data.media.carriesMedia ? 'A relay carries the encrypted sound and picture when two devices cannot reach each other directly.' : 'No server carries the sound or picture.'}</Typography.Paragraph>
