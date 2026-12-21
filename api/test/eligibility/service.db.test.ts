@@ -217,18 +217,16 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
 
   it('starts the monthly re-check once, at the start of the month only', async () => {
     const mine = async () => db.query<{ id: string; criteria: { month: string }; requested_by: string | null }>(`select id, criteria, requested_by from o_eligibility_batch where agency_id = $1 and kind = 'monthly'`, [ctx.agency.id]);
-    await service.runMonthlyRecheck(new Date('2027-01-20T20:00:00Z'), noSleep);
+    // Only this test's agency, and the batch is processed here and awaited, so the result never depends on timing.
+    const only = { agencyIds: [ctx.agency.id], start: false };
+    await service.runMonthlyRecheck(new Date('2027-01-20T20:00:00Z'), noSleep, only);
     expect(await mine()).toHaveLength(0);
-    await service.runMonthlyRecheck(new Date('2027-02-01T20:00:00Z'), noSleep);
-    await service.runMonthlyRecheck(new Date('2027-02-02T20:00:00Z'), noSleep);
+    await service.runMonthlyRecheck(new Date('2027-02-01T20:00:00Z'), noSleep, only);
+    await service.runMonthlyRecheck(new Date('2027-02-02T20:00:00Z'), noSleep, only);
     const batches = await mine();
     expect(batches).toHaveLength(1);
     expect(batches[0]).toMatchObject({ criteria: { month: '2027-02' }, requested_by: null });
-    for (let i = 0; i < 200; i += 1) {
-      const state = await engine.getRecord(ctx, 'eligibility_batch', batches[0]!.id, { system: true });
-      if (!['queued', 'running'].includes(String(state.status))) break;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+    await service.processBatch(ctx, batches[0]!.id, noSleep);
     const finished = await engine.getRecord(ctx, 'eligibility_batch', batches[0]!.id, { system: true });
     expect(Number(finished.done)).toBe(Number(finished.total));
     const automatic = await db.query<{ run_by: string | null; run_reason: string }>(`select run_by, run_reason from o_eligibility_check where batch_id = $1 limit 1`, [batches[0]!.id]);

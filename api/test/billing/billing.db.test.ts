@@ -160,7 +160,9 @@ describe.skipIf(!url)('billing with a database', () => {
     const attempt = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-05T17:30:00Z', method: 'phone', outcome: 'no_answer', duration_minutes: 5, staff_id: chwId, billable: true, place_of_service: '02' });
     const [row] = await sql(`select id from o_service_line where outreach_attempt_id = $1`, [attempt.id]);
     expect(await read('service_line', row!.id)).toMatchObject({ service_code: 'G9012', modifier_1: 'U8', modifier_2: 'GQ', units: 1, is_outreach: true, telehealth: true, service_date: '2026-11-05' });
-    const notBillable = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-06T17:30:00Z', method: 'mail', outcome: 'no_answer', staff_id: chwId, billable: false });
+    // An individual attempt marked as not counting needs a reason.
+    await expect(make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-06T17:00:00Z', method: 'mail', outcome: 'no_answer', staff_id: chwId, billable: false })).rejects.toThrow(/Say why/);
+    const notBillable = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-06T17:30:00Z', method: 'mail', outcome: 'no_answer', staff_id: chwId, billable: false, not_billable_reason: 'entered_in_error' });
     expect(await sql(`select id from o_service_line where outreach_attempt_id = $1`, [notBillable.id])).toEqual([]);
     const mass = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-06T18:30:00Z', method: 'mass', outcome: 'no_answer', staff_id: chwId });
     expect(await read('outreach_attempt', mass.id)).toMatchObject({ billable: false, not_billable_reason: 'mass_communication_not_outreach' });
