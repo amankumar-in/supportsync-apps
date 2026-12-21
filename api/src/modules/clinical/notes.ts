@@ -7,6 +7,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { agreedBy } from '../billing/lines.js';
 import { billingSettings } from '../billing/store.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -206,8 +207,8 @@ async function outreachAttempt(ctx: Ctx, note: Record<string, unknown>): Promise
   const billing = billingSettings(ctx);
   if (billing.billUnreachedAttempts || billing.outreachNoteTypes.includes(String(note.type ?? ''))) return true;
   if (!note.episode_id) return false;
-  const [episode] = await query<{ stage: string | null; enrolled_on: string | null }>(`select stage, enrolled_on::text from o_episode where id = $1 and agency_id = $2 and deleted_at is null`, [note.episode_id, ctx.agency.id]);
-  return Boolean(episode) && ['referral', 'outreach'].includes(String(episode!.stage)) && (!episode!.enrolled_on || episode!.enrolled_on > String(note.service_date ?? '').slice(0, 10));
+  const [episode] = await query<Record<string, unknown>>(`select stage, enrolled_on::text, engagement_status, engagement_status_date::text from o_episode where id = $1 and agency_id = $2 and deleted_at is null`, [note.episode_id, ctx.agency.id]);
+  return Boolean(episode) && !agreedBy(episode!, String(note.service_date ?? '').slice(0, 10));
 }
 
 export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: string | null; lateEntryReason?: string | null } = {}) {

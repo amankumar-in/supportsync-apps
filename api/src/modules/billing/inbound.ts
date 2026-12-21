@@ -48,6 +48,13 @@ async function apply999(ctx: Ctx, acks: Ack999[]) {
       if (!mine.length) { exceptions.push(`Transaction ${set.control} in group ${ack.groupControl} does not match a claim on record.`); continue; }
       for (const s of mine) {
         answered.add(s.id);
+        if (s.status === 'test') {
+          // Acknowledgment of a test file: kept on the submission, nothing else changes.
+          await update(ctx, 'claim_submission', s.id, { ack_999_at: now().toISOString(), ack_999_result: `Test file: ${set.statusText}`.slice(0, 250) });
+          if (s.batch_record_id) touched.add(s.batch_record_id);
+          results.push({ claimId: s.claim_id, setControl: set.control, accepted: set.accepted, message: `Test file: ${set.statusText}` });
+          continue;
+        }
         const errors = set.errors.map((e) => `${describe999Error(e)}${segmentContext(s.file_content, set.control, e.position)}`);
         const text = [set.statusText, ...set.reasons, ...errors].join(' ');
         await update(ctx, 'claim_submission', s.id, { ack_999_at: now().toISOString(), ack_999_result: set.statusText.slice(0, 250), status: set.accepted ? (s.status === 'accepted' ? 'accepted' : 'received') : 'rejected', errors: set.accepted && !errors.length ? s.errors ?? null : text.slice(0, 5000) });
@@ -71,7 +78,10 @@ async function apply999(ctx: Ctx, acks: Ack999[]) {
         results.push({ claimId: s.claim_id, setControl: s.set_control, accepted: false, message: ack.groupStatusText });
       }
     }
-    for (const batchId of touched) await update(ctx, 'billing_batch', batchId, { ack_999_result: `${ack.groupStatusText} (${ack.acceptedCount} of ${ack.received} accepted)`.slice(0, 250), status: ack.groupStatus === 'R' ? 'rejected' : 'acknowledged' });
+    for (const batchId of touched) {
+      const b = await get(ctx, 'billing_batch', batchId);
+      await update(ctx, 'billing_batch', batchId, { ack_999_result: `${b.status === 'test_sent' ? 'Test file: ' : ''}${ack.groupStatusText} (${ack.acceptedCount} of ${ack.received} accepted)`.slice(0, 250), status: b.status === 'test_sent' ? 'test_sent' : ack.groupStatus === 'R' ? 'rejected' : 'acknowledged' });
+    }
   }
   return { results, exceptions };
 }
@@ -84,6 +94,11 @@ async function apply277(ctx: Ctx, acks: Ack277[]) {
       const claim = (await rows(ctx, 'claim', 't.number = $2', [c.claimNumber], 'limit 1'))[0];
       if (!claim) { exceptions.push(`Claim number ${c.claimNumber || '(none)'} on this file does not match a claim on record. Nothing was changed for it.`); continue; }
       const submission = (await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.status <> 'drafted'`, [claim.id], 'order by t.sent_at desc nulls last, t.created_at desc limit 1'))[0];
+      if (submission?.status === 'test') {
+        await update(ctx, 'claim_submission', submission.id, { ack_277_at: now().toISOString(), ack_277_result: `Test file: ${c.accepted ? 'accepted for processing' : 'rejected'}`.slice(0, 250), errors: c.accepted ? null : c.summary.slice(0, 5000) });
+        results.push({ claimId: claim.id, claimNumber: claim.number, accepted: c.accepted, payerClaimNumber: null, codes: '', message: `Test file only: ${c.summary}` });
+        continue;
+      }
       const all = [...c.statuses, ...c.lines.flatMap((l) => l.statuses)];
       const codes = [...new Set(all.map((x) => `${x.category}:${x.status}${x.entity ? `:${x.entity}` : ''}`))].join(', ');
       if (submission) await update(ctx, 'claim_submission', submission.id, { ack_277_at: now().toISOString(), ack_277_result: (c.accepted ? 'Accepted for processing' : 'Rejected').slice(0, 250), status: c.accepted ? 'accepted' : 'rejected', errors: c.accepted ? submission.errors ?? null : c.summary.slice(0, 5000) });

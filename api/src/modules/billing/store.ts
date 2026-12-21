@@ -113,7 +113,26 @@ export async function nextControl(agencyId: string, key: string): Promise<number
   return Number(result[0]!.value);
 }
 
-export async function staffFacts(ctx: Ctx, userId: unknown): Promise<{ name: string; classification: string | null; npi: string | null; credentials: string | null; taxonomy: string | null } | null> {
+/** License types DHCS lists for clinical ECM staff (modifier U1). Matched on the credential's name, for example "LCSW license". */
+const CLINICAL_LICENSE = /\b(LCSW|LMFT|LPCC|LEP|PSYCHOLOGIST|PSY\.?\s?D|RN|LVN|NP|PA-?C?|PHYSICIAN|MD|DO|PHARM\.?D|ASW|AMFT|APCC)\b/i;
+
+export interface StaffFacts {
+  name: string; npi: string | null; credentials: string | null; taxonomy: string | null;
+  /** Clinical or non-clinical on the date asked about; null when it cannot be established. */
+  classification: string | null;
+  /** Where the classification came from: a license or certification on file, or the switch set by hand. */
+  source: 'license' | 'certification' | 'manual' | null;
+  /** Why the classification is not usable on the date (expired or unverified license), for the hold message. */
+  problem: string | null;
+}
+
+/**
+ * A staff member's facts for billing, as of a date of service. The staff type comes from their licenses and
+ * certifications in Workforce when any are on file: an active, verified license of a clinical type means clinical;
+ * a certification without a license means non-clinical; an expired or unverified license is a problem that holds
+ * the charge (BILL-049, BILL-050). With nothing on file it falls back to the switch set under Users and teams.
+ */
+export async function staffFacts(ctx: Ctx, userId: unknown, onDate?: string | null): Promise<StaffFacts | null> {
   if (typeof userId !== 'string' || !userId) return null;
   const found = await query<Row>(
     `select u.name, m.npi, m.credentials, m.preferences from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`,
@@ -123,7 +142,25 @@ export async function staffFacts(ctx: Ctx, userId: unknown): Promise<{ name: str
   if (!row) return null;
   const prefs = (row.preferences ?? {}) as Row;
   const cls = prefs.staff_classification;
-  return { name: row.name, classification: cls === 'clinical' || cls === 'non_clinical' ? cls : null, npi: row.npi ?? null, credentials: row.credentials ?? null, taxonomy: typeof prefs.taxonomy === 'string' ? prefs.taxonomy : null };
+  const manual = cls === 'clinical' || cls === 'non_clinical' ? String(cls) : null;
+  const base = { name: row.name, npi: row.npi ?? null, credentials: row.credentials ?? null, taxonomy: typeof prefs.taxonomy === 'string' ? prefs.taxonomy : null };
+  const day = onDate ?? today(ctx);
+  let creds: Row[] = [];
+  try {
+    creds = await query<Row>(`select name, type, issue_date::text as issue_date, expiry_date::text as expiry_date, verification_status from o_staff_credential where agency_id = $1 and deleted_at is null and user_id = $2 and type in ('professional_license', 'certification')`, [ctx.agency.id, userId]);
+  } catch { creds = []; }
+  if (!creds.length) return { ...base, classification: manual, source: manual ? 'manual' : null, problem: null };
+  const inForce = (c: Row) => (!c.issue_date || c.issue_date <= day) && (!c.expiry_date || c.expiry_date >= day);
+  const licenses = creds.filter((c) => c.type === 'professional_license' && CLINICAL_LICENSE.test(String(c.name ?? '')));
+  const goodLicense = licenses.find((c) => inForce(c) && c.verification_status === 'verified');
+  if (goodLicense) return { ...base, classification: 'clinical', source: 'license', problem: null };
+  const current = licenses.find(inForce);
+  if (current) return { ...base, classification: null, source: 'license', problem: `${base.name}’s ${current.name} has not been verified, so the staff type on ${day} cannot be confirmed.` };
+  const expired = licenses.find((c) => c.expiry_date && c.expiry_date < day);
+  const cert = creds.find((c) => c.type === 'certification' && inForce(c));
+  if (expired && !cert) return { ...base, classification: null, source: 'license', problem: `${base.name}’s ${expired.name} expired on ${expired.expiry_date}, before the date of service ${day}.` };
+  if (cert) return { ...base, classification: 'non_clinical', source: 'certification', problem: null };
+  return { ...base, classification: manual, source: manual ? 'manual' : null, problem: manual ? null : `${base.name} has no license or certification in force on ${day}.` };
 }
 
 export const need = <T>(value: T | null | undefined, what: string): T => { if (value === null || value === undefined) throw notFound(what); return value; };

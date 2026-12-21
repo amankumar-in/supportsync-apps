@@ -162,13 +162,12 @@ describe('claim checks before approval', () => {
     expect(scrubClaim(doc, facts({ route: 'paper' })).errors.map((e) => e.code)).not.toContain('billing_provider_zip9');
   });
 
-  it('holds more than 50 lines, a replacement without the original number, and unconfirmed terms as a warning', () => {
+  it('holds more than 50 lines, a replacement without the original number, and unconfirmed terms', () => {
     const doc = claimDoc({ frequency: '7' });
     doc.lines = Array.from({ length: 51 }, (_, i) => ({ ...doc.lines[0]!, lineNumber: i + 1, controlNumber: `CHG-${i}`, serviceDate: `2026-11-${String((i % 28) + 1).padStart(2, '0')}`, charge: 1 }));
     doc.totalCharge = 51;
     const result = scrubClaim(doc, facts({ termsConfirmed: false }));
-    expect(result.errors.map((e) => e.code)).toEqual(expect.arrayContaining(['too_many_lines', 'original_claim_number']));
-    expect(result.warnings.map((w) => w.code)).toContain('terms_not_confirmed');
+    expect(result.errors.map((e) => e.code)).toEqual(expect.arrayContaining(['too_many_lines', 'original_claim_number', 'terms_not_confirmed']));
   });
 });
 

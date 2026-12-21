@@ -290,7 +290,7 @@ defineObject({
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'),
     datetime('attempted_at', 'When', { required: true, default: '$now' }), pick('method', 'Method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true }),
     pick('place_of_service', 'Place', 'place_of_service'), num('duration_minutes', 'Minutes', { min: 0, max: 600 }), user('staff_id', 'Staff member', { default: '$me' }),
-    text('contact_used', 'Number or address used'), bool('billable', 'Counts toward billing'), area('comment', 'What happened'), date('next_attempt_on', 'Try again on'),
+    text('contact_used', 'Number or address used'), bool('billable', 'Counts toward billing', { default: true, help: 'Every individual attempt counts, reached or not (DHCS). A mass mailing, bulk text or group email never counts.' }), area('comment', 'What happened'), date('next_attempt_on', 'Try again on'),
     ref('corrects_id', 'Corrects attempt', 'outreach_attempt'),
   ],
   sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'next_attempt_on', 'comment', 'corrects_id'] }],

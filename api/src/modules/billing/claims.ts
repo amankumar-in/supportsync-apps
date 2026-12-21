@@ -9,7 +9,7 @@ import { scrubClaim, validNpi, type ScrubResult } from './claim-scrub.js';
 import { filingStatus, filingTerms } from './deadlines.js';
 import { build837P, validate837P, type Adjustment, type ClaimDoc, type ClaimLineDoc, type InterchangeOptions, type OtherPayerDoc, type RenderingProvider } from './edi837.js';
 import { cms1500, invoicePayload, portalWorksheet } from './forms.js';
-import { recheckLine, recomputeAuthorization } from './lines.js';
+import { recheckLine, recomputeAuthorization, repriceLine } from './lines.js';
 import { billingSettings, clockTime, create, find, get, isoDate, logBilling, modifiersOf, n, nextControl, round2, rows, sha256, staffFacts, today, update, type Row } from './store.js';
 import { transportFor } from './transports.js';
 
@@ -297,13 +297,26 @@ export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: 
   const clean: Row = {};
   for (const key of allowed) if (patch[key] !== undefined) clean[key] = patch[key];
   if (!Object.keys(clean).length) throw badRequest('Nothing to change.');
+  // Hand-entered units and prices are remembered, so a later check keeps them; a new code or units without a typed
+  // price is priced again from the contract (the old price never stays on new units).
+  const overrides = (Array.isArray(line.overrides) ? [...(line.overrides as Row[])] : []).filter((o) => {
+    const code = typeof o === 'string' ? o : String(o.code);
+    if (code === 'manual_price' && clean.charge === undefined && ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes'].some((k) => clean[k] !== undefined)) return false;
+    if (code === 'manual_units' && clean.minutes !== undefined && clean.units === undefined) return false;
+    return true;
+  });
+  const mark = (code: string) => { if (!overrides.some((o) => (typeof o === 'string' ? o : o.code) === code)) overrides.push({ code, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason }); };
+  if (clean.units !== undefined && clean.minutes === undefined) mark('manual_units');
+  if (clean.charge !== undefined) mark('manual_price');
+  clean.overrides = overrides;
   const charge = clean.charge !== undefined ? n(clean.charge) : n(line.charge);
   clean.balance = round2(charge - n(line.paid) - n(line.adjusted) - n(line.written_off));
   const saved = await update(ctx, 'service_line', lineId, clean, reason);
   if (!claim) return recheckLine(ctx, lineId);
+  const priced = clean.charge === undefined ? await repriceLine(ctx, lineId) : saved;
   await recomputeClaim(ctx, claim.id);
   await scrub(ctx, claim.id);
-  return saved;
+  return priced;
 }
 
 // ---------- Sending ----------
@@ -348,8 +361,9 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   if (ids.length > settings.claimsPerBatch) throw badRequest(`A batch holds at most ${settings.claimsPerBatch} claims.`);
   const claims: RecordRow[] = [];
   for (const id of ids) claims.push(await get(ctx, 'claim', id));
-  const key = input.idempotencyKey?.trim() || sha256(claims.map((c) => `${c.id}:${new Date(c.approved_at as string).toISOString()}`).sort().join('|'));
-  const existing = await rows(ctx, 'billing_batch', `t.idempotency_key = $2 and t.status <> 'failed'`, [key], 'limit 1');
+  const usageNow = settings.edi.usageIndicator === 'P' ? 'P' : 'T';
+  const key = input.idempotencyKey?.trim() || sha256(`${usageNow}|${claims.map((c) => `${c.id}:${new Date(c.approved_at as string).toISOString()}`).sort().join('|')}`);
+  const existing = await rows(ctx, 'billing_batch', `t.idempotency_key = $2 and t.status not in ('failed', 'test_sent')`, [key], 'limit 1');
   if (existing[0]) return get(ctx, 'billing_batch', existing[0].id);
   for (const c of claims) {
     if (c.status !== 'approved') throw badRequest(`Claim ${c.number} is not approved. Only approved claims that have not been sent can go in a batch.`);
@@ -390,9 +404,15 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   return get(ctx, 'billing_batch', batch.id);
 }
 
-async function markSent(ctx: Ctx, submissions: Row[], extra: Row = {}): Promise<void> {
+async function markSent(ctx: Ctx, submissions: Row[], extra: Row = {}, test = false): Promise<void> {
   const at = now().toISOString();
   for (const s of submissions) {
+    if (test) {
+      // A test file (ISA15 = T) is never a submission of the claim: the claim stays approved and free for a production batch.
+      await update(ctx, 'claim_submission', s.id, { status: 'test', sent_at: at, sent_by: ctx.user.id, ...extra });
+      await update(ctx, 'claim', s.claim_id, { batch_id: null }, 'Sent in a test file only; still waiting for a production submission');
+      continue;
+    }
     await update(ctx, 'claim_submission', s.id, { status: 'transmitted', sent_at: at, sent_by: ctx.user.id, ...extra });
     await update(ctx, 'claim', s.claim_id, { status: 'submitted', submitted_at: at, submitted_by: ctx.user.id });
   }
@@ -401,6 +421,7 @@ async function markSent(ctx: Ctx, submissions: Row[], extra: Row = {}): Promise<
 /** Sends a prepared batch, or records that a person uploaded it. The same file is never sent twice. */
 export async function transmitBatch(ctx: Ctx, batchId: string, input: { reference?: string } = {}): Promise<{ batch: RecordRow; results: Array<{ file: string; ok: boolean; message: string }> }> {
   const batch = await get(ctx, 'billing_batch', batchId);
+  if (batch.status === 'test_sent') throw conflict(`Batch ${batch.number} was a test file and was already sent. Prepare a new batch for production.`);
   if (batch.status === 'transmitted' || batch.status === 'acknowledged') throw conflict(`Batch ${batch.number} was already sent. To send a claim again, correct it and make a new batch.`);
   if (!['prepared', 'failed'].includes(String(batch.status)) || !batch.file_content) throw badRequest('This batch has no file to send.');
   const same = await rows(ctx, 'billing_batch', `t.file_sha256 = $2 and t.id <> $3 and t.status in ('transmitted', 'acknowledged')`, [batch.file_sha256, batchId], 'limit 1');
@@ -422,12 +443,12 @@ export async function transmitBatch(ctx: Ctx, batchId: string, input: { referenc
     for (const s of group) claimNumbers.push(String((await get(ctx, 'claim', s.claim_id)).number));
     const result = await transport.send({ name: first.file_name, text: first.file_content, sha256: first.file_sha256, claimNumbers }, { usage });
     results.push({ file: first.file_name, ok: result.ok, message: result.message });
-    if (result.ok) { await markSent(ctx, group, { transport_response: result.response ?? null, portal_confirmation: result.reference ?? input.reference ?? null }); lastReference = result.reference ?? lastReference; }
+    if (result.ok) { await markSent(ctx, group, { transport_response: result.response ?? null, portal_confirmation: result.reference ?? input.reference ?? null }, usage === 'T'); lastReference = result.reference ?? lastReference; }
     else { failed = result.message; for (const s of group) await update(ctx, 'claim_submission', s.id, { errors: result.message.slice(0, 5000), transport_response: result.response ?? null }); }
   }
   const anySent = results.some((r) => r.ok);
   const saved = await update(ctx, 'billing_batch', batchId, {
-    status: failed ? (anySent ? 'transmitted' : 'failed') : 'transmitted', error: failed ? failed.slice(0, 5000) : null, transport_reference: lastReference,
+    status: failed ? (anySent ? (usage === 'T' ? 'test_sent' : 'transmitted') : 'failed') : usage === 'T' ? 'test_sent' : 'transmitted', error: failed ? failed.slice(0, 5000) : null, transport_reference: lastReference,
     ...(anySent ? { sent_at: now().toISOString(), sent_by: ctx.user.id } : {}),
   });
   await logBilling(ctx, `Batch ${batch.number}: ${results.filter((r) => r.ok).length} of ${results.length} files sent by ${transport.label}`, 'billing_batch', batchId);
@@ -547,6 +568,34 @@ export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string): Pr
   });
   await recomputeClaim(ctx, claim.id);
   return (await scrub(ctx, claim.id)).claim;
+}
+
+/**
+ * Recalculates the stored "file by" date on charges and claims from the current filing rule of their contract (or
+ * payer), so lists, the deadline-risk tab and reports never keep a date from an older rule. Paid and written-off
+ * charges are left as they were.
+ */
+export async function refreshFilingDeadlines(ctx: Ctx, scope: { contractId?: string; payerId?: string } = {}): Promise<{ charges: number; claims: number }> {
+  const where = [`t.status not in ('paid', 'written_off', 'non_billable')`];
+  const params: unknown[] = [];
+  if (scope.contractId) { params.push(scope.contractId); where.push(`t.contract_id = $${params.length + 1}`); }
+  if (scope.payerId) { params.push(scope.payerId); where.push(`t.payer_id = $${params.length + 1}`); }
+  const lines = await rows(ctx, 'service_line', where.join(' and '), params);
+  const terms = new Map<string, ReturnType<typeof filingTerms>>();
+  const touchedClaims = new Set<string>();
+  let changedCharges = 0;
+  for (const l of lines) {
+    const key = `${l.contract_id ?? ''}|${l.payer_id ?? ''}`;
+    if (!terms.has(key)) terms.set(key, filingTerms(await raw(ctx, 'payer_contract', l.contract_id), await raw(ctx, 'payer', l.payer_id)));
+    const status = filingStatus(String(l.service_date).slice(0, 10), terms.get(key)!, today(ctx), billingSettings(ctx).filingWarnDays);
+    if ((isoDate(l.filing_deadline) ?? null) !== (status.deadline ?? null)) {
+      await update(ctx, 'service_line', l.id, { filing_deadline: status.deadline }, 'File-by date recalculated with the current filing rule');
+      changedCharges++;
+      if (l.claim_id) touchedClaims.add(String(l.claim_id));
+    }
+  }
+  for (const id of touchedClaims) await recomputeClaim(ctx, id);
+  return { charges: changedCharges, claims: touchedClaims.size };
 }
 
 // ---------- Splitting and combining a draft claim ----------

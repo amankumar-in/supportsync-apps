@@ -116,10 +116,19 @@ describe('charge checks and holds', () => {
     expect(past).toMatchObject({ status: 'held', holdReason: 'past_timely_filing' });
   });
 
-  it('warns, without holding, when contract terms are not confirmed or another coverage exists', () => {
-    const result = run((f) => { f.contract.terms_confirmed = false; f.coverage.otherCoverage = true; });
-    expect(result).toMatchObject({ status: 'ready', verdict: 'warn' });
-    expect(result.findings.map((x) => x.code).sort()).toEqual(['other_coverage', 'terms_not_confirmed']);
+  it('holds while contract terms are not confirmed, and only warns when another coverage exists', () => {
+    const held = run((f) => { f.contract.terms_confirmed = false; });
+    expect(held).toMatchObject({ status: 'held', holdReason: 'unit_rule_unconfirmed' });
+    const other = run((f) => { f.coverage.otherCoverage = true; });
+    expect(other).toMatchObject({ status: 'ready', verdict: 'warn' });
+    expect(other.findings.map((x) => x.code)).toEqual(['other_coverage']);
+  });
+
+  it('holds a charge when the staff member’s license was expired or unverified on the date of service', () => {
+    const held = run((f) => { f.staff = { source: 'license', problem: 'The LCSW license expired on 2026-10-01, before the date of service 2026-11-03.', classification: null }; });
+    expect(held).toMatchObject({ status: 'held', holdReason: 'staff_classification_unverified' });
+    const manual = run((f) => { f.staff = { source: 'manual', problem: null, classification: f.line.staff_classification }; });
+    expect(manual).toMatchObject({ status: 'ready', verdict: 'warn' });
   });
 
   it('lets a person accept a duplicate or overlap, and nothing else', () => {
