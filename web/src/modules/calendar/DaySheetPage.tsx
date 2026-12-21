@@ -1,11 +1,11 @@
 // The day sheet: everyone's appointments for a day, for the front desk and supervisors. Who has
 // arrived and how long they have waited, who is in session, who has not been seen yet, and one-click
 // check-in, start, complete, no-show, reschedule and cancel. Prints and downloads as a file.
-import { DownloadOutlined, LeftOutlined, PrinterOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
+import { DownloadOutlined, LeftOutlined, PrinterOutlined, ReloadOutlined, RightOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Empty, Input, Segmented, Select, Skeleton, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Empty, Input, Segmented, Select, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { API_URL } from '../../config';
 import { useMeta } from '../../lib/meta';
 import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
@@ -25,6 +25,7 @@ export function DaySheetPage() {
 function DaySheet() {
   const { tz, format, boot, staffById } = useCalContext();
   const { can } = useMeta();
+  const { message } = App.useApp();
   const [params, setParams] = useSearchParams();
   const today = todayIn(tz);
   const date: Day = isDay(params.get('date')) ? params.get('date')! : today;
@@ -46,6 +47,33 @@ function DaySheet() {
     queryFn: () => cal<Agenda>(`/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}`),
     enabled: Boolean(boot), refetchInterval: date === today ? 30_000 : false,
   });
+  // Coverage for the day's members: the latest answer for each, and one button that checks everyone booked that day.
+  interface Cover { check_id: string; status: string | null; active: boolean | null; headline: string | null; payer: string | null; for_date: string | null; same_month: boolean; checked_at: string | null; share_of_cost: number | null }
+  const cover = useQuery({
+    queryKey: ['cal', 'day-coverage', date],
+    queryFn: () => cal<{ can_see: boolean; can_check: boolean; members: Record<string, Cover>; batch: { id: string; status: string; total: number; done: number; failed_count: number; skipped_count: number } | null }>(`/api/calendar/day-coverage?date=${date}`),
+    enabled: Boolean(boot), refetchInterval: (q) => (['queued', 'running'].includes(q.state.data?.batch?.status ?? '') ? 2500 : false),
+  });
+  const checking = ['queued', 'running'].includes(cover.data?.batch?.status ?? '');
+  const [starting, setStarting] = useState(false);
+  const checkAll = async () => {
+    setStarting(true);
+    try { const r = await cal<{ members: number }>('/api/calendar/day-coverage', { json: { date } }); void message.info(`Checking coverage for ${r.members} member${r.members === 1 ? '' : 's'}. Each result shows on its appointment.`); await cover.refetch(); }
+    catch (e) { void message.error(errorText(e)); } finally { setStarting(false); }
+  };
+  const coverage = (e: CalEvent) => {
+    if (!e.member_id || e.kind !== 'appointment') return null;
+    const c = cover.data?.members[e.member_id];
+    if (!c) return <Typography.Text type="secondary">Not checked</Typography.Text>;
+    const tag = c.status === 'active' ? <Tag color="green" variant="filled">Active</Tag> : c.status === 'inactive' ? <Tag color="red" variant="filled">Not active</Tag> : <Tag color="orange" variant="filled">Not found</Tag>;
+    return (
+      <Space size={4} wrap>
+        <Tooltip title={[c.headline, c.payer, c.for_date ? `For ${longDate(c.for_date)}` : null].filter(Boolean).join(' · ')}><Link to={`/o/eligibility_check/${c.check_id}`}>{tag}</Link></Tooltip>
+        {(c.share_of_cost ?? 0) > 0 && <Tag color="gold" variant="outlined">Share of cost</Tag>}
+        {!c.same_month && <Typography.Text type="secondary" className="calf-wait">from {c.for_date?.slice(0, 7)}</Typography.Text>}
+      </Space>
+    );
+  };
   const day = data?.days[0];
   const all = useMemo(() => (day?.events ?? []).filter((e) => e.kind === 'appointment' || e.kind === 'event').sort((a, b) => a.start_at.localeCompare(b.start_at)), [day]);
   const counts = {
@@ -75,6 +103,7 @@ function DaySheet() {
     { title: 'Type', key: 'type', render: (_: unknown, e: CalEvent) => <EventType event={e} /> },
     ...(who !== 'me' && group === 'time' ? [{ title: 'With', key: 'staff', render: (_: unknown, e: CalEvent) => (e.staff_id ? <Space size={6}><StaffAvatar person={staffById.get(e.staff_id)} size={20} />{e._labels?.staff_id ?? staffById.get(e.staff_id)?.name}</Space> : null) }] : []),
     { title: 'Where', key: 'where', render: (_: unknown, e: CalEvent) => where(e) },
+    ...(cover.data?.can_see ? [{ title: 'Coverage', key: 'coverage', width: 170, render: (_: unknown, e: CalEvent) => coverage(e) }] : []),
     { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="calf-wait">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
     { title: '', key: 'actions', width: 170, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
   ];
@@ -100,6 +129,8 @@ function DaySheet() {
           options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'Everyone' }] : []), ...(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]}
         />
         <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={isFetching} onClick={() => { refresh(); void refetch(); }} />
+        {cover.data?.can_check && <Button icon={<SafetyCertificateOutlined />} loading={starting || checking} onClick={() => void checkAll()}>{checking ? `Checking coverage ${cover.data?.batch?.done ?? 0} of ${cover.data?.batch?.total ?? 0}` : 'Check coverage for the day'}</Button>}
+        {!checking && cover.data?.batch && (cover.data.batch.failed_count + cover.data.batch.skipped_count) > 0 && <Link to={`/eligibility?batch=${cover.data.batch.id}`}>{cover.data.batch.failed_count + cover.data.batch.skipped_count} could not be checked</Link>}
         <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>
         {can('data.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv`}>Download</Button>}
       </>}

@@ -431,6 +431,45 @@ export async function calendarRoutes(app: FastifyInstance) {
     const ref = eventRef(request, body.occurrence);
     return changeStatus(ctx, ref.id, body.action, { ...body, occurrence: ref.occurrence });
   });
+  // ----- Coverage for a day's appointments (the day sheet's column; module 05 runs the checks) -----
+  app.get('/api/calendar/day-coverage', async (request) => {
+    const ctx = await requireMember(request);
+    const q = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(request.query);
+    if (!ctx.can('eligibility_check.view')) return { can_see: false, can_check: false, members: {}, batch: null };
+    const tz = ctx.agency.timezone || 'America/Los_Angeles';
+    // The latest definite answer for each member booked that day, for that date of service (or the newest one before it).
+    const rows = await query<{ member_id: string; id: string; status: string | null; active: boolean | null; headline: string | null; payer: string | null; service_date: string | null; run_at: Date | null; share_of_cost: number | null }>(
+      `select distinct on (c.member_id) c.member_id, c.id, c.status, c.active, c.headline, p.short_name as payer, to_char(c.service_date, 'YYYY-MM-DD') as service_date, coalesce(c.run_at, c.created_at) as run_at, c.share_of_cost
+         from o_eligibility_check c left join o_payer p on p.id = c.payer_id
+        where c.agency_id = $1 and c.deleted_at is null and c.status in ('active', 'inactive', 'not_found') and c.service_date <= $2::date
+          and c.member_id in (select e.member_id from o_calendar_event e where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and e.member_id is not null and (e.start_at at time zone $3)::date = $2::date)
+        order by c.member_id, c.service_date desc, coalesce(c.run_at, c.created_at) desc`, [ctx.agency.id, q.date, tz]);
+    const [batch] = await query<{ id: string; status: string; total: number; done: number; failed_count: number; skipped_count: number }>(
+      `select id, status, total, done, failed_count, skipped_count from o_eligibility_batch where agency_id = $1 and deleted_at is null and criteria->>'day_sheet' = $2 order by created_at desc limit 1`, [ctx.agency.id, q.date]);
+    return {
+      can_see: true, can_check: ctx.can('eligibility.run'), batch: batch ?? null,
+      members: Object.fromEntries(rows.map((r) => [r.member_id, { check_id: r.id, status: r.status, active: r.active, headline: r.headline, payer: r.payer, for_date: r.service_date, same_month: (r.service_date ?? '').slice(0, 7) === q.date.slice(0, 7), checked_at: r.run_at?.toISOString() ?? null, share_of_cost: r.share_of_cost }])),
+    };
+  });
+  /** Starts one batch check for every member booked on a day, each for that date of service. */
+  app.post('/api/calendar/day-coverage', async (request, reply) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'eligibility.run');
+    const body = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(request.body);
+    const tz = ctx.agency.timezone || 'America/Los_Angeles';
+    const members = await query<{ member_id: string }>(
+      `select distinct e.member_id from o_calendar_event e where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and e.member_id is not null
+          and e.status not in ('cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'no_show') and (e.start_at at time zone $3)::date = $2::date`, [ctx.agency.id, body.date, tz]);
+    if (!members.length) throw badRequest('No member has an appointment on that day.');
+    const { createBatch, processBatch } = await import('../modules/eligibility/service.js');
+    // Made first, marked as this day's batch, then started, so the mark is never lost to the work that follows.
+    const batch = await createBatch(ctx, { kind: 'members', memberIds: members.map((m) => m.member_id), serviceDate: body.date, title: `Appointments on ${body.date}` }, { start: false });
+    await query(`update o_eligibility_batch set criteria = coalesce(criteria, '{}'::jsonb) || jsonb_build_object('day_sheet', $2::text) where id = $1`, [batch.id, body.date]);
+    setImmediate(() => { void processBatch(ctx, batch.id); });
+    reply.code(202);
+    return { batch: { id: batch.id, status: batch.status, total: batch.total, done: batch.done }, members: members.length };
+  });
+
   // ----- The room board: where members who have arrived are -----
   app.get('/api/calendar/board', async (request) => {
     const ctx = await requireMember(request);
