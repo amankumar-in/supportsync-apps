@@ -87,9 +87,28 @@ export async function messagingRoutes(app: FastifyInstance) {
       assigneeId: z.string().nullable().optional(), category: z.string().nullable().optional(), priority: z.string().optional(), sensitive: z.boolean().optional(), tags: z.array(z.string().max(40)).optional(), message: sendSchema.optional(),
     }).parse(request.body);
     const thread = await svc.createThread(ctx, body);
-    const result = body.message ? await svc.sendMessage(ctx, thread.id, body.message) : null;
+    // Files attached while composing belong to the new conversation from now on.
+    const files = (body.message?.attachments ?? []).map((a) => a.id);
+    if (files.length) await query(`update attachment set record_id = $1 where agency_id = $2 and object = 'conversation' and record_id is null and uploaded_by = $3 and id = any($4::uuid[])`, [thread.id, ctx.agency.id, ctx.user.id, files]);
+    // A first message the rules refuse leaves no empty conversation behind: the person sees why and can change it.
+    const discard = () => query(`update o_conversation set deleted_at = $2 where id = $1`, [thread.id, now()]);
+    let result: Awaited<ReturnType<typeof svc.sendMessage>> | null = null;
+    try { result = body.message ? await svc.sendMessage(ctx, thread.id, body.message) : null; }
+    catch (error) { await discard(); throw error; }
+    if (result?.outcome === 'blocked') {
+      await discard();
+      reply.code(200);
+      return { id: null, result };
+    }
     reply.code(201);
     return { id: thread.id, result };
+  });
+
+  /** For a new message (Front-style compose): which channels can reach this person right now, and why not. */
+  app.post('/api/messaging/compose/options', async (request) => {
+    const ctx = await requireMember(request);
+    const { person } = z.object({ person: personRef }).parse(request.body);
+    return svc.composeOptions(ctx, person);
   });
 
   app.get<{ Params: { id: string } }>('/api/messaging/threads/:id', async (request) => {
@@ -369,9 +388,11 @@ export async function messagingRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/api/messaging/files/:id', async (request, reply) => {
     const ctx = await requireMember(request);
-    const [row] = await query<{ name: string; mime: string; storage_key: string; object: string | null; record_id: string | null }>(`select name, mime, storage_key, object, record_id from attachment where id = $1 and agency_id = $2 and deleted_at is null and category = 'message'`, [request.params.id, ctx.agency.id]);
+    const [row] = await query<{ name: string; mime: string; storage_key: string; object: string | null; record_id: string | null; uploaded_by: string | null }>(`select name, mime, storage_key, object, record_id, uploaded_by from attachment where id = $1 and agency_id = $2 and deleted_at is null and category = 'message'`, [request.params.id, ctx.agency.id]);
     if (!row || !row.storage_key.startsWith('messaging')) throw notFound('File');
     if (row.object === 'conversation' && row.record_id) await svc.threadFor(ctx, row.record_id);
+    // A file attached to a message not sent yet is only for the person who attached it.
+    else if (!row.record_id && row.uploaded_by !== ctx.user.id) throw notFound('File');
     else if (row.object === 'chat_channel' && row.record_id) await chat.channelFor(ctx, row.record_id);
     const full = path.resolve(env.UPLOAD_DIR, row.storage_key);
     if (!full.startsWith(path.resolve(env.UPLOAD_DIR)) || !(await stat(full).catch(() => null))) throw notFound('File');

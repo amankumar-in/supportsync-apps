@@ -1,50 +1,12 @@
-// Dialogs opened from the inbox: start a conversation, snooze, merge, link, make a task, and the shortcut list.
+// Dialogs opened from the inbox: snooze, merge, link, make a task, and the shortcut list.
 import { useQuery } from '@tanstack/react-query';
-import { App, Alert, Button, DatePicker, Form, Input, List, Modal, Radio, Select, Space, Switch, Typography } from 'antd';
+import { App, Alert, Button, DatePicker, Form, Input, List, Modal, Select, Space, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform/FieldInput';
-import { PersonPicker, type PersonChoice } from './Bits';
-import { type Bootstrap, errorText, shortWhen, type Thread } from './data';
-
-export function NewConversation({ open, onClose, onCreated, boot, preset }: { open: boolean; onClose: () => void; onCreated: (id: string) => void; boot?: Bootstrap; preset?: PersonChoice | null }) {
-  const { message } = App.useApp();
-  const [form] = Form.useForm();
-  const [saving, setSaving] = useState(false);
-  const who = Form.useWatch('who', form) as 'person' | 'address' | undefined;
-  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ who: 'person', person: preset ?? null, priority: 'normal' }); } }, [open, preset, form]);
-  const save = async (v: { who: string; person?: PersonChoice | null; address?: string; subject?: string; queueId?: string; category?: string; priority?: string; sensitive?: boolean; assignToMe?: boolean }) => {
-    setSaving(true);
-    try {
-      const person = v.who === 'address' ? { address: v.address } : v.person ? { object: v.person.object, id: v.person.id } : null;
-      if (!person) { message.error('Choose who the conversation is with.'); return; }
-      const r = await api<{ id: string }>('/api/messaging/threads', { json: { person, subject: v.subject || undefined, queueId: v.queueId ?? null, category: v.category ?? null, priority: v.priority, sensitive: v.sensitive === true } });
-      onCreated(r.id);
-      onClose();
-    } catch (e) { message.error(errorText(e, 'Could not start the conversation.')); } finally { setSaving(false); }
-  };
-  return (
-    <Modal title="New conversation" open={open} onCancel={onClose} okText="Start conversation" confirmLoading={saving} onOk={() => form.submit()} destroyOnHidden>
-      <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
-        <Form.Item name="who" label="Who is it with?">
-          <Radio.Group options={[{ value: 'person', label: 'Someone with a record' }, { value: 'address', label: 'A phone number or email' }]} />
-        </Form.Item>
-        {who === 'address'
-          ? <Form.Item name="address" label="Phone number or email" rules={[{ required: true, message: 'Enter a phone number or an email address.' }]} extra="Texts and email to someone without a record are not allowed. Link the conversation to a record before replying."><Input placeholder="(805) 555-0142 or name@example.org" /></Form.Item>
-          : <Form.Item name="person" label="Member, helper, contact or lead" rules={[{ required: true, message: 'Choose a person.' }]}><PersonPicker autoFocus /></Form.Item>}
-        <Form.Item name="subject" label="Subject" extra="Staff see this in the inbox. The person does not."><Input maxLength={200} placeholder="For example: Ride to Tuesday’s appointment" /></Form.Item>
-        <Space size="middle" wrap className="msg-form-row">
-          <Form.Item name="queueId" label="Team inbox"><Select allowClear placeholder="None" className="msg-form-select" options={(boot?.queues ?? []).filter((q) => q.active !== false).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
-          <Form.Item name="category" label="Category"><PicklistInput picklist="conversation_category" /></Form.Item>
-          <Form.Item name="priority" label="Priority"><PicklistInput picklist="priority" /></Form.Item>
-        </Space>
-        <Form.Item name="sensitive" label="Sensitive" valuePropName="checked" extra="Hides the preview in lists. Texts and email can only say “Please call us”."><Switch /></Form.Item>
-      </Form>
-    </Modal>
-  );
-}
+import { errorText, shortWhen, type Thread } from './data';
 
 const snoozeChoices = (): Array<{ label: string; at: Dayjs }> => {
   const now = dayjs();

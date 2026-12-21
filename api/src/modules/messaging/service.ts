@@ -425,6 +425,23 @@ async function linkName(ctx: Ctx, object: string, id: string): Promise<string> {
   return String((record as Record<string, unknown>)._name ?? record.number ?? 'Record');
 }
 
+/** Channel choices for a message to someone before any conversation exists (the compose window). */
+export async function composeOptions(ctx: Ctx, input: { object?: string; id?: string; address?: string; name?: string }) {
+  if (!ctx.can('conversation.create')) throw forbidden('Your role cannot start conversations.');
+  if (input.object && input.id) {
+    const person = await loadPerson(ctx.agency.id, input.object, input.id);
+    if (!person) throw notFound('Person');
+    await getRecord(ctx, person.object, person.id);
+    const participant = { ref_object: person.object, ref_id: person.id } as unknown as ParticipantRow;
+    return channelOptions(ctx.agency, null as unknown as ThreadRow, participant);
+  }
+  const address = String(input.address ?? '').trim();
+  if (!address) throw badRequest('Choose who the message is for.');
+  const email = address.includes('@');
+  const participant = { kind: 'external', name: input.name ?? null, phone: email ? null : normalizeAddress('sms', address), email: email ? normalizeAddress('email', address) : null } as unknown as ParticipantRow;
+  return channelOptions(ctx.agency, null as unknown as ThreadRow, participant);
+}
+
 export async function createThread(ctx: Ctx, input: NewThread): Promise<ThreadRow> {
   if (!ctx.can('conversation.create')) throw forbidden('Your role cannot start conversations.');
   const person = input.person?.object && input.person.id ? await loadPerson(ctx.agency.id, input.person.object, input.person.id) : null;

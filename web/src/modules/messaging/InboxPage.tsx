@@ -12,7 +12,8 @@ import { initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { channelIcon, SlaTag } from './Bits';
 import { Conversation, type ConversationHandle } from './Conversation';
-import { NewConversation, ShortcutsDialog, SnoozeDialog } from './Dialogs';
+import { ComposeWindow } from './ComposeWindow';
+import { ShortcutsDialog, SnoozeDialog } from './Dialogs';
 import { errorText, shortWhen, type Thread, useBootstrap, useRefreshMessaging, type View, VIEW_LABELS } from './data';
 import '../../styles/messaging.css';
 
@@ -152,7 +153,7 @@ export function InboxPage() {
 
   const views = (
     <nav className="msg-views" aria-label="Inbox views">
-      {can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} block onClick={() => setDialog('new')} className="msg-new">New conversation</Button>}
+      {can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} block onClick={() => setDialog('new')} className="msg-new">New message</Button>}
       <ul className="msg-view-list">
         {VIEW_ORDER.map((v) => (
           <li key={v}><button type="button" className={`msg-view ${v === view ? 'msg-view-active' : ''}`} onClick={() => setView(v)} aria-current={v === view ? 'page' : undefined}>
@@ -195,7 +196,7 @@ export function InboxPage() {
             {!wide && (
               <div className="msg-list-top">
                 <Select<View> value={view} onChange={setView} className="msg-view-select" aria-label="View" options={VIEW_ORDER.map((v) => ({ value: v, label: `${VIEW_LABELS[v]}${counts && counts[v] > 0 && v !== 'closed' && v !== 'all' ? ` (${counts[v]})` : ''}` }))} />
-                {can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>{phone ? 'New' : 'New conversation'}</Button>}
+                {can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>{phone ? 'New' : 'New message'}</Button>}
                 <Dropdown trigger={['click']} menu={{ items: [{ key: '/messages/templates', label: <Link to="/messages/templates">Templates</Link> }, { key: '/messages/broadcasts', label: <Link to="/messages/broadcasts">Broadcasts</Link> }, { key: '/chat', label: <Link to="/chat">Staff chat</Link> }] }}><Button aria-label="More">More</Button></Dropdown>
               </div>
             )}
@@ -230,7 +231,7 @@ export function InboxPage() {
       {showConversation && boot ? <Conversation ref={conversation} key={openId} id={openId!} boot={boot} onBack={phone || !wide ? () => open(null) : undefined} onChanged={() => void list.refetch()} />
         : !phone && <section className="msg-conversation msg-conversation-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span>Choose a conversation to read it.<br />Press <kbd className="ss-kbd">?</kbd> for keyboard shortcuts.</span>} /></section>}
 
-      <NewConversation open={dialog === 'new'} onClose={() => setDialog(null)} boot={boot} onCreated={(id) => { void refresh(); open(id); }} />
+      <ComposeWindow open={dialog === 'new'} onClose={() => setDialog(null)} boot={boot} onSent={(id) => { void refresh(); open(id); }} />
       <ShortcutsDialog open={dialog === 'help'} onClose={() => setDialog(null)} />
       <SnoozeDialog open={dialog === 'snooze'} onClose={() => setDialog(null)} onPick={(iso) => bulk({ snoozedUntil: iso }, 'Snoozed')} />
     </div>

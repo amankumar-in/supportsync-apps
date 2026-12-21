@@ -11,7 +11,7 @@ import type { ObjectDef, RecordRow } from '../../lib/types';
 import { ChannelTag, SlaTag } from './Bits';
 import { Conversation } from './Conversation';
 import { ContactPermissions, useCommunicationLog } from './Details';
-import { NewConversation } from './Dialogs';
+import { ComposeWindow } from './ComposeWindow';
 import { MESSAGE_STATUS, shortWhen, STATUS_LABELS, type Thread, useBootstrap, useRefreshMessaging } from './data';
 import '../../styles/messaging.css';
 
@@ -91,7 +91,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
       <Drawer open={Boolean(openId)} onClose={() => { setOpenId(null); void list.refetch(); }} size="large" title={null} closable={false} className="msg-thread-drawer" destroyOnHidden width={screens.md ? 720 : '100%'}>
         {openId && boot && <Conversation id={openId} boot={boot} embedded onBack={() => { setOpenId(null); void list.refetch(); }} onChanged={() => void list.refetch()} />}
       </Drawer>
-      <NewConversation open={starting} onClose={() => setStarting(false)} boot={boot} preset={isPerson ? { object: def.key, id: record.id, name } : null} onCreated={(id) => { void list.refetch(); setOpenId(id); }} />
+      <ComposeWindow open={starting} onClose={() => setStarting(false)} boot={boot} preset={isPerson ? { object: def.key, id: record.id, name } : null} onSent={(id) => { void list.refetch(); setOpenId(id); }} />
     </div>
   );
 }
