@@ -3,7 +3,7 @@
 import { CopyOutlined, DownloadOutlined, PrinterOutlined, SendOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Input, Modal, Select, Tabs, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
-import { formatDate, formatPhone } from '../../lib/format';
+import { agencyToday, formatDate, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { LETTER_KINDS, letterTemplate, MERGE_FIELDS, mergeLetter, serviceDates, type LetterFacts, type LetterKind } from './followUpData';
 import { codeText, copyText, label, money, saveText } from './shared';
@@ -37,7 +37,7 @@ export function useLetterFacts(item: WorkItem, detail: ClaimDetail | undefined):
       claimNumber: claim?.number ?? label(item, 'claim_id', ''), payerClaimNumber: claim?.payer_claim_number ?? line?.payer_claim_number ?? '', serviceDates: serviceDates(claim, line),
       codes: charge ? codeText(charge) : line ? codeText(line) : (detail?.lines ?? []).map((l) => codeText(l)).filter((v, i, all) => all.indexOf(v) === i).join(', '),
       billed: line?.billed != null ? money(line.billed) : charge?.charge != null ? money(charge.charge) : claim ? money(claim.total_charge) : '', paid: line?.paid != null ? money(line.paid) : claim ? money(claim.total_paid) : '',
-      amount: item.amount != null ? money(item.amount) : '', reasonCodes: item.payer_reason_codes ?? '', reasonText: item.payer_reason_text ?? '', remittanceDate: formatDate(claim?.paid_on ?? item.received_on), today: formatDate(new Date().toISOString()),
+      amount: item.amount != null ? money(item.amount) : '', reasonCodes: item.payer_reason_codes ?? '', reasonText: item.payer_reason_text ?? '', remittanceDate: formatDate(claim?.paid_on ?? item.received_on), today: formatDate(agencyToday()),
     };
   }, [item, detail, meta]);
 }

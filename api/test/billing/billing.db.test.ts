@@ -935,6 +935,27 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(await denials.saveNoticeChecklist(ctx, other.id, ['claim_number'])).toMatchObject({ notice_approved_by: null });
   });
 
+  it('rebills many claims in one action, each row on its own: corrected, fixed after rejection, void, and a row that cannot be done', async () => {
+    const a = await sentClaim(); const b = await sentClaim(); const c = await sentClaim();
+    // The payer's number for the first claim comes from its remittance; the second has none yet.
+    await sql(`update o_claim set payer_claim_number = 'PCN-RB-A' where id = $1`, [a.claimId]);
+    const results = await claims.rebillMany(approver, [
+      { claimId: a.claimId, type: 'corrected', sendBy: 'paper' },
+      { claimId: b.claimId, type: 'corrected' },
+      { claimId: b.claimId, type: 'resend' },
+      { claimId: c.claimId, type: 'void', payerClaimNumber: 'PCN-RB-C' },
+    ], 'ZZTEST: the place of service was wrong on these');
+    expect(results.map((r) => r.ok)).toEqual([true, false, false, true]);
+    expect(results[1]!.message).toContain('Enter the payer’s claim number');
+    expect(results[2]!.message).toContain('Only an approved claim that has not been sent, or a rejected claim');
+    const replacement = await read('claim', results[0]!.newClaimId);
+    expect(replacement).toMatchObject({ frequency: '7', original_claim_id: a.claimId, status: 'draft', send_by: 'paper' });
+    expect(await read('claim', a.claimId)).toMatchObject({ status: 'superseded' });
+    expect(await read('claim', b.claimId)).toMatchObject({ status: 'submitted' });
+    expect(await read('claim', c.claimId)).toMatchObject({ payer_claim_number: 'PCN-RB-C' });
+    expect(await read('claim', results[3]!.newClaimId)).toMatchObject({ frequency: '8', original_claim_id: c.claimId });
+  });
+
   it('needs two people for refunds and overpayment returns, and for turning on the single-person exception', async () => {
     const changes = await import('../../src/modules/billing/changes.js');
     const s = await sentClaim();

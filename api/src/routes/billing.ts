@@ -235,6 +235,12 @@ export async function billingRoutes(app: FastifyInstance) {
     return { claim: await claims.replaceClaim(ctx, params(request), z.object({ reason }).parse(request.body).reason) };
   });
 
+  app.post('/api/billing/claims/rebill', async (request) => {
+    const ctx = await member(request, 'billing.submit');
+    const body = z.object({ reason, rows: z.array(z.object({ claimId: id, type: z.enum(['corrected', 'resend', 'void', 'next_payer']), payerClaimNumber: z.string().trim().max(50).nullable().optional(), sendBy: z.enum(['edi_837p', 'paper', 'portal']).nullable().optional() })).min(1).max(200) }).parse(request.body);
+    return { results: await claims.rebillMany(ctx, body.rows, body.reason) };
+  });
+
   app.post<{ Params: { id: string } }>('/api/billing/claims/:id/void', async (request) => {
     const ctx = await member(request, 'billing.submit');
     return claims.voidClaim(ctx, params(request), z.object({ reason }).parse(request.body).reason);

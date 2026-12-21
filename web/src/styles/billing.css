@@ -377,3 +377,28 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-ovp-step h5 { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .bl-ovp-checks { display: grid; gap: 6px; }
 .bl-ovp-step > .ant-btn, .bl-ovp-step form > .ant-btn { justify-self: start; }
+
+/* The dispute or appeal packet: tools on screen, sheets for print. */
+.bl-packet { display: grid; gap: 24px; }
+.bl-packet-tools { display: grid; gap: 12px; max-width: 860px; }
+.bl-packet-sheet { background: #fff; color: #111; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 32px; max-width: 860px; display: grid; gap: 32px; }
+.bl-packet-page { display: grid; gap: 12px; }
+.bl-packet-page h1 { font-size: 22px; margin: 0; }
+.bl-packet-page h2 { font-size: 16px; margin: 0; }
+.bl-packet-letter { white-space: pre-wrap; font: inherit; margin: 0; }
+.bl-packet-sign { display: grid; grid-template-columns: 2fr 1fr; gap: 32px; margin-block-start: 40px; }
+.bl-packet-sign span { border-block-start: 1px solid #111; padding-block-start: 4px; font-size: 12px; }
+.bl-packet-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bl-packet-table th, .bl-packet-table td { border: 1px solid #bbb; padding: 6px 8px; text-align: start; vertical-align: top; }
+@media print {
+  .bl-no-print, .bl-packet-tools { display: none !important; }
+  .bl-packet-sheet { border: 0; padding: 0; max-width: none; }
+  .bl-packet-page { break-after: page; }
+  .bl-packet-page:last-child { break-after: auto; }
+}
+
+/* Rebill dialog. */
+.bl-rebill-kind { min-width: 160px; }
+.bl-rebill-number { min-width: 130px; }
+.bl-rebill-send { min-width: 120px; }
+.bl-rebill { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }

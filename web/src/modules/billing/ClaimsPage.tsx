@@ -1,5 +1,5 @@
 // Claims: every claim by where it is in its life, with search, filters, bulk check, approve and batch, and export.
-import { CheckOutlined, CheckSquareOutlined, DownloadOutlined, PrinterOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined, SendOutlined, TagsOutlined } from '@ant-design/icons';
+import { CheckOutlined, CheckSquareOutlined, DownloadOutlined, PrinterOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined, SendOutlined, TagsOutlined, RedoOutlined } from '@ant-design/icons';
 import { Alert, App, Badge, Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Select, Space, Switch, Table, Tabs, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -13,6 +13,7 @@ import { ApproveModal, ClaimTagList, ClaimTags, ScrubTag } from './claimShared';
 import { billingPost, listAll, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { AgeTag, BillingPage, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, FilterFold, NothingHere, paths, saveCsv, usePhone, usePickLabel } from './shared';
 import type { Batch, Claim } from './types';
+import { RebillModal } from './Rebill';
 
 type Show = 'draft' | 'approved' | 'submitted' | 'rejected' | 'no_response' | 'adjudicated' | 'balance' | 'closed' | 'all';
 const SHOWS: Show[] = ['draft', 'approved', 'submitted', 'rejected', 'no_response', 'adjudicated', 'balance', 'closed', 'all'];
@@ -69,6 +70,7 @@ export function ClaimsPage() {
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [approving, setApproving] = useState<Claim[] | null>(null);
+  const [rebilling, setRebilling] = useState<Claim[] | null>(null);
   const canView = can('claim.view');
   const canSubmit = can('billing.submit');
   const canEdit = can('claim.edit');
@@ -253,6 +255,7 @@ export function ClaimsPage() {
             {canSubmit && <Button icon={<CheckOutlined />} disabled={!drafts.length} onClick={() => setApproving(drafts)}>Approve{drafts.length !== selected.length ? ` ${drafts.length} drafts` : ''}</Button>}
             <Button icon={<SearchOutlined />} disabled={!chosen.some((c) => ['submitted', 'accepted', 'adjudicated', 'rejected'].includes(c.status))} loading={busy === 'status'} onClick={() => void askStatus(chosen.filter((c) => ['submitted', 'accepted', 'adjudicated', 'rejected'].includes(c.status)))}>Ask the payer for status</Button>
             {canSubmit && <Button type="primary" icon={<SendOutlined />} disabled={!approved.length} loading={busy === 'batch'} onClick={() => void makeBatches(approved)}>Prepare {approved.length > 1 && new Set(approved.map((c) => c.payer_id)).size > 1 ? 'batches (one per payer)' : 'a batch'}</Button>}
+            {canSubmit && <Button icon={<RedoOutlined />} disabled={!chosen.some((c) => !['draft', 'voided', 'superseded'].includes(c.status))} onClick={() => setRebilling(chosen.filter((c) => !['draft', 'voided', 'superseded'].includes(c.status)))}>Rebill</Button>}
             {canEdit && (
               <Dropdown trigger={['click']} menu={{ items: [
                 ...(picklist('claim_tag')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ key: `add:${o.value}`, label: `Add tag: ${o.label}`, onClick: () => void tagMany(chosen, [o.value], []) })),
@@ -295,6 +298,7 @@ export function ClaimsPage() {
         />
       )}
       <ApproveModal claims={approving} onClose={() => setApproving(null)} onDone={() => setSelected([])} />
+      <RebillModal claims={rebilling} onClose={() => setRebilling(null)} onDone={() => setSelected([])} />
     </BillingPage>
   );
 }

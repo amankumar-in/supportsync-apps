@@ -203,6 +203,8 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
 
 async function routeOf(ctx: Ctx, claim: Row): Promise<'edi_837p' | 'portal' | 'invoice' | 'paper'> {
   if (claim.form === 'invoice') return 'invoice';
+  // One claim can go another way than the payer's usual route, when a person set it (for example a corrected claim on paper).
+  if (['edi_837p', 'portal', 'invoice', 'paper'].includes(String(claim.send_by))) return claim.send_by as 'edi_837p';
   const payer = await raw(ctx, 'payer', claim.payer_id);
   return (['edi_837p', 'portal', 'invoice', 'paper'].includes(payer?.claim_route) ? payer!.claim_route : 'edi_837p') as 'edi_837p';
 }
@@ -379,6 +381,7 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   for (const c of claims) {
     if (c.status !== 'approved') throw badRequest(`Claim ${c.number} is not approved. Only approved claims that have not been sent can go in a batch.`);
     if (c.form === 'invoice') throw badRequest(`Claim ${c.number} is an invoice, not an electronic claim.`);
+    if (c.send_by && c.send_by !== 'edi_837p') throw badRequest(`Claim ${c.number} is set to go ${c.send_by === 'paper' ? 'on paper' : c.send_by === 'portal' ? 'through the payer’s portal' : 'as an invoice'}, not in an electronic file. Print or enter it from the claim, then record that it was sent.`);
     if (c.frequency === '7' || c.frequency === '8') {
       const p = await raw(ctx, 'payer', c.payer_id);
       // BILL-125: a correction goes electronically only when the payer's route says it accepts electronic replacements.
@@ -531,6 +534,52 @@ export async function replaceClaim(ctx: Ctx, claimId: string, reason: string): P
   await noteCorrection(ctx, replacement, 'started');
   await recomputeClaim(ctx, replacement.id);
   return (await scrub(ctx, replacement.id)).claim;
+}
+
+export interface RebillRow { claimId: string; type: 'corrected' | 'resend' | 'void' | 'next_payer'; payerClaimNumber?: string | null; /** How the new claim will go, when not by the payer's usual route. */ sendBy?: 'edi_837p' | 'paper' | 'portal' | null }
+export interface RebillResult { claimId: string; number: string; ok: boolean; message: string; newClaimId: string | null; newNumber: string | null }
+
+/**
+ * Rebills many claims in one action (BILL-212). Each row says what to do with its claim: a corrected claim that
+ * replaces it, the same claim fixed and sent again after a rejection, a void, or the claim to the next payer. Each
+ * row stands alone: one that cannot be done is reported with its reason and the others go on. Nothing is sent; the
+ * new claims are drafts for a person to check, approve and batch.
+ */
+export async function rebillMany(ctx: Ctx, input: RebillRow[], reason: string): Promise<RebillResult[]> {
+  const out: RebillResult[] = [];
+  for (const row of input) {
+    let number = '';
+    try {
+      const claim = await get(ctx, 'claim', row.claimId);
+      number = String(claim.number ?? '');
+      const payerNumber = row.payerClaimNumber?.trim();
+      // A corrected claim or a void must carry the payer's own number for the original.
+      if (payerNumber && payerNumber !== claim.payer_claim_number) await update(ctx, 'claim', claim.id, { payer_claim_number: payerNumber.slice(0, 50) }, 'Payer’s claim number entered for rebilling');
+      let made: RecordRow | null = null;
+      let message = '';
+      if (row.type === 'corrected') {
+        if (!payerNumber && !claim.payer_claim_number) throw badRequest('Enter the payer’s claim number for the original; a corrected claim must name it.');
+        made = await replaceClaim(ctx, claim.id, reason);
+        message = `Corrected claim ${String(made.number)} started; it replaces ${number}.`;
+      } else if (row.type === 'resend') {
+        made = await returnToDraft(ctx, claim.id, reason);
+        message = `${number} is a draft again, to fix and send.`;
+      } else if (row.type === 'void') {
+        const result = await voidClaim(ctx, claim.id, reason);
+        made = result.voidClaim ?? result.claim;
+        message = result.voidClaim ? `Void ${String(result.voidClaim.number)} made for ${number}; it still has to be sent.` : `${number} was cancelled before it was sent.`;
+      } else {
+        made = await createSecondaryClaim(ctx, claim.id);
+        if (!made) throw badRequest('There is no next payer on file for this member on these dates.');
+        message = `Claim ${String(made.number)} to the next payer started from ${number}.`;
+      }
+      if (made && row.sendBy && made.status === 'draft' && made.send_by !== row.sendBy) made = await update(ctx, 'claim', made.id, { send_by: row.sendBy }, row.sendBy === 'paper' ? 'To go on paper' : row.sendBy === 'portal' ? 'To be entered in the payer’s portal' : 'To go electronically');
+      out.push({ claimId: row.claimId, number, ok: true, message, newClaimId: made?.id ?? null, newNumber: made ? String(made.number ?? '') : null });
+    } catch (error) {
+      out.push({ claimId: row.claimId, number, ok: false, message: error instanceof Error ? error.message : 'Could not rebill this claim.', newClaimId: null, newNumber: null });
+    }
+  }
+  return out;
 }
 
 /** Cancels a claim. One that was never sent simply releases its charges; one that was sent gets a void claim (frequency 8) to send. */

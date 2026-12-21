@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
+import { RecordFiles } from '../documents/files/RecordFiles';
 import { DateInput, PicklistInput, UserInput } from '../../platform/FieldInput';
 import { billingPost, useBillingRefresh, useClaim, useReference } from './data';
 import { ACTIONS, isOpen, logAction, parseLog, parseReasonCodes, patchItem, type CodeRef, type LetterKind } from './followUpData';
@@ -214,6 +215,7 @@ function Detail({ item }: { item: WorkItem }) {
                   : <Button disabled icon={<ToolOutlined />} title="Your role cannot correct and resend claims.">{correction.label}</Button>
               )}
               {item.type !== 'rejection' && <Button icon={<FileTextOutlined />} onClick={() => setLetter(true)}>{item.type === 'underpayment' ? 'Write a dispute letter' : 'Write an appeal or dispute letter'}</Button>}
+              {item.type !== 'rejection' && <Link to={`/billing/follow-up/${item.id}/packet`}><Button icon={<FileTextOutlined />}>Assemble the packet</Button></Link>}
               {canEdit && item.type !== 'rejection' && !work?.open && <Button onClick={() => setAppeal(item.type === 'underpayment' ? 'dispute' : 'appeal')}>Record a dispute or an appeal as sent</Button>}
               {canEdit && work?.open && <Button onClick={() => setDecision(work.open)}>Record the payer’s decision</Button>}
               {canEdit && work?.noteId && <Button onClick={() => setAmending(true)}>Ask the note’s author for an amendment</Button>}
@@ -253,6 +255,10 @@ function Detail({ item }: { item: WorkItem }) {
             {item.recovered ? <><dt>Recovered so far</dt><dd><Money value={item.recovered} /></dd></> : null}
           </dl>
         )}
+      </Section>
+
+      <Section title="Files">
+        <RecordFiles object="work_item" id={item.id} label={item.number} emptyText="Attach what supports this item: the payer’s letter, proof of timely filing, the authorization notice. These are listed in the packet." />
       </Section>
 
       <Section title="Work log">

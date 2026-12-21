@@ -16,7 +16,8 @@ import { ACTIONS, AGE_BANDS, DEADLINES, hasFilters, isOpen, logAction, patchItem
 import { FollowUpDrawer } from './FollowUpDetail';
 import { OverpaymentsQueue, WriteOffsQueue } from './FollowUpQueues';
 import { AgeTag, BillingPage, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, NothingHere, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
-import type { WorkItem } from './types';
+import type { Claim, WorkItem } from './types';
+import { RebillModal } from './Rebill';
 
 const SORTS: Array<{ value: string; label: string; sort: Sort[] }> = [
   { value: 'deadline', label: 'Soonest deadline first', sort: [{ field: 'deadline', dir: 'asc' }, { field: 'received_on', dir: 'asc' }] },
@@ -55,6 +56,16 @@ function Worklist({ tabKey, onTab, onOpen }: { tabKey: string; onTab: (key: stri
   const tabCount = (key: string) => (totals.data?.rows ?? []).filter((r) => tabOf(key).counts(String(r.groups[0]), String(r.groups[1]))).reduce((sum, r) => sum + r.value, 0);
   const rows = (query.data?.records ?? []) as WorkItem[];
   const chosen = rows.filter((r) => selected.includes(r.id));
+  const [rebilling, setRebilling] = useState<Claim[] | null>(null);
+  const [loadingClaims, setLoadingClaims] = useState(false);
+  // The claims behind the chosen items, each once, for the rebill dialog.
+  const openRebill = async () => {
+    const ids = [...new Set(chosen.map((c) => c.claim_id).filter(Boolean))].slice(0, 100);
+    setLoadingClaims(true);
+    try { setRebilling(await Promise.all(ids.map((id) => api<Claim>(`/api/o/claim/${id}`)))); }
+    catch (e) { message.error(errorText(e)); }
+    finally { setLoadingClaims(false); }
+  };
 
   const applyView = (view: SavedView) => {
     const state = (view.config as { followUp?: ViewState }).followUp;
@@ -142,6 +153,7 @@ function Worklist({ tabKey, onTab, onOpen }: { tabKey: string; onTab: (key: stri
           <Typography.Text strong>{count(selected.length, 'item')} chosen</Typography.Text>
           {canEdit && <Button size="small" icon={<UserSwitchOutlined />} onClick={() => setBulk('assign')}>Assign</Button>}
           {canEdit && <Button size="small" onClick={() => setBulk('note')}>Add a note</Button>}
+          {can('billing.submit') && <Button size="small" loading={loadingClaims} onClick={() => void openRebill()}>Rebill</Button>}
           {can('billing.post') && <Button size="small" icon={<StopOutlined />} onClick={() => setBulk('write-off')}>Ask to write off</Button>}
           <Button size="small" type="link" onClick={() => setSelected([])}>Clear</Button>
         </div>
@@ -196,6 +208,7 @@ function Worklist({ tabKey, onTab, onOpen }: { tabKey: string; onTab: (key: stri
         />
       )}
 
+      <RebillModal claims={rebilling} onClose={() => setRebilling(null)} onDone={() => setSelected([])} />
       <BulkAssign open={bulk === 'assign'} n={chosen.length} onClose={() => setBulk(null)} onRun={(userId) => runBulk((item) => patchItem(item.id, { assignee_id: userId }), userId ? 'Assigned' : 'Assignment removed')} />
       <BulkNote open={bulk === 'note'} n={chosen.length} onClose={() => setBulk(null)} onRun={(action, text) => runBulk((item) => logAction(item, meta.user.name, action, text), 'Note added')} />
       <BulkWriteOff

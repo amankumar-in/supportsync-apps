@@ -34,6 +34,7 @@ registerModule({
     { path: '/billing/remittances', element: page(() => import('./RemittancesPage'), 'RemittancesPage') },
     { path: '/billing/remittances/:id', element: page(() => import('./RemittancePage'), 'RemittancePage') },
     { path: '/billing/follow-up', element: page(() => import('./FollowUpPage'), 'FollowUpPage') },
+    { path: '/billing/follow-up/:id/packet', element: page(() => import('./FollowUpPacket'), 'FollowUpPacketPage') },
     { path: '/billing/reports', element: page(() => import('./BillingReportsPage'), 'BillingReportsPage') },
     { path: '/billing/setup', element: page(() => import('./BillingSetupPage'), 'BillingSetupPage') },
   ],
