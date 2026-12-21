@@ -43,9 +43,9 @@ export function useTaskActions(onOpen: (id: string) => void) {
   return { refresh, undoable, patch, complete, restore };
 }
 
-export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee }: {
+export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, canComplete = true }: {
   task: TaskRow; today: string; open: boolean; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>;
-  leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean;
+  leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; canComplete?: boolean;
 }) {
   const { option, personName } = useMeta();
   const done = task.status === 'done';
@@ -57,9 +57,11 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
   return (
     <div className={`tk-row tk-row-my${done ? ' is-done' : ''}${open ? ' is-open' : ''}`} {...draggableProps}>
       {leading}
-      <Tooltip title={task.source === 'workflow' && !done ? 'Complete the workflow step' : done ? 'Reopen' : 'Mark complete'}>
-        <button type="button" className={`tk-check${done ? ' is-on' : ''}`} aria-label={done ? `Reopen ${task.subject}` : `Complete ${task.subject}`} aria-pressed={done} onClick={() => void actions.complete(task)}>{done && <CheckOutlined />}</button>
-      </Tooltip>
+      {canComplete ? (
+        <Tooltip title={task.source === 'workflow' && !done ? 'Complete the workflow step' : done ? 'Reopen' : 'Mark complete'}>
+          <button type="button" className={`tk-check${done ? ' is-on' : ''}`} aria-label={done ? `Reopen ${task.subject}` : `Complete ${task.subject}`} aria-pressed={done} onClick={() => void actions.complete(task)}>{done && <CheckOutlined />}</button>
+        </Tooltip>
+      ) : <span className="tk-check-gap" aria-hidden />}
       <button type="button" className="tk-main" onClick={() => onOpen(task.id)}>
         <span className="tk-subject" title={task.subject}>{task.subject}</span>
         <span className="tk-meta">

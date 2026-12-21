@@ -185,3 +185,35 @@
 .tk-status-select.ant-select { width: 100%; }
 .todo-subjects { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; }
 .tk-inline-add-boxed { border: 1px dashed var(--ant-color-border); border-radius: var(--ant-border-radius-lg); padding: 4px 12px; margin-bottom: 12px; }
+
+/* Workload by day (Asana Workload). */
+.tk-wl { display: grid; gap: 10px; }
+.tk-wl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tk-wl-grid { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); overflow-x: auto; }
+.tk-wl-row { display: grid; grid-template-columns: minmax(180px, 1.6fr) 72px repeat(7, minmax(56px, 1fr)) 72px; align-items: stretch; border-bottom: 1px solid var(--ant-color-border-secondary); min-width: 760px; }
+.tk-wl-row:last-child { border-bottom: 0; }
+.tk-wl-row > * { padding: 6px 8px; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+.tk-wl-header > * { font-size: 12px; font-weight: 600; color: var(--ant-color-text-secondary); }
+.tk-wl-header .is-today { color: var(--ant-color-primary-text); }
+.tk-wl-person { justify-content: flex-start !important; gap: 8px; border: 0; background: none; font: inherit; color: var(--ant-color-text); cursor: pointer; text-align: start; }
+.tk-wl-person:hover span { text-decoration: underline; }
+.tk-wl-overdue { color: var(--ant-color-error-text); font-weight: 600; }
+.tk-wl-zero { color: var(--ant-color-text-quaternary); }
+.tk-wl-cell { position: relative; border: 0; border-inline-start: 1px solid var(--ant-color-border-secondary); background: none; font: inherit; cursor: pointer; }
+.tk-wl-cell:disabled { cursor: default; }
+.tk-wl-bar { position: absolute; top: 6px; inset-inline-start: 6px; height: 4px; border-radius: 2px; background: var(--ant-color-success); }
+.tk-wl-bar.w-1 { width: 25%; } .tk-wl-bar.w-2 { width: 50%; } .tk-wl-bar.w-3 { width: 70%; } .tk-wl-bar.w-4 { width: calc(100% - 12px); }
+.tk-wl-cell.is-near .tk-wl-bar { background: var(--ant-color-warning); }
+.tk-wl-cell.is-over .tk-wl-bar { background: var(--ant-color-error); }
+.tk-wl-cell.is-over .tk-wl-n { color: var(--ant-color-error-text); font-weight: 600; }
+.tk-wl-n { margin-top: 6px; }
+.tk-check-gap { width: 20px; }
+.tk-queue-sort.ant-select { margin-inline-start: auto; min-width: 130px; }
+.tk-age.ant-tag { margin: 0; }
+.tk-filterbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.tk-cal-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; align-items: start; }
+.tk-cal-tray { display: grid; gap: 4px; padding: 10px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); max-height: 640px; overflow-y: auto; }
+.tk-cal-tray-hint.ant-typography { font-size: 12px; }
+.tk-cal-add { border: 0; background: none; padding: 0; text-align: start; cursor: pointer; font: inherit; }
+.tk-cal-add:hover { color: var(--ant-color-primary-text); text-decoration: underline; }
+@media (max-width: 991px) { .tk-cal-wrap { grid-template-columns: 1fr; } }

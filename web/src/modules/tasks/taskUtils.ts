@@ -50,6 +50,7 @@ const SOURCE_NAMES: Record<string, string> = {
 export function sourceLabel(source: string | null | undefined): string | null {
   if (!source) return null;
   const key = source.trim().toLowerCase();
+  if (key === 'person') return null; // added by a person: the usual case, so no chip
   return SOURCE_NAMES[key] ?? SOURCE_NAMES[key.replace(/\s+/g, '_')] ?? source.charAt(0).toUpperCase() + source.slice(1);
 }
 

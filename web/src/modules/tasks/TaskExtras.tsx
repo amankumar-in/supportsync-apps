@@ -1,33 +1,68 @@
 // Pieces of the Tasks page that are not My tasks: the supervisor workload view (Asana Workload), recently deleted
 // tasks (requirements 07, TASK-023) and the member filter.
-import { UndoOutlined } from '@ant-design/icons';
+import { LeftOutlined, RightOutlined, UndoOutlined } from '@ant-design/icons';
+import dayjs from 'dayjs';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Avatar, Button, Empty, Select, Skeleton, Table, Tag, Typography } from 'antd';
+import { Alert, Avatar, Button, Empty, Select, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 
 
-/** Supervisor view: open, overdue and due-today counts per person; a row opens that person's tasks. */
-export function Workload({ onPerson }: { onPerson: (id: string) => void }) {
+/**
+ * Workload, after Asana Workload: one row per person, one column per day, each cell the tasks due that day against the
+ * person's daily capacity (red when over, amber near it), with overdue and undated work beside them. A cell opens that
+ * person's tasks for the day so they can be moved to someone else; the person's name opens all their tasks.
+ */
+export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; onDay?: (id: string, day: string) => void }) {
   const { personName } = useMeta();
-  const { data, isPending, error, refetch } = useQuery({ queryKey: ['tasks', 'workload'], queryFn: () => api<{ today: string; people: Array<{ user_id: string; open: number; overdue: number; due_today: number; no_date: number; urgent: number; done_7d: number }> }>('/api/tasks/workload') });
+  const [from, setFrom] = useState<string | null>(null);
+  const { data, isPending, error, refetch } = useQuery({
+    queryKey: ['tasks', 'workload', from],
+    queryFn: () => api<{ today: string; from: string; to: string; capacity: number; byDay: Array<{ user_id: string; days: Record<string, { tasks: number; minutes: number }>; overdue: number; undated: number }> }>(`/api/tasks/workload?days=7${from ? `&from=${from}` : ''}`),
+  });
   if (isPending) return <Skeleton active />;
-  if (error) return <Alert type="error" showIcon title="Workload could not be loaded." action={<Button size="small" onClick={() => void refetch()}>Try again</Button>} />;
-  const rows = [...data!.people].sort((a, b) => b.overdue - a.overdue || b.open - a.open);
+  if (error || !data) return <Alert type="error" showIcon title="Workload could not be loaded." action={<Button size="small" onClick={() => void refetch()}>Try again</Button>} />;
+  const start = dayjs(data.from);
+  const days = Array.from({ length: 7 }, (_, i) => start.add(i, 'day'));
+  const rows = [...data.byDay].sort((a, b) => b.overdue - a.overdue || personName(a.user_id).localeCompare(personName(b.user_id)));
+  const level = (n: number) => (n > data.capacity ? 'is-over' : n >= Math.ceil(data.capacity * 0.8) ? 'is-near' : n ? 'is-ok' : '');
   return (
-    <div className="ss-list ss-list-embedded">
-      <Table rowKey="user_id" size="small" dataSource={rows} pagination={false} onRow={(r) => ({ onClick: () => onPerson(r.user_id), className: 'tk-clickable' })}
-        columns={[
-          { title: 'Person', key: 'p', render: (_, r) => <span className="tk-assignee-label"><Avatar size={24} className="ss-avatar">{initials(personName(r.user_id))}</Avatar>{personName(r.user_id)}</span>, onCell: () => ({ className: 'ss-cell-primary' }) },
-          { title: 'Open', dataIndex: 'open', sorter: (a, b) => a.open - b.open, onCell: () => ({ 'data-label': 'Open' }) as never },
-          { title: 'Overdue', dataIndex: 'overdue', sorter: (a, b) => a.overdue - b.overdue, render: (v: number) => (v ? <Tag color="red">{v}</Tag> : 0), onCell: () => ({ 'data-label': 'Overdue' }) as never },
-          { title: 'Due today', dataIndex: 'due_today', onCell: () => ({ 'data-label': 'Due today' }) as never },
-          { title: 'No due date', dataIndex: 'no_date', onCell: () => ({ 'data-label': 'No due date' }) as never },
-          { title: 'Urgent or high', dataIndex: 'urgent', onCell: () => ({ 'data-label': 'Urgent or high' }) as never },
-          { title: 'Completed, 7 days', dataIndex: 'done_7d', onCell: () => ({ 'data-label': 'Completed, 7 days' }) as never },
-        ]} />
+    <div className="tk-wl">
+      <div className="tk-wl-head">
+        <Button icon={<LeftOutlined />} aria-label="Previous week" onClick={() => setFrom(start.subtract(7, 'day').format('YYYY-MM-DD'))} />
+        <Button onClick={() => setFrom(null)}>This week</Button>
+        <Button icon={<RightOutlined />} aria-label="Next week" onClick={() => setFrom(start.add(7, 'day').format('YYYY-MM-DD'))} />
+        <Typography.Text strong>{start.format('MMM D')} – {start.add(6, 'day').format('MMM D, YYYY')}</Typography.Text>
+        <Typography.Text type="secondary">Capacity {data.capacity} tasks a day (To Do setup)</Typography.Text>
+      </div>
+      <div className="tk-wl-grid" role="table" aria-label="Workload by person and day">
+        <div className="tk-wl-row tk-wl-header" role="row">
+          <span role="columnheader">Person</span><span role="columnheader">Overdue</span>
+          {days.map((d) => <span key={d.toString()} role="columnheader" className={d.format('YYYY-MM-DD') === data.today ? 'is-today' : undefined}>{d.format('ddd D')}</span>)}
+          <span role="columnheader">No date</span>
+        </div>
+        {rows.map((r) => (
+          <div key={r.user_id} className="tk-wl-row" role="row">
+            <button type="button" className="tk-wl-person" onClick={() => onPerson(r.user_id)} aria-label={`All tasks for ${personName(r.user_id)}`}>
+              <Avatar size={22} className="ss-avatar">{initials(personName(r.user_id))}</Avatar><span>{personName(r.user_id)}</span>
+            </button>
+            <span role="cell" className={r.overdue ? 'tk-wl-overdue' : 'tk-wl-zero'}>{r.overdue || ''}</span>
+            {days.map((d) => {
+              const key = d.format('YYYY-MM-DD');
+              const n = r.days[key]?.tasks ?? 0;
+              return (
+                <button key={key} type="button" role="cell" className={`tk-wl-cell ${level(n)}`} disabled={!n} onClick={() => (onDay ? onDay(r.user_id, key) : onPerson(r.user_id))}
+                  aria-label={`${personName(r.user_id)}, ${d.format('dddd MMM D')}: ${n} task${n === 1 ? '' : 's'}${r.days[key]?.minutes ? `, about ${Math.round(r.days[key]!.minutes / 60 * 10) / 10} hours` : ''}`}>
+                  {n ? <><span className={`tk-wl-bar w-${Math.min(4, Math.max(1, Math.ceil((n / data.capacity) * 4)))}`} /><span className="tk-wl-n">{n}</span></> : null}
+                </button>
+              );
+            })}
+            <span role="cell" className={r.undated ? undefined : 'tk-wl-zero'}>{r.undated || ''}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

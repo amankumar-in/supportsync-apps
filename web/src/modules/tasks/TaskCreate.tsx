@@ -13,7 +13,7 @@ import { todayIso } from './taskUtils';
 
 interface Template { id: string; name: string; subject: string; type: string | null; priority: string | null; due_in_days: number | null; description: string | null; checklist: unknown; queue_id: string | null }
 
-export function TaskCreate({ open, onClose, onCreated, memberId, queueId }: { open: boolean; onClose: () => void; onCreated: (id: string) => void; memberId?: string | null; queueId?: string | null }) {
+export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }: { open: boolean; onClose: () => void; onCreated: (id: string) => void; memberId?: string | null; queueId?: string | null; due?: string | null }) {
   const { meta, picklist } = useMeta();
   const { message } = App.useApp();
   const [form] = Form.useForm();
@@ -55,7 +55,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId }: { op
   };
   return (
     <Modal open={open} title="New task" okText="Add task" confirmLoading={busy} onOk={() => void submit()} onCancel={onClose} destroyOnHidden width={560}>
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ priority: 'normal', status: 'open', member_id: memberId ?? undefined, queue_id: queueId ?? undefined }}>
+      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ priority: 'normal', status: 'open', member_id: memberId ?? undefined, queue_id: queueId ?? undefined, due: due ? dayjs(due) : undefined }}>
         {(templates.data?.records.length ?? 0) > 0 && (
           <Form.Item label="Start from a template" name="_template"><Select allowClear placeholder="No template" onChange={(v) => applyTemplate(v)} options={(templates.data?.records ?? []).map((r) => ({ value: String(r.id), label: String(r.name) }))} /></Form.Item>
         )}

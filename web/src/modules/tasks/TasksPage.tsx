@@ -4,13 +4,14 @@
 // sits apart at the bottom (TASK-023). Completing a workflow task moves its workflow on.
 import { AppstoreOutlined, CalendarOutlined, PlusOutlined, ReloadOutlined, UnorderedListOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Dropdown, Empty, Segmented, Select, Skeleton, Space, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Dropdown, Empty, Input, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
+import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { listRecords } from '../../lib/records';
-import { MyTasks, type MyLayout, type MyShow, type MySort } from './MyTasks';
+import { MyTasks, type MyFilter, type MyLayout, type MyShow, type MySort } from './MyTasks';
 import { Deleted, Workload } from './TaskExtras';
 import { TaskCreate } from './TaskCreate';
 import { TaskDrawer } from './TaskDrawer';
@@ -22,7 +23,7 @@ interface Queue { id: string; name: string; description: string | null; color: s
 interface Queues { queues: Queue[]; unassigned: number | null; canRoute: boolean }
 
 export function TasksPage() {
-  const { meta, can, personName } = useMeta();
+  const { meta, can, personName, picklist } = useMeta();
   const [params, setParams] = useSearchParams();
   const view = params.get('view') ?? 'my';
   const queueId = params.get('queue');
@@ -34,6 +35,7 @@ export function TasksPage() {
   const set = (patch: Record<string, string | null>) => { const n = new URLSearchParams(params); for (const [k, v] of Object.entries(patch)) { if (v === null) n.delete(k); else n.set(k, v); } setParams(n, { replace: true }); };
   const open = (id: string | null) => set({ task: id });
   const [creating, setCreating] = useState(false);
+  const [createDue, setCreateDue] = useState<string | null>(null);
   const actions = useTaskActions((id) => open(id));
   const queues = useQuery({ queryKey: ['tasks', 'queues'], queryFn: () => api<Queues>('/api/tasks/queues'), refetchInterval: 60_000 });
   const myCount = useQuery({ queryKey: ['records', 'task', 'my-count'], queryFn: () => listRecords('task', { filters: [{ field: 'assignee_id', op: 'eq', value: meta.user.id }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], pageSize: 1 }) });
@@ -43,8 +45,8 @@ export function TasksPage() {
   const title = view === 'queue' ? (queue?.name ?? 'Queue') : view === 'unassigned' ? 'Unassigned' : view === 'workload' ? 'Workload' : view === 'person' && personId ? personName(personId) : view === 'deleted' ? 'Recently deleted' : 'My tasks';
   const about = view === 'queue' ? (queue?.description || 'Tasks waiting in this team queue. Take one to make it yours.')
     : view === 'unassigned' ? 'Tasks with no person and no queue. Take one, or send it to a person or a queue.'
-      : view === 'workload' ? 'Open, overdue and due-today tasks for each person. Pick a person to see their tasks.'
-        : view === 'person' ? `Open tasks assigned to ${personId ? personName(personId) : 'this person'}.`
+      : view === 'workload' ? 'Each person’s open tasks by the day they are due, against a daily capacity. Pick a day to move work to someone else.'
+        : view === 'person' ? `Open tasks assigned to ${personId ? personName(personId) : 'this person'}${params.get('day') ? ` due ${dayjs(params.get('day')).format('ddd, MMM D')}` : ''}. Move one to someone else with the name on its right.`
           : view === 'deleted' ? 'Tasks deleted in the last 30 days. Restore one to bring it back.'
             : 'Only tasks assigned to you, from people, workflows and plan files. Arrange them in sections; dates move them up to Upcoming and Today.';
   const go = (patch: Record<string, string | null>) => set({ view: null, queue: null, person: null, task: null, ...patch });
@@ -71,6 +73,14 @@ export function TasksPage() {
           <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={actions.refresh} /></Tooltip>
         </Space>
       </header>
+      {view === 'my' && (
+        <div className="tk-filterbar">
+          <Input.Search allowClear placeholder="Search my tasks" defaultValue={params.get('q') ?? ''} onSearch={(v) => set({ q: v || null })} className="tk-search" aria-label="Search my tasks" />
+          <Select allowClear placeholder="Any category" value={params.get('type') ?? undefined} onChange={(v) => set({ type: v ?? null })} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} className="tk-filter" aria-label="Category" />
+          <Select allowClear placeholder="Any priority" value={params.get('priority') ?? undefined} onChange={(v) => set({ priority: v ?? null })} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} className="tk-filter" aria-label="Priority" />
+          <Segmented value={params.get('due') ?? 'any'} onChange={(v) => set({ due: v === 'any' ? null : String(v) })} options={[{ value: 'any', label: 'Any date' }, { value: 'week', label: 'Due this week' }, { value: 'overdue', label: 'Overdue' }]} aria-label="Due" />
+        </div>
+      )}
       <div className="tk-layout">
         <nav className="tk-views" aria-label="Task lists">
           <div className="tk-view-group">
@@ -102,18 +112,18 @@ export function TasksPage() {
           <button type="button" className={`tk-view tk-view-minor${view === 'deleted' ? ' is-on' : ''}`} onClick={() => go({ view: 'deleted' })} aria-current={view === 'deleted' ? 'page' : undefined}><span>Recently deleted</span></button>
         </nav>
         <section className="tk-content">
-          {view === 'my' ? <MyTasks layout={layout} show={show} sort={sort} openId={openId} onOpen={(id) => open(id)} />
+          {view === 'my' ? <MyTasks layout={layout} show={show} sort={sort} openId={openId} onOpen={(id) => open(id)} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />
             : view === 'queue' && queueId ? <QueueList filter={{ field: 'queue_id', op: 'eq', value: queueId }} label={queue?.name ?? 'this queue'} canRoute={supervisor} queues={queues.data?.queues ?? []} openId={openId} onOpen={(id) => open(id)} />
               : view === 'unassigned' ? <QueueList filter={{ field: 'queue_id', op: 'is_empty' }} label="Unassigned" canRoute={supervisor} queues={queues.data?.queues ?? []} openId={openId} onOpen={(id) => open(id)} />
-                : view === 'workload' ? <Workload onPerson={(id) => set({ view: 'person', person: id })} />
-                  : view === 'person' && personId ? <PersonList personId={personId} openId={openId} onOpen={(id) => open(id)} />
+                : view === 'workload' ? <Workload onPerson={(id) => set({ view: 'person', person: id, day: null })} onDay={(id, day) => set({ view: 'person', person: id, day })} />
+                  : view === 'person' && personId ? <PersonList personId={personId} day={params.get('day')} openId={openId} onOpen={(id) => open(id)} />
                     : view === 'deleted' ? <Deleted onRestore={(id) => void actions.restore([id])} />
                       : null}
         </section>
       </div>
       <TaskDrawer taskId={openId} onClose={() => open(null)} onChanged={actions.refresh} onOpenTask={(id) => open(id)}
         onDeleted={(t) => { actions.refresh(); actions.undoable('Task deleted', () => void actions.restore([t.id])); }} />
-      <TaskCreate open={creating} onClose={() => setCreating(false)} onCreated={(id) => { actions.refresh(); open(id); }} queueId={view === 'queue' ? queueId : null} />
+      <TaskCreate open={creating} due={createDue} onClose={() => { setCreating(false); setCreateDue(null); }} onCreated={(id) => { actions.refresh(); open(id); }} queueId={view === 'queue' ? queueId : null} />
     </div>
   );
 }
@@ -124,6 +134,7 @@ function QueueList({ filter, label, canRoute, queues, openId, onOpen }: { filter
   const { message } = App.useApp();
   const actions = useTaskActions(onOpen);
   const [selected, setSelected] = useState<string[]>([]);
+  const [sortBy, setSortBy] = useState<'age' | 'due' | 'priority'>('age');
   const today = todayIso(meta.agency.timezone);
   const list = useQuery({
     queryKey: ['records', 'task', 'queue', filter],
@@ -158,32 +169,37 @@ function QueueList({ filter, label, canRoute, queues, openId, onOpen }: { filter
   });
   if (list.error) return <Alert type="error" showIcon title="The queue could not be loaded." action={<Button size="small" onClick={() => void list.refetch()}>Try again</Button>} />;
   if (list.isPending) return <Skeleton active paragraph={{ rows: 6 }} />;
-  const rows = ((list.data?.records ?? []) as unknown as TaskRow[]).sort(compareTasks);
+  const PRIORITY: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
+  const all = (list.data?.records ?? []) as unknown as TaskRow[];
+  // Oldest first by default, as a queue is worked (Salesforce queue list views sort by age).
+  const rows = [...all].sort(sortBy === 'due' ? compareTasks : sortBy === 'priority' ? (a, b) => (PRIORITY[a.priority ?? 'normal'] ?? 2) - (PRIORITY[b.priority ?? 'normal'] ?? 2) || compareTasks(a, b) : (a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')));
   if (!rows.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`Nothing is waiting in ${label}.`} />;
+  const age = (iso: unknown) => { const d = dayjs(today).diff(dayjs(String(iso ?? today)).format('YYYY-MM-DD'), 'day'); return d <= 0 ? 'today' : d === 1 ? '1 day' : `${d} days`; };
   return (
     <div className="tk-list">
       <div className="tk-list-head">
         <Checkbox checked={selected.length === rows.length} indeterminate={selected.length > 0 && selected.length < rows.length} onChange={(e) => setSelected(e.target.checked ? rows.map((r) => r.id) : [])} aria-label="Select all" />
         <span className="tk-list-count">{selected.length ? `${selected.length} selected` : `${rows.length} waiting`}</span>
         {selected.length > 0 && <Button size="small" type="primary" icon={<UserAddOutlined />} onClick={() => void take(selected)}>Take selected</Button>}
-        {selected.length > 0 && canRoute && <Dropdown trigger={['click']} menu={routeMenu(selected)}><Button size="small">Send to…</Button></Dropdown>}
+        {selected.length > 0 && canRoute && <Dropdown trigger={['click']} menu={routeMenu(selected)}><Button size="small">Assign to…</Button></Dropdown>}
+        <Select size="small" value={sortBy} onChange={setSortBy} className="tk-queue-sort" aria-label="Sort" options={[{ value: 'age', label: 'Oldest first' }, { value: 'due', label: 'Due date' }, { value: 'priority', label: 'Priority' }]} />
       </div>
       {rows.map((t) => (
-        <TaskRowView key={t.id} task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions}
+        <TaskRowView key={t.id} task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions} canComplete={false}
           leading={<Checkbox className="tk-select" checked={selected.includes(t.id)} onChange={(e) => setSelected(e.target.checked ? [...selected, t.id] : selected.filter((x) => x !== t.id))} aria-label={`Select ${t.subject}`} />}
-          trailing={<Button size="small" onClick={() => void take([t.id])}>Take it</Button>} />
+          trailing={<Space size={4}><Tag className="tk-age" title="Waiting in the queue">{age(t.created_at)}</Tag><Button size="small" onClick={() => void take([t.id])}>Take it</Button>{canRoute && <Dropdown trigger={['click']} menu={routeMenu([t.id])}><Button size="small" aria-label={`Assign ${t.subject}`}>Assign</Button></Dropdown>}</Space>} />
       ))}
     </div>
   );
 }
 
 /** One person's open tasks, opened from Workload (Asana Workload: a person's row opens their tasks). */
-function PersonList({ personId, openId, onOpen }: { personId: string; openId: string | null; onOpen: (id: string) => void }) {
+function PersonList({ personId, day, openId, onOpen }: { personId: string; day: string | null; openId: string | null; onOpen: (id: string) => void }) {
   const { meta, personName } = useMeta();
   const actions = useTaskActions(onOpen);
   const today = todayIso(meta.agency.timezone);
   const people = meta.people.filter((p) => p.status === 'active');
-  const list = useQuery({ queryKey: ['records', 'task', 'person', personId], queryFn: () => listRecords('task', { filters: [{ field: 'assignee_id', op: 'eq', value: personId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 500 }) });
+  const list = useQuery({ queryKey: ['records', 'task', 'person', personId, day], queryFn: () => listRecords('task', { filters: [{ field: 'assignee_id', op: 'eq', value: personId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }, ...(day ? [{ field: 'due_date', op: 'eq' as const, value: day }] : [])], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 500 }) });
   if (list.isPending) return <Skeleton active paragraph={{ rows: 6 }} />;
   const rows = ((list.data?.records ?? []) as unknown as TaskRow[]).sort(compareTasks);
   if (!rows.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${personName(personId)} has no open tasks.`} />;
@@ -191,7 +207,8 @@ function PersonList({ personId, openId, onOpen }: { personId: string; openId: st
     <div className="tk-list">
       {rows.map((t) => (
         <TaskRowView key={t.id} task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions}
-          trailing={<Select size="small" variant="borderless" className="tk-assignee" value={t.assignee_id} showSearch={{ optionFilterProp: 'label' }} options={people.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => void actions.patch(t, { assignee_id: v }, `Given to ${personName(v)}`)} aria-label={`Reassign ${t.subject}`} popupMatchSelectWidth={220} />} />
+          trailing={<Select size="small" className="tk-assignee" value={t.assignee_id} showSearch={{ optionFilterProp: 'label' }} options={people.map((p) => ({ value: p.id, label: p.name }))}
+            onChange={(v) => { const before = t.assignee_id; void actions.patch(t, { assignee_id: v }).then(() => actions.undoable(`Given to ${personName(v)}`, () => void actions.patch(t, { assignee_id: before }, 'Given back'))); }} aria-label={`Assigned to, for ${t.subject}`} popupMatchSelectWidth={220} />} />
       ))}
     </div>
   );

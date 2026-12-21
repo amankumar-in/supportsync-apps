@@ -13,6 +13,7 @@ import '../../styles/tasks.css';
 
 interface Status { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
 interface Setup { statuses: Status[]; memberRequired: string[]; canEdit: boolean }
+const COLORS = [{ value: 'default', label: 'Gray' }, { value: 'blue', label: 'Blue' }, { value: 'cyan', label: 'Cyan' }, { value: 'green', label: 'Green' }, { value: 'gold', label: 'Gold' }, { value: 'orange', label: 'Orange' }, { value: 'red', label: 'Red' }, { value: 'magenta', label: 'Magenta' }, { value: 'purple', label: 'Purple' }];
 const CATEGORIES = [{ value: 'open', label: 'To do' }, { value: 'in_progress', label: 'In progress' }, { value: 'waiting', label: 'Waiting' }, { value: 'done', label: 'Done' }, { value: 'cancelled', label: 'Cancelled' }];
 const keyOf = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 's_$1').slice(0, 40);
 
@@ -79,21 +80,28 @@ function StatusesTab() {
 
 function CategoriesTab() {
   const { message } = App.useApp();
-  const { picklist } = useMeta();
+  const { picklist, refresh: refreshMeta } = useMeta();
   const { data, isPending, refetch } = useSetup();
   if (isPending || !data) return <Skeleton active />;
   const options = (picklist('task_type')?.options ?? []).filter((o) => o.active !== false);
+  const recolor = async (value: string, color: string) => {
+    const all = picklist('task_type')?.options ?? [];
+    try { await api('/api/setup/picklists/task_type', { method: 'PUT', json: { options: all.map((o) => (o.value === value ? { ...o, color } : o)) } }); await refreshMeta(); void message.success('Color saved'); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
+  };
   const toggle = async (value: string, on: boolean) => {
     const memberRequired = on ? [...new Set([...data.memberRequired, value])] : data.memberRequired.filter((v) => v !== value);
     try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired } }); await refetch(); void message.success('Saved'); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
   };
   return (
-    <Card extra={<Link to="/setup/lists?list=task_type">Add, rename or color categories</Link>}>
+    <Card extra={<Link to="/setup/lists?list=task_type">Add or rename categories</Link>}>
       <Typography.Paragraph type="secondary">Each task has a category, shown on the task in its color. Tick a category to require that its tasks are linked to a member.</Typography.Paragraph>
       <Table rowKey="value" dataSource={options} pagination={false} size="small"
         columns={[
           { title: 'Category', key: 'l', render: (_, o) => <Tag color={o.color && o.color !== 'default' ? o.color : undefined}>{o.label}</Tag> },
+          { title: 'Color', key: 'c', width: 160, render: (_, o) => <Select size="small" value={o.color ?? 'default'} disabled={!data.canEdit} onChange={(v) => void recolor(o.value, v)} aria-label={`Color for ${o.label}`} className="tk-status-select"
+            options={COLORS.map((c) => ({ value: c.value, label: <Tag color={c.value === 'default' ? undefined : c.value}>{c.label}</Tag> }))} /> },
           { title: 'Must be linked to a member', key: 'm', render: (_, o) => <Checkbox checked={data.memberRequired.includes(o.value)} disabled={!data.canEdit} onChange={(e) => void toggle(o.value, e.target.checked)} aria-label={`${o.label} must be linked to a member`} /> },
         ]} />
     </Card>

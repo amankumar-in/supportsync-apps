@@ -188,11 +188,11 @@ export async function takeTasks(ctx: Ctx, taskIds: string[]): Promise<{ taken: n
 // ---------- To Do setup ----------
 
 export interface TodoStatus { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
-export interface TodoSettings { statuses: TodoStatus[]; memberRequired: string[] }
+export interface TodoSettings { statuses: TodoStatus[]; memberRequired: string[]; dailyCapacity?: number }
 
 export function todoSettingsOf(settings: Record<string, unknown>): TodoSettings {
   const raw = (settings.todo ?? {}) as Partial<TodoSettings>;
-  return { statuses: Array.isArray(raw.statuses) ? raw.statuses : [], memberRequired: Array.isArray(raw.memberRequired) ? raw.memberRequired : [] };
+  return { statuses: Array.isArray(raw.statuses) ? raw.statuses : [], memberRequired: Array.isArray(raw.memberRequired) ? raw.memberRequired : [], dailyCapacity: typeof raw.dailyCapacity === 'number' ? raw.dailyCapacity : 6 };
 }
 
 export async function saveTodoSettings(ctx: Ctx, input: TodoSettings): Promise<TodoSettings> {
