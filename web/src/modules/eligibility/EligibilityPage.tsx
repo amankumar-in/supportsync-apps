@@ -1,5 +1,5 @@
 // Eligibility: where the agency stands, check one member, look back at every check, check many, and read a pasted message.
-import { Alert, Card, Skeleton, Statistic, Tabs, Typography } from 'antd';
+import { Alert, Skeleton, Tabs, Typography } from 'antd';
 import { useCallback } from 'react';
 import { useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
@@ -11,6 +11,7 @@ import { useEligibilityOptions, useOverview } from './data';
 import { HistoryTab, type HistoryPreset } from './HistoryTab';
 import { ParseTool } from './ParseTool';
 import { errorText } from './shared';
+import { StatLine } from '../clinical/shared';
 
 interface Tile { key: string; title: string; value: number; hint: string; tone?: 'good' | 'warn' | 'bad'; go?: Record<string, string> }
 
@@ -18,7 +19,7 @@ function OverviewTiles({ onGo }: { onGo: (params: Record<string, string>) => voi
   const { can } = useMeta();
   const overview = useOverview();
   if (!can('eligibility_check.view')) return null;
-  if (overview.isLoading) return <div className="elig-tiles">{[0, 1, 2, 3, 4, 5].map((i) => <Card size="small" key={i}><Skeleton active paragraph={{ rows: 1 }} title={false} /></Card>)}</div>;
+  if (overview.isLoading) return <Skeleton active paragraph={{ rows: 1 }} title={false} />;
   if (overview.error || !overview.data) return <Alert type="warning" showIcon className="ss-gap-bottom" title="Could not load the overview" description={errorText(overview.error, 'The rest of the page still works.')} />;
   const o = overview.data;
   const tiles: Tile[] = [
@@ -29,20 +30,7 @@ function OverviewTiles({ onGo }: { onGo: (params: Record<string, string>) => voi
     { key: 'changes', title: 'Changes found', value: o.changes_30_days, hint: 'checks in the last 30 days that found a change', go: { tab: 'history', show: 'changes' } },
     { key: 'unanswered', title: 'Not answered', value: o.unanswered_7_days, hint: 'checks in the last 7 days the payer refused or did not answer', tone: o.unanswered_7_days ? 'warn' : undefined, go: { tab: 'history', show: 'unanswered' } },
   ];
-  return (
-    <div className="elig-tiles">
-      {tiles.map((tile) => {
-        const body = <Statistic title={tile.title} value={tile.value} className={tile.tone ? `elig-tile-${tile.tone}` : undefined} />;
-        return tile.go ? (
-          <button type="button" key={tile.key} className="elig-tile elig-tile-button" onClick={() => onGo(tile.go!)} aria-label={`${tile.title}: ${tile.value}. ${tile.hint}. Open the list.`}>
-            {body}<span className="elig-tile-hint">{tile.hint}</span>
-          </button>
-        ) : (
-          <div key={tile.key} className="elig-tile">{body}<span className="elig-tile-hint">{tile.hint}</span></div>
-        );
-      })}
-    </div>
-  );
+  return <StatLine items={tiles.map((tile) => ({ label: tile.title.toLowerCase(), value: tile.value, tone: tile.tone === 'good' ? undefined : tile.tone, hint: tile.hint, onClick: tile.go ? () => onGo(tile.go!) : undefined }))} />;
 }
 
 const TABS = ['check', 'history', 'batches', 'read'];

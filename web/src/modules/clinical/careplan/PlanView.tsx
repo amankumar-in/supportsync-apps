@@ -11,7 +11,7 @@ import { formatDate, formatDateTime, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useRefreshClinical, useToday } from '../api';
-import { Blank, Facts, Loadable, MemberLink, PageHead, PickTag, useAsk, usePickLabel } from '../shared';
+import { Blank, Facts, Loadable, MemberLink, PageHead, PickTag, StatLine, useAsk, usePickLabel } from '../shared';
 import { NewReferralDrawer } from '../referrals/NewReferral';
 import { CompareDrawer, TemplateDrawer } from './Compare';
 import { ActionDrawer, GoalDrawer, ProgressModal, SignatureModal, TeamDrawer } from './Editors';
@@ -443,12 +443,12 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
         <Alert type="warning" showIcon title="Before this plan can be sent for approval" description={<ul className="clp-problems">{blockers.map((p) => <li key={p}>{p}</li>)}</ul>} />
       )}
 
-      <div className="cl-tiles clp-tiles">
-        <div className="cl-tile"><span className="cl-tile-value ss-num">{view.goals.length}</span><span className="cl-tile-label">{view.goals.length === 1 ? 'Goal' : 'Goals'}</span><span className="cl-tile-hint">{openGoals.length} open</span></div>
-        <div className="cl-tile"><span className="cl-tile-value ss-num">{average}%</span><span className="cl-tile-label">Average progress</span><Progress percent={average} size="small" showInfo={false} aria-label={`Average progress ${average} percent`} /></div>
-        <div className={`cl-tile${openGoals.some((g) => overdue(g.target_date, today)) ? ' cl-tile-bad' : ''}`}><span className="cl-tile-value ss-num">{openGoals.filter((g) => overdue(g.target_date, today)).length}</span><span className="cl-tile-label">Goals past target date</span></div>
-        <div className={`cl-tile${view.review.overdue ? ' cl-tile-bad' : ''}`}><span className="cl-tile-value clp-tile-date">{view.review.due ? formatDate(view.review.due) : '—'}</span><span className="cl-tile-label">Next review</span><span className="cl-tile-hint">{plan.status === 'active' ? (view.review.overdue ? 'Overdue' : '') : 'Set when the plan is approved'}</span></div>
-      </div>
+      <StatLine items={[
+        { label: `${view.goals.length === 1 ? 'goal' : 'goals'}, ${openGoals.length} open`, value: view.goals.length },
+        { label: 'average progress', value: `${average}%` },
+        { label: 'past their target date', value: openGoals.filter((g) => overdue(g.target_date, today)).length, tone: openGoals.some((g) => overdue(g.target_date, today)) ? 'bad' : undefined },
+        { label: view.review.overdue ? 'next review, overdue' : 'next review', value: view.review.due ? formatDate(view.review.due) : 'No date', tone: view.review.overdue ? 'bad' : undefined },
+      ]} />
 
       <AboutCard view={view} run={run} />
       <Coverage view={view} run={run} onAddGoal={(domain) => setGoalEdit({ domain })} />

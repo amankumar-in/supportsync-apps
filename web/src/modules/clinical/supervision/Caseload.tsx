@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useClinical } from '../api';
-import { Blank, Loadable, MemberLink, PickTag, StatTile } from '../shared';
+import { Blank, Loadable, MemberLink, PickTag, StatLine } from '../shared';
 
 interface CaseRow {
   episode_id: string; number: string; stage: string; member_id: string; first_name: string | null; last_name: string | null; assessment_due: string | null; assessment_done: string | null;
@@ -90,14 +90,14 @@ export function Caseload() {
     <Loadable query={query} isEmpty={(d) => d.managers.length === 0} empty={<Blank>There are no open cases{supervisor ? '' : ' assigned to you'}.</Blank>}>
       {() => (
         <div className="cl-stack">
-          <div className="cl-tiles">
-            <StatTile label="Open cases" value={sum('total')} />
-            <StatTile label="Assessments overdue" value={sum('assessments_overdue')} tone={sum('assessments_overdue') ? 'bad' : 'good'} />
-            <StatTile label="Care plans overdue" value={sum('care_plans_overdue')} tone={sum('care_plans_overdue') ? 'bad' : 'good'} />
-            <StatTile label="No contact this month" value={sum('no_contact_this_month')} tone={sum('no_contact_this_month') ? 'warn' : 'good'} hint="Enrolled members" />
-            <StatTile label="Unsigned notes past due" value={sum('unsigned_notes_overdue')} tone={sum('unsigned_notes_overdue') ? 'bad' : 'good'} />
-            <StatTile label="Waiting for co-signature" value={sum('notes_waiting_cosign')} />
-          </div>
+          <StatLine items={[
+            { label: 'open cases', value: sum('total') },
+            { label: 'assessments overdue', value: sum('assessments_overdue'), tone: sum('assessments_overdue') ? 'bad' : undefined },
+            { label: 'care plans overdue', value: sum('care_plans_overdue'), tone: sum('care_plans_overdue') ? 'bad' : undefined },
+            { label: 'enrolled members with no contact this month', value: sum('no_contact_this_month'), tone: sum('no_contact_this_month') ? 'warn' : undefined },
+            { label: 'unsigned notes past due', value: sum('unsigned_notes_overdue'), tone: sum('unsigned_notes_overdue') ? 'bad' : undefined },
+            { label: 'notes waiting for co-signature', value: sum('notes_waiting_cosign') },
+          ]} />
           <div className="cl-table">
             <Table<Manager>
               rowKey={(m) => m.care_manager_id ?? 'unassigned'} size="middle" columns={columns} dataSource={managers} pagination={false} scroll={{ x: 'max-content' }} showSorterTooltip={false}

@@ -11,7 +11,7 @@ import { useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { DateInput, LookupInput, PicklistInput, TimeInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useClinical, useRefreshClinical } from '../api';
-import { Blank, Facts, Loadable, LoadError, MemberLink, PickTag, StatTile } from '../shared';
+import { Blank, Facts, Loadable, LoadError, MemberLink, PickTag, StatLine } from '../shared';
 
 interface CaseDiscussed { member_id?: string | null; member_name?: string | null; discussed?: string; decided?: string }
 interface ActionItem { what?: string; who?: string | null; due?: string | null; done?: boolean }
@@ -220,11 +220,7 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
       <Loadable query={query} rows={3}>
         {(data) => (
           <>
-            <div className="cl-tiles">
-              <StatTile label="Sessions" value={data.sessions.length} />
-              <StatTile label="Signed sessions" value={data.signedSessions} />
-              <StatTile label="Hours counted" value={data.hoursCounted} hint="Signed sessions marked as counting toward required hours" />
-            </div>
+            <StatLine items={[{ label: data.sessions.length === 1 ? 'session' : 'sessions', value: data.sessions.length }, { label: 'signed', value: data.signedSessions }, { label: 'hours counted', value: data.hoursCounted, hint: 'Signed sessions marked as counting toward required hours' }]} />
             <div className="cl-table"><Table rowKey="id" size="small" columns={columns} dataSource={data.sessions} pagination={data.sessions.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No supervision sessions in this period.</Blank> }} /></div>
           </>
         )}

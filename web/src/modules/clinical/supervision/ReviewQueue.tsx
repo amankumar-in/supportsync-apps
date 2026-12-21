@@ -10,7 +10,7 @@ import { UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useClinical, useRefreshClinical, type ResponseView } from '../api';
 import { FormRenderer, ScoreDisplay } from '../FormRenderer';
 import type { FormDefinition } from '../forms-eval';
-import { Blank, Facts, Loadable, LoadError, MemberLink, PickTag, StatTile, useAsk, usePickLabel } from '../shared';
+import { Blank, Facts, Loadable, LoadError, MemberLink, PickTag, useAsk, usePickLabel } from '../shared';
 
 export interface ReviewItem {
   id: string; number: string; type: string; object: string; record_id: string; summary: string | null; status: string; round: number | null; requested_at: string; requested_by: string;
@@ -287,18 +287,12 @@ export function ReviewQueue() {
           value={scope} onChange={(v) => { setScope(v); setSelectedId(null); }} aria-label="Whose items"
           options={[...(supervisor ? [{ value: 'mine' as const, label: 'For me to review' }, { value: 'all' as const, label: 'Everyone’s' }] : []), { value: 'sent' as const, label: 'Sent by me' }]}
         />
-        <Select aria-label="Type of review" className="cls-filter" allowClear placeholder="All types" value={type} onChange={(v) => { setType(v); setSelectedId(null); }} options={typeOptions} />
+        <Select aria-label="Type of review" className="cls-filter-wide" allowClear placeholder={status === 'pending' && query.data ? `All types (${query.data.total})` : 'All types'} value={type} onChange={(v) => { setType(v); setSelectedId(null); }} options={typeOptions.map((o) => ({ ...o, label: status === 'pending' && counts[o.value] ? `${o.label} (${counts[o.value]})` : o.label }))} />
         <Select aria-label="Status" className="cls-filter" value={status} onChange={(v) => { setStatus(v); setSelectedId(null); }} options={[{ value: 'pending', label: 'Waiting' }, { value: 'approved', label: 'Approved' }, { value: 'returned', label: 'Returned for changes' }]} />
         {supervisor && wide && status === 'pending' && (
           <span className="cls-legend" aria-label="Keyboard shortcuts"><kbd className="ss-kbd">J</kbd><kbd className="ss-kbd">K</kbd> move <kbd className="ss-kbd">A</kbd> approve <kbd className="ss-kbd">R</kbd> return <kbd className="ss-kbd">Enter</kbd> open</span>
         )}
       </div>
-      {status === 'pending' && Object.keys(counts).length > 0 && (
-        <div className="cl-tiles">
-          <StatTile label="Waiting in all" value={query.data?.total ?? 0} onClick={() => setType(undefined)} active={!type} />
-          {Object.entries(counts).map(([key, count]) => <StatTile key={key} label={typeOptions.find((o) => o.value === key)?.label ?? key} value={count} onClick={() => setType(type === key ? undefined : key)} active={type === key} />)}
-        </div>
-      )}
       {query.error && !query.data ? <LoadError error={query.error} onRetry={() => void query.refetch()} />
         : query.isLoading ? <Card loading className="cl-card" />
           : items.length === 0 ? <Card className="cl-card"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={status === 'pending' ? (scope === 'sent' ? 'Nothing you sent is waiting for review.' : 'Nothing is waiting for review. You are all caught up.') : 'Nothing matches these filters.'} /></Card>

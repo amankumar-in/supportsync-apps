@@ -6,7 +6,7 @@ import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useClinical } from '../api';
-import { Blank, Loadable, MemberLink, PickTag, StatTile } from '../shared';
+import { Blank, Loadable, MemberLink, PickTag } from '../shared';
 
 const MissingNotes = lazy(() => import('../../calendar/RequestsPage').then((m) => ({ default: m.MissingNotes })));
 
@@ -62,9 +62,10 @@ export function Documentation() {
           const notes = data.notes.filter((n) => inBucket(n) && (!author || n.author_id === author));
           return (
             <div className="cl-stack">
-              <div className="cl-tiles">
-                {BUCKETS.map((b) => <StatTile key={b.key} label={b.label} value={data.counts[b.key] ?? 0} tone={(data.counts[b.key] ?? 0) > 0 ? b.tone : undefined} active={bucket === b.key} onClick={() => setBucket(bucket === b.key ? null : b.key)} />)}
-              </div>
+              <Segmented<string>
+                aria-label="Which unsigned notes" value={bucket ?? 'all'} onChange={(v) => setBucket(v === 'all' ? null : v)}
+                options={[{ value: 'all', label: 'All unsigned' }, ...BUCKETS.map((b) => ({ value: b.key, label: `${b.label}${data.counts[b.key] ? ` (${data.counts[b.key]})` : ''}` }))]}
+              />
               <Typography.Text type="secondary" className="cl-small">A note should be signed within {data.signDueHours} hours of the service. This is your agency’s setting, not a plan rule.</Typography.Text>
               {data.byAuthor.length > 1 && (
                 <Card size="small" title="By author" className="cl-card cl-card-flush">

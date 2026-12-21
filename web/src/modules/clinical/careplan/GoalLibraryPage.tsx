@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMeta } from '../../../lib/meta';
 import { PicklistInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useRefreshClinical } from '../api';
-import { LoadError, PageHead, PickTag, StatTile, usePickLabel } from '../shared';
+import { LoadError, PageHead, PickTag, usePickLabel } from '../shared';
 import { FREQUENCIES, queryRows, removeRow, saveRow, type TemplateRow } from './data';
 
 function TemplateDrawer({ open, template, kind, onClose, onSaved }: { open: boolean; template: TemplateRow | null; kind: 'goal' | 'intervention'; onClose: () => void; onSaved: () => void }) {
@@ -123,14 +123,9 @@ export function GoalLibraryPage() {
           <Dropdown.Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ template: null, kind: 'goal' })} menu={{ items: [{ key: 'goal', label: 'Add a goal template', onClick: () => setEditing({ template: null, kind: 'goal' }) }, { key: 'action', label: 'Add an action template', onClick: () => setEditing({ template: null, kind: 'intervention' }) }] }}>Add a template</Dropdown.Button>
         ) : undefined}
       />
-      <div className="cl-tiles">
-        <StatTile label="Goal templates" value={all.filter((t) => t.kind === 'goal' && t.status !== 'inactive').length} onClick={() => { setKind('goal'); setStatus('active'); }} active={kind === 'goal' && status === 'active'} />
-        <StatTile label="Action templates" value={all.filter((t) => t.kind === 'intervention' && t.status !== 'inactive').length} onClick={() => { setKind('intervention'); setStatus('active'); }} active={kind === 'intervention' && status === 'active'} />
-        <StatTile label="Retired" value={all.filter((t) => t.status === 'inactive').length} onClick={() => { setKind('all'); setStatus('inactive'); }} active={status === 'inactive'} />
-      </div>
       <div className="cl-toolbar">
         <Input className="cl-toolbar-search" allowClear prefix={<SearchOutlined />} placeholder="Search templates" aria-label="Search templates" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Segmented value={kind} onChange={(v) => setKind(v as typeof kind)} options={[{ value: 'all', label: 'All' }, { value: 'goal', label: 'Goals' }, { value: 'intervention', label: 'Actions' }]} />
+        <Segmented value={kind} onChange={(v) => setKind(v as typeof kind)} options={[{ value: 'all', label: 'All' }, { value: 'goal', label: `Goals (${all.filter((t) => t.kind === 'goal' && t.status !== 'inactive').length})` }, { value: 'intervention', label: `Actions (${all.filter((t) => t.kind === 'intervention' && t.status !== 'inactive').length})` }]} />
         <Select className="clp-compare-select" allowClear placeholder="Any area of need" aria-label="Area of need" value={domain} onChange={setDomain} options={(picklist('care_domain')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'active', label: 'In use' }, { value: 'inactive', label: 'Retired' }, { value: 'all', label: 'In use and retired' }]} />
       </div>

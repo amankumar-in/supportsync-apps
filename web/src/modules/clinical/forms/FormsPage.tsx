@@ -7,7 +7,7 @@ import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useClinical, type FormRow } from '../api';
 import { CATEGORY_LABELS } from '../builder/defs';
-import { Loadable, MemberLink, PageHead, StatTile } from '../shared';
+import { Loadable, MemberLink, PageHead, StatLine } from '../shared';
 import { StartFormModal } from './StartForm';
 
 interface DueItem { episode_id: string; member_id: string; member_name?: string; due_date: string; kind: string; overdue: boolean }
@@ -28,10 +28,7 @@ export function FormsPage() {
     <div className="ss-page">
       <PageHead title="Assessments and screenings" sub="Assessments due across your caseload, and the form library for screenings, assessments, consents and intake."
         extra={<Space>{can('setup.customize') && <Button onClick={() => navigate('/setup/forms')}>Manage forms</Button>}<Button onClick={() => navigate('/forms/responses')}>Completed forms</Button>{can('form_response.create') && <Button type="primary" icon={<FileAddOutlined />} onClick={() => setStart({})}>Start a form</Button>}</Space>} />
-      <div className="cl-tiles">
-        <StatTile label="Due in the next 30 days" value={items.length} />
-        <StatTile label="Overdue" value={overdue} tone={overdue ? 'bad' : 'good'} />
-      </div>
+      <StatLine items={[{ label: 'due in the next 30 days', value: items.length }, { label: 'overdue', value: overdue, tone: overdue ? 'bad' : undefined }]} />
       <Card size="small" title="Assessments due" className="ss-gap-bottom" extra={<Segmented size="small" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'mine', label: 'My members' }, { value: 'all', label: 'Everyone' }]} />}>
         <Loadable query={due} isEmpty={(d) => d.items.length === 0} empty={<Typography.Text type="secondary">Nothing is due in the next 30 days.</Typography.Text>}>
           {(d) => (

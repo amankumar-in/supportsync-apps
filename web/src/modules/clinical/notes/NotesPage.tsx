@@ -9,7 +9,7 @@ import { useRecords } from '../../../lib/records';
 import type { Filter } from '../../../lib/types';
 import { LookupInput } from '../../../platform/FieldInput';
 import { errorText, useClinical } from '../api';
-import { Blank, LoadError, PageHead, StatTile } from '../shared';
+import { Blank, LoadError, PageHead, StatLine } from '../shared';
 import type { NoteRow, UnsignedView } from './data';
 import { NoteList, PersonFilter, PickFilter, rowFromNote, rowFromUnsigned } from './NoteList';
 
@@ -90,14 +90,11 @@ export function NotesPage() {
         ) : undefined}
       />
       {mine.error ? <div className="ss-gap-bottom"><Alert type="error" showIcon title={errorText(mine.error)} /></div> : (
-        <div className="cl-tiles">
-          <StatTile label="My drafts" value={mine.isLoading ? '…' : myDrafts.length} onClick={() => setTab('drafts')} active={tab === 'drafts'} />
-          <StatTile label="Due soon" value={mine.isLoading ? '…' : counts.due_soon ?? 0} tone={counts.due_soon ? 'warn' : undefined} hint={mine.data ? `Sign within ${mine.data.signDueHours} hours of the service` : undefined} onClick={() => { setScope('mine'); setBucket('due_soon'); setTab('aging'); }} />
-          <StatTile label="Overdue" value={mine.isLoading ? '…' : overdue} tone={overdue ? 'bad' : 'good'} onClick={() => { setScope('mine'); setBucket('overdue'); setTab('aging'); }} />
-          <StatTile label="Returned to me" value={mine.isLoading ? '…' : returned.length} tone={returned.length ? 'warn' : undefined} onClick={() => setTab('returned')} active={tab === 'returned'} />
-          <StatTile label="Mine, waiting for a co-signer" value={mine.isLoading ? '…' : mySent.length} hint="Not final until co-signed" />
-          {supervisor && <StatTile label="Waiting for my co-signature" value={everyone.isLoading ? '…' : forMe.length} tone={forMe.length ? 'warn' : undefined} onClick={() => setTab('cosign')} active={tab === 'cosign'} />}
-        </div>
+        <StatLine items={[
+          { label: 'of my notes due soon', value: mine.isLoading ? '…' : counts.due_soon ?? 0, tone: counts.due_soon ? 'warn' : undefined, hint: mine.data ? `Sign within ${mine.data.signDueHours} hours of the service` : undefined, onClick: () => { setScope('mine'); setBucket('due_soon'); setTab('aging'); } },
+          { label: 'overdue', value: mine.isLoading ? '…' : overdue, tone: overdue ? 'bad' : undefined, onClick: () => { setScope('mine'); setBucket('overdue'); setTab('aging'); } },
+          mySent.length ? { label: 'signed by me, waiting for a co-signer', value: mySent.length, hint: 'Not final until co-signed' } : null,
+        ]} />
       )}
       <Tabs
         activeKey={tab} onChange={setTab} className="ss-view-tabs" destroyOnHidden

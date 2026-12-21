@@ -116,3 +116,12 @@
 .cl-link-button.ant-btn { padding: 0; height: auto; }
 .clt-task { display: grid; grid-template-columns: minmax(0, 1fr) 130px 110px max-content; gap: 8px; align-items: center; }
 @media (max-width: 640px) { .clt-task { grid-template-columns: minmax(0, 1fr); } }
+
+/* Counts as a line of text. */
+.cl-statline { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 0 0 12px; color: var(--ant-color-text-secondary); }
+.cl-statline strong { color: var(--ant-color-text); font-weight: 600; }
+.cl-statline strong.is-warn { color: var(--ant-color-warning-text); }
+.cl-statline strong.is-bad { color: var(--ant-color-error-text); }
+.cl-statline-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--ant-color-border); text-underline-offset: 3px; }
+.cl-statline-link:hover { text-decoration-color: currentColor; }
+.cl-statline-link:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; border-radius: 2px; }
