@@ -37,4 +37,12 @@ const typed = await query(`update membership m set preferences = m.preferences |
   from "user" u where u.id = m.user_id and u.email like '%@demo.supportsync.test' and m.credentials in ('LCSW', 'LMFT', 'CHW') and coalesce(m.preferences->>'staff_classification', '') = '' returning m.id`);
 if (typed.length) console.log(`${typed.length} demo staff member(s) given their staff type.`);
 if (!contracts.length) console.log('No unconfirmed CenCal contract still uses the old 180-day rule; nothing to do.');
+// File-by dates stored under an older rule are recalculated for every agency, and replaced or voided claims carry no balance.
+const { refreshFilingDeadlines, recomputeClaim } = await import('../modules/billing/claims.js');
+for (const a of await query<{ id: string }>(`select id from agency`)) {
+  const actx = await systemCtx(a.id);
+  const r = await refreshFilingDeadlines(actx);
+  for (const c of await query<{ id: string }>(`select id from o_claim where agency_id = $1 and deleted_at is null and status in ('superseded', 'voided') and coalesce(balance, 0) <> 0`, [a.id])) await recomputeClaim(actx, c.id);
+  if (r.charges) console.log(`Agency ${a.id}: ${r.charges} file-by dates recalculated on ${r.claims} claims.`);
+}
 await pool.end();

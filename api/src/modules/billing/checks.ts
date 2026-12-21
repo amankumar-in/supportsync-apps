@@ -100,6 +100,8 @@ export interface LineFacts {
   filing: FilingStatus;
   /** Unmet Medi-Cal share of cost for the month of service (0 when none). */
   shareOfCost?: number;
+  /** The rendering staff member's type on the date of service, from their license or certification, or set by hand. */
+  staff?: { source: string | null; problem: string | null; classification: string | null } | null;
 }
 
 export interface LineCheckResult {
@@ -131,7 +133,10 @@ export function checkLine(f: LineFacts): LineCheckResult {
   else if (f.code === 'unlisted_modifiers') add('unlisted_modifiers', 'refuse', 'other', `${L.service_code} with ${L.modifiers.length ? `modifiers ${L.modifiers.join(', ')}` : 'no modifier'} is not a listed combination in the code library.`, 'Billing specialist');
 
   if (L.has_note && !['signed', 'amended'].includes(f.noteStatus ?? '')) add('note_not_signed', 'hold', 'note_not_signed', 'The note for this service is not signed yet.', 'Staff member who wrote the note');
-  if (!L.staff_classification) add('missing_staff_classification', 'hold', 'missing_staff_classification', 'The staff member has no classification (clinical or non-clinical). Set it on their user record.', 'Supervisor');
+  if (f.staff?.problem) add('staff_classification_unverified', 'hold', 'staff_classification_unverified', `${f.staff.problem} Verify the license in Workforce, under Credentials.`, 'Supervisor');
+  else if (!L.staff_classification) add('missing_staff_classification', 'hold', 'missing_staff_classification', 'The staff member has no classification (clinical or non-clinical). Add their license or certification in Workforce, or set the type on their user record.', 'Supervisor');
+  else if (f.staff?.classification && f.staff.classification !== L.staff_classification) add('staff_classification_changed', 'hold', 'staff_classification_unverified', `The charge was coded for ${L.staff_classification === 'clinical' ? 'clinical' : 'non-clinical'} staff, but the staff member’s license and certification records make them ${f.staff.classification === 'clinical' ? 'clinical' : 'non-clinical'} on ${L.service_date}. Correct the code and modifier.`, 'Billing specialist');
+  else if (f.staff?.source === 'manual') add('staff_type_manual', 'warning', 'other', 'The staff type was set by hand; no license or certification is on file in Workforce to support it.', 'Supervisor');
   if (!L.diagnoses.length) add('missing_diagnosis', 'hold', 'missing_diagnosis', 'No diagnosis code is on this charge.', 'Billing specialist');
 
   // A member with a Medi-Cal share of cost must meet it for the month before Medi-Cal pays. Billing holds until a person
@@ -149,7 +154,8 @@ export function checkLine(f: LineFacts): LineCheckResult {
   else {
     if (!f.rate.found || !f.rate.amountSet) add('rate_not_set', 'hold', 'rate_not_set', f.rate.found ? 'The contract rate for this service is empty or zero. Enter the rate from the signed contract.' : 'The contract has no rate for this code and modifiers on the date of service.', 'Agency administrator');
     if (!f.units.ruleKnown) add('unit_rule_missing', 'hold', 'other', 'The contract does not say how minutes become units. Set the unit rule on the contract.', 'Agency administrator');
-    if (!f.contract.terms_confirmed) add('terms_not_confirmed', 'warning', 'other', 'The contract terms have not been confirmed against the signed contract.', 'Agency administrator');
+    // Research default (BILL-048, BILL-052): no unit, modifier or rate rule is used for billing until someone confirms it against the signed contract.
+    if (!f.contract.terms_confirmed) add('terms_not_confirmed', 'hold', 'unit_rule_unconfirmed', 'The contract’s terms (unit rule, rates and filing rule) have not been confirmed against the signed contract, so the charge waits. An administrator confirms them in Billing setup, under Payer contracts.', 'Agency administrator');
 
     const needsAuth = f.contract.auth_required && !(L.is_outreach && f.contract.auth_exempt_outreach);
     if (needsAuth) {

@@ -96,12 +96,17 @@ describe.skipIf(!url)('billing with a database', () => {
     chwId = await person('Casey Caremanager', 'care_manager');
     await db.query(`update membership set npi = '1245319599', preferences = '{"staff_classification":"clinical","taxonomy":"101YM0800X"}' where agency_id = $1 and user_id = $2`, [agency.id, clinicianId]);
     await db.query(`update membership set preferences = '{"staff_classification":"non_clinical"}' where agency_id = $1 and user_id = $2`, [agency.id, chwId]);
-    await db.query(`update agency set settings = settings || $2::jsonb where id = $1`, [agency.id, JSON.stringify({ billing: { edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'T' } } })]);
+    await db.query(`update agency set settings = settings || $2::jsonb where id = $1`, [agency.id, JSON.stringify({ billing: { edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'P' } } })]);
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
     const base = { agency: row!, membership: { id: '', role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Agency Admin', record_access: 'all' as const }, permissions: new Set<string>(), can: () => true, ip: 'test', userAgent: 'test' };
     ctx = { ...base, user: { id: adminId, name: 'Avery Admin', email: 'a@x.test' } };
     approver = { ...base, user: { id: billerId, name: 'Blake Biller', email: 'b@x.test' } };
 
+    await import('../../src/modules/workforce/objects-people.js').catch(() => undefined);
+    await syncObjectTables();
+    // Staff types come from license and certification records (BILL-049).
+    await engine.createRecord({ ...ctx }, 'staff_credential', { subject: 'staff', user_id: clinicianId, type: 'professional_license', name: 'LMFT license', identifier: 'ZZ-LMFT-1', issue_date: '2020-01-01', expiry_date: '2030-12-31', verification_status: 'verified', verified_on: '2026-01-02' }, { system: true });
+    await engine.createRecord({ ...ctx }, 'staff_credential', { subject: 'staff', user_id: chwId, type: 'certification', name: 'Community health worker certificate', issue_date: '2020-01-01', expiry_date: '2030-12-31', verification_status: 'verified' }, { system: true });
     payer = await make('payer', { name: 'ZZTEST Health Plan', short_name: 'ZZPlan', type: 'medi_cal_mcp', status: 'active', payer_id: '95386', edi_receiver_id: '953865941', claim_route: 'edi_837p' });
     payer2 = await make('payer', { name: 'ZZTEST Second Plan', type: 'commercial', status: 'active', payer_id: 'ZZ002', claim_route: 'edi_837p' });
     program = await make('program', { name: 'Enhanced Care Management', code: `ECM${Date.now() % 100000}`, type: 'ecm', status: 'active' });
@@ -266,7 +271,7 @@ describe.skipIf(!url)('billing with a database', () => {
 
     // One batch, one stored file, sent once.
     const batch = await claims.createBatch(approver, { claimIds: [november.id] });
-    expect(batch).toMatchObject({ status: 'prepared', claim_count: 1, total_charge: 125, usage_indicator: 'Test' });
+    expect(batch).toMatchObject({ status: 'prepared', claim_count: 1, total_charge: 125, usage_indicator: 'Production' });
     const text = String(batch.file_content);
     expect(edi.validate837P(text)).toMatchObject({ ok: true, errors: [] });
     expect(text).toContain(`CLM*${november.number}*125***12:B:1*Y*A*Y*Y~`);
@@ -275,7 +280,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(text).toContain('SV1*HC:G9008:U1:GQ*50*UN*2*02**1~');
     expect(text).toContain(`REF*6R*${a.number}~`);
     expect(text).toContain('NM1*82*1*CLINICIAN*RILEY****XX*1245319599~');
-    expect(text).toContain('*T*:~');
+    expect(text).toContain('*P*:~');
     const [submission] = await sql(`select * from o_claim_submission where claim_id = $1`, [november.id]);
     expect(submission).toMatchObject({ status: 'drafted', file_content: text, file_sha256: batch.file_sha256, group_control: batch.group_control });
     const { createHash } = await import('node:crypto');
@@ -601,6 +606,60 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(elig.startUnbilledEligibility(ctx, { from: '2020-01-01', to: '2020-01-31' })).rejects.toThrow('No unbilled charges');
   });
 
+  it('keeps a test file as a test: the claim stays approved and goes out later in a production file', async () => {
+    const store = await import('../../src/modules/billing/store.js');
+    const m = await member();
+    const { line } = await signedNote(m.member.id);
+    const claim = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
+    await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true });
+    await store.saveBillingSettings(approver, { edi: { usageIndicator: 'T' } });
+    ctx.agency.settings = approver.agency.settings;
+    try {
+      const testBatch = await claims.createBatch(approver, { claimIds: [claim.id] });
+      expect(String(testBatch.file_content)).toContain('*T*:~');
+      const sent = await claims.transmitBatch(approver, testBatch.id);
+      expect(sent.batch.status).toBe('test_sent');
+      expect(await read('claim', claim.id)).toMatchObject({ status: 'approved', batch_id: null, submitted_at: null });
+      const [sub] = await sql(`select status from o_claim_submission where batch_record_id = $1`, [testBatch.id]);
+      expect(sub!.status).toBe('test');
+    } finally {
+      await store.saveBillingSettings(approver, { edi: { usageIndicator: 'P' } });
+      ctx.agency.settings = approver.agency.settings;
+    }
+    const prod = await claims.createBatch(approver, { claimIds: [claim.id] });
+    expect(String(prod.file_content)).toContain('*P*:~');
+    await claims.transmitBatch(approver, prod.id);
+    expect((await read('claim', claim.id)).status).toBe('submitted');
+  });
+
+  it('review fixes: outreach counts by default, corrected units reprice, file-by dates follow the rule, agreed members are not outreach', async () => {
+    const m = await member();
+    const attempt = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-08T17:30:00Z', method: 'phone', outcome: 'no_answer', staff_id: chwId, place_of_service: '02' });
+    expect(attempt.billable).toBe(true);
+    expect((await sql(`select id from o_service_line where outreach_attempt_id = $1`, [attempt.id])).length).toBe(1);
+    const mass = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-08T18:30:00Z', method: 'mass', outcome: 'no_answer', staff_id: chwId });
+    expect(await sql(`select id from o_service_line where outreach_attempt_id = $1`, [mass.id])).toEqual([]);
+
+    // Units corrected on a draft claim: the charge and expected payment follow the rate (25 per unit here).
+    const { line } = await signedNote(m.member.id, { service_date: '2026-11-09' });
+    expect(line).toMatchObject({ units: 3, charge: 75 });
+    const draft = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
+    const fixed = await claims.correctLine(ctx, line!.id, { units: 1 }, 'One unit, not three');
+    expect(fixed).toMatchObject({ units: 1, charge: 25, expected: 25 });
+    expect(await read('claim', draft.id)).toMatchObject({ total_charge: 25 });
+
+    // A contract's filing rule changes: stored file-by dates on unpaid charges and their claims follow.
+    await engine.updateRecord(ctx, 'payer_contract', contract.id, { filing_months: 12 }, { system: true });
+    expect(await read('service_line', line!.id)).toMatchObject({ filing_deadline: '2027-11-30' });
+    expect(await read('claim', draft.id)).toMatchObject({ filing_deadline: '2027-11-30' });
+    await engine.updateRecord(ctx, 'payer_contract', contract.id, { filing_months: 6 }, { system: true });
+
+    // A care-coordination note on an episode the member accepted is a service, not outreach, even before the stage moves.
+    const ep = await make('episode', { member_id: m.member.id, program_id: program.id, payer_id: payer.id, stage: 'outreach', engagement_status: 'accepted', engagement_status_date: '2026-11-01' });
+    const service = await signedNote(m.member.id, { episode_id: ep.id, service_date: '2026-11-10' });
+    expect(service.line).toMatchObject({ is_outreach: false, service_code: 'G9008', modifier_1: 'U1' });
+  });
+
   it('writes off a balance only after a second person approves', async () => {
     const s = await sentClaim();
     await inbound.importEdi(ctx, remit('EFT-WO', 0, [`CLP*${s.number}*4*75*0*0*MC*PCN-W*11*1~`, 'SVC*HC:G9008:U1*75*0**3~', 'DTM*472*20261103~', 'CAS*CO*29*75~', `REF*6R*${s.lineNumber}~`]));
@@ -708,7 +767,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(checklist.ready).toBe(false);
     await expect(reports.closePeriod(ctx, '2026-11')).rejects.toThrow('Some items are still open');
     const dash = await reports.dashboard(ctx, { from: '2026-11-01', to: '2026-12-31' });
-    expect(dash.ediMode).toBe('test');
+    expect(dash.ediMode).toBe('production');
     expect(dash.charges.length).toBeGreaterThan(2);
     expect(dash.followUp.map((f: any) => f.type)).toEqual(expect.arrayContaining(['denial', 'rejection']));
   });
@@ -727,7 +786,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await app.inject({ method: 'GET', url: '/api/billing/settings' })).statusCode).toBe(401);
     const settings = await call('GET', '/settings');
     expect(settings.status).toBe(200);
-    expect(settings.body.settings).toMatchObject({ separationOfDuty: true, edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'T' } });
+    expect(settings.body.settings).toMatchObject({ separationOfDuty: true, edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'P' } });
     expect(settings.body.transports.map((t: any) => [t.key, t.ok])).toEqual([['download', true], ['stedi', Boolean(process.env.STEDI_API_KEY)], ['sftp', false]]);
     expect((await call('PATCH', '/settings', { noResponseDays: 45, edi: { contactPhone: '8055550100' } })).body.settings).toMatchObject({ noResponseDays: 45, edi: { senderId: 'ZZTESTSENDER', contactPhone: '8055550100' } });
     expect((await call('PATCH', '/settings', { edi: { usageIndicator: 'X' } })).status).toBe(400);

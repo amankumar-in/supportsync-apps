@@ -106,7 +106,7 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
   for (const number of f.heldLines) err('line_held', `Charge ${number} is on hold. Resolve the hold or take it off the claim.`);
   for (const w of f.lineWarnings) warn('line_warning', `Charge ${w.line}: ${w.message}`);
   if (f.duplicateOf) err('duplicate_claim', `Claim ${f.duplicateOf} already bills one of these charges.`);
-  if (!f.termsConfirmed) warn('terms_not_confirmed', 'The contract terms have not been confirmed against the signed contract.', 'contract');
+  if (!f.termsConfirmed) err('terms_not_confirmed', 'The contract terms have not been confirmed against the signed contract. Confirm them in Billing setup before this claim can be approved.', 'contract');
   if (f.filing.state === 'past' && !doc.delayReason) err('past_timely_filing', `${f.filing.message} Add a delay reason code if the payer accepts one.`, 'delay_reason');
   else if (f.filing.state === 'past' || f.filing.state === 'reduced' || f.filing.state === 'due_soon') warn('filing', f.filing.message);
   else if (f.filing.state === 'no_rule') warn('no_filing_rule', f.filing.message, 'contract');

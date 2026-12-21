@@ -81,6 +81,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
       )}
     >
       <Breadcrumb className="ss-gap-bottom" items={[{ title: <Link to={paths.batches}>Batches and payer files</Link> }, { title: batch.number }]} />
+      {batch.usage_indicator !== 'Production' && (batch.status === 'prepared' || batch.status === 'test_sent') && <Alert type="warning" showIcon className="ss-gap-bottom" title="This is a test file (ISA15 = T)" description="Sending it records a test only. The claims stay approved and go to the payer in a production batch, after an administrator switches files to production in Billing setup, under Connections." />}
       {batch.status === 'prepared' && byHand && <Alert type="info" showIcon className="ss-gap-bottom" title="Next: download the file and upload it at the payer’s or clearinghouse’s approved upload point" description="Then come back and mark the batch as uploaded. If the upload gives you a confirmation number, enter it." />}
       {batch.status === 'prepared' && !byHand && transport && !transport.ok && <Alert type="warning" showIcon className="ss-gap-bottom" title={transport.message} />}
       {batch.status === 'failed' && <Alert type="error" showIcon className="ss-gap-bottom" title="This batch could not be sent" description={<span>{batch.error} The file is unchanged and can be sent again, or downloaded and uploaded by hand.</span>} />}
