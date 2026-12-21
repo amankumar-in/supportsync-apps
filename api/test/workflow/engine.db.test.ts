@@ -513,7 +513,10 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await engine.updateRecord(careManager, 'episode', episode.id, { closure_notes: 'Fictional note' }, { system: true });
     // Closing the episode completes the workflow.
     await finish(instance.id, supervisor, 'n_send', { evidence: { confirmation: 'Fictional reference' } });
-    await finish(instance.id, supervisor, 'n_rec');
+    // The plan's response is read from the record: the step completes when a person records it.
+    await engine.updateRecord(careManager, 'episode', episode.id, { closure_plan_response_on: '2026-12-01' }, { system: true });
+    await settle();
+    expect((await steps(instance.id)).get('n_rec')!.status).toBe('done');
     expect((await steps(instance.id)).get('n_close')!.status).toBe('available');
     await engine.updateRecord(careManager, 'episode', episode.id, { stage: 'closed' }, { system: true });
     await settle();

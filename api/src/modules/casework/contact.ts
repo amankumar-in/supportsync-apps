@@ -130,7 +130,9 @@ export function installContactLog(): void {
     const who = String(record.requested_by ?? '');
     if (record.status === 'approved') {
       await updateRecord(ctx, 'episode', String(record.episode_id), { stage: 'closing', closure_reason: '4' }, { system: true, reason: 'Unable to reach, approved by the supervisor' });
-      if (who) await notify(ctx.agency.id, who, { event: 'outreach.unable_to_reach', kind: 'info', title: 'Unable to reach was approved', body: 'Closing has started on the case. Finish the closing steps.', link: `/o/episode/${String(record.episode_id)}` });
+      // The closing starts with that decision already on record; the rest of its steps follow on the closing page.
+      await (await import('./closing.js')).startDecided(ctx, String(record.episode_id), { from: 'The supervisor approved “unable to reach”', why: `Unable to reach after the plan’s minimum outreach.${record.comment ? ` ${String(record.comment)}` : ''}`, dhcsReason: '4' });
+      if (who) await notify(ctx.agency.id, who, { event: 'outreach.unable_to_reach', kind: 'info', title: 'Unable to reach was approved', body: 'Closing has started on the case. Finish the closing steps.', link: `/closing/${String(record.episode_id)}` });
     } else if (record.status === 'returned' && who) {
       await createRecord(ctx, 'task', { subject: 'More outreach asked for before “unable to reach”', description: String(record.comment ?? ''), assignee_id: who, member_id: record.member_id ?? null, episode_id: record.episode_id, due_date: new Date(now().getTime() + 2 * 86_400_000).toISOString().slice(0, 10), priority: 'high', status: 'open' }, { system: true });
     }

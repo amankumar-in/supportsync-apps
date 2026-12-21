@@ -22,7 +22,7 @@ interface QueueView { scope: string; items: ReviewItem[]; counts: Record<string,
 type Scope = 'mine' | 'all' | 'sent';
 
 const memberName = (r: { first_name: string | null; last_name: string | null }) => [r.last_name, r.first_name].filter(Boolean).join(', ');
-export const recordPath = (object: string, id: string) => (object === 'note' ? `/notes/${id}` : object === 'care_plan' ? `/care-plans/${id}` : object === 'form_response' ? `/forms/responses/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : `/o/${object}/${id}`);
+export const recordPath = (object: string, id: string, item?: { episode_id?: string | null; member_id?: string | null }) => (object === 'case_closing' && item?.episode_id ? `/closing/${item.episode_id}` : object === 'authorization' && item?.member_id ? `/o/member/${item.member_id}?tab=case#authorization` : object === 'note' ? `/notes/${id}` : object === 'care_plan' ? `/care-plans/${id}` : object === 'form_response' ? `/forms/responses/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : `/o/${object}/${id}`);
 const waitingTone = (days: number | null) => (days === null ? undefined : days >= 7 ? 'red' : days >= 3 ? 'gold' : undefined);
 const HISTORY_WORDS: Record<string, string> = { sent: 'Sent for review', requested: 'Sent for review', submitted: 'Sent for review', resubmitted: 'Sent again', approved: 'Approved', returned: 'Returned for changes', reassigned: 'Moved to another reviewer', cancelled: 'Cancelled' };
 
@@ -142,7 +142,7 @@ function Detail({ item, canDecide, onApprove, onReturn, onReassign, busy }: { it
     <Card
       className="cl-card cls-detail" size="small"
       title={<span className="cls-detail-title"><PickTag list="review_item_type" value={item.type} /> <span>{item.summary || item.number}</span></span>}
-      extra={<Link to={recordPath(item.object, item.record_id)}><Button size="small" icon={<ExportOutlined />}>Open</Button></Link>}
+      extra={<Link to={recordPath(item.object, item.record_id, item)}><Button size="small" icon={<ExportOutlined />}>Open</Button></Link>}
     >
       <div className="cl-stack">
         <Facts columns={4} items={[
@@ -171,7 +171,9 @@ function Detail({ item, canDecide, onApprove, onReturn, onReassign, busy }: { it
             : item.object === 'care_plan' ? <PlanPreview id={item.record_id} />
               : item.object === 'form_response' ? <ResponsePreview id={item.record_id} />
                 : item.object === 'plan_form' ? <Typography.Text type="secondary">This is the health plan’s own assessment form. Open it to read every page, then approve it or return it here or on the form.</Typography.Text>
-                  : <Typography.Text type="secondary">Open the record to see what is being reviewed.</Typography.Text>}
+                  : item.object === 'case_closing' ? <Typography.Text type="secondary">A case closure. Open it to read the reasons, the discussion with the member, the handoff and what happened to each open task, then approve it or return it here or there.</Typography.Text>
+                    : item.object === 'authorization' ? <Typography.Text type="secondary">A renewal packet. Open the member’s case to see the checklist, the decision that the member still needs the service and the care plan form, then approve it or return it.</Typography.Text>
+                      : <Typography.Text type="secondary">Open the record to see what is being reviewed.</Typography.Text>}
         </div>
         {(item.history ?? []).length > 0 && (
           <section>
@@ -251,7 +253,7 @@ export function ReviewQueue() {
       const key = e.key.toLowerCase();
       if (key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); go(index + 1); }
       else if (key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); go(index < 0 ? 0 : index - 1); }
-      else if (selected && key === 'enter' && !(target && target.closest('button, a'))) { e.preventDefault(); navigate(recordPath(selected.object, selected.record_id)); }
+      else if (selected && key === 'enter' && !(target && target.closest('button, a'))) { e.preventDefault(); navigate(recordPath(selected.object, selected.record_id, selected)); }
       else if (selected && supervisor && status === 'pending' && key === 'a') { e.preventDefault(); void decide(selected, 'approved'); }
       else if (selected && supervisor && status === 'pending' && key === 'r') { e.preventDefault(); void decide(selected, 'returned'); }
     };

@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 15",
+ "version": "1.0 (16 December 2026), revision 16",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -12129,7 +12129,11 @@
       "Checklist in progress"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open the authorization",
+      "path": "/o/member/{member}#authorization"
+     }
     },
     "layout": {
      "col": 1,
@@ -12199,7 +12203,11 @@
       "Renewal packet"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open the authorization",
+      "path": "/o/member/{member}#authorization"
+     }
     },
     "layout": {
      "col": 2,
@@ -12266,7 +12274,11 @@
       "Renew, or start closure"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open the authorization",
+      "path": "/o/member/{member}#authorization"
+     }
     },
     "layout": {
      "col": 3,
@@ -12682,7 +12694,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the renewal authorization shows the approval and its decision date."
+     "conversionNote": "Completes when the renewal authorization shows the approval and its decision date.",
+     "open": {
+      "label": "Open the authorization",
+      "path": "/o/member/{member}#authorization"
+     }
     },
     "layout": {
      "col": 8,
@@ -13186,7 +13202,11 @@
       "Alert"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open transitions",
+      "path": "/clinical/hospital-follow-ups"
+     }
     },
     "layout": {
      "col": 3,
@@ -13312,7 +13332,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "The Lead Care Manager answers “Yes” to acknowledge the alert. An unanswered alert is escalated like any overdue step."
+     "conversionNote": "The Lead Care Manager answers “Yes” to acknowledge the alert. An unanswered alert is escalated like any overdue step.",
+     "open": {
+      "label": "Open transitions",
+      "path": "/clinical/hospital-follow-ups"
+     }
     },
     "layout": {
      "col": 5,
@@ -13368,7 +13392,11 @@
       "Reassigned task"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open transitions",
+      "path": "/clinical/hospital-follow-ups"
+     }
     },
     "layout": {
      "col": 6,
@@ -13444,7 +13472,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the care plan is updated after the transition."
+     "conversionNote": "Completes when the care plan is updated after the transition.",
+     "open": {
+      "label": "Open transitions",
+      "path": "/clinical/hospital-follow-ups"
+     }
     },
     "layout": {
      "col": 7,
@@ -13702,7 +13734,11 @@
       "Review result"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open the closing page",
+      "path": "/closing/{episode}"
+     }
     },
     "layout": {
      "col": 1,
@@ -13769,7 +13805,11 @@
       "Continue, or close"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open the closing page",
+      "path": "/closing/{episode}"
+     }
     },
     "layout": {
      "col": 2,
@@ -13885,8 +13925,8 @@
      "electronicOptions": [],
      "conversionNote": "Completes when the episode has the reason services ended.",
      "open": {
-      "label": "Open the case",
-      "path": "/o/episode/{episode}?edit=1"
+      "label": "Open the closing page",
+      "path": "/closing/{episode}"
      }
     },
     "layout": {
@@ -13951,7 +13991,11 @@
       "Handoff plan"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open the closing page",
+      "path": "/closing/{episode}"
+     }
     },
     "layout": {
      "col": 4,
@@ -13966,8 +14010,17 @@
     "kind": "action",
     "lane": "member",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.closure_discussion",
+        "op": "is_not_empty"
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -14006,7 +14059,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when staff record the discussion with the member."
+     "conversionNote": "Completes when the discussion with the member, or why there was none, is recorded on the closing page.",
+     "open": {
+      "label": "Open the closing page",
+      "path": "/closing/{episode}"
+     }
     },
     "layout": {
      "col": 4,
@@ -14045,7 +14102,17 @@
      {
       "to": "n_forme",
       "label": "Yes",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "closure_review.status",
+         "op": "eq",
+         "value": "approved"
+        }
+       ]
+      }
      },
      {
       "to": "n_reason",
@@ -14073,7 +14140,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Also answered when a “Closing an episode” approval request for the episode is approved or rejected."
+     "conversionNote": "Answered when the supervisor decides the closure in the review queue or on the closing page, or when a “Closing an episode” approval request for the episode is decided.",
+     "open": {
+      "label": "Open the closing page",
+      "path": "/closing/{episode}"
+     }
     },
     "layout": {
      "col": 5,
@@ -14208,7 +14279,11 @@
        "text": "At least 10 days in advance, to the extent possible."
       }
      ],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open the closing page",
+      "path": "/closing/{episode}"
+     }
     },
     "layout": {
      "col": 7,
@@ -14399,8 +14474,17 @@
     "role": "named_user",
     "roleLabel": "Named user",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.closure_plan_response_on",
+        "op": "is_not_empty"
+       }
+      ]
+     }
     },
     "source": {
      "labels": [
@@ -14441,7 +14525,12 @@
       "Recorded response"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when a named person records the plan’s response on the closing page.",
+     "open": {
+      "label": "Open the closing page",
+      "path": "/closing/{episode}"
+     }
     },
     "layout": {
      "col": 10,
@@ -14526,8 +14615,8 @@
      "electronicOptions": [],
      "conversionNote": "Completes when a person closes the episode (the episode needs its reason services ended).",
      "open": {
-      "label": "Open the case",
-      "path": "/o/episode/{episode}?edit=1"
+      "label": "Open the closing page",
+      "path": "/closing/{episode}"
      }
     },
     "layout": {
@@ -15109,7 +15198,7 @@
     "direction": "before",
     "anchor": {
      "type": "date_field",
-     "path": "subject.closed_on"
+     "path": "subject.planned_end_date"
     },
     "label": "PLAN",
     "text": "At least 10 days in advance, to the extent possible.",
@@ -15250,6 +15339,22 @@
       "field": "type",
       "op": "eq",
       "value": "reauthorization"
+     }
+    ],
+    "sort": {
+     "field": "created_at",
+     "dir": "desc"
+    }
+   },
+   {
+    "alias": "closure_review",
+    "object": "review_item",
+    "linkField": "episode_id",
+    "filters": [
+     {
+      "field": "type",
+      "op": "eq",
+      "value": "closure_request"
      }
     ],
     "sort": {

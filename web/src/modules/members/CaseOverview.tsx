@@ -5,7 +5,7 @@
 // start closing.
 import { CheckCircleFilled, ExclamationCircleOutlined, PhoneOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Skeleton, Space, Steps, Tag, Typography } from 'antd';
+import { Alert, Button, Empty, Skeleton, Space, Steps, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -37,7 +37,6 @@ interface Overview {
 
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
-  const { message, modal } = App.useApp();
   const client = useQueryClient();
   const q = useQuery({ queryKey: ['case', member.id], queryFn: () => api<Overview>(`/api/members/${member.id}/case`) });
   const [form, setForm] = useState<null | { object: string; defaults: Record<string, unknown>; title: string }>(null);
@@ -49,10 +48,6 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const ep = d.episode;
   const refresh = () => client.invalidateQueries({ queryKey: ['case', member.id] });
   const base = { member_id: member.id, ...(ep ? { episode_id: ep.id } : {}) };
-  const startClosing = () => modal.confirm({
-    title: 'Start closing this case?', content: 'The case moves to Closing. Choose the reason services end on the episode; the closing steps follow.', okText: 'Start closing',
-    onOk: async () => { try { await api(`/api/o/episode/${ep!.id}`, { method: 'PATCH', json: { stage: 'closing' } }); message.success('Closing started'); await refresh(); } catch (e) { message.error((e as Error).message); } },
-  });
   const label = (list: string, v: string | null) => (v ? option(list, v)?.label ?? v : '');
 
   return (
@@ -64,7 +59,8 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           {can('task.create') && <Button onClick={() => setForm({ object: 'task', defaults: { ...base, status: 'open' }, title: 'New task' })}>New task</Button>}
           <Link to={`/referrals-out?new=1&member=${member.id}`}><Button>Refer out</Button></Link>
           {can('transition_event.create') && <Button onClick={() => setForm({ object: 'transition_event', defaults: { member_id: member.id }, title: 'Record a hospital stay or transition' })}>Record a transition</Button>}
-          {ep && ['enrolled', 'outreach'].includes(ep.stage) && can('episode.edit') && <Button danger onClick={startClosing}>Start closing</Button>}
+          {ep && ['enrolled', 'outreach'].includes(ep.stage) && can('episode.edit') && <Link to={`/closing/${ep.id}`}><Button>Graduation review and closing</Button></Link>}
+          {ep && ['closing', 'closed'].includes(ep.stage) && <Link to={`/closing/${ep.id}`}><Button type={ep.stage === 'closing' ? 'primary' : 'default'}>{ep.stage === 'closing' ? 'Continue closing' : 'How the case was closed'}</Button></Link>}
         </Space>
       </div>
       {!ep ? <Alert type="info" showIcon title="No case is open for this member." description="A case opens when a referral for them is accepted in the referral inbox." action={<Link to="/referrals"><Button size="small">Referral inbox</Button></Link>} /> : (

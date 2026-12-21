@@ -1,8 +1,12 @@
 // The member record as one story: a timeline, and the record's many lists grouped into a few sections.
-import { registerRecordExtras, registerRecordLayout } from '../registry';
+import { lazy } from 'react';
+import { registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
 import { CaseOverview } from './CaseOverview';
 import { TimelineTab } from './TimelineTab';
 import '../../styles/members.css';
+
+// Closing a case is its own page: the graduation review, the reasons, the handoff, the approval, the plan's form and the close.
+registerModule({ routes: [{ path: '/closing/:episodeId', element: lazy(() => import('./ClosingPage').then((m) => ({ default: m.ClosingPage }))) }] });
 
 registerRecordExtras('member', (record) => ({ tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }] }));
 

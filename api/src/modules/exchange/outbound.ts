@@ -80,7 +80,8 @@ function referralColumns(b: BuildContext, ids: { status: string; date: string; r
   if (!code) hints[ids.status] = { message: 'No closed-loop referral status is recorded (Accepted, Declined, Pending, Outreach Initiated or Referral Loop Closed).', fix };
   if (!date) hints[ids.date] = { message: 'The date of the closed-loop referral status is not recorded.', fix };
   const custom = { ...((e.r_custom ?? {}) as Record<string, unknown>), ...((e.e_custom ?? {}) as Record<string, unknown>) };
-  const reason = String(custom.loop_closure_reason ?? '').trim();
+  // The reason recorded on the referral itself comes first; an agency's own custom field is still read for older records.
+  const reason = String(e.r_loop_closure_reason ?? custom.loop_closure_reason ?? '').trim();
   out[ids.reason] = codesOf('clr_closure').some((c) => c.code === reason) ? reason : '';
   if (code === '5' && !out[ids.reason]) hints[ids.reason] = { message: 'The loop is closed but no reason is recorded. Choose the reason here (1 Services Received, 2 Service Provider Declined, 3 Unable to Reach Member, 4 Member No Longer Eligible, 5 Member No Longer Needs or Declines Services, 6 Other).', fix: null };
   return out;
@@ -130,7 +131,7 @@ const ASSIGNED_SQL = `
          m.care_manager_id, rf.id as referral_id, null::uuid as program_id, '{}'::jsonb as e_custom, null::text as program_name,
          m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, m.phone, m.street, m.unit, m.city, m.zip, m.no_fixed_address, m.housing_status, m.household_size, m.custom as m_custom,
          coalesce(rf.loop_status, case when rf.status in ('new','in_review','waiting') then 'pending' when rf.status = 'declined' then 'declined' end) as loop_status,
-         coalesce(rf.loop_status_date, (rf.received_at at time zone $6)::date) as loop_status_date, rf.custom as r_custom, u.name as cm_name, u.email as cm_email,
+         coalesce(rf.loop_status_date, (rf.received_at at time zone $6)::date) as loop_status_date, rf.custom as r_custom, rf.loop_closure_reason as r_loop_closure_reason, u.name as cm_name, u.email as cm_email,
          (select a.plan_reference from o_authorization a where a.member_id = m.id and a.payer_id = $2 and a.deleted_at is null and a.plan_reference is not null order by a.start_date desc nulls last limit 1) as auth_reference,
          l.record_type
     from latest l join o_member m on m.id = l.member_id and m.deleted_at is null

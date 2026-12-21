@@ -19,6 +19,8 @@ import { tableOf } from '../platform/ddl.js';
 import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/engine.js';
 import { allPermissionKeys } from '../platform/permissions.js';
 import { getObject, getPicklist, slug } from '../platform/registry.js';
+// Loaded with the server, so its table is made at start.
+import * as closingModule from '../modules/casework/closing.js';
 
 const customTypes = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags'] as const;
 
@@ -559,6 +561,23 @@ export async function setupRoutes(app: FastifyInstance) {
     reply.code(201);
     return (await import('../modules/casework/authorization.js')).submitRequest(await requireMember(request), z.string().uuid().parse(request.params.id), body);
   });
+  /** Closing a case (flow phase 14). */
+  const closing = async () => closingModule;
+  const uid = z.string().uuid();
+  app.get<{ Params: { id: string } }>('/api/episodes/:id/closing', async (request) => (await closing()).closingView(await requireMember(request), uid.parse(request.params.id)));
+  app.post<{ Params: { id: string } }>('/api/episodes/:id/closing', async (request, reply) => { reply.code(201); return (await closing()).startReview(await requireMember(request), uid.parse(request.params.id)); });
+  app.post<{ Params: { id: string } }>('/api/closings/:id/decide', async (request) => (await closing()).decide(await requireMember(request), uid.parse(request.params.id), z.object({ decision: z.enum(['continue', 'discontinue']), reason: z.string().trim().min(10, 'Say why, in a sentence.').max(2000) }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/closings/:id/reasons', async (request) => (await closing()).saveReasons(await requireMember(request), uid.parse(request.params.id), z.object({ dhcsReason: z.string().max(4), detail: z.string().max(1000).nullable().optional(), loopReason: z.string().max(4).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/closings/:id/discussion', async (request) => (await closing()).saveDiscussion(await requireMember(request), uid.parse(request.params.id), z.object({ discussed: z.boolean(), on: dayString.nullable().optional(), note: z.string().max(2000).nullable().optional(), whyNot: z.string().max(1000).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/closings/:id/handoff', async (request) => (await closing()).saveHandoff(await requireMember(request), uid.parse(request.params.id), z.object({ receivingService: z.string().max(300).nullable().optional(), levelOfCare: z.string().max(300).nullable().optional(), note: z.string().max(2000).nullable().optional(), endDate: dayString.nullable().optional(), shortNoticeReason: z.string().max(1000).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string; taskId: string } }>('/api/closings/:id/tasks/:taskId', async (request) => (await closing()).resolveTask(await requireMember(request), uid.parse(request.params.id), uid.parse(request.params.taskId), z.object({ action: z.enum(['done', 'reassign', 'cancel']), to: z.string().max(100).nullable().optional(), reason: z.string().max(500).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string; referralId: string } }>('/api/closings/:id/referrals/:referralId', async (request) => (await closing()).resolveReferral(await requireMember(request), uid.parse(request.params.id), uid.parse(request.params.referralId), z.object({ action: z.enum(['close', 'hand_over']), reason: z.string().max(10).nullable().optional(), note: z.string().max(1000).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/closings/:id/request-approval', async (request) => (await closing()).requestApproval(await requireMember(request), uid.parse(request.params.id), z.object({ reviewerId: z.string().max(100).nullable().optional() }).parse(request.body ?? {}).reviewerId));
+  app.post<{ Params: { id: string } }>('/api/closings/:id/approval', async (request) => { const b = z.object({ decision: z.enum(['approved', 'returned']), comment: z.string().max(2000).nullable().optional() }).parse(request.body); return (await closing()).decideApproval(await requireMember(request), uid.parse(request.params.id), b.decision, b.comment); });
+  app.post<{ Params: { id: string } }>('/api/closings/:id/plan-response', async (request) => (await closing()).recordPlanResponse(await requireMember(request), uid.parse(request.params.id), z.object({ response: z.enum(['accepted', 'asked_for_more', 'not_accepted']), on: dayString, source: z.string().trim().min(3).max(300), note: z.string().max(2000).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/closings/:id/no-response', async (request) => (await closing()).closeWithoutResponse(await requireMember(request), uid.parse(request.params.id), z.object({ reason: z.string().trim().min(10).max(1000) }).parse(request.body).reason));
+  app.post<{ Params: { id: string } }>('/api/closings/:id/close', async (request) => (await closing()).close(await requireMember(request), uid.parse(request.params.id)));
+  app.post<{ Params: { id: string } }>('/api/closings/:id/cancel', async (request) => (await closing()).cancel(await requireMember(request), uid.parse(request.params.id), z.object({ reason: z.string().trim().min(10).max(1000) }).parse(request.body).reason));
   app.put('/api/casework/authorization-alert-days', async (request) => (await import('../modules/casework/authorization.js')).saveAlertDays(await requireMember(request), z.object({ days: z.array(z.number().int().min(1).max(180)).min(1).max(6) }).parse(request.body).days));
   app.post<{ Params: { id: string } }>('/api/members/:id/authorization/renewal', async (request, reply) => { reply.code(201); return (await import('../modules/casework/authorization.js')).startRenewal(await requireMember(request), z.string().uuid().parse(request.params.id)); });
   app.post<{ Params: { id: string } }>('/api/members/:id/authorization/renewal/continue', async (request) => (await import('../modules/casework/authorization.js')).decideContinue(await requireMember(request), z.string().uuid().parse(request.params.id),

@@ -231,7 +231,7 @@ defineObject({
     user('backup_owner_id', 'Backup owner'), date('acknowledge_by', 'Acknowledge by', { readOnly: true }), datetime('acknowledged_at', 'Acknowledged'), datetime('opened_at', 'First opened', { readOnly: true }), datetime('identity_confirmed_at', 'Identity confirmed', { readOnly: true }), text('identity_confirmed_how', 'How identity was confirmed', { readOnly: true }), datetime('escalated_at', 'Sent to the backup and supervisors', { readOnly: true }),
     date('decision_due', 'Decision due'), datetime('decided_at', 'Decided', { readOnly: true }), text('decline_reason', 'Reason declined', { visibleWhen: { field: 'status', in: ['declined'] } }),
     ref('episode_id', 'Episode opened', 'episode', { readOnly: true }), ref('duplicate_of_id', 'Duplicate of', 'referral', { visibleWhen: { field: 'status', in: ['duplicate'] } }),
-    pick('loop_status', 'Closed-loop status', 'engagement_status'), date('loop_status_date', 'Closed-loop status date'), text('plan_reference', 'Plan reference number'),
+    pick('loop_status', 'Closed-loop status', 'engagement_status'), date('loop_status_date', 'Closed-loop status date'), pick('loop_closure_reason', 'Reason the loop closed', 'referral_loop_closure', { help: 'Reported in the plan’s return file when the loop is closed. “Authorization Denied” is the plan’s own reason and is never reported by a provider.' }), text('plan_reference', 'Plan reference number'),
     area('notes', 'Notes'),
   ],
   sections: [
@@ -240,7 +240,7 @@ defineObject({
     { key: 'source', label: 'Who referred', columns: 3, fields: ['origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_phone', 'referrer_email', 'referrer_relationship'] },
     { key: 'why', label: 'Why', columns: 1, fields: ['populations', 'reason', 'needs', 'other_programs'] },
     { key: 'clock', label: 'Deadlines and decision', columns: 3, fields: ['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'decline_reason', 'duplicate_of_id', 'episode_id'] },
-    { key: 'loop', label: 'Closing the loop', columns: 3, fields: ['loop_status', 'loop_status_date', 'plan_reference', 'notes'] },
+    { key: 'loop', label: 'Closing the loop', columns: 3, fields: ['loop_status', 'loop_status_date', 'loop_closure_reason', 'plan_reference', 'notes'] },
   ],
   listColumns: ['number', 'person_last_name', 'person_first_name', 'program_id', 'status', 'urgency', 'received_at', 'origin', 'source_organization_id', 'owner_id', 'decision_due'],
   hooks: {
@@ -294,6 +294,8 @@ defineObject({
     date('assessment_due', 'Assessment due'), date('assessment_done', 'Assessment completed'), date('care_plan_due', 'Care plan due'), date('care_plan_done', 'Care plan completed'), date('next_reassessment_due', 'Next reassessment due'),
     date('last_contact_on', 'Last contact', { readOnly: true }), date('next_contact_due', 'Next contact due'), num('outreach_attempts', 'Outreach attempts', { readOnly: true, default: 0 }),
     date('closing_started_on', 'Closing started'), date('closed_on', 'Closed on'), pick('closure_reason', 'Reason services ended', 'closure_reason'), area('closure_notes', 'Closure notes'), user('closure_approved_by', 'Closure approved by'),
+    // Kept in step with the closing page, so the case, the workflow and the clocks can read them.
+    date('planned_end_date', 'Services are to end on', { readOnly: true }), text('closure_discussion', 'Discussion with the member about ending', { readOnly: true }), date('closure_discussed_on', 'Discussed on', { readOnly: true }), date('closure_plan_response_on', 'Plan responded on', { readOnly: true }),
     area('summary', 'Summary'),
     // Intake screening and the AB 133 answers, recorded by the workflow's steps (or here).
     date('exclusion_screened_on', 'Program and exclusion screening done'), bool('duplicative_program', 'Gets duplicative care management elsewhere'), text('duplicative_program_name', 'Which program'),
@@ -304,7 +306,7 @@ defineObject({
     { key: 'team', label: 'Team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'supervisor_id', 'assigned_on'] },
     { key: 'dates', label: 'Key dates', columns: 3, fields: ['eligibility_verified_on', 'outreach_attempts_required', 'outreach_in_person', 'outreach_minimum_met', 'hard_to_reach', 'outreach_started_on', 'enrolled_on', 'benefit_start', 'benefit_end', 'assessment_due', 'assessment_done', 'care_plan_due', 'care_plan_done', 'next_reassessment_due', 'last_contact_on', 'next_contact_due', 'outreach_attempts'] },
     { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
-    { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'closed_on', 'closure_reason', 'closure_approved_by', 'closure_notes'] },
+    { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'planned_end_date', 'closed_on', 'closure_reason', 'closure_discussion', 'closure_discussed_on', 'closure_plan_response_on', 'closure_approved_by', 'closure_notes'] },
     { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary'] },
   ],
   listColumns: ['number', 'member_id', 'program_id', 'stage', 'engagement_status', 'care_manager_id', 'enrolled_on', 'next_contact_due', 'assessment_due', 'care_plan_due'],
@@ -322,7 +324,9 @@ defineObject({
       // Enrolled is earned, not clicked (docs/ehr-flow.md phase 4): agreement, the consent choice, active coverage and
       // the authorization must be on file, whichever screen or process asks for the change.
       // A case brought over already enrolled (an import or migration, saved by the system) is created as it is.
-      if (stage === 'enrolled' && existing?.stage !== 'enrolled' && !(ctx.system && !existing)) {
+      // A case that was enrolled and whose closing is stopped goes back to Enrolled as it was; it earned that already.
+      const backFromClosing = existing?.stage === 'closing' && Boolean(existing?.enrolled_on);
+      if (stage === 'enrolled' && existing?.stage !== 'enrolled' && !backFromClosing && !(ctx.system && !existing)) {
         const [agency] = await ctx.query<{ today: string }>(`select to_char((now() at time zone coalesce(timezone, 'America/Los_Angeles'))::date, 'YYYY-MM-DD') as today from agency where id = $1`, [ctx.agencyId]);
         const on = String(next.enrolled_on ?? existing?.enrolled_on ?? agency?.today ?? now().toISOString().slice(0, 10)).slice(0, 10);
         const gaps = await enrollmentGaps(ctx.query, ctx.agencyId, { ...(existing ?? {}), ...next }, on);

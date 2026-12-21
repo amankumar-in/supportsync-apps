@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 15;
+const TEMPLATE_REVISION = 16;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -152,7 +152,7 @@ const parsed: Record<string, Partial<ClockDef> & { key: string; name: string }> 
   'l_start:0': { key: 'reauthorization_alert', name: 'Alert before the authorization ends (renewal)', amount: 30, unit: 'calendar_days', direction: 'before', anchor: { type: 'date_field', path: 'authorization.end_date' }, leadTimes: [30, 14, 7] },
   'l_start:1': { key: 'reauthorization_lead', name: 'Submit the renewal before expiration', amount: 10, unit: 'calendar_days', direction: 'before', anchor: { type: 'date_field', path: 'authorization.end_date' } },
   'm_ack:0': { key: 'transition_acknowledgment', name: 'Acknowledge a transition alert', amount: null, unit: 'hours', anchor: { type: 'step_available' } },
-  'n_notice:0': { key: 'closure_notice', name: 'Send the discontinuation request before services end', amount: 10, unit: 'calendar_days', direction: 'before', anchor: { type: 'date_field', path: 'subject.closed_on' } },
+  'n_notice:0': { key: 'closure_notice', name: 'Send the discontinuation request before services end', amount: 10, unit: 'calendar_days', direction: 'before', anchor: { type: 'date_field', path: 'subject.planned_end_date' } },
 };
 
 const clocks: ClockDef[] = [];
@@ -215,7 +215,8 @@ const bound: Record<string, Override> = {
   g_summary: { completion: manual, note: 'Completes when staff record that the member got the plain-language summary.' },
   h_mem: { completion: manual, note: 'Completes when staff record the member’s part.' },
   m_start: { completion: ev('transition_event', 'created', 'member'), note: 'Completes when a transition is recorded for the member.' },
-  n_mem: { completion: manual, note: 'Completes when staff record the discussion with the member.' },
+  n_mem: { completion: fv({ field: 'subject.closure_discussion', op: 'is_not_empty' }), note: 'Completes when the discussion with the member, or why there was none, is recorded on the closing page.' },
+  n_rec: { completion: fv({ field: 'subject.closure_plan_response_on', op: 'is_not_empty' }), note: 'Completes when a named person records the plan’s response on the closing page.' },
 };
 
 // Where each step's work is done: the step card opens it. {member}, {episode} and {referral} are filled in by the screen.
@@ -239,7 +240,11 @@ const OPEN: Record<string, { label: string; path: string }> = {
   n_forme: { label: 'Open the plan’s discontinuation form', path: '/plan-forms/for?episode={episode}&kind=discontinuation' }, n_send: { label: 'Open the plan’s discontinuation form', path: '/plan-forms/for?episode={episode}&kind=discontinuation' },
   c_utr: { label: 'Open the contact log', path: '/o/member/{member}?contact=1' }, c_sup: { label: 'Open the review queue', path: '/supervision' },
   e_packet: { label: 'Open the authorization', path: '/o/member/{member}#authorization' }, e_d1: { label: 'Open the authorization', path: '/o/member/{member}#authorization' }, e_reply: { label: 'Open the authorization', path: '/o/member/{member}#authorization' },
-  n_reason: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' }, n_close: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' },
+  // Closing is worked on its own page, in order; renewal on the authorization card; a transition on the transitions list.
+  n_rev: { label: 'Open the closing page', path: '/closing/{episode}' }, n_dec: { label: 'Open the closing page', path: '/closing/{episode}' }, n_reason: { label: 'Open the closing page', path: '/closing/{episode}' }, n_hand: { label: 'Open the closing page', path: '/closing/{episode}' },
+  n_mem: { label: 'Open the closing page', path: '/closing/{episode}' }, n_sup: { label: 'Open the closing page', path: '/closing/{episode}' }, n_notice: { label: 'Open the closing page', path: '/closing/{episode}' }, n_rec: { label: 'Open the closing page', path: '/closing/{episode}' }, n_close: { label: 'Open the closing page', path: '/closing/{episode}' },
+  l_check: { label: 'Open the authorization', path: '/o/member/{member}#authorization' }, l_list: { label: 'Open the authorization', path: '/o/member/{member}#authorization' }, l_grad: { label: 'Open the authorization', path: '/o/member/{member}#authorization' }, l_rec: { label: 'Open the authorization', path: '/o/member/{member}#authorization' },
+  m_tasks: { label: 'Open transitions', path: '/clinical/hospital-follow-ups' }, m_dec: { label: 'Open transitions', path: '/clinical/hospital-follow-ups' }, m_esc: { label: 'Open transitions', path: '/clinical/hospital-follow-ups' }, m_care: { label: 'Open transitions', path: '/clinical/hospital-follow-ups' },
 };
 
 const overrides: Record<string, Override> = {
@@ -312,7 +317,7 @@ const overrides: Record<string, Override> = {
   l_start: { clock: 'reauthorization_alert' },
   l_lapse: { completion: { mode: 'timer' }, deadline: { amount: 1, unit: 'calendar_days', direction: 'after', anchor: { type: 'date_field', path: 'authorization.end_date' }, label: 'SS', text: 'The day after the authorization’s end date.', confirmed: true }, note: 'Waits until the day after the authorization ends. It is dropped if the renewal is recorded first.' },
   m_dec: { role: 'lead_care_manager', note: 'The Lead Care Manager answers “Yes” to acknowledge the alert. An unanswered alert is escalated like any overdue step.' },
-  n_sup: { completion: { mode: 'manual', allowManual: true, approval: 'episode_closure' }, note: 'Also answered when a “Closing an episode” approval request for the episode is approved or rejected.' },
+  n_sup: { completion: { mode: 'manual', allowManual: true, approval: 'episode_closure' }, branchWhen: { Yes: all({ field: 'closure_review.status', op: 'eq', value: 'approved' }), No: all({ field: 'closure_review.status', op: 'eq', value: 'returned' }) }, note: 'Answered when the supervisor decides the closure in the review queue or on the closing page, or when a “Closing an episode” approval request for the episode is decided.' },
   n_notice: { clock: 'closure_notice' },
   n_send: { evidence: confirmation, deadline: { clock: 'closure_notice' }, completion: ev('plan_form', 'any', undefined, all({ field: 'form_kind', op: 'eq', value: 'discontinuation' }, { field: 'status', op: 'in', value: ['sent', 'acknowledged'] })), note: 'Completes when the plan’s discontinuation request (Form E) for this case is recorded as sent.' },
   n_close: { role: 'lead_care_manager', completion: { mode: 'field_value', allowManual: false, field: all({ field: 'subject.stage', op: 'eq', value: 'closed' }) }, task: { create: true, subject: 'Close the episode: choose the reason services ended' }, note: 'Completes when a person closes the episode (the episode needs its reason services ended).' },
@@ -437,6 +442,7 @@ const body: WorkflowBody = {
     { alias: 'care_plan_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'care_plan' }], sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'utr_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'unable_to_reach' }], sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'reauth_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'reauthorization' }], sort: { field: 'created_at', dir: 'desc' } },
+    { alias: 'closure_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'closure_request' }], sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'renewal', object: 'authorization', linkField: 'episode_id', filters: [{ field: 'type', op: 'in', value: ['reauthorization', 'extension'] }], sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'latest_charge', object: 'service_line', linkField: 'episode_id', filters: [{ field: 'status', op: 'ne', value: 'non_billable' }], sort: { field: 'created_at', dir: 'desc' } },
   ],
