@@ -3,7 +3,7 @@
 // check-in, start, complete, no-show, reschedule and cancel. Prints and downloads as a file.
 import { DownloadOutlined, LeftOutlined, PrinterOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Empty, Input, Segmented, Select, Skeleton, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Empty, Input, Segmented, Select, Skeleton, Space, Table, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { API_URL } from '../../config';
@@ -12,6 +12,7 @@ import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
 import { EventCard, EventTime, EventType, EventWho, isAppointment, isCancelled, minutesSince, RowActions, useEventActions, useNow, usePhone, useReschedule, useWhere, waitText } from './frontdesk/common';
 import { CalHost, useCalHost } from './host';
 import { CalPage, DayPicker, StaffAvatar, StatusTag } from './shared';
+import { StatLine } from '../clinical/shared';
 import { addDays, isDay, longDate, today as todayIn, type Day } from './time';
 import type { CalEvent, Holiday } from './types';
 
@@ -104,13 +105,10 @@ function DaySheet() {
       </>}
     >
       {day?.holidays?.length ? <Alert type={day.holidays.some((h) => h.closed) ? 'warning' : 'info'} showIcon className="ss-gap-bottom" title={`${day.holidays.map((h) => h.title).join(', ')}${day.holidays.some((h) => h.closed) ? ': the agency is closed.' : ''}`} /> : null}
-      <div className="calf-stats">
-        {([['total', 'Appointments', 'all'], ['not_arrived', 'Not arrived', 'not_arrived'], ['waiting', 'Waiting', 'waiting'], ['in_session', 'In session', 'in_session'], ['done', 'Done', 'done'], ['no_show', 'No-shows', 'done'], ['cancelled', 'Cancelled', 'cancelled']] as const).map(([key, label, f]) => (
-          <Card key={key} size="small" hoverable className={filter === f && key !== 'no_show' ? 'calf-stat is-on' : 'calf-stat'} onClick={() => setFilter(filter === f ? 'all' : f)} role="button" aria-pressed={filter === f} tabIndex={0}>
-            <Statistic title={label} value={counts[key]} />
-          </Card>
-        ))}
-      </div>
+      <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'cancelled', 'cancelled']] as const).map(([key, label, f]) => ({
+        label: filter === f && f !== 'all' && key !== 'no_show' ? `${label} (showing)` : label, value: counts[key], tone: key === 'no_show' && counts[key] ? 'warn' as const : undefined,
+        hint: f === 'all' ? 'Show every appointment' : `Show only these`, onClick: () => setFilter(filter === f ? 'all' : f),
+      }))} />
       {waitingRoom.length > 0 && date === today && (
         <Card size="small" title={`Waiting room (${waitingRoom.length})`} className="calf-waiting ss-gap-bottom">
           <div className="calf-waiting-list">

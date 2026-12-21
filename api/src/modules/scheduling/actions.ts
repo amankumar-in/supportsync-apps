@@ -623,7 +623,7 @@ async function followUpTask(ctx: Ctx, row: EventRow, subject: string): Promise<s
   } catch (error) { console.error('Could not create the follow-up task', error); return null; }
 }
 
-export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null } = {}): Promise<ActionResult> {
+export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null } = {}): Promise<ActionResult> {
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
   const step = FLOW[action];
   if (!step) throw badRequest('Unknown status change.');
@@ -636,11 +636,11 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
   const patch: Record<string, unknown> = { status: step.to };
   if (action === 'approve') patch.show_as = 'busy';
   if (action === 'confirm') Object.assign(patch, { confirmation_status: 'confirmed', confirmed_at: at, confirmed_via: 'staff' });
-  if (action === 'check_in') Object.assign(patch, { checked_in_at: at, checked_in_by: ctx.user.id });
+  if (action === 'check_in') Object.assign(patch, { checked_in_at: at, checked_in_by: ctx.user.id, board_cleared_at: null, ...(input.location_id ? { placed_location_id: input.location_id, placed_at: at, placed_by: ctx.user.id } : {}) });
   if (action === 'start') Object.assign(patch, { started_at: at, ...(row.checked_in_at ? {} : { checked_in_at: at, checked_in_by: ctx.user.id }) });
   if (action === 'complete') Object.assign(patch, { completed_at: at, ...(row.started_at ? {} : { started_at: row.start_at.toISOString() }) });
   if (action === 'no_show') patch.no_show_reason = input.reason ?? null;
-  if (action === 'reopen') Object.assign(patch, { checked_in_at: null, checked_in_by: null, started_at: null, completed_at: null, cancel_reason: null, cancel_note: null, cancelled_at: null, cancelled_by: null, late_cancel: false, no_show_reason: null });
+  if (action === 'reopen') Object.assign(patch, { placed_location_id: null, placed_at: null, placed_by: null, board_cleared_at: null, checked_in_at: null, checked_in_by: null, started_at: null, completed_at: null, cancel_reason: null, cancel_note: null, cancelled_at: null, cancelled_by: null, late_cancel: false, no_show_reason: null });
   await undo.touch(row.id);
   await save(ctx, row.id, patch, input.note ?? undefined, input.version && row.id === id ? input.version : null);
   const extra: Record<string, unknown> = {};

@@ -237,6 +237,42 @@ describe.skipIf(!url)('scheduling with a database', () => {
     setNow('2027-02-25T18:00:00Z');
   });
 
+  it('room board: a member is on it from check-in, can be moved and taken off, and leaves when the visit ends', async () => {
+    const board = await import('../../src/modules/scheduling/board.js');
+    const waiting = await make('schedule_resource', { name: 'ZZTEST Waiting area', type: 'waiting_area' });
+    const hidden = await make('schedule_resource', { name: 'ZZTEST Van', type: 'vehicle' });
+    const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Office visit', appointment_type_id: typeId, member_id: memberId, start_at: at(24, 14), end_at: at(24, 15), location_type: 'site', room_id: roomId });
+    const id = String(visit.event!.id);
+    setNow(at(24, 13, 55));
+    const names = async () => Object.fromEntries((await board.roomBoard(ana)).locations.map((l) => [l.name, l.members.map((m) => m.event_id)]));
+    // Not on the board before arriving; a vehicle is never a box.
+    expect(Object.values(await names()).flat()).not.toContain(id);
+    expect(Object.keys(await names())).not.toContain('ZZTEST Van');
+    await expect(board.placeMember(ana, id, String(waiting.id))).rejects.toThrow(/arrived/);
+    // Checked in to the waiting area, then moved to the booked room.
+    await actions.changeStatus(ana, id, 'check_in', { location_id: String(waiting.id) });
+    expect((await names())['ZZTEST Waiting area']).toEqual([id]);
+    await expect(board.placeMember(ana, id, String(hidden.id))).rejects.toThrow(/room or place/);
+    expect(await board.placeMember(ana, id, roomId)).toMatchObject({ moved: true });
+    const after = await names();
+    expect(after['ZZTEST Waiting area']).toEqual([]);
+    expect(Object.entries(after).find(([, ids]) => ids.includes(id))).toBeTruthy();
+    // The move is in the appointment's history with who did it.
+    const log = await db.query<{ reason: string | null }>(`select reason from audit_log where agency_id = $1 and object = 'calendar_event' and record_id = $2 order by at desc limit 3`, [ana.agency.id, id]);
+    expect(log.map((l) => l.reason).join(' | ')).toMatch(/Room board: moved from ZZTEST Waiting area/);
+    // Taken off the board: the appointment itself is unchanged.
+    expect(await board.clearMember(ana, id, 'Stepped out')).toEqual({ cleared: true });
+    expect(Object.values(await names()).flat()).not.toContain(id);
+    expect((await board.roomBoard(ana)).unplaced.map((m) => m.event_id)).not.toContain(id);
+    expect((await engine.getRecord(admin, 'calendar_event', id, { system: true })).status).toBe('checked_in');
+    // Placing again puts them back; completing the visit takes them off by itself.
+    await board.placeMember(ana, id, roomId);
+    expect(Object.values(await names()).flat()).toContain(id);
+    await actions.changeStatus(ana, id, 'start'); await actions.changeStatus(ana, id, 'complete');
+    expect(Object.values(await names()).flat()).not.toContain(id);
+    setNow('2027-02-25T18:00:00Z');
+  });
+
   it('a visit written up days later keeps its booked date and times, and gets a place of service', async () => {
     const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Home visit', appointment_type_id: typeId, member_id: memberId, start_at: at(8, 14), end_at: at(8, 15), location_type: 'member_home', override_reason: 'Test' }, { override_reason: 'Test' });
     const id = String(visit.event!.id);
@@ -439,7 +475,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const day = await queries.agenda(ana, '2027-03-17', 1, undefined);
     expect(day.days[0]!.events.map((e: any) => e.title)).toEqual(['Weekly check-in (care plan)']);
     const mine = await queries.memberAppointments(ana, memberId);
-    expect(mine.counts.completed).toBe(1);
+    expect(mine.counts.completed).toBe(2); // the home visit and the room board's office visit
     expect(mine.previous).toBeNull(); // "now" is before every appointment in this test
     expect(local(mine.next!.start_at)).toBe('3/1, 09:00');
   });

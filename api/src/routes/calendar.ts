@@ -1,6 +1,7 @@
 // Calendar and scheduling API. The contract for the web app is in docs/api/calendar.md.
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
+import { clearMember, placeMember, roomBoard } from '../modules/scheduling/board.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -426,9 +427,25 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.post('/api/calendar/events/:id/status', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ action: z.enum(STATUS_ACTIONS as [string, ...string[]]), occurrence, reason: z.string().max(100).nullish(), note: z.string().max(1000).nullish(), version: z.string().nullish() }).parse(request.body);
+    const body = z.object({ action: z.enum(STATUS_ACTIONS as [string, ...string[]]), occurrence, reason: z.string().max(100).nullish(), note: z.string().max(1000).nullish(), version: z.string().nullish(), location_id: z.string().uuid().nullish() }).parse(request.body);
     const ref = eventRef(request, body.occurrence);
     return changeStatus(ctx, ref.id, body.action, { ...body, occurrence: ref.occurrence });
+  });
+  // ----- The room board: where members who have arrived are -----
+  app.get('/api/calendar/board', async (request) => {
+    const ctx = await requireMember(request);
+    const q = z.object({ site_id: z.string().uuid().optional() }).parse(request.query);
+    return roomBoard(ctx, { siteId: q.site_id ?? null });
+  });
+  app.post<{ Params: { id: string } }>('/api/calendar/board/:id/place', async (request) => {
+    const ctx = await requireMember(request);
+    const body = z.object({ location_id: z.string().uuid() }).parse(request.body);
+    return placeMember(ctx, z.string().uuid().parse(request.params.id), body.location_id);
+  });
+  app.post<{ Params: { id: string } }>('/api/calendar/board/:id/clear', async (request) => {
+    const ctx = await requireMember(request);
+    const body = z.object({ reason: z.string().max(200).nullish() }).parse(request.body ?? {});
+    return clearMember(ctx, z.string().uuid().parse(request.params.id), body.reason ?? null);
   });
   app.post('/api/calendar/events/:id/cancel', async (request) => {
     const ctx = await requireMember(request);

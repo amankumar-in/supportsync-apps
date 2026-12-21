@@ -17,7 +17,7 @@ const c = (value: string, label: string, color?: string, closed?: boolean) => ({
 list('calendar_type', 'Calendar type', [c('personal', 'Personal'), c('team', 'Shared or team'), c('resource', 'Room or resource'), c('holiday', 'Holidays'), c('external', 'Subscribed (outside calendar)')], true);
 list('calendar_access', 'What everyone at the agency can do', [c('none', 'Nothing (only people it is shared with)'), c('free_busy', 'See only free or busy'), c('details', 'See event details'), c('edit', 'Make changes to events')], true);
 list('calendar_share_level', 'Sharing level', [c('free_busy', 'See only free or busy'), c('details', 'See all event details'), c('edit', 'Make changes to events'), c('manage', 'Make changes and manage sharing')], true);
-list('schedule_resource_type', 'Resource type', [c('room', 'Room'), c('vehicle', 'Vehicle'), c('equipment', 'Equipment')]);
+list('schedule_resource_type', 'Resource type', [c('room', 'Room'), c('waiting_area', 'Waiting area'), c('location', 'Other place members wait or are seen'), c('vehicle', 'Vehicle'), c('equipment', 'Equipment')]);
 list('event_kind', 'Kind of entry', [c('appointment', 'Appointment', 'blue'), c('event', 'Event or meeting', 'cyan'), c('out_of_office', 'Out of office', 'default'), c('focus_time', 'Focus time', 'purple'), c('blocked', 'Blocked time', 'default')], true);
 list('appointment_status', 'Appointment status', [
   c('requested', 'Requested (waiting for approval)', 'gold'), c('scheduled', 'Scheduled', 'blue'), c('confirmed', 'Confirmed', 'cyan'), c('checked_in', 'Checked in', 'geekblue'), c('in_session', 'In session', 'purple'),
@@ -53,8 +53,9 @@ defineObject({
     text('name', 'Name', { required: true, searchable: true }), pick('type', 'Type', 'schedule_resource_type', { required: true, default: 'room' }), ref('site_id', 'Site', 'site'),
     num('capacity', 'Capacity', { min: 0 }), tags('features', 'Features', { help: 'For example: wheelchair accessible, video screen, child-friendly.' }), text('color', 'Colour'),
     bool('allow_double_booking', 'Allow two bookings at once', { default: false }), pick('status', 'Status', 'active_status', { default: 'active' }), area('description', 'Notes'),
+    bool('on_board', 'Show on the room board', { default: true, help: 'The room board shows where each member who has arrived is. Rooms, waiting areas and other places are on it unless this is switched off.' }), num('board_position', 'Order on the room board', { min: 0 }),
   ],
-  sections: [{ key: 'main', label: 'Room or resource', columns: 2, fields: ['name', 'type', 'site_id', 'capacity', 'features', 'color', 'allow_double_booking', 'status', 'description'] }],
+  sections: [{ key: 'main', label: 'Room or resource', columns: 2, fields: ['name', 'type', 'site_id', 'capacity', 'features', 'color', 'allow_double_booking', 'on_board', 'board_position', 'status', 'description'] }],
   listColumns: ['name', 'type', 'site_id', 'capacity', 'features', 'status'],
   defaultSort: { field: 'name', dir: 'asc' },
 });
@@ -223,7 +224,9 @@ defineObject({
     pick('cancel_reason', 'Cancellation reason', 'appointment_cancel_reason'), text('cancel_note', 'Cancellation note', { maxLength: 1000 }), user('cancelled_by', 'Cancelled by', { readOnly: true }), datetime('cancelled_at', 'Cancelled', { readOnly: true }), bool('late_cancel', 'Late cancellation', { readOnly: true }),
     pick('no_show_reason', 'No-show reason', 'appointment_no_show_reason'),
     ref('rescheduled_from_id', 'Rescheduled from', 'calendar_event', { readOnly: true }), ref('rescheduled_to_id', 'Rescheduled to', 'calendar_event', { readOnly: true }), pick('reschedule_reason', 'Reschedule reason', 'appointment_reschedule_reason'), pick('rescheduled_by', 'Rescheduled by', 'appointment_rescheduled_by'),
-    datetime('checked_in_at', 'Checked in', { readOnly: true }), user('checked_in_by', 'Checked in by', { readOnly: true }), datetime('started_at', 'Session started', { readOnly: true }), datetime('completed_at', 'Completed', { readOnly: true }),
+    datetime('checked_in_at', 'Checked in', { readOnly: true }), user('checked_in_by', 'Checked in by', { readOnly: true }),
+    // The room board: where the member is right now, who put them there, and when they were taken off the board.
+    ref('placed_location_id', 'Where the member is now', 'schedule_resource', { readOnly: true }), datetime('placed_at', 'Placed there', { readOnly: true }), user('placed_by', 'Placed by', { readOnly: true }), datetime('board_cleared_at', 'Taken off the room board', { readOnly: true }), datetime('started_at', 'Session started', { readOnly: true }), datetime('completed_at', 'Completed', { readOnly: true }),
     ref('note_id', 'Note', 'note', { readOnly: true }),
     bool('is_group', 'Group session', { default: false }), num('capacity', 'Group size limit', { min: 1 }), json('roster', 'Roster'),
     bool('interpreter_needed', 'Interpreter needed'), pick('language', 'Language', 'language'), bool('transportation_needed', 'Transportation needed'),

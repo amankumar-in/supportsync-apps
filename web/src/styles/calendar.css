@@ -536,3 +536,29 @@
 .cal-exception-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .cal-exception-list li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .cal-inline-tag { margin-inline-start: 8px; }
+
+/* Room board: one box per room or place, with the members who are there now. */
+.calb-site.ant-select { min-width: 170px; }
+.calb-quiet { display: inline-flex; align-items: center; gap: 6px; color: var(--ant-color-text-secondary); }
+.calb-layout { display: grid; gap: 16px; }
+.calb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; align-items: start; }
+.calb-box, .calb-unplaced { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 12px 14px; min-height: 96px; min-width: 0; }
+.calb-unplaced { border-color: var(--ant-color-warning-border); background: var(--ant-color-warning-bg); }
+.calb-box.is-over { border-color: var(--ant-color-primary); box-shadow: 0 0 0 1px var(--ant-color-primary); }
+.calb-box-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.calb-box-name { font-size: 15px; font-weight: 600; margin: 0; }
+.calb-box-sub { display: inline-flex; align-items: center; gap: 6px; }
+.calb-count { font-weight: 500; color: var(--ant-color-text-secondary); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.calb-count.is-full { color: var(--ant-color-warning-text); }
+.calb-hint { display: block; margin: 0 0 6px; font-size: 13px; }
+.calb-empty { font-size: 13px; }
+.calb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.calb-member { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 4px; border-top: 1px solid var(--ant-color-border-secondary); }
+.calb-member:first-child { border-top: 0; }
+.calb-member[draggable="true"] { cursor: grab; }
+.calb-member-main { display: grid; min-width: 0; }
+.calb-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calb-when { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calb-member-side { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12px; }
+.calb-long { color: var(--ant-color-warning-text); }
+@media (max-width: 600px) { .calb-member { flex-wrap: wrap; } .calb-grid { grid-template-columns: minmax(0, 1fr); } }
