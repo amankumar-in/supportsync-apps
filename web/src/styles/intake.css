@@ -1,0 +1,48 @@
+/* Referral inbox (CM-S03) and referral page (CM-S04). */
+.ri-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
+.ri-views { display: grid; gap: 2px; position: sticky; top: 72px; }
+.ri-view { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; border: 0; border-radius: var(--ant-border-radius); background: transparent; color: var(--ant-color-text); font: inherit; cursor: pointer; text-align: left; }
+.ri-view:hover { background: var(--ant-color-fill-tertiary); }
+.ri-view.is-on { background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-weight: 600; }
+.ri-view.is-late .ri-count { color: var(--ant-color-error-text); font-weight: 600; }
+.ri-count { font-variant-numeric: tabular-nums; color: var(--ant-color-text-secondary); }
+.ri-main { min-width: 0; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 12px; }
+.ri-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.ri-search { width: 300px; max-width: 100%; }
+.ri-program { width: 220px; }
+.ri-bulk { margin-left: auto; }
+.ri-person { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.ri-person-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ri-name { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.ri-row-unread .ri-name { font-weight: 700; }
+.ri-small { font-size: 12px; }
+.ri-late { color: var(--ant-color-error-text); font-weight: 600; }
+.ri-row-late > td:first-child { box-shadow: inset 3px 0 0 var(--ant-color-error); }
+.ri-checks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ri-field { display: grid; gap: 4px; }
+.ri-back { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 4px; }
+.ri-owners { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; margin-bottom: 12px; }
+.ri-owners > span { display: inline-flex; gap: 6px; align-items: baseline; }
+.ri-columns { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+.ri-form { min-width: 0; }
+.ri-section { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 14px 16px 4px; margin-bottom: 12px; }
+.ri-section h5.ant-typography { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+.ri-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.ri-grid .ant-form-item:has(textarea) { grid-column: 1 / -1; }
+.ri-missing .ant-input, .ri-missing .ant-select-selector, .ri-missing .ant-picker { border-color: var(--ant-color-warning-border); }
+.ri-chip { margin-left: 6px; font-size: 11px; line-height: 16px; }
+.ri-gap .ant-badge-count { background: var(--ant-color-warning); }
+.ri-save { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; padding: 10px 0; background: var(--ant-color-bg-layout); }
+.ri-side { display: grid; gap: 12px; position: sticky; top: 72px; max-height: calc(100vh - 88px); overflow: auto; }
+.ri-card { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 12px 14px; }
+.ri-card h5.ant-typography { margin: 0 0 8px; }
+.ri-card-warn { border-color: var(--ant-color-warning-border); }
+.ri-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.ri-conflicts { margin-top: 10px; display: grid; gap: 8px; }
+.ri-conflict-label { font-size: 12px; color: var(--ant-color-text-secondary); }
+.ri-conflict-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ri-conflict-pair > div { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
+.ri-raw .ant-descriptions-item-label { width: 45%; font-size: 12px; }
+@media (max-width: 1199px) { .ri-columns { grid-template-columns: 1fr; } .ri-side { position: static; max-height: none; } }
+@media (max-width: 991px) { .ri-layout { grid-template-columns: 1fr; } .ri-views { position: static; display: flex; overflow-x: auto; } .ri-view { white-space: nowrap; } }
+@media (max-width: 767px) { .ri-grid { grid-template-columns: 1fr; } .ri-search, .ri-program { width: 100%; } }

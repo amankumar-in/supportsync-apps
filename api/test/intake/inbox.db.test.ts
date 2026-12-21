@@ -1,0 +1,119 @@
+// Phase 2 of docs/ehr-flow.md, end to end: a referral that arrives by another route waits in the shared inbox
+// with its age and missing elements, is claimed, asks for what is missing, gets its member, and is accepted,
+// which opens the case. A duplicate is caught; a referral nobody opens goes to the backup and the supervisors.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Ctx } from '../../src/lib/context.js';
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)('referral inbox', () => {
+  let db: typeof import('../../src/db/client.js');
+  let engine: typeof import('../../src/platform/engine.js');
+  let clock: typeof import('../../src/lib/clock.js');
+  let intake: typeof import('../../src/modules/intake/inbox.js');
+  let intakeUser: Ctx;
+  let other: Ctx;
+  let supervisorId = '';
+  let program: { id: string };
+  let payer: { id: string };
+
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    await import('../../src/objects/index.js');
+    db = await import('../../src/db/client.js');
+    engine = await import('../../src/platform/engine.js');
+    clock = await import('../../src/lib/clock.js');
+    intake = await import('../../src/modules/intake/inbox.js');
+    const { runMigrations } = await import('../../src/db/migrate.js');
+    const { syncObjectTables } = await import('../../src/platform/ddl.js');
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    await runMigrations();
+    await syncObjectTables();
+    (await import('../../src/modules/casework/engine.js')).installCasework();
+    const slug = `zztest-intake-${Date.now()}`;
+    const agency = await createAgency({ name: 'ZZTEST Intake Agency', slug, timezone: 'America/Los_Angeles' });
+    const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
+    const person = async (name: string, role: string): Promise<Ctx> => {
+      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'zztest-Password-1!' });
+      const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
+      return { user: { id, name, email: `${id}@x.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles[role]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[role]!, key: role, name: role, record_access: 'all' }, permissions: new Set(), can: () => true, ip: 'test', userAgent: 'test' };
+    };
+    intakeUser = await person('Ida Intake', 'intake_coordinator');
+    other = await person('Casey Caremanager', 'care_manager');
+    supervisorId = (await person('Sam Supervisor', 'supervisor')).user.id;
+    clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
+    program = await engine.createRecord(intakeUser, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
+    payer = await engine.createRecord(intakeUser, 'payer', { name: 'ZZTEST Plan', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
+  });
+  afterAll(async () => { clock.setClockOffset(0); await db?.pool.end(); });
+
+  const hospitalReferral = (extra: Record<string, unknown> = {}) => engine.createRecord(intakeUser, 'referral', {
+    direction: 'in', status: 'new', program_id: program.id, payer_id: payer.id, origin: 'hospital', received_at: '2027-03-01T15:00:00Z',
+    person_first_name: 'Nora', person_last_name: 'Zztestvega', person_dob: '1975-04-04', person_phone: '8055550170', referrer_name: 'ZZTEST General Hospital', owner_id: null, ...extra,
+  }, { system: true });
+
+  it('shows a new referral unclaimed, with its age, missing elements and counts beside each view', async () => {
+    const r = await hospitalReferral();
+    const page = await intake.inbox(intakeUser, { view: 'new' });
+    const row = page.rows.find((x) => x.id === r.id)!;
+    expect(row).toMatchObject({ name: 'Nora Zztestvega', owner_id: null, age_hours: 3 });
+    expect(row.missing).toBeGreaterThan(0);
+    expect(page.counts.new).toBeGreaterThanOrEqual(1);
+    const detail = await intake.detail(intakeUser, r.id);
+    expect(detail.missing.map((m) => m.key)).toEqual(expect.arrayContaining(['person_cin', 'person_language', 'referrer_phone', 'referral_date', 'populations', 'member_aware']));
+    // Opening it records that it was opened, so it is not sent on as unopened.
+    const [opened] = await db.query<{ opened_at: string | null }>(`select opened_at from o_referral where id = $1`, [r.id]);
+    expect(opened!.opened_at).not.toBeNull();
+  });
+
+  it('is claimed by one person, waits on missing information with a task, then is accepted and opens the case', async () => {
+    const r = await hospitalReferral({ person_first_name: 'Olga', person_last_name: 'Zztestruiz', person_dob: '1968-06-06' });
+    await intake.claim(intakeUser, r.id);
+    await expect(intake.claim(other, r.id)).rejects.toThrow(/already owns/);
+    expect((await intake.inbox(intakeUser, { view: 'mine' })).rows.map((x) => x.id)).toContain(r.id);
+    await intake.assign(intakeUser, r.id, { backupOwnerId: other.user.id });
+    expect((await intake.inbox(other, { view: 'backup' })).rows.map((x) => x.id)).toContain(r.id);
+    await expect(intake.assign(intakeUser, r.id, { ownerId: other.user.id, backupOwnerId: other.user.id })).rejects.toThrow(/different person/);
+
+    await intake.requestInformation(intakeUser, r.id, { what: 'Medi-Cal ID and preferred language', dueDate: '2027-03-03' });
+    expect((await engine.getRecord(intakeUser, 'referral', r.id)).status).toBe('waiting');
+    const [task] = await db.query<{ subject: string; assignee_id: string }>(`select subject, assignee_id from o_task where referral_id = $1`, [r.id]);
+    expect(task).toMatchObject({ assignee_id: intakeUser.user.id });
+    expect(task!.subject).toMatch(/Medi-Cal ID/);
+
+    // Not accepted while elements are missing or no member is linked.
+    await expect(intake.accept(intakeUser, r.id)).rejects.toThrow(/member first|Link the referral/);
+    await engine.updateRecord(intakeUser, 'referral', r.id, { person_cin: '91234567Z', person_language: 'spanish', referral_date: '2027-02-27', populations: ['homeless_adult'], member_aware: 'yes', referrer_phone: '8055550199' });
+    await expect(intake.accept(intakeUser, r.id)).rejects.toThrow(/Link the referral to a member/);
+    await intake.linkMember(intakeUser, r.id, { create: true });
+    const accepted = await intake.accept(intakeUser, r.id);
+    expect(accepted.status).toBe('converted');
+    expect(accepted.episode_id).toBeTruthy();
+    const episode = await engine.getRecord(intakeUser, 'episode', String(accepted.episode_id));
+    expect(episode).toMatchObject({ member_id: accepted.member_id, program_id: program.id, referral_id: r.id });
+    expect((await intake.inbox(intakeUser, { view: 'decided' })).rows.map((x) => x.id)).toContain(r.id);
+  });
+
+  it('catches a second referral for the same person and records it as a duplicate', async () => {
+    const first = await hospitalReferral({ person_first_name: 'Pia', person_last_name: 'Zztestlee', person_dob: '1990-01-01', person_cin: '91111111P' });
+    const second = await hospitalReferral({ person_first_name: 'Pia', person_last_name: 'Zztestlee', person_dob: '1990-01-01', origin: 'self_or_family' });
+    const page = await intake.inbox(intakeUser, { view: 'duplicates' });
+    expect(page.rows.find((x) => x.id === second.id)!.duplicates[0]).toMatchObject({ object: 'referral', id: first.id, why: 'Same last name and birth date' });
+    await intake.markDuplicate(intakeUser, second.id, { ofReferralId: first.id, note: 'Same person, called in by her daughter' });
+    expect((await engine.getRecord(intakeUser, 'referral', second.id))).toMatchObject({ status: 'duplicate', duplicate_of_id: first.id });
+    await expect(intake.decline(intakeUser, first.id, { reason: ' ' })).rejects.toThrow(/Say why/);
+  });
+
+  it('sends a referral nobody opened within the agency’s time to the backup and the supervisors, once', async () => {
+    const r = await hospitalReferral({ person_first_name: 'Quin', person_last_name: 'Zztestmora', received_at: '2027-02-27T15:00:00Z', backup_owner_id: other.user.id });
+    expect((await intake.inbox(intakeUser, { view: 'late' })).rows.find((x) => x.id === r.id)?.not_opened).toBe(true);
+    await intake.escalateUnopened();
+    const notices = await db.query<{ user_id: string; title: string; body: string }>(`select user_id, title, body from notification where agency_id = $1 and event = 'referral.not_opened'`, [intakeUser.agency.id]);
+    expect(notices.map((n) => n.user_id)).toEqual(expect.arrayContaining([other.user.id, supervisorId]));
+    // The notice names no member.
+    expect(notices.every((n) => !/Quin|Zztestmora/.test(n.title + n.body))).toBe(true);
+    const before = notices.length;
+    await intake.escalateUnopened();
+    expect((await db.query(`select 1 from notification where agency_id = $1 and event = 'referral.not_opened'`, [intakeUser.agency.id])).length).toBe(before);
+  });
+});

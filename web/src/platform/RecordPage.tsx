@@ -132,6 +132,8 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   const params = useParams();
   // A task has one screen: its panel in Tasks (Asana's single task pane), not a record page.
   if ((props.object ?? params.object) === 'task' && params.id) return <Navigate to={`/tasks?task=${params.id}`} replace />;
+  // Incoming referrals open on the referral page (research CM-S04).
+  if ((props.object ?? params.object) === 'referral' && params.id) return <Navigate to={`/referrals/${params.id}`} replace />;
   return <RecordPageInner {...props} />;
 }
 

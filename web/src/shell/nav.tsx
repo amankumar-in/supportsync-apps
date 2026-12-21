@@ -38,7 +38,7 @@ const AREAS: AreaDef[] = [
   ] },
   { key: 'members', label: 'Members', icon: <Icons.TeamOutlined />, pages: [{ label: 'Members', object: 'member' }, { label: 'Episodes', object: 'episode' }, { label: 'Authorizations', object: 'authorization' }, { label: 'Health plan files', path: '/exchange', object: 'exchange_file' }] },
   { key: 'referrals', label: 'Referrals', icon: <Icons.ShareAltOutlined />, pages: [
-    { label: 'Incoming', object: 'referral' }, { label: 'Outgoing', path: '/referrals-out', object: 'referral_out' }, { label: 'Leads', object: 'lead' }, { label: 'Lead capture forms', path: '/crm/lead-forms' },
+    { label: 'Incoming', path: '/referrals', object: 'referral' }, { label: 'Outgoing', path: '/referrals-out', object: 'referral_out' }, { label: 'Leads', object: 'lead' }, { label: 'Lead capture forms', path: '/crm/lead-forms' },
   ] },
   { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined />, pages: [
     { label: 'Notes', path: '/notes', object: 'note' }, { label: 'Assessments', path: '/forms' }, { label: 'Completed forms', path: '/forms/responses' }, { label: 'Care plans', object: 'care_plan' },
