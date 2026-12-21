@@ -48,3 +48,11 @@
 @media (max-width: 767px) { .ri-grid { grid-template-columns: 1fr; } .ri-search, .ri-program { width: 100%; } }
 .ri-left { min-width: 0; }
 .ri-files { padding-bottom: 14px; }
+.ri-match { display: grid; gap: 12px; }
+.ri-match h5.ant-typography { margin: 4px 0 0; }
+.ri-same { font-weight: 700; }
+.ri-match-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding-top: 12px; border-top: 1px solid var(--ant-color-border-secondary); }
+.ri-match-new { display: grid; gap: 8px; justify-items: start; padding-top: 12px; border-top: 1px solid var(--ant-color-border-secondary); }
+.ri-match-new .ant-input { width: 100%; }
+@media (max-width: 767px) { .ri-match-row { grid-template-columns: 1fr; } }
+.ri-nowrap { white-space: nowrap; }

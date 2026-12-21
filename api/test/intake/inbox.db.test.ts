@@ -133,7 +133,7 @@ describe.skipIf(!url)('referral inbox', () => {
   });
   it('keeps the original referral document on the referral, and on the member once the referral is linked', async () => {
     const files = await import('../../src/modules/documents/files.js');
-    const r = await hospitalReferral({ person_first_name: 'Dora', person_last_name: 'Zztestdocs', person_dob: '1980-01-02' });
+    const r = await hospitalReferral({ person_first_name: 'Dora', person_last_name: 'Zztestdocs', person_dob: '1980-01-02', person_phone: '8055550181' });
     const doc = await files.createDocumentFromBuffer(intakeUser, Buffer.from('Fictional referral letter for Dora Zztestdocs.'), { name: 'referral letter.txt', mime: 'text/plain', category: 'referral', links: [{ object: 'referral', recordId: r.id }] });
     expect(doc).toMatchObject({ member_id: null, category: 'referral' });
     expect(doc.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -145,5 +145,31 @@ describe.skipIf(!url)('referral inbox', () => {
     const onMember = await files.listDocuments(intakeUser, { memberId, viaRecord: true });
     expect(onMember.documents.map((d) => ({ id: d.id, sha256: d.sha256 }))).toEqual([{ id: doc.id, sha256: doc.sha256 }]);
     expect((await files.listDocuments(intakeUser, { object: 'referral', recordId: r.id, viaRecord: true })).total).toBe(1);
+  });
+  it('shows who on file may be the same person before a new member is made, and makes nobody twice', async () => {
+    const onFile = await engine.createRecord(intakeUser, 'member', { first_name: 'Marisol', last_name: 'Zztestortega', date_of_birth: '1962-05-06', cin: '94440001A', phone: '8055550191' }, { system: true });
+    // Same name and birth date, a different phone: a strong match.
+    const twin = await hospitalReferral({ person_first_name: 'Marisol', person_last_name: 'Zztestortega', person_dob: '1962-05-06', person_phone: '8055550192' });
+    const seen = (await intake.detail(intakeUser, twin.id)).matches;
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ id: onFile.id, strong: true, same: { name: true, dob: true, cin: false, phone: false } });
+    expect(seen[0]!.reasons.join(' ')).toMatch(/name and date of birth/i);
+    await expect(intake.linkMember(intakeUser, twin.id, { create: true })).rejects.toThrow(/may be this person: Marisol Zztestortega/);
+    await expect(intake.linkMember(intakeUser, twin.id, { create: true, notSamePerson: true })).rejects.toThrow(/how you know this is a different person/);
+    const made = await intake.linkMember(intakeUser, twin.id, { create: true, notSamePerson: true, reason: 'Cousins with the same name; confirmed with the referrer by phone.' });
+    expect(made.member_id).not.toBe(onFile.id);
+    expect(String(made.identity_confirmed_how)).toMatch(/after looking at 1 possible match: Cousins with the same name/);
+    // The same Medi-Cal ID is never a new person.
+    const sameId = await hospitalReferral({ person_first_name: 'Mari', person_last_name: 'Ortega', person_dob: '1962-05-06', person_cin: '94440001A', person_phone: '8055550193' });
+    await expect(intake.linkMember(intakeUser, sameId.id, { create: true, notSamePerson: true, reason: 'x' })).rejects.toThrow(/already has this Medi-Cal ID/);
+    expect((await intake.linkMember(intakeUser, sameId.id, { memberId: onFile.id })).member_id).toBe(onFile.id);
+    // A weak match (the phone only) needs the person to say so, with no reason demanded.
+    const phoneOnly = await hospitalReferral({ person_first_name: 'Teodoro', person_last_name: 'Zztestlima', person_dob: '1990-09-09', person_phone: '8055550191' });
+    expect((await intake.detail(intakeUser, phoneOnly.id)).matches[0]).toMatchObject({ id: onFile.id, strong: false, same: { phone: true } });
+    expect((await intake.linkMember(intakeUser, phoneOnly.id, { create: true, notSamePerson: true })).member_id).toBeTruthy();
+    // Nobody alike on file: the member is simply made.
+    const fresh = await hospitalReferral({ person_first_name: 'Xiomara', person_last_name: 'Zztestquispe', person_dob: '1971-03-03', person_phone: '8055550195' });
+    expect((await intake.detail(intakeUser, fresh.id)).matches).toEqual([]);
+    expect(String((await intake.linkMember(intakeUser, fresh.id, { create: true })).identity_confirmed_how)).toMatch(/nobody on file matched/);
   });
 });

@@ -4,11 +4,11 @@
 // duplicates. Actions: claim, assign, ask for information, mark duplicate, decline, accept (opens the case).
 import { ArrowLeftOutlined, CheckOutlined, CopyOutlined, ExclamationCircleOutlined, FileTextOutlined, LinkOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Badge, Button, Descriptions, Form, Input, Modal, Radio, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Badge, Button, Checkbox, Descriptions, Form, Input, Modal, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
-import { formatDate, formatDateTime, fromNow } from '../../lib/format';
+import { formatDate, formatDateTime, formatPhone, fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, FieldInput, LookupInput, UserInput } from '../../platform/FieldInput';
@@ -17,9 +17,10 @@ import { RecordFiles } from '../documents/files/RecordFiles';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import '../../styles/intake.css';
 
+interface Match { id: string; number: string; name: string; date_of_birth: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null; score: number; reasons: string[]; strong: boolean; same: { name: boolean; dob: boolean; cin: boolean; phone: boolean } }
 interface Detail {
   referral: RecordRow; missing: Array<{ key: string; label: string; section: string }>;
-  duplicates: Array<{ object: 'referral' | 'member'; id: string; number: string | null; name: string; why: string }>;
+  duplicates: Array<{ object: 'referral' | 'member'; id: string; number: string | null; name: string; why: string }>; matches: Match[];
   member: { id: string; number: string; name: string; status: string } | null;
   source: { fileId: string; fileNumber: string; receivedAt: string; row: number; raw: Record<string, string> } | null;
   planValues: Record<string, string>; conflicts: Array<{ field: string; memberField: string; label: string; referral: unknown; member: unknown }>;
@@ -51,7 +52,7 @@ export function ReferralPage() {
   const [text, setText] = useState('');
   const [due, setDue] = useState<string | undefined>();
   const [dupeOf, setDupeOf] = useState<string | undefined>();
-  const [memberChoice, setMemberChoice] = useState<'create' | 'existing'>('create');
+  const [notSame, setNotSame] = useState(false);
   const [memberId, setMemberId] = useState<string | undefined>();
   const [owner, setOwner] = useState<string | null>(null);
   const [backup, setBackup] = useState<string | null>(null);
@@ -165,7 +166,7 @@ export function ReferralPage() {
             <Typography.Title level={5}>Member</Typography.Title>
             {d.member
               ? <Space orientation="vertical" size={4}><Link to={`/o/member/${d.member.id}`}><LinkOutlined /> {d.member.name}</Link><Typography.Text type="secondary">{d.member.number} · {option('member_status', d.member.status)?.label ?? d.member.status}</Typography.Text></Space>
-              : <Space orientation="vertical" size={6}><Typography.Text type="secondary">Not linked to a member yet. Accepting needs one.</Typography.Text>{editable && <Button icon={<UserAddOutlined />} onClick={() => setDialog('member')}>Create or choose the member</Button>}</Space>}
+              : <Space orientation="vertical" size={6}><Typography.Text type="secondary">Not linked to a member yet. Accepting needs one.</Typography.Text>{editable && <Button icon={<UserAddOutlined />} onClick={() => { setMemberId(undefined); setNotSame(false); setText(''); setDialog('member'); }}>Create or choose the member</Button>}</Space>}
             {d.conflicts.length > 0 && (
               <div className="ri-conflicts">
                 <Typography.Text strong>Values that disagree</Typography.Text>
@@ -195,7 +196,7 @@ export function ReferralPage() {
                 <Typography.Paragraph type="secondary">Row {d.source.row} of the plan’s file <Link to={`/exchange?tab=receive&file=${d.source.fileId}`}>{d.source.fileNumber}</Link>, received {formatDateTime(d.source.receivedAt)}. Shown exactly as sent.</Typography.Paragraph>
                 <Descriptions size="small" column={1} className="ri-raw" items={Object.entries(d.source.raw).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => ({ key: k, label: k, children: String(v) }))} />
               </>
-            ) : <Typography.Paragraph type="secondary">{option('referral_origin', r.origin)?.label ? `Came from: ${option('referral_origin', r.origin)!.label}.` : ''} No file came with this referral. Attach the referral form to the member’s documents once the member is linked.</Typography.Paragraph>}
+            ) : <Typography.Paragraph type="secondary">{option('referral_origin', r.origin)?.label ? `Came from: ${option('referral_origin', r.origin)!.label}.` : ''} No file came with this referral. Add the referral form or letter under Referral documents on this page.</Typography.Paragraph>}
           </section>
           <section className="ri-card" aria-label="Deadlines">
             <Typography.Title level={5}>Deadlines</Typography.Title>
@@ -222,13 +223,43 @@ export function ReferralPage() {
         <Typography.Paragraph>The reason is kept on the referral and goes back to the referrer and the plan when the loop is closed.</Typography.Paragraph>
         <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 3 }} maxLength={1000} aria-label="Reason declined" />
       </Modal>
-      <Modal title="The member for this referral" open={dialog === 'member'} onCancel={() => setDialog(null)} okText={memberChoice === 'create' ? 'Create the member' : 'Link'} okButtonProps={{ disabled: memberChoice === 'existing' && !memberId }} confirmLoading={busy}
-        onOk={() => void act(memberChoice === 'create' ? 'Member created' : 'Member linked', () => api(`/api/intake/referrals/${id}/member`, { json: memberChoice === 'create' ? { create: true } : { memberId } }))} destroyOnHidden>
-        <Space orientation="vertical" className="ss-full">
-          <Radio.Group value={memberChoice} onChange={(e) => setMemberChoice(e.target.value as 'create' | 'existing')} options={[{ value: 'create', label: 'Create a new member from this referral' }, { value: 'existing', label: 'Choose a member already on file' }]} />
-          {memberChoice === 'existing' && <LookupInput object="member" value={memberId} onChange={(v) => setMemberId((v as string) ?? undefined)} placeholder="Search members" />}
-          {memberChoice === 'create' && d.duplicates.some((x) => x.object === 'member') && <Alert type="warning" showIcon title="A member who may be the same person is already on file." description={d.duplicates.filter((x) => x.object === 'member').map((x) => `${x.number} ${x.name} (${x.why})`).join('; ')} />}
-        </Space>
+      <Modal title="Who is this person?" open={dialog === 'member'} onCancel={() => setDialog(null)} width={860} footer={null} destroyOnHidden>
+        <div className="ri-match">
+          <Descriptions size="small" column={{ xs: 1, sm: 2, md: 4 }} title="On the referral" items={[
+            { key: 'name', label: 'Name', children: [r.person_first_name, r.person_last_name].filter(Boolean).join(' ') || 'Not given' },
+            { key: 'dob', label: 'Date of birth', children: r.person_dob ? formatDate(String(r.person_dob)) : 'Not given' },
+            { key: 'cin', label: 'Medi-Cal ID', children: r.person_cin ? String(r.person_cin) : 'Not given' },
+            { key: 'phone', label: 'Phone', children: r.person_phone ? formatPhone(r.person_phone) : 'Not given' },
+          ]} />
+          <Typography.Title level={5}>{d.matches.length ? `People on file who may be this person (${d.matches.length})` : 'Nobody on file looks like this person'}</Typography.Title>
+          {d.matches.length === 0 ? <Typography.Paragraph type="secondary">Checked every member for the same Medi-Cal ID, the same or a similar name with the same birth date, a very similar name, and the same phone number.</Typography.Paragraph> : (
+            <Table<Match> size="small" rowKey="id" pagination={false} dataSource={d.matches} scroll={{ x: 720 }} columns={[
+              { title: 'Member', key: 'name', render: (_, m) => <><a href={`/o/member/${m.id}`} target="_blank" rel="noreferrer">{m.name}</a><br /><Typography.Text type="secondary" className="ri-small">{m.number}{m.status ? ` · ${option('member_status', m.status)?.label ?? m.status}` : ''}{m.city ? ` · ${m.city}` : ''}</Typography.Text></> },
+              { title: 'Date of birth', key: 'dob', render: (_, m) => <span className={`ri-nowrap${m.same.dob ? ' ri-same' : ''}`}>{m.date_of_birth ? formatDate(m.date_of_birth) : ''}</span> },
+              { title: 'Medi-Cal ID', key: 'cin', render: (_, m) => <span className={`ri-nowrap${m.same.cin ? ' ri-same' : ''}`}>{m.cin ?? ''}</span> },
+              { title: 'Phone', key: 'phone', render: (_, m) => <span className={`ri-nowrap${m.same.phone ? ' ri-same' : ''}`}>{m.phone ? formatPhone(m.phone) : ''}</span> },
+              { title: 'Why', key: 'why', render: (_, m) => <Space size={4} wrap>{m.reasons.map((reason) => <Tag key={reason} color={m.strong ? 'red' : 'gold'} variant="filled">{reason}</Tag>)}</Space> },
+              { title: <span className="ss-sr-only">Choose</span>, key: 'act', align: 'right', render: (_, m) => <Button size="small" type="primary" loading={busy} onClick={() => void act('Member linked', () => api(`/api/intake/referrals/${id}/member`, { json: { memberId: m.id } }))}>This is the member</Button> },
+            ]} />
+          )}
+          {d.matches.length > 0 && <Typography.Text type="secondary" className="ri-small">Values in bold are the same as on the referral. A name opens that member in a new tab.</Typography.Text>}
+          <div className="ri-match-row">
+            <Typography.Text strong>Someone else on file</Typography.Text>
+            <div className="ri-match-pick"><LookupInput object="member" value={memberId} onChange={(v) => setMemberId((v as string) ?? undefined)} placeholder="Search members by name, Medi-Cal ID or phone" /></div>
+            <Button disabled={!memberId} loading={busy} onClick={() => void act('Member linked', () => api(`/api/intake/referrals/${id}/member`, { json: { memberId } }))}>Link this member</Button>
+          </div>
+          <div className="ri-match-new">
+            <Typography.Text strong>A new person</Typography.Text>
+            {d.matches.some((m) => m.same.cin) ? <Alert type="error" showIcon title="A member already has this Medi-Cal ID" description="Two members cannot share a Medi-Cal ID. Link the referral to that member, or correct the ID on the referral." /> : (
+              <>
+                {d.matches.length > 0 && <Checkbox checked={notSame} onChange={(e) => setNotSame(e.target.checked)}>I looked at {d.matches.length === 1 ? 'the person' : `all ${d.matches.length} people`} above. {d.matches.length === 1 ? 'They are' : 'None of them is'} not the person on this referral.</Checkbox>}
+                {d.matches.some((m) => m.strong) && <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} maxLength={400} autoSize={{ minRows: 2 }} placeholder="How do you know this is a different person? For example: twins, confirmed with the referrer by phone." aria-label="How you know this is a different person" />}
+                <Button icon={<UserAddOutlined />} loading={busy} disabled={(d.matches.length > 0 && !notSame) || (d.matches.some((m) => m.strong) && !text.trim())}
+                  onClick={() => void act('Member created', () => api(`/api/intake/referrals/${id}/member`, { json: { create: true, notSamePerson: d.matches.length > 0 ? notSame : undefined, reason: text.trim() || null } }))}>Create a new member from this referral</Button>
+              </>
+            )}
+          </div>
+        </div>
       </Modal>
       <Modal title="Owner and backup" open={dialog === 'assign'} onCancel={() => setDialog(null)} okText="Save" confirmLoading={busy} onOk={() => void act('Assigned', () => api(`/api/intake/referrals/${id}/assign`, { json: { ownerId: owner, backupOwnerId: backup } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">

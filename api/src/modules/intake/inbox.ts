@@ -11,6 +11,7 @@ import { createRecord, getRecord, listRecords, updateRecord } from '../../platfo
 import type { RecordRow } from '../../platform/types.js';
 import { audit } from '../../platform/audit.js';
 import { notify } from '../messaging/notify.js';
+import { findDuplicates } from '../../routes/crm.js';
 import { missingElements } from './elements.js';
 export { missingElements };
 
@@ -176,8 +177,6 @@ export async function accept(ctx: Ctx, id: string) {
   if (missing.length) throw badRequest(`Before accepting, record: ${missing.map((m) => m.label.toLowerCase()).join(', ')}. Or ask for the information.`);
   if (!r.member_id) {
     // Accepting finds or creates the member (flow b_ident): a person decides only when someone on file may be the same.
-    const maybe = ((await duplicateMap(ctx, [r])).get(id) ?? []).filter((d) => d.object === 'member');
-    if (maybe.length) throw badRequest(`Someone on file may be this person (${maybe.map((m) => `${m.number ?? ''} ${m.name}, ${m.why.toLowerCase()}`).join('; ')}). Choose the member or confirm a new one first.`);
     await linkMember(ctx, id, { create: true });
   }
   if (!r.owner_id) await updateRecord(ctx, 'referral', id, { owner_id: ctx.user.id }, { reason: 'Owner set when accepted' });
@@ -212,21 +211,56 @@ export async function carryToMember(ctx: Ctx, r: RecordRow, memberId: string): P
 }
 
 /** Creates the member from the referral's details, or links an existing member, so the referral can be accepted. */
-export async function linkMember(ctx: Ctx, id: string, input: { memberId?: string | null; create?: boolean }) {
+export interface MemberMatch {
+  id: string; number: string; name: string; date_of_birth: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null;
+  score: number; reasons: string[]; strong: boolean; same: { name: boolean; dob: boolean; cin: boolean; phone: boolean };
+}
+
+/** People already on file who may be the person on this referral (flow b_ident), strongest first. Nothing is merged or
+ *  linked here: a person looks at them and decides. Strong means the Medi-Cal ID, or the name and birth date, agree. */
+export async function memberMatches(ctx: Ctx, r: RecordRow): Promise<MemberMatch[]> {
+  if (r.member_id || !ctx.can('member.view')) return [];
+  const found = await findDuplicates(ctx, 'member', { first_name: r.person_first_name, last_name: r.person_last_name, date_of_birth: r.person_dob, cin: r.person_cin, phone: r.person_phone });
+  if (!found.length) return [];
+  const rows = await query<{ id: string; number: string; first_name: string | null; last_name: string | null; dob: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null }>(
+    `select id, number, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') as dob, cin, phone, city, status from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, found.map((f) => f.id)]);
+  const by = new Map(rows.map((m) => [m.id, m]));
+  const flat = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '').slice(-10);
+  return found.filter((f) => by.has(f.id)).map((f) => {
+    const m = by.get(f.id)!;
+    const same = {
+      name: Boolean(r.person_last_name) && flat(m.first_name) === flat(r.person_first_name) && flat(m.last_name) === flat(r.person_last_name),
+      dob: Boolean(r.person_dob) && m.dob === String(r.person_dob instanceof Date ? r.person_dob.toISOString() : r.person_dob).slice(0, 10),
+      cin: Boolean(r.person_cin) && flat(m.cin) === flat(r.person_cin), phone: digits(r.person_phone).length === 10 && digits(m.phone) === digits(r.person_phone),
+    };
+    return { id: m.id, number: m.number, name: [m.first_name, m.last_name].filter(Boolean).join(' '), date_of_birth: m.dob, cin: m.cin, phone: m.phone, city: m.city, status: m.status, score: f.score, reasons: f.reasons, strong: same.cin || f.score >= 85, same };
+  });
+}
+
+export async function linkMember(ctx: Ctx, id: string, input: { memberId?: string | null; create?: boolean; notSamePerson?: boolean; reason?: string | null }) {
   const r = await referralFor(ctx, id);
   if (input.memberId) {
     await getRecord(ctx, 'member', input.memberId);
     await carryToMember(ctx, r, input.memberId);
-    return updateRecord(ctx, 'referral', id, { member_id: input.memberId, identity_confirmed_at: now().toISOString(), identity_confirmed_how: `${ctx.user.name} chose the member on file` }, { reason: 'Member linked from the referral' });
+    return updateRecord(ctx, 'referral', id, { member_id: input.memberId, identity_confirmed_at: now().toISOString(), identity_confirmed_how: `${ctx.user.name} chose the member on file` }, { system: true, reason: 'Member linked from the referral' });
   }
   if (!input.create) throw badRequest('Choose a member or create one.');
   if (!r.person_first_name || !r.person_last_name || !r.person_dob) throw badRequest('A member needs a first name, last name and date of birth. Record them on the referral first.');
+  // Nobody is made twice: when someone on file may be this person, a person must say they are not, and why when the
+  // match is strong.
+  const matches = await memberMatches(ctx, r);
+  const strong = matches.filter((m) => m.strong);
+  if (matches.some((m) => m.same.cin)) throw badRequest(`${matches.find((m) => m.same.cin)!.name} (${matches.find((m) => m.same.cin)!.number}) already has this Medi-Cal ID. Link the referral to that member, or correct the ID.`);
+  if (matches.length && !input.notSamePerson) throw badRequest(`${matches.length === 1 ? 'Someone on file may be' : `${matches.length} people on file may be`} this person: ${matches.slice(0, 4).map((m) => `${m.name} (${m.number}), ${m.reasons.join(', ').toLowerCase()}`).join('; ')}. Choose the member, or confirm that none of them is the same person.`);
+  if (strong.length && !input.reason?.trim()) throw badRequest('Say how you know this is a different person from the close match on file.');
+  const how = matches.length ? `${ctx.user.name} confirmed a new person after looking at ${matches.length} possible ${matches.length === 1 ? 'match' : 'matches'}${input.reason?.trim() ? `: ${input.reason.trim()}` : ''}` : `${ctx.user.name} confirmed a new person (nobody on file matched)`;
   const member = await createRecord(ctx, 'member', {
     first_name: r.person_first_name, last_name: r.person_last_name, date_of_birth: r.person_dob, cin: r.person_cin ?? null, phone: r.person_phone ?? null,
     spoken_language: r.person_language ?? null, status: 'prospect',
   }, { reason: `Created from referral ${String(r.number)}` });
   await carryToMember(ctx, r, String(member.id));
-  return updateRecord(ctx, 'referral', id, { member_id: member.id, identity_confirmed_at: now().toISOString(), identity_confirmed_how: `${ctx.user.name} confirmed a new person (nobody on file matched)` }, { reason: 'Member created from the referral' });
+  return updateRecord(ctx, 'referral', id, { member_id: member.id, identity_confirmed_at: now().toISOString(), identity_confirmed_how: how.slice(0, 500) }, { system: true, reason: 'Member created from the referral' });
 }
 
 /** Detail for the referral page (CM-S04): the record, what is missing by section, possible duplicates, and the
@@ -246,7 +280,7 @@ export async function detail(ctx: Ctx, id: string) {
   const norm = (v: unknown) => { const t = String(v ?? '').trim().toLowerCase(); return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : t.replace(/[^a-z0-9]/g, ''); };
   const conflicts = member ? pairs.filter(([a, b]) => r[a] && member[b] && norm(r[a]) !== norm(member[b])).map(([a, b, label]) => ({ field: a, memberField: b, label, referral: r[a], member: member[b] })) : [];
   return {
-    referral: r, missing: missingElements(r), duplicates: dupes, member: member ? { id: member.id, number: member.number, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status } : null,
+    referral: r, missing: missingElements(r), duplicates: dupes, matches: await memberMatches(ctx, r), member: member ? { id: member.id, number: member.number, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status } : null,
     source: source[0] ? { fileId: source[0].file_id, fileNumber: source[0].number, receivedAt: source[0].created_at, row: source[0].row_index + 1, raw: source[0].raw ?? {} } : null,
     planValues: Object.fromEntries(planValues.map((p) => [p.field, p.value])), conflicts, settings: intakeSettings(ctx),
   };

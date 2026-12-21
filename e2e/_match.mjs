@@ -1,0 +1,12 @@
+import { chromium } from 'playwright';
+const live = process.argv.includes('--live'); const base = live ? process.env.LIVE_WEB_URL : 'http://localhost:5183';
+const width = Number(process.env.WIDTH ?? 1440);
+const b = await chromium.launch(); const p = await b.newPage({ viewport: { width, height: width < 600 ? 844 : 900 } });
+const errs = []; p.on('pageerror', (e) => errs.push(String(e))); p.on('response', (r) => { if (r.status() >= 400 && !/sign-in|session/.test(r.url())) errs.push(r.status() + ' ' + r.url()); });
+await p.goto(base + '/sign-in'); await p.getByLabel('Work email').fill(live ? process.env.LIVE_ADMIN_EMAIL : process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password').fill(live ? process.env.LIVE_ADMIN_PASSWORD : process.env.SEED_ADMIN_PASSWORD);
+await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 20000 });
+await p.goto(base + process.argv.slice(2).find((x) => x.startsWith('/'))); await p.waitForLoadState('networkidle'); await p.waitForTimeout(800);
+await p.getByRole('button', { name: 'Create or choose the member' }).click(); await p.waitForTimeout(900);
+await p.screenshot({ path: `shots/_match${width < 600 ? '_m' : ''}.png` });
+console.log((await p.getByRole('dialog').innerText()).replace(/\n+/g, ' | ').slice(0, 900)); console.log('errors', errs.slice(0, 4));
+await b.close();
