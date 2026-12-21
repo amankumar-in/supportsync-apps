@@ -28,7 +28,7 @@ describe.skipIf(!url)('billing with a database', () => {
   let adminEmail = '';
   const rateIds: Record<string, string> = {};
 
-  const make = (object: string, data: Record<string, unknown>) => engine.createRecord(ctx, object, data, { system: true });
+  const make = (object: string, data: Record<string, unknown>) => engine.createRecord(ctx, object, { ...data, [SYSTEM]: true }, { system: true });
   const read = (object: string, id: unknown) => engine.getRecord(ctx, object, String(id), { system: true });
   const sql = <T = Record<string, any>>(text: string, params: unknown[] = []) => db.query<T>(text, params);
 
@@ -107,7 +107,7 @@ describe.skipIf(!url)('billing with a database', () => {
     // Staff types come from license and certification records (BILL-049).
     await engine.createRecord({ ...ctx }, 'staff_credential', { subject: 'staff', user_id: clinicianId, type: 'professional_license', name: 'LMFT license', identifier: 'ZZ-LMFT-1', issue_date: '2020-01-01', expiry_date: '2030-12-31', verification_status: 'verified', verified_on: '2026-01-02' }, { system: true });
     await engine.createRecord({ ...ctx }, 'staff_credential', { subject: 'staff', user_id: chwId, type: 'certification', name: 'Community health worker certificate', issue_date: '2020-01-01', expiry_date: '2030-12-31', verification_status: 'verified' }, { system: true });
-    payer = await make('payer', { name: 'ZZTEST Health Plan', short_name: 'ZZPlan', type: 'medi_cal_mcp', status: 'active', payer_id: '95386', edi_receiver_id: '953865941', claim_route: 'edi_837p' });
+    payer = await make('payer', { name: 'ZZTEST Health Plan', short_name: 'ZZPlan', type: 'medi_cal_mcp', status: 'active', payer_id: '95386', edi_receiver_id: '953865941', claim_route: 'edi_837p', correction_method: 'electronic_replacement' });
     payer2 = await make('payer', { name: 'ZZTEST Second Plan', type: 'commercial', status: 'active', payer_id: 'ZZ002', claim_route: 'edi_837p' });
     program = await make('program', { name: 'Enhanced Care Management', code: `ECM${Date.now() % 100000}`, type: 'ecm', status: 'active' });
     provider = await make('billing_provider', { legal_name: 'ZZTEST Community Care Services', npi: '1234567893', tax_id: '123456789', taxonomy: '251B00000X', street: '100 Test Street', city: 'Santa Maria', state: 'CA', zip: '93454-1234', phone: '8055550100', is_default: true });
@@ -150,9 +150,9 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(inPerson.line).toMatchObject({ service_code: 'G9012', modifier_1: 'U8', modifier_2: null, status: 'held', hold_reason: 'rate_not_set', charge: null });
     expect(findings(inPerson.line!)).toEqual(['rate_not_set']);
     // Entering the rate releases the hold without anyone touching the charge.
-    await engine.updateRecord(ctx, 'rate', rateIds['G9012 U8']!, { amount: 20 }, { system: true });
+    await engine.updateRecord(ctx, 'rate', rateIds['G9012 U8']!, { amount: 20, [SYSTEM]: true }, { system: true });
     expect(await read('service_line', inPerson.line!.id)).toMatchObject({ status: 'ready', hold_reason: null, charge: 60, expected: 60 });
-    await engine.updateRecord(ctx, 'rate', rateIds['G9012 U8']!, { amount: 0 }, { system: true });
+    await engine.updateRecord(ctx, 'rate', rateIds['G9012 U8']!, { amount: 0, [SYSTEM]: true }, { system: true });
   });
 
   it('makes a charge from an outreach attempt that counts toward billing, reached or not, and codes a signer without a staff type once it is set', async () => {
@@ -455,9 +455,11 @@ describe.skipIf(!url)('billing with a database', () => {
 
     // The agency corrects the claim and sends a replacement.
     const replacement = await claims.replaceClaim(approver, s.claimId, 'Payer applied the wrong rate');
+    expect((await sql(`select status, action_taken from o_work_item where id = $1`, [item!.id]))[0]).toMatchObject({ status: 'working', action_taken: `Corrected claim ${replacement.number} started` });
     await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true });
     const batch = await claims.createBatch(ctx, { claimIds: [replacement.id] });
     await claims.transmitBatch(ctx, batch.id);
+    expect((await sql(`select status from o_work_item where id = $1`, [item!.id]))[0]!.status).toBe('resubmitted');
 
     // The payer takes back its first payment on the original (status 22) and pays the corrected claim in full.
     const result = await inbound.importEdi(ctx, remit('EFT-CORR-2', 15, [
@@ -649,15 +651,29 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(await read('claim', draft.id)).toMatchObject({ total_charge: 25 });
 
     // A contract's filing rule changes: stored file-by dates on unpaid charges and their claims follow.
-    await engine.updateRecord(ctx, 'payer_contract', contract.id, { filing_months: 12 }, { system: true });
+    await engine.updateRecord(ctx, 'payer_contract', contract.id, { filing_months: 12, [SYSTEM]: true }, { system: true });
     expect(await read('service_line', line!.id)).toMatchObject({ filing_deadline: '2027-11-30' });
     expect(await read('claim', draft.id)).toMatchObject({ filing_deadline: '2027-11-30' });
-    await engine.updateRecord(ctx, 'payer_contract', contract.id, { filing_months: 6 }, { system: true });
+    await engine.updateRecord(ctx, 'payer_contract', contract.id, { filing_months: 6, [SYSTEM]: true }, { system: true });
 
     // A care-coordination note on an episode the member accepted is a service, not outreach, even before the stage moves.
     const ep = await make('episode', { member_id: m.member.id, program_id: program.id, payer_id: payer.id, stage: 'outreach', engagement_status: 'accepted', engagement_status_date: '2026-11-01' });
     const service = await signedNote(m.member.id, { episode_id: ep.id, service_date: '2026-11-10' });
     expect(service.line).toMatchObject({ is_outreach: false, service_code: 'G9008', modifier_1: 'U1' });
+  });
+
+  it('changes a rate only through a change request with a source, approved by a second person, by date of service', async () => {
+    const changes = await import('../../src/modules/billing/changes.js');
+    await expect(engine.updateRecord(ctx, 'rate', rateIds['G9008 U1']!, { amount: 30 })).rejects.toThrow('second person');
+    await expect(changes.requestChange(ctx, { object: 'rate', recordId: rateIds['G9008 U1']!, action: 'update', values: { amount: 30 } })).rejects.toThrow('source document');
+    const change = await changes.requestChange(ctx, { object: 'rate', recordId: rateIds['G9008 U1']!, action: 'update', values: { amount: 30 }, effectiveDate: '2027-01-01', sourceReference: 'ZZTEST amendment 1, page 2' });
+    expect(change).toMatchObject({ status: 'pending', effective_date: '2027-01-01' });
+    await expect(changes.approveChange(ctx, change.id)).rejects.toThrow('someone else');
+    const applied = await changes.approveChange(approver, change.id, 'Matches the amendment');
+    expect(applied).toMatchObject({ status: 'applied', decided_by: approver.user.id });
+    expect(await read('rate', rateIds['G9008 U1']!)).toMatchObject({ amount: 25, effective_to: '2026-12-31' });
+    const [next] = await sql(`select amount::float, effective_from::text from o_rate where id = $1`, [applied.applied_record_id]);
+    expect(next).toEqual({ amount: 30, effective_from: '2027-01-01' });
   });
 
   it('writes off a balance only after a second person approves', async () => {
@@ -839,6 +855,22 @@ describe.skipIf(!url)('billing with a database', () => {
     }
     expect((await call('POST', '/charges', { member_id: m.member.id, service_date: '2026-11-03', service_code: 'G0506', units: 1 })).body.message).toContain('not in the code library');
     expect((await call('POST', `/claims/${claimId}/void`, { reason: 'x' })).status).toBe(400);
+
+    // Billing setup change control through the record routes: protected fields are staged, other fields save at once.
+    const record = async (method: 'PATCH', path: string, payload: object) => { const r = await app.inject({ method, url: `/api/o/${path}`, headers, payload }); return { status: r.statusCode, body: r.json() }; };
+    const noSource = await record('PATCH', `payer_contract/${contract.id}`, { correction_days: 77 });
+    expect(noSource.status).toBe(400);
+    expect(noSource.body.message).toContain('source document');
+    const terms = await record('PATCH', `payer_contract/${contract.id}`, { correction_days: 77, notes: 'ZZTEST note saved at once', _source: 'ZZTEST contract, page 9', _effective_date: '2027-01-01' });
+    expect(terms.status).toBe(202);
+    expect(terms.body._pending).toContain('Sent for approval as change BC-');
+    expect(await read('payer_contract', contract.id)).toMatchObject({ notes: 'ZZTEST note saved at once' });
+    expect((await read('payer_contract', contract.id)).correction_days).not.toBe(77);
+    const npi = await record('PATCH', `billing_provider/${provider.id}`, { npi: '1234567893', taxonomy: '261QR0405X', change_source: 'ZZTEST enrollment letter, page 1' });
+    expect(npi.status).toBe(202);
+    const [staged] = await sql(`select after, source_reference, effective_date::text from o_billing_change where record_id = $1 order by created_at desc limit 1`, [provider.id]);
+    expect(staged).toMatchObject({ after: { taxonomy: '261QR0405X' }, source_reference: 'ZZTEST enrollment letter, page 1' });
+    expect((await sql(`select change_source from o_billing_provider where id = $1`, [provider.id]))[0]!.change_source).toBeNull();
     await app.close();
   }, 120_000);
 });

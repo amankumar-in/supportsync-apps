@@ -89,7 +89,10 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
     if (record) payload._version = record.updated_at;
     try {
       const saved = await save.mutateAsync({ id: record?.id, values: payload });
-      message.success(record ? `${def.label} saved` : `${def.label} created`);
+      // Billing setup under change control answers with a note that the change waits for a second person's approval.
+      const pending = (saved as { _pending?: unknown })._pending;
+      if (typeof pending === 'string') message.info(pending, 8);
+      else message.success(record ? `${def.label} saved` : `${def.label} created`);
       setDirty(false);
       onSaved?.(saved);
       onClose();

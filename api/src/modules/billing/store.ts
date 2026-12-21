@@ -43,6 +43,10 @@ export interface BillingSettings {
   /** Check eligibility for every member with unbilled charges on a schedule. */
   unbilledEligibility: 'off' | 'daily' | 'weekly';
   unbilledEligibilityLastRun: string | null;
+  /** Place of service for contacts not made at a site, by contact method. Which code a plan expects is not confirmed (BILL-059). */
+  posByContactMethod: Record<string, string>;
+  /** Who gets new follow-up items and billing hold tasks with no other owner. Empty: the first billing specialist. */
+  followUpOwnerId: string | null;
   edi: {
     senderId: string | null; senderQualifier: string; submitterName: string | null; submitterId: string | null;
     contactName: string | null; contactPhone: string | null; contactEmail: string | null;
@@ -56,7 +60,7 @@ export const defaultSettings: BillingSettings = {
   separationOfDuty: true, documenterCannotApprove: false, writeOffSecondPerson: true,
   telehealthMethods: ['phone', 'video', 'text', 'email'], outreachNoteTypes: ['outreach'], eligibilityWindow: 'same_month', billUnreachedAttempts: false,
   filingWarnDays: 30, maxLinesPerClaim: 50, underpaymentTolerance: 0.01, contractualCarcs: defaultContractualCarcs, caseRateCarcs: [],
-  autoPost: true, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null,
+  autoPost: true, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null, followUpOwnerId: null, posByContactMethod: { phone: '02', video: '02', text: '02', email: '02', street: '27', home: '12', in_person_home: '12' },
   edi: { senderId: null, senderQualifier: 'ZZ', submitterName: null, submitterId: null, contactName: null, contactPhone: null, contactEmail: null, usageIndicator: 'T', transport: 'download' },
 };
 

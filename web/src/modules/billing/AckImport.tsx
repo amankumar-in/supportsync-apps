@@ -73,8 +73,9 @@ export function AckImportDrawer({ open, onClose }: { open: boolean; onClose: () 
 }
 
 function PreviewSummary({ preview }: { preview: Parsed }) {
-  const p = preview.parsed as { accepted?: boolean; status?: string; groups?: Array<Record<string, unknown>>; sets?: Array<Record<string, unknown>>; claims?: Array<Record<string, unknown>>; errors?: unknown[] } | null;
-  const items = (p?.sets ?? p?.claims ?? p?.groups ?? []) as Array<Record<string, unknown>>;
+  // A 999 lists transaction sets inside each functional group; a 277CA lists claims inside each transaction.
+  const parts = (Array.isArray(preview.parsed) ? preview.parsed : [preview.parsed]) as Array<{ sets?: Array<Record<string, unknown>>; claims?: Array<Record<string, unknown>> } | null>;
+  const items = parts.flatMap((p) => (p?.claims ?? p?.sets ?? []) as Array<Record<string, unknown>>);
   return (
     <Alert
       type="info" showIcon title={`${KIND_WORDS[preview.kind] ?? preview.kind}: ${count(items.length, preview.kind === '277ca' ? 'claim' : 'transaction')}`}

@@ -192,7 +192,7 @@ export function ChargesPage() {
   // On the hold list, what each charge needs comes right after its code, so it is visible without scrolling.
   if (show === 'held') { const i = columns.findIndex((c) => c.key === 'checks'); const [needs] = columns.splice(i, 1); columns.splice(4, 0, needs!); }
 
-  const tab = (key: Show, text: string, n?: number, tone = 'var(--ant-color-text-tertiary)') => ({ key, label: <span>{text} {n ? <Badge count={n} size="small" overflowCount={999} color={tone} /> : null}</span> });
+  const tab = (key: Show, text: string, n?: number, tone = 'var(--ant-color-text-tertiary)', amount?: number) => ({ key, label: <span>{text} {n ? <Badge count={n} size="small" overflowCount={999} color={tone} /> : null}{n && amount ? <span className="bl-tab-money"> <Money value={amount} /></span> : null}</span> });
   const people = meta.people.filter((p) => p.status === 'active');
 
   return (
@@ -208,19 +208,11 @@ export function ChargesPage() {
         </>
       )}
     >
-      {c && (
-        <div className="bl-tiles">
-          <Link to={`${paths.charges}?show=ready`} className="bl-tile"><span className="bl-tile-label">Ready to bill</span><span className="bl-tile-value">{c.ready}</span><Money value={c.ready_amount} /></Link>
-          <Link to={`${paths.charges}?show=held`} className={`bl-tile${c.held ? ' bl-tile-warn' : ''}`}><span className="bl-tile-label">On hold</span><span className="bl-tile-value">{c.held}</span><Money value={c.held_amount} /></Link>
-          <Link to={`${paths.charges}?show=encounter_only`} className="bl-tile"><span className="bl-tile-label">Reported only</span><span className="bl-tile-value">{c.encounter_only}</span><span className="bl-hint">Paid under a case rate</span></Link>
-          <Link to={`${paths.charges}?show=deadline`} className={`bl-tile${c.deadline_risk ? ' bl-tile-bad' : ''}`}><span className="bl-tile-label">Near the filing deadline</span><span className="bl-tile-value">{c.deadline_risk}</span><span className="bl-hint">Within {count(warnDays, 'day')}</span></Link>
-        </div>
-      )}
       <Tabs
         activeKey={show} onChange={(key) => { update({ show: key, status: null }); resetPage(); }}
         items={[
-          tab('ready', 'Ready to bill', c?.ready),
-          tab('held', 'On hold', c?.held, 'var(--ant-color-warning)'),
+          tab('ready', 'Ready to bill', c?.ready, undefined, c?.ready_amount),
+          tab('held', 'On hold', c?.held, 'var(--ant-color-warning)', c?.held_amount),
           tab('encounter_only', 'Reported only', c?.encounter_only),
           tab('deadline', 'Deadline risk', c?.deadline_risk, 'var(--ant-color-error)'),
           tab('on_claim', 'On a claim'),

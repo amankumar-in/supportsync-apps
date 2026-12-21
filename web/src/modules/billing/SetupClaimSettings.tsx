@@ -99,6 +99,16 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
         <Row id="s-unreached" label="Bill attempts that did not reach the member" help="When on, an attempted contact that did not reach the member still makes a charge. Confirm with the payer before turning this on.">
           <Switch id="s-unreached" disabled={!canEdit} checked={values.billUnreachedAttempts} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('billUnreachedAttempts', v)} />
         </Row>
+        <Row id="s-pos" label="Place of service by contact method" help="Used when a note or outreach attempt has no place of service and was not at a site. Which code each plan expects for phone work or street outreach is not confirmed: check with the plan. A contact with no mapping is held.">
+          <div className="bl-stack-tight">
+            {([['phone', 'Phone call'], ['video', 'Video'], ['text', 'Text message'], ['email', 'Email'], ['street', 'Street outreach'], ['home', 'At the member’s home']] as const).map(([key, label]) => (
+              <span key={key} className="bl-row"><span className="bl-set-row-label">{label}</span>
+                <Select aria-label={`Place of service for ${label}`} disabled={!canEdit} className="bl-filter" allowClear value={values.posByContactMethod?.[key]} onChange={(v: string | undefined) => { const next = { ...(values.posByContactMethod ?? {}) }; if (v) next[key] = v; else delete next[key]; set('posByContactMethod', next); }}
+                  options={(picklist('place_of_service')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} showSearch={{ optionFilterProp: 'label' }} placeholder="Not mapped: hold" />
+              </span>
+            ))}
+          </div>
+        </Row>
         <Row id="s-warn" label="Warn before the filing deadline" help="Charges and claims this many days or fewer from their filing deadline are marked as at risk.">
           <InputNumber id="s-warn" disabled={!canEdit} min={0} max={365} precision={0} suffix="days" value={values.filingWarnDays} onChange={number('filingWarnDays', 30)} />
         </Row>

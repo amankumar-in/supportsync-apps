@@ -93,6 +93,7 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
     const pos = l.placeOfService ?? doc.placeOfService;
     if (l.modifiers.includes('GQ') && pos && !['02', '10'].includes(pos)) warn('line_telehealth_pos', `Line ${n}: the service is coded as phone or telehealth (GQ) but the place of service is ${pos}. Confirm what the payer expects.`, 'place_of_service', n);
     if (l.rendering && !validNpi(l.rendering.npi)) err('line_rendering_npi', `Line ${n}: the rendering provider’s NPI is not valid.`, 'rendering_npi', n);
+    else if (l.rendering?.npi && bp.npi && l.rendering.npi === bp.npi) err('line_rendering_is_org', `Line ${n}: the rendering provider ${[l.rendering.firstName, l.rendering.lastName].filter(Boolean).join(' ')} carries the organization’s NPI (${bp.npi}). A person needs their own individual (type 1) NPI, or no rendering provider at all.`, 'rendering_npi', n);
   });
   if (!doc.rendering && doc.lines.some((l) => !l.rendering)) warn('no_rendering_provider', 'One or more staff members have no NPI, so no rendering provider is reported for their lines. Confirm how the payer wants this shown.', 'rendering_npi');
   if (Math.abs(total - doc.totalCharge) > 0.005) err('total', 'The claim total does not equal the sum of its charges.');

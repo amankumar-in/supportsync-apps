@@ -22,6 +22,9 @@ import * as reports from '../modules/billing/reports.js';
 import { inquireNoResponse, inquireStatus } from '../modules/billing/status-inquiry.js';
 import { requestAuthorization } from '../modules/billing/auth-request.js';
 import { startUnbilledEligibility } from '../modules/billing/eligibility-batch.js';
+import { approveChange, rejectChange, requestChange } from '../modules/billing/changes.js';
+import { PROTECTED } from '../objects/setup-guard.js';
+import { getRecord, updateRecord } from '../platform/engine.js';
 import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../modules/billing/deposits.js';
 import { billingSettings, find, get, rows, saveBillingSettings, today, type Row } from '../modules/billing/store.js';
 import { transportStatus } from '../modules/billing/transports.js';
@@ -55,7 +58,7 @@ export async function billingRoutes(app: FastifyInstance) {
       separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), writeOffSecondPerson: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
       eligibilityWindow: z.enum(['same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
       contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
-      noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']),
+      noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(),
       edi: z.object({ senderId: z.string().max(15).nullable(), senderQualifier: z.string().length(2), submitterName: z.string().max(60).nullable(), submitterId: z.string().max(80).nullable(), contactName: z.string().max(60).nullable(), contactPhone: z.string().max(20).nullable(), contactEmail: z.email().nullable(), usageIndicator: z.enum(['T', 'P']), transport: z.enum(['download', 'stedi', 'sftp']) }).partial(),
     }).partial().parse(request.body);
     return { settings: await saveBillingSettings(ctx, body as Parameters<typeof saveBillingSettings>[1]) };
@@ -199,7 +202,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/billing/claims/:id/approve', async (request) => {
     const ctx = await member(request, 'billing.submit');
-    const body = z.object({ acknowledgeWarnings: z.boolean().optional() }).parse(request.body ?? {});
+    const body = z.object({ acknowledgeWarnings: z.boolean().optional(), reason: z.string().trim().max(1000).nullable().optional() }).parse(request.body ?? {});
     return { claim: await claims.approveClaim(ctx, params(request), body) };
   });
 
@@ -290,6 +293,40 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'claim.edit');
     const body = z.object({ claimIds: z.array(id).min(1).max(500), worked: z.boolean() }).parse(request.body);
     return { claims: await claims.markWorked(ctx, body.claimIds, body.worked) };
+  });
+
+  // ----- Billing setup change control -----
+  // Saving a rate, contract terms, the billing provider or a payer's route from any form stages a change request
+  // instead of writing it; other fields on the same form are saved at once. A second person approves the request.
+  const sourceOf = (body: Row) => ({ sourceReference: typeof body._source === 'string' ? body._source : typeof body.contract_clause === 'string' ? body.contract_clause : typeof body.change_source === 'string' && body.change_source.trim() ? body.change_source.trim() : null, sourceDocumentId: typeof body._source_document_id === 'string' ? body._source_document_id : null, effectiveDate: typeof body._effective_date === 'string' ? body._effective_date : null });
+  const pendingReply = (change: Row) => `Sent for approval as change ${change.number}. It takes effect when a second person approves it in Billing setup, under Changes.`;
+  const stage = async (request: FastifyRequest, reply: { code: (n: number) => unknown }, object: string, id: string | null, action: 'create' | 'update' | 'delete') => {
+    const ctx = await member(request, `${object}.${action === 'create' ? 'create' : 'edit'}`);
+    const body = (request.body ?? {}) as Row;
+    const list = PROTECTED[object]!;
+    const protectedValues: Row = {}; const otherValues: Row = {};
+    for (const [k, v] of Object.entries(body)) { if (k.startsWith('_') || k === 'change_source') continue; if (list === 'all' || list.includes(k)) protectedValues[k] = v; else otherValues[k] = v; }
+    let saved: Row | null = null;
+    if (action === 'update' && id && Object.keys(otherValues).length) saved = await updateRecord(ctx, object, id, otherValues);
+    const current = id ? await getRecord(ctx, object, id, { system: true }) : null;
+    const changed = action !== 'update' || (current && Object.keys(protectedValues).some((k) => JSON.stringify(protectedValues[k] ?? null) !== JSON.stringify(current[k] ?? null)));
+    if (!changed) return saved ?? current;
+    const change = await requestChange(ctx, { object, recordId: id, action, values: action === 'delete' ? {} : protectedValues, ...sourceOf(body) });
+    reply.code(202);
+    return { ...(current ?? protectedValues), id: current?.id ?? null, _pending: pendingReply(change), _change: change.number };
+  };
+  app.post('/api/o/rate', async (request, reply) => stage(request, reply, 'rate', null, 'create'));
+  app.patch<{ Params: { id: string } }>('/api/o/rate/:id', async (request, reply) => stage(request, reply, 'rate', params(request), 'update'));
+  app.delete<{ Params: { id: string } }>('/api/o/rate/:id', async (request, reply) => stage(request, reply, 'rate', params(request), 'delete'));
+  for (const object of ['payer_contract', 'billing_provider', 'payer']) app.patch<{ Params: { id: string } }>(`/api/o/${object}/:id`, async (request, reply) => stage(request, reply, object, params(request), 'update'));
+  app.post<{ Params: { id: string } }>('/api/billing/changes/:id/approve', async (request) => {
+    const ctx = await member(request);
+    anyOf(ctx, 'setup.agency', 'billing.write_off');
+    return { change: await approveChange(ctx, params(request), z.object({ note: z.string().max(500).optional() }).parse(request.body ?? {}).note) };
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/changes/:id/reject', async (request) => {
+    const ctx = await member(request);
+    return { change: await rejectChange(ctx, params(request), z.object({ note: reason }).parse(request.body).note) };
   });
 
   // ----- Batch eligibility for unbilled charges -----

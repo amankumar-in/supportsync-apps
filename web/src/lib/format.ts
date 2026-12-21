@@ -5,7 +5,12 @@ import customParseFormat from 'dayjs/plugin/customParseFormat';
 dayjs.extend(relativeTime);
 dayjs.extend(customParseFormat);
 
-export const formatDate = (value: unknown) => (value ? dayjs(String(value).slice(0, 10)).format('MMM D, YYYY') : '');
+export const formatDate = (value: unknown) => {
+  if (!value) return '';
+  const text = value instanceof Date ? value.toISOString() : String(value);
+  // A date-time (with a T) is shown on the viewer's own calendar day; a plain date is shown as written.
+  return (text.includes('T') ? dayjs(text) : dayjs(text.slice(0, 10))).format('MMM D, YYYY');
+};
 /** Times are shown in the agency's time zone everywhere (set once the agency is known), so the same visit reads the same on every screen. */
 let displayZone: string | undefined;
 export const setDisplayTimeZone = (tz: string | undefined) => { displayZone = tz; };

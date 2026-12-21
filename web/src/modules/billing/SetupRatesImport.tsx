@@ -9,7 +9,7 @@ import type { Picklist } from '../../lib/types';
 import { parseCsv } from '../../platform/ImportWizard';
 import { useBillingRefresh } from './data';
 import { count, errorText, readFileText, saveCsv } from './shared';
-import { createRecord, type Contract, type Rate } from './setupData';
+import { createRecord, pendingOf, type Contract, type Rate } from './setupData';
 
 dayjs.extend(customParseFormat);
 
@@ -118,9 +118,10 @@ export function SetupRatesImport({ open, onClose, contract }: { open: boolean; o
   const run = async () => {
     setBusy(true);
     const next: Record<number, 'ok' | string> = { ...results };
+    let pending = 0;
     for (const row of parsed.rows) {
       if (next[row.row] === 'ok') continue;
-      try { await createRecord('rate', row.values); next[row.row] = 'ok'; }
+      try { if (pendingOf(await createRecord('rate', row.values))) pending += 1; next[row.row] = 'ok'; }
       catch (e) { next[row.row] = errorText(e); }
       setResults({ ...next });
     }
@@ -128,7 +129,7 @@ export function SetupRatesImport({ open, onClose, contract }: { open: boolean; o
     refresh();
     const failed = Object.values(next).filter((r) => r !== 'ok').length;
     if (failed) message.warning(`${count(failed, 'row')} could not be loaded. The reason is beside each one.`);
-    else { message.success(`${count(parsed.rows.length, 'rate')} loaded`); close(); }
+    else { if (pending) message.info(`${count(pending, 'rate')} sent for approval. They take effect when a second person approves them in Billing setup, under Changes.`, 8); else message.success(`${count(parsed.rows.length, 'rate')} loaded`); close(); }
   };
 
   return (

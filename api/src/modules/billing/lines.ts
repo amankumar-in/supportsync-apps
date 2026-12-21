@@ -251,6 +251,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const filing = filingStatus(date, filingTerms(contract, payer), today(ctx), settings.filingWarnDays);
   const diagnoses = [line.diagnosis_1, line.diagnosis_2, line.diagnosis_3, line.diagnosis_4].filter(Boolean) as string[];
   const facts: LineFacts = {
+    placeOfService: (line.place_of_service as string) ?? null,
     line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) ?? null, modifiers, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
       start_time: (line.start_time as string) ?? null, end_time: (line.end_time as string) ?? null, overrides, is_outreach: Boolean(line.is_outreach), has_note: Boolean(line.note_id) },
     code: line.service_code ? codeStatus(codes, String(line.service_code), modifiers) : 'unknown_code',
@@ -277,7 +278,52 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const saved = await update(ctx, 'service_line', lineId, patch);
   await recomputeAuthorization(ctx, chosen?.id);
   if (previousAuth && previousAuth !== chosen?.id) await recomputeAuthorization(ctx, previousAuth);
+  await syncHoldTasks(ctx, saved, result.findings.filter((f) => f.level === 'hold' || f.level === 'refuse')).catch((error) => console.error('Billing: could not update hold tasks', error));
   return saved;
+}
+
+/** The person who owns a hold's fix, from the owner named on the finding (BILL-089). */
+async function holdOwner(ctx: Ctx, line: Row, owner: string | null | undefined): Promise<string | null> {
+  const episode = line.episode_id ? await find(ctx, 'episode', line.episode_id) : null;
+  const byRole = async (role: string) => (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = $2 and m.status = 'active' order by m.created_at limit 1`, [ctx.agency.id, role]))[0]?.user_id ?? null;
+  const o = String(owner ?? '').toLowerCase();
+  if (o.includes('wrote the note') || o.includes('staff member who')) return (line.rendering_user_id as string) ?? null;
+  if (o.includes('care manager')) return (episode?.care_manager_id as string) ?? await byRole('care_manager');
+  if (o.includes('supervisor')) return (episode?.supervisor_id as string) ?? await byRole('supervisor');
+  if (o.includes('intake')) return await byRole('intake_coordinator');
+  if (o.includes('privacy')) return await byRole('privacy_officer');
+  if (o.includes('administrator')) return await byRole('agency_admin');
+  return (billingSettings(ctx).followUpOwnerId as string | null) ?? await byRole('billing_specialist');
+}
+
+/**
+ * Each hold on a charge has a task for its owner with the plain-language fix and a link to the charge (BILL-089).
+ * Tasks for holds that cleared are closed by themselves. Rates and amounts are never in the task.
+ */
+async function syncHoldTasks(ctx: Ctx, line: RecordRow, holds: Array<{ code: string; message: string; owner?: string | null }>): Promise<void> {
+  const prefix = `Billing hold on ${line.number}:`;
+  // Holds that come from setup (contract terms, rates) get one task per contract, not one per charge.
+  const SETUP = ['terms_not_confirmed', 'rate_not_set', 'no_contract', 'unit_rule_missing', 'no_filing_rule'];
+  for (const h of holds.filter((x) => SETUP.includes(x.code))) {
+    const key = `Billing setup needed (${h.code}) for contract ${String(line.contract_id ?? 'none')}`;
+    if ((await rows(ctx, 'task', `t.subject like $2 and t.status not in ('done', 'cancelled')`, [`${key}%`], 'limit 1')).length) continue;
+    await create(ctx, 'task', { subject: `${key} — ${h.message}`.slice(0, 250), type: 'to_do', status: 'open', priority: 'high', due_date: today(ctx), assignee_id: await holdOwner(ctx, line, h.owner), description: `${h.message}\n\nCharges under this contract wait until it is fixed in Billing setup, under Payer contracts.`, source: 'Billing' });
+  }
+  holds = holds.filter((x) => !SETUP.includes(x.code));
+  const open = await rows(ctx, 'task', `t.subject like $2 and t.status not in ('done', 'cancelled')`, [`${prefix}%`]);
+  const wanted = new Map(holds.map((h) => [`${prefix} ${h.code}`, h]));
+  for (const t of open) {
+    const key = String(t.subject).split(' — ')[0]!;
+    if (!wanted.has(key)) await update(ctx, 'task', t.id, { status: 'done' }, 'The hold cleared');
+  }
+  for (const [key, h] of wanted) {
+    if (open.some((t) => String(t.subject).startsWith(key))) continue;
+    const assignee = await holdOwner(ctx, line, h.owner);
+    await create(ctx, 'task', {
+      subject: `${key} — ${h.message}`.slice(0, 250), type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: assignee,
+      member_id: line.member_id, episode_id: line.episode_id ?? null, description: `${h.message}\n\nOpen the charge: /billing/charges?charge=${line.id}. The charge is checked again by itself when the fix is saved.`, source: 'Billing',
+    });
+  }
 }
 
 export async function recheckWhere(ctx: Ctx, where: string, params: unknown[]): Promise<{ checked: number; ready: number; held: number }> {
@@ -327,7 +373,8 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   const coverage = await resolveCoverage(ctx, memberId, date, (episode?.payer_id as string) ?? null) ?? (episode?.payer_id ? null : await resolveCoverage(ctx, memberId, date));
   const payerId = (episode?.payer_id as string) ?? (coverage?.payer_id as string) ?? null;
   const contract = payerId ? await resolveContract(ctx, payerId, programId, date) : null;
-  const pos = (note.place_of_service as string) ?? (site?.place_of_service as string) ?? null;
+  // Place of service: what the note says, else the site's, else the agency's mapping for the contact method. Unmapped holds.
+  const pos = (note.place_of_service as string) ?? (site?.place_of_service as string) ?? settings.posByContactMethod[String(note.contact_method ?? '')] ?? null;
   const telehealth = settings.telehealthMethods.includes(String(note.contact_method ?? '')) || ['02', '10'].includes(String(pos ?? ''));
   // A note is outreach when it is an outreach note, or when the member had not agreed to ECM by the date of service.
   // A non-outreach note on an episode the member accepted is a service, even if the stage has not moved yet.
@@ -418,7 +465,7 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
     member_id: memberId, episode_id: attempt.episode_id ?? null, outreach_attempt_id: attemptId, payer_id: payerId, coverage_id: coverage?.id ?? null, contract_id: contract?.id ?? null, rate_id: chosen.rate?.id ?? null, program_id: programId,
     service_date: date, minutes, service_code: code, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
     units: unitResult && !unitResult.needsMinutes ? unitResult.units : 1, unit_rule_used: unitResult ? unitResult.explanation.slice(0, 250) : null,
-    place_of_service: (attempt.place_of_service as string) ?? null, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
+    place_of_service: (attempt.place_of_service as string) ?? settings.posByContactMethod[method] ?? null, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
     status: 'held', hold_detail: code ? 'Being checked.' : 'No procedure code yet.', is_outreach: true, telehealth, contact_method: method || null, start_time: time, paid: 0, adjusted: 0, owner_id: null,
   });
   await logBilling(ctx, `Charge ${line.number} made from an outreach attempt (${method || 'method not given'}, ${String(attempt.outcome ?? '')})`, 'service_line', line.id);
@@ -465,12 +512,19 @@ export async function reopenChargeBatch(ctx: Ctx, batchId: string, reason: strin
 }
 
 /** A charge entered by hand (no note). The code must be in the code library; price and units still come from the contract unless given. */
-export async function createCharge(ctx: Ctx, input: ManualCharge): Promise<RecordRow> {
+export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<RecordRow> {
+  let input = given;
   const codes = await loadCodes(ctx);
   const modifiers = (input.modifiers ?? []).map((m) => m.toUpperCase());
   const status = codeStatus(codes, input.service_code.toUpperCase(), modifiers);
   if (status === 'unknown_code') throw badRequest(`Procedure code ${input.service_code} is not in the code library. Add it under Service codes first.`);
   if (status === 'unlisted_modifiers') throw badRequest(`${input.service_code} with ${modifiers.length ? `modifiers ${modifiers.join(', ')}` : 'no modifier'} is not a listed combination in the code library.`);
+  // With no program or episode chosen, the member's one open episode on the date supplies them, and its payer (BILL-074).
+  if (!input.episode_id || !input.program_id) {
+    const open = await rows(ctx, 'episode', `t.member_id = $2 and coalesce(t.stage, '') not in ('closed', 'discharged', 'declined') and (t.enrolled_on is null or t.enrolled_on <= $3) and (t.closed_on is null or t.closed_on >= $3)`, [input.member_id, input.service_date], 'order by t.created_at desc limit 2').catch(() => [] as Row[]);
+    const only = open.length === 1 ? open[0]! : null;
+    if (only) input = { ...input, episode_id: input.episode_id ?? only.id, program_id: input.program_id ?? only.program_id ?? null, payer_id: input.payer_id ?? only.payer_id ?? null };
+  }
   const coverage = await resolveCoverage(ctx, input.member_id, input.service_date, input.payer_id ?? null);
   const staffId = input.rendering_user_id ?? ctx.user.id;
   const staff = await staffFacts(ctx, staffId);

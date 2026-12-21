@@ -3,6 +3,7 @@
 import { now } from '../lib/clock.js';
 import { badRequest } from '../lib/errors.js';
 import { defineObject, definePicklist } from '../platform/registry.js';
+import { guardSetup } from './setup-guard.js';
 import { address, addressKeys, area, bool, date, datetime, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
 const o = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
@@ -44,13 +45,15 @@ defineObject({
     text('tax_id', 'Tax ID (EIN)', { format: 'ein', sensitive: true }), text('taxonomy', 'Taxonomy code', { maxLength: 10 }), text('medi_cal_provider_id', 'Medi-Cal provider number'), text('ptan', 'Medicare PTAN'),
     ...address(), phone('phone', 'Phone'), ...address('pay_to'), text('contact_name', 'Billing contact'), text('submitter_id', 'Submitter ID (ISA06)'),
     date('effective_from', 'Effective from'), date('effective_to', 'Effective to'), bool('is_default', 'Use by default'),
+    text('change_source', 'Source for this change', { help: "Required when you change a field that decides what is billed or paid. Name the document and page: the enrollment letter, the payer's companion guide or the contract amendment. It goes with the change request for a second person to check and is not kept on this record." }),
   ],
   sections: [
-    { key: 'main', label: 'Billing provider', columns: 2, fields: ['legal_name', 'display_name', 'npi', 'tax_id', 'taxonomy', 'medi_cal_provider_id', 'ptan', 'submitter_id', 'contact_name', 'phone', 'is_default', 'effective_from', 'effective_to'] },
+    { key: 'main', label: 'Billing provider', columns: 2, fields: ['legal_name', 'display_name', 'npi', 'tax_id', 'taxonomy', 'medi_cal_provider_id', 'ptan', 'submitter_id', 'contact_name', 'phone', 'is_default', 'effective_from', 'effective_to', 'change_source'] },
     { key: 'address', label: 'Service address', columns: 2, fields: addressKeys() },
     { key: 'payto', label: 'Pay-to address', columns: 2, collapsed: true, fields: addressKeys('pay_to') },
   ],
   listColumns: ['legal_name', 'npi', 'taxonomy', 'is_default', 'effective_from'],
+  hooks: { beforeSave: guardSetup('billing_provider', { allowCreate: true }) },
 });
 
 defineObject({
@@ -76,6 +79,7 @@ defineObject({
   ],
   listColumns: ['name', 'payer_id', 'program_id', 'effective_from', 'effective_to', 'unit_rule', 'terms_confirmed', 'status'],
   related: [{ object: 'rate', field: 'contract_id', label: 'Rates' }],
+  hooks: { beforeSave: guardSetup('payer_contract', { allowCreate: true }) },
 });
 
 defineObject({
@@ -91,6 +95,7 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'Rate', columns: 3, fields: ['contract_id', 'service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_from', 'effective_to', 'telehealth', 'outreach', 'contract_clause'] }],
   listColumns: ['service_code', 'modifier_1', 'modifier_2', 'description', 'staff_classification', 'payment_basis', 'amount', 'effective_from', 'effective_to'],
+  hooks: { beforeSave: guardSetup('rate', { allowCreate: false }) },
 });
 
 defineObject({
@@ -350,6 +355,24 @@ defineObject({
 });
 
 definePicklist('claim_tag', 'Claim tags', [o('needs_review', 'Needs review', 'gold'), o('waiting_on_plan', 'Waiting on the plan', 'blue'), o('appeal_candidate', 'Appeal candidate', 'purple'), o('high_dollar', 'High dollar', 'red'), o('call_payer', 'Call the payer', 'cyan')]);
+definePicklist('billing_change_status', 'Change request status', [o('pending', 'Waiting for approval', 'gold'), o('applied', 'Approved and applied', 'green', true), o('rejected', 'Rejected', 'red', true), o('withdrawn', 'Withdrawn', 'default', true)], true);
+defineObject({
+  key: 'billing_change', label: 'Billing setup change', plural: 'Billing setup changes', group: 'billing', icon: 'audit', numberPrefix: 'BC', hidden: true, stageField: 'status', dateField: 'effective_date',
+  description: 'A change to rates, contract terms, the billing provider or a payer’s route: what changes, from when, the source document, who asked and who approved. Applied only after a second person approves.',
+  nameTemplate: '{number} {summary}',
+  fields: [
+    text('object_key', 'Record type', { readOnly: true }), text('record_id', 'Record', { readOnly: true }), text('action', 'Change', { readOnly: true }), text('summary', 'Summary', { readOnly: true }),
+    json('before', 'Before', { readOnly: true }), json('after', 'After', { readOnly: true }), date('effective_date', 'Takes effect for services from', { readOnly: true }),
+    ref('source_document_id', 'Source document', 'document', { readOnly: true }), text('source_reference', 'Source (document and page)', { readOnly: true }), json('impact', 'Unbilled charges affected', { readOnly: true }),
+    pick('status', 'Status', 'billing_change_status', { default: 'pending', required: true }), user('requested_by', 'Asked by', { readOnly: true }), user('decided_by', 'Decided by', { readOnly: true }),
+    datetime('decided_at', 'Decided', { readOnly: true }), text('decision_note', 'Decision note', { readOnly: true }), text('applied_record_id', 'Record after the change', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Change', columns: 3, fields: ['number', 'object_key', 'action', 'summary', 'status', 'effective_date', 'source_reference', 'source_document_id', 'requested_by', 'decided_by', 'decided_at', 'decision_note', 'before', 'after', 'impact'] }],
+  listColumns: ['number', 'summary', 'status', 'effective_date', 'requested_by', 'decided_by'],
+  defaultSort: { field: 'created_at', dir: 'desc' },
+  hooks: { beforeSave: engineOwned('Billing setup changes') },
+});
+
 definePicklist('charge_batch_status', 'Charge batch status', [o('open', 'Open', 'blue'), o('closed', 'Closed', 'green', true)], true);
 defineObject({
   key: 'charge_batch', label: 'Charge batch', plural: 'Charge batches', group: 'billing', icon: 'inbox', numberPrefix: 'CB', hidden: true, stageField: 'status', dateField: 'batch_date',
