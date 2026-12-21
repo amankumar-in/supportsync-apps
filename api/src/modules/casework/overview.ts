@@ -1,0 +1,98 @@
+// Case overview (research CM-S06): everything a staff member needs to know about a member's case on one screen, in
+// the order they act on it. The open episode's stage with what the next stage still needs (the same gates the record
+// enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
+// every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { getRecord, listRecords } from '../../platform/engine.js';
+import type { RecordRow } from '../../platform/types.js';
+import { enrollmentGaps } from './gates.js';
+
+const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
+const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
+const STAGES = [
+  { key: 'referral', label: 'Referral' }, { key: 'outreach', label: 'Outreach' }, { key: 'enrolled', label: 'Enrolled' }, { key: 'closing', label: 'Closing' }, { key: 'closed', label: 'Closed' },
+];
+
+const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => { try { return await fn(); } catch { return fallback; } };
+
+export async function caseOverview(ctx: Ctx, memberId: string) {
+  const member = await getRecord(ctx, 'member', memberId);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now());
+  const episodes = await safe(async () => (await listRecords(ctx, 'episode', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records, [] as RecordRow[]);
+  const episode = episodes.find((e) => OPEN_STAGES.includes(String(e.stage ?? 'referral'))) ?? episodes[0] ?? null;
+  const stage = episode ? String(episode.stage ?? 'referral') : null;
+
+  // What the next stage still needs, in plain words (the gates in gates.ts).
+  let next: { stage: string; needs: string[] } | null = null;
+  if (episode && (stage === 'referral' || stage === 'outreach')) {
+    const needs = [
+      ...(!episode.care_manager_id ? ['a Lead Care Manager'] : []),
+      ...(await enrollmentGaps(query, ctx.agency.id, episode, today)),
+    ];
+    next = { stage: 'enrolled', needs };
+  } else if (episode && stage === 'enrolled') {
+    const needs = [...(!episode.assessment_done ? [`the assessment${episode.assessment_due ? ` (due ${day(episode.assessment_due)})` : ''}`] : []), ...(!episode.care_plan_done ? [`the care plan${episode.care_plan_due ? ` (due ${day(episode.care_plan_due)})` : ''}`] : [])];
+    next = needs.length ? { stage: 'assessed and planned', needs } : null;
+  }
+
+  const tasks = await safe(async () => (await listRecords(ctx, 'task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 3 })), { records: [] as RecordRow[], total: 0 } as { records: RecordRow[]; total: number });
+
+  const consents = await safe(async () => (await listRecords(ctx, 'consent', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records, [] as RecordRow[]);
+  const ascmi = consents.find((c) => String(c.type ?? '').startsWith('ascmi')) ?? null;
+  const releases = consents.filter((c) => c.type === 'release_of_information' && ['active', 'expiring'].includes(String(c.status)));
+
+  const auths = await safe(async () => (await listRecords(ctx, 'authorization', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'start_date', dir: 'desc' }], pageSize: 20 })).records, [] as RecordRow[]);
+  const current = (type: (a: RecordRow) => boolean) => auths.find((a) => type(a) && ['approved', 'partial'].includes(String(a.status)) && (!a.end_date || String(day(a.end_date)) >= today))
+    ?? auths.find((a) => type(a) && ['draft', 'submitted', 'pended'].includes(String(a.status))) ?? null;
+  const service = current((a) => String(a.type ?? 'initial') !== 'outreach');
+  const outreach = current((a) => String(a.type) === 'outreach');
+
+  const coverage = await safe(async () => (await query<{ active: boolean | null; run_at: string; payer: string | null }>(
+    `select c.active, to_char(c.run_at, 'YYYY-MM-DD') as run_at, (select name from o_payer p where p.id = c.payer_id) as payer from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by c.run_at desc limit 1`, [ctx.agency.id, memberId]))[0] ?? null, null);
+
+  // Last contacts: outreach attempts and signed notes together, newest first.
+  const attempts = await safe(async () => (await listRecords(ctx, 'outreach_attempt', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'attempted_at', dir: 'desc' }], pageSize: 5 })).records, [] as RecordRow[]);
+  const notes = await safe(async () => (await listRecords(ctx, 'note', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['signed', 'amended', 'pending_cosign'] }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 5 })).records, [] as RecordRow[]);
+  const contacts = [
+    ...attempts.map((a) => ({ kind: 'attempt' as const, id: String(a.id), date: String(a.attempted_at ?? ''), method: (a.method as string) ?? null, outcome: (a.outcome as string) ?? null, by: (a.staff_id as string) ?? null })),
+    ...notes.map((n) => ({ kind: 'note' as const, id: String(n.id), date: String(n.service_date ?? ''), method: (n.contact_method as string) ?? null, outcome: (n.type as string) ?? null, by: (n.author_id as string) ?? null, number: n.number as string })),
+  ].sort((x, y) => y.date.localeCompare(x.date)).slice(0, 5);
+
+  const team = await safe(async () => (await listRecords(ctx, 'care_team_member', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 20 })).records, [] as RecordRow[]);
+
+  // Holds: anything stopping care or payment, each with its reason and where it is fixed.
+  const holds: Array<{ kind: string; reason: string; link: string | null }> = [];
+  if (coverage && coverage.active === false) holds.push({ kind: 'Coverage', reason: `The latest eligibility check (${coverage.run_at}) says coverage is not active.`, link: `/eligibility?member=${memberId}` });
+  if (!coverage) holds.push({ kind: 'Coverage', reason: 'Coverage has not been checked.', link: `/eligibility?member=${memberId}` });
+  const charges = await safe(async () => query<{ n: number }>(`select count(*)::int as n from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'held'`, [ctx.agency.id, memberId]), [] as Array<{ n: number }>);
+  if ((charges[0]?.n ?? 0) > 0 && ctx.can('service_line.view')) holds.push({ kind: 'Billing', reason: `${charges[0]!.n} charge${charges[0]!.n === 1 ? ' is' : 's are'} on hold.`, link: `/billing/charges?show=held&member=${memberId}` });
+  if (member.safety_hold === true) holds.push({ kind: 'Safety', reason: 'Contact is restricted for this member.', link: null });
+
+  // The workflow step the case is on, if a workflow runs on it.
+  const steps = episode ? await safe(async () => query<{ title: string; owner_id: string | null; due_date: string | null }>(
+    `select s.title, s.owner_id, to_char(s.due_date, 'YYYY-MM-DD') as due_date from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active'
+      where i.subject_id = $1 and s.status in ('available','in_progress') and not coalesce(s.routine, false) order by s.due_date nulls last limit 3`, [episode.id]), []) : [];
+
+  return {
+    member: { id: memberId, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status, care_manager_id: member.care_manager_id ?? null },
+    episode: episode ? {
+      id: String(episode.id), number: episode.number, stage, engagement_status: episode.engagement_status ?? null, program_id: episode.program_id ?? null, payer_id: episode.payer_id ?? null,
+      care_manager_id: episode.care_manager_id ?? null, backup_care_manager_id: episode.backup_care_manager_id ?? null, supervisor_id: episode.supervisor_id ?? null,
+      enrolled_on: day(episode.enrolled_on), outreach_attempts: episode.outreach_attempts ?? 0, outreach_attempts_required: episode.outreach_attempts_required ?? null,
+      last_contact_on: day(episode.last_contact_on), next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), populations: episode.populations ?? [],
+    } : null,
+    stages: STAGES.map((s) => ({ ...s, state: !stage ? 'todo' : s.key === stage ? 'current' : STAGES.findIndex((x) => x.key === s.key) < STAGES.findIndex((x) => x.key === stage) ? 'done' : 'todo' })),
+    next, steps,
+    tasks: { rows: tasks.records.map((t) => ({ id: String(t.id), subject: t.subject, due_date: day(t.due_date), assignee_id: t.assignee_id ?? null, priority: t.priority })), total: tasks.total },
+    consent: { ascmi: ascmi ? { id: String(ascmi.id), status: ascmi.status, signed_on: day(ascmi.signed_on), expires_on: day(ascmi.expires_on), type: ascmi.type } : null, releases: releases.length },
+    authorizations: {
+      service: service ? { id: String(service.id), number: service.number, status: service.status, start_date: day(service.start_date), end_date: day(service.end_date), units_authorized: service.units_authorized ?? null, units_used: service.units_used ?? null, plan_reference: service.plan_reference ?? null } : null,
+      outreach: outreach ? { id: String(outreach.id), number: outreach.number, status: outreach.status, start_date: day(outreach.start_date), end_date: day(outreach.end_date), plan_reference: outreach.plan_reference ?? null } : null,
+    },
+    coverage, contacts,
+    team: team.map((t) => ({ id: String(t.id), name: t.user_id ? null : t.name, user_id: t.user_id ?? null, role: t.role ?? null, organization: t.organization_name ?? null, phone: t.phone ?? null })),
+    holds, today,
+  };
+}

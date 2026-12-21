@@ -9,3 +9,23 @@
 .mb-time.ant-typography { font-variant-numeric: tabular-nums; min-width: 64px; }
 .mb-entry-text { color: var(--ant-color-text); font-size: 13px; }
 .ss-subtabs.ant-tabs > .ant-tabs-nav { margin-bottom: 12px; }
+
+/* Case overview (CM-S06). */
+.cs { display: grid; gap: 12px; }
+.cs-actions { display: flex; justify-content: flex-start; }
+.cs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.cs-col { display: grid; gap: 12px; }
+.cs-card { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 12px 14px; display: grid; gap: 8px; }
+.cs-card h5.ant-typography { margin: 0; }
+.cs-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cs-card-warn { border-color: var(--ant-color-warning-border); }
+.cs-needs ul { margin: 4px 0 0; padding-left: 4px; list-style: none; display: grid; gap: 4px; color: var(--ant-color-warning-text); }
+.cs-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.cs-facts dt { color: var(--ant-color-text-secondary); }
+.cs-facts dd { margin: 0; }
+.cs-late { color: var(--ant-color-error-text); font-weight: 600; }
+.cs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cs-list li { display: grid; gap: 2px; }
+.cs-small { font-size: 12px; }
+.cs-steps { display: grid; gap: 4px; }
+.cs-gap { margin-top: 6px; }

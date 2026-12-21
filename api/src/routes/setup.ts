@@ -516,6 +516,13 @@ export async function setupRoutes(app: FastifyInstance) {
     return supervisorDashboard(ctx, request.query.scope === 'all' ? 'all' : 'team');
   });
 
+  /** Case overview for one member (CM-S06). */
+  app.get<{ Params: { id: string } }>('/api/members/:id/case', async (request) => {
+    const ctx = await requireMember(request);
+    const { caseOverview } = await import('../modules/casework/overview.js');
+    return caseOverview(ctx, z.string().uuid().parse(request.params.id));
+  });
+
   /** My Work: what to do now, for the signed-in person (CM-S01). */
   app.get('/api/home/my-work', async (request) => {
     const ctx = await requireMember(request);

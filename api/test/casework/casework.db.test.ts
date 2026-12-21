@@ -99,6 +99,14 @@ describe.skipIf(!url)('case engine', () => {
     expect((await db.query<{ status: string }>(`select status from o_task where episode_id = $1 and subject like 'Enrollment is waiting%'`, [episodeId]))[0]!.status).toBe('done');
     expect(await get('episode', episodeId)).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-05', benefit_start: '2027-03-05', last_contact_on: '2027-03-05', next_contact_due: '2027-04-04' });
     expect((await get('member', member.id)).status).toBe('active');
+    // The member page's case overview (CM-S06) shows the stage, the consent choice and the authorization.
+    const { caseOverview } = await import('../../src/modules/casework/overview.js');
+    const overview = await caseOverview(admin, member.id);
+    expect(overview.episode).toMatchObject({ id: episodeId, stage: 'enrolled' });
+    expect(overview.stages.find((x) => x.state === 'current')!.key).toBe('enrolled');
+    expect(overview.consent.ascmi!.status).toBe('declined');
+    expect(overview.authorizations.service).toMatchObject({ status: 'approved' });
+    expect(overview.contacts.some((c) => c.kind === 'note')).toBe(true);
     const confirm = await db.query<{ subject: string }>(`select subject from o_task where agency_id = $1 and episode_id = $2 and subject like 'Confirm the ECM benefit start date%'`, [admin.agency.id, episodeId]);
     expect(confirm).toHaveLength(1);
 
