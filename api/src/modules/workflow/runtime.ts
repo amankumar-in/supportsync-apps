@@ -212,7 +212,7 @@ export class Run {
     const settings = this.setup.settings;
     const escalateTo = def.escalation?.to ?? (this.body.responsibilities.some((r) => r.key === 'supervisor') ? 'supervisor' : null);
     const next: StoredDeadline = {
-      clock: clock.clockKey, name: clock.name, label: clock.label, text: clock.text, confirmed: clock.confirmed, amount: clock.amount, unit: clock.unit, direction: clock.direction, party: clock.party,
+      clock: clock.clockKey, name: clock.name, label: clock.label, text: clock.text ?? '', confirmed: clock.confirmed, amount: clock.amount, unit: clock.unit, direction: clock.direction, party: clock.party,
       date: due?.date ?? null, at: due?.at ? due.at.toISOString() : null, from, reminders: def.reminders ?? (clock.leadTimes.length ? clock.leadTimes : settings.defaultReminderDays),
       escalateAfterDays: def.escalation?.afterDays ?? settings.escalateAfterDays, escalateTo,
       ...(['business_days', 'working_days'].includes(clock.unit) && !this.setup.hasHolidayList ? { weekendsOnly: true } : {}), ...(previous?.overridden ? { overridden: previous.overridden } : {}),
@@ -412,8 +412,8 @@ export class Run {
     const deadline = row.deadline;
     const lines = [def.description];
     if (def.kind === 'decision' || def.exclusive) lines.push(`Answer on the workflow: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(' / ')}.`);
-    if (deadline?.date && deadline.confirmed) lines.push(`Due ${deadline.date}. Source: ${deadline.text}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
-    else if (deadline && !deadline.confirmed) lines.push(`Deadline not confirmed. ${deadline.text}${deadline.date ? ` A reminder is set for ${deadline.date}.` : ''}`);
+    if (deadline?.date && deadline.confirmed) lines.push(`Due ${deadline.date}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
+    else if (deadline && !deadline.confirmed) lines.push(`Deadline not confirmed.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${deadline.date}.` : ''}`);
     if (!def.source.confirmed) lines.push('How this step is done is not yet confirmed with the plan.');
     if (row.owner_note) lines.push(row.owner_note);
     if (def.evidence?.some((e) => e.required)) lines.push(`Needed to finish: ${def.evidence.filter((e) => e.required).map((e) => e.label).join('; ')}.`);

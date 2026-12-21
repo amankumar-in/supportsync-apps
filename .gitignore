@@ -15,3 +15,4 @@ docs/research/
 
 # Independent review reports name the benchmark products; they stay on this machine
 docs/reviews/
+web/.vite-cache/
