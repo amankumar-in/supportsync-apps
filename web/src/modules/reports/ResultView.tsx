@@ -1,4 +1,5 @@
 // Shows a report result: the chart, the grouped table (also the pivot and heat map) and the records.
+import { NoData } from './NoData';
 import { ArrowDownOutlined, ArrowUpOutlined, EyeInvisibleOutlined } from '@ant-design/icons';
 import { Alert, Drawer, Empty, Progress, Result, Skeleton, Table, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
@@ -212,7 +213,7 @@ export function ReportVisual({ result, definition, type, height, onDrill }: { re
   if (kind === 'gauge') return <GaugeView result={result} measure={definition.chart.measure} target={definition.chart.target} size={Math.max(100, Math.min(220, height - 40))} />;
   if (isChart(kind)) {
     if (!grouped) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Group rows by a field to draw this chart." />;
-    if (!result.rows.some((r) => !r.total)) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing to show for these filters." />;
+    if (!result.rows.some((r) => !r.total)) return <NoData result={result} />;
     return (
       <div className="ss-chart" role="img" aria-label={`${kind.replace('_', ' ')} chart of ${result.measures[0]?.label ?? 'values'} by ${result.rowGroups[0]?.label ?? ''}. The same numbers are in the table.`}>
         <Suspense fallback={<Skeleton active paragraph={{ rows: 4 }} />}>

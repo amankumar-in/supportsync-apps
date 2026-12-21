@@ -10,7 +10,8 @@ import type { Ctx } from '../../lib/context.js';
 import { getSettings, saveSettings } from './store.js';
 import type { BucketSpec, CalcSpec, ChartType, DashboardDefinition, GroupSpec, MeasureSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
-export const LIBRARY_VERSION = 1;
+/** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
+export const LIBRARY_VERSION = 3;
 
 export function normalizeDefinition(partial: Partial<ReportDefinition> & { object: string }): ReportDefinition {
   return {
@@ -92,7 +93,7 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     object: 'referral', filters: [f('direction', 'ne', 'outbound')], rows: [g('origin')],
     calcs: [{ id: 'days_to_contact', label: 'Days to first contact', formula: 'DATEDIFF([acknowledged_at], [received_at])', format: 'days' }],
     measures: [count('Referrals', undefined, 'total'), count('Accepted', [f('status', 'in', ['converted'])], 'accepted'), rate('conversion', 'Conversion rate', 'accepted', 'total'), { id: 'contact_days', fn: 'avg', field: 'calc:days_to_contact', label: 'Average days to first contact', format: 'days', decimals: 1 }],
-    sort: { by: 'total', dir: 'desc' }, chart: chart('bar', 'total'), dashboardFields: { date: 'received_at' },
+    sort: { by: 'total', dir: 'desc' }, chart: chart('bar'), dashboardFields: { date: 'received_at' },
   }),
   report('time_to_first_contact', 'Time to first contact', 'Referrals and outreach', 'Days from receiving a referral to acknowledging it, month by month.', {
     object: 'referral', filters: [f('acknowledged_at', 'is_not_empty')], rows: [g('received_at', 'month')], calcs: [{ id: 'days', label: 'Days to first contact', formula: 'DATEDIFF([acknowledged_at], [received_at])', format: 'days' }],
@@ -108,7 +109,7 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
   }),
   // ----- Billing -----
   report('charges_by_status', 'Charges by status', 'Billing', 'Charges and their dollar value by status.', {
-    object: 'service_line', rows: [g('status')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount' }], chart: chart('bar', 'charge'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
+    object: 'service_line', rows: [g('status')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }], chart: chart('bar', 'count'), // counted, so charges with no price yet still show dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
   }),
   report('claims_by_status', 'Claims by status', 'Billing', 'Claims, billed amount and open balance by status.', {
     object: 'claim', rows: [g('status')], measures: [count('Claims'), { id: 'charge', fn: 'sum', field: 'total_charge', label: 'Billed' }, { id: 'paid', fn: 'sum', field: 'total_paid', label: 'Paid' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance' }],
@@ -132,7 +133,7 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     measures: [{ id: 'avg_days', fn: 'avg', field: 'calc:days', label: 'Average days', format: 'days', decimals: 1 }, { id: 'median_days', fn: 'median', field: 'calc:days', label: 'Median days', format: 'days', decimals: 1 }, count('Claims paid')], chart: chart('bar', 'avg_days'), dashboardFields: { date: 'paid_on' },
   }),
   report('unbilled_charges', 'Unbilled charges', 'Billing', 'Charges ready to bill or on hold that are not on a claim yet.', {
-    object: 'service_line', filters: [f('status', 'in', ['ready', 'held'])], rows: [g('status'), g('hold_reason')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount' }], chart: chart('bar', 'charge'),
+    object: 'service_line', filters: [f('status', 'in', ['ready', 'held'])], rows: [g('status'), g('hold_reason')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }], chart: chart('bar', 'count'), // counted, so charges with no price yet still show
     columns: cols('number', 'member_id', 'service_date', 'service_code', 'units', 'charge', 'status', 'hold_reason', 'filing_deadline'), detailSort: [{ field: 'filing_deadline', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'none', careManager: 'rendering_user_id' },
   }),
   report('authorization_utilization', 'Authorization utilization', 'Billing', 'Units used against units authorized on current authorizations.', {
@@ -266,7 +267,8 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
     metric('Referrals received in period', 'referral', [], { dashboardFields: { date: 'received_at' } }, true),
     metric('Open balance', 'claim', [f('balance', 'gt', 0), f('status', 'not_in', ['draft', 'voided', 'superseded'])], { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
-    lib('enrollment_trend'), lib('caseload_by_manager_stage'), lib('referrals_by_source'), lib('closure_reasons'), lib('claims_by_status'), lib('ecm_populations_mix'), tasks(),
+    // Care first (CM-S19), then money (research revenue dashboard BL-S09: unbilled and held, aging, days to payment).
+    lib('enrollment_trend'), lib('caseload_by_manager_stage'), lib('referrals_by_source'), lib('ecm_populations_mix'), lib('unbilled_charges'), lib('ar_aging'), lib('days_to_payment'), lib('closure_reasons'), tasks(),
   ], 'this_quarter'),
   dashboard('home_community_relations', 'Community relations home', 'Leads, partners and pipeline.', ['outreach_marketing'], [
     metric('Open leads', 'lead', [f('status', 'in', ['new', 'attempting', 'contacted', 'qualified'])], noDate),
@@ -347,8 +349,37 @@ export async function installLibrary(agencyId: string, by: Pick<Ctx['user'], 'id
     if (rows.length) { dashboards += 1; roles.forEach((role) => takenRoles.add(role)); }
   }
   const settings = await getSettings(agencyId);
-  if (settings.libraryVersion < LIBRARY_VERSION) await saveSettings(agencyId, { libraryVersion: LIBRARY_VERSION });
+  if (settings.libraryVersion < LIBRARY_VERSION) {
+    await refreshUntouched(agencyId, live, at);
+    await saveSettings(agencyId, { libraryVersion: LIBRARY_VERSION });
+  }
   return { reports, dashboards };
+}
+
+const canonical = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined).sort(([a], [b]) => a.localeCompare(b))) : v));
+
+/** Brings ready-made reports and dashboards the agency never changed up to the current library. A report someone
+ *  saved again (more than its first version) or a dashboard someone edited keeps the agency's own version. */
+async function refreshUntouched(agencyId: string, live: Map<string, string>, at: Date): Promise<void> {
+  const untouched = await query<{ id: string; library_key: string; definition: unknown }>(
+    `select r.id, r.library_key, r.definition from report r where r.agency_id = $1 and r.deleted_at is null and r.kind = 'report' and r.library_key is not null
+        and not exists (select 1 from report_version v where v.report_id = r.id and v.saved_by_name <> 'SupportSync' and v.version > 1)`, [agencyId]);
+  for (const row of untouched) {
+    const item = LIBRARY_REPORTS.find((r) => r.key === row.library_key);
+    // Stored definitions come back from jsonb with keys reordered, so compare with keys sorted.
+    if (!item || canonical(item.definition) === canonical(row.definition)) continue;
+    await query(`update report set definition = $2, updated_at = $3 where id = $1`, [row.id, JSON.stringify(item.definition), at]);
+    await query(`insert into report_version (agency_id, report_id, version, name, description, definition, note, saved_by, saved_by_name, saved_at) values ($1,$2,(select coalesce(max(version), 0) + 1 from report_version where report_id = $2),$3,$4,$5,'Ready-made report updated',null,'SupportSync',$6)`,
+      [agencyId, row.id, item.name, item.description, JSON.stringify(item.definition), at]);
+  }
+  const boards = await query<{ id: string; library_key: string }>(
+    `select id, library_key from dashboard where agency_id = $1 and deleted_at is null and library_key is not null and updated_at = created_at`, [agencyId]);
+  for (const row of boards) {
+    const board = LIBRARY_DASHBOARDS.find((b) => b.key === row.library_key);
+    if (!board) continue;
+    const widgets = board.definition.widgets.map((widget) => (widget.libraryKey ? { ...widget, reportId: live.get(widget.libraryKey) } : widget)).filter((widget) => !widget.libraryKey || widget.reportId);
+    await query(`update dashboard set definition = $2 where id = $1`, [row.id, JSON.stringify({ ...board.definition, widgets })]);
+  }
 }
 
 /** Installs the library the first time an agency opens Reports or Home. */

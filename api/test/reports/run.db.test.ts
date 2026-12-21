@@ -397,6 +397,23 @@ describe.skipIf(!url)('reports with a database', () => {
     expect((await library.installLibrary(admin.agency.id, admin.user, { restore: true })).reports).toBe(1);
   });
 
+  it('brings untouched ready-made reports and dashboards up to date, and leaves ones the agency changed alone', async () => {
+    const rows = await db.query<{ id: string; library_key: string }>(`select id, library_key from report where agency_id = $1 and library_key in ('referrals_by_source', 'closure_reasons') and deleted_at is null`, [admin.agency.id]);
+    const byKey = new Map(rows.map((r) => [r.library_key, r.id]));
+    // An older library: both reports differ from today's; the agency saved its own closure report once more.
+    await db.query(`update report set definition = jsonb_set(definition, '{chart,measure}', '"old"') where id = any($1)`, [[...byKey.values()]]);
+    await db.query(`insert into report_version (agency_id, report_id, version, name, definition, note, saved_by_name, saved_at) select agency_id, id, 2, name, definition, 'Agency change', 'Admin', now() from report where id = $1`, [byKey.get('closure_reasons')]);
+    const board = (await db.query<{ id: string }>(`select id from dashboard where agency_id = $1 and library_key = 'home_executive'`, [admin.agency.id]))[0]!;
+    await db.query(`update dashboard set definition = '{"widgets":[]}' where id = $1`, [board.id]);
+    await store.saveSettings(admin.agency.id, { libraryVersion: 1 });
+    await library.installLibrary(admin.agency.id, admin.user);
+    const after = new Map((await db.query<{ library_key: string; definition: { chart: { measure?: string } } }>(`select library_key, definition from report where id = any($1)`, [[...byKey.values()]])).map((r) => [r.library_key, r.definition]));
+    expect(after.get('referrals_by_source')!.chart.measure).toBeUndefined();
+    expect(after.get('closure_reasons')!.chart.measure).toBe('old');
+    const widgets = (await db.query<{ definition: { widgets: Array<{ libraryKey?: string }> } }>(`select definition from dashboard where id = $1`, [board.id]))[0]!.definition.widgets;
+    expect(widgets.map((w) => w.libraryKey)).toContain('unbilled_charges');
+  });
+
   it('keeps private reports private, shares by role and records every saved version', async () => {
     const definition = def({ object: 'episode', rows: [{ field: 'stage' }] });
     const mine = await store.createReport(admin, { name: 'ZZTEST my report', definition });

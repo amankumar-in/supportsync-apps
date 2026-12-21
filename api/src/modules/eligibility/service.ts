@@ -655,9 +655,10 @@ export async function resumeBatches(deps: ServiceDeps = {}): Promise<number> {
  * Medi-Cal eligibility is decided month by month, so every active member is checked again at the
  * start of each month (the 1st to the 3rd, in the agency's own time zone). One batch per agency per month.
  */
-export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}): Promise<string[]> {
+/** `options.agencyIds` limits the run, and `options.start: false` leaves the batches for the caller to process (tests). */
+export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}, options: { agencyIds?: string[]; start?: boolean } = {}): Promise<string[]> {
   const started: string[] = [];
-  const agencies = await query<{ id: string; timezone: string }>(`select id, timezone from agency where status <> 'suspended'`);
+  const agencies = await query<{ id: string; timezone: string }>(`select id, timezone from agency where status <> 'suspended' and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null]);
   for (const agency of agencies) {
     try {
       const today = todayIn(agency.timezone, at);
@@ -667,7 +668,7 @@ export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}
       if (exists.length) continue;
       const ctx = await systemContext(agency.id);
       if (!ctx || !eligibilitySettings(ctx).monthlyRecheck) continue;
-      const batch = await createBatch(ctx, { kind: 'monthly', serviceDate: today, month }, { system: true }, deps);
+      const batch = await createBatch(ctx, { kind: 'monthly', serviceDate: today, month }, { system: true, ...(options.start === false ? { start: false } : {}) }, deps);
       started.push(batch.id);
     } catch (error) {
       // "No members to check" is normal for a new agency.

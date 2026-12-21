@@ -303,6 +303,7 @@ defineObject({
       // DHCS: a mass mailing, distribution email or bulk text is not an outreach attempt and never counts (BILL-045).
       if (next.method === 'mass') { next.billable = false; next.not_billable_reason = 'mass_communication_not_outreach'; }
       else if (next.billable === true) next.not_billable_reason = null;
+      else if (next.billable === false && !next.not_billable_reason) throw badRequest('Say why this attempt does not count toward billing. Every individual attempt counts unless there is a reason.');
       if (next.method === 'in_person' && ['02', '10'].includes(String(next.place_of_service ?? ''))) throw badRequest('The attempt was in person, but the place of service is telehealth (02 or 10). Change one of them.');
     },
     afterSave: async (ctx, saved, existing) => {
