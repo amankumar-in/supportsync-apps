@@ -585,7 +585,8 @@ defineObject({
       // A task put in a team queue waits there for someone to take it: it is not given to whoever created it.
       if (!existing && typeof next.queue_id === 'string' && next.queue_id && next.assignee_id === ctx.userId) next.assignee_id = null;
       const closing = next.status && ['done'].includes(String(next.status)) && existing?.status !== 'done';
-      if (closing) { next.completed_at = now().toISOString(); next.completed_by = ctx.userId; }
+      // A task finished by an automatic step has no person as its completer (the automation is not a member of the agency).
+      if (closing) { next.completed_at = now().toISOString(); next.completed_by = ctx.userId === 'system-automation' ? null : ctx.userId; }
       if (next.status && next.status !== 'done' && existing?.status === 'done') { next.completed_at = null; next.completed_by = null; }
       // The person a task is assigned to owns it, so record access (own or team) always lets them see it.
       if (typeof next.assignee_id === 'string' && next.assignee_id) next.owner_id = next.assignee_id;

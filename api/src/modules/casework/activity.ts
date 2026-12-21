@@ -29,7 +29,7 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
     if (!row.at) return;
     out.push({ id: `${kind}:${row.id}:${verb}`, type: 'related', subject: null, body: null, pinned: false, occurred_at: row.at, user_id: null, user_name: row.by, created_at: row.at, updated_at: row.at, meta: { related: true, kind, verb, text, link, ...extra } });
   };
-  const read = async <T extends Record<string, unknown>>(permission: string, sql: string, params: unknown[] = args()): Promise<T[]> => (ctx.can(permission) ? query<T>(sql, params) : []);
+  const read = async <T extends Record<string, unknown>>(permission: string, sql: string, params: unknown[] = args()): Promise<T[]> => (ctx.can(permission) ? query<T>(sql, params).catch((error: unknown) => { console.error('Activity: one source could not be read', permission, error instanceof Error ? error.message : error); return [] as T[]; }) : []);
 
   if (object === 'episode') {
     for (const r of await read<Found & { method: string; outcome: string; minutes: number | null }>('outreach_attempt.view',
@@ -51,8 +51,8 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
   for (const r of await read<Found & { number: string; type: string; service_date: string | null; sensitive: boolean | null }>('note.view',
     `select n.id, n.signed_at as at, coalesce(n.signer_name, u.name) as by, n.number, n.type, to_char(n.service_date, 'YYYY-MM-DD') as service_date, n.sensitive from o_note n left join "user" u on u.id = n.signed_by where n.agency_id = $1 and n.deleted_at is null and n.signed_at is not null and ${scope('n', true)} order by n.signed_at desc limit 200`))
     push('note', 'signed a note', r, r.sensitive ? `${r.number} (restricted)` : `${r.number} ${label('note_type', r.type)}${r.service_date ? `, service on ${r.service_date}` : ''}`, `/notes/${r.id}`);
-  for (const r of await read<Found & { number: string; headline: string | null; status: string; trigger: string | null }>('eligibility_check.view',
-    `select e.id, coalesce(e.run_at, e.created_at) as at, u.name as by, e.number, e.headline, e.status, e.trigger from o_eligibility_check e left join "user" u on u.id = e.run_by where e.agency_id = $1 and e.deleted_at is null and ${scope('e', false)} order by 2 desc limit 100`))
+  for (const r of await read<Found & { number: string; headline: string | null; status: string }>('eligibility_check.view',
+    `select e.id, coalesce(e.run_at, e.created_at) as at, u.name as by, e.number, e.headline, e.status from o_eligibility_check e left join "user" u on u.id = e.run_by where e.agency_id = $1 and e.deleted_at is null and ${scope('e', false)} order by 2 desc limit 100`))
     push('eligibility_check', r.by ? 'checked eligibility' : 'Eligibility was checked', r, `${r.number}${r.headline ? `: ${r.headline}` : ''}`, `/o/eligibility_check/${r.id}`);
   for (const r of await read<Found & { subject: string; done_at: Date | null; done_by: string | null; status: string }>('task.view',
     `select t.id, t.created_at as at, u.name as by, t.subject, t.completed_at as done_at, d.name as done_by, t.status from o_task t left join "user" u on u.id = t.created_by left join "user" d on d.id = t.completed_by where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} order by t.created_at desc limit 200`)) {

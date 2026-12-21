@@ -546,9 +546,18 @@ export async function send(ctx: Ctx, id: string, input: { via: string; reference
   if (record.status === 'draft') throw conflict('Finalize the form before sending it. Only a final copy is sent.');
   if (record.status === 'superseded' || record.status === 'cancelled') throw conflict('This version was replaced. Send the current version.');
   if (record.sent_at) throw conflict(`This version was already recorded as sent on ${String(record.sent_at instanceof Date ? record.sent_at.toISOString() : record.sent_at).slice(0, 10)}. To send it again after a change, make a correction.`);
-  const at = input.sentAt ? new Date(input.sentAt) : now();
+  let at = input.sentAt ? new Date(input.sentAt) : now();
   if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 60_000) throw badRequest('The time sent cannot be in the future.');
-  if (record.finalized_at && at.getTime() < new Date(String(record.finalized_at instanceof Date ? record.finalized_at.toISOString() : record.finalized_at)).getTime() - 60_000) throw badRequest('The form cannot have been sent before it was finalized.');
+  if (record.finalized_at) {
+    const finalized = new Date(String(record.finalized_at instanceof Date ? record.finalized_at.toISOString() : record.finalized_at));
+    if (at.getTime() < finalized.getTime() - 60_000) {
+      // A time from the person's own device can sit a little behind this server's clock. The same day is taken as
+      // "right after it was finalized"; an earlier day is a real mistake.
+      const dayOf = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone || 'America/Los_Angeles' }).format(d);
+      if (dayOf(at) < dayOf(finalized)) throw badRequest('The form cannot have been sent before it was finalized.');
+      at = finalized;
+    }
+  }
   const days = Number(subject.payer?.form_ack_days) > 0 ? Number(subject.payer!.form_ack_days) : null;
   await updateRecord(ctx, 'plan_form', id, internal({
     ...ties(subject, record), status: 'sent', sent_at: at.toISOString(), sent_by: ctx.user.id, sent_via: input.via, sent_reference: (input.reference ?? '').trim() || null,

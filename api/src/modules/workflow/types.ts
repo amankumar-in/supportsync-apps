@@ -209,6 +209,8 @@ export interface Completion {
   mode: 'manual' | 'auto' | 'record_event' | 'field_value' | 'form_signed' | 'timer';
   /** A person may also check the step off by hand (default true for manual, false for auto). */
   allowManual?: boolean;
+  /** In plain words, what completes the step (shown as what it is waiting for). */
+  note?: string;
   event?: EventMatch;
   field?: ConditionGroup;
   /** Key of the form that must be signed. */
@@ -340,7 +342,7 @@ export interface WorkflowBody {
 
 const sourceLabelSchema = z.enum(sourceLabels);
 const branchSchema = z.object({ to: z.string(), label: z.string().max(120).optional(), kind: z.enum(['flow', 'loop_back', 'reference']), when: conditionGroupSchema.optional(), default: z.boolean().optional() });
-const completionSchema = z.object({ mode: z.enum(['manual', 'auto', 'record_event', 'field_value', 'form_signed', 'timer']), allowManual: z.boolean().optional(), event: eventMatchSchema.optional(), field: conditionGroupSchema.optional(), form: z.string().max(120).optional(), approval: z.string().max(120).optional() });
+const completionSchema = z.object({ mode: z.enum(['manual', 'auto', 'record_event', 'field_value', 'form_signed', 'timer']), allowManual: z.boolean().optional(), note: z.string().max(400).optional(), event: eventMatchSchema.optional(), field: conditionGroupSchema.optional(), form: z.string().max(120).optional(), approval: z.string().max(120).optional() });
 const keySchema = z.string().regex(/^[a-z][a-z0-9_]*$/, 'Use lowercase letters, numbers and underscores.').max(80);
 
 export const stepSchema = z.object({

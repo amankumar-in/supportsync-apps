@@ -1023,12 +1023,19 @@ async function autoStart(event: WorkflowEvent): Promise<void> {
 
 // ---------- Views ----------
 
-const waitingFor = (def: StepDef): string | null => {
+const article = (noun: string) => (/^[aeiou]/i.test(noun) ? 'an' : 'a');
+/** What a step waits for, in words a person can act on: where it is done, and whether it can also be answered here. */
+const waitingFor = (def: StepDef, openLabel?: string | null, manual = false): string | null => {
   const c = def.completion;
-  if (c.mode === 'record_event' && c.event) return `Completes when ${c.event.on === 'created' ? 'a' : 'the'} ${getObject(c.event.object)?.label.toLowerCase() ?? 'record'} is ${c.event.on === 'created' ? 'added' : 'saved'}.`;
-  if (c.mode === 'field_value') return 'Completes when the record shows it.';
-  if (c.mode === 'form_signed') return 'Completes when the form is signed.';
-  if (c.mode === 'timer') return 'Completes when its date arrives.';
+  // The definition's own words win: they name the record and the fact, not only the kind of trigger.
+  if (c.note) return `${c.note.replace(/\.$/, '')}${manual && c.mode !== 'manual' ? '. It can also be answered here' : ''}${openLabel ? ` (“${openLabel}”)` : ''}.`;
+  if (c.mode === 'record_event' && c.event) {
+    const noun = getObject(c.event.object)?.label.toLowerCase() ?? 'record';
+    return `Completes by itself when ${c.event.on === 'created' ? article(noun) : 'the'} ${noun} is ${c.event.on === 'created' ? 'added' : 'saved'}${openLabel ? ` (“${openLabel}”)` : ''}.`;
+  }
+  if (c.mode === 'field_value') return manual ? `Answer it here${openLabel ? `, or record it from “${openLabel}”` : ''}. It completes by itself when the record shows it.` : `Completes by itself once it is recorded${openLabel ? ` (“${openLabel}”)` : ''}.`;
+  if (c.mode === 'form_signed') return 'Completes by itself when the form is signed.';
+  if (c.mode === 'timer') return 'Completes by itself when its date arrives.';
   if (c.mode === 'auto') return null;
   return null;
 };
@@ -1057,7 +1064,7 @@ export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string
     overdue: Boolean(row.due_date && isOpen(row) && row.due_date < today), daysLeft: row.due_date && isOpen(row) ? calendarDaysBetween(today, row.due_date) : null,
     deadline: deadline ? { clock: deadline.clock, name: deadline.name, date: deadline.date, confirmed: deadline.confirmed, label: deadline.label, text: deadline.text, party: deadline.party, weekendsOnly: Boolean(deadline.weekendsOnly), overridden: deadline.overridden ?? null, display: deadline.confirmed ? 'due' : 'not_confirmed' } : null,
     taskId: row.task_id, routine: Boolean(def.routine), informational: Boolean(def.informational), labels: def.source.labels, confirmed: def.source.confirmed, humanSignature: Boolean(def.source.humanSignature),
-    bestPractice: def.source.bestPractice ?? null, evidence: def.evidence ?? [], evidenceGiven: row.evidence, allowManual: canTick(def), open: openLink(run, def), completionMode: def.completion.mode, waitingFor: waitingFor(def),
+    bestPractice: def.source.bestPractice ?? null, evidence: def.evidence ?? [], evidenceGiven: row.evidence, allowManual: canTick(def), open: openLink(run, def), completionMode: def.completion.mode, waitingFor: waitingFor(def, openLink(run, def)?.label ?? null, canTick(def)),
     availableAt: row.available_at, startedAt: row.started_at, completedAt: row.completed_at, completedBy: person(row.completed_by), completedVia: row.completed_via, skipReason: row.skip_reason, blockedReason: row.blocked_reason, note: row.note,
     next: def.next.map((b) => ({ to: b.to, label: b.label ?? null, kind: b.kind })), layout: def.layout ?? null,
     ...(full ? { description: def.description, source: def.source, guidance: def.guidance ?? null, alsoInvolves: def.alsoInvolves ?? [], entryConditions: def.entryConditions ?? null, completion: def.completion, deadlineRule: def.deadline ?? null, onEnter: def.onEnter ?? [], onComplete: def.onComplete ?? [], clock: def.clock ?? null } : {}),

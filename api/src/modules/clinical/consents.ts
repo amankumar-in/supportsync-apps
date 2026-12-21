@@ -64,9 +64,25 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
   };
 }
 
+/**
+ * The three AB 133 answers given on the consent screen are the case's answers too. They are saved on the member's open
+ * cases as a normal change to the record, so the workflow step that asks them completes without anyone answering twice.
+ */
+async function carryCriteria(ctx: Ctx, memberId: string, criteria: unknown): Promise<void> {
+  const c = criteria as AscmiCriteria | null | undefined;
+  if (!c || ![c.managed_care, c.bh_services, c.ji_prerelease].every((v) => typeof v === 'boolean')) return;
+  const open = await query<{ id: string; a: boolean | null; b: boolean | null; j: boolean | null }>(
+    `select id, ab133_managed_care as a, ab133_bh_services as b, ab133_ji_prerelease as j from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, 'referral') <> 'closed'`, [ctx.agency.id, memberId]);
+  for (const e of open) {
+    if (e.a === c.managed_care && e.b === c.bh_services && e.j === c.ji_prerelease) continue;
+    await updateRecord(ctx, 'episode', e.id, sys({ ab133_managed_care: c.managed_care, ab133_bh_services: c.bh_services, ab133_ji_prerelease: c.ji_prerelease }), { system: true, reason: 'AB 133 answers given on the consent screen' });
+  }
+}
+
 /** Records a consent (the save rules check an ASCMI form against the form's own rules). Declined consents are recorded too. */
 export async function recordConsent(ctx: Ctx, input: Row) {
   const consent = await createRecord(ctx, 'consent', input);
+  if (typeof consent.member_id === 'string') await carryCriteria(ctx, consent.member_id, consent.criteria);
   return { consent: { ...consent, status: consentStatus(facts(consent), todayOf(ctx), settingsOf(ctx).consentReminderDays) } as RecordRow };
 }
 
@@ -223,7 +239,7 @@ export async function sendConsentForSignature(ctx: Ctx, input: Row): Promise<{ r
   const representative = signers.includes('representative') && !signers.includes('member');
   const body = [
     `${form.number} (${form.edition})`, 'Authorization to Share Confidential Member Information', '',
-    `Member: ${String(member.first_name ?? '')} ${String(member.last_name ?? '')}`.trim(), member.date_of_birth ? `Date of birth: ${toDay(member.date_of_birth)}` : '', '',
+    `Member: ${String(member.first_name ?? '')} ${String(member.last_name ?? '')}`.trim(), member.date_of_birth ? `Date of birth: ${new Date(`${toDay(member.date_of_birth)}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' })}` : '', '',
     'Your consent', 'These are the answers you gave when the form was explained to you. Read each one. If any is not what you chose, do not sign: decline, and tell your care team.', '',
     ...form.permissions.flatMap((key) => [ascmiPermissionText[key] ?? key, `Your answer: ${choices[key]}`, '']),
     'May we contact you by text or phone about your care?', `Your answer: ${String(input.contact_choice)}${input.contact_phone ? ` (${String(input.contact_phone)})` : ''}`, '',
@@ -236,8 +252,9 @@ export async function sendConsentForSignature(ctx: Ctx, input: Row): Promise<{ r
     title: `Consent to share information (${form.number})`, memberId, episodeId: (input.episode_id as string | null) ?? null,
     signers: [{ kind: representative ? 'helper' : 'member', name: signerName, email: representative ? null : (member.email as string | null) ?? null, phone: representative ? null : (member.phone as string | null) ?? null, member_id: representative ? null : memberId, relationship: representative ? String(input.signer_relationship ?? '') || null : null, language: member.written_language === 'es' ? 'es' : 'en' }],
   });
+  await carryCriteria(ctx, memberId, input.criteria);
   // Sending makes the request live: the member can sign in the member app, from their own link, or in person on this device.
-  await sendRequest(ctx, request.id).catch(() => undefined);
+  await sendRequest(ctx, request.id);
   return { requestId: request.id, number: String(request.number ?? '') };
 }
 

@@ -117,6 +117,17 @@ describe.skipIf(!url)('case engine', () => {
     await engine.updateRecord(admin, 'episode', episodeId, { stage: 'closed', closure_reason: reason!.value }, { system: true });
     expect((await get('episode', episodeId)).closed_on).toBe('2027-03-01');
     expect((await get('member', member.id)).status).toBe('inactive');
+
+    // The activity panel rolls up what happened on related records, for the case and for the member. Every source is
+    // read against a database built from the definitions alone, so a column that is not there fails here, not on a screen.
+    const { relatedActivity } = await import('../../src/modules/casework/activity.js');
+    const failed: unknown[] = []; const spy = console.error; console.error = (...args: unknown[]) => { failed.push(args); };
+    const onCase = await relatedActivity(admin, 'episode', episodeId);
+    const onMember = await relatedActivity(admin, 'member', member.id);
+    console.error = spy;
+    expect(failed).toEqual([]);
+    expect(new Set(onCase.map((e) => e.meta.kind))).toContain('outreach_attempt');
+    expect(onMember.length).toBeGreaterThanOrEqual(onCase.filter((e) => e.meta.kind !== 'outreach_attempt' && e.meta.kind !== 'assignment').length);
   });
 
   it('carries what the case already holds into new records', async () => {
