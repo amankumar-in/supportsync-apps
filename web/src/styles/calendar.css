@@ -530,3 +530,8 @@
 
 /* Booking page cards are titled with the page name, which reads as a name, not a section heading. */
 .calf-page-card .ant-card-head-title { font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--ant-color-text); }
+
+/* A repeating entry: the dates that differ from its pattern. */
+.cal-details-exceptions .ant-collapse-header { padding-inline: 0 !important; }
+.cal-exception-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.cal-exception-list li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }

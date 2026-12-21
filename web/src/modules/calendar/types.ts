@@ -99,7 +99,8 @@ export interface ActionResult {
   event: CalEvent | null; related?: CalEvent[]; warnings?: Warning[]; undo_id: string | null; deleted?: boolean;
   waitlist_suggestions?: WaitlistMatch[]; follow_up_task_id?: string | null; affected?: CalEvent[]; skipped_holidays?: Array<{ date: string; holiday: string }>; waitlisted?: string[]; promoted?: string[];
 }
-export interface SeriesInfo { id: string; rrule: string; description: string; start_at: string; end_at: string; exdates: string[] | null; version: string }
+export interface SeriesException { occurrence: string; original_start: string | null; kind: 'removed' | 'cancelled' | 'moved' | 'changed'; id: string | null; start_at: string | null }
+export interface SeriesInfo { id: string; rrule: string; description: string; start_at: string; end_at: string; exdates: string[] | null; version: string; exceptions?: SeriesException[] }
 export interface WaitlistMatch {
   id: string; score: number; reasons: string[];
   entry: { id: string; member_id: string; member_name: string | null; appointment_type_id: string | null; urgency: string | null; status: string; preferred_days: string[] | null; time_from: string | null; time_to: string | null; created_at: string; last_contact_at: string | null; days_waiting: number };

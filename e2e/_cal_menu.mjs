@@ -7,7 +7,8 @@ await p.goto(base + '/sign-in'); await p.getByLabel('Work email').fill(live ? pr
 await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'));
 for (const view of ['week', 'month', 'schedule']) {
   await p.goto(`${base}/calendar/${view}`); await p.locator('.cal-page').waitFor(); await p.locator('[data-entry]').first().waitFor();
-  const entry = p.locator('[data-entry]:not([data-entry^="task_"])', { hasText: /check-in|Visit|Appointment/ }).first();
+  const entry = p.locator('[data-entry]:not([data-entry^="task_"])').first();
+  if (!(await entry.count())) { console.log(view, '| only tasks and holidays are drawn in this view right now; nothing to right-click'); continue; }
   const box = await p.locator('.cal-view-body').boundingBox();
   const hover = (await entry.getAttribute('title')) ?? '';
   await entry.click({ button: 'right' }); await p.locator('.ant-dropdown-menu').last().waitFor(); await p.waitForTimeout(1200);

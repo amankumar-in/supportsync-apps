@@ -79,7 +79,9 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
     return [dayOf(e.start_at, tz), dayOf(new Date(Math.max(new Date(e.end_at).getTime() - 1, new Date(e.start_at).getTime())), tz)];
   }, [tz]);
   const order = useCallback((a: Item, b: Item) => {
-    const rank = (x: Item) => (x.kind === 'holiday' ? 0 : x.event.all_day || isMultiDay(x.event, tz) ? 1 : 2);
+    // Holidays, then all-day entries, then timed entries by time, then tasks: a day's appointments are never pushed behind
+    // "more" by its to-do list.
+    const rank = (x: Item) => (x.kind === 'holiday' ? 0 : x.event.kind === 'task' ? 3 : x.event.all_day || isMultiDay(x.event, tz) ? 1 : 2);
     const r = rank(a) - rank(b);
     if (r) return r;
     if (a.kind === 'event' && b.kind === 'event') return a.event.start_at.localeCompare(b.event.start_at);

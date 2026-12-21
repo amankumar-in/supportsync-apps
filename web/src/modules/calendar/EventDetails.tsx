@@ -21,7 +21,7 @@ import { GroupRosterDrawer } from './GroupRoster';
 import { openVisitFor } from '../visits/api';
 import { useCalHost } from './host';
 import { reminderText, StaffAvatar, StatusTag } from './shared';
-import { dayOf, minuteOf, shortDate, timeRange, today as todayIn, whenText, zoneLabel } from './time';
+import { clock, dayOf, minuteOf, shortDate, timeRange, today as todayIn, whenText, zoneLabel } from './time';
 import type { Attendee, CalEvent } from './types';
 
 const STATUS_FLOW: Record<string, Array<{ action: string; label: string; primary?: boolean }>> = {
@@ -70,6 +70,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const event: CalEvent = data?.event ? { ...initial, ...data.event } : initial;
   const series = data?.series ?? null;
   const care = data?.care ?? null;
+  const openOther = async (id: string) => { try { const r = await cal<{ event: CalEvent }>(`/api/calendar/events/${encodeURIComponent(id)}`); host.showEvent(r.event); } catch (e) { void message.error(errorText(e)); } };
   const me = boot?.me.id ?? '';
   const color = eventColor(event, { typeById, calendarById, calendarColors: boot?.settings.saved_filters.calendar_colors ?? {} });
   const calendar = calendarById.get(event.calendar_id);
@@ -180,6 +181,19 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           {series && <Typography.Text type="secondary" className="cal-details-repeat"><RetweetOutlined /> {series.description}</Typography.Text>}
           {!series && isRepeating(event) && <Typography.Text type="secondary" className="cal-details-repeat"><RetweetOutlined /> Repeats</Typography.Text>}
           {event.is_exception && <Typography.Text type="secondary" className="cal-details-repeat">This date was changed on its own.</Typography.Text>}
+          {series && (series.exceptions?.length ?? 0) > 0 && (
+            <Collapse ghost size="small" className="cal-details-exceptions" items={[{ key: 'x', label: `${series.exceptions!.length} ${series.exceptions!.length === 1 ? 'date differs' : 'dates differ'} from the pattern`, children: (
+              <ul className="cal-exception-list">
+                {series.exceptions!.map((x) => (
+                  <li key={x.occurrence}>
+                    <span>{x.original_start ? shortDate(dayOf(x.original_start, tz), true) : x.occurrence.slice(0, 8)}</span>
+                    <Typography.Text type="secondary">{x.kind === 'removed' ? 'Removed from the series' : x.kind === 'cancelled' ? 'Cancelled' : x.kind === 'moved' && x.start_at ? `Moved to ${shortDate(dayOf(x.start_at, tz), true)}, ${clock(minuteOf(x.start_at, tz), format)}` : 'Changed on its own'}</Typography.Text>
+                    {x.id && x.id !== event.id && <a onClick={() => void openOther(x.id!)}>Open</a>}
+                  </li>
+                ))}
+              </ul>
+            ) }]} />
+          )}
           {event.time_zone && event.time_zone !== tz && !event.all_day && (
             <Typography.Text type="secondary" className="cal-details-repeat">In {zoneLabel(event.time_zone, event.start_at)}: {timeRange(event.start_at, event.end_at, event.time_zone, format)}</Typography.Text>
           )}

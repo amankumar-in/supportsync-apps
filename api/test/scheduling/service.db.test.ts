@@ -661,4 +661,15 @@ describe.skipIf(!url)('scheduling with a database', () => {
     // A colleague who may not see this member gets none of it.
     expect((await queries.getEvent(cara, String(booked.event!.id))).care).toBeNull();
   });
+  it('lists the dates of a repeating entry that differ from its pattern', async () => {
+    const made = await actions.createEvent(ana, { kind: 'event', title: 'ZZTEST weekly huddle', start_at: at(3, 8, 0, 5), end_at: at(3, 8, 30, 5), rrule: 'FREQ=WEEKLY;COUNT=6', show_as: 'free' });
+    const id = String(made.event!.id);
+    await actions.updateEvent(ana, id, { start_at: at(11, 10, 0, 5), end_at: at(11, 10, 30, 5) }, { scope: 'this', occurrence: '20270510T080000' });
+    await actions.deleteEvent(ana, id, { scope: 'this', occurrence: '20270517T080000' });
+    const detail = await queries.getEvent(ana, id);
+    expect(detail.series!.exceptions!.map((x) => `${x.occurrence} ${x.kind}`)).toEqual(['20270510T080000 moved', '20270517T080000 removed']);
+    expect(detail.series!.exceptions![0]).toMatchObject({ start_at: at(11, 10, 0, 5) });
+    // The same list is reached from any date of the series.
+    expect((await queries.getEvent(ana, id, '20270524T080000')).series!.exceptions).toHaveLength(2);
+  });
 });

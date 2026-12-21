@@ -8,7 +8,7 @@ import { calendarLevel, calendarsWithLevels, eventAccess, loadCalendars, schedul
 import { blockAllows, findTimes, merge, type Interval, type Party, type SuggestedTime } from './availability.js';
 import { busyByParty, busyFor, expandRows, findOccurrence, holidaysBetween, loadEventRow, loadRows, presentAll, TABLE, workingFor, type EventRow, type Instance } from './events.js';
 import { describeRRule } from './rrule.js';
-import { fromLocal, localDate, parseDate, parseTime, startOfDay, toLocal, WEEKDAYS, weekdayOf } from './tz.js';
+import { fromLocal, localDate, localKey, parseDate, parseTime, startOfDay, toLocal, WEEKDAYS, weekdayOf } from './tz.js';
 
 const MAX_RANGE_DAYS = 400;
 
@@ -89,8 +89,22 @@ export async function getEvent(ctx: Ctx, id: string, occurrence?: string | null)
   const [event] = await presentAll(ctx, [instance]);
   if (!event) throw notFound('Calendar entry');
   const master = row.rrule ? row : row.series_id ? await loadEventRow(ctx.agency.id, row.series_id) : null;
-  const series = master?.rrule ? { id: master.id, rrule: master.rrule, description: describeRRule(master.rrule, toLocal(master.start_at, master.time_zone || ctx.agency.timezone)), start_at: master.start_at.toISOString(), end_at: master.end_at.toISOString(), exdates: master.exdates ?? [], version: master.updated_at.toISOString() } : null;
+  const series = master?.rrule ? { id: master.id, rrule: master.rrule, description: describeRRule(master.rrule, toLocal(master.start_at, master.time_zone || ctx.agency.timezone)), start_at: master.start_at.toISOString(), end_at: master.end_at.toISOString(), exdates: master.exdates ?? [], version: master.updated_at.toISOString(), exceptions: await seriesExceptions(ctx, master) } : null;
   return { event, series, care: event.access === 'details' ? await careFacts(ctx, row) : null };
+}
+
+/** The dates of a repeating entry that differ from the pattern: moved or edited on their own, cancelled, or removed. */
+async function seriesExceptions(ctx: Ctx, master: EventRow): Promise<Array<{ occurrence: string; original_start: string | null; kind: 'removed' | 'cancelled' | 'moved' | 'changed'; id: string | null; start_at: string | null }>> {
+  const tz = master.time_zone || ctx.agency.timezone;
+  const changed = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and series_id = $2 and original_start is not null and deleted_at is null order by original_start`, [ctx.agency.id, master.id]);
+  type Exception = { occurrence: string; original_start: string | null; kind: 'removed' | 'cancelled' | 'moved' | 'changed'; id: string | null; start_at: string | null };
+  const out: Exception[] = changed.map((r) => ({
+    occurrence: localKey(toLocal(r.original_start!, tz)), original_start: r.original_start!.toISOString(), id: r.id, start_at: r.start_at.toISOString(),
+    kind: (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(r.status) ? 'cancelled' : r.start_at.getTime() !== r.original_start!.getTime() ? 'moved' : 'changed') as 'cancelled' | 'moved' | 'changed',
+  }));
+  const have = new Set(out.map((o) => o.occurrence));
+  for (const key of master.exdates ?? []) if (!have.has(key)) { const at = findOccurrence({ ...master, exdates: [] }, key, ctx.agency.timezone); out.push({ occurrence: key, original_start: at ? at.start.toISOString() : null, id: null, start_at: null, kind: 'removed' }); }
+  return out.sort((a, b) => a.occurrence.localeCompare(b.occurrence)).slice(0, 200);
 }
 
 /** What the member's chart says that matters for this appointment: coverage as last checked, and whether the telehealth
