@@ -75,7 +75,8 @@ list('allergy_type', 'Allergy type', ['Medication', 'Food', 'Environmental', 'La
 list('allergy_severity', 'Severity', [c('mild', 'Mild', 'default'), c('moderate', 'Moderate', 'gold'), c('severe', 'Severe', 'orange'), c('life_threatening', 'Life-threatening', 'red'), c('unknown', 'Not known', 'default')]);
 list('allergy_status', 'Status', [c('active', 'Active', 'red'), c('inactive', 'No longer active', 'default', true), c('entered_in_error', 'Entered in error', 'default', true)], true);
 list('immunization_status', 'Status', [c('given', 'Given', 'green'), c('reported', 'Reported by member', 'blue'), c('declined', 'Declined', 'orange'), c('due', 'Due', 'gold')]);
-list('transition_type', 'Event type', [c('ed_visit', 'Emergency department visit'), c('hospital_admission', 'Hospital stay'), c('psychiatric_admission', 'Psychiatric hospital stay'), c('snf', 'Skilled nursing stay'), c('residential_treatment', 'Residential treatment'), c('custody_release', 'Release from custody'), c('housing_change', 'Housing change'), c('other', 'Other')]);
+list('transition_type', 'Event type', [c('ed_visit', 'Emergency department visit'), c('hospital_admission', 'Hospital stay'), c('psychiatric_admission', 'Psychiatric hospital stay'), c('snf', 'Skilled nursing stay'), c('residential_treatment', 'Residential treatment'), c('custody_release', 'Release from custody'), c('housing_change', 'Housing change'),
+  c('plan_change', 'Change of health plan'), c('coverage_loss', 'Loss of coverage'), c('moved_away', 'Move out of the area'), c('incarceration', 'Went into custody'), c('provider_change', 'New ECM provider'), c('death', 'Death'), c('other', 'Other')]);
 list('transition_source', 'How we learned of it', [c('staff', 'Staff'), c('member', 'Member'), c('care_partner', 'Care partner'), c('plan', 'Health plan record'), c('facility', 'Facility')]);
 list('lab_flag', 'Result flag', [c('normal', 'Normal', 'green'), c('low', 'Low', 'gold'), c('high', 'High', 'gold'), c('critical', 'Critical', 'red'), c('abnormal', 'Abnormal', 'orange'), c('unknown', 'Not flagged', 'default')]);
 
@@ -548,10 +549,11 @@ defineObject({
     date('pcp_visit_on', 'Doctor’s visit after discharge'), bool('discharge_papers_received', 'Discharge papers received'), ref('medication_reconciliation_id', 'Medication review', 'medication_reconciliation', { readOnly: true }),
     user('owner_user_id', 'Follow-up owner', { default: '$me' }), user('backup_user_id', 'Backup'), datetime('acknowledged_at', 'Acknowledged', { readOnly: true }), user('acknowledged_by', 'Acknowledged by', { readOnly: true }),
     bool('readmission', 'Back within 30 days of an earlier stay', { readOnly: true }), area('notes', 'Notes'),
+    datetime('ack_due_at', 'Acknowledge by', { readOnly: true }), datetime('escalated_at', 'Escalated', { readOnly: true }), bool('ends_service', 'May end ECM with this agency', { readOnly: true }), user('taken_over_from', 'Taken over from', { readOnly: true }), text('source_detail', 'Who or what told us', { help: 'The person, the facility or the plan record that this came from.' }),
   ],
   sections: [
-    { key: 'main', label: 'Event', columns: 3, fields: ['number', 'member_id', 'episode_id', 'type', 'facility', 'facility_organization_id', 'admit_date', 'discharge_date', 'reason', 'diagnosis_code', 'disposition', 'planned', 'source', 'learned_on', 'readmission'] },
-    { key: 'follow', label: 'Follow-up', columns: 3, fields: ['owner_user_id', 'backup_user_id', 'follow_up_due', 'follow_up_done_on', 'follow_up_how', 'follow_up_note_id', 'pcp_visit_on', 'discharge_papers_received', 'medication_reconciliation_id', 'acknowledged_at', 'acknowledged_by', 'notes'] },
+    { key: 'main', label: 'Event', columns: 3, fields: ['number', 'member_id', 'episode_id', 'type', 'facility', 'facility_organization_id', 'admit_date', 'discharge_date', 'reason', 'diagnosis_code', 'disposition', 'planned', 'source', 'source_detail', 'learned_on', 'readmission', 'ends_service'] },
+    { key: 'follow', label: 'Follow-up', columns: 3, fields: ['owner_user_id', 'backup_user_id', 'follow_up_due', 'follow_up_done_on', 'follow_up_how', 'follow_up_note_id', 'pcp_visit_on', 'discharge_papers_received', 'medication_reconciliation_id', 'ack_due_at', 'acknowledged_at', 'acknowledged_by', 'escalated_at', 'taken_over_from', 'notes'] },
   ],
   listColumns: ['number', 'member_id', 'type', 'facility', 'admit_date', 'discharge_date', 'follow_up_due', 'follow_up_done_on'],
   defaultSort: { field: 'admit_date', dir: 'desc' },

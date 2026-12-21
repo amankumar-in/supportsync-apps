@@ -8,6 +8,7 @@ import { badRequest, HttpError } from '../../lib/errors.js';
 import { createRecord, getRecord, listRecords, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { closeTask, createTask, logEvent, settingsOf, signerOf, sysUpdate, todayOf, visibleTo } from './common.js';
 import { icd10Release, icd10Seed, parseIcd10OrderFile } from './icd10-seed.js';
+import './transitions.js';
 import { ageOn, bmiCategory, consentStatus, toDay, transitionFollowUp, type ConsentFacts } from './rules.js';
 
 type Row = Record<string, unknown>;
@@ -102,7 +103,7 @@ export async function chartSummary(ctx: Ctx, memberId: string) {
     allergies: { list: allergies.filter((a) => a.status === 'active' && !a.no_known_allergies), noKnownAllergies: allergies.some((a) => a.no_known_allergies && a.status === 'active'), recorded: allergies.length > 0 },
     vitals: { latest: latest ? { ...latest, bmi_category: bmiCategory(latest.bmi as number | null, age) } : null, recent: vitals },
     immunizations,
-    transitions: transitions.map((t) => ({ ...t, follow_up: transitionFollowUp({ discharge_date: toDay(t.discharge_date), follow_up_done_on: toDay(t.follow_up_done_on) }, today, settings.transitionFollowUpDays) })),
+    transitions: transitions.map((t) => ({ ...t, follow_up: transitionFollowUp({ discharge_date: eventDay(t), follow_up_done_on: toDay(t.follow_up_done_on) }, today, settings.transitionFollowUpDays) })),
     labs,
     consents: consents.map((c) => ({ id: c.id, number: c.number, type: c.type, signed_on: c.signed_on, expires_on: c.expires_on, status: consentStatus(c as unknown as ConsentFacts, today, settings.consentReminderDays) })),
     screenings: responses.filter((r) => r.status !== 'draft').map((r) => ({ id: r.id, number: r.number, form_key: r.form_key, form_name: r.form_name, administered_on: r.administered_on, total_score: r.total_score, score_band: r.score_band, outcome: r.outcome, practice_mode: r.practice_mode })),
@@ -162,6 +163,9 @@ export async function completeReconciliation(ctx: Ctx, id: string, input: { item
 }
 
 // ----- Transitions -----
+const STAYS = ['ed_visit', 'hospital_admission', 'psychiatric_admission', 'snf', 'residential_treatment'];
+/** The day the follow-up counts from: the discharge for a stay, the day it happened for any other transition. */
+const eventDay = (t: Record<string, unknown>): string | null => toDay(t.discharge_date) ?? (STAYS.includes(String(t.type)) ? null : toDay(t.admit_date));
 /** Follow-up tasks after a discharge are created whichever screen or import recorded the event. */
 onRecordEvent(async (event) => {
   if (event.object !== 'transition_event' || event.type === 'deleted') return;
@@ -189,13 +193,13 @@ export async function acknowledgeTransition(ctx: Ctx, id: string) {
 export async function recordTransitionFollowUp(ctx: Ctx, id: string, input: { doneOn?: string; how?: string | null; noteId?: string | null; pcpVisitOn?: string | null }) {
   assertCan(ctx, 'transition_event.edit');
   const event = await getRecord(ctx, 'transition_event', id);
-  if (!event.discharge_date) throw badRequest('Enter the discharge date first.');
+  if (!eventDay(event)) throw badRequest('Enter the discharge date first.');
   const doneOn = input.doneOn ?? todayOf(ctx);
   if (doneOn > todayOf(ctx)) throw badRequest('The follow-up date cannot be in the future.');
   const saved = await updateRecord(ctx, 'transition_event', id, { follow_up_done_on: doneOn, follow_up_how: input.how ?? null, follow_up_note_id: input.noteId ?? null, ...(input.pcpVisitOn ? { pcp_visit_on: input.pcpVisitOn } : {}) });
   await closeTask(ctx, `transition:${id}:follow_up`);
   const settings = settingsOf(ctx);
-  return { event: saved, follow_up: transitionFollowUp({ discharge_date: toDay(saved.discharge_date), follow_up_done_on: toDay(saved.follow_up_done_on) }, todayOf(ctx), settings.transitionFollowUpDays) };
+  return { event: saved, follow_up: transitionFollowUp({ discharge_date: eventDay(saved), follow_up_done_on: toDay(saved.follow_up_done_on) }, todayOf(ctx), settings.transitionFollowUpDays) };
 }
 
 export async function transitionWorklist(ctx: Ctx, options: { mine?: boolean; days?: number } = {}) {
@@ -210,7 +214,7 @@ export async function transitionWorklist(ctx: Ctx, options: { mine?: boolean; da
        from o_transition_event t join o_member m on m.id = t.member_id left join "user" u on u.id = t.owner_user_id
       where t.agency_id = $1 and t.deleted_at is null and (t.follow_up_done_on is null or t.discharge_date is null or t.discharge_date >= ($3::date - $2::int)) ${mine}
       order by t.discharge_date desc nulls first, t.admit_date desc limit 500`, params);
-  const events = rows.map((r): Row & { follow_up: ReturnType<typeof transitionFollowUp> } => ({ ...r, follow_up: transitionFollowUp({ discharge_date: toDay(r.discharge_date), follow_up_done_on: toDay(r.follow_up_done_on) }, today, settings.transitionFollowUpDays) }));
+  const events = rows.map((r): Row & { follow_up: ReturnType<typeof transitionFollowUp> } => ({ ...r, follow_up: transitionFollowUp({ discharge_date: eventDay(r), follow_up_done_on: toDay(r.follow_up_done_on) }, today, settings.transitionFollowUpDays) }));
   const count = (status: string) => events.filter((e) => e.follow_up.status === status).length;
   return {
     followUpDays: settings.transitionFollowUpDays, events,

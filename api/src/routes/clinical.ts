@@ -14,6 +14,7 @@ import * as consents from '../modules/clinical/consents.js';
 import * as forms from '../modules/clinical/forms.js';
 import type { FormDefinition } from '../modules/clinical/forms-eval.js';
 import * as health from '../modules/clinical/health.js';
+import * as transitions from '../modules/clinical/transitions.js';
 import { dhcsOverride } from '../modules/clinical/instruments.js';
 import * as notes from '../modules/clinical/notes.js';
 import * as referrals from '../modules/clinical/referrals.js';
@@ -28,7 +29,15 @@ const category = z.enum(disclosureCategories);
 const decision = z.object({ decision: z.enum(['approved', 'returned']), comment: z.string().max(4000).nullish() });
 const bool = (value: unknown) => value === 'true' || value === '1' || value === true;
 
+let transitionTimer: NodeJS.Timeout | null = null;
+
 export async function clinicalRoutes(app: FastifyInstance) {
+  // Every fifteen minutes: a transition nobody acknowledged in time goes to the backup and the supervisors.
+  app.addHook('onReady', async () => {
+    if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || transitionTimer) return;
+    transitionTimer = setInterval(() => { transitions.escalateUnacknowledged().catch((e: Error) => app.log.error({ error: e.message }, 'Transition escalation failed')); }, 15 * 60 * 1000);
+    transitionTimer.unref();
+  });
   // ----- Settings and reference lists -----
   app.get('/api/clinical/settings', async (request) => {
     const ctx = await requireMember(request);
@@ -41,7 +50,8 @@ export async function clinicalRoutes(app: FastifyInstance) {
     const body = z.object({
       noteLateEntryHours: z.number().min(1).max(720), noteSignDueHours: z.number().min(1).max(2160), cosignRoles: z.array(z.string().max(60)).max(30), cosignNoteTypes: z.array(z.string().max(60)).max(60),
       copyForwardFields: z.array(z.string().max(60)).max(40), draftVersionMinutes: z.number().min(1).max(120), carePlanReviewMonths: z.number().int().min(1).max(36), carePlanRequiresAssessment: z.boolean(),
-      consentReminderDays: z.number().int().min(1).max(180), verbalConsentAccepted: z.boolean(), housingConsentRequired: z.boolean(), transitionFollowUpDays: z.number().int().min(1).max(60),
+      consentReminderDays: z.number().int().min(1).max(180), verbalConsentAccepted: z.boolean(), housingConsentRequired: z.boolean(), transitionFollowUpDays: z.number().int().min(1).max(60), transitionAckHours: z.number().int().min(1).max(168),
+      transitionTasks: z.record(z.string().max(40), z.array(z.object({ subject: z.string().trim().min(3).max(200), dueDays: z.number().int().min(0).max(90), priority: z.enum(['normal', 'high']).optional() })).max(10)),
       referralStaleDays: z.number().int().min(1).max(365), referralFollowUpDays: z.number().int().min(1).max(180), screeningDesignated: z.boolean(), reassessmentMonths: z.number().int().min(1).max(36).nullable(),
       consentChecklist: z.array(z.string().max(60)).max(30),
     }).partial().strict().parse(request.body);
@@ -181,6 +191,9 @@ export async function clinicalRoutes(app: FastifyInstance) {
     return health.completeReconciliation(await requireMember(request), id.parse(request.params).id, body);
   });
   app.get<{ Querystring: { mine?: string; days?: string } }>('/api/clinical/transitions/worklist', async (request) => health.transitionWorklist(await requireMember(request), { mine: bool(request.query.mine), days: request.query.days ? Number(request.query.days) : undefined }));
+  app.get<{ Params: { id: string } }>('/api/clinical/transitions/:id/guide', async (request) => transitions.transitionGuide(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/clinical/transitions/:id/take-over', async (request) => transitions.takeOver(await requireMember(request), id.parse(request.params).id));
+  app.get('/api/clinical/transitions/template', async (request) => { const ctx = await requireMember(request); return { defaults: transitions.DEFAULT_TASKS, own: (ctx.agency.settings.clinical as { transitionTasks?: unknown } | undefined)?.transitionTasks ?? {}, ending: transitions.ENDING_TYPES }; });
   app.post<{ Params: { id: string } }>('/api/clinical/transitions/:id/acknowledge', async (request) => health.acknowledgeTransition(await requireMember(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/clinical/transitions/:id/follow-up', async (request) => health.recordTransitionFollowUp(await requireMember(request), id.parse(request.params).id, z.object({ doneOn: day.optional(), how: z.string().max(200).nullish(), noteId: z.uuid().nullish(), pcpVisitOn: day.nullish() }).parse(request.body ?? {})));
   app.get('/api/clinical/erx/status', async (request) => health.erxStatus(await requireMember(request)));

@@ -30,6 +30,10 @@ export interface ClinicalSettings {
   housingConsentRequired: boolean;
   /** Days after a hospital or emergency discharge by which a follow-up contact is due. */
   transitionFollowUpDays: number;
+  /** Hours the owner has to acknowledge a transition before it goes to the backup and the supervisors. */
+  transitionAckHours: number;
+  /** The agency's own follow-up tasks per kind of transition. A kind with none here uses the built-in list. */
+  transitionTasks?: Record<string, Array<{ subject: string; dueDays: number; priority?: 'normal' | 'high' }>>;
   /** An open referral with no update for more than this many days is flagged. */
   referralStaleDays: number;
   /** Default days until the first follow-up on a referral out. */
@@ -45,7 +49,7 @@ export const defaultClinicalSettings: ClinicalSettings = {
   noteLateEntryHours: 24, noteSignDueHours: 72, cosignRoles: ['trainee'], cosignNoteTypes: [],
   copyForwardFields: ['type', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services', 'plan', 'service_code', 'modifiers', 'diagnosis_code', 'template_form_id'],
   draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanRequiresAssessment: true, consentReminderDays: 30, verbalConsentAccepted: false,
-  housingConsentRequired: true, transitionFollowUpDays: 7, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null,
+  housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null,
   consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'],
 };
 
@@ -63,6 +67,8 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   verbalConsentAccepted: { label: 'Our plans accept a recorded verbal consent', confirmed: false, source: 'To verify with each plan (scope CM-R43). Off until the agency records it.' },
   housingConsentRequired: { label: 'Housing information needs the member’s permission', confirmed: false, source: 'Depends on the local Continuum of Care privacy notice (scope CM-R45). On until verified.' },
   transitionFollowUpDays: { label: 'Days after discharge by which a follow-up contact is due', confirmed: false, source: 'Common quality measure window (7 days). Agency setting; not a plan rule on file.' },
+  transitionAckHours: { label: 'Hours to acknowledge a transition before it is escalated', confirmed: false, source: 'Agency setting. Not a plan or state deadline.' },
+  transitionTasks: { label: 'Follow-up tasks made for each kind of transition', confirmed: false, source: 'The agency’s own template. A kind with no tasks of its own uses the built-in list.' },
   referralStaleDays: { label: 'Days without an update before a referral is flagged', confirmed: true, source: 'Product scope CM-R80 (31 days).' },
   referralFollowUpDays: { label: 'Default days until the first follow-up on a referral', confirmed: false, source: 'Agency policy.' },
   screeningDesignated: { label: 'The plan designated the agency in writing to use the DHCS screening tools', confirmed: false, source: 'APL 25-010 says “designated MCP staff”. Until recorded, screening runs in practice mode, marked NOT FOR REFERRAL (scope CM-064).' },

@@ -694,10 +694,76 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await health.icd10Status(manager))).toMatchObject({ fullSetLoaded: true, importedCodes: 1102, release: 'FY2027 test' });
     });
 
+    it('any transition starts the same follow-up: template tasks, an alert to acknowledge, escalation, take-over, and the rule where ECM may end', async () => {
+      const transitions = await import('../../src/modules/clinical/transitions.js');
+      const release = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'custody_release', admit_date: daysAgo(1), source: 'facility', source_detail: 'ZZTEST county jail discharge planner', backup_user_id: supervisor.user.id });
+      const tasks = await openTasks(`transition:${release.id}:%`);
+      expect(tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Contact the member after release from custody', 'Check coverage is active again and help with reinstatement if it is not', 'Review the care plan after the transition']));
+      const saved = await engine.getRecord(manager, 'transition_event', release.id, { system: true });
+      expect(saved).toMatchObject({ ends_service: false, owner_user_id: manager.user.id });
+      expect(String(saved.follow_up_due)).toBe(rules.addDays(daysAgo(1), 7));
+      expect(new Date(String(saved.ack_due_at)).getTime()).toBeGreaterThan(Date.now() + 23 * 3_600_000);
+      // The backup watches every task, and the worklist counts the follow-up from the day it happened.
+      expect((await db.query<{ watcher_ids: string[] }>(`select watcher_ids from o_task where agency_id = $1 and source_key like $2 limit 1`, [manager.agency.id, `transition:${release.id}:%`]))[0]!.watcher_ids).toContain(supervisor.user.id);
+      expect((await health.transitionWorklist(manager)).events.find((e) => e.id === release.id)!.follow_up).toMatchObject({ status: 'due', days_left: 6 });
+      // Not acknowledged in time: the backup and the supervisors are told once, and that is recorded.
+      expect(await transitions.escalateUnacknowledged()).toBe(0);
+      await db.query(`update o_transition_event set ack_due_at = now() - interval '1 hour' where id = $1`, [release.id]);
+      expect(await transitions.escalateUnacknowledged()).toBeGreaterThanOrEqual(1);
+      expect((await engine.getRecord(manager, 'transition_event', release.id, { system: true })).escalated_at).toBeTruthy();
+      expect((await db.query(`select 1 from notification where agency_id = $1 and user_id = $2 and title like $3`, [manager.agency.id, supervisor.user.id, `Transition ${String(release.number)} was not acknowledged%`])).length).toBe(1);
+      await transitions.escalateUnacknowledged();
+      expect((await db.query(`select 1 from notification where agency_id = $1 and user_id = $2 and title like $3`, [manager.agency.id, supervisor.user.id, `Transition ${String(release.number)} was not acknowledged%`])).length).toBe(1);
+      let guide = await transitions.transitionGuide(supervisor, release.id);
+      expect(guide).toMatchObject({ endsEcm: false, canTakeOver: true, acknowledgment: { hours: 24, late: true } });
+      // The backup takes it over: the transition and its open tasks are theirs, and it counts as acknowledged.
+      expect((await error(() => transitions.takeOver(manager, release.id))).message).toMatch(/already yours/);
+      const taken = await transitions.takeOver(supervisor, release.id);
+      expect(taken.event).toMatchObject({ owner_user_id: supervisor.user.id, taken_over_from: manager.user.id });
+      expect(taken.event.acknowledged_at).toBeTruthy();
+      expect(taken.tasks).toBe(tasks.length);
+      expect((await openTasks(`transition:${release.id}:%`)).every((t) => t.assignee_id === supervisor.user.id)).toBe(true);
+      // A change of plan may end ECM here: the rule is shown as information, a person decides, and nothing is created or switched.
+      const before = await db.query<{ n: number }>(`select count(*)::int as n from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null`, [manager.agency.id, member.id]);
+      const change = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'plan_change', admit_date: today, source: 'plan', source_detail: 'ZZTEST eligibility response' });
+      guide = await transitions.transitionGuide(manager, change.id);
+      expect(guide.endsEcm).toBe(true);
+      expect(guide.information.join(' ')).toMatch(/automatically authorize ECM/);
+      expect(guide.tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Decide with your supervisor whether ECM with this agency ends', 'Confirm the member’s new health plan with an eligibility check']));
+      expect(guide.tasks.some((t) => t.subject === 'Review the care plan after the transition')).toBe(false);
+      expect((await db.query<{ n: number }>(`select count(*)::int as n from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null`, [manager.agency.id, member.id]))[0]!.n).toBe(before[0]!.n);
+      expect((await engine.getRecord(manager, 'episode', episode.id, { system: true })).payer_id).toBe(episode.payer_id);
+      // The agency's own template replaces the built-in tasks for that kind.
+      await db.query(`update agency set settings = jsonb_set(settings, '{clinical}', coalesce(settings->'clinical', '{}'::jsonb) || $2::jsonb) where id = $1`, [manager.agency.id, JSON.stringify({ transitionTasks: { housing_change: [{ subject: 'ZZTEST: call the shelter intake line', dueDays: 1, priority: 'high' }] }, transitionAckHours: 4 })]);
+      const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [manager.agency.id]);
+      const fresh = { ...manager, agency: row! };
+      const housing = await engine.createRecord(fresh, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'housing_change', admit_date: today, source: 'member' });
+      expect((await openTasks(`transition:${housing.id}:t%`)).map((t) => t.subject)).toEqual(['ZZTEST: call the shelter intake line']);
+      expect(new Date(String((await engine.getRecord(fresh, 'transition_event', housing.id, { system: true })).ack_due_at)).getTime()).toBeLessThan(Date.now() + 5 * 3_600_000);
+    });
+
+    it('a recorded death stops every message to the member at once, queued or later', async () => {
+      const sender = await import('../../src/modules/messaging/sender.js');
+      const A = manager.agency.id;
+      const person = await engine.createRecord(manager, 'member', { first_name: 'Zztest', last_name: 'Stopmessages', date_of_birth: '1950-01-01', phone: '8055550142', ok_text: true }, { system: true });
+      const queue = async (body: string) => (await db.query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, member_id, kind, next_attempt_at, created_at) values ($1, 'sms', '+18055550142', '+18055550142', $2, 'queued', $3, 'reminder', '2000-01-01', '2000-01-01') returning id`, [A, body, person.id]))[0]!.id;
+      const first = await queue('ZZTEST reminder queued before the death was recorded');
+      const event = await engine.createRecord(manager, 'transition_event', { member_id: person.id, type: 'death', admit_date: daysAgo(1), source: 'care_partner', source_detail: 'ZZTEST daughter by phone' });
+      expect(await engine.getRecord(manager, 'member', person.id, { system: true })).toMatchObject({ status: 'deceased', date_of_death: daysAgo(1), reminders_exempt: true });
+      expect((await db.query<{ status: string; error: string }>(`select status, error from outbox_message where id = $1`, [first]))[0]).toMatchObject({ status: 'blocked', error: expect.stringContaining('recorded as deceased') });
+      // Anything queued afterwards, by any part of the product, is refused when its turn comes.
+      const later = await queue('ZZTEST message queued after the death was recorded');
+      // The oldest queued rows go first, so this one (dated long ago) is in the first batch.
+      await sender.deliverDue(5);
+      expect((await db.query<{ status: string; error: string }>(`select status, error from outbox_message where id = $1`, [later]))[0]).toMatchObject({ status: 'blocked', error: expect.stringContaining('recorded as deceased') });
+      const tasks = await openTasks(`transition:${event.id}:%`);
+      expect(tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Close the case: the member has died', 'Tell the care team, and cancel the member’s future appointments']));
+    });
+
     it('a discharge sets the 7-day follow-up, raises tasks, and a medication review updates the list', async () => {
       const event = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: daysAgo(6), discharge_date: daysAgo(2) });
       expect(String(event.follow_up_due)).toBe(rules.addDays(daysAgo(2), 7));
-      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Follow up with the member after discharge', 'Review the member’s medications after discharge']);
+      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Follow up with the member after discharge', 'Review the care plan after the transition', 'Review the member’s medications after discharge']);
       expect((await error(() => engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'ed_visit', admit_date: today, discharge_date: daysAgo(1) }))).message).toMatch(/before the admission date/);
       const again = await engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: today });
       expect(again.readmission).toBe(true);

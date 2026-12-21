@@ -58,6 +58,8 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const channel = row.channel === 'sms' || row.channel === 'email' ? row.channel : null;
   const address = row.to_address ?? row.to;
   if (!channel || !address) return finish(row, 'failed', { error: 'This message has no address to go to.' });
+  // Nothing goes to, or about, a member who is recorded as deceased, whichever part of the product queued it.
+  if (row.member_id && (await query(`select 1 from o_member where agency_id = $1 and id = $2 and date_of_death is not null`, [row.agency_id, row.member_id])).length) return finish(row, 'blocked', { error: 'The member is recorded as deceased. No message is sent.' });
   const system = row.kind === 'optout_confirmation' || row.kind === 'help_reply' || row.meta.staff === true;
   let body = row.body; let subject = row.subject;
 

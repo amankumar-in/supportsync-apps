@@ -1,0 +1,30 @@
+// Transitions: record a change of plan for a fictional member, see its tasks, the rule, and acknowledge it.
+import { chromium } from 'playwright';
+const live = process.argv.includes('--live'); const base = live ? process.env.LIVE_WEB_URL : 'http://localhost:5183'; const apiBase = live ? process.env.LIVE_API_URL : '';
+const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1440, height: 1000 } }); p.setDefaultTimeout(25000);
+const errs = []; p.on('pageerror', (e) => errs.push(String(e))); p.on('response', (r) => { if (r.status() >= 400 && !/sign-in|session/.test(r.url())) errs.push(r.status() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '')); });
+await p.goto(base + '/sign-in'); await p.getByLabel('Work email').fill(live ? process.env.LIVE_ADMIN_EMAIL : process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password').fill(live ? process.env.LIVE_ADMIN_PASSWORD : process.env.SEED_ADMIN_PASSWORD);
+await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'));
+const made = await p.evaluate(async (apiBase) => {
+  const agency = localStorage.getItem('supportsync.agencyId');
+  const call = async (path, json) => { const r = await fetch(apiBase + path, { credentials: 'include', method: json ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-agency-id': agency }, ...(json ? { body: JSON.stringify(json) } : {}) }); return { status: r.status, body: await r.json().catch(() => null) }; };
+  const eps = (await call('/api/o/episode/query', { pageSize: 30, filters: [{ field: 'stage', op: 'in', value: ['enrolled', 'outreach'] }] })).body?.records ?? [];
+  const ep = eps.find((e) => /ZZ/i.test(String(e._labels?.member_id ?? ''))) ?? eps[0];
+  if (!ep) return { error: 'no open case' };
+  const today = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const r = await call('/api/o/transition_event', { member_id: ep.member_id, episode_id: ep.id, type: 'plan_change', admit_date: today, source: 'plan', source_detail: 'ZZTEST: eligibility response showed another plan' });
+  return { status: r.status, number: r.body?.number, id: r.body?.id, problem: r.status >= 400 ? r.body : null };
+}, apiBase);
+console.log('made:', JSON.stringify(made).slice(0, 300));
+await p.goto(base + '/clinical/hospital-follow-ups'); await p.getByRole('heading', { name: 'Transitions of care' }).waitFor(); await p.locator('.ant-table-row').first().waitFor();
+console.log('filter:', (await p.locator('.ant-segmented').nth(1).innerText().catch(async () => p.locator('.ant-segmented').first().innerText())).replace(/\n+/g, ' | '), '| tiles left:', await p.locator('.cl-tiles').count());
+await p.screenshot({ path: 'shots/_transition_list.png' });
+await p.locator('.ant-table-row').filter({ hasText: 'Change of health plan' }).first().locator('.cl-link-button').click();
+const d = p.locator('.ant-drawer').last(); await d.getByText('Follow-up tasks').waitFor(); await d.locator('.clc-duties li').first().waitFor();
+console.log('alerts:', (await d.locator('.ant-alert').allInnerTexts()).map((x) => x.replace(/\n+/g, ' | ').slice(0, 330)).join(' || '));
+console.log('tasks:', (await d.locator('.clc-duties li').allInnerTexts()).map((x) => x.replace(/\n+/g, ' | ')).join(' || '));
+await p.screenshot({ path: 'shots/_transition_drawer.png' });
+await d.getByRole('button', { name: 'Acknowledge' }).click(); await p.waitForTimeout(1200);
+console.log('after ack, alerts:', await d.locator('.ant-alert').count(), '| acknowledged row:', (await d.locator('.clc-facts, dl').first().innerText()).replace(/\n+/g, ' | ').slice(-200));
+console.log('errors:', [...new Set(errs)].slice(0, 5));
+await Promise.race([b.close(), new Promise((r) => setTimeout(r, 3000))]); process.exit(0);
