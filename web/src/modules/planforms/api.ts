@@ -10,7 +10,7 @@ export interface Todo { control: string; page: number; label: string; message: s
 export interface VersionRow { id: string; number: string; formId: string; title: string; version: number; status: string; finalizedAt: string | null; sentAt: string | null; acknowledgeBy: string | null; acknowledgedAt: string | null }
 export interface PlanFormView {
   id: string; number: string; version: number; status: 'draft' | 'finalized' | 'sent' | 'acknowledged' | 'superseded' | 'cancelled';
-  form: { id: string; title: string; number: string; language: string; pages: number; purpose: string; channel: string; kind: string; hasSignature: boolean; url: string };
+  form: { id: string; title: string; number: string; language: string; pages: number; purpose: string; channel: string; kind: string; hasSignature: boolean; url: string; consent: { tied: string[] } | null };
   plan: { name: string; accepted: boolean; acceptanceNote: string; retrieved: string; ackDays: number | null };
   member: { id: string; name: string; number: string } | null; referral: { id: string; number: string } | null; episode: { id: string; number: string } | null;
   identity: { ok: boolean; why: string; fix?: Fix }; refusal: string | null;
@@ -23,7 +23,7 @@ export interface PlanFormView {
   can: { edit: boolean; act: boolean };
 }
 export interface FormOption {
-  id: string; title: string; number: string; language: string; kind: string; phase: number; purpose: string; channel: string; pages: number; hasSignature: boolean;
+  plan: string; statewide: boolean; set: string; url: string; blankKept: boolean; id: string; title: string; number: string; language: string; kind: string; phase: number; purpose: string; channel: string; pages: number; hasSignature: boolean;
   refusal: string | null; edition: 'current' | 'changed'; versions: VersionRow[];
 }
 export interface Options {
@@ -39,7 +39,8 @@ export const startForm = (subject: Subject, formId: string) => api<{ id: string;
 export const getForm = (id: string) => api<PlanFormView>(`/api/plan-forms/${id}`);
 export const saveEntries = (id: string, body: { text?: Record<string, string>; checks?: Record<string, string> }) => api<PlanFormView>(`/api/plan-forms/${id}/entries`, { method: 'PUT', json: body });
 export const getStatement = () => api<{ statement: string }>('/api/plan-forms/statement');
-export const finalizeForm = (id: string, body: { statement: boolean; signedDocumentId?: string | null; signedHow?: string | null; acceptMissing?: boolean }) => api<PlanFormView>(`/api/plan-forms/${id}/finalize`, { json: body });
+export interface ConsentInput { signedOn: string; signers: string[]; signerName: string; signerRelationship?: string | null; legalRepAuthority?: boolean; byHand?: Record<string, string> }
+export const finalizeForm = (id: string, body: { statement: boolean; signedDocumentId?: string | null; signedHow?: string | null; acceptMissing?: boolean; consent?: ConsentInput | null }) => api<PlanFormView>(`/api/plan-forms/${id}/finalize`, { json: body });
 export const correctForm = (id: string, reason: string) => api<{ id: string; created: boolean }>(`/api/plan-forms/${id}/correct`, { json: { reason } });
 export const sendForm = (id: string, body: { via: string; reference?: string | null; sentAt?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/send`, { json: body });
 export const acknowledgeForm = (id: string, body: { reference: string; at?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/acknowledge`, { json: body });
@@ -53,4 +54,4 @@ export const ROUTES: Array<{ value: string; label: string }> = [
   { value: 'portal', label: 'Plan’s provider portal' }, { value: 'secure_email', label: 'Secure email' }, { value: 'fax', label: 'Fax' },
   { value: 'phone', label: 'Phone' }, { value: 'mail', label: 'Mail' }, { value: 'in_person', label: 'Handed over in person' },
 ];
-export const KIND: Record<string, string> = { referral: 'Referral', screening: 'Screening', assessment: 'Assessment', care_plan: 'Care plan', discontinuation: 'Ending services' };
+export const KIND: Record<string, string> = { referral: 'Referral', screening: 'Screening', assessment: 'Assessment', care_plan: 'Care plan', discontinuation: 'Ending services', consent: 'Consent' };

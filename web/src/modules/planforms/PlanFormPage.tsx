@@ -5,11 +5,12 @@
 // Precedent: fill-on-the-document form completion (Adobe Acrobat Fill & Sign, DocuSign prefilled forms).
 import { ArrowLeftOutlined, CheckCircleFilled, ExclamationCircleFilled, FileDoneOutlined, PrinterOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
+import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
 import { errorText, fetchBytes, saveBytes, uploadFile } from '../documents/api';
 import { PdfPages, type PageInfo } from '../documents/PdfPages';
 import '../../styles/documents.css';
@@ -18,11 +19,14 @@ import { acknowledgeForm, cancelForm, correctForm, finalizeForm, getForm, getSta
 
 type Dialog = null | 'finalize' | 'send' | 'confirm' | 'correct' | 'cancel';
 const clean = (label: string) => label.replace(/\*/g, '').replace(/:\s*$/, '').trim();
+const TIED: Record<string, string> = { SUD_PART2: 'substance use disorder treatment information', HOUSING: 'housing information' };
 const STEP = { draft: 0, finalized: 1, sent: 2, acknowledged: 3, superseded: 1, cancelled: 0 } as const;
 
 export function PlanFormPage() {
   const { id = '' } = useParams();
   const { message } = App.useApp();
+  const { picklist } = useMeta();
+  const relationships = (picklist('relationship')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const q = useQuery({ queryKey: ['plan-form', id], queryFn: () => getForm(id), refetchOnWindowFocus: true });
@@ -95,7 +99,7 @@ export function PlanFormPage() {
     const name = clean(c.label) || c.name;
     const on = focus === c.key ? ' is-focus' : '';
     if (c.mode === 'never') {
-      return <foreignObject key={c.key} {...box}><Tooltip title={c.why}><div className="pf-box pf-never" data-control={c.key} aria-label={`${name}: left for a person to sign`}>Signed by hand</div></Tooltip></foreignObject>;
+      return <foreignObject key={c.key} {...box}><Tooltip title={c.why}><div className="pf-box pf-never" data-control={c.key} aria-label={`${name}: left for a pen on the printed form`}>{c.type === 'check' ? '' : 'By hand'}</div></Tooltip></foreignObject>;
     }
     if (c.type === 'check') {
       const checked = c.mode === 'entry' && editable ? checks[c.name] === c.on : Boolean(c.checked);
@@ -130,6 +134,8 @@ export function PlanFormPage() {
 
   const status = STATUS[v.status] ?? { label: v.status, color: 'default' };
   const back = v.referral && v.form.kind === 'referral' ? { to: `/referrals/${v.referral.id}`, label: `Referral ${v.referral.number}` } : v.member ? { to: `/o/member/${v.member.id}`, label: v.member.name } : { to: '/referrals', label: 'Referral inbox' };
+  // A consent form is kept on file, not sent to a plan.
+  const onFile = v.form.kind === 'consent';
   const conflicts = v.todo.filter((t) => t.kind === 'conflict');
   // Boxes that are blank for the same reason, with the same fix, are listed together.
   const groups: Array<{ kind: Todo['kind']; message: string; fix?: Todo['fix']; items: Todo[] }> = [];
@@ -175,7 +181,7 @@ export function PlanFormPage() {
           <Button onClick={() => void openCopy(true)}>Download</Button>
           {v.status === 'draft' && v.can.edit && <Button danger onClick={() => void open('cancel')}>Cancel draft</Button>}
           {v.status === 'draft' && v.can.edit && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records disagree. Correct them first.' : blockedByMissing ? `Complete the ${v.todo.length === 1 ? 'item' : `${v.todo.length} items`} still needed first.` : '')}><Button type="primary" icon={<FileDoneOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0 || blockedByMissing} onClick={() => void open('finalize')}>Finalize</Button></Tooltip>}
-          {v.status === 'finalized' && v.can.act && <Button type="primary" icon={<SendOutlined />} onClick={() => void open('send')}>Record sending</Button>}
+          {v.status === 'finalized' && v.can.act && !onFile && <Button type="primary" icon={<SendOutlined />} onClick={() => void open('send')}>Record sending</Button>}
           {v.status === 'sent' && v.can.act && <Button type="primary" icon={<CheckCircleFilled />} onClick={() => void open('confirm')}>Record the plan’s confirmation</Button>}
           {['finalized', 'sent', 'acknowledged'].includes(v.status) && v.can.act && <Button onClick={() => void open('correct')}>Make a correction</Button>}
         </Space>
@@ -201,11 +207,11 @@ export function PlanFormPage() {
         <aside className="pf-side">
           <section className="pf-card">
             <Typography.Title level={5}>Steps</Typography.Title>
-            <Steps orientation="vertical" size="small" current={STEP[v.status]} status={v.sent?.late ? 'error' : undefined} items={[
+            <Steps orientation="vertical" size="small" current={onFile ? Math.min(STEP[v.status], 1) : STEP[v.status]} status={v.sent?.late ? 'error' : undefined} items={[
               { title: 'Draft', content: v.status === 'draft' ? 'Complete the form, then finalize it.' : undefined },
-              { title: 'Final', content: v.final ? `${formatDateTime(v.final.at)}${v.final.by ? ` by ${v.final.by}` : ''}. ${v.final.signedHow ?? ''}` : v.form.hasSignature ? 'Needs the copy a person signed.' : 'A named person confirms it is true and complete.' },
-              { title: 'Sent to the plan', content: v.sent ? `${formatDateTime(v.sent.at)}${v.sent.by ? ` by ${v.sent.by}` : ''}, ${ROUTES.find((r) => r.value === v.sent!.via)?.label ?? v.sent.via}${v.sent.reference ? `, ${v.sent.reference}` : ''}` : v.form.channel },
-              { title: 'Plan confirmed receipt', content: v.acknowledged ? `${formatDateTime(v.acknowledged.at)}${v.acknowledged.by ? `, recorded by ${v.acknowledged.by}` : ''}. ${v.acknowledged.reference ?? ''}` : v.sent ? (v.sent.acknowledgeBy ? `${v.sent.late ? 'Overdue: expected' : 'Expected'} by ${formatDate(v.sent.acknowledgeBy)}` : 'The plan’s confirmation time is not set on the payer, so lateness cannot be flagged.') : undefined },
+              { title: onFile ? 'Signed and recorded' : 'Final', content: v.final ? `${formatDateTime(v.final.at)}${v.final.by ? ` by ${v.final.by}` : ''}. ${v.final.signedHow ?? ''}` : v.form.hasSignature ? 'Needs the copy a person signed.' : 'A named person confirms it is true and complete.' },
+              ...(onFile ? [] : [{ title: 'Sent to the plan', content: v.sent ? `${formatDateTime(v.sent.at)}${v.sent.by ? ` by ${v.sent.by}` : ''}, ${ROUTES.find((r) => r.value === v.sent!.via)?.label ?? v.sent.via}${v.sent.reference ? `, ${v.sent.reference}` : ''}` : v.form.channel },
+              { title: 'Plan confirmed receipt', content: v.acknowledged ? `${formatDateTime(v.acknowledged.at)}${v.acknowledged.by ? `, recorded by ${v.acknowledged.by}` : ''}. ${v.acknowledged.reference ?? ''}` : v.sent ? (v.sent.acknowledgeBy ? `${v.sent.late ? 'Overdue: expected' : 'Expected'} by ${formatDate(v.sent.acknowledgeBy)}` : 'The plan’s confirmation time is not set on the payer, so lateness cannot be flagged.') : undefined }]),
             ]} />
             {v.final && <Typography.Paragraph type="secondary" className="pf-hash">Final copy fingerprint (SHA-256): <Typography.Text code copyable>{v.final.sha256}</Typography.Text></Typography.Paragraph>}
           </section>
@@ -260,7 +266,10 @@ export function PlanFormPage() {
       </div>
 
       <Modal open={dialog === 'finalize'} title="Finalize this form" okText="Finalize" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { statement: boolean; signedHow?: string; acceptMissing?: boolean }) => run('The form is final.', async () => set(await finalizeForm(id, { statement: values.statement, signedDocumentId: signed?.id ?? null, signedHow: values.signedHow ?? null, acceptMissing: values.acceptMissing }))))}>
+        onOk={() => void form.validateFields().then((values: { statement: boolean; signedHow?: string; acceptMissing?: boolean; signedOn?: Dayjs; signers?: string[]; signerName?: string; signerRelationship?: string; legalRepAuthority?: boolean; byHand?: Record<string, string> }) => run(v.form.consent ? 'The form is final and the consent is recorded.' : 'The form is final.', async () => set(await finalizeForm(id, {
+          statement: values.statement, signedDocumentId: signed?.id ?? null, signedHow: values.signedHow ?? null, acceptMissing: values.acceptMissing ?? (v.form.consent ? true : undefined),
+          consent: v.form.consent ? { signedOn: values.signedOn!.format('YYYY-MM-DD'), signers: values.signers ?? [], signerName: (values.signerName ?? '').trim(), signerRelationship: values.signerRelationship ?? null, legalRepAuthority: values.legalRepAuthority === true, byHand: values.byHand } : undefined,
+        }))))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
         <Typography.Paragraph>A final form cannot be changed. A mistake found later is fixed by a correction, which makes a new version and keeps this one as it was.</Typography.Paragraph>
         <Form form={form} layout="vertical" requiredMark={false}>
@@ -281,7 +290,28 @@ export function PlanFormPage() {
               <Form.Item name="signedHow" label="How it was signed" initialValue="Signed on paper; scanned copy attached" rules={[{ required: true, message: 'Say how it was signed.' }]}>
                 <Select options={['Signed on paper; scanned copy attached', 'Signed electronically outside SupportSync; signed file attached'].map((value) => ({ value, label: value }))} />
               </Form.Item>
-              {v.todo.length > 0 && <Form.Item name="acceptMissing" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error('Complete the missing items, or confirm they were completed by hand.'))) }]}><Checkbox>The {v.todo.length} item{v.todo.length === 1 ? '' : 's'} still listed as needed {v.todo.length === 1 ? 'was' : 'were'} completed by hand on the signed copy.</Checkbox></Form.Item>}
+              {v.todo.length > 0 && !v.form.consent && <Form.Item name="acceptMissing" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error('Complete the missing items, or confirm they were completed by hand.'))) }]}><Checkbox>The {v.todo.length} item{v.todo.length === 1 ? '' : 's'} still listed as needed {v.todo.length === 1 ? 'was' : 'were'} completed by hand on the signed copy.</Checkbox></Form.Item>}
+            </>
+          )}
+          {v.form.consent && (
+            <>
+              <Alert className="pf-alert" type="info" showIcon title="Finalizing records the consent" description="The member’s answers are taken from the boxes you marked on this form, which must match the signed copy. Nothing is assumed for a box left unmarked." />
+              <Form.Item name="signedOn" label="Date signed" rules={[{ required: true, message: 'Enter the date on the signed form.' }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(), 'day')} className="pf-wide" /></Form.Item>
+              <Form.Item name="signers" label="Who signed" rules={[{ required: true, message: 'Say who signed.' }]}><Checkbox.Group options={[{ value: 'member', label: 'The member' }, { value: 'representative', label: 'A parent, guardian or legal representative' }]} /></Form.Item>
+              <Form.Item name="signerName" label="Name as signed" rules={[{ required: true, whitespace: true, message: 'Enter the name as signed.' }]}><Input maxLength={200} /></Form.Item>
+              <Form.Item noStyle shouldUpdate={(a, b) => a.signers !== b.signers}>
+                {({ getFieldValue }) => ((getFieldValue('signers') as string[] | undefined)?.includes('representative') ? (
+                  <>
+                    <Form.Item name="signerRelationship" label="Their relationship to the member" rules={[{ required: true, message: 'Choose the relationship.' }]}><Select options={relationships} /></Form.Item>
+                    <Form.Item name="legalRepAuthority" valuePropName="checked"><Checkbox>Their legal authority to sign for the member is on file.</Checkbox></Form.Item>
+                  </>
+                ) : null)}
+              </Form.Item>
+              {v.form.consent.tied.map((permission) => (
+                <Form.Item key={permission} name={['byHand', permission]} label={`As marked by hand on the signed form: ${TIED[permission] ?? permission}`} rules={[{ required: true, message: 'Record the answer marked on the signed form.' }]} extra="The state’s file cannot hold this answer, so it is marked by hand on paper and recorded here.">
+                  <Radio.Group options={[{ value: 'Yes', label: 'Yes' }, { value: 'No / Does not apply to me', label: 'No / Does not apply to me' }]} />
+                </Form.Item>
+              ))}
             </>
           )}
           <Form.Item name="statement" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error('Confirm the statement to finalize.'))) }]}>

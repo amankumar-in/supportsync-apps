@@ -17,10 +17,11 @@ import type { RecordRow } from '../../platform/types.js';
 import { createDocumentFromBuffer, getDocument } from '../documents/files.js';
 import { readBlob } from '../documents/storage.js';
 import { notify } from '../messaging/notify.js';
-import { blank, editionChecks } from './blanks.js';
-import { loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
+import { blank, editionChecks, storeBlank, storedBlanks } from './blanks.js';
+import { ab133Criteria, loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
 import { internal } from './internal.js';
-import { formDef, formSet, groups, type Control, type FormDef, type FormSet } from './maps.js';
+import { recordConsent } from '../clinical/consents.js';
+import { formDef, formSet, groups, needsSignedCopy, type Control, type FormDef, type FormSet } from './maps.js';
 import { fieldFacts, fill, printable, readBack, type FieldFact, type Values } from './pdf.js';
 
 export interface Entries { text: Record<string, string>; checks: Record<string, string>; attested: Record<string, { by: string; name: string; at: string }> }
@@ -67,7 +68,7 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
   for (const c of form.controls) {
     const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: c.type === 'check' && c.labelRight ? c.labelRight : c.label, required: c.label.includes('*'), ...(c.attests ? { attests: c.attests } : {}) };
     const title = cleanLabel(c.type === 'check' && c.labelRight ? c.labelRight : c.label) || c.name;
-    if (c.type === 'signature' || c.fill === 'never') { controls.push({ ...base, mode: 'never', why: 'Signed by a person on the final copy. Software never signs.' }); continue; }
+    if (c.type === 'signature' || c.fill === 'never') { controls.push({ ...base, mode: 'never', why: c.byHand ?? 'Filled in by the signer on the final copy. Software never signs.' }); continue; }
     const recordMode = c.type === 'check' ? groupFromRecord(c) : fromRecord(c);
     if (!recordMode) {
       if (c.type === 'text') {
@@ -94,7 +95,8 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
       }
       if (text) values.text[c.name] = text;
       // Listed when a recorded value cannot be used, when two records disagree, or when the form requires the fact.
-      if (!text && why && (fact.conflict || fact.value !== null || base.required)) todo.push({ control: base.key, page: c.page, label: title, message: why, fix: fact.fix, kind: fact.conflict ? 'conflict' : 'record' });
+      // A control repeated on every page (a header) is listed once.
+      if (!text && why && (fact.conflict || fact.value !== null || base.required) && !todo.some((t) => t.label === title && t.message === why)) todo.push({ control: base.key, page: c.page, label: title, message: why, fix: fact.fix, kind: fact.conflict ? 'conflict' : 'record' });
       controls.push({ ...base, mode: 'record', text, from, ...(why && !text ? { why } : {}), ...(fact.fix ? { fix: fact.fix } : {}) });
     } else {
       const want = (c.source ?? '').split('=')[1] ?? 'true';
@@ -138,6 +140,8 @@ async function chainFor(ctx: Ctx, where: { memberId?: string | null; referralId?
   return query<RecordRow>(`select * from o_plan_form where agency_id = $1 and deleted_at is null and (${clauses.join(' or ')}) order by created_at desc`, params);
 }
 
+const f_kinds = (kind: string) => kind.split(',');
+
 /** The plan's forms for a member, referral or episode: which apply, why the others do not, and what exists already. */
 export async function options(ctx: Ctx, ref: { memberId?: string | null; referralId?: string | null; episodeId?: string | null; kind?: string | null }) {
   need(ctx, 'view');
@@ -145,17 +149,19 @@ export async function options(ctx: Ctx, ref: { memberId?: string | null; referra
   const subject = await loadSubject(ctx, ref);
   const existing = await chainFor(ctx, { memberId: subject.member ? String(subject.member.id) : null, referralId: subject.referral ? String(subject.referral.id) : null, episodeId: subject.episode ? String(subject.episode.id) : null });
   const checks = new Map((await editionChecks()).map((c) => [`${c.form_set}/${c.form_id}`, c]));
-  const forms = (subject.set?.forms ?? []).filter((f) => !ref.kind || f.kind === ref.kind).map((form) => {
-    const versions = existing.filter((r) => r.form_set === subject.set!.key && r.form_id === form.id && caseKey(r) === subjectKey(subject, form));
-    const check = checks.get(`${subject.set!.key}/${form.id}`);
+  const kept = await storedBlanks();
+  const forms = subject.sets.flatMap((set) => set.forms.map((form) => ({ set, form }))).filter(({ form }) => !ref.kind || f_kinds(ref.kind).includes(form.kind)).map(({ set, form }) => {
+    const versions = existing.filter((r) => r.form_set === set.key && r.form_id === form.id && caseKey(r) === subjectKey(subject, form));
+    const check = checks.get(`${set.key}/${form.id}`);
     return {
+      plan: set.plan, statewide: set.statewide === true, set: set.key, url: form.url, blankKept: kept.has(`${set.key}/${form.id}`),
       id: form.id, title: form.title, number: form.number, language: form.language, kind: form.kind, phase: form.phase, purpose: form.purpose, channel: form.channel, pages: form.pages,
-      hasSignature: form.controls.some((c) => c.type === 'signature'), refusal: refusal(subject, form),
+      hasSignature: needsSignedCopy(form), refusal: refusal(subject, form),
       edition: check && !check.matches ? 'changed' : 'current', versions: versions.map(summary),
     };
   });
   return {
-    plan: subject.set?.plan ?? null, accepted: subject.set?.accepted ?? false, acceptanceNote: subject.set?.acceptanceNote ?? null, retrieved: subject.set?.retrieved ?? null,
+    plan: subject.set?.plan ?? subject.sets[0]?.plan ?? null, accepted: subject.set?.accepted ?? false, acceptanceNote: subject.set?.acceptanceNote ?? null, retrieved: subject.set?.retrieved ?? null,
     payer: subject.payer ? { id: subject.payer.id, name: subject.payer.name } : null,
     member: subject.member ? { id: subject.member.id, name: `${String(subject.member.first_name)} ${String(subject.member.last_name)}` } : null,
     referralId: subject.referral?.id ?? null, episodeId: subject.episode?.id ?? null, identity: subject.identity, age: subject.age, canEdit: ctx.can('plan_form.edit'), forms,
@@ -166,20 +172,32 @@ export async function options(ctx: Ctx, ref: { memberId?: string | null; referra
 export async function start(ctx: Ctx, input: { formId: string; memberId?: string | null; referralId?: string | null; episodeId?: string | null }) {
   need(ctx, 'edit');
   const subject = await loadSubject(ctx, input);
-  const form = subject.set?.forms.find((f) => f.id === input.formId);
-  if (!subject.set || !form) throw badRequest(subject.payer ? `${String(subject.payer.name)} has no such form here.` : 'No payer is on this case, so the plan’s forms do not apply yet.');
+  const set = subject.sets.find((x) => x.forms.some((f) => f.id === input.formId)) ?? null;
+  const form = set?.forms.find((f) => f.id === input.formId);
+  if (!set || !form) throw badRequest(subject.payer ? `${String(subject.payer.name)} has no such form here.` : 'No payer is on this case, so the plan’s forms do not apply yet.');
   const no = refusal(subject, form);
   if (no) throw conflict(no);
   const open = (await chainFor(ctx, { memberId: subject.member ? String(subject.member.id) : null, referralId: subject.referral ? String(subject.referral.id) : null, episodeId: subject.episode ? String(subject.episode.id) : null }))
-    .filter((r) => r.form_set === subject.set!.key && r.form_id === form.id && caseKey(r) === subjectKey(subject, form) && !['superseded', 'cancelled'].includes(String(r.status)));
+    .filter((r) => r.form_set === set.key && r.form_id === form.id && caseKey(r) === subjectKey(subject, form) && !['superseded', 'cancelled'].includes(String(r.status)));
   if (open[0]) return { id: String(open[0].id), created: false };
-  await blank(subject.set, form);
+  await blank(set, form);
   const record = await createRecord(ctx, 'plan_form', internal({
-    form_set: subject.set.key, form_id: form.id, form_title: form.title, form_number: form.number || null, form_kind: form.kind,
+    form_set: set.key, form_id: form.id, form_title: form.title, form_number: form.number || null, form_kind: form.kind,
     member_id: subject.member?.id ?? null, referral_id: subject.referral?.id ?? null, episode_id: subject.episode?.id ?? null, payer_id: subject.payer!.id, authorization_id: form.needsAuth ? subject.authorization?.id ?? null : null,
     version: 1, status: 'draft', entries: emptyEntries(), blank_sha256: form.sha256,
   }));
   return { id: String(record.id), created: true };
+}
+
+/** Adds a blank a person downloaded from the publisher. Anyone who works on these forms may add it: the fingerprint
+ *  decides whether it is accepted. */
+export async function addBlank(ctx: Ctx, setKey: string, formId: string, bytes: Buffer) {
+  need(ctx, 'edit');
+  const set = formSet(setKey); const form = set ? formDef(set.key, formId) : null;
+  if (!set || !form) throw badRequest('That form is not known.');
+  await storeBlank(set, form, bytes, ctx.user.name);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Added the blank for ${form.title} (${form.number})`, ip: ctx.ip, userAgent: ctx.userAgent });
+  return { ok: true };
 }
 
 // ---------- One form ----------
@@ -235,7 +253,7 @@ export async function view(ctx: Ctx, id: string) {
   const today = now().toISOString().slice(0, 10);
   return {
     id: record.id, number: record.number, version: Number(record.version ?? 1), status: record.status,
-    form: { id: form.id, title: form.title, number: form.number, language: form.language, pages: form.pages, purpose: form.purpose, channel: form.channel, kind: form.kind, hasSignature: form.controls.some((c) => c.type === 'signature'), url: form.url },
+    form: { id: form.id, title: form.title, number: form.number, language: form.language, pages: form.pages, purpose: form.purpose, channel: form.channel, kind: form.kind, hasSignature: needsSignedCopy(form), url: form.url, consent: form.kind === 'consent' ? { tied: form.tied?.permissions ?? [] } : null },
     plan: { name: set.plan, accepted: set.accepted, acceptanceNote: set.acceptanceNote, retrieved: set.retrieved, ackDays },
     member: subject.member ? { id: subject.member.id, name: `${String(subject.member.first_name)} ${String(subject.member.last_name)}`, number: subject.member.number } : null,
     referral: subject.referral ? { id: subject.referral.id, number: subject.referral.number } : null,
@@ -316,7 +334,33 @@ export const finalStatement = () => STATEMENT;
  * Makes the form final. A form with a signature line needs the signed copy (uploaded to Documents first); any other
  * form is finalized from the records by the person's statement. Nothing can be finalized over a conflict.
  */
-export async function finalize(ctx: Ctx, id: string, input: { statement: boolean; signedDocumentId?: string | null; signedHow?: string | null; acceptMissing?: boolean }) {
+export interface ConsentInput { signedOn: string; signers: string[]; signerName: string; signerRelationship?: string | null; legalRepAuthority?: boolean; byHand?: Record<string, string> }
+
+/** The member's answers as marked on a consent form, in the consent record's own words. Nothing is assumed. */
+function consentAnswers(form: FormDef, entries: Entries, input: ConsentInput) {
+  const choices: Record<string, string> = {};
+  const missing: string[] = [];
+  for (const [permission, at] of Object.entries(form.choices ?? {})) {
+    if (permission === 'contact' || permission === 'contactHow') continue;
+    const on = entries.checks[at.control];
+    if (on && on === at.yes) choices[permission] = 'Yes';
+    else if (on && on === at.no) choices[permission] = 'No / Does not apply to me';
+    else missing.push(permission);
+  }
+  for (const permission of form.tied?.permissions ?? []) {
+    const answer = input.byHand?.[permission];
+    if (answer === 'Yes' || answer === 'No / Does not apply to me') choices[permission] = answer;
+    else missing.push(permission);
+  }
+  const contact = form.choices?.contact; const how = form.choices?.contactHow;
+  const said = contact ? entries.checks[contact.control] : undefined;
+  let contactChoice: string | null = null;
+  if (said && said === contact?.no) contactChoice = 'No';
+  else if (said && said === contact?.yes) contactChoice = how && (how.options ?? []).includes(entries.checks[how.control] ?? '') ? entries.checks[how.control]! : null;
+  return { choices, missing, contactChoice };
+}
+
+export async function finalize(ctx: Ctx, id: string, input: { statement: boolean; signedDocumentId?: string | null; signedHow?: string | null; acceptMissing?: boolean; consent?: ConsentInput | null }) {
   need(ctx, 'edit');
   const { record, set, form, subject } = await load(ctx, id);
   if (record.status !== 'draft') throw conflict('This form is already final.');
@@ -326,7 +370,7 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
   const state = compute(form, subject, entriesOf(record));
   const conflicts = state.todo.filter((t) => t.kind === 'conflict');
   if (conflicts.length) throw conflict(`Records disagree and the form is on hold: ${conflicts.map((t) => t.label).join(', ')}. Correct the records first.`);
-  const hasSignature = form.controls.some((c) => c.type === 'signature');
+  const hasSignature = needsSignedCopy(form);
   const missing = state.todo.filter((t) => t.kind !== 'conflict');
   // On a signed copy a person may have completed a blank by hand, so missing facts are theirs to accept; on a copy
   // made here they are simply missing.
@@ -350,6 +394,23 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
     if (!['application/pdf', 'image/png', 'image/jpeg', 'image/tiff'].includes(signed.mime)) throw badRequest('The signed copy must be a PDF or a scan (PNG, JPEG or TIFF).');
     const [same] = await query(`select 1 from audit_log where agency_id = $1 and object = 'plan_form' and record_id = $2 and action = 'export' and changes -> 'draft_copy' ->> 'to' = $3 limit 1`, [ctx.agency.id, id, signed.sha256]);
     if (same || signed.sha256 === generatedSha) throw badRequest('That file is the unsigned copy made here. Attach the copy a person signed.');
+    // A signed consent form becomes the consent record, with each answer as the member marked it. The consent's own
+    // rules decide whether it is complete; if they refuse, nothing is finalized.
+    if (form.kind === 'consent') {
+      if (!input.consent) throw badRequest('Say when the form was signed and who signed it.');
+      const answers = consentAnswers(form, entriesOf(record), input.consent);
+      if (answers.missing.length) throw badRequest(`Mark the member’s answer for every permission, exactly as they marked the signed form. Missing: ${answers.missing.length} of ${answers.missing.length + Object.keys(answers.choices).length}.`);
+      if (!answers.contactChoice) throw badRequest('Mark the member’s choice about text and phone contact, as on the signed form.');
+      const phone = entriesOf(record).text['Phone Number optional'] ?? state.values.text['Phone Number optional'] ?? (subject.member?.phone as string | null) ?? null;
+      await recordConsent(ctx, {
+        member_id: subject.member!.id, episode_id: subject.episode?.id ?? null, type: form.consentType, form_number: form.number.split(' (')[0], form_edition: /\(([^)]+)\)/.exec(form.number)?.[1] ?? null, title: form.title,
+        criteria: ab133Criteria(subject) ?? undefined,
+      choices: answers.choices, contact_choice: answers.contactChoice, contact_phone: answers.contactChoice === 'No' ? null : phone,
+        signers: input.consent.signers, signer_name: input.consent.signerName.trim(), signer_relationship: input.consent.signers.includes('representative') ? input.consent.signerRelationship ?? null : null,
+        legal_rep_authority: input.consent.legalRepAuthority === true, determined_by: ctx.user.id, method: 'written', signed_on: input.consent.signedOn, received_on: subject.today,
+        document_id: signed.id, document_sha256: signed.sha256, document_ref: `${String(record.number)} ${form.title}`.slice(0, 200),
+      });
+    }
     await createDocumentFromBuffer(ctx, made.bytes, { name: `${stem} (as completed, unsigned).pdf`, mime: 'application/pdf', memberId: subject.member ? String(subject.member.id) : null, links, source: 'generated', locked: true, lockReason: 'The copy of a plan form as completed here, before signing.', documentDate: subject.today });
     await query(`update o_document set locked = true, lock_reason = $3 where id = $1 and agency_id = $2`, [signed.id, ctx.agency.id, 'The signed final copy of a plan form. Corrections make a new version.']);
     finalDoc = { id: signed.id, sha256: signed.sha256 };

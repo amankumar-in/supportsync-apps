@@ -1,0 +1,10 @@
+import { chromium } from 'playwright';
+const base = 'http://localhost:5183';
+const b = await chromium.launch(); const staff = await b.newPage({ viewport: { width: 1440, height: 900 } });
+await staff.goto(base + '/sign-in'); await staff.getByLabel('Work email').fill(process.env.SEED_ADMIN_EMAIL); await staff.getByLabel('Password').fill(process.env.SEED_ADMIN_PASSWORD);
+await staff.getByRole('button', { name: 'Sign in' }).click(); await staff.waitForURL((u) => !u.pathname.startsWith('/sign-in'));
+await staff.goto(base + process.argv[2] + '?group=record&tab=member-app'); await staff.getByText('The member’s account').waitFor();
+await staff.getByRole('button', { name: 'Ask the member something' }).click(); await staff.waitForTimeout(800);
+await staff.screenshot({ path: 'shots/_portal_todo.png' });
+console.log('dialogs', await staff.getByRole('dialog').count(), 'labels:', await staff.getByRole('dialog').locator('label').allInnerTexts());
+await b.close();

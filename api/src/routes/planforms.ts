@@ -2,6 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../lib/context.js';
+import { badRequest } from '../lib/errors.js';
 import { checkEditions } from '../modules/planforms/blanks.js';
 import * as forms from '../modules/planforms/forms.js';
 
@@ -20,8 +21,19 @@ export async function planFormRoutes(app: FastifyInstance) {
     timer = setInterval(tick, 24 * 60 * 60 * 1000); timer.unref();
   });
 
-  app.get('/api/plan-forms/options', async (request) => forms.options(await requireMember(request), subject.extend({ kind: z.enum(['referral', 'screening', 'assessment', 'care_plan', 'discontinuation']).optional() }).parse(request.query)));
+  app.get('/api/plan-forms/options', async (request) => forms.options(await requireMember(request), subject.extend({ kind: z.string().max(120).regex(/^[a-z_,]+$/).optional() }).parse(request.query)));
   app.post('/api/plan-forms', async (request) => forms.start(await requireMember(request), subject.extend({ formId: z.string().min(1).max(40) }).parse(request.body)));
+  app.post('/api/plan-forms/blanks', async (request) => {
+    const ctx = await requireMember(request);
+    if (!request.isMultipart()) throw badRequest('Choose the blank PDF.');
+    const fields: Record<string, string> = {}; let bytes: Buffer | null = null;
+    for await (const part of request.parts()) {
+      if (part.type === 'file') bytes = await part.toBuffer();
+      else if (typeof part.value === 'string') fields[part.fieldname] = part.value;
+    }
+    if (!bytes) throw badRequest('Choose the blank PDF.');
+    return forms.addBlank(ctx, String(fields.set ?? ''), String(fields.form ?? ''), bytes);
+  });
   app.get('/api/plan-forms/statement', async (request) => { await requireMember(request); return { statement: forms.finalStatement() }; });
   app.get<{ Params: { id: string } }>('/api/plan-forms/:id', async (request) => forms.view(await requireMember(request), id.parse(request.params).id));
   app.put<{ Params: { id: string } }>('/api/plan-forms/:id/entries', async (request) => forms.save(await requireMember(request), id.parse(request.params).id,
@@ -37,7 +49,8 @@ export async function planFormRoutes(app: FastifyInstance) {
       .header('content-disposition', `${download ? 'attachment' : 'inline'}; filename="${file.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`).send(Buffer.from(file.bytes));
   });
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/finalize', async (request) => forms.finalize(await requireMember(request), id.parse(request.params).id,
-    z.object({ statement: z.boolean(), signedDocumentId: uuid.nullable().optional(), signedHow: z.string().max(200).nullable().optional(), acceptMissing: z.boolean().optional() }).parse(request.body)));
+    z.object({ statement: z.boolean(), signedDocumentId: uuid.nullable().optional(), signedHow: z.string().max(200).nullable().optional(), acceptMissing: z.boolean().optional(),
+      consent: z.object({ signedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), signers: z.array(z.enum(['member', 'representative'])).min(1).max(2), signerName: z.string().min(1).max(200), signerRelationship: z.string().max(60).nullable().optional(), legalRepAuthority: z.boolean().optional(), byHand: z.record(z.string(), z.string().max(40)).optional() }).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/correct', async (request) => forms.correct(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().min(1).max(2000) }).parse(request.body).reason));
   app.post<{ Params: { id: string } }>('/api/plan-forms/:id/send', async (request) => forms.send(await requireMember(request), id.parse(request.params).id,
     z.object({ via: z.enum(['portal', 'secure_email', 'fax', 'phone', 'mail', 'in_person']), reference: z.string().max(200).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional() }).parse(request.body)));

@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 12;
+const TEMPLATE_REVISION = 13;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -224,7 +224,7 @@ const OPEN: Record<string, { label: string; path: string }> = {
   b_pof: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' }, b_assign: { label: 'Assign on the case', path: '/o/episode/{episode}?edit=1' },
   b_elig: { label: 'Check eligibility', path: '/eligibility?member={member}' }, b_eligdec: { label: 'Check eligibility', path: '/eligibility?member={member}' }, b_hold: { label: 'Check eligibility', path: '/eligibility?member={member}' },
   c_plan: { label: 'Open the member', path: '/o/member/{member}' }, c_attempt: { label: 'Log an attempt', path: '/o/member/{member}' }, c_eng: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' }, c_decl: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' },
-  d_crit: { label: 'Open consents', path: '/o/member/{member}?group=documents&tab=chart-consents' }, d_sign: { label: 'Open consents', path: '/o/member/{member}?group=documents&tab=chart-consents' }, d_first: { label: 'Write the note', path: '/notes/new?member={member}&episode={episode}' },
+  d_crit: { label: 'Open consents', path: '/o/member/{member}?group=documents&tab=chart-consents' }, d_sign: { label: 'Open the state’s consent form', path: '/plan-forms/for?episode={episode}&kind=consent' }, d_first: { label: 'Write the note', path: '/notes/new?member={member}&episode={episode}' },
   e_req: { label: 'Open authorizations', path: '/o/member/{member}?group=coverage&tab=rel-authorization-member_id' }, e_d2: { label: 'Open authorizations', path: '/o/member/{member}?group=coverage&tab=rel-authorization-member_id' }, e_rec: { label: 'Open authorizations', path: '/o/member/{member}?group=coverage&tab=rel-authorization-member_id' }, e_denrec: { label: 'Open authorizations', path: '/o/member/{member}?group=coverage&tab=rel-authorization-member_id' },
   f_assess: { label: 'Open assessments', path: '/o/member/{member}?group=care&tab=chart-assessments' }, f_tool: { label: 'Open assessments', path: '/o/member/{member}?group=care&tab=chart-assessments' }, f_rev: { label: 'Open the review queue', path: '/supervision' },
   g_draft: { label: 'Open the care plan', path: '/o/member/{member}?group=care&tab=chart-care-plan' }, g_rev: { label: 'Open the review queue', path: '/supervision' },

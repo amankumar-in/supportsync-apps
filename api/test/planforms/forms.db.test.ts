@@ -10,6 +10,7 @@ import type { Ctx } from '../../src/lib/context.js';
 
 const url = process.env.TEST_DATABASE_URL;
 const blanks = process.env.PLANFORM_BLANK_DIR ?? path.resolve(process.cwd(), '../../research/SupportSync_Handoff_Addendum_A1/blanks');
+const stateBlanks = path.resolve(process.cwd(), '../../research/SupportSync_State_Core/sources');
 
 describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan forms', () => {
   let db: typeof import('../../src/db/client.js');
@@ -26,7 +27,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
   const control = (v: View, label: RegExp) => v.controls.find((c) => label.test(c.label))!;
 
   beforeAll(async () => {
-    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', PLANFORM_BLANK_DIR: blanks, UPLOAD_DIR: await mkdtemp(path.join(os.tmpdir(), 'zztest-planforms-')) });
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', PLANFORM_BLANK_DIR: `${blanks}:${stateBlanks}`, UPLOAD_DIR: await mkdtemp(path.join(os.tmpdir(), 'zztest-planforms-')) });
     await import('../../src/objects/index.js');
     db = await import('../../src/db/client.js');
     engine = await import('../../src/platform/engine.js');
@@ -89,8 +90,10 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
   it('has a map for every control of every blank, and each blank is the edition the map was made for', async () => {
     const set = maps.formSet('cencal_ecm')!;
     expect(set.forms).toHaveLength(12);
-    for (const form of set.forms) {
-      const bytes = await blankStore.blank(set, form);
+    const state = maps.formSet('dhcs_ascmi')!;
+    expect(state.forms.map((f) => f.id)).toEqual(['ASCMI-AB133', 'ASCMI-NON-AB133']);
+    for (const { set: owner, form } of [...set.forms.map((form) => ({ set, form })), ...state.forms.map((form) => ({ set: state, form }))]) {
+      const bytes = await blankStore.blank(owner, form);
       const { PDFDocument } = await import('@cantoo/pdf-lib');
       const doc = await PDFDocument.load(bytes, pdf.protectionOf(bytes) ? { password: '' } : {});
       const inPdf = new Set(doc.getForm().getFields().map((f) => f.getName()));
@@ -114,7 +117,8 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await expect(forms.start(intake, { formId: 'FORM-E', memberId: member.id })).rejects.toThrow(/approved service authorization/);
     // Another plan's member gets none of these forms.
     const elsewhere = await adultCase({ payer: otherPlan.id });
-    expect((await forms.options(intake, { referralId: elsewhere.referral.id })).forms).toEqual([]);
+    // Only the state's own consent forms remain: they are not this or that plan's.
+    expect((await forms.options(intake, { referralId: elsewhere.referral.id })).forms.filter((f) => !f.statewide)).toEqual([]);
     await expect(forms.start(intake, { formId: 'REF-ADULT', referralId: elsewhere.referral.id })).rejects.toThrow(/no such form/);
   });
 
@@ -306,5 +310,52 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
       await db.query(`delete from plan_form_edition_check where form_id = 'FORM-B'`);
     }
     expect((await forms.start(intake, { formId: 'FORM-B', referralId: referral.id })).created).toBe(true);
+  });
+  it('turns the state’s signed ASCMI form into the consent record, with each answer as the member marked it', async () => {
+    const { member, referral } = await adultCase({ member: { ok_text: true } });
+    const listed = (await forms.options(intake, { referralId: referral.id, kind: 'consent' })).forms;
+    expect(listed.map((f) => [f.id, f.plan, f.hasSignature, f.refusal])).toEqual([['ASCMI-AB133', 'California DHCS', true, null], ['ASCMI-NON-AB133', 'California DHCS', true, null]]);
+    // Once the three AB 133 questions are answered on the case, only the right form can be made.
+    const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: cencal.id, referral_id: referral.id, stage: 'outreach', ab133_managed_care: false, ab133_bh_services: false, ab133_ji_prerelease: false }, { system: true });
+    expect((await forms.options(intake, { episodeId: episode.id, kind: 'consent' })).forms.map((f) => [f.id, f.refusal && /Non-AB 133 form/.test(f.refusal)])).toEqual([['ASCMI-AB133', true], ['ASCMI-NON-AB133', null]]);
+    await expect(forms.start(intake, { formId: 'ASCMI-AB133', episodeId: episode.id })).rejects.toThrow(/Non-AB 133 form \(DHCS 0309\) is the one to use/);
+    const id = (await forms.start(intake, { formId: 'ASCMI-NON-AB133', memberId: member.id })).id;
+    let v = await forms.view(intake, id);
+    expect(control(v, /^Client Name$/).text).toBe(`Nora ${String(member.last_name)}`);
+    expect(v.controls.filter((c) => c.mode === 'never').map((c) => c.label)).toEqual(expect.arrayContaining(['Your Name', 'ParentGuardianLegal Representative Name']));
+    // Nothing is pre-selected: every permission starts unmarked.
+    expect(v.controls.filter((c) => c.type === 'check' && c.checked)).toEqual([]);
+    const set = maps.formSet('dhcs_ascmi')!.forms.find((f) => f.id === 'ASCMI-NON-AB133')!;
+    const pick = (permission: string, yes: boolean) => [set.choices![permission]!.control, (yes ? set.choices![permission]!.yes : set.choices![permission]!.no)!] as const;
+    const scan = await files.createDocumentFromBuffer(intake, Buffer.from('%PDF-1.4 fictional signed ASCMI scan'), { name: 'signed ascmi.pdf', mime: 'application/pdf', memberId: member.id });
+    const sign = { statement: true, acceptMissing: true, signedDocumentId: scan.id, consent: { signedOn: '2027-01-12', signers: ['member'], signerName: `Nora ${String(member.last_name)}` } };
+    // An unanswered permission is never assumed.
+    await forms.save(intake, id, { checks: Object.fromEntries([pick('SUD_PART2', false), pick('HOUSING', true), pick('MENTAL_HEALTH', true), pick('IDD', false), pick('HIV', false)]) });
+    await expect(forms.finalize(intake, id, sign)).rejects.toThrow(/Mark the member’s answer for every permission.*Missing: 1 of 6/);
+    await forms.save(intake, id, { checks: Object.fromEntries([pick('GENETIC', false)]) });
+    await expect(forms.finalize(intake, id, sign)).rejects.toThrow(/choice about text and phone contact/);
+    await forms.save(intake, id, { checks: { [set.choices!.contact!.control]: set.choices!.contact!.yes!, [set.choices!.contactHow!.control]: 'Text only' } });
+    await expect(forms.finalize(intake, id, { ...sign, consent: undefined })).rejects.toThrow(/when the form was signed and who signed/);
+    v = await forms.finalize(intake, id, sign);
+    expect(v.status).toBe('finalized');
+    const [consent] = await db.query<{ type: string; status: string; choices: Record<string, string>; contact_choice: string; method: string; signed_on: string; document_id: string; form_number: string; determined_by: string }>(
+      `select type, status, choices, contact_choice, method, to_char(signed_on, 'YYYY-MM-DD') as signed_on, document_id, form_number, determined_by from o_consent where member_id = $1`, [member.id]);
+    expect(consent).toMatchObject({ type: 'ascmi_non_ab133', contact_choice: 'Text only', method: 'written', signed_on: '2027-01-12', document_id: scan.id, form_number: 'DHCS 0309', determined_by: intake.user.id });
+    expect(consent!.choices).toEqual({ SUD_PART2: 'No / Does not apply to me', HOUSING: 'Yes', MENTAL_HEALTH: 'Yes', IDD: 'No / Does not apply to me', HIV: 'No / Does not apply to me', GENETIC: 'No / Does not apply to me' });
+    // The AB 133 file ties two answers into one control: they are left for a pen and asked for when the consent is recorded.
+    const other = await adultCase();
+    const ab = await forms.view(intake, (await forms.start(intake, { formId: 'ASCMI-AB133', memberId: other.member.id })).id);
+    expect(ab.form.consent).toEqual({ tied: ['SUD_PART2', 'HOUSING'] });
+    expect(ab.controls.filter((c) => c.type === 'check' && c.mode === 'never')).toHaveLength(4);
+  });
+  it('accepts a blank a person adds only when it is the mapped edition', async () => {
+    const right = await readFile(path.join(stateBlanks, 'SC16_ASCMI-Form-AB-133-English.pdf'));
+    await expect(forms.addBlank(intake, 'dhcs_ascmi', 'ASCMI-AB133', Buffer.from('not a pdf'))).rejects.toThrow(/not a PDF/);
+    await expect(forms.addBlank(intake, 'dhcs_ascmi', 'ASCMI-AB133', Buffer.concat([right, Buffer.from('\n% filled in\n')]))).rejects.toThrow(/not the edition this form was mapped from/);
+    await expect(forms.addBlank(readOnly, 'dhcs_ascmi', 'ASCMI-AB133', right)).rejects.toThrow(/cannot work on plan forms/);
+    await db.query(`delete from plan_form_blank where form_id = 'ASCMI-AB133'`);
+    expect(await forms.addBlank(intake, 'dhcs_ascmi', 'ASCMI-AB133', right)).toEqual({ ok: true });
+    const [row] = await db.query<{ source: string }>(`select source from plan_form_blank where form_id = 'ASCMI-AB133'`);
+    expect(row!.source).toBe('added by Ida Intake');
   });
 });

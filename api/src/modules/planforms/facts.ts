@@ -5,7 +5,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { agencyPicklists, getRecord, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { formSetFor, type FormDef, type FormSet } from './maps.js';
+import { formSetFor, formSetsFor, type FormDef, type FormSet } from './maps.js';
 
 export interface Fix { label: string; path: string }
 /** value: what the record holds. ok: it may be printed. why: the reason it may not. conflict: two records disagree. */
@@ -13,7 +13,7 @@ export interface Fact { value: string | boolean | null; ok: boolean; why?: strin
 
 export interface Subject {
   member: RecordRow | null; referral: RecordRow | null; episode: RecordRow | null; payer: RecordRow | null; authorization: RecordRow | null;
-  set: FormSet | null; today: string; referralDate: string; age: number | null;
+  set: FormSet | null; sets: FormSet[]; today: string; referralDate: string; age: number | null;
   identity: { ok: boolean; why: string; fix?: Fix };
   facts: Record<string, Fact>;
 }
@@ -91,7 +91,7 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
 
   const referralDate = day(referral?.referral_date) ?? day(referral?.received_at) ?? today;
   const dob = day(member?.date_of_birth) ?? day(referral?.person_dob);
-  const subject: Subject = { member, referral, episode, payer, authorization, set, today, referralDate, age: dob ? ageOn(dob, referralDate) : null, identity, facts: {} };
+  const subject: Subject = { member, referral, episode, payer, authorization, set, sets: formSetsFor(payer as Row | null), today, referralDate, age: dob ? ageOn(dob, referralDate) : null, identity, facts: {} };
   subject.facts = await facts(ctx, subject);
   return subject;
 }
@@ -119,6 +119,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   const dob = day(member?.date_of_birth) ?? day(referral?.person_dob);
   m('member.first', member?.first_name ?? referral?.person_first_name);
   m('member.last', member?.last_name ?? referral?.person_last_name);
+  m('member.middle', member?.middle_name);
   const full = [str(member?.first_name ?? referral?.person_first_name), str(member?.last_name ?? referral?.person_last_name)];
   m('member.full_name', full[0] && full[1] ? `${full[0]} ${full[1]}` : null);
   m('member.cin', member?.cin ?? referral?.person_cin, { conflictWith: member?.cin ? referral?.person_cin?.toString().toUpperCase() === String(member.cin).toUpperCase() ? null : referral?.person_cin : null });
@@ -135,6 +136,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   const noFixed = person.no_fixed_address === true;
   m('member.address.line', noFixed ? null : [str(person.street), str(person.unit)].filter(Boolean).join(' ') || (member ? null : referral?.person_address), { blocked: hidden });
   m('member.address.city', noFixed ? null : person.city, { blocked: hidden });
+  m('member.address.full', noFixed ? null : [[str(person.street), str(person.unit)].filter(Boolean).join(' '), str(person.city), [str(person.state), str(person.zip)].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null, { blocked: hidden });
   m('member.address.zip', noFixed ? null : person.zip, { blocked: hidden });
   out['member.address.no_fixed_address'] = member ? { value: noFixed, ok: s.identity.ok, why: s.identity.ok ? undefined : s.identity.why } : { value: null, ok: false, why: 'Not recorded.' };
   m('member.address.frequent_location', noFixed ? person.location_notes : null, { blocked: hidden });
@@ -192,6 +194,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
 
   // The agency and the lead care manager.
   out['ecm_org.name'] = { value: ctx.agency.legal_name ?? ctx.agency.name, ok: true };
+  out['ecm_org.npi'] = ctx.agency.npi ? { value: ctx.agency.npi, ok: true } : { value: null, ok: false };
   out['ecm_org.phone'] = ctx.agency.phone ? { value: ctx.agency.phone, ok: true } : { value: null, ok: false, why: 'The agency’s phone number is not set.', fix: { label: 'Open agency settings', path: '/admin/agency' } };
   const lcmId = str(episode?.care_manager_id) ?? str(member?.care_manager_id);
   const lcm = lcmId ? await first<{ name: string; email: string; work_phone: string | null; work_email: string | null }>(
@@ -205,11 +208,28 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   return out;
 }
 
+/** The three AB 133 answers recorded on the case, or null until all three are answered. */
+export function ab133Criteria(s: Subject): { managed_care: boolean; bh_services: boolean; ji_prerelease: boolean } | null {
+  const e = s.episode;
+  if (!e || [e.ab133_managed_care, e.ab133_bh_services, e.ab133_ji_prerelease].some((v) => typeof v !== 'boolean')) return null;
+  return { managed_care: e.ab133_managed_care === true, bh_services: e.ab133_bh_services === true, ji_prerelease: e.ab133_ji_prerelease === true };
+}
+
 /** Why this form cannot be made for this case, or null when it can. */
 export function refusal(s: Subject, form: FormDef): string | null {
-  const plan = s.set?.plan ?? 'the plan';
   if (!s.payer) return 'No payer is on this case, so the plan’s forms do not apply yet.';
-  if (!s.set || !s.set.forms.some((f) => f.id === form.id)) return `This form is ${plan}’s. The payer on this case is ${String(s.payer.name)}.`;
+  const owner = s.sets.find((set) => set.forms.some((f) => f.id === form.id));
+  const plan = owner?.plan ?? s.set?.plan ?? 'the plan';
+  if (!owner) return `This form does not apply to ${String(s.payer.name)}.`;
+  if (form.kind === 'consent' && !s.member) return 'Link the referral to a member first.';
+  if (form.kind === 'consent' && form.consentType) {
+    // Which ASCMI form is used follows from the three AB 133 answers on the case, once they are recorded.
+    const criteria = ab133Criteria(s);
+    if (criteria) {
+      const right = criteria.managed_care || criteria.bh_services || criteria.ji_prerelease ? 'ascmi_ab133' : 'ascmi_non_ab133';
+      if (form.consentType !== right) return right === 'ascmi_ab133' ? 'This member meets an AB 133 condition, so the AB 133 form (DHCS 0303) is the one to use.' : 'This member meets none of the AB 133 conditions, so the Non-AB 133 form (DHCS 0309) is the one to use.';
+    }
+  }
   if (form.age) {
     if (s.age === null) return 'The date of birth is not recorded, so the adult and child forms cannot be told apart.';
     const [lo, hi] = form.age;

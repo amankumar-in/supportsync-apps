@@ -17,7 +17,7 @@ export function PlanFormsForPage() {
         <div>
           {back && <Link to={back.to} className="pf-back"><ArrowLeftOutlined /> {back.label}</Link>}
           <Typography.Title level={3} className="ss-page-title">Plan forms</Typography.Title>
-          <Typography.Text type="secondary">The health plan’s own forms for this case, completed on the plan’s PDF from verified records.</Typography.Text>
+          <Typography.Text type="secondary">The health plan’s and the state’s own forms for this case, completed on their PDF from verified records.</Typography.Text>
         </div>
       </header>
       {!subject.memberId && !subject.referralId && !subject.episodeId

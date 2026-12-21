@@ -62,3 +62,4 @@ input.pf-input { white-space: nowrap; }
 
 @media (max-width: 1199px) { .pf-columns { grid-template-columns: 1fr; } .pf-side { position: static; max-height: none; } .pf-scroll { max-height: 75vh; } }
 @media (max-width: 767px) { .pf-scroll { padding: 6px; } .pf-option { flex-direction: column; } .pf-option-act { justify-content: flex-start; } }
+.pf-blank { display: grid; gap: 4px; justify-items: start; }
