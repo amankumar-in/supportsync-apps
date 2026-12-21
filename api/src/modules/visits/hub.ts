@@ -75,7 +75,7 @@ export function attach(socket: WebSocket, ticket: string): void {
     welcome(room, conn, visit, settings.waitingMessage[seat.language === 'es' ? 'es' : 'en']);
     if (seat.state === 'admitted') {
       broadcast(room, { t: 'peer_joined', peer: peerOf(conn) }, seat.id);
-      await writeLog(visit, { kind: returning ? 'rejoined' : 'joined', seat });
+      if (!earlier) await writeLog(visit, { kind: returning ? 'rejoined' : 'joined', seat });
     } else {
       tellHosts(room);
       if (!earlier && !returning) await arrived(visit, seat, room);

@@ -19,6 +19,7 @@ import { cv, cx } from './dyncss';
 import { useReschedule } from './frontdesk/common';
 import { eventColor, memberName } from './grid/appearance';
 import { GroupRosterDrawer } from './GroupRoster';
+import { openVisitFor } from '../visits/api';
 import { useCalHost } from './host';
 import { reminderText, StaffAvatar, StatusTag } from './shared';
 import { dayOf, minuteOf, shortDate, timeRange, today as todayIn, whenText, zoneLabel } from './time';
@@ -46,6 +47,14 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const actions = useCalActions();
   const navigate = useNavigate();
   const { message } = App.useApp();
+  const [openingVisit, setOpeningVisit] = useState(false);
+  // The same visit opens from here, from the member's chart and from the waiting list.
+  const openVisit = async () => {
+    setOpeningVisit(true);
+    try { const { id } = await openVisitFor(event.instance_id); onClose(); navigate(`/visits/${id}`); }
+    catch (e) { void message.error(errorText(e)); }
+    finally { setOpeningVisit(false); }
+  };
   const reschedule = useReschedule();
   const [rosterOpen, setRosterOpen] = useState(false);
   // Fresh copy from the server (series description, labels the list leaves out).
@@ -107,7 +116,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         else void message.warning(why[r.reason ?? ''] ?? 'The request was not sent.');
       } catch (e) { void message.error(errorText(e)); }
     }
-    else if (key === 'email') window.location.href = `mailto:${guestEmails.join(',')}?subject=${encodeURIComponent(event.title)}`;
+    else if (key === 'email') window.location.assign(`mailto:${guestEmails.join(',')}?subject=${encodeURIComponent(event.title)}`);
     else if (key === 'ics') window.open(`${API_URL}/api/calendar/events/${encodeURIComponent(event.instance_id)}/ics`, '_blank', 'noopener');
     else if (key === 'print') window.print();
     else if (key === 'history') { onClose(); navigate(`/o/calendar_event/${event.id}`); }
@@ -123,7 +132,10 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
       bits.push(
         <Row key="tele" icon={<VideoCameraOutlined />}>
           <Space wrap>
-            {join ? <Button type="primary" icon={<VideoCameraOutlined />} href={join} target="_blank" rel="noopener noreferrer">Join video visit</Button> : <span>Video visit · <Typography.Text type="warning">no video link yet</Typography.Text>{event.can_edit && <Button type="link" size="small" onClick={() => host.editEvent(event.instance_id)}>Add a link</Button>}</span>}
+            {join
+              ? <Button type="primary" icon={<VideoCameraOutlined />} href={join} target="_blank" rel="noopener noreferrer">Join video visit</Button>
+              : <Button type="primary" icon={<VideoCameraOutlined />} loading={openingVisit} onClick={() => void openVisit()}>Open the video visit</Button>}
+            {!join && <Typography.Text type="secondary">Runs here. The member joins from their link or the member app.</Typography.Text>}
             {event.telehealth_url && <Tooltip title="Copy the link"><Button icon={<LinkOutlined />} aria-label="Copy the video link" onClick={() => { void navigator.clipboard.writeText(event.telehealth_url!); void message.success('Link copied'); }} /></Tooltip>}
           </Space>
         </Row>,

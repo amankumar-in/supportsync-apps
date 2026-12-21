@@ -17,6 +17,7 @@ const PublicLeadFormPage = lazy(() => import('./pages/PublicLeadFormPage').then(
 const PublicSignPage = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
 const AcceptInvitePage = lazy(() => import('./pages/AcceptInvitePage').then((m) => ({ default: m.AcceptInvitePage })));
 const BookingPublicPage = lazy(() => import('./modules/calendar/public/BookingPublicPage').then((m) => ({ default: m.BookingPublicPage })));
+const VisitJoinPage = lazy(() => import('./modules/visits/JoinPage').then((m) => ({ default: m.VisitJoinPage })));
 const AppointmentPublicPage = lazy(() => import('./modules/calendar/public/AppointmentPublicPage').then((m) => ({ default: m.AppointmentPublicPage })));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
 const SignInVerifyPage = lazy(() => import('./pages/SignInVerifyPage').then((m) => ({ default: m.SignInVerifyPage })));
@@ -98,6 +99,7 @@ export function App() {
             <Route path="/sign/:token" element={<PublicSignPage />} />
             <Route path="/book/:agency/:slug" element={<BookingPublicPage />} />
             <Route path="/appointment/:token" element={<AppointmentPublicPage />} />
+            <Route path="/visit/:room" element={<VisitJoinPage />} />
             <Route path="/offer/:token" element={<OfferPublicPage />} />
             <Route path="/form/:token" element={<PublicFormPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />

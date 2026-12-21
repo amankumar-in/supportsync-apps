@@ -183,6 +183,15 @@ function VisitCard({ a, onDone }: { a: Appointment; onDone: () => void }) {
   const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  // The seat is taken here, signed in, and handed to the visit page on this device, so the member is not asked who they are again.
+  const joinVisit = async () => {
+    setBusy(true);
+    try {
+      const seat = await papi<{ ticket: string; room: string }>(`/api/portal/appointments/${encodeURIComponent(a.id)}/visit`, { json: {} });
+      try { sessionStorage.setItem(`supportsync.visit.seat:${seat.room}`, seat.ticket); } catch { /* private mode: the visit page asks for a name instead */ }
+      window.location.assign(`/visit/${seat.room}`);
+    } catch (e) { void message.error(say(e, t)); setBusy(false); }
+  };
   const run = async (work: () => Promise<unknown>, done: string) => { setBusy(true); try { await work(); void message.success(done); setAsking(null); setNote(''); onDone(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
   return (
     <Card>
@@ -190,6 +199,7 @@ function VisitCard({ a, onDone }: { a: Appointment; onDone: () => void }) {
       {a.waiting_for_approval && <Tag color="gold" variant="filled">{t.waitingApproval}</Tag>}
       {a.response === 'confirmed' && <p className="pt-ok"><CheckCircleFilled /> {t.confirmed}</p>}
       {a.video_link && !a.past && <a className="pt-link" href={a.video_link} target="_blank" rel="noreferrer"><VideoCameraOutlined /> {t.videoLink}</a>}
+      {a.video_here && !a.past && <Button type="primary" size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
       {!a.past && (
         <div className="pt-actions">
           {a.can_confirm && a.response !== 'confirmed' && <Button type="primary" size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }), t.confirmed)}>{t.confirm}</Button>}

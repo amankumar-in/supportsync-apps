@@ -184,7 +184,7 @@ export async function visitView(ctx: Ctx, id: string) {
     outcome: visit.outcome ? { value: visit.outcome, label: OUTCOMES[visit.outcome], by: names.get(String(visit.outcome_by)) ?? null, at: visit.outcome_at, note: visit.outcome_note } : null,
     late: !visit.outcome && visit.status !== 'ended' && at.getTime() > slot.start.getTime() + settings.lateAfterMinutes * 60_000 && !seats.some((s) => s.role === 'member'),
     seats: seats.map(publicSeat), log,
-    media: { provider: provider.key, label: provider.label, topology: provider.topology, maxParticipants: provider.maxParticipants, relay: provider.clientConfig('x', at.getTime()).relayConfigured },
+    media: { provider: provider.key, label: provider.label, topology: provider.topology, maxParticipants: provider.maxParticipants, relay: provider.clientConfig('x', at.getTime()).relayConfigured, checkServers: provider.clientConfig('check', at.getTime()).iceServers.filter((s) => !s.credential) },
     settings: { quickReplies: settings.quickReplies, features: settings.features, endWarningMinutes: settings.endWarningMinutes, lateAfterMinutes: settings.lateAfterMinutes, identifiersRequired: settings.identifiersRequired },
     can: { host: involved(slot.row, ctx.user.id) || canManageOthers(ctx), cosign: ctx.can('notes.cosign') },
   };
@@ -249,6 +249,8 @@ export async function publicInfo(room: string, guest?: string | null) {
     // The member is asked to accept consent here only when the agency's lawyer-approved wording is on record and no consent is on file.
     consent: !guest && !consent && consentReady ? { text: settings.consentText, kind: visit?.modality === 'audio_only' ? 'audio' : 'video' } : null,
     waitingMessage: settings.waitingMessage, closingMessage: settings.closingMessage, features: settings.features,
+    // For the connection check before joining. A relay's sign-in is given only with a seat.
+    iceServers: mediaProvider().clientConfig('check', at.getTime()).iceServers.filter((s) => !s.credential),
   };
 }
 

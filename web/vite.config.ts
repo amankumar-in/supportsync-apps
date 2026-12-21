@@ -22,6 +22,7 @@ export default defineConfig({
     port: 5183,
     strictPort: true,
     // In development the API runs on :4310 and is reached through this proxy, so cookies stay same-origin.
-    proxy: { '/api': process.env.API_PROXY ?? 'http://127.0.0.1:4310' },
+    // ws: the live room of a video visit is a WebSocket on the same path.
+    proxy: { '/api': { target: process.env.API_PROXY ?? 'http://127.0.0.1:4310', ws: true } },
   },
 });

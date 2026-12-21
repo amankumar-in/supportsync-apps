@@ -21,6 +21,12 @@ export const formatDateTime = (value: unknown) => {
   if (Number.isNaN(d.getTime())) return '';
   return dateTimeFormat().format(d).replace(/, (\d{1,2}:\d{2})/, ' $1').replace(' at ', ' ');
 };
+/** The time of day alone, in the same zone as every other time on the screen. */
+export const formatClock = (value: unknown) => {
+  if (!value) return '';
+  const d = new Date(String(value));
+  return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat('en-US', { timeZone: displayZone, hour: 'numeric', minute: '2-digit' }).format(d);
+};
 export const formatTime = (value: unknown) => (value ? dayjs(String(value), 'HH:mm').format('h:mm A') : '');
 export const fromNow = (value: unknown) => (value ? dayjs(String(value)).fromNow() : '');
 export const formatMoney = (value: unknown) => (value === null || value === undefined || value === '' ? '' : Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD' }));

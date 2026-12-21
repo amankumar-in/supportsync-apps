@@ -1,0 +1,180 @@
+// One person's place in a visit: the live room, the other people, the waiting room and the controls. Used by the
+// staff screen and by the member's join page alike.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { LocalMedia } from './devices';
+import { Live, type LiveStatus, type Msg } from './live';
+import { Mesh, type IceServer, type PeerMedia, type Quality } from './mesh';
+
+export type Role = 'host' | 'staff' | 'member' | 'guest';
+export interface RoomPeer { id: string; name: string; role: Role; guestRole: string | null; mic: boolean; cam: boolean; sharing: boolean; hand: number | null; audioOnly: boolean; quality: Quality | null; media: PeerMedia | null }
+export interface WaitingPerson { id: string; name: string; role: string; since: string; consent: { accepted?: boolean; askedForStaff?: boolean } | null }
+export interface ChatLine { id: number; from: string; name: string; text: string; at: string; mine: boolean }
+export interface Reaction { id: number; from: string; kind: string }
+export type RoomStatus = 'connecting' | 'waiting' | 'in' | 'removed' | 'ended' | 'left' | 'invalid';
+export interface Notice { id: number; kind: 'asked_mute' | 'asked_stop' | 'audio_only_self' | 'audio_only_peer' | 'error' | 'reconnected'; name?: string; text?: string }
+
+interface PeerInfo { id: string; name: string; role: Role; guestRole: string | null; mic: boolean; cam: boolean; sharing: boolean; hand: number | null; audioOnly: boolean; quality: Quality | null }
+const asPeer = (raw: Record<string, unknown>): PeerInfo => ({
+  id: String(raw.id), name: String(raw.name ?? ''), role: (raw.role as Role) ?? 'guest', guestRole: (raw.guestRole as string | null) ?? null, mic: raw.mic === true, cam: raw.cam === true, sharing: raw.sharing === true,
+  hand: typeof raw.hand === 'number' ? raw.hand : null, audioOnly: raw.audioOnly === true, quality: (raw.quality as Quality | null) ?? null,
+});
+
+export interface RoomOptions { ticket: string; seatId: string; iceServers: IceServer[]; media: LocalMedia; onEnded?: () => void }
+
+export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOptions) {
+  const [status, setStatus] = useState<RoomStatus>('connecting');
+  const [link, setLink] = useState<LiveStatus>('connecting');
+  const [me, setMe] = useState<{ id: string; name: string; role: Role; guestRole: string | null }>({ id: seatId, name: '', role: 'member', guestRole: null });
+  const [peers, setPeers] = useState<PeerInfo[]>([]);
+  const [waiting, setWaiting] = useState<WaitingPerson[]>([]);
+  const [chat, setChat] = useState<ChatLine[]>([]);
+  const [unread, setUnread] = useState(0);
+  const [waitingMessage, setWaitingMessage] = useState('');
+  const [staffMessages, setStaffMessages] = useState<Array<{ id: number; from: string; text: string }>>([]);
+  const [spotlight, setSpotlight] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
+  const [hand, setHand] = useState(false);
+  const [screen, setScreen] = useState<MediaStream | null>(null);
+  const [audioOnly, setAudioOnly] = useState(false);
+  const [quality, setQuality] = useState<Quality | null>(null);
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const [reactions, setReactions] = useState<Reaction[]>([]);
+  const [capacity, setCapacity] = useState(6);
+  const [streams, setStreams] = useState<Record<string, PeerMedia | null>>({});
+
+  const live = useRef<Live | null>(null);
+  const mesh = useRef<Mesh | null>(null);
+  const seq = useRef(0);
+  const poor = useRef(0);
+  const chatOpen = useRef(false);
+  // The room's message handler lives as long as the seat, so it reads the latest values through these.
+  const mediaRef = useRef(media);
+  const peersRef = useRef<PeerInfo[]>([]);
+  const statusRef = useRef<RoomStatus>('connecting');
+  const endedRef = useRef(onEnded);
+  useEffect(() => { mediaRef.current = media; peersRef.current = peers; statusRef.current = status; endedRef.current = onEnded; });
+  const wasReconnecting = useRef(false);
+
+  const note = useCallback((n: Omit<Notice, 'id'>) => { const id = ++seq.current; setNotices((all) => [...all.slice(-3), { ...n, id }]); window.setTimeout(() => setNotices((all) => all.filter((x) => x.id !== id)), 9000); }, []);
+
+  useEffect(() => {
+    const m = new Mesh({
+      selfId: seatId, iceServers,
+      send: (to, data) => live.current?.send({ t: 'signal', to, data }),
+      onChange: () => setStreams(Object.fromEntries(peersRef.current.map((p) => [p.id, m.media(p.id)]))),
+      onQuality: (worst) => {
+        setQuality(worst);
+        // Three poor readings in a row (about ten seconds): the picture is turned off so the sound stays clear.
+        poor.current = worst === 'poor' ? poor.current + 1 : 0;
+        if (poor.current >= 3 && mediaRef.current.cam) { mediaRef.current.setCam(false); setAudioOnly(true); note({ kind: 'audio_only_self' }); poor.current = 0; }
+      },
+    });
+    mesh.current = m;
+    if (import.meta.env.DEV) (window as unknown as { __vvMesh?: Mesh }).__vvMesh = m;
+    const handle = (msg: Msg) => {
+      switch (msg.t) {
+        case 'welcome': {
+          const you = msg.you as { id: string; name: string; role: Role; guestRole: string | null };
+          setMe(you); setLocked(msg.locked === true); setCapacity(Number(msg.maxParticipants ?? 6));
+          const inRoom = msg.state === 'admitted';
+          setStatus(inRoom ? 'in' : 'waiting');
+          if (typeof msg.waitingMessage === 'string') setWaitingMessage(msg.waitingMessage);
+          // A fresh welcome (first entry, or after the connection came back): the other devices start again with this one.
+          for (const p of peersRef.current) m.remove(p.id);
+          const list = ((msg.peers as Array<Record<string, unknown>>) ?? []).map(asPeer);
+          peersRef.current = list; setPeers(list); setSpotlight((msg.spotlight as string | null) ?? null);
+          if (Array.isArray(msg.waiting)) setWaiting(msg.waiting as WaitingPerson[]);
+          if (inRoom) for (const p of list) m.add(p.id);
+          if (inRoom && wasReconnecting.current) note({ kind: 'reconnected' });
+          wasReconnecting.current = false;
+          return;
+        }
+        case 'peer_joined': { const p = asPeer(msg.peer as Record<string, unknown>); peersRef.current = [...peersRef.current.filter((x) => x.id !== p.id), p]; setPeers(peersRef.current); m.remove(p.id); m.add(p.id); return; }
+        case 'peer_left': { const id = String(msg.id); peersRef.current = peersRef.current.filter((x) => x.id !== id); setPeers(peersRef.current); m.remove(id); return; }
+        case 'peer_state': {
+          const next = asPeer(msg as Record<string, unknown>);
+          const before = peersRef.current.find((x) => x.id === next.id);
+          if (before && !before.audioOnly && next.audioOnly) note({ kind: 'audio_only_peer', name: before.name });
+          setPeers((all) => all.map((x) => (x.id === next.id ? { ...x, mic: next.mic, cam: next.cam, sharing: next.sharing, hand: next.hand, audioOnly: next.audioOnly, quality: next.quality } : x)));
+          return;
+        }
+        case 'peer_role': setPeers((all) => all.map((x) => (x.id === msg.id ? { ...x, role: msg.role as Role } : x))); if (msg.id === seatId) setMe((x) => ({ ...x, role: msg.role as Role })); return;
+        case 'renamed': setPeers((all) => all.map((x) => (x.id === msg.id ? { ...x, name: String(msg.name) } : x))); if (msg.id === seatId) setMe((x) => ({ ...x, name: String(msg.name) })); return;
+        case 'signal': void m.signal(String(msg.from), msg.data as Record<string, unknown>); return;
+        case 'waiting': setWaiting((msg.list as WaitingPerson[]) ?? []); return;
+        case 'message': setStaffMessages((all) => [...all, { id: ++seq.current, from: String(msg.from ?? ''), text: String(msg.text ?? '') }]); return;
+        case 'chat': {
+          setChat((all) => [...all, { id: ++seq.current, from: String(msg.from), name: String(msg.name), text: String(msg.text), at: String(msg.at), mine: msg.from === seatId }]);
+          if (!chatOpen.current && msg.from !== seatId) setUnread((n) => n + 1);
+          return;
+        }
+        case 'reaction': { const id = ++seq.current; setReactions((all) => [...all, { id, from: String(msg.from), kind: String(msg.kind) }]); window.setTimeout(() => setReactions((all) => all.filter((r) => r.id !== id)), 4000); return; }
+        case 'spotlight': setSpotlight((msg.id as string | null) ?? null); return;
+        case 'locked': setLocked(msg.on === true); return;
+        case 'host_request':
+          if (msg.kind === 'mute') { mediaRef.current.setMic(false); note({ kind: 'asked_mute', name: String(msg.by ?? '') }); }
+          if (msg.kind === 'stop_video') { mediaRef.current.setCam(false); note({ kind: 'asked_stop', name: String(msg.by ?? '') }); }
+          return;
+        case 'error': note({ kind: 'error', text: String(msg.message ?? '') }); return;
+        case 'removed': setStatus('removed'); m.close(); return;
+        case 'ended': setStatus('ended'); m.close(); endedRef.current?.(); return;
+        case 'gone': setStatus('invalid'); m.close(); return;
+        default:
+      }
+    };
+    const l = new Live(ticket, handle, (s) => { setLink(s); if (s === 'reconnecting') wasReconnecting.current = true; });
+    live.current = l;
+    l.connect();
+    // Closing the tab is not leaving: the seat can come back for a while.
+    const unload = () => l.stop();
+    window.addEventListener('pagehide', unload);
+    return () => { window.removeEventListener('pagehide', unload); if (statusRef.current === 'in' || statusRef.current === 'waiting') l.leave(); else l.stop(); m.close(); };
+    // The seat does not change for the life of this screen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ticket, seatId]);
+
+  // What this device sends: the camera and microphone, and a shared screen when there is one.
+  useEffect(() => { mesh.current?.setCamera(media.stream); }, [media.stream]);
+  useEffect(() => { mesh.current?.setScreen(screen); }, [screen]);
+  // Turning the camera on again by hand ends "sound only".
+  useEffect(() => { if (media.cam && audioOnly) setAudioOnly(false); }, [media.cam, audioOnly]);
+  // Everyone sees the same facts about this person: muted, camera, sharing, hand, sound only, connection.
+  useEffect(() => {
+    if (status !== 'in' || link !== 'open') return;
+    live.current?.send({ t: 'state', mic: media.mic, cam: media.cam, sharing: Boolean(screen), hand, audioOnly, quality, reason: audioOnly ? 'weak connection' : undefined });
+  }, [status, link, media.mic, media.cam, screen, hand, audioOnly, quality]);
+
+  const send = useCallback((m: Record<string, unknown>) => live.current?.send(m), []);
+  const stopShare = useCallback(() => { setScreen((s) => { s?.getTracks().forEach((t) => t.stop()); return null; }); }, []);
+  const shareScreen = useCallback(async (): Promise<boolean> => {
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => setScreen((s) => (s === stream ? null : s)));
+      setScreen((s) => { s?.getTracks().forEach((t) => t.stop()); return stream; });
+      return true;
+    } catch { return false; }
+  }, []);
+  useEffect(() => () => { screen?.getTracks().forEach((t) => t.stop()); }, [screen]);
+
+  const actions = useMemo(() => ({
+    toggleHand: () => setHand((h) => !h),
+    shareScreen, stopShare,
+    sendChat: (text: string) => send({ t: 'chat', text }),
+    react: (kind: string) => send({ t: 'reaction', kind }),
+    setChatOpen: (open: boolean) => { chatOpen.current = open; if (open) setUnread(0); },
+    admit: (seat: string) => send({ t: 'admit', seat }), admitAll: () => send({ t: 'admit_all' }),
+    remove: (seat: string) => send({ t: 'remove', seat }),
+    messageWaiting: (seat: string, text: string) => send({ t: 'waiting_message', seat, text }),
+    hostMute: (seat: string) => send({ t: 'host_mute', seat }), hostStopVideo: (seat: string) => send({ t: 'host_stop_video', seat }),
+    rename: (seat: string, name: string) => send({ t: 'rename', seat, name }), cohost: (seat: string) => send({ t: 'cohost', seat }),
+    spotlight: (seat: string | null) => send({ t: 'spotlight', seat }), lowerHand: (seat: string) => send({ t: 'lower_hand', seat }),
+    tellLocked: (on: boolean) => { setLocked(on); send({ t: 'locked', on }); },
+    end: () => send({ t: 'end' }),
+    leave: () => { live.current?.leave(); mesh.current?.close(); stopShare(); setStatus('left'); },
+    dismiss: (id: number) => setNotices((all) => all.filter((n) => n.id !== id)),
+  }), [send, shareScreen, stopShare]);
+
+  const withMedia: RoomPeer[] = peers.map((p) => ({ ...p, media: streams[p.id] ?? null }));
+  return { status, link, me, peers: withMedia, waiting, chat, unread, waitingMessage, staffMessages, spotlight, locked, hand, screen, audioOnly, quality, notices, reactions, capacity, actions };
+}
+export type Room = ReturnType<typeof useRoom>;
