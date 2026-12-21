@@ -168,9 +168,9 @@ button.wf-tile:hover { border-color: var(--ant-color-primary-border-hover); }
 .wfb-version-pick { min-width: 190px; }
 .wfb-tabs > .ant-tabs-nav { margin-bottom: 12px; }
 .wfb-table .ant-table-wrapper, .wfb-table.ant-table-wrapper { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); overflow: hidden; }
-.wfb-name-cell { display: flex; flex-direction: column; gap: 2px; max-width: 420px; }
+.wfb-name-cell { display: flex; flex-direction: column; gap: 2px; max-width: 280px; }
 .wfb-name-cell .ant-tag { align-self: flex-start; }
-.wfb-name-desc.ant-typography { font-size: 12px; max-width: 420px; }
+.wfb-name-desc.ant-typography { font-size: 12px; max-width: 280px; }
 .wfb-link-cell.ant-btn { padding: 0; height: auto; white-space: normal; text-align: start; font-weight: 550; }
 .wfb-phase-cell.ant-typography { max-width: 220px; }
 .wfb-filter { width: 260px; max-width: 100%; }

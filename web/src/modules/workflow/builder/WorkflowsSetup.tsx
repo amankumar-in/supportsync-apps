@@ -231,17 +231,17 @@ function DefinitionsList() {
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog({ mode: 'blank' })}>New workflow</Button>
       </div>
       <Table<DefinitionRow>
-        rowKey="id" dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} className="wfb-table"
+        rowKey="id" dataSource={rows} pagination={false} scroll={{ x: 1000 }} className="wfb-table"
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No workflows yet. Install one from the library, or start a new one."><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog({ mode: 'blank' })}>New workflow</Button></Empty> }}
         columns={[
-          { title: 'Workflow', dataIndex: 'name', render: (name: string, row) => <div className="wfb-name-cell"><Link to={`/setup/workflows/${row.id}`} className="ss-row-link">{name}</Link>{row.status === 'archived' && <Tag>Archived</Tag>}{row.description && <Typography.Text type="secondary" ellipsis className="wfb-name-desc">{row.description}</Typography.Text>}</div> },
+          { title: 'Workflow', dataIndex: 'name', width: 300, render: (name: string, row) => <div className="wfb-name-cell"><Link to={`/setup/workflows/${row.id}`} className="ss-row-link">{name}</Link>{row.status === 'archived' && <Tag>Archived</Tag>}{row.description && <Typography.Text type="secondary" ellipsis className="wfb-name-desc">{row.description}</Typography.Text>}</div> },
           { title: 'Runs on', dataIndex: 'subject_object', render: (v: string) => objectLabel(v) },
           { title: 'Program', dataIndex: 'program_name', render: (v: string | null) => v ?? <span className="ss-empty">Any</span> },
           { title: 'Health plan', dataIndex: 'payer_name', render: (v: string | null) => v ?? <span className="ss-empty">Any</span> },
           { title: 'Versions', render: (_, row) => <span className="wfb-chips">{row.published_version ? <Tag color="green" variant="filled">Published v{row.published_version}</Tag> : <Tag>Not published</Tag>}{row.draft_version ? <Tag color="gold" variant="filled">Draft v{row.draft_version}</Tag> : null}</span> },
           { title: 'Running', dataIndex: 'running', align: 'right', render: (v: number, row) => <span className="ss-num">{v}{row.running_on_older_version > 0 && <Tooltip title={`${row.running_on_older_version} on an older version. Open the workflow to apply the newest version to them.`}><Tag color="orange" variant="filled" className="wfb-gap-left">{row.running_on_older_version} older</Tag></Tooltip>}</span> },
           { title: 'Starts by itself', dataIndex: 'auto_start', render: (v: boolean, row) => <Switch size="small" checked={v} loading={busyId === row.id} aria-label={`Start ${row.name} automatically on new records`} onChange={(checked) => void patch(row, { autoStart: checked }, checked ? 'It will start on each new record' : 'It will only start when someone starts it')} /> },
-          { title: 'Changed', dataIndex: 'updated_at', render: (v: string | undefined) => <Typography.Text type="secondary">{formatDateTime(v)}</Typography.Text> },
+          { title: 'Changed', dataIndex: 'updated_at', responsive: ['xxl'], render: (v: string | undefined) => <Typography.Text type="secondary">{formatDateTime(v)}</Typography.Text> },
           {
             key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56,
             render: (_, row) => (
