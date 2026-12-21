@@ -1,6 +1,6 @@
 // The note screen: a draft opens in the editor (autosave, history, signing); a signed note opens locked,
 // with amendments beneath it and, for a supervisor, the co-signature review.
-import { BookOutlined, CheckCircleFilled, CheckOutlined, CloudSyncOutlined, DeleteOutlined, DownOutlined, EditOutlined, ExclamationCircleFilled, HistoryOutlined, LockOutlined, PrinterOutlined, RollbackOutlined, SafetyCertificateOutlined, TeamOutlined } from '@ant-design/icons';
+import { BookOutlined, CheckCircleFilled, CheckOutlined, CloudSyncOutlined, DeleteOutlined, DownOutlined, EditOutlined, ExclamationCircleFilled, HistoryOutlined, LockOutlined, PrinterOutlined, RollbackOutlined, SafetyCertificateOutlined, TeamOutlined, SendOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Card, Dropdown, Input, InputNumber, Select, Skeleton, Switch, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -14,6 +14,7 @@ import type { Answers } from '../forms-eval';
 import { LoadError, MemberLink, PageHead, memberPath, usePickLabel } from '../shared';
 import { HEADER_LABELS, agingText, minutesBetween, useNote, useNoteTemplates, type GoalLink, type NoteRow, type NoteView, type OverlapWarning, type SignatureCheck } from './data';
 import { AmendModal, BillingSection, Field, GoalLinksEditor, ReferenceDrawer, SignDialog, VersionsDrawer, type SignProblem } from './EditorParts';
+import { NewReferralDrawer } from '../referrals/NewReferral';
 import { NewNote } from './NewNote';
 import { NoteDocument, NoteTags } from './NoteParts';
 
@@ -47,6 +48,7 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
   const [savedAt, setSavedAt] = useState<string | null>(view.note.autosaved_at);
   const [signOpen, setSignOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [referring, setReferring] = useState(false);
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const serverRef = useRef(server);
@@ -183,6 +185,7 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
             <Dropdown
               trigger={['click']}
               menu={{ items: [
+                ...(can('referral_out.create') && note.member_id ? [{ key: 'refer', icon: <SendOutlined />, label: 'Refer the member for a service', onClick: () => setReferring(true) }] : []),
                 { key: 'print', icon: <PrinterOutlined />, label: <Link to={`/notes/${id}/print`}>Print the draft</Link> },
                 { key: 'record', icon: <LockOutlined />, label: <Link to={`/o/note/${id}`}>Change history and audit trail</Link> },
                 ...(can('note.delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete this draft', onClick: discard }] : []),
@@ -288,6 +291,8 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
       </div>
 
       <SignDialog open={signOpen} onClose={() => setSignOpen(false)} view={{ ...view, note }} template={template} problems={problems} cosign={cosign} flush={(extra) => save(false, extra)} onSigned={() => { setSignOpen(false); afterServerChange(); }} />
+      {/* A need found while writing the note: the referral starts here and keeps a link to this note. */}
+      {referring && note.member_id && <NewReferralDrawer open onClose={() => setReferring(false)} member={{ id: String(note.member_id), name: String(view.note._labels?.member_id ?? '') }} from={{ noteId: id, episodeId: note.episode_id ? String(note.episode_id) : null }} />}
       <VersionsDrawer noteId={id} open={historyOpen} onClose={() => setHistoryOpen(false)} canRestore={view.can.edit} template={template} onRestored={afterServerChange} />
       <ReferenceDrawer open={referenceOpen} onClose={() => setReferenceOpen(false)} memberId={note.member_id} noteId={id} />
     </div>

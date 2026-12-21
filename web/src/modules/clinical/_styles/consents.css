@@ -105,3 +105,8 @@
   .clc-column { flex-basis: 250px; }
   .clc-filter { width: 100%; }
 }
+
+/* A referral: the plan’s duties and what is still unknown. */
+.clc-duties { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.clc-duties li { display: grid; grid-template-columns: max-content 1fr; gap: 10px; align-items: start; }
+.clc-unknown { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; }

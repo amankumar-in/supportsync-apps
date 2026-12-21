@@ -619,6 +619,35 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(done.referral).toMatchObject({ outcome: 'connected' });
       expect((await referrals.referralWorklist(manager)).referrals.some((r) => r.id === plain.id)).toBe(false);
     });
+
+    it('says what to expect from the plan, suggests a status from recorded work and lists what is unknown', async () => {
+      const { referral } = await referrals.createReferralOut(manager, { member_id: member.id, service: 'medically_tailored_meals', organization_name: 'Zztest Meals', plan_tracked: true, sent_on: daysAgo(12) });
+      let guide = await referrals.referralGuide(manager, referral.id);
+      // Twelve days on with no decision: the plan's five business days have passed, so it is time to ask.
+      expect(guide.planDuties.find((d) => d.key === 'decision')).toMatchObject({ state: 'late', note: expect.stringMatching(/five business days/) });
+      expect(guide.planDuties.map((d) => d.key)).toEqual(['decision', 'notice', 'closure', 'inquiry']);
+      expect(guide.suggestion).toBeNull();
+      expect(guide.unknown).toEqual(expect.arrayContaining([expect.stringMatching(/plan’s authorization decision/), expect.stringMatching(/accepted or declined/), expect.stringMatching(/received the service/)]));
+      // The plan's denial is recorded: the suggestion is to close the loop with that reason. Nothing is recorded by the suggestion.
+      await engine.updateRecord(manager, 'referral_out', referral.id, { authorization_decision_on: daysAgo(2), plan_denied: true });
+      guide = await referrals.referralGuide(manager, referral.id);
+      expect(guide.planDuties.find((d) => d.key === 'decision')!.state).toBe('done');
+      expect(guide.suggestion).toMatchObject({ status: 'loop_closed', closureReason: '7', why: expect.stringMatching(/denial is recorded/) });
+      expect((await engine.getRecord(manager, 'referral_out', referral.id)).loop_status).not.toBe('loop_closed');
+      await referrals.addReferralStatus(manager, referral.id, { status: 'loop_closed', closureReason: '7' });
+      guide = await referrals.referralGuide(manager, referral.id);
+      expect(guide).toMatchObject({ suggestion: null, unknown: [] });
+      // A referral the plan does not track has no plan duties.
+      const { referral: plain } = await referrals.createReferralOut(manager, { member_id: member.id, service: 'food_assistance', organization_name: 'Zztest Food Bank' });
+      expect((await referrals.referralGuide(manager, plain.id)).planDuties).toEqual([]);
+      // Sharing blocked for want of permission: one task to ask the member, however often it is asked for.
+      const first = await referrals.consentTaskForReferral(manager, { memberId: member.id, categories: ['substance_use', 'housing'], recipientName: 'Zztest Housing' });
+      const second = await referrals.consentTaskForReferral(manager, { memberId: member.id, categories: ['housing', 'substance_use'], recipientName: 'Zztest Housing' });
+      expect(second.taskId).toBe(first.taskId);
+      const [task] = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where id = $1`, [first.taskId]);
+      expect(task!.subject).toBe('Ask the member for permission to share: substance use, housing');
+      expect(task!.description).toMatch(/may decline; the referral goes on/);
+    });
   });
 
   describe('health record', () => {

@@ -6,6 +6,7 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { addBusinessDays, addCalendarDays, makeCalendar } from '../workflow/calendar.js';
 import { closeTask, createTask, settingsOf, sysUpdate, todayOf } from './common.js';
 import { canDiscloseMany, logDisclosure } from './consents.js';
 import { addDays, loopClosureReasons, loopEntryProblems, referralAging, toDay, type DisclosureCategory, type LoopEntry } from './rules.js';
@@ -150,4 +151,71 @@ export async function referralUpkeep(ctx: Ctx): Promise<{ reminders: number }> {
     reminders++;
   }
   return { reminders };
+}
+
+// ----- What to expect, what is suggested and what is still unknown -----
+
+export interface PlanDuty { key: string; label: string; due: string | null; state: 'done' | 'waiting' | 'late' | 'later'; note: string }
+export interface ReferralGuide {
+  /** For a service the plan must authorize: when the plan is expected to act, so the agency knows when to ask. */
+  planDuties: PlanDuty[];
+  /** A status the recorded work points to. It stays a suggestion until a named person records it. */
+  suggestion: { status: string; closureReason?: string | null; why: string } | null;
+  /** What nobody has recorded yet, for an open referral. */
+  unknown: string[];
+}
+
+/** Reads a referral against the state's closed-loop referral guidance and the work already recorded. It records nothing. */
+export async function referralGuide(ctx: Ctx, id: string): Promise<ReferralGuide> {
+  assertCan(ctx, 'referral_out.view');
+  const r = await getRecord(ctx, 'referral_out', id);
+  const today = todayOf(ctx);
+  const sent = toDay(r.sent_on) ?? today;
+  const history = (r.status_history ?? []) as LoopEntry[];
+  const decided = toDay(r.authorization_decision_on);
+  const closed = r.loop_status === 'loop_closed';
+  const planDuties: PlanDuty[] = [];
+  if (r.plan_tracked === true) {
+    const holidays = await query<{ date: string }>(`select to_char(date, 'YYYY-MM-DD') as date from o_agency_holiday where agency_id = $1 and deleted_at is null`, [ctx.agency.id]).catch(() => []);
+    const calendar = makeCalendar({ holidays });
+    const state = (done: boolean, due: string): PlanDuty['state'] => (done ? 'done' : due < today ? 'late' : 'waiting');
+    const decisionDue = addBusinessDays(sent, 5, calendar);
+    planDuties.push({ key: 'decision', label: 'The plan decides on the authorization', due: decisionDue, state: state(Boolean(decided), decisionDue), note: decided ? `Decided ${decided}${r.plan_denied === true ? ' (denied)' : ''}.` : 'Within five business days of the referral.' });
+    const tellUs = decided ? addCalendarDays(decided, 1) : null;
+    planDuties.push({ key: 'notice', label: 'The plan tells the referring agency its decision', due: tellUs, state: decided ? 'done' : 'later', note: decided ? 'Recorded here when you entered the decision date.' : 'Within 24 hours of deciding.' });
+    const closureDue = addBusinessDays(sent, 7, calendar);
+    planDuties.push({ key: 'closure', label: 'The plan sends the closure reason and date', due: closed ? toDay(r.closed_on) : closureDue, state: closed ? 'done' : !decided ? 'later' : history.length > 1 ? 'waiting' : 'later', note: 'Within two business days of processing the closure, and at most seven business days from receiving it. Not owed when the member, a guardian, family or friends made the referral.' });
+    planDuties.push({ key: 'inquiry', label: 'The plan answers a status question', due: null, state: 'later', note: 'Within one business day of being asked.' });
+  }
+  let suggestion: ReferralGuide['suggestion'] = null;
+  const unknown: string[] = [];
+  if (open(r)) {
+    if (r.plan_tracked === true && !decided) unknown.push('The plan’s authorization decision and its date.');
+    if (r.plan_tracked === true && decided && r.plan_denied === true) suggestion = { status: 'loop_closed', closureReason: '7', why: 'The plan’s denial is recorded on this referral.' };
+    else if (r.first_service_on) suggestion = r.plan_tracked === true ? { status: 'loop_closed', closureReason: '1', why: `A first service on ${toDay(r.first_service_on)} is recorded.` } : null;
+    else if (!(r.plan_tracked === true && !decided)) {
+      // A contact with the member after the referral was sent points to "Outreach Initiated".
+      const [contact] = history.some((h) => h.status !== 'pending') ? [] : await query<{ on: string }>(
+        `select to_char(attempted_at, 'YYYY-MM-DD') as on from o_outreach_attempt where agency_id = $1 and member_id = $2 and deleted_at is null and attempted_at::date >= $3::date order by attempted_at limit 1`, [ctx.agency.id, r.member_id, sent]).catch(() => []);
+      if (contact && r.plan_tracked === true) suggestion = { status: 'outreach_initiated', why: `A contact with the member on ${contact.on} is in the contact log.` };
+    }
+    if (!history.some((h) => ['accepted', 'declined'].includes(h.status))) unknown.push('Whether the receiving organization accepted or declined the referral.');
+    if (!r.first_service_on) unknown.push('Whether the member has received the service, and the date of the first one.');
+    if (!r.follow_up_date) unknown.push('The date of the next follow-up.');
+  }
+  return { planDuties, suggestion, unknown };
+}
+
+/** Sharing is blocked for want of the member's permission: a task to ask the member, so the referral can go on without that
+ *  information meanwhile. Missing consent limits sharing only; it never stops the referral or the member's care. */
+export async function consentTaskForReferral(ctx: Ctx, input: { memberId: string; episodeId?: string | null; categories: string[]; recipientName?: string | null }) {
+  assertCan(ctx, 'referral_out.create');
+  await getRecord(ctx, 'member', input.memberId);
+  const kinds = input.categories.map((c) => c.replace(/_/g, ' ')).join(', ');
+  const task = await createTask(ctx, {
+    subject: `Ask the member for permission to share: ${kinds}`.slice(0, 200),
+    description: `A referral${input.recipientName ? ` to ${input.recipientName}` : ''} could not include this information because the member’s sharing choices do not cover it.\nOffer the member the sharing form (ASCMI) from the member’s plan forms. The member may decline; the referral goes on with what may be shared.`,
+    assignee_id: ctx.user.id, member_id: input.memberId, episode_id: input.episodeId ?? null, type: 'follow_up', source: 'Referral out', source_key: `referral_consent:${input.memberId}:${[...input.categories].sort().join('+')}`,
+  });
+  return { taskId: task.id };
 }

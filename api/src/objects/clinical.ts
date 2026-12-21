@@ -782,7 +782,7 @@ defineObject({
     pick('closure_reason', 'Reason the loop closed', 'referral_loop_closure', { readOnly: true }), date('closed_on', 'Closed on', { readOnly: true }),
     pick('outcome', 'Outcome', 'referral_out_outcome'), date('outcome_date', 'Outcome date'), area('outcome_notes', 'Outcome notes'), date('first_service_on', 'First service received'),
     date('follow_up_date', 'Next follow-up'), user('follow_up_owner_id', 'Follow-up owner', { default: '$me' }), ref('follow_up_task_id', 'Follow-up task', 'task', { readOnly: true }), num('follow_up_count', 'Follow-ups made', { readOnly: true, default: 0 }),
-    ref('prior_referral_id', 'Earlier referral', 'referral_out'), ref('goal_id', 'Care plan goal', 'care_plan_goal'), pick('priority', 'Priority', 'priority', { default: 'normal' }),
+    ref('prior_referral_id', 'Earlier referral', 'referral_out'), ref('goal_id', 'Care plan goal', 'care_plan_goal'), ref('note_id', 'From note', 'note'), pick('priority', 'Priority', 'priority', { default: 'normal' }),
   ],
   sections: [
     { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'member_id', 'episode_id', 'service', 'service_detail', 'priority', 'organization_id', 'organization_name', 'contact_id', 'contact_name', 'contact_phone', 'reason', 'goal_id', 'prior_referral_id'] },

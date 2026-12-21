@@ -12,6 +12,7 @@ import { useMeta } from '../../../lib/meta';
 import { DateInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useRefreshClinical, useToday } from '../api';
 import { Blank, Facts, Loadable, MemberLink, PageHead, PickTag, useAsk, usePickLabel } from '../shared';
+import { NewReferralDrawer } from '../referrals/NewReferral';
 import { CompareDrawer, TemplateDrawer } from './Compare';
 import { ActionDrawer, GoalDrawer, ProgressModal, SignatureModal, TeamDrawer } from './Editors';
 import { OBJECTIVE_STATUS, overdue, removeRow, responsibleText, saveRow, usePlan, type ActionRow, type GoalRow, type PlanRow, type PlanView, type TeamRow } from './data';
@@ -127,6 +128,7 @@ function ActionLine({ action, view, run, onEdit }: { action: ActionRow; view: Pl
 }
 
 function GoalCard({ goal, index, siblings, view, run, onEdit, onProgress, onAddAction, onEditAction }: { goal: GoalRow; index: number; siblings: GoalRow[]; view: PlanView; run: Run; onEdit: (goal: GoalRow) => void; onProgress: (goal: GoalRow) => void; onAddAction: (goalId: string) => void; onEditAction: (action: ActionRow) => void }) {
+  const [referring, setReferring] = useState(false);
   const { can } = useMeta();
   const { modal } = App.useApp();
   const label = usePickLabel();
@@ -155,6 +157,8 @@ function GoalCard({ goal, index, siblings, view, run, onEdit, onProgress, onAddA
   }
   return (
     <article className="clp-goal" aria-label={`Goal: ${goal.goal}`}>
+      {/* A need found in the care plan: the referral starts here and stays linked to this goal. */}
+      {referring && <NewReferralDrawer open onClose={() => setReferring(false)} member={{ id: String(view.plan.member_id), name: String(view.plan._labels?.member_id ?? '') }} from={{ goalId: goal.id, episodeId: String(view.plan.episode_id ?? '') || null, reason: [goal.problem, goal.goal].filter(Boolean).join('\n') }} />}
       <header className="clp-goal-head">
         <div className="cl-grow">
           <Typography.Title level={5} className="clp-goal-title">{goal.goal}</Typography.Title>
@@ -167,6 +171,7 @@ function GoalCard({ goal, index, siblings, view, run, onEdit, onProgress, onAddA
         </div>
         <div className="clp-goal-actions">
           {canProgress && <Button size="small" icon={<RiseOutlined />} onClick={() => onProgress(goal)}>Record progress</Button>}
+          {can('referral_out.create') && !['met', 'discontinued'].includes(String(goal.status)) && <Button size="small" icon={<SendOutlined />} onClick={() => setReferring(true)}>Refer out</Button>}
           {view.can.edit && (
             <>
               <Tooltip title="Move up"><Button size="small" type="text" icon={<ArrowUpOutlined />} aria-label="Move this goal up" disabled={index === 0} onClick={() => move(-1)} /></Tooltip>

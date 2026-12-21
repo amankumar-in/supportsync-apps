@@ -7,14 +7,14 @@ import { formatDate, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { DateInput, PicklistInput } from '../../../platform/FieldInput';
-import { cPost, errorText, useClinicalSettings, useRefreshClinical, useToday } from '../api';
+import { cPost, errorText, useClinical, useClinicalSettings, useRefreshClinical, useToday } from '../api';
 import { Facts, LoadError, memberPath, PickTag, usePickLabel } from '../shared';
-import { LOOP_STATUSES, useReferral, type LoopEntry, type LoopStatus } from './data';
+import { LOOP_STATUSES, useReferral, type LoopEntry, type LoopStatus, type ReferralGuide } from './data';
 
 const day = (v: unknown) => (v ? String(v).slice(0, 10) : null);
 const isOpen = (r: RecordRow) => r.loop_status !== 'loop_closed' && !r.outcome;
 
-export function StatusDialog({ referral, preset, onClose }: { referral: RecordRow | null; preset?: LoopStatus | null; onClose: () => void }) {
+export function StatusDialog({ referral, preset, presetReason, onClose }: { referral: RecordRow | null; preset?: LoopStatus | null; presetReason?: string | null; onClose: () => void }) {
   const { picklist } = useMeta();
   const { message, modal } = App.useApp();
   const today = useToday();
@@ -25,7 +25,7 @@ export function StatusDialog({ referral, preset, onClose }: { referral: RecordRo
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (referral) { setStatus(preset ?? null); setOn(today); setReason(null); setNote(''); setError(null); } }, [referral, preset, today]);
+  useEffect(() => { if (referral) { setStatus(preset ?? null); setOn(today); setReason(presetReason ?? null); setNote(''); setError(null); } }, [referral, preset, presetReason, today]);
   if (!referral) return null;
   const history = (referral.status_history ?? []) as LoopEntry[];
   const last = history.at(-1);
@@ -135,11 +135,14 @@ export function ReferralDrawer({ id, onClose, onOpenOther, statusPreset, onPrese
   const refresh = useRefreshClinical();
   const query = useReferral(id);
   const [dialog, setDialog] = useState<'status' | 'outcome' | 'follow' | null>(null);
+  // From a suggestion: the status dialog opens with it chosen. Nothing is recorded until the person saves it.
+  const [suggested, setSuggested] = useState<{ status: LoopStatus; reason: string | null } | null>(null);
+  const guide = useClinical<ReferralGuide>(['referral-guide', id], id ? `/referrals-out/${id}/guide` : null);
   const referral = query.data && query.data.id === id ? query.data : null;
   const canEdit = can('referral_out.edit');
   // A card dropped on a board column opens the status dialog with that status chosen.
   useEffect(() => { if (statusPreset && referral) setDialog('status'); }, [statusPreset, referral]);
-  const closeDialog = () => { setDialog(null); onPresetUsed?.(); };
+  const closeDialog = () => { setDialog(null); setSuggested(null); onPresetUsed?.(); void guide.refetch(); };
 
   const reRefer = () => modal.confirm({
     title: 'Refer the member again?', content: 'A new referral to the same service and organization is created today, linked to this one. Nothing about the member is sent with it until you add it.', okText: 'Create the new referral',
@@ -179,6 +182,31 @@ export function ReferralDrawer({ id, onClose, onOpenOther, statusPreset, onPrese
           )}
           {referral.plan_tracked === true && !referral.authorization_decision_on && <Alert type="warning" showIcon title="Waiting for the plan’s authorization decision" description="The state’s referral statuses start after the plan decides. Add the decision date under “Edit details”." />}
           {referral.loop_status === 'loop_closed' && <Alert type="success" showIcon title={`Referral loop closed on ${formatDate(referral.closed_on)}`} description={label('referral_loop_closure', referral.closure_reason)} />}
+          {open && guide.data?.suggestion && canEdit && (
+            <Alert type="info" showIcon title={`Suggested status: ${label('referral_loop_status', guide.data.suggestion.status)}${guide.data.suggestion.closureReason ? `, ${label('referral_loop_closure', guide.data.suggestion.closureReason)}` : ''}`}
+              description={`${guide.data.suggestion.why} It stays a suggestion until you record it.`}
+              action={<Button size="small" onClick={() => { setSuggested({ status: guide.data!.suggestion!.status as LoopStatus, reason: guide.data!.suggestion!.closureReason ?? null }); setDialog('status'); }}>Record this status</Button>} />
+          )}
+          {(guide.data?.planDuties.length ?? 0) > 0 && (
+            <section aria-label="What to expect from the plan">
+              <Typography.Title level={5} className="clc-section-title">What to expect from the plan</Typography.Title>
+              <Typography.Paragraph type="secondary">From the state’s closed-loop referral guidance. These are the plan’s duties, shown so you know when to ask.</Typography.Paragraph>
+              <ul className="clc-duties">
+                {guide.data!.planDuties.map((d) => (
+                  <li key={d.key}>
+                    <Tag color={d.state === 'done' ? 'green' : d.state === 'late' ? 'red' : d.state === 'waiting' ? 'gold' : 'default'} variant="filled">{d.state === 'done' ? 'Done' : d.state === 'late' ? 'Late: ask the plan' : d.state === 'waiting' ? 'Waiting' : 'Later'}</Tag>
+                    <span><strong>{d.label}</strong>{d.due && (d.state === 'waiting' || d.state === 'late') ? ` by ${formatDate(d.due)}` : ''}<br /><Typography.Text type="secondary">{d.note}</Typography.Text></span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {open && (guide.data?.unknown.length ?? 0) > 0 && (
+            <section aria-label="Still unknown">
+              <Typography.Title level={5} className="clc-section-title">Still unknown</Typography.Title>
+              <ul className="clc-unknown">{guide.data!.unknown.map((u) => <li key={u}>{u}</li>)}</ul>
+            </section>
+          )}
           <Facts columns={2} items={[
             { label: 'Service', value: [label('referral_out_service', referral.service), referral.service_detail].filter(Boolean).join(': ') },
             { label: 'Referred to', value: referral.organization_name as string },
@@ -214,7 +242,7 @@ export function ReferralDrawer({ id, onClose, onOpenOther, statusPreset, onPrese
           {Boolean(referral.outcome_notes) && <div><Typography.Title level={5} className="clc-section-title">Follow-up and outcome notes</Typography.Title><div className="cl-pre">{String(referral.outcome_notes)}</div></div>}
         </div>
       )}
-      <StatusDialog referral={dialog === 'status' ? referral : null} preset={statusPreset} onClose={closeDialog} />
+      <StatusDialog referral={dialog === 'status' ? referral : null} preset={suggested?.status ?? statusPreset} presetReason={suggested?.reason} onClose={closeDialog} />
       <OutcomeDialog referral={dialog === 'outcome' ? referral : null} onClose={closeDialog} />
       <FollowUpDialog referral={dialog === 'follow' ? referral : null} onClose={closeDialog} />
     </Drawer>

@@ -1,6 +1,6 @@
 // New referral out in guided steps. When information about the member goes with it, the sharing check runs
 // while the form is filled in, and the server runs it again and logs the disclosure when the referral is saved.
-import { Alert, App, Button, Checkbox, Drawer, Form, Input, Select, Steps, Switch, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Drawer, Form, Input, Select, Space, Steps, Switch, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -19,7 +19,8 @@ interface Draft {
 }
 const STEPS = ['Member and service', 'Where', 'What is sent', 'Follow-up', 'Review'];
 
-export function NewReferralDrawer({ open, onClose, member, onCreated }: { open: boolean; onClose: () => void; member?: { id: string; name: string } | null; onCreated?: (referral: RecordRow) => void }) {
+/** `from` carries where the need was found: a care plan goal or a note. The referral keeps the link. */
+export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { open: boolean; onClose: () => void; member?: { id: string; name: string } | null; from?: { goalId?: string | null; noteId?: string | null; episodeId?: string | null; reason?: string | null } | null; onCreated?: (referral: RecordRow) => void }) {
   const { meta, picklist, personName } = useMeta();
   const { message } = App.useApp();
   const label = usePickLabel();
@@ -27,13 +28,14 @@ export function NewReferralDrawer({ open, onClose, member, onCreated }: { open: 
   const refresh = useRefreshClinical();
   const settings = useClinicalSettings();
   const blank = (): Draft => ({
-    member_id: member?.id ?? null, episode_id: null, service: null, service_detail: '', priority: 'normal', reason: '', organization_id: null, organization_name: '', contact_name: '', contact_phone: '',
+    member_id: member?.id ?? null, episode_id: from?.episodeId ?? null, service: null, service_detail: '', priority: 'normal', reason: from?.reason ?? '', organization_id: null, organization_name: '', contact_name: '', contact_phone: '',
     what_was_sent: '', shared: [], consent_basis: null, route: null, sent_on: today, follow_up_date: null, follow_up_owner_id: meta.user.id, plan_tracked: false, authorization_decision_on: null, plan_denied: false,
   });
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<Draft>(blank);
   const [memberName, setMemberName] = useState(member?.name ?? '');
   const [check, setCheck] = useState<ShareCheck | null>(null);
+  const [asking, setAsking] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const episodes = useMemberEpisodes(draft.member_id ?? undefined);
@@ -58,6 +60,17 @@ export function NewReferralDrawer({ open, onClose, member, onCreated }: { open: 
 
   const followDays = settings.data?.settings.referralFollowUpDays;
   const blockedKinds = check ? check.decisions.filter((d) => !d.allowed) : [];
+  // A task to offer the member the sharing form. The blocked kinds are unticked so the referral can go on meanwhile.
+  const askMember = async () => {
+    if (!draft.member_id) return;
+    setAsking(true);
+    try {
+      await cPost('/referrals-out/consent-task', { memberId: draft.member_id, episodeId: draft.episode_id, categories: blockedKinds.map((d) => d.category), recipientName: draft.organization_name.trim() || null });
+      set({ shared: draft.shared.filter((k) => !blockedKinds.some((d) => d.category === k)) });
+      message.success('A task was made to ask the member. Offer the sharing form from the member’s plan forms.');
+    } catch (e) { message.error(errorText(e)); }
+    finally { setAsking(false); }
+  };
   const validate = (at: number): string[] => {
     const out: string[] = [];
     if (at === 0) {
@@ -93,7 +106,7 @@ export function NewReferralDrawer({ open, onClose, member, onCreated }: { open: 
         what_was_sent: draft.what_was_sent.trim() || null, route: draft.route, sent_on: draft.sent_on, ...(draft.consent_basis ? { consent_basis: draft.consent_basis } : {}),
         ...(draft.follow_up_date ? { follow_up_date: draft.follow_up_date } : {}), follow_up_owner_id: draft.follow_up_owner_id, plan_tracked: draft.plan_tracked,
         authorization_decision_on: draft.plan_tracked ? draft.authorization_decision_on : null, plan_denied: draft.plan_tracked ? draft.plan_denied : false,
-        ...(draft.shared.length ? { shared_categories: draft.shared } : {}),
+        ...(draft.shared.length ? { shared_categories: draft.shared } : {}), ...(from?.goalId ? { goal_id: from.goalId } : {}), ...(from?.noteId ? { note_id: from.noteId } : {}),
       });
       message.success(`Referral ${result.referral.number ?? ''} created${draft.shared.length ? ' and the disclosure was logged' : ''}`);
       refresh(); onClose(); onCreated?.(result.referral);
@@ -145,6 +158,14 @@ export function NewReferralDrawer({ open, onClose, member, onCreated }: { open: 
                 <Checkbox.Group className="clc-category-grid" value={draft.shared} onChange={(v) => set({ shared: v as string[] })} options={(picklist('disclosure_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
               </Form.Item>
               {check && <div className="ss-gap-bottom"><Typography.Text strong>Consent check</Typography.Text><ShareDecisions check={check} /></div>}
+              {blockedKinds.length > 0 && (
+                <Alert className="ss-gap-bottom" type="warning" showIcon title="Part of this needs the member’s permission"
+                  description="The referral can still go with what may be shared. Missing permission limits sharing only; it never stops the referral or the member’s care."
+                  action={<Space orientation="vertical">
+                    <Button size="small" onClick={() => set({ shared: draft.shared.filter((k) => !blockedKinds.some((d) => d.category === k)) })}>Send without it</Button>
+                    <Button size="small" loading={asking} onClick={() => void askMember()}>Ask the member for permission</Button>
+                  </Space>} />
+              )}
               {check?.allowed && <Alert className="ss-gap-bottom" type="success" showIcon title="This can be sent" description="When you create the referral the disclosure is added to the member’s disclosure log." />}
               <div className="clc-form-grid">
                 <Form.Item label="Basis for sharing" required={!draft.shared.length} htmlFor="clc-ref-basis" extra={draft.shared.length ? 'Leave empty to use the basis found by the consent check.' : undefined}>
