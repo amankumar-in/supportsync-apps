@@ -8,7 +8,7 @@ import { errorText, fetchEvents, type EventsParams } from '../api';
 import { cx } from '../dyncss';
 import { addDays, dayName, dayNumber, dayOf, instantAt, monthName, timeRange, today as todayIn, yearOf, type Day } from '../time';
 import type { CalEvent, Holiday } from '../types';
-import { chipDetail, eventClasses, eventLabel, type LookContext } from './appearance';
+import { chipDetail, eventClasses, eventLabel, type LookContext, entryProps } from './appearance';
 
 const PAGE_DAYS = 31;
 
@@ -98,7 +98,7 @@ export function ScheduleView({ start, params, look, onOpen, onDayClick, onCreate
                   <div key={h.id} className="cal-sv-row cal-sv-holiday"><span className="cal-sv-time">All day</span><span className="cal-sv-title">{h.title}{h.closed ? ' (closed)' : ''}</span></div>
                 ))}
                 {events.map((e) => (
-                  <button type="button" key={`${day}-${e.instance_id}`} className={cx('cal-sv-row', eventClasses(e, look))} onClick={() => onOpen(e)} aria-label={eventLabel(e, look)}>
+                  <button type="button" key={`${day}-${e.instance_id}`} className={cx('cal-sv-row', eventClasses(e, look))} onClick={() => onOpen(e)} aria-label={eventLabel(e, look)} {...entryProps(e, look)}>
                     <span className="cal-mv-dot" aria-hidden />
                     <span className="cal-sv-time">{e.all_day || (dayOf(e.start_at, tz) !== day && dayOf(new Date(new Date(e.end_at).getTime() - 1), tz) !== day) ? 'All day' : timeRange(e.start_at, e.end_at, tz, format)}</span>
                     <span className="cal-sv-title">

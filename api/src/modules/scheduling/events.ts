@@ -184,7 +184,7 @@ export function findOccurrence(master: EventRow, key: string, agencyTz: string):
 
 // ---------- What a viewer gets ----------
 
-export interface Labels { users: Map<string, string>; members: Map<string, string>; types: Map<string, { name: string; color: string | null }>; sites: Map<string, string>; resources: Map<string, string>; programs: Map<string, string> }
+export interface Labels { users: Map<string, string>; members: Map<string, string>; phones: Map<string, string[]>; types: Map<string, { name: string; color: string | null }>; sites: Map<string, string>; resources: Map<string, string>; programs: Map<string, string> }
 
 export async function loadLabels(agencyId: string, rows: EventRow[], extraUsers: string[] = []): Promise<Labels> {
   const users = new Set<string>(extraUsers); const members = new Set<string>(); const types = new Set<string>(); const sites = new Set<string>(); const resources = new Set<string>(); const programs = new Set<string>();
@@ -203,14 +203,14 @@ export async function loadLabels(agencyId: string, rows: EventRow[], extraUsers:
   const uuids = (set: Set<string>) => [...set].filter((v) => /^[0-9a-f-]{36}$/i.test(v));
   const [u, m, t, s, r, p] = await Promise.all([
     users.size ? query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...users]]) : [],
-    members.size ? query<{ id: string; name: string }>(`select id, coalesce(nullif(preferred_name, ''), first_name) || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(members)]) : [],
+    members.size ? query<{ id: string; name: string; phone: string | null; phone_alt: string | null }>(`select id, coalesce(nullif(preferred_name, ''), first_name) || ' ' || last_name as name, phone, phone_alt from o_member where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(members)]) : [],
     types.size ? query<{ id: string; name: string; color: string | null }>(`select id, name, color from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(types)]) : [],
     sites.size ? query<{ id: string; name: string }>(`select id, name from o_site where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(sites)]) : [],
     resources.size ? query<{ id: string; name: string }>(`select id, name from o_schedule_resource where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(resources)]) : [],
     programs.size ? query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(programs)]) : [],
   ]);
   return {
-    users: new Map(u.map((x) => [x.id, x.name])), members: new Map(m.map((x) => [x.id, x.name])), types: new Map(t.map((x) => [x.id, { name: x.name, color: x.color }])),
+    users: new Map(u.map((x) => [x.id, x.name])), members: new Map(m.map((x) => [x.id, x.name])), phones: new Map(m.map((x) => [x.id, [x.phone, x.phone_alt].filter((v): v is string => Boolean(v))])), types: new Map(t.map((x) => [x.id, { name: x.name, color: x.color }])),
     sites: new Map(s.map((x) => [x.id, x.name])), resources: new Map(r.map((x) => [x.id, x.name])), programs: new Map(p.map((x) => [x.id, x.name])),
   };
 }
@@ -253,7 +253,7 @@ export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labe
   const memberName = (id: string) => (seeMembers ? labels.members.get(id) ?? null : null);
   out._labels = {
     staff_id: row.staff_id ? labels.users.get(row.staff_id) ?? null : null, organizer_id: row.organizer_id ? labels.users.get(row.organizer_id) ?? null : null,
-    member_id: row.member_id ? memberName(row.member_id) : null, appointment_type_id: type?.name ?? null, site_id: row.site_id ? labels.sites.get(row.site_id) ?? null : null,
+    member_id: row.member_id ? memberName(row.member_id) : null, member_phones: row.member_id && seeMembers && ctx.can('member.view') ? labels.phones.get(row.member_id) ?? [] : [], appointment_type_id: type?.name ?? null, site_id: row.site_id ? labels.sites.get(row.site_id) ?? null : null,
     room_id: row.room_id ? labels.resources.get(row.room_id) ?? null : null, program_id: row.program_id ? labels.programs.get(row.program_id) ?? null : null, calendar_id: calendar?.name ?? null,
     resources: Object.fromEntries((row.resource_ids ?? []).map((id) => [id, labels.resources.get(id) ?? null])),
     members: Object.fromEntries([...(row.member_ids ?? []), ...(row.roster ?? []).map((e) => e.member_id)].map((id) => [id, memberName(id)])),

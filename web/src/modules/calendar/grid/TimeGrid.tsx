@@ -13,7 +13,7 @@ import { cv, cx } from '../dyncss';
 import { StaffAvatar } from '../shared';
 import { addDays, clock, dayName, dayNumber, dayOf, diffDays, instantAt, minuteOf, minutesBetween, today as todayIn, weekNumber, zoneLabel, type Day } from '../time';
 import type { CalEvent, Holiday, Resource, StaffInfo, WorkingBlock } from '../types';
-import { chipDetail, chipTime, eventClasses, eventLabel, type LookContext } from './appearance';
+import { chipDetail, chipTime, eventClasses, eventLabel, type LookContext, entryProps } from './appearance';
 import { clamp, layoutColumnCapped, packBanners, snap, snapDown } from './layout';
 
 export interface GridColumn {
@@ -466,7 +466,7 @@ export function TimeGrid(props: Props) {
             const draggable = canDrag(e);
             return (
               <div
-                key={e.instance_id} role="button" tabIndex={0} aria-label={eventLabel(e, look)}
+                key={e.instance_id} role="button" tabIndex={0} aria-label={eventLabel(e, look)} {...entryProps(e, look)}
                 className={cx('cal-banner', eventClasses(e, look), cv.col(first + 1), cv.span(last - first + 1), cv.row(b.row + 1), b.startsBefore && 'starts-before', b.endsAfter && 'ends-after', moving && 'is-moving', draggable && 'is-draggable')}
                 onPointerDown={(ev) => { if (draggable) begin(ev, { kind: 'banner', event: e, fromDay: bannerDayAt(ev.clientX), toDay: bannerDayAt(ev.clientX), moved: false }); }}
                 onClick={() => { if (!draggable) onOpen(e); }}
@@ -517,7 +517,7 @@ export function TimeGrid(props: Props) {
                     const detail = chipDetail(e);
                     return (
                       <div
-                        key={`${e.instance_id}-${colIndex}`} id={`ev-${e.instance_id}`} role="button" tabIndex={0} aria-label={eventLabel(e, look)} data-ev={e.instance_id}
+                        key={`${e.instance_id}-${colIndex}`} id={`ev-${e.instance_id}`} role="button" tabIndex={0} aria-label={eventLabel(e, look)} {...entryProps(e, look)} data-ev={e.instance_id}
                         className={cx('cal-ev', eventClasses(e, look), cv.top(p.start), cv.dur(length), cv.left(p.left), cv.width(p.width), cv.z(p.lane + 1), short && 'is-short', pixels < 60 && 'is-oneline', moving && !drag.copy && 'is-moving', draggable && 'is-draggable', p.clippedStart && 'clip-start', p.clippedEnd && 'clip-end')}
                         onPointerDown={(ev) => {
                           if (!draggable) return;
@@ -545,7 +545,7 @@ export function TimeGrid(props: Props) {
                     <Popover key={`more-${o.start}`} trigger="click" placement="right" classNames={{ root: 'cal-mv-more-pop' }} content={(
                       <div className="cal-mv-daylist">
                         {o.items.map((e) => (
-                          <button type="button" key={e.instance_id} className={cx('cal-yv-item', eventClasses(e, look))} onClick={() => onOpen(e)} aria-label={eventLabel(e, look)}>
+                          <button type="button" key={e.instance_id} className={cx('cal-yv-item', eventClasses(e, look))} onClick={() => onOpen(e)} aria-label={eventLabel(e, look)} {...entryProps(e, look)}>
                             <span className="cal-mv-dot" aria-hidden /><span className="cal-yv-time">{clock(minuteOf(e.start_at, tz), format, true)}</span><span className="cal-yv-title">{e.title || '(No title)'}</span>
                           </button>
                         ))}

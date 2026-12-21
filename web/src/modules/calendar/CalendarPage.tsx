@@ -3,15 +3,17 @@
 // Everything the person chooses (view, calendars, colors, filters, zoom) is saved to their settings.
 import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined, ScheduleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { MenuProps } from 'antd';
 import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Result, Segmented, Select, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { useCalActions } from './actions';
-import { BOOT_KEY, cal, errorText, searchEvents, useBootstrap, useCalContext, useEvents, useRefreshCalendar, useSaveFilters, useSaveSettings, type EventsParams } from './api';
+import { BOOT_KEY, cal, errorText, fetchEvent, searchEvents, useBootstrap, useCalContext, useEvents, useRefreshCalendar, useSaveFilters, useSaveSettings, type EventsParams } from './api';
 import { cv, cx } from './dyncss';
-import { eventClasses, eventLabel, type LookContext } from './grid/appearance';
+import { entryProps, eventClasses, eventLabel, type LookContext } from './grid/appearance';
+import { useEventActions, useReschedule } from './frontdesk/common';
 import { MonthView } from './grid/MonthView';
 import { ScheduleView } from './grid/ScheduleView';
 import { TimeGrid, type ColumnMode, type CreateRequest, type GridColumn, type QuickAnchor } from './grid/TimeGrid';
@@ -188,6 +190,11 @@ function Calendar() {
   // ----- Moving -----
   const onMove = useCallback((event: CalEvent, change: Record<string, unknown>, copy: boolean) => { void actions.moveEvent(event, change, { copy }); }, [actions]);
   const [focused, setFocused] = useState<CalEvent | null>(null);
+  // Right-click on an entry: the same actions as its details, each only for a person allowed to take it.
+  const reschedule = useReschedule();
+  const entryActions = useEventActions({ onReschedule: reschedule.open });
+  const [menuFor, setMenuFor] = useState<CalEvent | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const openEvent = useCallback((event: CalEvent) => {
     setQuick(null);
     if (event.kind === 'task' && event.task_id) { navigate(`/o/task/${event.task_id}`); return; }
@@ -244,6 +251,15 @@ function Calendar() {
         case 'z': e.preventDefault(); void actions.undoLast(); break;
         case '?': e.preventDefault(); setShortcutsOpen(true); break;
         case 'e': if (focused) { e.preventDefault(); openEvent(focused); } break;
+        // Status of the selected appointment, by keyboard: Shift with the first letter of the step.
+        case 'F': case 'I': case 'B': case 'D': case 'N': {
+          if (!focused) break;
+          const wanted = { F: 'confirm', I: 'check_in', B: 'start', D: 'complete', N: 'no_show' }[k]!;
+          const { primary, more } = entryActions(focused);
+          const step = [primary, ...more].find((a) => a?.key === wanted);
+          if (step) { e.preventDefault(); step.onClick(); } else void message.info('That step is not available for this entry right now.');
+          break;
+        }
         case 'Delete': case 'Backspace': if (focused && focused.can_edit) { e.preventDefault(); void actions.deleteEvent(focused); } break;
         case 'Escape': setQuick(null); break;
         default: break;
@@ -313,6 +329,32 @@ function Calendar() {
         ) : null}
       />
     );
+  })();
+
+  const onEntryMenu = (ev: React.MouseEvent) => {
+    const id = (ev.target as HTMLElement).closest<HTMLElement>('[data-entry]')?.dataset.entry;
+    // Tasks shown on the calendar have their own screen; the menu is for calendar entries.
+    if (!id || id.startsWith('task_')) { setMenuFor(null); setMenuOpen(false); return; }
+    const known = [...shownEvents, ...(searchResults.data?.events ?? [])].find((x) => x.instance_id === id);
+    setMenuOpen(true);
+    if (known) setMenuFor(known);
+    // The schedule list keeps its own entries: fetch the one that was clicked.
+    else { setMenuFor(null); void fetchEvent(id).then((r) => setMenuFor(r.event), () => setMenuOpen(false)); }
+  };
+  const contextItems: MenuProps['items'] = (() => {
+    if (!menuFor) return [{ key: 'loading', label: 'Loading…', disabled: true }];
+    const { primary, more } = entryActions(menuFor);
+    const all = [primary, ...more].filter((a): a is NonNullable<typeof a> => Boolean(a));
+    const statusKeys = ['approve', 'confirm', 'check_in', 'start', 'complete', 'no_show', 'reopen'];
+    const status = all.filter((a) => statusKeys.includes(a.key));
+    const rest = all.filter((a) => !statusKeys.includes(a.key));
+    const item = (a: (typeof all)[number]) => ({ key: a.key, label: a.label, icon: a.icon, danger: a.danger, onClick: a.onClick });
+    return [
+      { key: 'title', type: 'group' as const, label: menuFor.access === 'busy' ? 'Busy' : menuFor.title || '(No title)' },
+      ...(status.length ? [{ key: 'status', label: 'Change status', children: status.map(item) }] : []),
+      ...rest.filter((a) => a.key !== 'edit').map(item),
+      ...(rest.some((a) => a.key === 'edit') ? [{ key: 'move', label: 'Move to another staff member or room', onClick: () => host.editEvent(menuFor.instance_id) }, item(rest.find((a) => a.key === 'edit')!)] : []),
+    ];
   })();
 
   const rail = <Rail date={date} rangeFirst={range.days[0] ?? range.first} rangeLast={range.days[range.days.length - 1] ?? range.last} listed={listed} visibleIds={visible} onPick={(d) => { go(view === 'year' ? 'day' : view, d); setRailDrawer(false); }} onCreate={(k) => { setRailDrawer(false); createAt(k); }} onFindTime={() => { setRailDrawer(false); host.newEntry({ kind: 'event', start_at: instantAt(date, 9 * 60, tz).toISOString(), end_at: instantAt(date, 10 * 60, tz).toISOString(), _tab: 'find' } as never); }} />;
@@ -408,7 +450,11 @@ function Calendar() {
       <div className="cal-main">
         {!phone && railOpen && rail}
         <main className={cx('cal-view', `cal-view-${view}`, loading && 'is-loading')} aria-busy={loading} aria-label={`${VIEW_LABELS[view]} view, ${title}`}>
-          {loading ? <div className="cal-view-loading"><Skeleton active paragraph={{ rows: 10 }} /></div> : grid}
+          <Dropdown trigger={['contextMenu']} open={menuOpen} onOpenChange={(open) => { if (!open) setMenuOpen(false); }} menu={{ items: contextItems, onClick: () => setMenuOpen(false) }}>
+            <div className="cal-view-body" onContextMenuCapture={onEntryMenu}>
+              {loading ? <div className="cal-view-loading"><Skeleton active paragraph={{ rows: 10 }} /></div> : grid}
+            </div>
+          </Dropdown>
         </main>
       </div>
 
@@ -426,6 +472,7 @@ function Calendar() {
       <Modal open={Boolean(holiday)} onCancel={() => setHoliday(null)} title={holiday?.title} footer={can('agency_holiday.edit') ? <Button onClick={() => navigate(`/o/agency_holiday/${holiday?.holiday_id}`)}>Open holiday</Button> : null} width={380} destroyOnHidden>
         {holiday && <Typography.Paragraph>{holiday.start_date === holiday.end_date ? longDate(holiday.start_date) : `${shortDate(holiday.start_date)} – ${shortDate(holiday.end_date, true)}`}. {holiday.closed ? 'The agency is closed: these dates are skipped by repeating appointments that skip holidays, and online booking is not offered.' : 'The agency is open.'}</Typography.Paragraph>}
       </Modal>
+      {reschedule.dialog}
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} enabled={settings.keyboard_shortcuts} onToggle={(on) => void saveSettings({ keyboard_shortcuts: on })} />
       {trashOpen && <TrashDialog onClose={() => setTrashOpen(false)} look={look} />}
       {columnsOpen && <ColumnsDialog mode={mode === 'rooms' ? 'rooms' : 'staff'} value={mode === 'rooms' ? roomColumns : staffColumns} onClose={() => setColumnsOpen(false)} onSave={(ids) => { void saveFilters(mode === 'rooms' ? { room_columns: ids } : { staff_columns: ids }); setColumnsOpen(false); }} />}
@@ -448,7 +495,7 @@ function SearchResults({ results, total, loading, error, look, term, onOpen }: {
         return (
           <div key={e.instance_id} role="listitem">
             {head}
-            <button type="button" className={cx('cal-sv-row', eventClasses(e, look))} onClick={() => onOpen(e)} aria-label={eventLabel(e, look)}>
+            <button type="button" className={cx('cal-sv-row', eventClasses(e, look))} onClick={() => onOpen(e)} aria-label={eventLabel(e, look)} {...entryProps(e, look)}>
               <span className="cal-mv-dot" aria-hidden />
               <span className="cal-sv-time">{e.all_day ? 'All day' : timeRange(e.start_at, e.end_at, look.tz, look.format)}</span>
               <span className="cal-sv-title">{e.title || '(No title)'}{e._labels?.member_id && <Typography.Text type="secondary"> · {e._labels.member_id}</Typography.Text>}{e._labels?.staff_id && <Typography.Text type="secondary"> · {e._labels.staff_id}</Typography.Text>}</span>
@@ -491,7 +538,8 @@ function Legend() {
 
 // ----- Keyboard shortcuts -----
 const SHORTCUTS: Array<[string, string]> = [
-  ['C', 'Create an entry'], ['E', 'Open the selected entry'], ['Delete', 'Delete the selected entry'], ['Z', 'Undo the last change'],
+  ['C', 'Create an entry'], ['E', 'Open the selected entry'], ['Delete', 'Delete the selected entry'], ['Right-click', 'Actions for an entry'],
+  ['Shift+F', 'Mark the selected appointment confirmed'], ['Shift+I', 'Check in'], ['Shift+B', 'Begin the session'], ['Shift+D', 'Complete (done)'], ['Shift+N', 'No-show'], ['Z', 'Undo the last change'],
   ['T', 'Go to today'], ['J or N', 'Next period'], ['K or P', 'Previous period'], ['G', 'Go to a date'], ['/', 'Search'], ['S', 'Settings'], ['R', 'Refresh'],
   ['1 or D', 'Day view'], ['2 or W', 'Week view'], ['3 or M', 'Month view'], ['4 or X', 'Custom view'], ['5 or A', 'Schedule view'], ['6 or Y', 'Year view'],
   ['?', 'This list'], ['Esc', 'Close a box or cancel a drag'], ['Ctrl+S or Cmd+S', 'Save in the editor'], ['Alt while dragging', 'Copy instead of move'],

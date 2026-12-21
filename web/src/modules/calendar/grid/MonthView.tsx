@@ -9,7 +9,7 @@ import { canDrag } from '../actions';
 import { cv, cx } from '../dyncss';
 import { addDays, clock, dayName, dayNumber, dayOf, diffDays, instantAt, longDate, minuteOf, minutesBetween, monthName, today as todayIn, weekNumber, weekdayName, type Day } from '../time';
 import type { CalEvent, Holiday } from '../types';
-import { eventClasses, eventLabel, type LookContext } from './appearance';
+import { eventClasses, eventLabel, type LookContext, entryProps } from './appearance';
 import { packBanners, visibleBanners } from './layout';
 
 type Item = { kind: 'event'; event: CalEvent } | { kind: 'holiday'; holiday: Holiday };
@@ -140,7 +140,7 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
     const bar = multi || e.all_day;
     return (
       <div
-        key={key} role="button" tabIndex={0} aria-label={eventLabel(e, look)}
+        key={key} role="button" tabIndex={0} aria-label={eventLabel(e, look)} {...entryProps(e, look)}
         className={cx('cal-mv-chip', bar ? 'cal-mv-bar' : 'cal-mv-dotted', eventClasses(e, look), extraClass, draggable && 'is-draggable', drag !== null && drag.event.instance_id === e.instance_id && drag.moved && 'is-moving')}
         onPointerDown={(ev) => { if (!draggable || ev.button !== 0) return; ev.stopPropagation(); start.current = { x: ev.clientX, y: ev.clientY }; const from = span(item)[0]; setDrag({ event: e, from, to: from, moved: false }); }}
         onClick={(ev) => { ev.stopPropagation(); if (!draggable) onOpen(e); }}

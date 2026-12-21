@@ -12,7 +12,7 @@ export interface Attendee {
 }
 export interface RosterEntry { member_id: string; status: 'enrolled' | 'waitlisted' | 'removed'; attendance?: string | null; attendance_note?: string; note_id?: string; added_at?: string }
 export interface EventLabels {
-  staff_id?: string | null; organizer_id?: string | null; member_id?: string | null; appointment_type_id?: string | null; site_id?: string | null; room_id?: string | null;
+  staff_id?: string | null; organizer_id?: string | null; member_id?: string | null; member_phones?: string[]; appointment_type_id?: string | null; site_id?: string | null; room_id?: string | null;
   program_id?: string | null; calendar_id?: string | null; resources?: Record<string, string>; members?: Record<string, string | null>; users?: Record<string, string>;
 }
 

@@ -1,3 +1,4 @@
+import { formatPhone } from '../../../lib/format';
 // How an entry looks on the calendar: its color, the state classes and the words a screen reader hears.
 import { htmlToText } from '../../../lib/richtext';
 import { cv, cx } from '../dyncss';
@@ -96,3 +97,10 @@ export function chipDetail(event: CalEvent): string | null {
 
 export const chipTime = (event: CalEvent, tz: string, format: TimeFormat) => timeRange(event.start_at, event.end_at, tz, format);
 export const descriptionText = (event: CalEvent) => htmlToText(event.description ?? '');
+
+/** What every drawn entry carries: its id (for the right-click menu) and the text shown on hover, which includes the
+ *  member's phone numbers for people allowed to see them. */
+export function entryProps(event: CalEvent, ctx: LookContext): { 'data-entry': string; title: string } {
+  const phones = event.access === 'details' ? event._labels?.member_phones ?? [] : [];
+  return { 'data-entry': event.instance_id, title: [eventLabel(event, ctx), ...(phones.length ? [`Phone: ${phones.map((p) => formatPhone(p)).join(', ')}`] : [])].join('\n') };
+}

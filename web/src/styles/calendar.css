@@ -63,6 +63,8 @@
 .cal-banner-alert.ant-alert { border-radius: 0; border-inline: 0; border-top: 0; flex: none; }
 .cal-main { display: flex; flex: 1; min-height: 0; }
 .cal-view { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+/* Holds the view so a right-click on any entry opens its menu; lays out exactly as the view itself did. */
+.cal-view-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
 .cal-view-loading { padding: 24px; }
 .cal-empty.ant-empty { margin: auto; padding: 48px 16px; }
 .cal-fab.ant-btn { position: fixed; right: 18px; bottom: 22px; width: 56px; height: 56px; font-size: 26px; box-shadow: var(--ant-box-shadow); z-index: 20; }
