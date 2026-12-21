@@ -612,7 +612,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const { line } = await signedNote(m.member.id);
     const claim = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
     await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true });
-    await store.saveBillingSettings(approver, { edi: { usageIndicator: 'T' } });
+    await store.saveBillingSettings(approver, { edi: { usageIndicator: 'T' } } as never);
     ctx.agency.settings = approver.agency.settings;
     try {
       const testBatch = await claims.createBatch(approver, { claimIds: [claim.id] });
@@ -623,7 +623,7 @@ describe.skipIf(!url)('billing with a database', () => {
       const [sub] = await sql(`select status from o_claim_submission where batch_record_id = $1`, [testBatch.id]);
       expect(sub!.status).toBe('test');
     } finally {
-      await store.saveBillingSettings(approver, { edi: { usageIndicator: 'P' } });
+      await store.saveBillingSettings(approver, { edi: { usageIndicator: 'P' } } as never);
       ctx.agency.settings = approver.agency.settings;
     }
     const prod = await claims.createBatch(approver, { claimIds: [claim.id] });
