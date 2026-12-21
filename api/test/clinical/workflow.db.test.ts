@@ -364,14 +364,17 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
   });
 
   describe('consents and disclosures', () => {
+    // The scanned signed form a paper consent is recorded with.
+    let scanId = '';
+    beforeAll(async () => { scanId = (await db.query<{ id: string }>(`insert into o_document (agency_id, name) values ($1, 'ZZTEST signed ASCMI scan.pdf') returning id`, [admin.agency.id]))[0]!.id; });
     const ascmi = (extra: Record<string, unknown> = {}) => ({
       member_id: member.id, type: 'ascmi_ab133', criteria: { managed_care: true, bh_services: false, ji_prerelease: false }, choices: { SUD_PART2: 'Yes', HOUSING: 'No / Does not apply to me' },
-      contact_choice: 'Text only', contact_phone: '8055550142', signers: ['member'], determined_by: manager.user.id, method: 'written', document_ref: 'ZZTEST scanned ASCMI', signed_on: daysAgo(10), ...extra,
+      contact_choice: 'Text only', contact_phone: '8055550142', signers: ['member'], determined_by: manager.user.id, method: 'written', document_id: scanId, signed_on: daysAgo(10), ...extra,
     });
 
     it('a consent is recorded as signed only with proof: a completed signature request, or where the paper copy is kept', async () => {
       expect((await error(() => consents.recordConsent(manager, ascmi({ method: 'electronic', document_ref: null })))).message).toMatch(/signer’s own session/);
-      expect((await error(() => consents.recordConsent(manager, ascmi({ method: 'written', document_ref: null })))).message).toMatch(/paper copy/);
+      expect((await error(() => consents.recordConsent(manager, ascmi({ method: 'written', document_id: null, document_ref: 'In the cabinet' })))).message).toMatch(/Upload the scanned signed form/);
     });
 
     it('with no form on file, nothing is blocked but Part 2 information may not be shared', async () => {
@@ -452,7 +455,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('a release of information needs a recipient, kinds of information and an end', async () => {
-      const base = { member_id: member.id, type: 'release_of_information', method: 'written', document_ref: 'ZZTEST scanned release', signed_on: daysAgo(1), signers: ['member'] };
+      const base = { member_id: member.id, type: 'release_of_information', method: 'written', document_id: scanId, signed_on: daysAgo(1), signers: ['member'] };
       expect((await error(() => consents.recordConsent(manager, base))).message).toMatch(/kinds of information/);
       expect((await error(() => consents.recordConsent(manager, { ...base, categories: ['mental_health'], recipient_name: 'Zztest School' }))).message).toMatch(/end date or an event/);
       const { consent } = await consents.recordConsent(manager, { ...base, categories: ['minor_consent_service'], recipient_name: 'Zztest School', expires_on: rules.addDays(today, 90) });

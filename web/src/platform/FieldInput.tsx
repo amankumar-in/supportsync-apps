@@ -1,6 +1,7 @@
-import { DatePicker, Input, InputNumber, Select, Switch, TimePicker } from 'antd';
+import { Button, DatePicker, Input, InputNumber, Select, Switch, TimePicker } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import dayjs from 'dayjs';
+import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
+import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
@@ -9,6 +10,11 @@ import type { FieldDef, Filter } from '../lib/types';
 interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean }
 
 export function DateInput({ value, onChange, id, disabled, showTime }: InputProps<string> & { showTime?: boolean }) {
+  const { meta } = useMeta();
+  const tz = meta.agency.timezone;
+  // Shown and saved in the agency's time zone, like every list; "Now" and "Today" are the agency's too.
+  const shown = value ? (showTime ? toAgencyWall(value, tz) : dayjs(value)) : null;
+  const pick = (date: Dayjs | null) => onChange?.(date ? (showTime ? fromAgencyWall(date, tz) : date.format('YYYY-MM-DD')) : null);
   return (
     <DatePicker
       id={id}
@@ -16,8 +22,11 @@ export function DateInput({ value, onChange, id, disabled, showTime }: InputProp
       className="ss-full"
       showTime={showTime ? { format: 'h:mm A', minuteStep: 5, use12Hours: true } : false}
       format={showTime ? 'MMM D, YYYY h:mm A' : { format: 'MM/DD/YYYY', type: 'mask' }}
-      value={value ? dayjs(value) : null}
-      onChange={(date) => onChange?.(date ? (showTime ? date.toISOString() : date.format('YYYY-MM-DD')) : null)}
+      value={shown}
+      showNow={false}
+      showToday={false}
+      renderExtraFooter={() => <Button type="link" size="small" onClick={() => pick(showTime ? agencyNow(tz) : agencyNow(tz).startOf('day'))}>{showTime ? 'Now' : 'Today'}</Button>}
+      onChange={(date) => pick(date)}
     />
   );
 }

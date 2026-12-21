@@ -64,9 +64,11 @@ export async function fillNote(ctx: HookContext, next: Row, existing: Row | null
   if (episode?.program_id && empty(val(next, existing, 'program_id'))) next.program_id = episode.program_id;
   const serviceDate = val(next, existing, 'service_date');
   const [auth] = await ctx.query<Row>(
+    // An outreach note may carry the plan's outreach authorization; any other note only a services authorization.
     `select id, service_code, modifiers, diagnosis_code from o_authorization where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('approved', 'partial')
-       and ($3::date is null or ((start_date is null or start_date <= $3::date) and (end_date is null or end_date >= $3::date))) order by start_date desc nulls last limit 1`,
-    [ctx.agencyId, episodeId, typeof serviceDate === 'string' ? serviceDate.slice(0, 10) : null]);
+       and (coalesce(type, 'initial') <> 'outreach' or $4::boolean)
+       and ($3::date is null or ((start_date is null or start_date <= $3::date) and (end_date is null or end_date >= $3::date))) order by (coalesce(type, 'initial') = 'outreach') asc, start_date desc nulls last limit 1`,
+    [ctx.agencyId, episodeId, typeof serviceDate === 'string' ? serviceDate.slice(0, 10) : null, val(next, existing, 'type') === 'outreach']);
   if (!auth) return;
   if (empty(val(next, existing, 'authorization_id'))) next.authorization_id = auth.id;
   if (val(next, existing, 'authorization_id') !== auth.id) return;

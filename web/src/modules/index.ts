@@ -12,3 +12,4 @@ import './messaging';
 import './reports';
 import './exchange';
 import './members';
+import './documents';
