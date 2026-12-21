@@ -22,7 +22,7 @@ interface QueueView { scope: string; items: ReviewItem[]; counts: Record<string,
 type Scope = 'mine' | 'all' | 'sent';
 
 const memberName = (r: { first_name: string | null; last_name: string | null }) => [r.last_name, r.first_name].filter(Boolean).join(', ');
-export const recordPath = (object: string, id: string) => (object === 'note' ? `/notes/${id}` : object === 'care_plan' ? `/care-plans/${id}` : object === 'form_response' ? `/forms/responses/${id}` : `/o/${object}/${id}`);
+export const recordPath = (object: string, id: string) => (object === 'note' ? `/notes/${id}` : object === 'care_plan' ? `/care-plans/${id}` : object === 'form_response' ? `/forms/responses/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : `/o/${object}/${id}`);
 const waitingTone = (days: number | null) => (days === null ? undefined : days >= 7 ? 'red' : days >= 3 ? 'gold' : undefined);
 const HISTORY_WORDS: Record<string, string> = { sent: 'Sent for review', requested: 'Sent for review', submitted: 'Sent for review', resubmitted: 'Sent again', approved: 'Approved', returned: 'Returned for changes', reassigned: 'Moved to another reviewer', cancelled: 'Cancelled' };
 
@@ -170,7 +170,8 @@ function Detail({ item, canDecide, onApprove, onReturn, onReassign, busy }: { it
           {item.object === 'note' ? <NotePreview id={item.record_id} />
             : item.object === 'care_plan' ? <PlanPreview id={item.record_id} />
               : item.object === 'form_response' ? <ResponsePreview id={item.record_id} />
-                : <Typography.Text type="secondary">Open the record to see what is being reviewed.</Typography.Text>}
+                : item.object === 'plan_form' ? <Typography.Text type="secondary">This is the health plan’s own assessment form. Open it to read every page, then approve it or return it here or on the form.</Typography.Text>
+                  : <Typography.Text type="secondary">Open the record to see what is being reviewed.</Typography.Text>}
         </div>
         {(item.history ?? []).length > 0 && (
           <section>

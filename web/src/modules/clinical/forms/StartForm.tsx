@@ -7,7 +7,7 @@ import { RecordSelect } from '../../calendar/shared';
 import { cPost, errorText, useClinical, useMemberEpisodes, useRefreshClinical, type FormRow, type ResponseView } from '../api';
 import { CATEGORY_LABELS } from '../builder/defs';
 
-export function StartFormModal({ open, onClose, memberId, memberName, formId, episodeId }: { open: boolean; onClose: () => void; memberId?: string; memberName?: string | null; formId?: string; episodeId?: string }) {
+export function StartFormModal({ open, onClose, memberId, memberName, formId, episodeId, hideKeys }: { open: boolean; onClose: () => void; memberId?: string; memberName?: string | null; formId?: string; episodeId?: string; hideKeys?: string[] }) {
   const navigate = useNavigate();
   const { message } = App.useApp();
   const refresh = useRefreshClinical();
@@ -17,7 +17,7 @@ export function StartFormModal({ open, onClose, memberId, memberName, formId, ep
   const chosenFormId = Form.useWatch('formId', form) as string | undefined;
   const forms = useClinical<{ forms: FormRow[] }>(['forms', 'startable'], open ? '/forms?status=published' : null);
   const episodes = useMemberEpisodes(chosenMember);
-  const startable = (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template');
+  const startable = (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template' && !(hideKeys ?? []).includes(f.key));
   const chosen = startable.find((f) => f.id === chosenFormId);
   const submit = async () => {
     const v = await form.validateFields();

@@ -2,7 +2,7 @@
 // latest result for each screening tool, and starting a new one.
 import { FileAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Segmented, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Segmented, Space, Table, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -12,6 +12,8 @@ import type { RecordRow } from '../../../lib/types';
 import type { ResponseRow } from '../api';
 import { CATEGORY_LABELS } from '../builder/defs';
 import { LoadError, SeverityTag } from '../shared';
+import { getAssessmentSource } from '../../planforms/api';
+import { PlanFormsCard } from '../../planforms/PlanFormsCard';
 import { StartFormModal } from './StartForm';
 
 export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
@@ -21,6 +23,9 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
   const [category, setCategory] = useState('all');
   const memberId = member?.id ? String(member.id) : undefined;
   const q = useQuery({ queryKey: ['records', 'form_response', 'member', memberId], queryFn: () => listRecords('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 200 }), enabled: Boolean(memberId) });
+  // Where the member's plan has its own assessment form, that form is the assessment and is asked once.
+  const source = useQuery({ queryKey: ['assessment-source', memberId], queryFn: () => getAssessmentSource({ memberId }), enabled: Boolean(memberId) });
+  const planIsAssessment = source.data?.source === 'plan';
   const rows = useMemo(() => ((q.data?.records ?? []) as unknown as ResponseRow[]).filter((r) => category === 'all' || r.category === category), [q.data, category]);
   const latestByTool = useMemo(() => {
     const map = new Map<string, ResponseRow>();
@@ -31,6 +36,12 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
   if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
   return (
     <div className="cl-member-forms">
+      {planIsAssessment && source.data?.episodeId && (
+        <div className="cl-plan-assessment">
+          <Alert type="info" showIcon title={`${source.data.planName}’s own form is this member’s comprehensive assessment`} description={source.data.done ? `Completed as ${source.data.done.number}. Extra questions your agency asks can be added below as their own form.` : 'Its questions are asked once, on the plan’s form: complete it, have a second person review it, then finalize it with the signed copy. Extra questions your agency asks can be added below as their own form.'} />
+          <PlanFormsCard subject={{ episodeId: source.data.episodeId }} kinds={['assessment']} title="Comprehensive assessment" />
+        </div>
+      )}
       {latestByTool.length > 0 && (
         <div className="cl-latest-tools">
           {latestByTool.map((r) => (
@@ -58,7 +69,7 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
           { title: 'Status', key: 'st', render: (_, r: ResponseRow) => <Space size={4}><Tag>{({ draft: 'In progress', completed: 'Completed', signed: 'Signed', amended: 'Amended' } as Record<string, string>)[r.status] ?? r.status}</Tag>{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Tag color="orange">Member-reported</Tag>}</Space> },
         ]}
       />
-      {start && <StartFormModal open memberId={memberId} memberName={member?._name as string | undefined} onClose={() => setStart(false)} />}
+      {start && <StartFormModal open hideKeys={planIsAssessment ? ['ecm_comprehensive_assessment'] : undefined} memberId={memberId} memberName={member?._name as string | undefined} onClose={() => setStart(false)} />}
     </div>
   );
 }

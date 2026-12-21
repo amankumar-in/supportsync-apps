@@ -1,6 +1,7 @@
 // Care plans: one versioned plan per episode with needs, goals, actions and the care team;
 // member participation and signature; supervisor approval; review cycle; version comparison;
 // goal progress; tasks from actions; the agency's goal and action library.
+import { assessmentSource, finalPlanAssessment } from '../planforms/assessment.js';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -70,7 +71,12 @@ export async function createCarePlan(ctx: Ctx, input: { episodeId: string; asses
   if (existing.some((p) => p.status === 'active')) throw conflict('This episode has an approved care plan. Start a new version to change it.');
   const settings = settingsOf(ctx);
   let assessmentId = input.assessmentId ?? null;
-  if (settings.carePlanRequiresAssessment) {
+  const assessed = await assessmentSource(ctx.agency.id, { episodeId: input.episodeId });
+  if (settings.carePlanRequiresAssessment && assessed.source === 'plan') {
+    // The plan's own form is this member's assessment: the care plan waits for that form, signed and final.
+    if (!(await finalPlanAssessment(ctx.agency.id, input.episodeId))) throw badRequest(`A care plan needs the assessment first. For this plan the assessment is ${assessed.planName}’s own form: complete it, have it reviewed and finalize it, then start the plan.`);
+    assessmentId = null;
+  } else if (settings.carePlanRequiresAssessment) {
     const signed = await query<{ id: string }>(
       `select id from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and status in ('signed','amended') and deleted_at is null and (episode_id = $3 or episode_id is null) ${assessmentId ? 'and id = $4' : ''} order by signed_at desc limit 1`,
       assessmentId ? [ctx.agency.id, episode.member_id, input.episodeId, assessmentId] : [ctx.agency.id, episode.member_id, input.episodeId],

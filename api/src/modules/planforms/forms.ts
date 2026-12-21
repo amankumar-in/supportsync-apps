@@ -21,6 +21,7 @@ import { blank, editionChecks, storeBlank, storedBlanks } from './blanks.js';
 import { ab133Criteria, loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
 import { fromCarePlan } from './careplan.js';
 import { internal } from './internal.js';
+import { closeReview, createTask, openReview } from '../clinical/common.js';
 import { recordConsent } from '../clinical/consents.js';
 import { formDef, formSet, groups, needsSignedCopy, type Control, type FormDef, type FormSet } from './maps.js';
 import { fieldFacts, fill, printable, readBack, type FieldFact, type Values } from './pdf.js';
@@ -250,6 +251,7 @@ export async function view(ctx: Ctx, id: string) {
   const versions = (await query<RecordRow>(`select * from o_plan_form where agency_id = $1 and deleted_at is null and form_set = $2 and form_id = $3 order by version desc, created_at desc`, [ctx.agency.id, record.form_set, record.form_id]))
     .filter((r) => caseKey(r) === caseKey(record));
   const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[record.finalized_by, record.sent_by, record.acknowledged_by, record.created_by].filter(Boolean)])).map((u) => [u.id, u.name]));
+  const reviewNames = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[record.reviewed_by, record.review_requested_by].filter(Boolean)])).map((u) => [u.id, u.name]));
   const ackDays = Number(subject.payer?.form_ack_days) > 0 ? Number(subject.payer!.form_ack_days) : null;
   const today = now().toISOString().slice(0, 10);
   return {
@@ -264,9 +266,10 @@ export async function view(ctx: Ctx, id: string) {
     final: record.final_document_id ? { documentId: record.final_document_id, sha256: record.final_sha256, at: record.finalized_at, by: names.get(String(record.finalized_by)) ?? null, signedHow: record.signed_how, statement: record.attestation } : null,
     sent: record.sent_at ? { at: record.sent_at, by: names.get(String(record.sent_by)) ?? null, via: record.sent_via, reference: record.sent_reference, acknowledgeBy: record.acknowledge_by, late: !record.acknowledged_at && Boolean(record.acknowledge_by) && String(record.acknowledge_by).slice(0, 10) < today } : null,
     acknowledged: record.acknowledged_at ? { at: record.acknowledged_at, by: names.get(String(record.acknowledged_by)) ?? null, reference: record.ack_reference } : null,
+    review: needsReview(form) ? { status: (record.review_status as string | null) ?? null, by: reviewNames.get(String(record.reviewed_by)) ?? null, requestedBy: reviewNames.get(String(record.review_requested_by)) ?? null, at: record.reviewed_at ?? null, comment: record.review_comment ?? null } : null,
     correction: record.correction_of_id ? { of: record.correction_of_id, reason: record.correction_reason } : null,
     versions: versions.map(summary), history: story(await recordHistory(ctx, 'plan_form', id) as unknown as HistoryRow[]),
-    can: { edit: ctx.can('plan_form.edit') && draft, act: ctx.can('plan_form.edit') },
+    can: { edit: ctx.can('plan_form.edit') && draft && record.review_status !== 'pending', act: ctx.can('plan_form.edit'), review: ctx.can('notes.cosign') && record.review_status === 'pending' && record.review_requested_by !== ctx.user.id },
   };
 }
 
@@ -275,6 +278,7 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
   need(ctx, 'edit');
   const { record, set, form, subject } = await load(ctx, id);
   if (record.status !== 'draft') throw conflict('This form is final. Make a correction to change it.');
+  if (record.review_status === 'pending') throw conflict('This form is with its reviewer and cannot be changed until they approve or return it.');
   const before = entriesOf(record);
   const state = compute(form, subject, before);
   const entry = new Map(state.controls.filter((c) => c.mode === 'entry').map((c) => [c.key, c]));
@@ -302,7 +306,10 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
     if (attests && on) next.attested[name] = { by: ctx.user.id, name: ctx.user.name, at };
     else delete next.attested[name];
   }
-  await updateRecord(ctx, 'plan_form', id, internal({ entries: next, ...ties(subject, record) }));
+  const changed = JSON.stringify([next.text, next.checks]) !== JSON.stringify([before.text, before.checks]);
+  // An approval covers what the reviewer read. Changing the form afterwards means it is reviewed again.
+  const review = changed && record.review_status === 'approved' ? { review_status: null, reviewed_by: null, reviewed_at: null, review_comment: null } : {};
+  await updateRecord(ctx, 'plan_form', id, internal({ entries: next, ...review, ...ties(subject, record) }), changed && record.review_status === 'approved' ? { reason: 'Changed after approval: review needed again' } : {});
   return view(ctx, id);
 }
 
@@ -322,6 +329,40 @@ export async function bringInCarePlan(ctx: Ctx, id: string) {
   if (!brought.plan) throw badRequest('The member has no care plan to bring in yet. Build the goals with the member first.');
   if (brought.placed) await updateRecord(ctx, 'plan_form', id, internal({ entries: { ...before, text: { ...before.text, ...brought.text }, checks: { ...before.checks, ...brought.checks } }, ...ties(subject, record) }), { reason: `Goals brought in from care plan ${brought.plan.number}` });
   return { placed: brought.placed, kept: brought.kept, left: brought.left, plan: brought.plan, form: await view(ctx, id) };
+}
+
+/** The plan's assessment form is the member's assessment, so a second person reviews it before it is signed. */
+const needsReview = (form: FormDef) => form.kind === 'assessment';
+
+/** Sends a draft assessment form to a reviewer. It cannot be changed while it waits. */
+export async function requestReview(ctx: Ctx, id: string, reviewerId?: string | null) {
+  need(ctx, 'edit');
+  const { record, form, subject } = await load(ctx, id);
+  if (!needsReview(form)) throw badRequest('Only the assessment form is sent for review.');
+  if (record.status !== 'draft') throw conflict('This form is already final.');
+  if (record.review_status === 'pending') throw conflict('This form is already waiting for its reviewer.');
+  const no = refusal(subject, form);
+  if (no) throw conflict(no);
+  const conflicts = compute(form, subject, entriesOf(record)).todo.filter((t) => t.kind === 'conflict');
+  if (conflicts.length) throw conflict(`Records disagree and the form is on hold: ${conflicts.map((t) => t.label).join(', ')}. Correct the records first.`);
+  await openReview(ctx, { type: 'assessment', object: 'plan_form', record_id: id, summary: `${form.title} ${String(record.number)}`, member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, reviewer_id: reviewerId });
+  await updateRecord(ctx, 'plan_form', id, internal({ review_status: 'pending', review_requested_by: ctx.user.id, reviewed_by: null, reviewed_at: null, review_comment: null, ...ties(subject, record) }), { reason: 'Sent for review' });
+  return view(ctx, id);
+}
+
+/** The reviewer's decision on an assessment form. */
+export async function decideReview(ctx: Ctx, id: string, decision: 'approved' | 'returned', comment?: string | null) {
+  if (!ctx.can('notes.cosign')) throw forbidden('Your role cannot review assessments.');
+  const { record, form, subject } = await load(ctx, id);
+  if (record.review_status !== 'pending') throw badRequest('This form is not waiting for review.');
+  if (record.review_requested_by === ctx.user.id) throw forbidden('You cannot review your own work.');
+  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
+  await updateRecord(ctx, 'plan_form', id, internal({ review_status: decision, reviewed_by: ctx.user.id, reviewed_at: now().toISOString(), review_comment: comment ?? null }), { reason: decision === 'approved' ? 'Review: approved' : 'Review: returned for changes' });
+  await closeReview(ctx, 'plan_form', id, 'assessment', decision, comment);
+  if (decision === 'returned') {
+    await createTask(ctx, { subject: `Assessment returned for changes: ${form.title}`, description: comment ?? null, assignee_id: String(record.review_requested_by ?? record.created_by), member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:plan_form:${id}` });
+  }
+  return view(ctx, id);
 }
 
 /** The filled PDF: made now for a draft, the stored final copy otherwise. */
@@ -385,6 +426,7 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
   if (record.status !== 'draft') throw conflict('This form is already final.');
   const no = refusal(subject, form);
   if (no) throw conflict(no);
+  if (needsReview(form) && record.review_status !== 'approved') throw conflict(record.review_status === 'pending' ? 'This assessment is waiting for its reviewer. It can be finalized once it is approved.' : record.review_status === 'returned' ? 'The reviewer returned this assessment. Make the changes and send it for review again.' : 'A second person reviews the assessment before it is signed. Send it for review first.');
   if (!input.statement) throw badRequest('Confirm the statement before finalizing.');
   const state = compute(form, subject, entriesOf(record));
   const conflicts = state.todo.filter((t) => t.kind === 'conflict');

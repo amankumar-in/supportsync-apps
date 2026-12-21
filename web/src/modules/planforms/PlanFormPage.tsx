@@ -10,14 +10,15 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
+import { UserInput } from '../../platform/FieldInput';
 import { useMeta } from '../../lib/meta';
 import { errorText, fetchBytes, saveBytes, uploadFile } from '../documents/api';
 import { PdfPages, type PageInfo } from '../documents/PdfPages';
 import '../../styles/documents.css';
 import '../../styles/planforms.css';
-import { acknowledgeForm, bringInCarePlan, cancelForm, correctForm, finalizeForm, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
+import { acknowledgeForm, bringInCarePlan, cancelForm, correctForm, decideFormReview, finalizeForm, requestFormReview, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
 
-type Dialog = null | 'finalize' | 'send' | 'confirm' | 'correct' | 'cancel';
+type Dialog = null | 'finalize' | 'send' | 'confirm' | 'correct' | 'cancel' | 'review' | 'return';
 const clean = (label: string) => label.replace(/\*/g, '').replace(/:\s*$/, '').trim();
 const TIED: Record<string, string> = { SUD_PART2: 'substance use disorder treatment information', HOUSING: 'housing information' };
 const STEP = { draft: 0, finalized: 1, sent: 2, acknowledged: 3, superseded: 1, cancelled: 0 } as const;
@@ -148,6 +149,8 @@ export function PlanFormPage() {
   }
   // A form with a signature line may be completed by hand on the signed copy; any other form must be complete here.
   const blockedByMissing = !v.form.hasSignature && v.todo.length > 0;
+  // The plan's assessment form is reviewed by a second person before it is signed.
+  const awaitingReview = Boolean(v.review) && v.review!.status !== 'approved' && v.review!.status !== 'pending';
   const show = (t: Todo) => { setFocus(t.control); document.querySelector(`[data-control="${CSS.escape(t.control)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   const run = async (done: string, work: () => Promise<unknown>) => {
     setBusy(true); setProblem(null);
@@ -195,8 +198,11 @@ export function PlanFormPage() {
           <Button icon={<PrinterOutlined />} onClick={() => void openCopy(false)}>{v.status === 'draft' ? 'Review or print' : 'Open the final copy'}</Button>
           <Button onClick={() => void openCopy(true)}>Download</Button>
           {v.status === 'draft' && v.can.edit && v.form.kind === 'care_plan' && !/DII/.test(v.form.id) && <Button loading={busy} onClick={() => void bring()}>Bring in the care plan</Button>}
+          {v.status === 'draft' && v.can.review && <Button onClick={() => void open('return')}>Return for changes</Button>}
+          {v.status === 'draft' && v.can.review && <Button type="primary" icon={<CheckCircleFilled />} loading={busy} onClick={() => void run('Approved. The form can now be signed and finalized.', () => decideFormReview(id, 'approved').then(set))}>Approve</Button>}
           {v.status === 'draft' && v.can.edit && <Button danger onClick={() => void open('cancel')}>Cancel draft</Button>}
-          {v.status === 'draft' && v.can.edit && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records disagree. Correct them first.' : blockedByMissing ? `Complete the ${v.todo.length === 1 ? 'item' : `${v.todo.length} items`} still needed first.` : '')}><Button type="primary" icon={<FileDoneOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0 || blockedByMissing} onClick={() => void open('finalize')}>Finalize</Button></Tooltip>}
+          {v.status === 'draft' && v.can.edit && awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records disagree. Correct them first.' : '')}><Button type="primary" icon={<SendOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0} onClick={() => void open('review')}>{v.review?.status === 'returned' ? 'Send for review again' : 'Send for review'}</Button></Tooltip>}
+          {v.status === 'draft' && v.can.edit && !awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records disagree. Correct them first.' : blockedByMissing ? `Complete the ${v.todo.length === 1 ? 'item' : `${v.todo.length} items`} still needed first.` : '')}><Button type="primary" icon={<FileDoneOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0 || blockedByMissing} onClick={() => void open('finalize')}>Finalize</Button></Tooltip>}
           {v.status === 'finalized' && v.can.act && !onFile && <Button type="primary" icon={<SendOutlined />} onClick={() => void open('send')}>Record sending</Button>}
           {v.status === 'sent' && v.can.act && <Button type="primary" icon={<CheckCircleFilled />} onClick={() => void open('confirm')}>Record the plan’s confirmation</Button>}
           {['finalized', 'sent', 'acknowledged'].includes(v.status) && v.can.act && <Button onClick={() => void open('correct')}>Make a correction</Button>}
@@ -206,6 +212,9 @@ export function PlanFormPage() {
       {problem && !dialog && <Alert className="pf-alert" type="error" showIcon closable onClose={() => setProblem(null)} title={problem} />}
       {v.refusal && <Alert className="pf-alert" type="error" showIcon title="This form no longer fits the case" description={v.refusal} />}
       {!v.plan.accepted && v.status === 'draft' && <Alert className="pf-alert" type="info" showIcon title={`${v.plan.name} has not confirmed that it accepts forms completed by software`} description={`${v.plan.acceptanceNote} How this form is delivered: ${v.form.channel}.`} />}
+      {v.status === 'draft' && v.review?.status === 'pending' && <Alert className="pf-alert" type="info" showIcon title={v.can.review ? 'This assessment is waiting for your review' : 'Waiting for the reviewer'} description={v.can.review ? `${v.review.requestedBy ?? 'A colleague'} sent it. Read every page, then approve it or return it with what needs to change.` : 'The form cannot be changed until the reviewer approves it or returns it.'} />}
+      {v.status === 'draft' && v.review?.status === 'returned' && <Alert className="pf-alert" type="warning" showIcon title={`Returned for changes${v.review.by ? ` by ${v.review.by}` : ''}`} description={v.review.comment} />}
+      {v.status === 'draft' && v.review?.status === 'approved' && <Alert className="pf-alert" type="success" showIcon title={`Approved${v.review.by ? ` by ${v.review.by}` : ''}${v.review.at ? ` on ${formatDateTime(v.review.at)}` : ''}`} description="Print it, have it signed where it asks, then finalize with the signed copy. Changing the form now sends it back for review." />}
       {v.status === 'superseded' && <Alert className="pf-alert" type="warning" showIcon title="This version was replaced by a correction" description="It is kept as it was. Open the current version from the list beside the form." />}
       {v.correction && <Alert className="pf-alert" type="info" showIcon title={`This version corrects version ${v.version - 1}`} description={v.correction.reason} action={<Button size="small" onClick={() => navigate(`/plan-forms/${v.correction!.of}`)}>Open that version</Button>} />}
 
@@ -223,8 +232,9 @@ export function PlanFormPage() {
         <aside className="pf-side">
           <section className="pf-card">
             <Typography.Title level={5}>Steps</Typography.Title>
-            <Steps orientation="vertical" size="small" current={onFile ? Math.min(STEP[v.status], 1) : STEP[v.status]} status={v.sent?.late ? 'error' : undefined} items={[
-              { title: 'Draft', content: v.status === 'draft' ? 'Complete the form, then finalize it.' : undefined },
+            <Steps orientation="vertical" size="small" current={(onFile ? Math.min(STEP[v.status], 1) : STEP[v.status]) + (!v.review ? 0 : v.status !== 'draft' ? 1 : v.review.status === 'approved' ? 2 : v.review.status === 'pending' ? 1 : 0)} status={v.sent?.late ? 'error' : undefined} items={[
+              { title: 'Draft', content: v.status === 'draft' ? (v.review ? 'Complete the form, then send it for review.' : 'Complete the form, then finalize it.') : undefined },
+              ...(v.review ? [{ title: 'Reviewed by a second person', content: v.review.status === 'approved' ? `Approved${v.review.by ? ` by ${v.review.by}` : ''}` : v.review.status === 'pending' ? 'Waiting for the reviewer.' : v.review.status === 'returned' ? 'Returned for changes.' : v.status === 'draft' ? 'Not sent yet.' : undefined }] : []),
               { title: onFile ? 'Signed and recorded' : 'Final', content: v.final ? `${formatDateTime(v.final.at)}${v.final.by ? ` by ${v.final.by}` : ''}. ${v.final.signedHow ?? ''}` : v.form.hasSignature ? 'Needs the copy a person signed.' : 'A named person confirms it is true and complete.' },
               ...(onFile ? [] : [{ title: 'Sent to the plan', content: v.sent ? `${formatDateTime(v.sent.at)}${v.sent.by ? ` by ${v.sent.by}` : ''}, ${ROUTES.find((r) => r.value === v.sent!.via)?.label ?? v.sent.via}${v.sent.reference ? `, ${v.sent.reference}` : ''}` : v.form.channel },
               { title: 'Plan confirmed receipt', content: v.acknowledged ? `${formatDateTime(v.acknowledged.at)}${v.acknowledged.by ? `, recorded by ${v.acknowledged.by}` : ''}. ${v.acknowledged.reference ?? ''}` : v.sent ? (v.sent.acknowledgeBy ? `${v.sent.late ? 'Overdue: expected' : 'Expected'} by ${formatDate(v.sent.acknowledgeBy)}` : 'The plan’s confirmation time is not set on the payer, so lateness cannot be flagged.') : undefined }]),
@@ -362,6 +372,24 @@ export function PlanFormPage() {
         <Typography.Paragraph>This opens version {v.version + 1} as a draft with the same entries. Version {v.version} stays exactly as it is, and stays the current version until the correction is final.</Typography.Paragraph>
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item name="reason" label="What is being corrected, and why" rules={[{ required: true, whitespace: true, message: 'Say what is being corrected and why.' }]}><Input.TextArea rows={3} maxLength={2000} showCount /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal open={dialog === 'review'} title="Send for review" okText="Send for review" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { reviewerId?: string | null }) => run('Sent to the reviewer.', () => requestFormReview(id, values.reviewerId).then(set)))}>
+        {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
+        <Typography.Paragraph>A second person reads the assessment before it is signed. The form cannot be changed while it waits.</Typography.Paragraph>
+        {v.todo.length > 0 && <Typography.Paragraph type="warning">{v.todo.length === 1 ? 'One item is' : `${v.todo.length} items are`} still empty on the form. The reviewer will see them.</Typography.Paragraph>}
+        <Form form={form} layout="vertical" requiredMark={false}>
+          <Form.Item name="reviewerId" label="Reviewer (optional)" extra="Leave empty to send it to your supervisor."><UserInput /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal open={dialog === 'return'} title="Return for changes" okText="Return it" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void form.validateFields().then((values: { comment: string }) => run('Returned to the author with your comment.', () => decideFormReview(id, 'returned', values.comment).then(set)))}>
+        {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
+        <Form form={form} layout="vertical" requiredMark={false}>
+          <Form.Item name="comment" label="What needs to change" rules={[{ required: true, whitespace: true, message: 'Say what needs to change.' }]}><Input.TextArea rows={3} maxLength={2000} showCount /></Form.Item>
         </Form>
       </Modal>
 

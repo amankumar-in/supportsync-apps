@@ -80,3 +80,6 @@
   .cl-response-side { position: static; }
   .cl-health-tabs.ant-tabs { flex-direction: column; }
 }
+
+/* The plan’s own assessment form, shown first on the member’s assessments. */
+.cl-plan-assessment { display: grid; gap: 12px; margin-bottom: 16px; }

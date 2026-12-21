@@ -20,7 +20,8 @@ export interface PlanFormView {
   acknowledged: { at: string; by: string | null; reference: string | null } | null;
   correction: { of: string; reason: string | null } | null;
   versions: VersionRow[]; history: Array<{ id: number; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null }>;
-  can: { edit: boolean; act: boolean };
+  review: { status: 'pending' | 'approved' | 'returned' | null; by: string | null; requestedBy: string | null; at: string | null; comment: string | null } | null;
+  can: { edit: boolean; act: boolean; review: boolean };
 }
 export interface FormOption {
   plan: string; statewide: boolean; set: string; url: string; blankKept: boolean; id: string; title: string; number: string; language: string; kind: string; phase: number; purpose: string; channel: string; pages: number; hasSignature: boolean;
@@ -42,6 +43,10 @@ export const getStatement = () => api<{ statement: string }>('/api/plan-forms/st
 export interface ConsentInput { signedOn: string; signers: string[]; signerName: string; signerRelationship?: string | null; legalRepAuthority?: boolean; byHand?: Record<string, string> }
 export const finalizeForm = (id: string, body: { statement: boolean; signedDocumentId?: string | null; signedHow?: string | null; acceptMissing?: boolean; consent?: ConsentInput | null }) => api<PlanFormView>(`/api/plan-forms/${id}/finalize`, { json: body });
 export const bringInCarePlan = (id: string) => api<{ placed: number; kept: number; left: Array<{ goal: string; why: string }>; plan: { id: string; number: string } | null; form: PlanFormView }>(`/api/plan-forms/${id}/bring-in-care-plan`, { json: {} });
+export const requestFormReview = (id: string, reviewerId?: string | null) => api<PlanFormView>(`/api/plan-forms/${id}/review/request`, { json: { reviewerId: reviewerId ?? null } });
+export const decideFormReview = (id: string, decision: 'approved' | 'returned', comment?: string | null) => api<PlanFormView>(`/api/plan-forms/${id}/review/decide`, { json: { decision, comment: comment ?? null } });
+export interface AssessmentSource { source: 'plan' | 'agency'; planName: string | null; episodeId: string | null; forms: Array<{ id: string; title: string }>; done: { id: string; number: string } | null }
+export const getAssessmentSource = (subject: Subject) => api<AssessmentSource>(`/api/assessment-source?${new URLSearchParams(Object.entries(subject).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString()}`);
 export const correctForm = (id: string, reason: string) => api<{ id: string; created: boolean }>(`/api/plan-forms/${id}/correct`, { json: { reason } });
 export const sendForm = (id: string, body: { via: string; reference?: string | null; sentAt?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/send`, { json: body });
 export const acknowledgeForm = (id: string, body: { reference: string; at?: string | null }) => api<PlanFormView>(`/api/plan-forms/${id}/acknowledge`, { json: body });

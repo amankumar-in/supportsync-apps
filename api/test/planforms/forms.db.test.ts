@@ -21,7 +21,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
   let maps: typeof import('../../src/modules/planforms/maps.js');
   let blankStore: typeof import('../../src/modules/planforms/blanks.js');
   let files: typeof import('../../src/modules/documents/files.js');
-  let intake: Ctx; let outsider: Ctx; let readOnly: Ctx;
+  let intake: Ctx; let outsider: Ctx; let readOnly: Ctx; let supervisor: Ctx; let people: (name: string, role: string) => Promise<Ctx>;
   let program: { id: string }; let cencal: { id: string }; let otherPlan: { id: string };
   type View = Awaited<ReturnType<typeof forms.view>>;
   const control = (v: View, label: RegExp) => v.controls.find((c) => label.test(c.label))!;
@@ -51,11 +51,14 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
       return async (name: string, role: string, can: (p: string) => boolean = () => true): Promise<Ctx> => {
         const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'zztest-Password-1!' });
         const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
-        return { user: { id, name, email: `${id}@x.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles[role]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[role]!, key: role, name: role, record_access: 'all' }, permissions: new Set(), can, ip: 'test', userAgent: 'test' };
+        const [r] = await db.query<{ permissions: string[] }>(`select permissions from role where id = $1`, [agency.roles[role]!]);
+        return { user: { id, name, email: `${id}@x.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles[role]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[role]!, key: role, name: role, record_access: 'all' }, permissions: new Set(r!.permissions), can, ip: 'test', userAgent: 'test' };
       };
     };
     const person = await build('a');
+    people = person;
     intake = await person('Ida Intake', 'intake_coordinator');
+    supervisor = await person('Sam Supervisor', 'supervisor');
     readOnly = await person('Avery Auditor', 'auditor', (p) => p.endsWith('.view'));
     outsider = await (await build('b'))('Olive Outsider', 'intake_coordinator');
     clock.setClockOffset(new Date('2027-01-12T18:00:00Z').getTime() - Date.now());
@@ -283,6 +286,29 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const draftCopy = await forms.pdf(intake, id);
     expect((await pdf.readBack(draftCopy.bytes)).text[signature.name]).toBeUndefined();
 
+    // The plan's form is the member's assessment, so a second person reviews it before it is signed.
+    await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true })).rejects.toThrow(/Send it for review first/);
+    await expect(forms.requestReview(intake, id, intake.user.id)).rejects.toThrow(/cannot review your own work/);
+    expect((await forms.requestReview(intake, id, supervisor.user.id)).review).toMatchObject({ status: 'pending', requestedBy: 'Ida Intake' });
+    await expect(forms.save(intake, id, { text: { Text623: 'Changed while waiting' } })).rejects.toThrow(/with its reviewer/);
+    await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true })).rejects.toThrow(/waiting for its reviewer/);
+    await expect(forms.decideReview(intake, id, 'approved')).rejects.toThrow(/cannot review your own work/);
+    await expect(forms.decideReview(supervisor, id, 'returned', ' ')).rejects.toThrow(/Say what needs to change/);
+    // Returned: the author gets a task, changes the form and sends it again; the same review item reopens.
+    const supervision = await import('../../src/modules/clinical/supervision.js');
+    const [item] = await db.query<{ id: string }>(`select id from o_review_item where agency_id = $1 and object = 'plan_form' and record_id = $2`, [intake.agency.id, id]);
+    await supervision.decideReview(supervisor, item!.id, 'returned', 'Add the member’s strengths.');
+    expect((await forms.view(intake, id)).review).toMatchObject({ status: 'returned', comment: 'Add the member’s strengths.', by: 'Sam Supervisor' });
+    expect(await db.query(`select 1 from o_task where agency_id = $1 and source_key = $2 and assignee_id = $3`, [intake.agency.id, `review_return:plan_form:${id}`, intake.user.id])).toHaveLength(1);
+    await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true })).rejects.toThrow(/returned this assessment/);
+    await forms.save(intake, id, { text: { Text623: 'Close family; keeps appointments' } });
+    await forms.requestReview(intake, id, supervisor.user.id);
+    expect(await db.query(`select round from o_review_item where id = $1`, [item!.id])).toEqual([{ round: 2 }]);
+    await supervision.decideReview(supervisor, item!.id, 'approved');
+    // A change after approval is reviewed again.
+    expect((await forms.save(intake, id, { text: { Text623: 'Close family; keeps every appointment' } })).review!.status).toBeNull();
+    await forms.requestReview(intake, id, supervisor.user.id);
+    expect((await forms.decideReview(supervisor, id, 'approved')).review!.status).toBe('approved');
     await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true })).rejects.toThrow(/Software never signs/);
     const unsigned = await files.createDocumentFromBuffer(intake, draftCopy.bytes, { name: 'unsigned.pdf', mime: 'application/pdf', memberId: member.id });
     await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: unsigned.id })).rejects.toThrow(/unsigned copy made here/);
@@ -393,5 +419,40 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     // The Spanish edition prints one row fewer for oral health and is read the same way.
     const careplan = await import('../../src/modules/planforms/careplan.js');
     expect(careplan.goalRows(maps.formSet('cencal_ecm')!.forms.find((f) => f.id === 'FORM-D-ES')!)).toHaveLength(25);
+  });
+  it('one assessment: the plan’s form is the assessment where the plan has one, set per payer', async () => {
+    const assessment = await import('../../src/modules/planforms/assessment.js');
+    const clinicalForms = await import('../../src/modules/clinical/forms.js');
+    const careplans = await import('../../src/modules/clinical/careplans.js');
+    const manager = await people('Cam Manager', 'care_manager');
+    const { member, referral } = await adultCase();
+    const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: cencal.id, referral_id: referral.id, stage: 'enrolled', care_manager_id: intake.user.id }, { system: true, skipHooks: true });
+    await engine.createRecord(intake, 'authorization', { member_id: member.id, payer_id: cencal.id, episode_id: episode.id, program_id: program.id, type: 'initial', status: 'approved', plan_reference: 'W2222222', start_date: '2027-01-11', end_date: '2027-07-11' }, { system: true });
+    const where = await assessment.assessmentSource(intake.agency.id, { episodeId: episode.id });
+    expect(where).toMatchObject({ source: 'plan', planName: 'CenCal Health' });
+    expect(where.forms.map((f) => f.id)).toEqual(expect.arrayContaining(['FORM-C-EN', 'FORM-H-EN']));
+    // The product's own comprehensive assessment is not a second copy for this member, found by episode or by member.
+    await clinicalForms.listForms(manager);
+    await expect(clinicalForms.startResponse(manager, { formKey: 'ecm_comprehensive_assessment', memberId: member.id, episodeId: episode.id })).rejects.toThrow(/CenCal Health has its own assessment form/);
+    await expect(clinicalForms.startResponse(manager, { formKey: 'ecm_comprehensive_assessment', memberId: member.id })).rejects.toThrow(/asked once/);
+    // A screening tool is not the assessment and still starts.
+    expect((await clinicalForms.startResponse(manager, { formKey: 'phq9', memberId: member.id, episodeId: episode.id })).response.id).toBeTruthy();
+    // The care plan waits for the plan's form, final.
+    await expect(careplans.createCarePlan(manager, { episodeId: episode.id })).rejects.toThrow(/the assessment is CenCal Health’s own form/);
+    const id = (await forms.start(intake, { formId: 'FORM-C-EN', episodeId: episode.id })).id;
+    await forms.requestReview(intake, id, supervisor.user.id);
+    await forms.decideReview(supervisor, id, 'approved');
+    await expect(careplans.createCarePlan(manager, { episodeId: episode.id })).rejects.toThrow(/own form/);
+    const draft = await forms.pdf(intake, id);
+    const signed = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draft.bytes), Buffer.from('\n% signed by hand (fictional)\n')]), { name: 'form-c-signed.pdf', mime: 'application/pdf', memberId: member.id });
+    await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: String(signed.id), signedHow: 'Signed on paper with the member' });
+    expect(await assessment.finalPlanAssessment(intake.agency.id, episode.id)).toMatchObject({ id });
+    expect((await careplans.createCarePlan(manager, { episodeId: episode.id })).plan.id).toBeTruthy();
+    // Another payer with no form of its own, or one set to the agency's form, uses the agency's assessment.
+    const other = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: otherPlan.id, stage: 'enrolled', care_manager_id: intake.user.id }, { system: true, skipHooks: true });
+    expect((await assessment.assessmentSource(intake.agency.id, { episodeId: other.id })).source).toBe('agency');
+    await engine.updateRecord(intake, 'payer', cencal.id, { assessment_source: 'agency_form' }, { system: true });
+    expect((await assessment.assessmentSource(intake.agency.id, { episodeId: episode.id })).source).toBe('agency');
+    await engine.updateRecord(intake, 'payer', cencal.id, { assessment_source: null }, { system: true });
   });
 });

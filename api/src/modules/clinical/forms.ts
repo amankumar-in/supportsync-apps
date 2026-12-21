@@ -236,11 +236,17 @@ function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, eva
   };
 }
 
+/** The product's own comprehensive assessment. Where a plan's form is the assessment, this one is not offered. */
+const COMPREHENSIVE_KEYS = new Set(['ecm_comprehensive_assessment']);
 export interface StartResponseInput { formId?: string; formKey?: string; memberId: string; episodeId?: string | null; language?: string; fillSource?: string; dueDate?: string | null; noteId?: string | null; priorResponseId?: string | null; sensitive?: boolean }
 export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   assertCan(ctx, 'form_response.create');
   const formRecord = input.formId ? await getRecord(ctx, 'form_definition', input.formId) : await getFormByKey(ctx, String(input.formKey ?? ''));
-  if (formRecord.status === 'retired') throw badRequest('This form is retired and cannot be started.');
+  if (formRecord.category === 'assessment' && COMPREHENSIVE_KEYS.has(String(formRecord.key))) {
+    const { assessmentSource } = await import('../planforms/assessment.js');
+    const where = await assessmentSource(ctx.agency.id, { episodeId: input.episodeId, memberId: input.memberId });
+    if (where.source === 'plan') throw badRequest(`${where.planName} has its own assessment form, and that form is this member’s assessment. Open it from the member’s assessments so the questions are asked once.`);
+  }
   const published = await publishedForm(ctx, formRecord.id);
   if (formRecord.license_confirm_needed && !formRecord.license_confirmed_at) throw badRequest('Before this form is used with members, an administrator must confirm its licence terms (Setup, Forms).');
   const def = published.definition;

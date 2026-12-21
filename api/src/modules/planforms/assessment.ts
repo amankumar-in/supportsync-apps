@@ -1,0 +1,31 @@
+// Which form is a member's comprehensive assessment. Where the member's plan publishes its own assessment form
+// (CenCal's Form C for adults, Form H for children and youth), that form is the assessment: one set of questions,
+// asked once. Each payer says which it is, so a plan added later brings its own form. An agency may still add its
+// own extra questions as a separate form, but not a second copy of the comprehensive assessment.
+import { query } from '../../db/client.js';
+import { formSetFor } from './maps.js';
+
+export interface AssessmentSource { source: 'plan' | 'agency'; planName: string | null; episodeId: string | null; forms: Array<{ id: string; title: string }> }
+
+export async function assessmentSource(agencyId: string, ref: { episodeId?: string | null; memberId?: string | null }): Promise<AssessmentSource> {
+  const [episode] = ref.episodeId
+    ? await query<{ id: string; payer_id: string | null }>(`select id, payer_id from o_episode where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, ref.episodeId])
+    : ref.memberId
+      ? await query<{ id: string; payer_id: string | null }>(`select id, payer_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and stage <> 'closed' order by created_at desc limit 1`, [agencyId, ref.memberId])
+      : [];
+  const none: AssessmentSource = { source: 'agency', planName: null, episodeId: episode?.id ?? null, forms: [] };
+  if (!episode?.payer_id) return none;
+  const [payer] = await query<Record<string, unknown>>(`select * from o_payer where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, episode.payer_id]);
+  if (!payer || payer.assessment_source === 'agency_form') return none;
+  const set = formSetFor(payer);
+  const forms = (set?.forms ?? []).filter((f) => f.kind === 'assessment').map((f) => ({ id: f.id, title: f.title }));
+  // Choosing the plan's form for a payer that publishes none changes nothing: there is no form to use.
+  return forms.length ? { source: 'plan', planName: set!.plan, episodeId: episode.id, forms } : none;
+}
+
+/** The plan's assessment form for this case once a person finalized it, newest first. */
+export async function finalPlanAssessment(agencyId: string, episodeId: string): Promise<{ id: string; number: string } | null> {
+  const [row] = await query<{ id: string; number: string }>(
+    `select id, number from o_plan_form where agency_id = $1 and episode_id = $2 and form_kind = 'assessment' and status in ('finalized', 'sent', 'acknowledged') and deleted_at is null order by finalized_at desc limit 1`, [agencyId, episodeId]);
+  return row ?? null;
+}

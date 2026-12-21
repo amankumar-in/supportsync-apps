@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 14;
+const TEMPLATE_REVISION = 15;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -333,7 +333,7 @@ const overrides: Record<string, Override> = {
   c_d3: { branchWhen: { Yes: all({ field: 'subject.outreach_minimum_met', op: 'eq', value: true }), 'No: try again': all({ field: 'subject.outreach_minimum_met', op: 'ne', value: true }) }, note: 'Answered from the episode: CenCal asks for at least three attempts with one in person, and at least four for homeless or other hard-to-reach members (CenCal Health ECM FAQ, page 7).' },
   c_utr: { completion: ev('review_item', 'any', undefined, all({ field: 'type', op: 'eq', value: 'unable_to_reach' }, { field: 'status', op: 'in', value: ['pending', 'approved'] })), note: 'Completes when “unable to reach” is proposed to the supervisor from the member’s contact log, with the attempts as evidence.' },
   c_sup: { branchWhen: { Yes: all({ field: 'utr_review.status', op: 'eq', value: 'approved' }), No: all({ field: 'utr_review.status', op: 'in', value: ['returned', 'cancelled'] }) }, note: 'Answered when the supervisor decides the unable-to-reach proposal in the review queue.' },
-  f_assess: { completion: { mode: 'record_event', allowManual: true, event: { object: 'form_response', on: 'any', conditions: all({ field: 'category', op: 'eq', value: 'assessment' }, { field: 'status', op: 'in', value: ['completed', 'signed', 'amended'] }) } }, note: 'Completes when an assessment form is completed for the member.' },
+  f_assess: { completion: ev('review_item', 'any', undefined, all({ field: 'type', op: 'eq', value: 'assessment' }, { field: 'status', op: 'in', value: ['pending', 'approved'] })), note: 'Completes when the assessment is sent to its reviewer. Where the plan has its own assessment form, that form is the assessment; otherwise it is the agency’s own form.' },
   f_tool: { completion: { mode: 'record_event', allowManual: true, event: { object: 'form_response', on: 'any', conditions: all({ field: 'category', op: 'eq', value: 'instrument' }, { field: 'status', op: 'in', value: ['completed', 'signed', 'amended'] }) } }, note: 'Completes when a screening tool is completed for the member.' },
   f_rev: { branchWhen: { Yes: all({ field: 'assessment_review.status', op: 'eq', value: 'approved' }), No: all({ field: 'assessment_review.status', op: 'eq', value: 'returned' }) }, note: 'Answered when the reviewer approves or returns the assessment in the review queue.' },
   g_rev: { branchWhen: { Yes: all({ field: 'care_plan_review.status', op: 'eq', value: 'approved' }), No: all({ field: 'care_plan_review.status', op: 'eq', value: 'returned' }) }, note: 'Answered when clinical oversight approves or returns the care plan in the review queue.' },
