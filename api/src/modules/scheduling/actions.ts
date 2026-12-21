@@ -228,6 +228,11 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   const data = clean(input);
   const kind = String(data.kind ?? 'appointment');
   data.kind = kind;
+  // A visit booked on a case belongs to the case's program, so nobody picks it again.
+  if (typeof data.episode_id === 'string' && !data.program_id) {
+    const [episode] = await query<{ program_id: string | null }>(`select program_id from o_episode where id = $1 and agency_id = $2 and deleted_at is null`, [data.episode_id, ctx.agency.id]);
+    if (episode?.program_id) data.program_id = episode.program_id;
+  }
   // An appointment is a visit with a member: it leads to a note and a claim. Group sessions list their
   // members on the roster; online bookings start from a lead until the person becomes a member.
   if (kind === 'appointment' && !data.member_id && !data.is_group && !data.lead_id) {

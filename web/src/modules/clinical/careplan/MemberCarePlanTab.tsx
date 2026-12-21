@@ -48,7 +48,7 @@ function StartPlan({ open, onClose, memberId, episodeId, onStarted }: { open: bo
       {blocked && planForm && <Alert className="ss-gap-bottom" type="warning" showIcon title={`A care plan needs ${source.data?.planName ?? 'the plan'}’s assessment form first`} description="Complete the plan’s own assessment form, have it reviewed and finalize it with the signed copy. Then come back to start the care plan." action={<Link to={`/plan-forms/for?episode=${episodeId}&kind=assessment`}><Button size="small" type="primary">Open the form</Button></Link>} />}
       <Form form={form} layout="vertical" requiredMark="optional">
         {planForm ? (
-          <Form.Item label="Based on this assessment">
+          <Form.Item label="Based on this assessment" required>
             {planDone ? <Typography.Text>{source.data?.planName ?? 'The plan'}’s assessment form, <Link to={`/plan-forms/${planDone.id}`}>{planDone.number}</Link> (final)</Typography.Text> : <Typography.Text type="secondary">Not final yet</Typography.Text>}
           </Form.Item>
         ) : (

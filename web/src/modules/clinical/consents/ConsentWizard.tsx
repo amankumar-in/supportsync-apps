@@ -167,6 +167,8 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
     } catch (e) { setProblems([errorText(e)]); }
     finally { setSending(false); }
   };
+  // The form is still to be signed when it goes out for an electronic signature.
+  const toSign = draft.method === 'electronic' && !draft.signature_request_id;
   const saveDeclined = async () => {
     setSaving(true);
     try {
@@ -313,11 +315,11 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
             {step === 3 && (
               <>
                 {panel.member.minor && <Alert className="ss-gap-bottom" type="warning" showIcon title="This member is under 18" description="Record who signed and the staff member who decided who signs. For a child under 12, permission to share Part 2 substance use information needs both the child and the parent or guardian." />}
-                <Form.Item label="Who signed" required>
+                <Form.Item label={toSign ? 'Who signs' : 'Who signed'} required>
                   <Checkbox.Group value={draft.signers} onChange={(v) => set({ signers: v as string[] })} options={(picklist('consent_signer')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
                 </Form.Item>
                 <div className="clc-form-grid">
-                  <Form.Item label="Name of the person who signed" required htmlFor="clc-signer-name" extra="Type it as written on the form. It is never filled in for you."><Input id="clc-signer-name" autoComplete="off" maxLength={200} value={draft.signer_name} onChange={(e) => set({ signer_name: e.target.value })} /></Form.Item>
+                  <Form.Item label={toSign ? 'Name of the person who signs' : 'Name of the person who signed'} required htmlFor="clc-signer-name" extra={toSign ? 'Type the signer’s name. It is never filled in for you.' : 'Type it as written on the form. It is never filled in for you.'}><Input id="clc-signer-name" autoComplete="off" maxLength={200} value={draft.signer_name} onChange={(e) => set({ signer_name: e.target.value })} /></Form.Item>
                   {draft.signers.includes('representative') && (
                     <Form.Item label="Relationship to the member" required htmlFor="clc-signer-rel"><PicklistInput id="clc-signer-rel" picklist="relationship" value={draft.signer_relationship ?? undefined} onChange={(v) => set({ signer_relationship: v as string | null })} /></Form.Item>
                   )}
