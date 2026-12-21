@@ -1,15 +1,16 @@
 // A group session's roster: who is enrolled or waiting, roll call for this session, adding and
 // removing members, and starting each attendee's note. Attendance is recorded only by a person.
 import { DeleteOutlined, FileTextOutlined, UserAddOutlined } from '@ant-design/icons';
-import { App, Button, Drawer, Empty, Input, List, Select, Space, Tag, Typography } from 'antd';
+import { App, Button, Drawer, Empty, Input, List, Segmented, Select, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { isRepeating, useCalActions } from './actions';
-import { calendarApi, useCalContext } from './api';
+import { calendarApi, fetchEvent, useCalContext } from './api';
 import { RecordSelect } from './shared';
 import { whenText } from './time';
 import type { CalEvent, RosterEntry } from './types';
+import { ClassSession } from './ClassSession';
 
 export function GroupRosterDrawer({ event, onClose }: { event: CalEvent; onClose: () => void }) {
   const { tz, format } = useCalContext();
@@ -24,6 +25,10 @@ export function GroupRosterDrawer({ event, onClose }: { event: CalEvent; onClose
   const enrolled = roster.filter((r) => r.status === 'enrolled');
   const waiting = roster.filter((r) => r.status === 'waitlisted');
   const scope = isRepeating(event) ? 'this' : undefined;
+  // A class is a group session with a plan. Any group can be made one; once it is, its plan shows first.
+  const [asClass, setAsClass] = useState(Boolean(event.is_class));
+  const [tab, setTab] = useState<'class' | 'roll'>(event.is_class ? 'class' : 'roll');
+  const reloadRoster = async () => { try { const fresh = await fetchEvent(event.instance_id); if (fresh?.event?.roster) setRoster(fresh.event.roster); } catch { /* the list refreshes on the next open */ } };
 
   const send = async (body: Record<string, unknown>, done: string) => {
     const result = await actions.run({ request: () => calendarApi.roster(event.instance_id, { ...body, scope }), done });
@@ -50,7 +55,13 @@ export function GroupRosterDrawer({ event, onClose }: { event: CalEvent; onClose
     </List.Item>
   );
   return (
-    <Drawer open onClose={onClose} title={event.title} size={520} destroyOnHidden extra={<Tag>{enrolled.length}{event.capacity ? ` of ${event.capacity}` : ''} enrolled</Tag>}>
+    <Drawer open onClose={onClose} title={event.title} size={asClass ? 720 : 520} destroyOnHidden extra={<Tag>{enrolled.length}{event.capacity ? ` of ${event.capacity}` : ''} enrolled</Tag>}>
+      {asClass ? (
+        <Segmented block className="ss-gap-bottom" value={tab} onChange={(k) => setTab(k as 'class' | 'roll')} options={[{ value: 'class', label: 'Class plan and invitations' }, { value: 'roll', label: 'Roll call' }]} />
+      ) : event.can_edit ? (
+        <Button className="ss-gap-bottom" onClick={() => { setAsClass(true); setTab('class'); }}>Make this a class with a plan</Button>
+      ) : null}
+      {asClass && tab === 'class' ? <ClassSession event={event} onRosterChanged={() => void reloadRoster()} /> : (<>
       <Typography.Paragraph type="secondary">{whenText(event, tz, format)}{isRepeating(event) ? '. Roll call applies to this session only.' : ''}</Typography.Paragraph>
       {event.can_edit && (
         <Space.Compact className="ss-full ss-gap-bottom">
@@ -72,6 +83,7 @@ export function GroupRosterDrawer({ event, onClose }: { event: CalEvent; onClose
           <List dataSource={waiting} renderItem={row} />
         </>
       )}
+      </>)}
     </Drawer>
   );
 }

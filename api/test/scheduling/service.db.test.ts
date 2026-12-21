@@ -273,6 +273,59 @@ describe.skipIf(!url)('scheduling with a database', () => {
     setNow('2027-02-25T18:00:00Z');
   });
 
+  it('class series: plan and approval, capacity with a review task, a reminder preview that names one person at a time, and answers', async () => {
+    const classes = await import('../../src/modules/scheduling/classes.js');
+    const two = [await make('member', { first_name: 'ZZTEST Olga', last_name: 'Classone', date_of_birth: '1980-01-01', phone: '8055550301', ok_text: true }), await make('member', { first_name: 'ZZTEST Pavel', last_name: 'Classtwo', date_of_birth: '1981-01-01', email: 'pavel.zztest@example.test', ok_email: true, written_language: 'spanish' })];
+    const third = await make('member', { first_name: 'ZZTEST Quinn', last_name: 'Classthree', date_of_birth: '1982-01-01' });
+    setNow(at(1, 8, 0, 6));
+    const made = await actions.createEvent(ana, { kind: 'appointment', title: 'Diabetes self-care class', is_group: true, is_class: true, capacity: 2, start_at: at(15, 14, 0, 6), end_at: at(15, 15, 0, 6), location_type: 'site', rrule: 'FREQ=WEEKLY;COUNT=3' });
+    const series = String(made.event!.id);
+    const key = (d: number) => `202706${String(d).padStart(2, '0')}T140000`;
+    // The first session's plan, written by Ana; she cannot approve her own, the admin can.
+    let view = await classes.saveClassPlan(ana, series, key(15), { topic: 'Reading a glucose meter', objectives: 'Each person takes one reading with help.' });
+    expect(view.plan).toMatchObject({ topic: 'Reading a glucose meter', approved_at: null });
+    const first = view.event_id;
+    await expect(classes.approveClassPlan({ ...ana, permissions: new Set([...ana.permissions, 'scheduling.manage_others']), can: (p: string) => p === 'scheduling.manage_others' || ana.can(p) }, first)).rejects.toThrow(/someone else/);
+    view = await classes.approveClassPlan(admin, first);
+    expect(view.plan.approved_by).toBeTruthy();
+    // Changing the topic takes the approval off again.
+    view = await classes.saveClassPlan(ana, first, null, { topic: 'Reading a glucose meter at home' });
+    expect(view.plan.approved_at).toBeNull();
+    // Two fit; the third is refused and one review task is made (not one per try).
+    const reg = await classes.registerForClass(ana, first, null, [String(two[0]!.id), String(two[1]!.id), String(third.id)]);
+    expect(reg).toMatchObject({ added: [two[0]!.id, two[1]!.id], refused: [third.id], capacity: 2 });
+    const again = await classes.registerForClass(ana, first, null, [String(third.id)]);
+    expect(again.task_id).toBe(reg.task_id);
+    // The preview: one message per person, in their language, by a channel they allow; no message names anyone else.
+    const preview = await classes.classReminderPreview(ana, first);
+    expect(preview.recipients.map((r) => [r.channel, r.language])).toEqual([['sms', 'en'], ['email', 'es']]);
+    expect(preview.recipients[0]!.to).toBe('…0301');
+    for (const r of preview.recipients) for (const other of ['Olga', 'Pavel', 'Quinn', 'Classone', 'Classtwo'].filter((n) => !r.name.includes(n))) expect(r.text).not.toContain(other);
+    expect(preview.recipients[1]!.text).toMatch(/Le recordamos su clase/);
+    // Nothing was sent by the preview.
+    expect((await db.query(`select 1 from outbox_message where related_event_id = $1 and kind = 'class_reminder'`, [first])).length).toBe(0);
+    const sent = await classes.sendClassReminders(ana, first, null);
+    expect(sent.sent).toBe(2);
+    expect(sent.view.roster.map((r) => r.invite)).toEqual(['invited', 'invited']);
+    // One person accepts from their own link, which shows their class and nobody else.
+    const [row] = await db.query<{ roster: Array<{ member_id: string; invite_token: string }> }>(`select roster from o_calendar_event where id = $1`, [first]);
+    const token = row!.roster.find((r) => r.member_id === two[0]!.id)!.invite_token;
+    const page = await classes.publicClassInvite(token);
+    expect(page).toMatchObject({ first_name: 'ZZTEST Olga', title: 'Diabetes self-care class', answer: null });
+    expect(JSON.stringify(page)).not.toMatch(/Pavel|Classtwo/);
+    expect((await classes.publicClassAnswer(token, 'accepted')).answer).toBe('accepted');
+    await expect(classes.publicClassInvite('x'.repeat(30))).rejects.toThrow();
+    // A failed delivery reads "undeliverable"; silence past the limit reads "no reply"; staff can record a phone answer.
+    await db.query(`update outbox_message set status = 'failed' where related_event_id = $1 and member_id = $2`, [first, two[1]!.id]);
+    expect((await classes.classView(ana, first)).roster.map((r) => r.invite)).toEqual(['accepted', 'undeliverable']);
+    expect((await classes.setInviteAnswer(ana, first, null, String(two[1]!.id), 'declined')).roster[1]!.invite).toBe('declined');
+    // The next session's view lists what the earlier one covered.
+    const next = await classes.classView(ana, series, key(22));
+    expect(next.earlier.map((s) => s.topic)).toEqual(['Reading a glucose meter at home']);
+    expect(next.plan.topic).toBeNull();
+    setNow('2027-02-25T18:00:00Z');
+  });
+
   it('a visit written up days later keeps its booked date and times, and gets a place of service', async () => {
     const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Home visit', appointment_type_id: typeId, member_id: memberId, start_at: at(8, 14), end_at: at(8, 15), location_type: 'member_home', override_reason: 'Test' }, { override_reason: 'Test' });
     const id = String(visit.event!.id);

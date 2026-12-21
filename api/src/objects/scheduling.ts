@@ -229,6 +229,9 @@ defineObject({
     ref('placed_location_id', 'Where the member is now', 'schedule_resource', { readOnly: true }), datetime('placed_at', 'Placed there', { readOnly: true }), user('placed_by', 'Placed by', { readOnly: true }), datetime('board_cleared_at', 'Taken off the room board', { readOnly: true }), datetime('started_at', 'Session started', { readOnly: true }), datetime('completed_at', 'Completed', { readOnly: true }),
     ref('note_id', 'Note', 'note', { readOnly: true }),
     bool('is_group', 'Group session', { default: false }), num('capacity', 'Group size limit', { min: 1 }), json('roster', 'Roster'),
+    // A class is a group session with a plan: its topic and objectives are approved by a second person before it is taught.
+    bool('is_class', 'Class', { default: false }), text('class_topic', 'Topic of this session', { maxLength: 200 }), area('class_objectives', 'Objectives'), area('class_followups', 'Follow-ups from this session'),
+    user('class_plan_by', 'Plan written by', { readOnly: true }), user('class_approved_by', 'Plan approved by', { readOnly: true }), datetime('class_approved_at', 'Plan approved', { readOnly: true }),
     bool('interpreter_needed', 'Interpreter needed'), pick('language', 'Language', 'language'), bool('transportation_needed', 'Transportation needed'),
     num('travel_minutes_before', 'Travel time before (minutes)', { min: 0, max: 600 }), num('travel_minutes_after', 'Travel time after (minutes)', { min: 0, max: 600 }),
     text('conflict_override_reason', 'Reason for scheduling over a warning', { maxLength: 500 }), user('conflict_override_by', 'Warning overridden by', { readOnly: true }),

@@ -1,0 +1,248 @@
+// Class series: a repeating group session with a plan. Each session has a topic, objectives and follow-ups; the plan is
+// approved by a second person; the session view shows what earlier sessions covered, the roster with who is authorized,
+// and the facilitator. Each person invited has an invitation status. A class holds a set number of people: registering
+// past it is refused and a review task is made. Before reminders go out, a preview shows exactly who gets what, by which
+// channel, in their language; every message is addressed to one person and names nobody else.
+import { randomBytes } from 'node:crypto';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { createRecord, updateRecord } from '../../platform/engine.js';
+import { publicBaseUrl, schedulingSettings } from './access.js';
+import { readRow, sessionRow } from './actions.js';
+import type { InviteStatus, RosterEntry } from './event-rules.js';
+import { TABLE, type EventRow } from './events.js';
+import { formatWhen, messageLanguage } from './message-language.js';
+import { loadMemberContact, quietUntil } from './notify.js';
+import { queueOutbox } from './tables.js';
+
+const where = (row: EventRow, lang: 'en' | 'es', site: string | null): string => (row.location_type === 'telehealth' ? (lang === 'es' ? 'por video' : 'by video') : row.location_type === 'phone' ? (lang === 'es' ? 'por teléfono' : 'by phone') : site ?? (row.address as string | null) ?? '');
+const capacityOf = (ctx: Ctx, row: EventRow) => Number(row.capacity ?? 0) || schedulingSettings(ctx.agency).class_capacity;
+const mask = (to: string) => (to.includes('@') ? to.replace(/^(.).*(@.*)$/, '$1…$2') : `…${to.replace(/\D/g, '').slice(-4)}`);
+
+/** What an invitation has come to, read from the roster line, the message's own delivery state and the time since. */
+function inviteState(ctx: Ctx, entry: RosterEntry, delivery: Map<string, { status: string }>): InviteStatus | null {
+  if (!entry.invite) return null;
+  if (entry.invite === 'accepted' || entry.invite === 'declined') return entry.invite;
+  const sent = entry.invite_message_id ? delivery.get(entry.invite_message_id) : undefined;
+  if (sent?.status === 'failed') return 'undeliverable';
+  const hours = schedulingSettings(ctx.agency).class_no_reply_hours;
+  if (entry.invited_at && now().getTime() - new Date(entry.invited_at).getTime() > hours * 3_600_000) return 'no_reply';
+  return sent?.status === 'delivered' ? 'delivered' : 'invited';
+}
+
+/** The session view: plan, approval, facilitator, roster with invitation and authorization, and earlier sessions. */
+export async function classView(ctx: Ctx, id: string, occurrence?: string | null) {
+  if (!ctx.can('calendar_event.view')) throw forbidden('Your role does not include the calendar.');
+  const { row, master, start, end, own } = await readRow(ctx, id, occurrence);
+  if (!row.is_group) throw badRequest('This is not a group session.');
+  const seriesId = master?.id ?? (row.series_id as string | null) ?? null;
+  const roster = (row.roster ?? []).filter((e) => e.status !== 'removed');
+  const ids = roster.map((e) => e.member_id);
+  const seeNames = ctx.can('member.view');
+  const members = ids.length ? await query<{ id: string; first_name: string | null; last_name: string | null }>(`select id, first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone || 'America/Los_Angeles' }).format(start);
+  // "Authorized" means an approved authorization for the session's program covers the day. No program on the class: not judged.
+  const programId = (row.program_id as string | null) ?? null;
+  const authorized = programId && ids.length && ctx.can('authorization.view') ? await query<{ member_id: string }>(
+    `select distinct member_id from o_authorization where agency_id = $1 and deleted_at is null and member_id = any($2::uuid[]) and program_id = $3 and status in ('approved', 'partial')
+        and (start_date is null or start_date <= $4::date) and (end_date is null or end_date >= $4::date)`, [ctx.agency.id, ids, programId, day]) : null;
+  const messageIds = roster.map((e) => e.invite_message_id).filter(Boolean) as string[];
+  const delivery = new Map((messageIds.length ? await query<{ id: string; status: string }>(`select id, status from outbox_message where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, messageIds]) : []).map((m) => [m.id, m]));
+  const people = await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1)`, [[row.staff_id, row.class_plan_by, row.class_approved_by].filter(Boolean)]);
+  const nameOf = (userId: unknown) => people.find((p) => p.id === userId)?.name ?? null;
+  // Earlier sessions of the same series that were given a plan or held.
+  const earlier = seriesId ? await query<{ id: string; start_at: Date; class_topic: string | null; class_followups: string | null; status: string; roster: RosterEntry[] | null }>(
+    `select id, start_at, class_topic, class_followups, status, roster from ${TABLE} where agency_id = $1 and deleted_at is null and (series_id = $2 or id = $2) and rrule is null and start_at < $3
+        and (class_topic is not null or status = 'completed') order by start_at desc limit 12`, [ctx.agency.id, seriesId, start]) : [];
+  const capacity = capacityOf(ctx, row);
+  const mayEdit = ctx.can('calendar_event.edit');
+  return {
+    event_id: row.id, own_row: own, title: row.title, start_at: start.toISOString(), end_at: end.toISOString(), is_class: row.is_class === true, repeating: Boolean(master?.rrule ?? row.rrule ?? row.series_id),
+    plan: { topic: own ? row.class_topic ?? null : null, objectives: own ? row.class_objectives ?? null : null, followups: own ? row.class_followups ?? null : null,
+      written_by: own ? nameOf(row.class_plan_by) : null, approved_by: own ? nameOf(row.class_approved_by) : null, approved_at: own ? row.class_approved_at ?? null : null },
+    facilitator: nameOf(row.staff_id), capacity, capacity_from: row.capacity ? 'class' : 'agency setting (not confirmed)',
+    roster: roster.map((e) => {
+      const m = members.find((x) => x.id === e.member_id);
+      return { member_id: e.member_id, name: seeNames && m ? `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim() : 'Member', status: e.status, attendance: e.attendance,
+        invite: inviteState(ctx, e, delivery), invited_at: e.invited_at ?? null, answered_at: e.answered_at ?? null, answered_how: e.answered_how ?? null,
+        authorized: authorized ? authorized.some((a) => a.member_id === e.member_id) : null };
+    }),
+    earlier: earlier.map((s) => ({ id: s.id, start_at: s.start_at.toISOString(), topic: s.class_topic, followups: s.class_followups, held: s.status === 'completed', attended: (s.roster ?? []).filter((r) => r.attendance === 'attended' || r.attendance === 'present').length })),
+    can_edit: mayEdit, can_approve: mayEdit && (ctx.can('scheduling.manage_others') || ctx.can('setup.agency')) && row.class_plan_by !== ctx.user.id && Boolean(own && row.class_topic) && !row.class_approved_at,
+  };
+}
+
+/** Saves the session's plan. Changing the topic or objectives after approval takes the approval off. */
+export async function saveClassPlan(ctx: Ctx, id: string, occurrence: string | null | undefined, input: { topic?: string | null; objectives?: string | null; followups?: string | null }) {
+  if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
+  const row = await sessionRow(ctx, id, occurrence);
+  if (!row.is_group) throw badRequest('This is not a group session.');
+  const patch: Record<string, unknown> = { is_class: true };
+  const planChanged = (input.topic !== undefined && (input.topic ?? '') !== (row.class_topic ?? '')) || (input.objectives !== undefined && (input.objectives ?? '') !== (row.class_objectives ?? ''));
+  if (input.topic !== undefined) patch.class_topic = input.topic?.trim().slice(0, 200) || null;
+  if (input.objectives !== undefined) patch.class_objectives = input.objectives?.trim().slice(0, 4000) || null;
+  if (input.followups !== undefined) patch.class_followups = input.followups?.trim().slice(0, 4000) || null;
+  if (planChanged) Object.assign(patch, { class_plan_by: ctx.user.id, class_approved_by: null, class_approved_at: null });
+  await updateRecord(ctx, 'calendar_event', row.id, patch, { system: true, reason: planChanged && row.class_approved_at ? 'Class plan changed after approval: approval removed' : 'Class plan saved' });
+  return classView(ctx, row.id);
+}
+
+/** A second person approves the topic and objectives. */
+export async function approveClassPlan(ctx: Ctx, id: string, occurrence?: string | null) {
+  if (!ctx.can('calendar_event.edit') || !(ctx.can('scheduling.manage_others') || ctx.can('setup.agency'))) throw forbidden('Approving a class plan needs a supervisor or scheduler role.');
+  const row = await sessionRow(ctx, id, occurrence);
+  if (!row.class_topic) throw badRequest('Write the topic first. There is nothing to approve yet.');
+  if (row.class_approved_at) throw conflict('This plan is already approved.');
+  if (row.class_plan_by === ctx.user.id) throw forbidden('You wrote this plan, so someone else approves it.');
+  await updateRecord(ctx, 'calendar_event', row.id, { class_approved_by: ctx.user.id, class_approved_at: now().toISOString() }, { system: true, reason: 'Class plan approved' });
+  return classView(ctx, row.id);
+}
+
+/** Registers members for a class. Past the capacity nobody is added: the registration is refused and a review task is made. */
+export async function registerForClass(ctx: Ctx, id: string, occurrence: string | null | undefined, memberIds: string[]) {
+  if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
+  const row = await sessionRow(ctx, id, occurrence);
+  if (!row.is_group) throw badRequest('This is not a group session.');
+  const capacity = capacityOf(ctx, row);
+  const roster: RosterEntry[] = (row.roster ?? []).map((e) => ({ ...e }));
+  const added: string[] = []; const refused: string[] = [];
+  for (const memberId of [...new Set(memberIds)]) {
+    const [member] = await query<{ first_name: string | null; last_name: string | null }>(`select first_name, last_name from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
+    if (!member) throw badRequest('Choose a member from the list.');
+    const existing = roster.find((e) => e.member_id === memberId);
+    if (existing && existing.status === 'enrolled') continue;
+    if (roster.filter((e) => e.status === 'enrolled').length >= capacity) { refused.push(memberId); continue; }
+    if (existing) existing.status = 'enrolled'; else roster.push({ member_id: memberId, status: 'enrolled', attendance: null, added_at: now().toISOString() });
+    added.push(memberId);
+  }
+  if (added.length) await updateRecord(ctx, 'calendar_event', row.id, { roster, is_class: true }, { system: true, reason: `Registered ${added.length} for the class` });
+  let taskId: string | null = null;
+  if (refused.length) {
+    const key = `class_full:${row.id}`;
+    const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source_key = $2 and status not in ('done', 'cancelled') limit 1`, [ctx.agency.id, key]);
+    const when = formatWhen(row.start_at, ctx.agency.timezone).text;
+    taskId = open?.id ?? (await createRecord(ctx, 'task', {
+      subject: `Class is full: review ${refused.length === 1 ? 'a registration' : `${refused.length} registrations`} for "${row.title}"`.slice(0, 250), type: 'to_do', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id,
+      description: `"${row.title}" on ${when} holds ${capacity} and is full. ${refused.length === 1 ? 'One more person was' : `${refused.length} more people were`} not registered. Decide whether to open another session, raise the limit (if the contract allows it) or offer a later date.`,
+      due_date: new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone || 'America/Los_Angeles' }).format(new Date(now().getTime() + 86_400_000)), source: 'Calendar', source_key: key,
+    }, { system: true })).id;
+  }
+  return { added, refused, capacity, task_id: taskId, view: await classView(ctx, row.id) };
+}
+
+interface Recipient { member_id: string; name: string; channel: 'sms' | 'email' | null; to: string | null; language: 'en' | 'es'; subject: string | null; text: string | null; send_after: string | null; reason: string | null; invite: InviteStatus | null }
+
+async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>): Promise<Array<Recipient & { rawTo: string | null; sendAfter: Date | null }>> {
+  const [site] = row.site_id ? await query<{ name: string }>(`select name from o_site where id = $1 and agency_id = $2`, [row.site_id, ctx.agency.id]) : [];
+  const tz = ctx.agency.timezone || 'America/Los_Angeles';
+  const out = [];
+  for (const entry of (row.roster ?? []).filter((e) => e.status === 'enrolled')) {
+    const member = await loadMemberContact(ctx.agency.id, entry.member_id);
+    const name = member ? member.preferred_name || member.first_name : 'Member';
+    const base = { member_id: entry.member_id, name, language: messageLanguage(member?.written_language), invite: entry.invite ?? null };
+    const none = (reason: string) => ({ ...base, channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason });
+    if (!member) { out.push(none('The member record could not be found.')); continue; }
+    if (member.safety_hold) { out.push(none('Messages to this member are on hold for their safety.')); continue; }
+    if (member.reminders_exempt === true) { out.push(none('The member asked for no reminders.')); continue; }
+    const canText = member.ok_text === true && Boolean(member.phone); const canEmail = member.ok_email === true && Boolean(member.email);
+    const preferred = member.reminder_channel === 'text_message' ? 'sms' : member.reminder_channel === 'email' ? 'email' : null;
+    const channel: 'sms' | 'email' | null = preferred && (preferred === 'sms' ? canText : canEmail) ? preferred : canText ? 'sms' : canEmail ? 'email' : null;
+    if (!channel) { out.push(none(member.ok_text === true || member.ok_email === true ? 'The member agreed to be contacted, but no phone number or email address is on file.' : 'The member has not agreed to texts or email. Tell them in person or by phone.')); continue; }
+    const lang = base.language; const when = formatWhen(row.start_at, tz, row.all_day === true, lang); const place = where(row, lang, site?.name ?? null);
+    const link = `${publicBaseUrl()}/class/${tokens.get(entry.member_id) ?? 'LINK'}`;
+    const topic = row.class_topic ? (lang === 'es' ? ` Tema: ${row.class_topic}.` : ` Topic: ${row.class_topic}.`) : '';
+    // One person, one message: no other member, family or roster detail is in it.
+    const text = channel === 'sms'
+      ? (lang === 'es' ? `${ctx.agency.name}: recordatorio de su clase "${row.title}" el ${when.date} a las ${when.time}${place ? `, ${place}` : ''}. Para decir si asistirá: ${link}` : `${ctx.agency.name}: a reminder of your class "${row.title}" on ${when.date} at ${when.time}${place ? `, ${place}` : ''}. To say whether you will come: ${link}`)
+      : (lang === 'es' ? `Hola ${name}:\n\nLe recordamos su clase "${row.title}" con ${ctx.agency.name} el ${when.date} a las ${when.time}${place ? `, ${place}` : ''}.${topic}\n\nPara decirnos si asistirá, abra este enlace: ${link}\n\nGracias.` : `Hello ${name},\n\nThis is a reminder of your class "${row.title}" with ${ctx.agency.name} on ${when.date} at ${when.time}${place ? `, ${place}` : ''}.${topic}\n\nTo tell us whether you will come, open this link: ${link}\n\nThank you.`);
+    const sendAfter = quietUntil(member, now(), tz);
+    const rawTo = channel === 'sms' ? member.phone! : member.email!;
+    out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: channel === 'email' ? (lang === 'es' ? `Recordatorio de su clase: ${row.title}` : `Reminder of your class: ${row.title}`) : null, text, send_after: sendAfter ? sendAfter.toISOString() : null, sendAfter, reason: sendAfter ? 'Held until the member’s quiet hours end.' : null });
+  }
+  return out;
+}
+
+/** Exactly who would be sent what, by which channel. Nothing is sent and nothing is saved. */
+export async function classReminderPreview(ctx: Ctx, id: string, occurrence?: string | null) {
+  if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to send reminders.');
+  const { row, start, own } = await readRow(ctx, id, occurrence);
+  if (!row.is_group) throw badRequest('This is not a group session.');
+  const session = own ? row : ({ ...row, start_at: start } as EventRow);
+  const list = await recipients(ctx, session, new Map());
+  return { title: row.title, when: formatWhen(start, ctx.agency.timezone).text, will_send: list.filter((r) => r.channel).length, will_not: list.filter((r) => !r.channel).length,
+    recipients: list.map(({ rawTo: _raw, sendAfter: _after, ...r }) => r) };
+}
+
+/** Sends the reminders shown in the preview, each to one person, and marks them invited. */
+export async function sendClassReminders(ctx: Ctx, id: string, occurrence: string | null | undefined, input: { member_ids?: string[] } = {}) {
+  if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to send reminders.');
+  const row = await sessionRow(ctx, id, occurrence);
+  if (!row.is_group) throw badRequest('This is not a group session.');
+  if (row.start_at.getTime() < now().getTime()) throw badRequest('This session has already started. Reminders are for sessions still to come.');
+  const roster: RosterEntry[] = (row.roster ?? []).map((e) => ({ ...e }));
+  const tokens = new Map<string, string>();
+  for (const e of roster) if (e.status === 'enrolled') { e.invite_token = e.invite_token ?? randomBytes(24).toString('base64url'); tokens.set(e.member_id, e.invite_token); }
+  const list = (await recipients(ctx, row, tokens)).filter((r) => !input.member_ids || input.member_ids.includes(r.member_id));
+  let sent = 0;
+  for (const r of list) {
+    if (!r.channel || !r.rawTo || !r.text) continue;
+    const entry = roster.find((e) => e.member_id === r.member_id)!;
+    const messageId = await queueOutbox({ agencyId: ctx.agency.id, channel: r.channel, to: r.rawTo, subject: r.subject, body: r.text, eventId: row.id, memberId: r.member_id, userId: ctx.user.id, kind: 'class_reminder', sendAfter: r.sendAfter, at: now() });
+    // An answer already given stays; otherwise the line reads "Invited" from now.
+    if (entry.invite !== 'accepted' && entry.invite !== 'declined') entry.invite = 'invited';
+    entry.invited_at = now().toISOString(); entry.invite_message_id = messageId;
+    sent += 1;
+  }
+  await updateRecord(ctx, 'calendar_event', row.id, { roster }, { system: true, reason: `Class reminders sent to ${sent} of ${list.length}` });
+  return { sent, not_sent: list.filter((r) => !r.channel).map((r) => ({ member_id: r.member_id, name: r.name, reason: r.reason })), view: await classView(ctx, row.id) };
+}
+
+/** Staff record an answer given by phone or in person. */
+export async function setInviteAnswer(ctx: Ctx, id: string, occurrence: string | null | undefined, memberId: string, answer: 'accepted' | 'declined') {
+  if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
+  const row = await sessionRow(ctx, id, occurrence);
+  const roster: RosterEntry[] = (row.roster ?? []).map((e) => ({ ...e }));
+  const entry = roster.find((e) => e.member_id === memberId && e.status !== 'removed');
+  if (!entry) throw notFound('That person on the roster');
+  Object.assign(entry, { invite: answer, answered_at: now().toISOString(), answered_how: 'staff' });
+  await updateRecord(ctx, 'calendar_event', row.id, { roster }, { system: true, reason: `Class invitation: ${answer} (recorded by staff)` });
+  return classView(ctx, row.id);
+}
+
+// ----- The member's own link: one person, their own class, nobody else's name -----
+
+async function byToken(token: string): Promise<{ row: EventRow; entry: RosterEntry; agency: { id: string; name: string; timezone: string } } | null> {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
+  const [row] = await query<EventRow>(`select * from ${TABLE} where deleted_at is null and is_group = true and roster @> $1::jsonb limit 1`, [JSON.stringify([{ invite_token: token }])]);
+  const entry = row?.roster?.find((e) => e.invite_token === token && e.status !== 'removed');
+  if (!row || !entry) return null;
+  const [agency] = await query<{ id: string; name: string; timezone: string }>(`select id, name, timezone from agency where id = $1`, [row.agency_id]);
+  return agency ? { row, entry, agency } : null;
+}
+
+export async function publicClassInvite(token: string) {
+  const found = await byToken(token);
+  if (!found) throw notFound('This link');
+  const { row, entry, agency } = found;
+  const member = await loadMemberContact(agency.id, entry.member_id);
+  const lang = messageLanguage(member?.written_language);
+  const [site] = row.site_id ? await query<{ name: string }>(`select name from o_site where id = $1 and agency_id = $2`, [row.site_id, agency.id]) : [];
+  const cancelled = ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status);
+  return { agency: agency.name, language: lang, first_name: member ? member.preferred_name || member.first_name : null, title: row.title, topic: row.class_topic ?? null,
+    when: formatWhen(row.start_at, agency.timezone || 'America/Los_Angeles', row.all_day === true, lang, true).text, where: where(row, lang, site?.name ?? null) || null,
+    answer: entry.invite === 'accepted' || entry.invite === 'declined' ? entry.invite : null, over: row.start_at.getTime() < now().getTime(), cancelled };
+}
+
+export async function publicClassAnswer(token: string, answer: 'accepted' | 'declined') {
+  const found = await byToken(token);
+  if (!found) throw notFound('This link');
+  const { row } = found;
+  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This class was cancelled.');
+  if (row.start_at.getTime() < now().getTime()) throw conflict('This class has already started.');
+  const roster = (row.roster ?? []).map((e) => (e.invite_token === token ? { ...e, invite: answer, answered_at: now().toISOString(), answered_how: 'link' as const } : e));
+  // Saved directly with the time: the answer comes from the member's own link, with no staff session behind it.
+  await query(`update ${TABLE} set roster = $2::jsonb, updated_at = $3 where id = $1`, [row.id, JSON.stringify(roster), now()]);
+  return publicClassInvite(token);
+}

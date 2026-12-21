@@ -400,6 +400,24 @@ async function target(ctx: Ctx, id: string, occurrence?: string | null): Promise
   return { row, master: null, key: null };
 }
 
+/** One concrete session for other parts of scheduling (classes): a repeating entry's occurrence gets its own row. */
+export async function sessionRow(ctx: Ctx, id: string, occurrence?: string | null): Promise<EventRow> {
+  const row = await single(ctx, id, occurrence, new UndoLog(ctx));
+  await assertCanEdit(ctx, row);
+  return row;
+}
+/** The entry for reading: the occurrence's own row when it has one, otherwise the series with that occurrence's times (nothing is created). */
+export async function readRow(ctx: Ctx, id: string, occurrence?: string | null): Promise<{ row: EventRow; master: EventRow | null; start: Date; end: Date; own: boolean }> {
+  const t = await target(ctx, id, occurrence);
+  if (t.row.rrule && t.key) {
+    const found = findOccurrence(t.row, t.key, ctx.agency.timezone);
+    if (!found) throw notFound('That occurrence of the repeating entry');
+    const [own] = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start = $3`, [ctx.agency.id, t.row.id, found.start]);
+    return own ? { row: own, master: t.row, start: own.start_at, end: own.end_at, own: true } : { row: t.row, master: t.row, start: found.start, end: found.end, own: false };
+  }
+  return { row: t.row, master: t.master, start: t.row.start_at, end: t.row.end_at, own: true };
+}
+
 /** A single concrete entry to act on: the row itself, or one occurrence of a series given its own row. */
 async function single(ctx: Ctx, id: string, occurrence: string | null | undefined, undo: UndoLog): Promise<EventRow> {
   const t = await target(ctx, id, occurrence);
@@ -850,7 +868,8 @@ function normalizeRoster(raw: unknown, existing: RosterEntry[], capacity: number
     const before = existing.find((e) => e.member_id === memberId);
     const status = item.status === 'waitlisted' || item.status === 'removed' ? item.status : 'enrolled';
     out.push({ member_id: memberId, status, attendance: typeof item.attendance === 'string' ? item.attendance : before?.attendance ?? null, attendance_note: typeof item.attendance_note === 'string' ? item.attendance_note.slice(0, 500) : before?.attendance_note,
-      note_id: before?.note_id, added_at: before?.added_at ?? now().toISOString() });
+      note_id: before?.note_id, added_at: before?.added_at ?? now().toISOString(),
+      ...(before?.invite ? { invite: before.invite, invited_at: before.invited_at, invite_token: before.invite_token, invite_message_id: before.invite_message_id, answered_at: before.answered_at, answered_how: before.answered_how } : {}) });
   }
   if (capacity && out.filter((e) => e.status === 'enrolled').length > capacity) throw badRequest(`This group holds ${capacity}. Put the others on its waitlist.`);
   return out;

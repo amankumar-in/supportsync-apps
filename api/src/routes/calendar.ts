@@ -1,6 +1,7 @@
 // Calendar and scheduling API. The contract for the web app is in docs/api/calendar.md.
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
+import { approveClassPlan, classReminderPreview, classView, publicClassAnswer, publicClassInvite, registerForClass, saveClassPlan, sendClassReminders, setInviteAnswer } from '../modules/scheduling/classes.js';
 import { clearMember, placeMember, roomBoard } from '../modules/scheduling/board.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -529,6 +530,41 @@ export async function calendarRoutes(app: FastifyInstance) {
       attendance: z.array(z.object({ member_id: z.string().uuid(), attendance: z.string().max(40).nullable(), note: z.string().max(500).nullish() })).max(300).optional() }).parse(request.body);
     const ref = eventRef(request, body.occurrence);
     return changeRoster(ctx, ref.id, { ...body, occurrence: ref.occurrence });
+  });
+  // ----- Class series: plan, approval, registration, invitation status, reminders with a preview -----
+  app.get('/api/calendar/events/:id/class', async (request) => { const ctx = await requireMember(request); const ref = eventRef(request); return classView(ctx, ref.id, ref.occurrence); });
+  app.put('/api/calendar/events/:id/class/plan', async (request) => {
+    const ctx = await requireMember(request);
+    const body = z.object({ occurrence, topic: z.string().max(200).nullish(), objectives: z.string().max(4000).nullish(), followups: z.string().max(4000).nullish() }).parse(request.body);
+    const ref = eventRef(request, body.occurrence);
+    return saveClassPlan(ctx, ref.id, ref.occurrence, { topic: body.topic, objectives: body.objectives, followups: body.followups });
+  });
+  app.post('/api/calendar/events/:id/class/approve', async (request) => { const ctx = await requireMember(request); const body = z.object({ occurrence }).parse(request.body ?? {}); const ref = eventRef(request, body.occurrence); return approveClassPlan(ctx, ref.id, ref.occurrence); });
+  app.post('/api/calendar/events/:id/class/register', async (request) => {
+    const ctx = await requireMember(request);
+    const body = z.object({ occurrence, member_ids: z.array(z.string().uuid()).min(1).max(100) }).parse(request.body);
+    const ref = eventRef(request, body.occurrence);
+    return registerForClass(ctx, ref.id, ref.occurrence, body.member_ids);
+  });
+  app.get('/api/calendar/events/:id/class/reminders', async (request) => { const ctx = await requireMember(request); const ref = eventRef(request); return classReminderPreview(ctx, ref.id, ref.occurrence); });
+  app.post('/api/calendar/events/:id/class/reminders', async (request) => {
+    const ctx = await requireMember(request);
+    const body = z.object({ occurrence, member_ids: z.array(z.string().uuid()).max(300).optional() }).parse(request.body ?? {});
+    const ref = eventRef(request, body.occurrence);
+    return sendClassReminders(ctx, ref.id, ref.occurrence, { member_ids: body.member_ids });
+  });
+  app.post('/api/calendar/events/:id/class/answer', async (request) => {
+    const ctx = await requireMember(request);
+    const body = z.object({ occurrence, member_id: z.string().uuid(), answer: z.enum(['accepted', 'declined']) }).parse(request.body);
+    const ref = eventRef(request, body.occurrence);
+    return setInviteAnswer(ctx, ref.id, ref.occurrence, body.member_id, body.answer);
+  });
+  // The member's own link. No sign-in: the long random link is the key, and it shows only that person's own class.
+  app.get<{ Params: { token: string } }>('/api/public/class/:token', async (request) => { limit(request, 'class-read', 60, 60_000); return publicClassInvite(request.params.token); });
+  app.post<{ Params: { token: string } }>('/api/public/class/:token', async (request) => {
+    limit(request, 'class-answer', 20, 60_000);
+    const body = z.object({ answer: z.enum(['accepted', 'declined']) }).parse(request.body);
+    return publicClassAnswer(request.params.token, body.answer);
   });
   app.post('/api/calendar/events/:id/request-confirmation', async (request) => {
     const ctx = await requireMember(request);

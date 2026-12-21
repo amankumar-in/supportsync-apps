@@ -19,7 +19,10 @@ export interface Attendee {
   responded_at?: string;
 }
 export interface Reminder { minutes: number; channel: 'in_app' | 'email' | 'sms'; audience?: 'staff' | 'member' }
-export interface RosterEntry { member_id: string; status: 'enrolled' | 'waitlisted' | 'removed'; attendance: string | null; attendance_note?: string; note_id?: string; added_at: string }
+export type InviteStatus = 'invited' | 'delivered' | 'accepted' | 'declined' | 'undeliverable' | 'no_reply';
+export interface RosterEntry { member_id: string; status: 'enrolled' | 'waitlisted' | 'removed'; attendance: string | null; attendance_note?: string; note_id?: string; added_at: string;
+  /** Class sessions: the invitation sent to this person and what came of it. */
+  invite?: InviteStatus; invited_at?: string; invite_token?: string; invite_message_id?: string; answered_at?: string; answered_how?: 'link' | 'staff' }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

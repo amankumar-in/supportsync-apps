@@ -562,3 +562,13 @@
 .calb-member-side { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12px; }
 .calb-long { color: var(--ant-color-warning-text); }
 @media (max-width: 600px) { .calb-member { flex-wrap: wrap; } .calb-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Class session: plan, earlier sessions, registration and the reminder preview. */
+.calc { display: grid; gap: 20px; }
+.calc-block { min-width: 0; }
+.calc-head { font-size: 15px; font-weight: 600; margin: 0 0 6px; }
+.calc-count { font-weight: 500; color: var(--ant-color-text-secondary); margin-left: 6px; font-variant-numeric: tabular-nums; }
+.calc-earlier { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.calc-earlier li { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; }
+.calc-earlier-when { color: var(--ant-color-text-secondary); }
+.calc-wording pre { white-space: pre-wrap; font: inherit; margin: 0; }
