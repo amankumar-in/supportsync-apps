@@ -47,6 +47,7 @@ export async function decideReview(ctx: Ctx, itemId: string, decision: 'approved
   const recordId = String(item.record_id);
   if (item.type === 'cosign') return decision === 'approved' ? cosignNote(ctx, recordId, { comment }) : returnNote(ctx, recordId, comment!);
   if (item.type === 'care_plan') return decision === 'approved' ? approveCarePlan(ctx, recordId, comment) : returnCarePlan(ctx, recordId, comment!);
+  if (item.object === 'authorization') { await (await import('../casework/authorization.js')).decidePacketReview(ctx, recordId, decision, comment); return { item: await getRecord(ctx, 'review_item', itemId, { system: true }) }; }
   if (item.object === 'plan_form') { await (await import('../planforms/forms.js')).decideReview(ctx, recordId, decision, comment); return { item: await getRecord(ctx, 'review_item', itemId, { system: true }) }; }
   if (item.object === 'form_response' && item.type !== 'screening_override') return reviewResponse(ctx, recordId, decision, comment);
   await closeReview(ctx, String(item.object), recordId, String(item.type), decision, comment);

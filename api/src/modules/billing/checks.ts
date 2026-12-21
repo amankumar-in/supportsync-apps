@@ -92,7 +92,7 @@ export interface LineFacts {
   rate: { found: boolean; amountSet: boolean; max_units_per_day: number | null; max_units_per_month: number | null };
   units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean };
   coverage: { found: boolean; activeOnDate: boolean; verified: boolean; verifiedActive: boolean | null; otherCoverage: boolean; detail: string };
-  authorization: { found: boolean; inDates: boolean; number: string | null; authorized: number | null; usedByOthers: number; window: string | null };
+  authorization: { found: boolean; inDates: boolean; number: string | null; authorized: number | null; usedByOthers: number; window: string | null; /** A request is with the plan and not decided. */ pending?: boolean };
   duplicates: string[];
   overlaps: string[];
   otherUnitsSameDay: number;
@@ -166,7 +166,9 @@ export function checkLine(f: LineFacts): LineCheckResult {
 
     const needsAuth = f.contract.auth_required && !(L.is_outreach && f.contract.auth_exempt_outreach);
     if (needsAuth) {
-      if (!f.authorization.found) add('no_authorization', 'hold', 'no_authorization', 'No approved authorization covers this service.', 'Lead care manager');
+      // While a request is with the plan the charge waits for the plan's number; the service record is kept and care continues.
+      if (f.authorization.pending && !f.authorization.inDates) add('pending_authorization', 'hold', 'pending_authorization', 'A request for authorization is with the plan. This charge waits for the plan’s decision; nothing is sent for payment before it.', 'Lead care manager');
+      else if (!f.authorization.found) add('no_authorization', 'hold', 'no_authorization', 'No approved authorization covers this service.', 'Lead care manager');
       else if (!f.authorization.inDates) add('outside_authorization_dates', 'hold', 'outside_authorization_dates', `The date of service is outside the authorization’s dates${f.authorization.window ? ` (${f.authorization.window})` : ''}.`, 'Lead care manager');
       else if (f.authorization.authorized !== null && f.authorization.usedByOthers + L.units > f.authorization.authorized) {
         const left = Math.max(0, f.authorization.authorized - f.authorization.usedByOthers);

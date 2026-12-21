@@ -559,6 +559,14 @@ export async function setupRoutes(app: FastifyInstance) {
     reply.code(201);
     return (await import('../modules/casework/authorization.js')).submitRequest(await requireMember(request), z.string().uuid().parse(request.params.id), body);
   });
+  app.put('/api/casework/authorization-alert-days', async (request) => (await import('../modules/casework/authorization.js')).saveAlertDays(await requireMember(request), z.object({ days: z.array(z.number().int().min(1).max(180)).min(1).max(6) }).parse(request.body).days));
+  app.post<{ Params: { id: string } }>('/api/members/:id/authorization/renewal', async (request, reply) => { reply.code(201); return (await import('../modules/casework/authorization.js')).startRenewal(await requireMember(request), z.string().uuid().parse(request.params.id)); });
+  app.post<{ Params: { id: string } }>('/api/members/:id/authorization/renewal/continue', async (request) => (await import('../modules/casework/authorization.js')).decideContinue(await requireMember(request), z.string().uuid().parse(request.params.id),
+    z.object({ decision: z.enum(['continue', 'step_down']), note: z.string().trim().min(10, 'Say why, in a sentence.').max(2000) }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/members/:id/authorization/renewal/review', async (request) => (await import('../modules/casework/authorization.js')).requestPacketReview(await requireMember(request), z.string().uuid().parse(request.params.id),
+    z.object({ reviewerId: z.string().max(100).nullable().optional() }).parse(request.body ?? {}).reviewerId));
+  app.post<{ Params: { id: string } }>('/api/authorizations/:id/packet-review', async (request) => (await import('../modules/casework/authorization.js')).decidePacketReview(await requireMember(request), z.string().uuid().parse(request.params.id),
+    ...(() => { const b = z.object({ decision: z.enum(['approved', 'returned']), comment: z.string().max(2000).nullable().optional() }).parse(request.body); return [b.decision, b.comment] as const; })()));
   app.post<{ Params: { id: string } }>('/api/authorizations/:id/info-request', async (request) => (await import('../modules/casework/authorization.js')).recordInfoRequest(await requireMember(request), z.string().uuid().parse(request.params.id),
     z.object({ what: z.string().min(1).max(2000), askedOn: dayString.nullable().optional(), dueOn: dayString }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/authorizations/:id/info-reply', async (request) => (await import('../modules/casework/authorization.js')).recordInfoReply(await requireMember(request), z.string().uuid().parse(request.params.id),

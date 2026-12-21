@@ -11,9 +11,10 @@ import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { RenewalSteps, type Renewal } from './AuthorizationRenewal';
 import '../../styles/members.css';
 
-interface Item { key: string; label: string; done: boolean; optional?: boolean; detail?: string; fix?: { label: string; path: string } }
+interface Item { key: string; label: string; done: boolean; optional?: boolean; detail?: string; fix?: { label: string; path: string }; state?: 'ready' | 'missing' | 'out_of_date' | 'to_confirm' }
 interface Auth {
   id: string; number: string; type: string; status: string; plan_reference: string | null; requested_on: string | null; expedited: boolean; decision_due: string | null; decision_on: string | null; start_date: string | null; end_date: string | null;
   units_authorized: number | null; units_used: number | null; submitted_via: string | null; request_reference: string | null; denial_reason: string | null; info_requested: string | null; info_requested_on: string | null; info_due: string | null;
@@ -22,11 +23,13 @@ interface Auth {
 interface Panel {
   episode: { id: string; number: string; stage: string } | null; payer: { id: string; name: string; portal: string | null } | null; required: boolean | null; kind?: 'initial' | 'reauthorization';
   current: Auth | null; history: Auth[]; checklist: { items: Item[]; ready: boolean } | null;
-  presumptive: { engaged_on: string; ends_on: string; request_by: string; late: boolean; source: string } | null; rules?: { routine: string; urgent: string; renewal: string }; canEdit: boolean; today?: string;
+  presumptive: { engaged_on: string; ends_on: string; request_by: string; late: boolean; source: string } | null; rules?: { routine: string; urgent: string; renewal: string }; canEdit: boolean; today?: string; renewal?: Renewal | null;
 }
 type Dialog = null | 'send' | 'info' | 'reply' | 'decision';
 const ROUTES = [{ value: 'portal', label: 'The plan’s provider portal' }, { value: 'x12_278', label: 'Electronic request (278)' }, { value: 'fax', label: 'Fax' }, { value: 'secure_email', label: 'Secure email' }, { value: 'phone', label: 'Phone' }];
 const iso = (d?: Dayjs | null) => (d ? d.format('YYYY-MM-DD') : null);
+/** Dates inside a sentence from the server, shown the way the rest of the screen shows dates. */
+const plainDates = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => formatDate(d));
 
 export function AuthorizationCard({ memberId, onChanged }: { memberId: string; onChanged?: () => void }) {
   const { message } = App.useApp();
@@ -55,6 +58,11 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
   const waiting = a && ['submitted', 'pended'].includes(a.status);
   const approved = a && ['approved', 'partial'].includes(a.status);
   const notReady = (d.checklist?.items ?? []).filter((i) => !i.done && !i.optional);
+  const renewing = d.kind === 'reauthorization' && Boolean(d.renewal) && !waiting;
+  // A renewal goes to the plan only after a supervisor approved the packet.
+  const reviewBlocks = renewing && Boolean(d.checklist) && d.renewal?.review?.status !== 'approved';
+  const refresh = () => { void client.invalidateQueries({ queryKey: ['member-authorization', memberId] }); onChanged?.(); };
+  const startRenewal = () => run(() => api(`/api/members/${memberId}/authorization/renewal`, { json: {} }), 'Renewal started');
 
   return (
     <section className="cs-auth" id="authorization" aria-label="Authorization for ECM services">
@@ -96,6 +104,8 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         </>
       )}
 
+      {d.renewal?.lapse && (waiting || !d.renewal.draft_id) && <Alert type="warning" showIcon title={d.renewal.lapse.with_plan ? `The authorization ended on ${formatDate(d.renewal.lapse.since)}. The renewal is with the plan.` : `The authorization ended on ${formatDate(d.renewal.lapse.since)} and no renewal is approved.`} description="Care continues and every service is recorded. Charges for dates after the end wait in billing until the plan approves a new period." />}
+
       {d.checklist && (
         <>
           <Typography.Text strong>{d.kind === 'reauthorization' ? 'Before asking to renew' : 'Before the request is sent'}</Typography.Text>
@@ -103,12 +113,15 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
             {d.checklist.items.map((i) => (
               <li key={i.key}>
                 {i.done ? <CheckCircleFilled className="cs-yes" /> : i.optional ? <MinusCircleOutlined className="cs-maybe" /> : <CloseCircleFilled className="cs-no" />}
-                <span><strong>{i.label}</strong>{i.optional && <Tag variant="filled" className="cs-auth-opt">Optional</Tag>}{i.detail && <Typography.Text type="secondary" className="cs-auth-detail">{i.detail}</Typography.Text>}</span>
+                <span><strong>{i.label}</strong>{i.state === 'out_of_date' && <Tag variant="filled" color="orange" className="cs-auth-opt">Out of date</Tag>}{i.state === 'to_confirm' ? <Tag variant="filled" className="cs-auth-opt">To confirm with the plan</Tag> : i.optional && <Tag variant="filled" className="cs-auth-opt">Optional</Tag>}{i.detail && <Typography.Text type="secondary" className="cs-auth-detail">{plainDates(i.detail)}</Typography.Text>}</span>
                 {!i.done && i.fix && <Link to={i.fix.path}>{i.fix.label}</Link>}
               </li>
             ))}
           </ul>
-          {d.canEdit && <div className="cs-auth-actions"><Button type={d.checklist.ready ? 'primary' : 'default'} onClick={() => open('send')}>Record that the request was sent</Button>{d.payer?.portal && <a href={d.payer.portal} target="_blank" rel="noreferrer">Open the plan’s portal</a>}</div>}
+          {renewing && d.renewal && (d.renewal.draft_id
+            ? <RenewalSteps memberId={memberId} episodeId={d.episode.id} renewal={d.renewal} canEdit={d.canEdit} checklistReady={d.checklist.ready} onChanged={refresh} />
+            : d.canEdit && <div className="cs-auth-actions"><Button type="primary" loading={busy} onClick={() => void startRenewal()}>Start the renewal</Button></div>)}
+          {d.canEdit && (!renewing || d.renewal?.draft_id) && <div className="cs-auth-actions"><Button type={d.checklist.ready && !reviewBlocks ? 'primary' : 'default'} disabled={reviewBlocks} title={reviewBlocks ? 'A supervisor approves the packet first.' : undefined} onClick={() => open('send')}>Record that the request was sent</Button>{d.payer?.portal && <a href={d.payer.portal} target="_blank" rel="noreferrer">Open the plan’s portal</a>}</div>}
           {d.rules && <Typography.Text type="secondary" className="cs-auth-detail">{d.rules.routine} {d.rules.urgent}{d.kind === 'reauthorization' ? ` ${d.rules.renewal}` : ''}</Typography.Text>}
         </>
       )}

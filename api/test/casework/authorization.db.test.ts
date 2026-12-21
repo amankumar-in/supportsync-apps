@@ -10,7 +10,7 @@ describe.skipIf(!url)('authorization for ECM services', () => {
   let engine: typeof import('../../src/platform/engine.js');
   let clock: typeof import('../../src/lib/clock.js');
   let auth: typeof import('../../src/modules/casework/authorization.js');
-  let admin: Ctx; let viewer: Ctx;
+  let admin: Ctx; let viewer: Ctx; let supervisor: Ctx;
   let program: { id: string }; let payer: { id: string };
   let n = 0;
 
@@ -33,6 +33,8 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
     admin = { user: { id, name: 'Avery Admin', email: `avery@${slug}.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Admin', record_access: 'all' }, permissions: new Set(), can: () => true, ip: 'test', userAgent: 'test' };
     viewer = { ...admin, can: (p: string) => p.endsWith('.view') };
+    const supId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.supervisor!, name: 'Sam Supervisor', email: `sam@${slug}.test`, password: 'zztest-Password-1!' });
+    supervisor = { ...admin, user: { id: supId, name: 'Sam Supervisor', email: `sam@${slug}.test` } };
     // Monday 1 March 2027, 10 am Pacific.
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
@@ -129,5 +131,78 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     // After a denial a new request can be made.
     expect((await auth.authorizationPanel(admin, memberId)).checklist).not.toBeNull();
     expect((await auth.submitRequest(admin, memberId, { route: 'portal' })).decisionDue).toBe('2027-03-08');
+  });
+
+  it('renews: staged alerts, a checklist that says ready, missing or out of date, the still-needed decision, the supervisor’s approval, and its own record', async () => {
+    const { memberId, episodeId } = await newCase();
+    const A = admin.agency.id;
+    const first = await engine.createRecord(admin, 'authorization', { member_id: memberId, episode_id: episodeId, payer_id: payer.id, program_id: program.id, type: 'initial', status: 'approved', plan_reference: 'W7000001', decision_on: '2026-09-12', start_date: '2026-09-10', end_date: '2027-03-20' }, { system: true });
+    let panel = await auth.authorizationPanel(admin, memberId);
+    expect(panel).toMatchObject({ kind: 'reauthorization', renewal: { due: true, ends_on: '2027-03-20', alert_days: [30, 14, 7], lapse: null, draft_id: null } });
+    const state = (key: string) => panel.checklist!.items.find((i) => i.key === key)?.state;
+    expect([state('plan_reviewed'), state('care_plan'), state('still_needs'), state('extra_unknown')]).toEqual(['missing', 'missing', 'missing', 'to_confirm']);
+    // People are told once at each of the agency's lead times, and once more when the period has ended.
+    const titles = async () => (await db.query<{ title: string }>(`select title from notification where agency_id = $1 and title like 'Authorization ${String(first.number)}%' order by created_at`, [A])).map((r) => r.title);
+    await auth.flagExpiring();
+    expect(await titles()).toEqual(expect.arrayContaining([`Authorization ${String(first.number)} ends in 19 days`]));
+    const count = (await titles()).length;
+    await auth.flagExpiring();
+    expect((await titles()).length).toBe(count);
+    clock.setClockOffset(new Date('2027-03-10T18:00:00Z').getTime() - Date.now());
+    await auth.flagExpiring();
+    expect(await titles()).toEqual(expect.arrayContaining([`Authorization ${String(first.number)} ends in 10 days`]));
+    clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
+
+    // The renewal starts as one draft. The decision that the member still needs the service is a person's, with a reason.
+    const { authorizationId } = await auth.startRenewal(admin, memberId);
+    expect((await auth.startRenewal(admin, memberId)).authorizationId).toBe(authorizationId);
+    expect(await engine.getRecord(admin, 'authorization', String(authorizationId), { system: true })).toMatchObject({ type: 'reauthorization', status: 'draft', start_date: '2027-03-21' });
+    await expect(auth.decideContinue(admin, memberId, { decision: 'continue', note: 'yes' })).rejects.toThrow(/Say why/);
+    await auth.decideContinue(admin, memberId, { decision: 'continue', note: 'ZZTEST: two of four goals are still open and housing is not stable.' });
+    await expect(auth.requestPacketReview(admin, memberId, supervisor.user.id)).rejects.toThrow(/not ready for review/);
+    // A care plan reviewed and a Form D made final before this authorization began are out of date, not ready.
+    await db.query(`insert into o_care_plan (agency_id, member_id, episode_id, number, version, status, last_reviewed_on) values ($1, $2, $3, 'CP-ZZ-1', 1, 'active', '2026-08-01')`, [A, memberId, episodeId]);
+    await db.query(`insert into o_plan_form (agency_id, member_id, episode_id, number, form_kind, form_id, form_title, status, version, finalized_at) values ($1, $2, $3, 'PF-ZZ-1', 'care_plan', 'cencal_d', 'Care Management Plan', 'finalized', 1, '2026-08-02T18:00:00Z')`, [A, memberId, episodeId]);
+    panel = await auth.authorizationPanel(admin, memberId);
+    expect([state('plan_reviewed'), state('care_plan'), state('still_needs')]).toEqual(['out_of_date', 'out_of_date', 'ready']);
+    await db.query(`update o_care_plan set last_reviewed_on = '2027-02-25' where agency_id = $1 and episode_id = $2`, [A, episodeId]);
+    await db.query(`update o_plan_form set finalized_at = '2027-02-26T18:00:00Z' where agency_id = $1 and episode_id = $2`, [A, episodeId]);
+    panel = await auth.authorizationPanel(admin, memberId);
+    expect([state('plan_reviewed'), state('care_plan')]).toEqual(['ready', 'ready']);
+    // The packet goes to the plan only after a supervisor approved it.
+    await expect(auth.submitRequest(admin, memberId, { route: 'portal' })).rejects.toThrow(/Send the packet to a supervisor/);
+    await auth.requestPacketReview(admin, memberId, supervisor.user.id);
+    await expect(auth.submitRequest(admin, memberId, { route: 'portal' })).rejects.toThrow(/waiting for its reviewer/);
+    await expect(auth.decidePacketReview(admin, String(authorizationId), 'approved')).rejects.toThrow(/your own work/);
+    await expect(auth.decidePacketReview(supervisor, String(authorizationId), 'returned')).rejects.toThrow(/what needs to change/);
+    await auth.decidePacketReview(supervisor, String(authorizationId), 'returned', 'ZZTEST: add the housing goal to Form D.');
+    expect((await db.query(`select 1 from o_task where agency_id = $1 and subject = 'Renewal packet returned for changes' and assignee_id = $2`, [A, admin.user.id])).length).toBe(1);
+    await expect(auth.submitRequest(admin, memberId, { route: 'portal' })).rejects.toThrow(/returned the packet/);
+    await auth.requestPacketReview(admin, memberId, supervisor.user.id);
+    await auth.decidePacketReview(supervisor, String(authorizationId), 'approved');
+    expect((await db.query<{ status: string }>(`select status from o_review_item where agency_id = $1 and object = 'authorization' and record_id = $2`, [A, authorizationId]))[0]!.status).toBe('approved');
+    const sent = await auth.submitRequest(admin, memberId, { route: 'portal', startDate: '2027-03-21', endDate: '2027-09-20' });
+    expect(sent.authorizationId).toBe(authorizationId);
+    // The plan's approval is its own record with its own dates; the earlier one is unchanged.
+    await auth.recordDecision(admin, String(authorizationId), { decision: 'approved', planReference: 'w7000002', startDate: '2027-03-21', endDate: '2027-09-20' });
+    expect(await engine.getRecord(admin, 'authorization', String(authorizationId), { system: true })).toMatchObject({ status: 'approved', type: 'reauthorization', plan_reference: 'W7000002', start_date: '2027-03-21', end_date: '2027-09-20' });
+    expect(await engine.getRecord(admin, 'authorization', String(first.id), { system: true })).toMatchObject({ status: 'approved', plan_reference: 'W7000001', end_date: '2027-03-20' });
+    expect((await auth.authorizationPanel(admin, memberId)).renewal).toMatchObject({ due: false, ends_on: '2027-09-20', lapse: null });
+  });
+
+  it('shows a lapse when the end date passes with nothing approved, and stops the renewal when the member is ready to step down', async () => {
+    const { memberId, episodeId } = await newCase();
+    await engine.createRecord(admin, 'authorization', { member_id: memberId, episode_id: episodeId, payer_id: payer.id, program_id: program.id, type: 'initial', status: 'approved', plan_reference: 'W7000009', start_date: '2026-08-21', end_date: '2027-02-20' }, { system: true });
+    await db.query(`insert into o_note (agency_id, member_id, episode_id, type, status, service_date, contact_method) values ($1, $2, $3, 'care_coordination', 'signed', '2027-02-24', 'phone')`, [admin.agency.id, memberId, episodeId]);
+    const panel = await auth.authorizationPanel(admin, memberId);
+    expect(panel.renewal).toMatchObject({ due: true, lapse: { since: '2027-02-20', with_plan: false, notes_after: 1 } });
+    await auth.flagExpiring();
+    expect((await db.query(`select 1 from notification where agency_id = $1 and title like '%has ended with no renewal approved'`, [admin.agency.id])).length).toBeGreaterThan(0);
+    const out = await auth.decideContinue(admin, memberId, { decision: 'step_down', note: 'ZZTEST: all goals met; the member agrees ECM can end.' });
+    expect(out.decision).toBe('step_down');
+    expect((await db.query<{ status: string }>(`select status from o_authorization where agency_id = $1 and member_id = $2 and type = 'reauthorization'`, [admin.agency.id, memberId]))[0]!.status).toBe('cancelled');
+    expect((await db.query<{ subject: string }>(`select subject from o_task where id = $1`, [out.taskId]))[0]!.subject).toContain('Start closing');
+    // The earlier authorization and the note after its end are untouched.
+    expect((await db.query(`select 1 from o_note where agency_id = $1 and member_id = $2 and deleted_at is null`, [admin.agency.id, memberId])).length).toBe(1);
   });
 });

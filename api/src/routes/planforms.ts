@@ -16,7 +16,7 @@ export async function planFormRoutes(app: FastifyInstance) {
     if (process.env.DISABLE_JOBS === 'true' || timer) return;
     const tick = () => {
       forms.flagMissingConfirmations().then((n) => { if (n) app.log.info({ forms: n }, 'Plan forms with overdue confirmation flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form confirmation check failed'));
-      import('../modules/casework/authorization.js').then((m) => m.flagLateDecisions()).then((n) => { if (n) app.log.info({ authorizations: n }, 'Late plan decisions flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late decision check failed'));
+      import('../modules/casework/authorization.js').then(async (m) => { await m.flagExpiring(); return m.flagLateDecisions(); }).then((n) => { if (n) app.log.info({ authorizations: n }, 'Late plan decisions flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late decision check failed'));
       checkEditions().then((r) => { if (r.changed.length) app.log.warn({ changed: r.changed }, 'A plan has posted a new edition of a mapped form'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form edition check failed'));
     };
     timer = setInterval(tick, 24 * 60 * 60 * 1000); timer.unref();
