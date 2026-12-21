@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 18;
+const TEMPLATE_REVISION = 19;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -212,7 +212,7 @@ const bound: Record<string, Override> = {
   j_remit: { completion: ev('claim', 'any', undefined, all({ field: 'status', op: 'in', value: ['adjudicated', 'closed'] })), note: 'Completes when the remittance for the claim is posted.' },
   j_end: { ends: 'phase', completion: ev('claim', 'any', undefined, all({ field: 'status', op: 'eq', value: 'closed' })), note: 'Completes when the claim is paid and closed.' },
   n_end: { ends: 'instance', completion: fv({ field: 'subject.stage', op: 'eq', value: 'closed' }), note: 'Completes when the episode is closed.' },
-  g_summary: { completion: manual, note: 'Completes when staff record that the member got the plain-language summary.' },
+  g_summary: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'care_plan.summary_shared_at', op: 'is_not_empty' }) }, note: 'Completes when the care plan records how the plain-language summary was shared with the member.' },
   h_mem: { completion: manual, note: 'Completes when staff record the member’s part.' },
   m_start: { completion: ev('transition_event', 'created', 'member'), note: 'Completes when a transition is recorded for the member.' },
   n_mem: { completion: fv({ field: 'subject.closure_discussion', op: 'is_not_empty' }), note: 'Completes when the discussion with the member, or why there was none, is recorded on the closing page.' },
@@ -229,7 +229,7 @@ const OPEN: Record<string, { label: string; path: string }> = {
   d_enroll: { label: 'Open the case', path: '/o/member/{member}' }, c_d2: { label: 'Record what the member said', path: '/o/member/{member}?contact=1' }, d_first: { label: 'Write the note', path: '/notes/new?member={member}&episode={episode}' },
   e_req: { label: 'Open the authorization', path: '/o/member/{member}#authorization' }, e_d2: { label: 'Open the authorization', path: '/o/member/{member}#authorization' }, e_rec: { label: 'Open the authorization', path: '/o/member/{member}#authorization' }, e_denrec: { label: 'Open the authorization', path: '/o/member/{member}#authorization' },
   f_assess: { label: 'Open assessments', path: '/o/member/{member}?group=care&tab=chart-assessments' }, f_tool: { label: 'Open assessments', path: '/o/member/{member}?group=care&tab=chart-assessments' }, f_rev: { label: 'Open the review queue', path: '/supervision' },
-  g_draft: { label: 'Open the care plan', path: '/o/member/{member}?group=care&tab=chart-care-plan' }, g_rev: { label: 'Open the review queue', path: '/supervision' },
+  g_draft: { label: 'Open the care plan', path: '/o/member/{member}?group=care&tab=chart-care-plan' }, g_summary: { label: 'Open the care plan', path: '/o/member/{member}?group=care&tab=chart-care-plan' }, g_rev: { label: 'Open the review queue', path: '/supervision' },
   h_contact: { label: 'Open the calendar', path: '/calendar' }, h_note: { label: 'Write the note', path: '/notes/new?member={member}&episode={episode}' }, h_sign: { label: 'Open notes', path: '/notes' }, h_co: { label: 'Open the review queue', path: '/supervision' },
   i_create: { label: 'Refer out', path: '/referrals-out?new=1&member={member}' }, i_status: { label: 'Open referrals out', path: '/referrals-out' }, i_close: { label: 'Open referrals out', path: '/referrals-out' },
   j_queue: { label: 'Open charges', path: '/billing/charges?member={member}' }, j_release: { label: 'Open claims', path: '/billing/claims' }, j_submit: { label: 'Open claims', path: '/billing/claims' }, j_fix: { label: 'My billing fixes', path: '/billing/fixes' },
@@ -443,6 +443,7 @@ const body: WorkflowBody = {
     { alias: 'authorization', object: 'authorization', linkField: 'episode_id', filters: [{ field: 'type', op: 'ne', value: 'outreach' }], sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'last_outreach', object: 'outreach_attempt', linkField: 'episode_id', sort: { field: 'attempted_at', dir: 'desc' } },
     { alias: 'assessment_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'assessment' }], sort: { field: 'created_at', dir: 'desc' } },
+    { alias: 'care_plan', object: 'care_plan', linkField: 'episode_id', sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'care_plan_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'care_plan' }], sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'utr_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'unable_to_reach' }], sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'reauth_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'reauthorization' }], sort: { field: 'created_at', dir: 'desc' } },
