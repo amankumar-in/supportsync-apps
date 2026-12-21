@@ -54,10 +54,11 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
   for (const r of await read<Found & { number: string; headline: string | null; status: string }>('eligibility_check.view',
     `select e.id, coalesce(e.run_at, e.created_at) as at, u.name as by, e.number, e.headline, e.status from o_eligibility_check e left join "user" u on u.id = e.run_by where e.agency_id = $1 and e.deleted_at is null and ${scope('e', false)} order by 2 desc limit 100`))
     push('eligibility_check', r.by ? 'checked eligibility' : 'Eligibility was checked', r, `${r.number}${r.headline ? `: ${r.headline}` : ''}`, `/o/eligibility_check/${r.id}`);
-  for (const r of await read<Found & { subject: string; done_at: Date | null; done_by: string | null; status: string }>('task.view',
-    `select t.id, t.created_at as at, u.name as by, t.subject, t.completed_at as done_at, d.name as done_by, t.status from o_task t left join "user" u on u.id = t.created_by left join "user" d on d.id = t.completed_by where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} order by t.created_at desc limit 200`)) {
-    push('task', r.by ? 'added a task' : 'A task was added', r, r.subject, `/o/task/${r.id}`);
-    if (r.done_at) push('task', r.done_by ? 'finished a task' : 'A task was finished', { id: r.id, at: r.done_at, by: r.done_by }, r.subject, `/o/task/${r.id}`);
+  for (const r of await read<Found & { subject: string; done_at: Date | null; done_by: string | null; status: string; source: string | null }>('task.view',
+    `select t.id, t.created_at as at, u.name as by, t.source, t.subject, t.completed_at as done_at, d.name as done_by, t.status from o_task t left join "user" u on u.id = t.created_by left join "user" d on d.id = t.completed_by where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} order by t.created_at desc limit 200`)) {
+    // A to-do a person wrote is news; the to-dos a workflow or a rule makes for each step are not (the step's own record is already in this list). Finishing one is shown when a person did it.
+    if (r.by && !r.source && r.by !== 'SupportSync automation') push('task', 'added a task', r, r.subject, `/o/task/${r.id}`);
+    if (r.done_at && r.done_by) push('task', 'finished a task', { id: r.id, at: r.done_at, by: r.done_by }, r.subject, `/o/task/${r.id}`);
   }
   for (const r of await read<Found & { number: string; status: string; requested_on: string | null; decision_on: string | null; start_date: string | null; end_date: string | null }>('authorization.view',
     `select a.id, a.created_at as at, u.name as by, a.number, a.status, to_char(a.requested_on, 'YYYY-MM-DD') as requested_on, to_char(a.decision_on, 'YYYY-MM-DD') as decision_on, to_char(a.start_date, 'YYYY-MM-DD') as start_date, to_char(a.end_date, 'YYYY-MM-DD') as end_date from o_authorization a left join "user" u on u.id = a.created_by where a.agency_id = $1 and a.deleted_at is null and ${scope('a', true)} order by a.created_at desc limit 50`))

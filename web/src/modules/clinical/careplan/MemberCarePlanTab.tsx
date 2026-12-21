@@ -12,6 +12,7 @@ import { cPost, errorText, useClinicalSettings, useMemberEpisodes, useRefreshCli
 import { Blank, LoadError, usePickLabel } from '../shared';
 import { CarePlanView } from './PlanView';
 import { queryRows, useEpisodePlans, type PlanView } from './data';
+import { getAssessmentSource } from '../../planforms/api';
 
 function StartPlan({ open, onClose, memberId, episodeId, onStarted }: { open: boolean; onClose: () => void; memberId: string; episodeId: string; onStarted: (id: string) => void }) {
   const [form] = Form.useForm();
@@ -25,6 +26,10 @@ function StartPlan({ open, onClose, memberId, episodeId, onStarted }: { open: bo
     queryFn: () => queryRows<RecordRow>('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'category', op: 'eq', value: 'assessment' }, { field: 'status', op: 'in', value: ['signed', 'amended'] }], sort: [{ field: 'signed_at', dir: 'desc' }], pageSize: 50 }),
   });
   const usable = (assessments.data ?? []).filter((a) => !a.episode_id || a.episode_id === episodeId);
+  // Where the plan has its own assessment form, that form (final, with its signed copy) is the assessment the care plan is based on.
+  const source = useQuery({ queryKey: ['assessment-source', 'episode', episodeId], queryFn: () => getAssessmentSource({ episodeId }), enabled: open && Boolean(episodeId) });
+  const planForm = source.data?.source === 'plan';
+  const planDone = planForm ? source.data?.done ?? null : null;
   useEffect(() => { if (open) { form.resetFields(); setRefused(null); form.setFieldsValue({ reviewCycleMonths: settings.data?.settings.carePlanReviewMonths ?? 6 }); } }, [open, form, settings.data]);
   useEffect(() => { if (open && usable[0] && !form.getFieldValue('assessmentId')) form.setFieldValue('assessmentId', usable[0].id); }, [open, usable, form]);
   const start = async () => {
@@ -35,15 +40,22 @@ function StartPlan({ open, onClose, memberId, episodeId, onStarted }: { open: bo
       message.success(`Care plan ${view.plan.number} started`); onStarted(view.plan.id); onClose();
     } catch (e) { setRefused(errorText(e)); } finally { setSaving(false); }
   };
-  const blocked = needs && assessments.isSuccess && !usable.length;
+  const blocked = needs && (planForm ? source.isSuccess && !planDone : assessments.isSuccess && source.isSuccess && !usable.length);
   return (
     <Modal open={open} onCancel={onClose} title="Start a care plan" okText="Start the plan" confirmLoading={saving} okButtonProps={{ disabled: blocked }} onOk={() => void start()} destroyOnHidden>
       {refused && <Alert className="ss-gap-bottom" type="error" showIcon title={refused} action={<Link to={`/forms?member=${memberId}`}><Button size="small">Start the assessment</Button></Link>} />}
-      {blocked && <Alert className="ss-gap-bottom" type="warning" showIcon title="A care plan needs a signed assessment first" description="Complete and sign the member’s assessment, then come back to start the plan." action={<Link to={`/forms?member=${memberId}`}><Button size="small" type="primary">Start the assessment</Button></Link>} />}
+      {blocked && !planForm && <Alert className="ss-gap-bottom" type="warning" showIcon title="A care plan needs a signed assessment first" description="Complete and sign the member’s assessment, then come back to start the plan." action={<Link to={`/forms?member=${memberId}`}><Button size="small" type="primary">Start the assessment</Button></Link>} />}
+      {blocked && planForm && <Alert className="ss-gap-bottom" type="warning" showIcon title={`A care plan needs ${source.data?.planName ?? 'the plan'}’s assessment form first`} description="Complete the plan’s own assessment form, have it reviewed and finalize it with the signed copy. Then come back to start the care plan." action={<Link to={`/plan-forms/for?episode=${episodeId}&kind=assessment`}><Button size="small" type="primary">Open the form</Button></Link>} />}
       <Form form={form} layout="vertical" requiredMark="optional">
-        <Form.Item name="assessmentId" label="Based on this signed assessment" rules={needs ? [{ required: true, message: 'Choose the assessment.' }] : []} extra={needs ? undefined : 'Your agency does not require an assessment before a plan.'}>
+        {planForm ? (
+          <Form.Item label="Based on this assessment">
+            {planDone ? <Typography.Text>{source.data?.planName ?? 'The plan'}’s assessment form, <Link to={`/plan-forms/${planDone.id}`}>{planDone.number}</Link> (final)</Typography.Text> : <Typography.Text type="secondary">Not final yet</Typography.Text>}
+          </Form.Item>
+        ) : (
+          <Form.Item name="assessmentId" label="Based on this signed assessment" rules={needs ? [{ required: true, message: 'Choose the assessment.' }] : []} extra={needs ? undefined : 'Your agency does not require an assessment before a plan.'}>
           <Select allowClear loading={assessments.isLoading} placeholder={usable.length ? 'Choose' : 'No signed assessment yet'} options={usable.map((a) => ({ value: a.id, label: `${String(a._name ?? 'Assessment')} · signed ${formatDate(a.signed_at)}` }))} />
         </Form.Item>
+        )}
         <div className="clp-form-grid">
           <Form.Item name="startDate" label="Plan start" extra="Empty means today."><DateInput /></Form.Item>
           <Form.Item name="reviewCycleMonths" label="Review every (months)" extra={settings.data && !settings.data.info.carePlanReviewMonths?.confirmed ? 'Your agency’s own choice, not a confirmed plan rule.' : undefined}><InputNumber min={1} max={36} className="ss-full" /></Form.Item>
