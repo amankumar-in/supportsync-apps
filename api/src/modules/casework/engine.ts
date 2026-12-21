@@ -217,9 +217,11 @@ export async function onNote(ctx: Ctx, note: RecordRow, changes: Record<string, 
   const served = day(note.service_date) ?? todayIn(ctx);
   const last = maxDay(day(episode.last_contact_on), served)!;
   const due = maxDay(day(episode.next_contact_due), addDays(last, NEXT_CONTACT_DAYS));
-  await patchEpisode(ctx, episode, { last_contact_on: last, next_contact_due: due, ...(String(episode.stage ?? 'referral') === 'referral' ? { stage: 'outreach' } : {}) }, 'Signed note recorded a contact');
+  // A contact only with other people (a discharge planner, family) is not a contact with the member.
+  const withMember = note.member_present !== false && note.contact_method !== 'collateral';
+  if (withMember) await patchEpisode(ctx, episode, { last_contact_on: last, next_contact_due: due, ...(String(episode.stage ?? 'referral') === 'referral' ? { stage: 'outreach' } : {}) }, 'Signed note recorded a contact');
   // A completed service that is not outreach, after the member agreed, is the first ECM service.
-  const service = note.type !== 'outreach' && !['no_show', 'cancelled', 'failed', 'attempted'].includes(String(note.encounter_status ?? 'completed'));
+  const service = withMember && note.type !== 'outreach' && !['no_show', 'cancelled', 'failed', 'attempted'].includes(String(note.encounter_status ?? 'completed'));
   if (service) await enrollFromService(ctx, await getRecord(ctx, 'episode', String(episode.id), SYS), served, String(note.number ?? 'the note'));
 }
 

@@ -149,7 +149,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const def = getObject(object);
   const { data: record, isLoading, error } = useRecord(object, id);
   const remove = useDeleteRecord(object);
-  const [editOpen, setEditOpen] = useState(false);
+  // ?edit=1 opens the form straight away (workflow steps link here to record what the step needs).
+  const [editOpen, setEditOpen] = useState(searchParams.get('edit') === '1');
   const [cloneOpen, setCloneOpen] = useState(false);
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
 

@@ -9,7 +9,7 @@ import { DateInput, UserInput } from '../../../platform/FieldInput';
 import type { StepView, Timeline } from '../types';
 import { useWorkflowRefresh } from './common';
 
-export type ActionStep = Pick<StepView, 'id' | 'title' | 'kind' | 'status' | 'outcomes' | 'evidence' | 'allowManual' | 'completionMode' | 'owner' | 'dueDate' | 'deadline' | 'waitingFor' | 'taskId' | 'humanSignature'>;
+export type ActionStep = Pick<StepView, 'id' | 'title' | 'kind' | 'status' | 'outcomes' | 'evidence' | 'allowManual' | 'open' | 'completionMode' | 'owner' | 'dueDate' | 'deadline' | 'waitingFor' | 'taskId' | 'humanSignature'>;
 type Kind = 'complete' | 'skip' | 'reopen' | 'reassign' | 'due';
 interface Open { kind: Kind; step: ActionStep; outcome?: string }
 
@@ -169,6 +169,8 @@ export function StepButtons({ step, actions, canEdit, canOverride, onDetails, si
   ];
   return (
     <Space size={6} wrap className="wf-step-buttons">
+      {/* Where the work is done. A step bound to a record has no Complete button: it finishes when the record shows it. */}
+      {open && step.open && <Button size={size} type={tick ? 'default' : 'primary'} onClick={() => navigate(step.open!.path)}>{step.open.label}</Button>}
       {canEdit && step.status === 'available' && step.kind !== 'decision' && tick && <Button size={size} icon={<PlayCircleOutlined />} loading={actions.busyId === step.id} onClick={() => actions.start(step)}>Start</Button>}
       {canEdit && open && tick && step.kind === 'decision' && step.outcomes.length > 0 && step.outcomes.length <= 4
         ? step.outcomes.map((o) => <Button key={o} size={size} type="primary" ghost onClick={() => actions.open('complete', step, o)}>{o}</Button>)

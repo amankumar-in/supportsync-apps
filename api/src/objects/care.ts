@@ -382,6 +382,8 @@ defineObject({
   listColumns: ['number', 'member_id', 'payer_id', 'type', 'status', 'plan_reference', 'start_date', 'end_date', 'units_authorized', 'units_used', 'renewal_due'],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
+      // A decision is dated the day it is recorded unless the plan's date is given: the assessment and care plan clocks run from it.
+      if (['approved', 'partial', 'denied'].includes(String(next.status ?? '')) && !(next.decision_on ?? existing?.decision_on)) next.decision_on = now().toISOString().slice(0, 10);
       await fillAuthorization(ctx, next, existing);
       const start = (next.start_date ?? existing?.start_date) as string | undefined;
       const end = (next.end_date ?? existing?.end_date) as string | undefined;
@@ -427,7 +429,7 @@ defineObject({
     pick('type', 'Note type', 'note_type', { required: true }), pick('status', 'Status', 'note_status', { default: 'draft', readOnly: true }),
     date('service_date', 'Date of service', { required: true, default: '$today' }), time('start_time', 'Start'), time('end_time', 'End'), num('duration_minutes', 'Minutes', { min: 0, max: 1440 }),
     pick('contact_method', 'How', 'outreach_method'), pick('place_of_service', 'Place of service', 'place_of_service'), ref('site_id', 'Site', 'site'),
-    text('participants', 'Who took part'), multi('core_services', 'ECM core services', 'ecm_core_service'),
+    bool('member_present', 'The member took part', { default: true, help: 'Turn off for a contact only with other people, such as a discharge planner or family. It then does not count as reaching the member.' }), text('participants', 'Who took part'), multi('core_services', 'ECM core services', 'ecm_core_service'),
     area('narrative', 'What happened'), area('member_response', 'Member’s response'), area('plan', 'Next steps'),
     bool('billable', 'Billable', { default: true }), text('service_code', 'Procedure code', { format: 'hcpcs' }), text('modifiers', 'Modifiers'), num('units', 'Units', { min: 0 }), text('diagnosis_code', 'Diagnosis code', { format: 'icd10' }),
     ref('authorization_id', 'Authorization', 'authorization'), bool('sensitive', 'Restricted note', { help: 'Only people with access to sensitive records can open it.' }),

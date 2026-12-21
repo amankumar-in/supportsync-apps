@@ -13,7 +13,7 @@ export type NoteStatus = 'draft' | 'pending_cosign' | 'signed' | 'amended';
 
 export interface NoteRow extends RecordRow {
   number: string; member_id: string; episode_id: string | null; program_id: string | null; type: string; status: NoteStatus; service_date: string;
-  start_time: string | null; end_time: string | null; duration_minutes: number | null; contact_method: string | null; place_of_service: string | null; participants: string | null;
+  start_time: string | null; end_time: string | null; duration_minutes: number | null; contact_method: string | null; place_of_service: string | null; participants: string | null; member_present?: boolean | null;
   core_services: string[] | null; narrative: string | null; member_response: string | null; plan: string | null; billable: boolean | null; service_code: string | null;
   modifiers: string | null; units: number | null; diagnosis_code: string | null; authorization_id: string | null; sensitive: boolean | null; restriction_reason: string | null;
   author_id: string; signed_at: string | null; signer_name: string | null; signature_credentials: string | null; cosigner_id: string | null; cosigned_at: string | null;

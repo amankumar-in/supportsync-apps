@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 9",
+ "version": "1.0 (16 December 2026), revision 10",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -1396,7 +1396,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the episode is linked to a member record; matching happens when the referral is converted."
+     "conversionNote": "Completes when the episode is linked to a member record; matching happens when the referral is converted.",
+     "open": {
+      "label": "Open the referral",
+      "path": "/referrals/{referral}"
+     }
     },
     "layout": {
      "col": 1,
@@ -1470,7 +1474,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered Yes when the referral’s member was confirmed: matched on the Medi-Cal ID in the plan’s file, or chosen or created by a person on the referral. Otherwise a person decides."
+     "conversionNote": "Answered Yes when the referral’s member was confirmed: matched on the Medi-Cal ID in the plan’s file, or chosen or created by a person on the referral (Accept, or “Create or choose the member”).",
+     "open": {
+      "label": "Open the referral",
+      "path": "/referrals/{referral}"
+     }
     },
     "layout": {
      "col": 2,
@@ -1625,7 +1633,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the referral has the person’s name and date of birth, the program and the date received."
+     "conversionNote": "Completes when the referral has the person’s name and date of birth, the program and the date received.",
+     "open": {
+      "label": "Open the referral",
+      "path": "/referrals/{referral}"
+     }
     },
     "layout": {
      "col": 3,
@@ -1705,7 +1717,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the episode lists at least one ECM population of focus."
+     "conversionNote": "Completes when the episode lists at least one ECM population of focus.",
+     "open": {
+      "label": "Open the case",
+      "path": "/o/episode/{episode}?edit=1"
+     }
     },
     "layout": {
      "col": 4,
@@ -1866,7 +1882,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes only when an eligibility check comes back active for the member; the check is the dated evidence. It cannot be ticked off by hand (a supervisor can override with a reason)."
+     "conversionNote": "Completes only when an eligibility check comes back active for the member; the check is the dated evidence. It cannot be ticked off by hand (a supervisor can override with a reason).",
+     "open": {
+      "label": "Check eligibility",
+      "path": "/eligibility?member={member}"
+     }
     },
     "layout": {
      "col": 5,
@@ -1945,7 +1965,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered Yes when an active eligibility answer is on the episode and the member’s date of birth is recorded; otherwise a person decides."
+     "conversionNote": "Answered Yes when an active eligibility answer is on the episode and the member’s date of birth is recorded; otherwise a person decides.",
+     "open": {
+      "label": "Check eligibility",
+      "path": "/eligibility?member={member}"
+     }
     },
     "layout": {
      "col": 6,
@@ -2012,7 +2036,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Made a step a person answers (resolved or unresolved). The dataset draws only the unresolved path; the \"resolved\" path back to the eligibility check was added by SupportSync. One outcome on this step was added by SupportSync and is not in the research dataset."
+     "conversionNote": "Made a step a person answers (resolved or unresolved). The dataset draws only the unresolved path; the \"resolved\" path back to the eligibility check was added by SupportSync. One outcome on this step was added by SupportSync and is not in the research dataset.",
+     "open": {
+      "label": "Check eligibility",
+      "path": "/eligibility?member={member}"
+     }
     },
     "layout": {
      "col": 7,
@@ -2295,7 +2323,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the episode has a Lead Care Manager. The assignment date is filled in if it is empty."
+     "conversionNote": "Completes when the episode has a Lead Care Manager. The assignment date is filled in if it is empty.",
+     "open": {
+      "label": "Assign on the case",
+      "path": "/o/episode/{episode}?edit=1"
+     }
     },
     "layout": {
      "col": 8,
@@ -2513,6 +2545,10 @@
      {
       "to": "e_plan",
       "kind": "flow"
+     },
+     {
+      "to": "c_plan",
+      "kind": "flow"
      }
     ],
     "guidance": {
@@ -2544,7 +2580,8 @@
        "status": "CMS",
        "text": "Prior Authorization API (FHIR): required of plans generally from January 2027. Whether ECM referrals and authorizations will use it at CenCal is to be confirmed."
       }
-     ]
+     ],
+     "conversionNote": "One outcome on this step was added by SupportSync and is not in the research dataset."
     },
     "layout": {
      "col": 11,
@@ -2636,12 +2673,8 @@
     "role": "lead_care_manager",
     "roleLabel": "Lead Care Manager",
     "completion": {
-     "mode": "record_event",
-     "allowManual": true,
-     "event": {
-      "object": "outreach_attempt",
-      "on": "created"
-     }
+     "mode": "manual",
+     "allowManual": true
     },
     "source": {
      "labels": [
@@ -2703,7 +2736,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Moves the episode to the Outreach stage (scope stage model: a case leaves Referral when eligibility is recorded and a Lead Care Manager is assigned)."
+     "conversionNote": "Moves the episode to the Outreach stage (scope stage model: a case leaves Referral when eligibility is recorded and a Lead Care Manager is assigned).",
+     "open": {
+      "label": "Open the member",
+      "path": "/o/member/{member}"
+     }
     },
     "layout": {
      "col": 1,
@@ -2778,7 +2815,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when an outreach attempt is logged for the episode."
+     "conversionNote": "Completes when an outreach attempt is logged for the episode.",
+     "open": {
+      "label": "Log an attempt",
+      "path": "/o/member/{member}"
+     }
     },
     "layout": {
      "col": 2,
@@ -3338,7 +3379,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the episode’s engagement is Accepted."
+     "conversionNote": "Completes when the episode’s engagement is Accepted.",
+     "open": {
+      "label": "Open the case",
+      "path": "/o/episode/{episode}?edit=1"
+     }
     },
     "layout": {
      "col": 6,
@@ -3416,7 +3461,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the episode’s engagement is Declined, which a \"Declined services\" outreach outcome sets."
+     "conversionNote": "Completes when the episode’s engagement is Declined, which a \"Declined services\" outreach outcome sets.",
+     "open": {
+      "label": "Open the case",
+      "path": "/o/episode/{episode}?edit=1"
+     }
     },
     "layout": {
      "col": 6,
@@ -3814,7 +3863,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "The three answers are saved on the episode and decide the ASCMI form (any Yes: DHCS 0303; all No: DHCS 0309). The consent screen starts from them."
+     "conversionNote": "The three answers are saved on the episode and decide the ASCMI form (any Yes: DHCS 0303; all No: DHCS 0309). The consent screen starts from them.",
+     "open": {
+      "label": "Open consents",
+      "path": "/o/member/{member}?group=documents&tab=chart-consents"
+     }
     },
     "layout": {
      "col": 2,
@@ -4235,7 +4288,11 @@
        "text": "Recorded verbal consent on the ASCMI form: accepted only after the agency records that CenCal accepts it. It stays off until then."
       }
      ],
-     "conversionNote": "The member signs; staff record that it happened. The software never signs."
+     "conversionNote": "The member signs; staff record that it happened. The software never signs.",
+     "open": {
+      "label": "Open consents",
+      "path": "/o/member/{member}?group=documents&tab=chart-consents"
+     }
     },
     "layout": {
      "col": 6,
@@ -4553,7 +4610,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when a signed, billable note is on the episode."
+     "conversionNote": "Completes when a signed, billable note is on the episode.",
+     "open": {
+      "label": "Write the note",
+      "path": "/notes/new?member={member}&episode={episode}"
+     }
     },
     "layout": {
      "col": 8,
@@ -4831,7 +4892,11 @@
        "text": "Streamlined authorization (a 30-calendar-day start for select contracted ECM Providers under DHCS policy): whether the agency has such an arrangement."
       }
      ],
-     "conversionNote": "Completes when an authorization for the episode is recorded as sent, or when checked off with the confirmation."
+     "conversionNote": "Completes when an authorization for the episode is recorded as sent, or when checked off with the confirmation.",
+     "open": {
+      "label": "Open authorizations",
+      "path": "/o/member/{member}?group=coverage&tab=rel-authorization-member_id"
+     }
     },
     "layout": {
      "col": 2,
@@ -5202,7 +5267,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered from the status of the authorization record (entered by a named person from the plan’s record). The date shown is the plan’s own deadline to decide."
+     "conversionNote": "Answered from the status of the authorization record (entered by a named person from the plan’s record). The date shown is the plan’s own deadline to decide.",
+     "open": {
+      "label": "Open authorizations",
+      "path": "/o/member/{member}?group=coverage&tab=rel-authorization-member_id"
+     }
     },
     "layout": {
      "col": 6,
@@ -5351,7 +5420,11 @@
       "Denial record"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open authorizations",
+      "path": "/o/member/{member}?group=coverage&tab=rel-authorization-member_id"
+     }
     },
     "layout": {
      "col": 8,
@@ -5448,7 +5521,11 @@
        "text": "Prior Authorization API responses must state approval and the date or circumstance under which the authorization ends, generally from January 2027; use for ECM to be confirmed."
       }
      ],
-     "conversionNote": "Completes when the authorization record shows the approval and its decision date."
+     "conversionNote": "Completes when the authorization record shows the approval and its decision date.",
+     "open": {
+      "label": "Open authorizations",
+      "path": "/o/member/{member}?group=coverage&tab=rel-authorization-member_id"
+     }
     },
     "layout": {
      "col": 7,
@@ -5996,7 +6073,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when an assessment form is completed for the member."
+     "conversionNote": "Completes when an assessment form is completed for the member.",
+     "open": {
+      "label": "Open assessments",
+      "path": "/o/member/{member}?group=care&tab=chart-assessments"
+     }
     },
     "layout": {
      "col": 4,
@@ -6167,7 +6248,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when a screening tool is completed for the member."
+     "conversionNote": "Completes when a screening tool is completed for the member.",
+     "open": {
+      "label": "Open assessments",
+      "path": "/o/member/{member}?group=care&tab=chart-assessments"
+     }
     },
     "layout": {
      "col": 6,
@@ -6246,7 +6331,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered when the reviewer approves or returns the assessment in the review queue."
+     "conversionNote": "Answered when the reviewer approves or returns the assessment in the review queue.",
+     "open": {
+      "label": "Open the review queue",
+      "path": "/supervision"
+     }
     },
     "layout": {
      "col": 7,
@@ -6777,7 +6866,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when a care plan is started for the member."
+     "conversionNote": "Completes when a care plan is started for the member.",
+     "open": {
+      "label": "Open the care plan",
+      "path": "/o/member/{member}?group=care&tab=chart-care-plan"
+     }
     },
     "layout": {
      "col": 2,
@@ -6927,7 +7020,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered when clinical oversight approves or returns the care plan in the review queue."
+     "conversionNote": "Answered when clinical oversight approves or returns the care plan in the review queue.",
+     "open": {
+      "label": "Open the review queue",
+      "path": "/supervision"
+     }
     },
     "layout": {
      "col": 4,
@@ -7525,7 +7622,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when a visit with the member is marked completed."
+     "conversionNote": "Completes when a visit with the member is marked completed.",
+     "open": {
+      "label": "Open the calendar",
+      "path": "/calendar"
+     }
     },
     "layout": {
      "col": 2,
@@ -7663,7 +7764,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when a note is started for the contact."
+     "conversionNote": "Completes when a note is started for the contact.",
+     "open": {
+      "label": "Write the note",
+      "path": "/notes/new?member={member}&episode={episode}"
+     }
     },
     "layout": {
      "col": 3,
@@ -7743,7 +7848,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the author signs the note."
+     "conversionNote": "Completes when the author signs the note.",
+     "open": {
+      "label": "Open notes",
+      "path": "/notes"
+     }
     },
     "layout": {
      "col": 4,
@@ -7883,7 +7992,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when a supervisor co-signs the note."
+     "conversionNote": "Completes when a supervisor co-signs the note.",
+     "open": {
+      "label": "Open the review queue",
+      "path": "/supervision"
+     }
     },
     "layout": {
      "col": 6,
@@ -8532,7 +8645,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when an outgoing referral is created for the member."
+     "conversionNote": "Completes when an outgoing referral is created for the member.",
+     "open": {
+      "label": "Refer out",
+      "path": "/referrals-out?new=1&member={member}"
+     }
     },
     "layout": {
      "col": 5,
@@ -8856,7 +8973,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the outgoing referral’s status is updated."
+     "conversionNote": "Completes when the outgoing referral’s status is updated.",
+     "open": {
+      "label": "Open referrals out",
+      "path": "/referrals-out"
+     }
     },
     "layout": {
      "col": 7,
@@ -9014,7 +9135,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the outgoing referral’s loop is closed."
+     "conversionNote": "Completes when the outgoing referral’s loop is closed.",
+     "open": {
+      "label": "Open referrals out",
+      "path": "/referrals-out"
+     }
     },
     "layout": {
      "col": 9,
@@ -9405,7 +9530,11 @@
       "Fix recorded"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "My billing fixes",
+      "path": "/billing/fixes"
+     }
     },
     "layout": {
      "col": 4,
@@ -9471,7 +9600,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when a claim is built for the member."
+     "conversionNote": "Completes when a claim is built for the member.",
+     "open": {
+      "label": "Open charges",
+      "path": "/billing/charges?member={member}"
+     }
     },
     "layout": {
      "col": 3,
@@ -9550,7 +9683,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when a claim is approved for release."
+     "conversionNote": "Completes when a claim is approved for release.",
+     "open": {
+      "label": "Open claims",
+      "path": "/billing/claims"
+     }
     },
     "layout": {
      "col": 4,
@@ -9989,7 +10126,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the claim is submitted (batch sent, or a portal, paper or invoice submission recorded)."
+     "conversionNote": "Completes when the claim is submitted (batch sent, or a portal, paper or invoice submission recorded).",
+     "open": {
+      "label": "Open claims",
+      "path": "/billing/claims"
+     }
     },
     "layout": {
      "col": 7,
@@ -11052,7 +11193,11 @@
       "Gap list"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open health plan files",
+      "path": "/exchange?tab=send"
+     }
     },
     "layout": {
      "col": 1,
@@ -11538,7 +11683,11 @@
       "Delivery record"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open health plan files",
+      "path": "/exchange?tab=send"
+     }
     },
     "layout": {
      "col": 7,
@@ -12169,7 +12318,11 @@
        "text": "Prior Authorization API (FHIR): required of plans generally from January 2027; use for ECM renewals at CenCal is to be confirmed."
       }
      ],
-     "conversionNote": "Completes when the renewal authorization is recorded as sent, or when checked off with the confirmation."
+     "conversionNote": "Completes when the renewal authorization is recorded as sent, or when checked off with the confirmation.",
+     "open": {
+      "label": "Open authorizations",
+      "path": "/o/member/{member}?group=coverage&tab=rel-authorization-member_id"
+     }
     },
     "layout": {
      "col": 5,
@@ -12838,7 +12991,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when a hospital stay or other transition is recorded for the member."
+     "conversionNote": "Completes when a hospital stay or other transition is recorded for the member.",
+     "open": {
+      "label": "Hospital follow-ups",
+      "path": "/clinical/hospital-follow-ups"
+     }
     },
     "layout": {
      "col": 2,
@@ -13592,7 +13749,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the episode has the reason services ended."
+     "conversionNote": "Completes when the episode has the reason services ended.",
+     "open": {
+      "label": "Open the case",
+      "path": "/o/episode/{episode}?edit=1"
+     }
     },
     "layout": {
      "col": 3,
@@ -14198,7 +14359,11 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when a person closes the episode (the episode needs its reason services ended)."
+     "conversionNote": "Completes when a person closes the episode (the episode needs its reason services ended).",
+     "open": {
+      "label": "Open the case",
+      "path": "/o/episode/{episode}?edit=1"
+     }
     },
     "layout": {
      "col": 11,
@@ -15326,7 +15491,7 @@
    "counts": {
     "phases": 14,
     "steps": 186,
-    "arrows": 217,
+    "arrows": 218,
     "clocks": 29,
     "informationalSteps": 10
    }

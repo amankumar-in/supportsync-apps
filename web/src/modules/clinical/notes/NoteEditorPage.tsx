@@ -218,6 +218,9 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
             <Field label="Episode" id="cln-episode">
               <Select id="cln-episode" className="ss-full" allowClear loading={episodes.isLoading} value={note.episode_id ?? undefined} onChange={(v) => set({ episode_id: v ?? null })} options={(episodes.data ?? []).map((e) => ({ value: e.id, label: `${e._name ?? 'Episode'} · ${e._labels?.program_id ?? ''}${e.closed_on ? ' (closed)' : ''}` }))} placeholder="No episode" />
             </Field>
+            <Field label="The member took part" id="cln-member-present" hint="Turn off for a contact only with other people. It then does not count as reaching the member.">
+              <Switch id="cln-member-present" checked={note.member_present !== false} onChange={(v) => set({ member_present: v })} checkedChildren="Yes" unCheckedChildren="No" />
+            </Field>
             <Field label="Who took part" id="cln-participants" wide mark={marks.participants} hint="Other people in the contact, such as a family member, interpreter or provider.">
               <Input id="cln-participants" maxLength={500} value={note.participants ?? ''} onChange={(e) => set({ participants: e.target.value || null })} />
             </Field>

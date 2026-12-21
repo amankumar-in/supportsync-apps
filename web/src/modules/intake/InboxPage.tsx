@@ -37,7 +37,7 @@ export const ageText = (hours: number) => (hours < 1 ? 'Just now' : hours < 48 ?
 
 export function InboxPage() {
   const { message } = App.useApp();
-  const { meta, personName, option, can } = useMeta();
+  const { personName, option, can } = useMeta();
   const navigate = useNavigate();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -157,7 +157,7 @@ export function InboxPage() {
           <Typography.Text type="secondary">Both are told. The backup takes over when the owner is away, and is told if nobody opens the referral in time.</Typography.Text>
         </Space>
       </Modal>
-      <RecordForm object="referral" open={creating} onClose={() => setCreating(false)} defaults={{ direction: 'in', status: 'new', owner_id: meta.user.id }} title="New referral" onSaved={(r) => { setCreating(false); navigate(`/referrals/${String(r.id)}`); }} />
+      <RecordForm object="referral" open={creating} onClose={() => setCreating(false)} defaults={{ direction: 'in', status: 'new' }} title="New referral" onSaved={(r) => { setCreating(false); navigate(`/referrals/${String(r.id)}`); }} />
     </div>
   );
 }

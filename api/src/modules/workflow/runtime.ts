@@ -139,6 +139,9 @@ export class Run {
 
   // ----- Reading the records the workflow is about -----
 
+  /** The subject record, when it has been read in this run. */
+  subjectRecord(): Record<string, unknown> | null { return this.loaded?.subject ?? null; }
+
   async context(): Promise<Loaded> {
     if (this.loaded) return this.loaded;
     const { inst, ctx } = this;
@@ -720,8 +723,18 @@ export class Run {
     if (row.status === 'done' || row.status === 'skipped') throw badRequest('This step is already finished.');
     if (row.status === 'not_started' && !override) throw badRequest('This step is not ready yet. Earlier steps come first.');
     if (row.status === 'blocked' && !override) throw badRequest(row.blocked_reason ?? 'This step is blocked.');
-    const manualAllowed = def.completion.allowManual ?? def.completion.mode === 'manual';
-    if (!manualAllowed && !override) throw badRequest(def.completion.mode === 'timer' ? 'This step completes by itself when its date arrives.' : 'This step completes by itself when the record shows it. A supervisor can override.');
+    if (!canTick(def) && !override) {
+      const how = typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : '';
+      throw badRequest(def.completion.mode === 'timer' ? 'This step completes by itself when its date arrives.' : `This step completes by itself when the record shows it.${how} A supervisor can override with a reason.`);
+    }
+    // An answer the records can check must agree with them: "Approved? Yes" needs the approved authorization on file.
+    if ((def.kind === 'decision' || def.exclusive) && input.outcome && !override) {
+      const branch = def.next.find((b) => b.kind !== 'reference' && b.label === input.outcome);
+      if (branch?.when?.conditions.length) {
+        const { scope, options } = await this.context();
+        if (!evaluate(branch.when, scope, options)) throw badRequest(`The records do not show “${input.outcome}” yet.${typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : ''} Record it first, and this step answers itself.`);
+      }
+    }
     const blank = (e: { type: string }, value: unknown) => value === undefined || value === null || value === '' || (e.type !== 'yes_no' && value === false);
     const missing = (def.evidence ?? []).filter((e) => e.required && blank(e, input.evidence?.[e.key]));
     if (missing.length && !override) throw badRequest(`Add what is needed to finish: ${missing.map((e) => e.label).join('; ')}.`);
@@ -826,6 +839,15 @@ export class Run {
 }
 
 // ---------- Events from the record engine ----------
+
+/** May a person tick this step off? Only a step no record can prove (mode "manual"), or one where the person gives the
+ *  required evidence themselves (a confirmation number, where the signed copy is kept, a yes or no answer). A step bound
+ *  to a record completes from that record and nothing else. */
+export function canTick(def: StepDef): boolean {
+  if (def.completion.mode === 'manual') return def.completion.allowManual ?? true;
+  if (['auto', 'timer'].includes(def.completion.mode)) return false;
+  return Boolean(def.completion.allowManual) && Boolean(def.evidence?.some((e) => e.required));
+}
 
 export interface WorkflowEvent {
   type: 'created' | 'updated' | 'deleted' | 'restored';
@@ -1011,6 +1033,17 @@ const waitingFor = (def: StepDef): string | null => {
   return null;
 };
 
+/** Where the step's work is done, with this case's own member, episode and referral filled in. */
+function openLink(run: Run, def: StepDef): { label: string; path: string } | null {
+  const open = def.guidance?.open as { label: string; path: string } | undefined;
+  if (!open) return null;
+  const subject = run.subjectRecord();
+  const ids: Record<string, unknown> = { episode: run.inst.subject_object === 'episode' ? run.inst.subject_id : subject?.episode_id, member: run.inst.member_id ?? subject?.member_id, referral: run.inst.subject_object === 'referral' ? run.inst.subject_id : subject?.referral_id };
+  let missing = false;
+  const path = open.path.replace(/\{(member|episode|referral)\}/g, (_m, key: string) => { if (!ids[key]) missing = true; return String(ids[key] ?? ''); });
+  return missing ? null : { label: open.label, path };
+}
+
 export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string, string>, today: string, full = false) {
   const lane = run.body.lanes.find((l) => l.key === def.lane);
   const role = run.body.responsibilities.find((r) => r.key === def.role);
@@ -1024,7 +1057,7 @@ export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string
     overdue: Boolean(row.due_date && isOpen(row) && row.due_date < today), daysLeft: row.due_date && isOpen(row) ? calendarDaysBetween(today, row.due_date) : null,
     deadline: deadline ? { clock: deadline.clock, name: deadline.name, date: deadline.date, confirmed: deadline.confirmed, label: deadline.label, text: deadline.text, party: deadline.party, weekendsOnly: Boolean(deadline.weekendsOnly), overridden: deadline.overridden ?? null, display: deadline.confirmed ? 'due' : 'not_confirmed' } : null,
     taskId: row.task_id, routine: Boolean(def.routine), informational: Boolean(def.informational), labels: def.source.labels, confirmed: def.source.confirmed, humanSignature: Boolean(def.source.humanSignature),
-    bestPractice: def.source.bestPractice ?? null, evidence: def.evidence ?? [], evidenceGiven: row.evidence, allowManual: def.completion.allowManual ?? def.completion.mode === 'manual', completionMode: def.completion.mode, waitingFor: waitingFor(def),
+    bestPractice: def.source.bestPractice ?? null, evidence: def.evidence ?? [], evidenceGiven: row.evidence, allowManual: canTick(def), open: openLink(run, def), completionMode: def.completion.mode, waitingFor: waitingFor(def),
     availableAt: row.available_at, startedAt: row.started_at, completedAt: row.completed_at, completedBy: person(row.completed_by), completedVia: row.completed_via, skipReason: row.skip_reason, blockedReason: row.blocked_reason, note: row.note,
     next: def.next.map((b) => ({ to: b.to, label: b.label ?? null, kind: b.kind })), layout: def.layout ?? null,
     ...(full ? { description: def.description, source: def.source, guidance: def.guidance ?? null, alsoInvolves: def.alsoInvolves ?? [], entryConditions: def.entryConditions ?? null, completion: def.completion, deadlineRule: def.deadline ?? null, onEnter: def.onEnter ?? [], onComplete: def.onComplete ?? [], clock: def.clock ?? null } : {}),

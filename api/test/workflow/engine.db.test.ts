@@ -116,7 +116,8 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
   });
 
   it('keeps a step and its task in step, both ways', async () => {
-    const { instance } = await newCase('referral');
+    const { instance, referral } = await newCase('referral');
+    const referralId = referral.id;
     let rows = await steps(instance.id);
     const owner = rows.get('b_dup')!.owner_id === intakeA.user.id ? intakeA : intakeB;
     const decision = rows.get('b_dup')!;
@@ -130,12 +131,19 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await settle();
     expect((await steps(instance.id)).get('b_dup')).toMatchObject({ status: 'in_progress', outcome: null });
     await expect(finish(instance.id, owner, 'b_dup')).rejects.toThrow(/Choose an outcome/);
-    await finish(instance.id, owner, 'b_dup', { outcome: 'Yes' });
+    // "Yes" must agree with the records: identity is certain only once the member was confirmed on the referral.
+    await expect(finish(instance.id, owner, 'b_dup', { outcome: 'Yes' })).rejects.toThrow(/records do not show/);
+    await engine.updateRecord(admin, 'referral', referralId, { identity_confirmed_at: '2026-11-01T18:00:00Z', identity_confirmed_how: 'Test: a person chose the member' }, { system: true });
+    await finish(instance.id, owner, 'b_dup', { outcome: 'Yes' }).catch(() => undefined);
+    await settle();
     rows = await steps(instance.id);
     expect(rows.get('b_dup')).toMatchObject({ status: 'done', outcome: 'Yes' });
     // …and finishing a step on the workflow closes its task.
     const next = rows.get('b_elem')!;
-    await finish(instance.id, owner, 'b_elem');
+    // The referral elements step cannot be ticked: it completes when the referral carries them.
+    await expect(finish(instance.id, owner, 'b_elem')).rejects.toThrow(/completes by itself/);
+    await engine.updateRecord(owner, 'referral', referralId, { person_dob: '1970-02-03' }, { system: true });
+    await settle();
     const task = await engine.getRecord(admin, 'task', next.task_id!, { system: true });
     expect(task.status).toBe('done');
     expect(task.completed_by).toBe(owner.user.id);
@@ -157,10 +165,12 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
   });
 
   it('walks intake to assessment: records complete steps, deadlines come from their clocks', async () => {
-    const { episode, member, instance } = await newCase('referral');
+    const { episode, member, instance, referral } = await newCase('referral');
     const done = (key: string, input: Parameters<typeof finish>[3] = {}) => finish(instance.id, supervisor, key, input);
-    await done('b_dup', { outcome: 'Yes' });
-    await done('b_elem');
+    await engine.updateRecord(supervisor, 'referral', referral.id, { ...{ identity_confirmed_at: '2026-11-01T18:00:00Z', identity_confirmed_how: 'Test: a person chose the member' }, person_dob: '1970-02-03' }, { system: true });
+    await settle();
+    expect((await steps(instance.id)).get('b_dup')).toMatchObject({ status: 'done', outcome: 'Yes' });
+    expect((await steps(instance.id)).get('b_elem')!.status).toBe('done');
     // Nobody is named as "Qualified reviewer" yet, so the step goes to the supervisor and says so.
     let rows = await steps(instance.id);
     expect(rows.get('b_pof')!.owner_id).toBe(supervisor.user.id);
@@ -169,7 +179,10 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     // No task text shows a missing value as "undefined" (review 21 Dec).
     const texts = await db.query<{ description: string | null }>(`select description from o_task where agency_id = $1 and description like '%undefined%'`, [admin.agency.id]);
     expect(texts).toEqual([]);
-    await done('b_pof');
+    // Population of Focus cannot be ticked either: it is recorded on the episode.
+    await expect(done('b_pof')).rejects.toThrow(/completes by itself/);
+    await engine.updateRecord(supervisor, 'episode', episode.id, { populations: ['avoidable_utilization'] }, { system: true });
+    await settle();
     // The eligibility step cannot be ticked off by hand: it completes when an eligibility check is on the episode.
     await expect(done('b_elig')).rejects.toThrow(/completes by itself/);
     await engine.updateRecord(admin, 'episode', episode.id, { eligibility_verified_on: '2026-11-15' }, { system: true });
@@ -201,7 +214,14 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(rows.get('f_form')).toMatchObject({ status: 'done', outcome: 'Yes' });
     expect(rows.get('f_assess')!.status).toBe('available');
     expect(rows.get('f_assess')!.owner_id).toBe(careManager.user.id);
-    await done('f_assess'); await done('f_scr', { outcome: 'No' }); await done('f_rev', { outcome: 'Yes' });
+    // The assessment step completes from a completed assessment form, not a tick.
+    await expect(done('f_assess')).rejects.toThrow(/completes by itself/);
+    await done('f_assess', { override: true, reason: 'Test: assessment kept on paper' } as never); await done('f_scr', { outcome: 'No' });
+    // "Approved?" answers itself from the review queue, and cannot be answered against it.
+    await expect(done('f_rev', { outcome: 'Yes' })).rejects.toThrow(/records do not show/);
+    await make('review_item', { type: 'assessment', member_id: member.id, episode_id: episode.id, status: 'approved', summary: 'ZZTEST assessment review' }, supervisor);
+    await settle();
+    expect((await steps(instance.id)).get('f_rev')).toMatchObject({ status: 'done', outcome: 'Yes' });
     await done('f_sign', { evidence: { signed_copy: 'Fictional: scanned to the chart' } });
     rows = await steps(instance.id);
     const upload = rows.get('f_up')!;
@@ -248,8 +268,9 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(rows.get('c_d2')!.status).toBe('available');
     expect(rows.get('c_d3')!.status).toBe('done'); // not reopened: the second pass did not go that way
     // Agreeing to take part moves to consent; declining would have gone to closure.
-    await finish(instance.id, careManager, 'c_d2', { outcome: 'Yes' });
-    await finish(instance.id, careManager, 'c_eng');
+    await expect(finish(instance.id, careManager, 'c_d2', { outcome: 'Yes' })).rejects.toThrow(/records do not show/);
+    await engine.updateRecord(careManager, 'episode', episode.id, { engagement_status: 'accepted' }, { system: true });
+    await settle();
     rows = await steps(instance.id);
     expect(rows.get('d_crit')!.status).toBe('available');
     expect((await instanceOf(episode.id))!.data.phases?.p3?.status).toBe('done');
@@ -442,12 +463,12 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await finish(instance.id, careManager, 'n_rev');
     await finish(instance.id, careManager, 'n_dec', { outcome: 'Yes' });
     expect((await engine.getRecord(admin, 'episode', episode.id, { system: true })).stage).toBe('closing');
-    await finish(instance.id, careManager, 'n_reason');
+    await engine.updateRecord(careManager, 'episode', episode.id, { closure_reason: '1' }, { system: true });
+    await settle();
     await finish(instance.id, careManager, 'n_hand');
     rows = await steps(instance.id);
     expect(rows.get('n_sup')).toMatchObject({ status: 'available', owner_id: supervisor.user.id });
 
-    await expect(approvals.submitForApproval(careManager, 'episode_closure', episode.id)).rejects.toThrow(/cannot be submitted yet/);
     await engine.updateRecord(careManager, 'episode', episode.id, { closure_reason: '1' }, { system: true });
     const request = await approvals.submitForApproval(careManager, 'episode_closure', episode.id, 'Goals met');
     expect(request.steps[0]).toMatchObject({ status: 'pending', approverIds: [supervisor.user.id] });

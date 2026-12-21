@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 9;
+const TEMPLATE_REVISION = 10;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -108,6 +108,9 @@ for (const e of raw.edges) {
   if (!target || !realIds.has(target)) throw new Error(`Arrow ${e.from} → ${e.to} leads nowhere`);
   addEdge({ from: e.from, to: target, label: e.label, kind: kindOf(e.from, target, e) });
 }
+// Revision 10: a member the agency identified (not assigned by the plan) still has to be reached and to agree. The
+// dataset sends that path straight to the plan's review; outreach now opens alongside it, so phases 3 and 4 run.
+addEdge({ from: 'b_refsend', to: 'c_plan', kind: 'flow', added: true });
 // "From phase N" connectors repeat an arrow that already exists, except where the step they lead to has no other way in.
 for (const e of raw.edges) {
   const connector = connectors.get(e.from);
@@ -215,10 +218,28 @@ const bound: Record<string, Override> = {
   n_mem: { completion: manual, note: 'Completes when staff record the discussion with the member.' },
 };
 
+// Where each step's work is done: the step card opens it. {member}, {episode} and {referral} are filled in by the screen.
+const OPEN: Record<string, { label: string; path: string }> = {
+  b_ident: { label: 'Open the referral', path: '/referrals/{referral}' }, b_dup: { label: 'Open the referral', path: '/referrals/{referral}' }, b_elem: { label: 'Open the referral', path: '/referrals/{referral}' },
+  b_pof: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' }, b_assign: { label: 'Assign on the case', path: '/o/episode/{episode}?edit=1' },
+  b_elig: { label: 'Check eligibility', path: '/eligibility?member={member}' }, b_eligdec: { label: 'Check eligibility', path: '/eligibility?member={member}' }, b_hold: { label: 'Check eligibility', path: '/eligibility?member={member}' },
+  c_plan: { label: 'Open the member', path: '/o/member/{member}' }, c_attempt: { label: 'Log an attempt', path: '/o/member/{member}' }, c_eng: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' }, c_decl: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' },
+  d_crit: { label: 'Open consents', path: '/o/member/{member}?group=documents&tab=chart-consents' }, d_sign: { label: 'Open consents', path: '/o/member/{member}?group=documents&tab=chart-consents' }, d_first: { label: 'Write the note', path: '/notes/new?member={member}&episode={episode}' },
+  e_req: { label: 'Open authorizations', path: '/o/member/{member}?group=coverage&tab=rel-authorization-member_id' }, e_d2: { label: 'Open authorizations', path: '/o/member/{member}?group=coverage&tab=rel-authorization-member_id' }, e_rec: { label: 'Open authorizations', path: '/o/member/{member}?group=coverage&tab=rel-authorization-member_id' }, e_denrec: { label: 'Open authorizations', path: '/o/member/{member}?group=coverage&tab=rel-authorization-member_id' },
+  f_assess: { label: 'Open assessments', path: '/o/member/{member}?group=care&tab=chart-assessments' }, f_tool: { label: 'Open assessments', path: '/o/member/{member}?group=care&tab=chart-assessments' }, f_rev: { label: 'Open the review queue', path: '/supervision' },
+  g_draft: { label: 'Open the care plan', path: '/o/member/{member}?group=care&tab=chart-care-plan' }, g_rev: { label: 'Open the review queue', path: '/supervision' },
+  h_contact: { label: 'Open the calendar', path: '/calendar' }, h_note: { label: 'Write the note', path: '/notes/new?member={member}&episode={episode}' }, h_sign: { label: 'Open notes', path: '/notes' }, h_co: { label: 'Open the review queue', path: '/supervision' },
+  i_create: { label: 'Refer out', path: '/referrals-out?new=1&member={member}' }, i_status: { label: 'Open referrals out', path: '/referrals-out' }, i_close: { label: 'Open referrals out', path: '/referrals-out' },
+  j_queue: { label: 'Open charges', path: '/billing/charges?member={member}' }, j_release: { label: 'Open claims', path: '/billing/claims' }, j_submit: { label: 'Open claims', path: '/billing/claims' }, j_fix: { label: 'My billing fixes', path: '/billing/fixes' },
+  k_ready: { label: 'Open health plan files', path: '/exchange?tab=send' }, k_send: { label: 'Open health plan files', path: '/exchange?tab=send' },
+  l_submit: { label: 'Open authorizations', path: '/o/member/{member}?group=coverage&tab=rel-authorization-member_id' }, m_rec: { label: 'Hospital follow-ups', path: '/clinical/hospital-follow-ups' },
+  n_reason: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' }, n_close: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' },
+};
+
 const overrides: Record<string, Override> = {
   ...bound,
   j_endo: { ends: 'phase' }, k_end: { ends: 'phase' },
-  b_dup: { role: 'intake', branchWhen: { Yes: all({ field: 'referral.identity_confirmed_at', op: 'is_not_empty' }) }, note: 'Answered Yes when the referral’s member was confirmed: matched on the Medi-Cal ID in the plan’s file, or chosen or created by a person on the referral. Otherwise a person decides.' },
+  b_dup: { role: 'intake', branchWhen: { Yes: all({ field: 'referral.identity_confirmed_at', op: 'is_not_empty' }) }, note: 'Answered Yes when the referral’s member was confirmed: matched on the Medi-Cal ID in the plan’s file, or chosen or created by a person on the referral (Accept, or “Create or choose the member”).' },
   b_eligdec: { role: 'intake', branchWhen: { Yes: all({ field: 'subject.eligibility_verified_on', op: 'is_not_empty' }, { field: 'member.date_of_birth', op: 'is_not_empty' }) }, note: 'Answered Yes when an active eligibility answer is on the episode and the member’s date of birth is recorded; otherwise a person decides.' },
   b_excl: {
     role: 'intake',
@@ -249,7 +270,7 @@ const overrides: Record<string, Override> = {
     note: 'Answered from where the referral came from when that is clear; otherwise a person answers.',
   },
   b_refsend: { evidence: confirmation },
-  c_plan: { completion: { mode: 'record_event', allowManual: true, event: { object: 'outreach_attempt', on: 'created' } }, onEnter: [{ type: 'change_stage', stage: 'outreach', onlyIf: all({ field: 'subject.stage', op: 'eq', value: 'referral' }) }], note: 'Moves the episode to the Outreach stage (scope stage model: a case leaves Referral when eligibility is recorded and a Lead Care Manager is assigned).' },
+  c_plan: { completion: manual, onEnter: [{ type: 'change_stage', stage: 'outreach', onlyIf: all({ field: 'subject.stage', op: 'eq', value: 'referral' }) }], note: 'Moves the episode to the Outreach stage (scope stage model: a case leaves Referral when eligibility is recorded and a Lead Care Manager is assigned).' },
   c_attempt: { deadline: { clock: 'outreach_period' }, completion: { mode: 'record_event', allowManual: false, event: { object: 'outreach_attempt', on: 'created' } }, note: 'Completes when an outreach attempt is logged for the episode.' },
   c_clock: { clock: 'outreach_period' },
   c_d1: { branchWhen: { Yes: all({ field: 'last_outreach.outcome', op: 'in', value: ['reached', 'reached_helper', 'booked'] }), No: all({ field: 'last_outreach.outcome', op: 'not_in', value: ['reached', 'reached_helper', 'booked'] }, { field: 'last_outreach.outcome', op: 'is_not_empty' }) }, note: 'Answered from the outcome of the latest outreach attempt.' },
@@ -370,7 +391,7 @@ for (const step of raw.steps) {
     ...(override.exclusive ? { exclusive: true } : {}), ...(override.ends ? { ends: override.ends } : step.shape === 'end' ? { ends: 'phase' as const } : {}), ...(override.clock ? { clock: override.clock } : {}),
     guidance: {
       datasetId: step.id, shape: step.shape, datasetLane: step.lane, who: step.who ?? '', originalTitle: step.title, platformDoes: step.platform ?? [], personDoes: step.human ?? [], inputs: step.inputs ?? [], outputs: step.outputs ?? [],
-      timing: step.timing ?? [], electronicOptions: step.electronic ?? [], ...(conversionNotes.length ? { conversionNote: conversionNotes.join(' ') } : {}),
+      timing: step.timing ?? [], electronicOptions: step.electronic ?? [], ...(conversionNotes.length ? { conversionNote: conversionNotes.join(' ') } : {}), ...(OPEN[step.id] ? { open: OPEN[step.id] } : {}),
     },
     layout: { col: step.col, row: step.sub },
   };

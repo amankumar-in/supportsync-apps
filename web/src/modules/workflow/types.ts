@@ -61,7 +61,7 @@ export interface StepView {
   id: string; key: string; phase: string; title: string; kind: StepDef['kind']; lane: string; laneName: string; laneType: Lane['type']; role: string | null; roleLabel: string | null; status: StepStatus; iteration: number;
   outcome: string | null; outcomes: string[]; owner: { id: string; name: string } | null; ownerNote: string | null; dueDate: string | null; dueAt: string | null; overdue: boolean; daysLeft: number | null; deadline: DeadlineView | null;
   taskId: string | null; routine: boolean; informational: boolean; labels: SourceLabel[]; confirmed: boolean; humanSignature: boolean; bestPractice: string | null; evidence: EvidenceDef[]; evidenceGiven: Record<string, unknown> | null;
-  allowManual: boolean; completionMode: Completion['mode']; waitingFor: string | null; availableAt: string | null; startedAt: string | null; completedAt: string | null; completedBy: string | null; completedVia: string | null;
+  allowManual: boolean; open?: { label: string; path: string } | null; completionMode: Completion['mode']; waitingFor: string | null; availableAt: string | null; startedAt: string | null; completedAt: string | null; completedBy: string | null; completedVia: string | null;
   skipReason: string | null; blockedReason: string | null; note: string | null; next: Array<{ to: string; label?: string; kind: Branch['kind'] }>; layout?: { col: number; row: number };
 }
 export interface PhaseView { key: string; n: number; title: string; summary: string | null; mode: PhaseDef['mode']; status: 'not_started' | 'active' | 'done'; run: number; percent: number | null; counts: { total: number; done: number; skipped: number; open: number; overdue: number }; canStart: boolean; leadsTo: string[]; steps: StepView[] }

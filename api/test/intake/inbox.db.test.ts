@@ -98,6 +98,11 @@ describe.skipIf(!url)('referral inbox', () => {
     expect(accepted.episode_id).toBeTruthy();
     const episode = await engine.getRecord(intakeUser, 'episode', String(accepted.episode_id));
     expect(episode).toMatchObject({ member_id: accepted.member_id, program_id: program.id, referral_id: r.id });
+    // What the referral held reached the member and opened the coverage the eligibility check needs.
+    const made = await engine.getRecord(intakeUser, 'member', String(accepted.member_id));
+    expect(made).toMatchObject({ cin: '91234567Z', spoken_language: 'spanish' });
+    expect(String(made.phone)).toMatch(/8055550170/);
+    expect(await db.query(`select member_number_text from o_coverage where member_id = $1 and payer_id = $2`, [accepted.member_id, payer.id])).toEqual([{ member_number_text: '91234567Z' }]);
     expect((await intake.inbox(intakeUser, { view: 'decided' })).rows.map((x) => x.id)).toContain(r.id);
   });
 

@@ -192,11 +192,27 @@ export async function decline(ctx: Ctx, id: string, input: { reason: string }) {
   return updateRecord(ctx, 'referral', id, { status: 'declined', decline_reason: input.reason.trim(), acknowledged_at: r.acknowledged_at ?? now().toISOString() }, { reason: 'Declined from the referral inbox' });
 }
 
+/** What the referral already holds goes onto the member, so nobody retypes it (flow b_elem to b_elig): empty member
+ *  fields are filled (never overwritten), and the payer and Medi-Cal ID open the coverage the eligibility check needs. */
+export async function carryToMember(ctx: Ctx, r: RecordRow, memberId: string): Promise<void> {
+  const member = await getRecord(ctx, 'member', memberId, { system: true });
+  const fill: Record<string, unknown> = {};
+  const [street, city, zip] = String(r.person_address ?? '').split(',').map((x) => x.trim());
+  const pairs: Array<[string, unknown]> = [['phone', r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', street], ['city', city], ['zip', /^\d{5}/.test(zip ?? '') ? zip!.slice(0, 5) : null]];
+  for (const [field, value] of pairs) if (value && !member[field]) fill[field] = value;
+  if (Object.keys(fill).length) await updateRecord(ctx, 'member', memberId, fill, { system: true, reason: `From referral ${String(r.number)}` }).catch(() => undefined);
+  if (r.payer_id) {
+    const has = await query(`select 1 from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null limit 1`, [ctx.agency.id, memberId, r.payer_id]);
+    if (!has.length) await createRecord(ctx, 'coverage', { member_id: memberId, payer_id: r.payer_id, rank: 1, member_number_text: r.person_cin ?? member.cin ?? null }, { system: true, reason: `From referral ${String(r.number)}` }).catch(() => undefined);
+  }
+}
+
 /** Creates the member from the referral's details, or links an existing member, so the referral can be accepted. */
 export async function linkMember(ctx: Ctx, id: string, input: { memberId?: string | null; create?: boolean }) {
   const r = await referralFor(ctx, id);
   if (input.memberId) {
     await getRecord(ctx, 'member', input.memberId);
+    await carryToMember(ctx, r, input.memberId);
     return updateRecord(ctx, 'referral', id, { member_id: input.memberId, identity_confirmed_at: now().toISOString(), identity_confirmed_how: `${ctx.user.name} chose the member on file` }, { reason: 'Member linked from the referral' });
   }
   if (!input.create) throw badRequest('Choose a member or create one.');
@@ -205,6 +221,7 @@ export async function linkMember(ctx: Ctx, id: string, input: { memberId?: strin
     first_name: r.person_first_name, last_name: r.person_last_name, date_of_birth: r.person_dob, cin: r.person_cin ?? null, phone: r.person_phone ?? null,
     spoken_language: r.person_language ?? null, status: 'prospect',
   }, { reason: `Created from referral ${String(r.number)}` });
+  await carryToMember(ctx, r, String(member.id));
   return updateRecord(ctx, 'referral', id, { member_id: member.id, identity_confirmed_at: now().toISOString(), identity_confirmed_how: `${ctx.user.name} confirmed a new person (nobody on file matched)` }, { reason: 'Member created from the referral' });
 }
 
