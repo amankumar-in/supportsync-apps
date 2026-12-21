@@ -2,9 +2,9 @@
 // in the research's sections, each DHCS referral element marked when missing; beside it, what the referral came
 // with (the plan's file row, as sent), the member it belongs to, values that disagree side by side, and possible
 // duplicates. Actions: claim, assign, ask for information, mark duplicate, decline, accept (opens the case).
-import { ArrowLeftOutlined, CheckOutlined, CopyOutlined, ExclamationCircleOutlined, FileTextOutlined, LinkOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CheckOutlined, CopyOutlined, ExclamationCircleOutlined, FileTextOutlined, HistoryOutlined, LinkOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Badge, Button, Checkbox, Descriptions, Form, Input, Modal, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Badge, Button, Checkbox, Collapse, Descriptions, Form, Input, Modal, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -12,6 +12,8 @@ import { formatDate, formatDateTime, formatPhone, fromNow } from '../../lib/form
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, FieldInput, LookupInput, UserInput } from '../../platform/FieldInput';
+import { ActivityTimeline } from '../../platform/ActivityTimeline';
+import { RecordHistory } from '../../platform/RecordPage';
 import { FieldValue } from '../../platform/FieldValue';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
@@ -159,6 +161,12 @@ export function ReferralPage() {
             <RecordFiles object="referral" id={id} label={`Referral ${String(r.number)}`} category="referral" emptyText={<><strong>No document is on this referral yet</strong><br />Drop the referral form here, or use Upload.</>} />
           </section>
         )}
+        <section className="ri-section" aria-label="Activity">
+          <Typography.Title level={5}><HistoryOutlined /> Activity</Typography.Title>
+          <Typography.Paragraph type="secondary">Calls, emails, meetings and notes about this referral, newest first.</Typography.Paragraph>
+          <ActivityTimeline object="referral" id={id} canAdd={can('referral.edit')} />
+          <Collapse ghost className="ri-history" items={[{ key: 'h', label: 'Every change to this referral', children: <RecordHistory object="referral" id={id} /> }]} />
+        </section>
         </div>
 
         <aside className="ri-side">

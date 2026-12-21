@@ -56,3 +56,6 @@
 .ri-match-new .ant-input { width: 100%; }
 @media (max-width: 767px) { .ri-match-row { grid-template-columns: 1fr; } }
 .ri-nowrap { white-space: nowrap; }
+
+.ri-history .ant-collapse-header { padding-inline: 0 !important; }
+.ri-history .ant-collapse-content-box { padding-inline: 0 !important; }

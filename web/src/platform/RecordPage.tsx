@@ -19,6 +19,13 @@ interface HistoryEntry { id: number; at: string; user_name: string | null; actio
 
 export const listPath = (def: ObjectDef) => def.route ?? `/o/${def.key}`;
 
+/** Every recorded change to one record: who, when, which field, from what to what. For screens with their own layout. */
+export function RecordHistory({ object, id }: { object: string; id: string }) {
+  const { meta } = useMeta();
+  const def = meta?.objects.find((o) => o.key === object);
+  return def ? <HistoryTab def={def} id={id} /> : null;
+}
+
 function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
   const { option, personName } = useMeta();
   const { data, isLoading } = useQuery({ queryKey: ['history', def.key, id], queryFn: () => api<{ entries: HistoryEntry[] }>(`/api/o/${def.key}/${id}/history`) });
