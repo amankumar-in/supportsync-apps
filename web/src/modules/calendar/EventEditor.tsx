@@ -231,6 +231,8 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
     setGuestEmail('');
   };
   const staffGuests = v.attendees.filter((a) => a.type === 'staff').map((a) => a.user_id!).filter(Boolean);
+  // Each colleague on a visit can have a role (the person the visit is "with" leads it).
+  const staffRoles = (picklist('appointment_staff_role')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const warnings = conflicts.data?.warnings ?? [];
   const hasMemberOrGuests = Boolean(v.member_id) || v.attendees.length > 0;
 
@@ -390,9 +392,10 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
             {v.attendees.length > 0 && (
               <List size="small" className="cal-editor-guests" dataSource={v.attendees} renderItem={(a, i) => (
                 <List.Item actions={[
+                  a.type === 'staff' ? <Select key="role" size="small" allowClear variant="borderless" className="cal-editor-role" placeholder="Role" aria-label="Role in this visit" value={a.role ?? undefined} options={staffRoles} onChange={(role?: string) => set('attendees', v.attendees.map((x, j) => (j === i ? { ...x, role: role ?? undefined } : x)))} /> : null,
                   <Tooltip key="o" title={a.optional ? 'Optional: click to make required' : 'Required: click to make optional'}><Button size="small" type="text" onClick={() => set('attendees', v.attendees.map((x, j) => (j === i ? { ...x, optional: !x.optional } : x)))}>{a.optional ? 'Optional' : 'Required'}</Button></Tooltip>,
                   <Button key="r" size="small" type="text" icon={<CloseOutlined />} aria-label="Remove guest" onClick={() => set('attendees', v.attendees.filter((_, j) => j !== i))} />,
-                ]}>
+                ].filter(Boolean)}>
                   <Space size={6}>{a.user_id ? <StaffAvatar person={boot?.staff.find((s) => s.id === a.user_id)} size={20} /> : null}<span>{a.name ?? (a.user_id ? boot?.staff.find((s) => s.id === a.user_id)?.name : a.email)}</span>{a.rsvp && <Tag>{a.rsvp === 'yes' ? 'Going' : a.rsvp === 'no' ? 'Not going' : 'Maybe'}</Tag>}</Space>
                 </List.Item>
               )} />

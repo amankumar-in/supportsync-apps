@@ -344,6 +344,7 @@ function MemberRow({ event, onClose }: { event: CalEvent; onClose: () => void })
 
 function Guests({ event, isOrganizer }: { event: CalEvent; isOrganizer: boolean }) {
   const { tz, format, staffById } = useCalContext();
+  const { option } = useMeta();
   const actions = useCalActions();
   const attendees = event.attendees ?? [];
   const count = (r: Attendee['rsvp']) => attendees.filter((a) => a.rsvp === r).length;
@@ -358,7 +359,7 @@ function Guests({ event, isOrganizer }: { event: CalEvent; isOrganizer: boolean 
             return (
               <li key={`${a.user_id ?? a.member_id ?? a.email}-${i}`} className={cx('cal-guest', a.rsvp && `is-${a.rsvp}`)}>
                 {a.user_id ? <StaffAvatar person={staffById.get(a.user_id)} size={22} /> : <span className="cal-guest-initial" aria-hidden>{name.slice(0, 1).toUpperCase()}</span>}
-                <span className="cal-guest-name">{name}{a.optional && <Typography.Text type="secondary"> · optional</Typography.Text>}{a.user_id === event.organizer_id && <Typography.Text type="secondary"> · organizer</Typography.Text>}</span>
+                <span className="cal-guest-name">{name}{a.role && <Typography.Text type="secondary"> · {option('appointment_staff_role', a.role)?.label ?? a.role}</Typography.Text>}{a.optional && <Typography.Text type="secondary"> · optional</Typography.Text>}{a.user_id === event.organizer_id && <Typography.Text type="secondary"> · organizer</Typography.Text>}</span>
                 <Typography.Text type="secondary" className="cal-guest-rsvp">{a.rsvp ? RSVP_TEXT[a.rsvp] : 'Awaiting'}</Typography.Text>
                 {a.rsvp_note && <div className="cal-guest-note">“{a.rsvp_note}”</div>}
                 {a.proposed_start && (

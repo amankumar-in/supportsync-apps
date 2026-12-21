@@ -29,6 +29,7 @@ list('appointment_reschedule_reason', 'Reschedule reason', ['Member request', 'S
 list('appointment_rescheduled_by', 'Rescheduled by', [c('member', 'Member'), c('staff', 'Staff'), c('agency', 'Agency')]);
 list('schedule_override_reason', 'Reason for scheduling over a warning', ['Member asked for this time', 'Urgent or crisis visit', 'Supervisor approved', 'Group or joint visit', 'Short overlap is fine', 'Other']);
 list('event_location_type', 'Where', [c('site', 'At a site'), c('telehealth', 'Video visit'), c('phone', 'Phone call'), c('member_home', 'Member’s home'), c('community', 'In the community'), c('address', 'Another address')], true);
+list('appointment_staff_role', 'Role of each staff member in a visit', [c('co_facilitator', 'Co-facilitator'), c('interpreter', 'Interpreter'), c('supervisor', 'Supervisor'), c('trainee', 'Trainee'), c('observer', 'Observer'), c('driver', 'Driver')]);
 list('appointment_modality', 'How the visit happens', [c('in_person', 'In person'), c('video', 'Video'), c('phone', 'Phone'), c('home_visit', 'Home visit'), c('community', 'Community visit')]);
 list('event_visibility', 'Visibility', [c('default', 'Calendar default'), c('public', 'Public (anyone who can see the calendar sees details)'), c('private', 'Private (others see only "Busy")')], true);
 list('event_show_as', 'Show as', [c('busy', 'Busy'), c('free', 'Free')], true);
@@ -215,6 +216,7 @@ defineObject({
     { key: 'description', label: 'Description', type: 'richtext' },
     ref('member_id', 'Member', 'member'), json('member_ids', 'Other members in the session', { help: 'For couple or family sessions. The main member above is the one billed.' }),
     ref('episode_id', 'Episode', 'episode'), ref('program_id', 'Program', 'program'), ref('authorization_id', 'Authorization', 'authorization'),
+    ref('payer_id', 'Payer', 'payer', { help: 'The member’s health plan on the day of the visit. Filled in from their coverage when the visit is booked.' }),
     text('service_code', 'Procedure code', { format: 'hcpcs' }), pick('place_of_service', 'Place of service', 'place_of_service'),
     user('staff_id', 'Staff'), user('organizer_id', 'Organizer', { default: '$me' }), json('attendees', 'Guests'), json('guest_permissions', 'Guests can'),
     pick('visibility', 'Visibility', 'event_visibility', { default: 'default' }), pick('show_as', 'Show as', 'event_show_as', { default: 'busy' }), text('color', 'Colour'),

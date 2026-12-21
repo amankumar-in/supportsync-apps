@@ -233,6 +233,14 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
     const [episode] = await query<{ program_id: string | null }>(`select program_id from o_episode where id = $1 and agency_id = $2 and deleted_at is null`, [data.episode_id, ctx.agency.id]);
     if (episode?.program_id) data.program_id = episode.program_id;
   }
+  // The visit is tied to the member's health plan on that day (their first active coverage), for billing and for hours kept for a plan.
+  if (kind === 'appointment' && typeof data.member_id === 'string' && !data.payer_id && data.start_at) {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone || 'America/Los_Angeles' }).format(new Date(String(data.start_at)));
+    const [coverage] = await query<{ payer_id: string | null }>(
+      `select c.payer_id from o_coverage c where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and c.payer_id is not null
+          and (c.effective_date is null or c.effective_date <= $3::date) and (c.end_date is null or c.end_date >= $3::date) order by c.rank nulls last, c.created_at limit 1`, [ctx.agency.id, data.member_id, day]);
+    if (coverage?.payer_id) data.payer_id = coverage.payer_id;
+  }
   // An appointment is a visit with a member: it leads to a note and a claim. Group sessions list their
   // members on the roster; online bookings start from a lead until the person becomes a member.
   if (kind === 'appointment' && !data.member_id && !data.is_group && !data.lead_id) {
