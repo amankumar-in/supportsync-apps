@@ -292,19 +292,22 @@ defineObject({
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'),
     datetime('attempted_at', 'When', { required: true, default: '$now' }), pick('method', 'Method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true }),
     pick('place_of_service', 'Place', 'place_of_service'), num('duration_minutes', 'Minutes', { min: 0, max: 600 }), user('staff_id', 'Staff member', { default: '$me' }),
-    text('contact_used', 'Number or address used'), bool('billable', 'Counts toward billing', { default: true, help: 'Every individual attempt counts, reached or not (DHCS). A mass mailing, bulk text or group email never counts.' }), area('comment', 'What happened'), date('next_attempt_on', 'Try again on'),
+    text('contact_used', 'Number or address used'), bool('billable', 'Counts toward billing', { default: true, help: 'Every individual attempt counts, reached or not (DHCS). A mass mailing, bulk text or group email never counts.' }), pick('not_billable_reason', 'Why it does not count', 'non_billable_reason', { help: 'Set by itself for a mass communication. Needed when an individual attempt is marked as not counting.' }), area('comment', 'What happened'), date('next_attempt_on', 'Try again on'),
     ref('corrects_id', 'Corrects attempt', 'outreach_attempt'),
   ],
-  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'next_attempt_on', 'comment', 'corrects_id'] }],
+  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'comment', 'corrects_id'] }],
   listColumns: ['attempted_at', 'member_id', 'method', 'outcome', 'duration_minutes', 'staff_id', 'next_attempt_on'],
   defaultSort: { field: 'attempted_at', dir: 'desc' },
   hooks: {
     beforeSave: (_ctx, next) => {
+      // DHCS: a mass mailing, distribution email or bulk text is not an outreach attempt and never counts (BILL-045).
+      if (next.method === 'mass') { next.billable = false; next.not_billable_reason = 'mass_communication_not_outreach'; }
+      else if (next.billable === true) next.not_billable_reason = null;
       if (next.method === 'in_person' && ['02', '10'].includes(String(next.place_of_service ?? ''))) throw badRequest('The attempt was in person, but the place of service is telehealth (02 or 10). Change one of them.');
     },
     afterSave: async (ctx, saved, existing) => {
       if (existing) return;
-      if (saved.episode_id) {
+      if (saved.episode_id && saved.method !== 'mass') {
         await ctx.query(`update o_episode set outreach_attempts = coalesce(outreach_attempts, 0) + 1, last_contact_on = case when $2 then $3::date else last_contact_on end, outreach_started_on = coalesce(outreach_started_on, $3::date) where id = $1`, [
           saved.episode_id, ['reached', 'reached_helper', 'booked'].includes(String(saved.outcome)), String(saved.attempted_at instanceof Date ? saved.attempted_at.toISOString() : saved.attempted_at).slice(0, 10),
         ]);

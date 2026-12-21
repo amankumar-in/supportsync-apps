@@ -116,7 +116,7 @@ const LEVELS: Record<string, { label: string; color: string }> = {
   refuse: { label: 'Cannot be billed', color: 'red' }, hold: { label: 'Needs a fix', color: 'orange' }, warning: { label: 'Warning', color: 'gold' }, info: { label: 'Accepted by a person', color: 'blue' },
 };
 export const levelMeta = (level: string) => LEVELS[level] ?? { label: level, color: 'default' };
-export const OVERRIDABLE = ['possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet'];
+export const OVERRIDABLE = ['possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review'];
 
 /** Where a person goes to fix what a check found. Null when the fix is on the charge itself. */
 export function fixFor(finding: Finding, charge: Pick<Charge, 'id' | 'member_id' | 'note_id' | 'authorization_id' | 'contract_id' | 'rendering_user_id'>): { label: string; to: string } | null {

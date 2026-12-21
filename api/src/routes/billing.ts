@@ -24,7 +24,7 @@ import { requestAuthorization } from '../modules/billing/auth-request.js';
 import { startUnbilledEligibility } from '../modules/billing/eligibility-batch.js';
 import { approveChange, rejectChange, requestChange } from '../modules/billing/changes.js';
 import { PROTECTED } from '../objects/setup-guard.js';
-import { getRecord, updateRecord } from '../platform/engine.js';
+import { createRecord, getRecord, updateRecord } from '../platform/engine.js';
 import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../modules/billing/deposits.js';
 import { billingSettings, find, get, rows, saveBillingSettings, today, type Row } from '../modules/billing/store.js';
 import { transportStatus } from '../modules/billing/transports.js';
@@ -202,7 +202,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/billing/claims/:id/approve', async (request) => {
     const ctx = await member(request, 'billing.submit');
-    const body = z.object({ acknowledgeWarnings: z.boolean().optional(), reason: z.string().trim().max(1000).nullable().optional() }).parse(request.body ?? {});
+    const body = z.object({ acknowledgeWarnings: z.boolean().optional(), reason: z.string().trim().max(1000).nullable().optional(), reasons: z.record(z.string().max(80), z.string().trim().max(1000)).optional() }).parse(request.body ?? {});
     return { claim: await claims.approveClaim(ctx, params(request), body) };
   });
 
@@ -316,6 +316,18 @@ export async function billingRoutes(app: FastifyInstance) {
     return { ...(current ?? protectedValues), id: current?.id ?? null, _pending: pendingReply(change), _change: change.number };
   };
   app.post('/api/o/rate', async (request, reply) => stage(request, reply, 'rate', null, 'create'));
+  // A new billing provider is saved only with the document and page its identity comes from (BILL-002).
+  app.post('/api/o/billing_provider', async (request, reply) => {
+    const ctx = await member(request, 'billing_provider.create');
+    const body = { ...((request.body ?? {}) as Row) };
+    const source = typeof body.change_source === 'string' ? body.change_source.trim() : '';
+    if (!source) throw badRequest('Name the document and page this billing provider’s name, NPI, tax ID and address come from (for example “IRS CP-575 letter, page 1; NPPES record printed 12/01/2026”) in “Source for this change”.');
+    delete body.change_source;
+    for (const k of Object.keys(body)) if (k.startsWith('_')) delete body[k];
+    reply.code(201);
+    // The permission was checked above; system lets the read-only evidence field be written once, here.
+    return createRecord(ctx, 'billing_provider', { ...body, evidence_reference: source.slice(0, 500) }, { system: true });
+  });
   app.patch<{ Params: { id: string } }>('/api/o/rate/:id', async (request, reply) => stage(request, reply, 'rate', params(request), 'update'));
   app.delete<{ Params: { id: string } }>('/api/o/rate/:id', async (request, reply) => stage(request, reply, 'rate', params(request), 'delete'));
   for (const object of ['payer_contract', 'billing_provider', 'payer']) app.patch<{ Params: { id: string } }>(`/api/o/${object}/:id`, async (request, reply) => stage(request, reply, object, params(request), 'update'));

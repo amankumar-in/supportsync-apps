@@ -48,23 +48,25 @@ export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<C
   const { message } = App.useApp();
   const refresh = useBillingRefresh();
   const [agreed, setAgreed] = useState(false);
-  const [acceptWarnings, setAcceptWarnings] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failures, setFailures] = useState<Array<{ number: string; message: string }>>([]);
-  const [why, setWhy] = useState('');
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const { meta } = useMeta();
   const settings = useSettings(Boolean(claims));
   // Separation of duties: say at once which claims this person prepared and cannot approve.
   const ownClaims = settings.data?.settings.separationOfDuty ? (claims ?? []).filter((c) => c.prepared_by === meta.user.id) : [];
   const warnings = (claims ?? []).flatMap((c) => (c.scrub_results?.warnings ?? []).map((w: ScrubIssue) => ({ number: c.number, message: w.message })));
-  const close = () => { setAgreed(false); setAcceptWarnings(false); setFailures([]); setWhy(''); onClose(); };
+  // Each kind of warning is accepted with its own reason (BILL-083); the reason applies to every claim that has it.
+  const kinds = [...new Map((claims ?? []).flatMap((c) => (c.scrub_results?.warnings ?? []).map((w: ScrubIssue) => [w.code, w] as const))).values()];
+  const missing = kinds.filter((k) => (reasons[k.code] ?? '').trim().length < 3).length;
+  const close = () => { setAgreed(false); setFailures([]); setReasons({}); onClose(); };
   const submit = async () => {
     if (!claims) return;
     setBusy(true); setFailures([]);
     const failed: Array<{ number: string; message: string }> = [];
     for (const c of claims) {
       if (ownClaims.some((o) => o.id === c.id)) { failed.push({ number: c.number, message: 'You prepared this claim, so someone else must approve it.' }); continue; }
-      try { await billingPost(`/claims/${c.id}/approve`, { acknowledgeWarnings: acceptWarnings, reason: why.trim() || null }); }
+      try { await billingPost(`/claims/${c.id}/approve`, { acknowledgeWarnings: kinds.length > 0, reasons: Object.fromEntries(Object.entries(reasons).map(([k, v]) => [k, v.trim()])) }); }
       catch (e) { failed.push({ number: c.number, message: errorText(e) }); }
     }
     setBusy(false); refresh();
@@ -75,18 +77,24 @@ export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<C
   return (
     <Modal
       open={Boolean(claims)} title={claims?.length === 1 ? `Approve claim ${claims[0]!.number}` : `Approve ${count(claims?.length ?? 0, 'claim')}`}
-      okText="Approve" okButtonProps={{ disabled: !agreed || (warnings.length > 0 && (!acceptWarnings || why.trim().length < 3)) || ownClaims.length === (claims?.length ?? 0), loading: busy }} onOk={() => void submit()} onCancel={close} destroyOnHidden
+      okText="Approve" okButtonProps={{ disabled: !agreed || missing > 0 || ownClaims.length === (claims?.length ?? 0), loading: busy }} onOk={() => void submit()} onCancel={close} destroyOnHidden
     >
       <div className="bl-stack">
         {ownClaims.length > 0 && <Alert type="warning" showIcon title={ownClaims.length === (claims?.length ?? 0) ? 'You prepared this, so someone else must approve it' : `You prepared ${count(ownClaims.length, 'of these claims', 'of these claims')}; someone else must approve ${ownClaims.length === 1 ? 'it' : 'them'}`} description={ownClaims.length < (claims?.length ?? 0) ? `Approving here approves the other ${count((claims?.length ?? 0) - ownClaims.length, 'claim')} only.` : 'Your agency requires two people: one prepares, another approves.'} />}
         <Typography.Paragraph type="secondary">The checks run once more. Approval stores your name, the time and the checker’s results, and freezes what the claim says. It is a logged approval, not an electronic signature. Nothing is sent until the claim goes into a batch or you record a manual submission.</Typography.Paragraph>
         {warnings.length > 0 && (
-          <Alert type="warning" showIcon title={`${count(warnings.length, 'warning')} to read`} description={(
+          <Alert type="warning" showIcon title={`${count(kinds.length, 'warning')} to accept, each with a reason`} description={(
             <div className="bl-stack-tight">
-              <ul className="bl-plain-list">{warnings.slice(0, 12).map((w, i) => <li key={`${w.number}-${i}`}>{claims && claims.length > 1 ? <strong>{w.number}: </strong> : null}{w.message}</li>)}</ul>
-              {warnings.length > 12 && <span className="bl-hint">And {count(warnings.length - 12, 'more warning')}.</span>}
-              <Checkbox checked={acceptWarnings} onChange={(e) => setAcceptWarnings(e.target.checked)}>I read these warnings and the claims can go as they are</Checkbox>
-              {acceptWarnings && <Input.TextArea rows={2} maxLength={1000} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Why they can go as they are (kept with the approval)" aria-label="Why the warnings are accepted" />}
+              {kinds.map((k) => {
+                const on = (claims ?? []).filter((c) => (c.scrub_results?.warnings ?? []).some((x: ScrubIssue) => x.code === k.code)).map((c) => c.number);
+                return (
+                  <div key={k.code} className="bl-stack-tight">
+                    {[...new Set((claims ?? []).flatMap((c) => (c.scrub_results?.warnings ?? []).filter((x: ScrubIssue) => x.code === k.code).map((x: ScrubIssue) => x.message)))].map((text) => <span key={text}>{text}</span>)}
+                    {claims && claims.length > 1 && <span className="bl-hint">On {on.join(', ')}</span>}
+                    <Input value={reasons[k.code] ?? ''} onChange={(e) => setReasons((r) => ({ ...r, [k.code]: e.target.value }))} maxLength={1000} placeholder="Why the claim can go with this (kept with the approval)" aria-label={`Reason for accepting: ${k.message}`} />
+                  </div>
+                );
+              })}
             </div>
           )} />
         )}

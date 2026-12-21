@@ -263,7 +263,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     coverage: { found: Boolean(coverage), activeOnDate: coverageActive, verified, verifiedActive, otherCoverage: Boolean(coverage?.other_health_coverage), detail: coverageDetail },
     authorization: { found: Boolean(anyAuth), inDates: Boolean(chosen), number: (anyAuth?.plan_reference as string) ?? (anyAuth?.number as string) ?? null, authorized: chosen?.units_authorized ?? null, usedByOthers, window: anyAuth ? `${anyAuth.start_date ?? 'no start'} to ${anyAuth.end_date ?? 'no end'}` : null },
     duplicates, overlaps, otherUnitsSameDay, otherUnitsSameMonth: monthRows[0]!.used, filing, shareOfCost,
-    staff: staffOnDate ? { source: staffOnDate.source, problem: staffOnDate.problem, classification: staffOnDate.classification } : null,
+    staff: staffOnDate ? { source: staffOnDate.source, problem: staffOnDate.problem, classification: staffOnDate.classification, trainee: Boolean(staffOnDate.trainee) } : null,
   };
   const result = checkLine(facts);
   const status = result.status === 'ready' && encounterOnly ? 'encounter_only' : result.status;

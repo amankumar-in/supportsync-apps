@@ -55,7 +55,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const { line } = await signedNote(m.member.id, over);
     const built = await claims.buildClaims(ctx, { lineIds: [line!.id] });
     const claim = built.claims[0]!;
-    await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true });
+    await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const batch = await claims.createBatch(approver, { claimIds: [claim.id] });
     await claims.transmitBatch(approver, batch.id);
     return { ...m, lineId: line!.id, claimId: claim.id, batch, number: String(claim.number), lineNumber: String(line!.number) };
@@ -162,6 +162,9 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(await read('service_line', row!.id)).toMatchObject({ service_code: 'G9012', modifier_1: 'U8', modifier_2: 'GQ', units: 1, is_outreach: true, telehealth: true, service_date: '2026-11-05' });
     const notBillable = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-06T17:30:00Z', method: 'mail', outcome: 'no_answer', staff_id: chwId, billable: false });
     expect(await sql(`select id from o_service_line where outreach_attempt_id = $1`, [notBillable.id])).toEqual([]);
+    const mass = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-06T18:30:00Z', method: 'mass', outcome: 'no_answer', staff_id: chwId });
+    expect(await read('outreach_attempt', mass.id)).toMatchObject({ billable: false, not_billable_reason: 'mass_communication_not_outreach' });
+    expect(await sql(`select id from o_service_line where outreach_attempt_id = $1`, [mass.id])).toEqual([]);
 
     // A signer with no staff type: the charge is kept on hold with no code, then coded once the type is set.
     const { line } = await signedNote(m.member.id, { author_id: ctx.user.id, signed_by: ctx.user.id, service_date: '2026-11-07' });
@@ -180,6 +183,36 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(findings(line!)).toContain('share_of_cost_unmet');
     const accepted = await lines.overrideCheck(approver, line!.id, 'share_of_cost_unmet', 'Share of cost certified met on 2026-11-08 (county letter)');
     expect(accepted.status).toBe('ready');
+  });
+
+  it('holds a trainee’s charge until a billing specialist applies the agency’s trainee rule', async () => {
+    const m = await member();
+    const roleBefore = (await sql(`select role_id from membership where agency_id = $1 and user_id = $2`, [ctx.agency.id, chwId]))[0]!.role_id;
+    await sql(`update membership set role_id = (select id from role where agency_id = $1 and key = 'trainee') where agency_id = $1 and user_id = $2`, [ctx.agency.id, chwId]);
+    try {
+      const { line } = await signedNote(m.member.id, { type: 'outreach', contact_method: 'phone', author_id: chwId, signed_by: chwId, place_of_service: '02', duration_minutes: 7, start_time: null, end_time: null, service_date: '2026-11-12' });
+      expect(line).toMatchObject({ status: 'held' });
+      expect(findings(line!)).toContain('trainee_review');
+      const released = await lines.overrideCheck(approver, line!.id, 'trainee_review', 'Agency trainee rule 2026-1: co-signed by supervisor');
+      expect(findings(released)).not.toContain('trainee_review');
+    } finally {
+      await sql(`update membership set role_id = $3 where agency_id = $1 and user_id = $2`, [ctx.agency.id, chwId, roleBefore]);
+    }
+  });
+
+  it('approves a claim with warnings only when each warning has its own reason', async () => {
+    const m = await member();
+    const { line } = await signedNote(m.member.id, { service_date: '2026-11-14' });
+    const claim = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
+    await sql(`update o_billing_provider set taxonomy = null where id = $1`, [provider.id]);
+    try {
+      await expect(claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true })).rejects.toThrow('Give a reason for accepting each warning');
+      await expect(claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true, reasons: { other_code: 'not this one' } })).rejects.toThrow('no taxonomy code');
+      const approved = await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true, reasons: { billing_provider_taxonomy: 'ZZTEST plan does not require taxonomy (companion guide p. 12)' } });
+      expect((approved.warnings_acknowledged as any).warnings).toEqual([expect.objectContaining({ code: 'billing_provider_taxonomy', reason: 'ZZTEST plan does not require taxonomy (companion guide p. 12)' })]);
+    } finally {
+      await sql(`update o_billing_provider set taxonomy = '251B00000X' where id = $1`, [provider.id]);
+    }
   });
 
   it('holds for unverified coverage and releases when an eligibility check is recorded', async () => {
@@ -260,8 +293,8 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await read('service_line', c.id)).claim_id).not.toBe(november.id);
     await expect(engine.updateRecord(ctx, 'service_line', b.id, { units: 9 }, { system: true })).rejects.toThrow('This charge is on a claim');
 
-    await expect(claims.approveClaim(ctx, november.id, { acknowledgeWarnings: true })).rejects.toThrow('someone else must approve');
-    const approved = await claims.approveClaim(approver, november.id, { acknowledgeWarnings: true });
+    await expect(claims.approveClaim(ctx, november.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' })).rejects.toThrow('someone else must approve');
+    const approved = await claims.approveClaim(approver, november.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     expect(approved).toMatchObject({ status: 'approved', approved_by: approver.user.id });
     const doc = approved.snapshot as any;
     expect(doc.lines.map((l: any) => [l.code, l.modifiers.join(' '), l.units, l.charge, l.pointers])).toEqual([['G9008', 'U1', 3, 75, [1]], ['G9008', 'U1 GQ', 2, 50, [1]]]);
@@ -317,7 +350,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await sql(`select errors from o_claim_submission where id = $1`, [submission!.id]))[0]!.errors).toContain('NM1 segment (number 15 in the claim)');
     const draft = await claims.returnToDraft(approver, s.claimId, 'Fix the member ID');
     expect(draft).toMatchObject({ status: 'draft', snapshot: null });
-    await claims.approveClaim(approver, s.claimId, { acknowledgeWarnings: true });
+    await claims.approveClaim(approver, s.claimId, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const again = await claims.createBatch(approver, { claimIds: [s.claimId] });
     expect(again.id).not.toBe(s.batch.id);
     expect(again.file_sha256).not.toBe(s.batch.file_sha256);
@@ -413,14 +446,14 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((original.snapshot as any).lines[0].units).toBe(3);
     await claims.correctLine(approver, s.lineId, { units: 2, charge: 50 }, 'Units were wrong');
     expect(await read('claim', replacement.id)).toMatchObject({ total_charge: 50 });
-    await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true });
+    await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const batch = await claims.createBatch(ctx, { claimIds: [replacement.id] });
     expect(String(batch.file_content)).toContain(`CLM*${replacement.number}*50***12:B:7*Y*A*Y*Y~`);
     expect(String(batch.file_content)).toContain('REF*F8*PCN-ORIG~');
     expect((await read('claim', s.claimId)).snapshot).toMatchObject({ totalCharge: 75 });
 
     const v = await sentClaim();
-    await expect(claims.voidClaim(approver, v.claimId, 'Billed in error').then((r) => claims.approveClaim(ctx, r.voidClaim!.id, { acknowledgeWarnings: true }))).rejects.toThrow('payer’s claim number of the original');
+    await expect(claims.voidClaim(approver, v.claimId, 'Billed in error').then((r) => claims.approveClaim(ctx, r.voidClaim!.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' }))).rejects.toThrow('payer’s claim number of the original');
     const p = await sentClaim();
     await inbound.importEdi(ctx, remit('EFT-VOID', 75, [`CLP*${p.number}*1*75*75*0*MC*PCN-V*11*1~`, 'SVC*HC:G9008:U1*75*75**3~', 'DTM*472*20261103~', `REF*6R*${p.lineNumber}~`]));
     expect((await read('authorization', p.authorization!.id)).units_used).toBe(3);
@@ -431,7 +464,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(Math.round((Date.parse(String(voided.overpayment!.return_by)) - Date.parse(String(voided.overpayment!.identified_on))) / 86400000)).toBe(60);
     expect(await read('service_line', p.lineId)).toMatchObject({ status: 'non_billable', auth_counted: false });
     expect((await read('authorization', p.authorization!.id)).units_used).toBe(0);
-    await claims.approveClaim(ctx, voided.voidClaim!.id, { acknowledgeWarnings: true });
+    await claims.approveClaim(ctx, voided.voidClaim!.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const voidBatch = await claims.createBatch(ctx, { claimIds: [voided.voidClaim!.id] });
     expect(String(voidBatch.file_content)).toContain(`CLM*${voided.voidClaim!.number}*75***12:B:8*Y*A*Y*Y~`);
     expect(String(voidBatch.file_content)).toContain('REF*F8*PCN-V~');
@@ -456,7 +489,7 @@ describe.skipIf(!url)('billing with a database', () => {
     // The agency corrects the claim and sends a replacement.
     const replacement = await claims.replaceClaim(approver, s.claimId, 'Payer applied the wrong rate');
     expect((await sql(`select status, action_taken from o_work_item where id = $1`, [item!.id]))[0]).toMatchObject({ status: 'working', action_taken: `Corrected claim ${replacement.number} started` });
-    await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true });
+    await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const batch = await claims.createBatch(ctx, { claimIds: [replacement.id] });
     await claims.transmitBatch(ctx, batch.id);
     expect((await sql(`select status from o_work_item where id = $1`, [item!.id]))[0]!.status).toBe('resubmitted');
@@ -493,7 +526,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const [rej] = await sql(`select id, status from o_work_item where claim_id = $1 and type = 'rejection'`, [s.claimId]);
     expect(rej!.status).toBe('open');
     await claims.returnToDraft(approver, s.claimId, 'Fix the member ID');
-    await claims.approveClaim(approver, s.claimId, { acknowledgeWarnings: true });
+    await claims.approveClaim(approver, s.claimId, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const batch = await claims.createBatch(approver, { claimIds: [s.claimId] });
     await claims.transmitBatch(approver, batch.id);
     await inbound.importEdi(ctx, ack(true, 'PCN-R1').replace(/000000201/g, '000000202').replace('*201*X*', '*202*X*').replace('GE*1*201', 'GE*1*202'));
@@ -613,7 +646,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const m = await member();
     const { line } = await signedNote(m.member.id);
     const claim = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
-    await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true });
+    await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     await store.saveBillingSettings(approver, { edi: { usageIndicator: 'T' } } as never);
     ctx.agency.settings = approver.agency.settings;
     try {
@@ -719,7 +752,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const { line } = await signedNote(m.member.id);
     const claim = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
     await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow('Approve the claim');
-    await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true });
+    await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const recorded = await claims.recordManualSubmission(approver, claim.id, { route: 'portal', payerClaimNumber: '2026123400001234', confirmation: 'Portal receipt 77' });
     expect(recorded.claim).toMatchObject({ status: 'submitted', payer_claim_number: '2026123400001234' });
     expect(recorded.submission).toMatchObject({ route: 'portal', status: 'received', transport: 'manual' });
@@ -821,7 +854,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const detail = await call('GET', `/claims/${claimId}`);
     expect(detail.body).toMatchObject({ claim: { status: 'draft' }, document: { totalCharge: 75 }, lines: [{ id: line!.id }] });
     expect((await call('POST', `/claims/${claimId}/scrub`)).body.result).toMatchObject({ passed: true, errors: [] });
-    const blocked = await call('POST', `/claims/${claimId}/approve`, { acknowledgeWarnings: true });
+    const blocked = await call('POST', `/claims/${claimId}/approve`, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     expect(blocked).toMatchObject({ status: 403, body: { message: expect.stringContaining('someone else must approve') } });
     expect((await call('GET', `/claims/${claimId}/837`)).body).toMatchObject({ valid: true, errors: [] });
     expect((await call('GET', `/claims/${claimId}/cms1500`)).body.boxes.length).toBeGreaterThanOrEqual(33);
@@ -829,7 +862,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await call('GET', `/claims/${claimId}/invoice`)).body).toMatchObject({ sent: false, 'Invoice Amount': '75.00' });
     expect((await call('GET', `/claims/${claimId}/filing`)).body.status).toMatchObject({ deadline: '2027-05-31' });
 
-    await claims.approveClaim(approver, claimId, { acknowledgeWarnings: true });
+    await claims.approveClaim(approver, claimId, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const batch = await call('POST', '/batches', { claimIds: [claimId] });
     expect(batch.status).toBe(201);
     expect(batch.body.batch.file_content).toBeUndefined();
@@ -871,6 +904,12 @@ describe.skipIf(!url)('billing with a database', () => {
     const [staged] = await sql(`select after, source_reference, effective_date::text from o_billing_change where record_id = $1 order by created_at desc limit 1`, [provider.id]);
     expect(staged).toMatchObject({ after: { taxonomy: '261QR0405X' }, source_reference: 'ZZTEST enrollment letter, page 1' });
     expect((await sql(`select change_source from o_billing_provider where id = $1`, [provider.id]))[0]!.change_source).toBeNull();
+    const add = async (payload: object) => { const r = await app.inject({ method: 'POST', url: '/api/o/billing_provider', headers, payload }); return { status: r.statusCode, body: r.json() }; };
+    const providerFields = { legal_name: 'ZZTEST Second Entity', npi: '1245319599', tax_id: '987654321', street: '1 Test Way', city: 'Santa Maria', state: 'CA', zip: '93454-0002' };
+    expect((await add(providerFields)).status).toBe(400);
+    const added = await add({ ...providerFields, change_source: 'ZZTEST IRS letter, page 1' });
+    expect(added.status).toBe(201);
+    expect(added.body).toMatchObject({ evidence_reference: 'ZZTEST IRS letter, page 1' });
     await app.close();
   }, 120_000);
 });
