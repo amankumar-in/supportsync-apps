@@ -1,5 +1,6 @@
 // Claims: built from ready charges, checked, approved by a person, batched into a file and sent.
 // What was approved is frozen; a correction is always a new linked claim, never an edit of a sent one.
+import { markRouteUsed, requireRoute } from './route-register.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -375,6 +376,8 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   // Production only when the agency sends production files and this payer's route is not in test mode (BILL-121).
   const routePayer = await raw(ctx, 'payer', claims[0]!.payer_id);
   const usageNow = settings.edi.usageIndicator === 'P' && !routePayer?.edi_test_mode ? 'P' : 'T';
+  // A real claim file is made only for a payer with an approved electronic route on the register (BILL-029). Test files need none.
+  if (usageNow === 'P') await requireRoute(ctx, String(claims[0]!.payer_id), 'claims_out', ['direct_edi', 'clearinghouse']);
   const key = input.idempotencyKey?.trim() || sha256(`${usageNow}|${claims.map((c) => `${c.id}:${new Date(c.approved_at as string).toISOString()}`).sort().join('|')}`);
   const existing = await rows(ctx, 'billing_batch', `t.idempotency_key = $2 and t.status not in ('failed', 'test_sent')`, [key], 'limit 1');
   if (existing[0]) return get(ctx, 'billing_batch', existing[0].id);
@@ -473,6 +476,8 @@ export async function transmitBatch(ctx: Ctx, batchId: string, input: { referenc
   const readiness = transport.ready();
   if (!readiness.ok) throw badRequest(readiness.message);
   const usage = batch.usage_indicator === 'Production' ? 'P' : 'T';
+  const register = usage === 'P' ? await requireRoute(ctx, String(batch.payer_id ?? ''), 'claims_out', ['direct_edi', 'clearinghouse']) : null;
+  if (register) await markRouteUsed(ctx, register.id);
   const results: Array<{ file: string; ok: boolean; message: string }> = [];
   const byFile = new Map<string, Row[]>();
   for (const s of submissions) { if (!byFile.has(s.file_sha256)) byFile.set(s.file_sha256, []); byFile.get(s.file_sha256)!.push(s); }
@@ -501,6 +506,9 @@ export async function transmitBatch(ctx: Ctx, batchId: string, input: { referenc
 export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'approved') throw badRequest(SENT.includes(String(claim.status)) ? 'This claim was already sent. To send it again, start a replacement.' : 'Approve the claim before recording that it was sent.');
+  // Recording a submission needs the approved route for this way of sending (BILL-029).
+  const register = await requireRoute(ctx, String(claim.payer_id), 'claims_out', [input.route]);
+  await markRouteUsed(ctx, register.id);
   const doc = await buildClaimDoc(ctx, claim);
   const invoice = input.route === 'invoice' ? { number: String(await nextControl(ctx.agency.id, 'invoice_number')).padStart(10, '0'), date: today(ctx) } : null;
   const payload = input.route === 'portal' ? portalWorksheet(doc) : input.route === 'paper' ? cms1500(doc) : invoicePayload(doc, invoice!);

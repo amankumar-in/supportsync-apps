@@ -26,6 +26,20 @@ describe.skipIf(!url)('billing with a database', () => {
   let clinicianId: string; let chwId: string;
   let payer: RecordRow; let payer2: RecordRow; let program: RecordRow; let contract: RecordRow; let provider: RecordRow;
   let serial = 0;
+  /** Puts an approved route for claims on the register the way an agency does: one person prepares it, another approves it. */
+  const useRoute = async (payerId: string, type: 'direct_edi' | 'portal' | 'paper' | 'invoice') => {
+    const register = await import('../../src/modules/billing/route-register.js');
+    const all = (await register.listRoutes(ctx)).routes.filter((r: any) => r.payer_id === payerId && r.transaction === 'claims_out');
+    for (const r of all.filter((x: any) => x.status === 'approved' && x.route_type !== type)) await register.setRouteStatus(approver, r.id, 'suspended', 'ZZTEST: switching the route');
+    let route: any = all.find((r: any) => r.route_type === type && r.status !== 'retired');
+    if (route?.status === 'approved') return route;
+    if (route?.status === 'suspended') await register.setRouteStatus(ctx, route.id, 'draft', '');
+    if (!route) route = await register.addRoute(ctx, { payer_id: payerId, transaction: 'claims_out', route_type: type });
+    await register.saveRoute(ctx, route.id, { owner_user_id: ctx.user.id, backup_user_id: approver.user.id, ...(type === 'portal' ? { portal_users: ['ZZTEST Blake Biller'] } : {}),
+      ...(type === 'direct_edi' ? { enrollment_evidence: 'ZZTEST enrollment letter, 2026-01-05', agreement_reference: 'ZZTEST TPA-1', test_evidence: 'ZZTEST test file accepted 2026-01-20', payer_identifiers: 'Submitter ZZTESTSENDER' } : {}) });
+    if (type === 'direct_edi') for (const step of register.ONBOARDING) await register.setOnboardingStep(ctx, route.id, { key: step.key, done: true, on: '2026-01-20', reference: 'ZZTEST onboarding file' });
+    return register.approveRoute(approver, route.id);
+  };
   let adminEmail = '';
   const rateIds: Record<string, string> = {};
 
@@ -125,6 +139,8 @@ describe.skipIf(!url)('billing with a database', () => {
       const r = await make('rate', { contract_id: contract.id, service_code: code, modifier_1: m1, modifier_2: m2, staff_classification: cls, payment_basis: 'per_unit', amount: code === 'G9012' && m1 === 'U8' && !m2 ? 0 : 25, effective_from: '2026-01-01', telehealth, outreach, contract_clause: 'Fictional rate for tests' });
       rateIds[[code, m1, m2].filter(Boolean).join(' ')] = r.id;
     }
+    // Both payers have an approved electronic route for claims, as an agency sending production files does.
+    await useRoute(payer.id, 'direct_edi'); await useRoute(payer2.id, 'direct_edi');
   }, 180_000);
 
   afterAll(async () => { await db?.pool.end(); });
@@ -1012,11 +1028,15 @@ describe.skipIf(!url)('billing with a database', () => {
     const claim = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
     await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow('Approve the claim');
     await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
+    // The register's approved route for this payer is electronic, so a portal submission is refused until the route is a portal one.
+    await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow(/does not cover this way of sending/);
+    await useRoute(payer.id, 'portal');
     const recorded = await claims.recordManualSubmission(approver, claim.id, { route: 'portal', payerClaimNumber: '2026123400001234', confirmation: 'Portal receipt 77' });
     expect(recorded.claim).toMatchObject({ status: 'submitted', payer_claim_number: '2026123400001234' });
     expect(recorded.submission).toMatchObject({ route: 'portal', status: 'received', transport: 'manual' });
     expect(JSON.parse(String(recorded.submission.file_content)).fields.find((f: any) => f.item === '1a').value).toBe(m.member.cin);
     await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow('already sent');
+    await useRoute(payer.id, 'direct_edi');
     const manual = await posting.createManualRemittance(ctx, { payerId: payer.id, paymentDate: '2026-12-10', paymentReference: 'CHECK 1001', paymentMethod: 'check', totalPaid: 70, lines: [{ claimId: claim.id, paid: 70, adjustments: [{ group: 'CO', reason: '45', amount: 5 }] }] });
     expect(manual.problems).toEqual([]);
     expect(manual.remittance).toMatchObject({ source: 'manual', total_paid: 70, posted: 70, unposted: 0, status: 'posted' });
@@ -1036,6 +1056,39 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(engine.updateRecord(ctx, 'remittance', r.remittance.id, { total_paid: 1 })).rejects.toThrow('cannot be changed by hand');
     await expect(reports.reopenPeriod(ctx, '2026-01', 'Late remittance')).rejects.toThrow('someone else must reopen');
     expect(await reports.reopenPeriod(approver, '2026-01', 'Late remittance')).toMatchObject({ status: 'open' });
+  });
+
+  it('route register: an electronic route needs its evidence and a second person, holds no password, and a real file is refused without it', async () => {
+    const register = await import('../../src/modules/billing/route-register.js');
+    const plan = await make('payer', { name: 'ZZTEST Register Plan', short_name: 'RegPlan', type: 'medi_cal_mcp', status: 'active', payer_id: 'ZZREG', claim_route: 'edi_837p' });
+    const all = (await register.listRoutes(ctx)).routes.filter((r: any) => r.payer_id === plan.id);
+    // Every kind of transaction has an entry, none approved; claims follow the payer's own setting.
+    expect(all.map((r: any) => r.transaction).sort()).toEqual([...register.TRANSACTIONS].sort());
+    expect(all.every((r: any) => r.status === 'draft')).toBe(true);
+    const out: any = all.find((r: any) => r.transaction === 'claims_out');
+    expect(out.route_type).toBe('direct_edi');
+    await expect(register.requireRoute(ctx, plan.id, 'claims_out')).rejects.toThrow(/No approved route is on the register for RegPlan, Claims out/);
+    await expect(register.approveRoute(approver, out.id)).rejects.toThrow(/Enrollment evidence is missing.*agreement.*Test evidence.*identifiers.*Onboarding step not done/s);
+    await expect(register.saveRoute(ctx, out.id, { payer_identifiers: 'Submitter ZZ1, password: hunter2' })).rejects.toThrow(/Do not put a password/);
+    await register.saveRoute(ctx, out.id, { owner_user_id: ctx.user.id, backup_user_id: approver.user.id, enrollment_evidence: 'ZZTEST letter', agreement_reference: 'ZZTEST TPA', test_evidence: 'ZZTEST test accepted', payer_identifiers: 'Submitter ZZ1' });
+    await expect(register.setOnboardingStep(ctx, out.id, { key: 'agreement_signed', done: true })).rejects.toThrow(/where the proof/);
+    for (const step of register.ONBOARDING) await register.setOnboardingStep(ctx, out.id, { key: step.key, done: true, on: '2026-02-01', reference: 'ZZTEST file' });
+    // The person who prepared the evidence cannot approve it; another person can.
+    await expect(register.approveRoute(ctx, out.id)).rejects.toThrow(/someone else approves/);
+    expect(await register.approveRoute(approver, out.id)).toMatchObject({ status: 'approved' });
+    expect((await register.requireRoute(ctx, plan.id, 'claims_out', ['direct_edi', 'clearinghouse'])).id).toBe(out.id);
+    await expect(register.requireRoute(ctx, plan.id, 'claims_out', ['portal'])).rejects.toThrow(/does not cover this way of sending/);
+    // Changing the evidence takes the approval off.
+    expect(await register.saveRoute(ctx, out.id, { test_evidence: 'ZZTEST new test' })).toMatchObject({ status: 'draft' });
+    // A portal route names people and needs no electronic evidence.
+    const status: any = all.find((r: any) => r.transaction === 'claim_status');
+    await expect(register.approveRoute(approver, status.id)).rejects.toThrow(/Name the owner.*people who use the payer/s);
+    await register.saveRoute(ctx, status.id, { owner_user_id: ctx.user.id, backup_user_id: approver.user.id, portal_users: ['ZZTEST Blake Biller'] });
+    expect(await register.approveRoute(ctx, status.id)).toMatchObject({ status: 'approved' });
+    // Readiness: the test contract lacks a billing owner and backup, and says so.
+    const ready = (await register.billingReadiness(ctx)).contracts.find((c) => c.contract_id === contract.id)!;
+    expect(ready.missing.map((m) => m.item)).toContain('Billing owner and backup');
+    expect(ready.missing.map((m) => m.item)).not.toContain('Route');
   });
 
   it('answers every report from the records above', async () => {

@@ -78,11 +78,11 @@ defineObject({
     json('reduction_tiers', 'Late filing reductions', { help: 'Each step: through which month (or day) after service, and the percent the payer takes off. After the last step the claim is denied.' }),
     pick('claim_grouping', 'How charges are grouped into claims', 'claim_grouping', { default: 'member_month' }), num('max_lines_per_claim', 'Most lines on one claim', { min: 1, max: 50 }),
     bool('auth_exempt_outreach', 'Outreach can be billed without an authorization'), text('claim_filing_indicator', 'Claim filing indicator', { maxLength: 2, help: 'The 2-character insurance type sent on electronic claims, for example MC for Medicaid. Leave empty to use the payer type.' }),
-    bool('terms_confirmed', 'Terms confirmed against the signed contract', { help: 'Until this is ticked, rates and rules are treated as unconfirmed and claims show a warning.' }), text('confirmation_reference', 'Where it was confirmed'),
+    user('billing_owner_id', 'Billing owner', { help: 'Gets the alerts about authorizations, deadlines and connection failures for this payer and program.' }), user('billing_backup_id', 'Billing backup'), bool('terms_confirmed', 'Terms confirmed against the signed contract', { help: 'Until this is ticked, rates and rules are treated as unconfirmed and claims show a warning.' }), text('confirmation_reference', 'Where it was confirmed'),
     area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Contract', columns: 2, fields: ['number', 'name', 'payer_id', 'program_id', 'billing_provider_id', 'contract_reference', 'effective_from', 'effective_to', 'status'] },
+    { key: 'main', label: 'Contract', columns: 2, fields: ['number', 'name', 'payer_id', 'program_id', 'billing_provider_id', 'contract_reference', 'effective_from', 'effective_to', 'status', 'billing_owner_id', 'billing_backup_id'] },
     { key: 'rules', label: 'Billing rules', columns: 2, fields: ['unit_rule', 'claim_form', 'claim_grouping', 'max_lines_per_claim', 'claim_filing_indicator', 'auth_required', 'auth_exempt_outreach', 'default_diagnosis', 'timely_filing_days', 'filing_rule', 'filing_months', 'reduction_tiers', 'correction_days', 'correction_months', 'dispute_days', 'dispute_months', 'appeal_days', 'dispute_ack_business_days', 'dispute_decision_business_days', 'expected_payment_days', 'terms_confirmed', 'confirmation_reference', 'notes'] },
   ],
   listColumns: ['name', 'payer_id', 'program_id', 'effective_from', 'effective_to', 'unit_rule', 'terms_confirmed', 'status'],
@@ -492,6 +492,29 @@ defineObject({
   listColumns: ['number', 'deposit_date', 'amount', 'description', 'reference', 'status', 'remittance_id'],
   defaultSort: { field: 'deposit_date', dir: 'desc' },
   hooks: { beforeSave: engineOwned('Bank deposits', ['description']) },
+});
+
+// The route register: how each kind of transaction travels to and from each payer, who owns it, and (for an
+// electronic route) the onboarding evidence behind it. No field holds a password, and none ever will.
+definePicklist('route_transaction', 'Transaction', [o('claims_out', 'Claims out (837)'), o('ack_in', 'Acknowledgments in (999, 277CA)'), o('remit_in', 'Remittance in (835)'), o('claim_status', 'Claim status (276 and 277)'), o('eligibility', 'Eligibility (270 and 271)'), o('authorization', 'Authorization request (278)')], true);
+definePicklist('route_type', 'How it travels', [o('portal', 'A person uses the payer’s website'), o('paper', 'Paper'), o('invoice', 'Invoice'), o('direct_edi', 'Direct electronic connection to the payer'), o('clearinghouse', 'Through a clearinghouse')], true);
+definePicklist('route_status', 'Route status', [o('draft', 'Not approved', 'default'), o('approved', 'Approved', 'green', true), o('suspended', 'Suspended', 'orange'), o('retired', 'Retired', 'default', true)], true);
+defineObject({
+  key: 'billing_route', label: 'Route', plural: 'Route register', group: 'billing', icon: 'swap', hidden: true, numberPrefix: 'RT', stageField: 'status',
+  description: 'One entry per payer and kind of transaction: how it travels, who owns it, and the evidence that the route is set up.',
+  nameField: 'number',
+  fields: [
+    ref('payer_id', 'Payer', 'payer', { required: true }), pick('transaction', 'Transaction', 'route_transaction', { required: true }), pick('route_type', 'How it travels', 'route_type', { required: true }),
+    pick('status', 'Status', 'route_status', { default: 'draft', required: true, readOnly: true }), user('owner_user_id', 'Owner'), user('backup_user_id', 'Backup'),
+    text('clearinghouse_name', 'Clearinghouse', { maxLength: 120 }), json('portal_users', 'People who use the payer’s website', { help: 'Names only. No sign-in name and no password is stored here or anywhere in SupportSync.' }),
+    text('enrollment_evidence', 'Enrollment evidence', { maxLength: 500, help: 'For example the payer’s enrollment confirmation and its date.' }), text('agreement_reference', 'Trading partner agreement', { maxLength: 500 }),
+    text('test_evidence', 'Test evidence', { maxLength: 500, help: 'For example the payer’s certification letter, or the accepted test file and its date.' }), text('payer_identifiers', 'Identifiers the payer issued', { maxLength: 500 }),
+    json('onboarding', 'Onboarding checklist', { readOnly: true }), user('prepared_by', 'Last prepared by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approved', { readOnly: true }),
+    datetime('last_used_at', 'Last used', { readOnly: true }), text('status_reason', 'Why it was suspended or retired', { maxLength: 300, readOnly: true }), area('notes', 'Notes'),
+  ],
+  sections: [{ key: 'main', label: 'Route', columns: 2, fields: ['payer_id', 'transaction', 'route_type', 'status', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'notes'] }],
+  listColumns: ['payer_id', 'transaction', 'route_type', 'owner_user_id', 'status', 'last_used_at'],
+  defaultSort: { field: 'created_at', dir: 'asc' },
 });
 
 defineObject({

@@ -405,3 +405,16 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 
 .bl-hold-more { margin: 0; padding-left: 16px; }
 .bl-hold-more li { margin-bottom: 4px; }
+
+/* Route register and readiness. */
+.bl-route-payer.ant-select { min-width: 180px; }
+.bl-row-click { cursor: pointer; }
+.bl-ready { display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); }
+.bl-ready:first-child { border-top: 0; padding-top: 0; }
+.bl-ready-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.bl-ready-list { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.bl-ok { color: var(--ant-color-success); } .bl-warn { color: var(--ant-color-warning); }
+.bl-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.bl-onboard { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bl-onboard-proof { display: block; margin-left: 24px; font-size: 12px; }
+@media (max-width: 600px) { .bl-two { grid-template-columns: minmax(0, 1fr); } }

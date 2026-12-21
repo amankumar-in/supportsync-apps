@@ -1,6 +1,7 @@
 // Billing and revenue cycle: charges, checks and holds, claims, files to and from payers,
 // remittances and posting, corrections, write-offs and reports. The contract for these routes is
 // written up in docs/api/billing.md.
+import { addRoute, approveRoute, billingReadiness, listRoutes, saveRoute, setOnboardingStep, setRouteStatus, TRANSACTIONS } from '../modules/billing/route-register.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -58,6 +59,24 @@ export async function billingRoutes(app: FastifyInstance) {
          from billing_fix f join o_service_line l on l.id = f.line_id left join o_note n on n.service_line_id = l.id and n.deleted_at is null
         where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by l.service_date, f.created_at`, [ctx.agency.id, ctx.user.id]);
     return { fixes: rows };
+  });
+
+  // ----- The route register and the readiness check -----
+  app.get('/api/billing/routes', async (request) => listRoutes(await requireMember(request)));
+  app.get('/api/billing/readiness', async (request) => billingReadiness(await requireMember(request)));
+  app.post('/api/billing/routes', async (request, reply) => {
+    const body = z.object({ payer_id: z.string().uuid(), transaction: z.enum(TRANSACTIONS as [string, ...string[]]), route_type: z.enum(['portal', 'paper', 'invoice', 'direct_edi', 'clearinghouse']) }).parse(request.body);
+    reply.code(201); return addRoute(await requireMember(request), body as Parameters<typeof addRoute>[1]);
+  });
+  app.patch<{ Params: { id: string } }>('/api/billing/routes/:id', async (request) => saveRoute(await requireMember(request), z.string().uuid().parse(request.params.id), z.record(z.string(), z.unknown()).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/billing/routes/:id/onboarding', async (request) => {
+    const body = z.object({ key: z.string().max(40), done: z.boolean(), on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), reference: z.string().max(300).nullish() }).parse(request.body);
+    return setOnboardingStep(await requireMember(request), z.string().uuid().parse(request.params.id), body);
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/routes/:id/approve', async (request) => approveRoute(await requireMember(request), z.string().uuid().parse(request.params.id)));
+  app.post<{ Params: { id: string } }>('/api/billing/routes/:id/status', async (request) => {
+    const body = z.object({ status: z.enum(['suspended', 'retired', 'draft']), reason: z.string().max(300).default('') }).parse(request.body);
+    return setRouteStatus(await requireMember(request), z.string().uuid().parse(request.params.id), body.status, body.reason);
   });
 
   app.get('/api/billing/settings', async (request) => {

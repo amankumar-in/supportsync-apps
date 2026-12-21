@@ -12,7 +12,7 @@ import { billingPost, useBillingRefresh } from './data';
 import { errorText, NotConfirmedTag } from './shared';
 import { filingSentence, patchRecord, pendingOf, type Contract, type Tier, type UnitPreview } from './setupData';
 
-const KEYS = ['name', 'payer_id', 'program_id', 'billing_provider_id', 'contract_reference', 'effective_from', 'effective_to', 'status', 'claim_form', 'unit_rule', 'filing_rule', 'filing_months', 'timely_filing_days', 'reduction_tiers',
+const KEYS = ['name', 'payer_id', 'program_id', 'billing_provider_id', 'billing_owner_id', 'billing_backup_id', 'contract_reference', 'effective_from', 'effective_to', 'status', 'claim_form', 'unit_rule', 'filing_rule', 'filing_months', 'timely_filing_days', 'reduction_tiers',
   'correction_days', 'dispute_days', 'expected_payment_days', 'claim_grouping', 'max_lines_per_claim', 'auth_required', 'auth_exempt_outreach', 'claim_filing_indicator', 'default_diagnosis', 'terms_confirmed', 'confirmation_reference', 'notes'] as const;
 // Terms that decide what is billed or paid: a change to these goes for a second person's approval with its source (the server keeps the same list).
 const CONTROLLED: readonly string[] = ['unit_rule', 'filing_rule', 'filing_months', 'timely_filing_days', 'reduction_tiers', 'terms_confirmed', 'auth_required', 'auth_exempt_outreach', 'claim_grouping', 'max_lines_per_claim', 'claim_form', 'default_diagnosis', 'effective_from', 'effective_to', 'billing_provider_id', 'claim_filing_indicator', 'correction_days', 'dispute_days'];
@@ -129,7 +129,7 @@ export function SetupContractTerms({ contract, canEdit }: { contract: Contract; 
       )}
       <Card size="small" title="The contract">
         <div className="bl-set-form-grid">
-          {item('name')}{item('payer_id')}{item('program_id', { help: 'Leave empty if the contract covers every program with this payer.' })}{item('billing_provider_id', { help: 'Leave empty to bill under the default billing provider.' })}
+          {item('name')}{item('payer_id')}{item('program_id', { help: 'Leave empty if the contract covers every program with this payer.' })}{item('billing_provider_id', { help: 'Leave empty to bill under the default billing provider.' })}{item('billing_owner_id')}{item('billing_backup_id', { help: 'A different person from the owner. Both get the alerts for this payer and program.' })}
           {item('contract_reference', { help: 'The contract number or the name of the stored document.' })}{item('claim_form')}{item('effective_from')}{item('effective_to')}{item('status')}
         </div>
       </Card>

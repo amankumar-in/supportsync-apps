@@ -330,7 +330,9 @@ async function holdOwner(ctx: Ctx, line: Row, owner: string | null | undefined):
   if (o.includes('intake')) return await byRole('intake_coordinator');
   if (o.includes('privacy')) return await byRole('privacy_officer');
   if (o.includes('administrator')) return await byRole('agency_admin');
-  return (billingSettings(ctx).followUpOwnerId as string | null) ?? await byRole('billing_specialist');
+  // The billing owner named for this payer and program gets what belongs to billing (BILL-034); otherwise the agency's follow-up owner.
+  const contract = line.contract_id ? await find(ctx, 'payer_contract', line.contract_id) : null;
+  return (contract?.billing_owner_id as string | null) ?? (billingSettings(ctx).followUpOwnerId as string | null) ?? await byRole('billing_specialist');
 }
 
 registerDdl(
