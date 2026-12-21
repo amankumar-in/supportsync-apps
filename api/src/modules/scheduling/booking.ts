@@ -303,6 +303,44 @@ export async function publicAppointmentIcs(token: string): Promise<string> {
   return buildIcs([toIcsEvent(row, agency.timezone, { title: `Appointment with ${agency.name}`, minimal: true })], { now: now() });
 }
 
+/** A member answered a reminder by text: 1 confirms, 2 asks for a change. It applies to the appointment the member was last
+ *  reminded about, when that is one single, still-open appointment. 1 sets "confirmed"; 2 changes nothing on the calendar
+ *  and makes exactly one follow-up task for staff. Anything unclear goes to a person, never to a guess. Returns the words
+ *  to text back, or null when there is nothing to act on. */
+export async function memberTextReply(agency: AgencyRow, memberId: string, kind: 'confirm' | 'change', spanish: boolean): Promise<string | null> {
+  const at = now();
+  const reminded = await query<EventRow>(
+    `select distinct on (e.id) e.* from calendar_reminder_log l join ${TABLE} e on e.id = l.event_id
+      where l.agency_id = $1 and l.recipient = $2 and l.outcome = 'handled' and l.created_at > $3 and e.deleted_at is null and e.member_id = $4 and e.kind = 'appointment' and e.status in ('scheduled', 'confirmed', 'requested')
+        and (e.end_at > $5 or e.rrule is not null) order by e.id, l.created_at desc`,
+    [agency.id, `member:${memberId}`, new Date(at.getTime() - 7 * 86_400_000), memberId, at]);
+  if (!reminded.length) return null;
+  const say = (en: string, es: string) => (spanish ? es : en);
+  const { createTask } = await import('../clinical/common.js');
+  const { systemCtxFor } = await import('../workflow/store.js');
+  const ctx = systemCtxFor(agency);
+  const one = reminded.length === 1 ? reminded[0]! : null;
+  const when = one && !one.rrule ? formatWhen(one.start_at, agency.timezone).text : null;
+  const task = (subject: string, row: EventRow | null, key: string) => createTask(ctx, {
+    subject, description: `${when ? `Appointment: ${when}.` : 'The member has more than one appointment that was reminded, or a repeating one, so nothing was changed.'}\nNothing was changed on the calendar.`,
+    assignee_id: row?.staff_id ?? row?.organizer_id ?? reminded[0]!.staff_id ?? null, member_id: memberId, episode_id: row?.episode_id ?? null, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Text reply', source_key: key,
+  });
+  if (kind === 'confirm' && one && !one.rrule && one.confirm_token) {
+    if (one.status === 'confirmed') return say('Thank you. Your appointment is already confirmed.', 'Gracias. Su cita ya está confirmada.');
+    if (one.status === 'scheduled') {
+      await updateRecord(ctx, 'calendar_event', one.id, { status: 'confirmed', confirmation_status: 'confirmed', confirmed_at: at.toISOString(), confirmed_via: 'sms' }, { system: true, reason: 'Confirmed by the member by text (replied 1)' });
+      await notifyUsers(agency.id, [one.staff_id], { title: 'Appointment confirmed by the member', body: `${one.title} · ${when}`, link: eventLink(one, agency.timezone) });
+      return say('Thank you. Your appointment is confirmed.', 'Gracias. Su cita está confirmada.');
+    }
+  }
+  if (kind === 'confirm') {
+    await task('Text reply: the member replied 1 (confirm), and it could not be applied by itself', one, `sms_confirm:${memberId}:${localDate(at, agency.timezone)}`);
+    return say('Thank you. Your care team will contact you.', 'Gracias. Su equipo de atención se comunicará con usted.');
+  }
+  await task('Text reply: the member asked to change an appointment', one, `sms_change:${one?.id ?? memberId}`);
+  return say('Your care team will contact you to change it.', 'Su equipo de atención se comunicará con usted para cambiarla.');
+}
+
 export async function publicAppointmentAction(token: string, action: 'confirm' | 'cancel' | 'reschedule', input: { reason?: string; start?: string }, ip: string) {
   const { agency, row, page } = await byToken(token);
   const view = publicAppointment(agency, row, page);

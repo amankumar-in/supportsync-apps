@@ -672,4 +672,34 @@ describe.skipIf(!url)('scheduling with a database', () => {
     // The same list is reached from any date of the series.
     expect((await queries.getEvent(ana, id, '20270524T080000')).series!.exceptions).toHaveLength(2);
   });
+  it('reminders follow the member\'s choices, and a reply of 1 or 2 by text is acted on', async () => {
+    const lena = await make('member', { first_name: 'Zztest', last_name: 'Lena', date_of_birth: '1988-08-08', status: 'active', phone: '805-555-0177', email: 'zztest.lena@example.test', ok_text: true, ok_email: true, care_manager_id: ana.user.id });
+    setNow('2027-06-01T16:00:00Z');
+    const booked = await actions.createEvent(ana, { kind: 'appointment', title: 'Visit', member_id: lena.id, start_at: '2027-06-03T17:00:00Z', end_at: '2027-06-03T18:00:00Z', reminders: [{ minutes: 2880, channel: 'sms', audience: 'member' }], use_default_reminders: false }, { override_reason: 'Test' });
+    const id = String(booked.event!.id);
+    const row = async () => (await db.query<any>(`select * from o_calendar_event where id = $1`, [id]))[0];
+    // The member prefers email: the text reminder goes by email instead.
+    await db.query(`update o_member set reminder_channel = 'email' where id = $1`, [lena.id]);
+    expect(await notify.messageMember(ana.agency, await row(), lena.id, 'reminder', { channel: 'sms' })).toMatchObject({ queued: true, channel: 'email' });
+    // A member who asked for no reminders gets none.
+    await db.query(`update o_member set reminders_exempt = true where id = $1`, [lena.id]);
+    expect(await notify.messageMember(ana.agency, await row(), lena.id, 'reminder', { channel: 'sms' })).toEqual({ queued: false, reason: 'exempt' });
+    await db.query(`update o_member set reminders_exempt = false, reminder_channel = null where id = $1`, [lena.id]);
+
+    // The automatic run sends the reminder; then the member replies by text.
+    setNow('2027-06-01T17:05:00Z');
+    expect((await jobs.runRemindersFor(ana.agency)).queued).toBeGreaterThan(0);
+    // Reply 2: nothing changes on the calendar; exactly one task for staff, however many times it is sent.
+    expect(await booking.memberTextReply(ana.agency, lena.id, 'change', false)).toBe('Your care team will contact you to change it.');
+    await booking.memberTextReply(ana.agency, lena.id, 'change', false);
+    expect(await db.query(`select 1 from o_task where agency_id = $1 and source_key = $2`, [ana.agency.id, `sms_change:${id}`])).toHaveLength(1);
+    expect((await row()).status).toBe('scheduled');
+    // Reply 1: confirmed, and said so in the member's language.
+    expect(await booking.memberTextReply(ana.agency, lena.id, 'confirm', true)).toBe('Gracias. Su cita está confirmada.');
+    expect(await row()).toMatchObject({ status: 'confirmed', confirmed_via: 'sms' });
+    expect(await booking.memberTextReply(ana.agency, lena.id, 'confirm', false)).toBe('Thank you. Your appointment is already confirmed.');
+    // A member who was not reminded of anything: no guess is made.
+    expect(await booking.memberTextReply(ana.agency, memberId, 'confirm', false)).toBeNull();
+    setNow('2027-02-25T18:00:00Z');
+  });
 });

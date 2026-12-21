@@ -8,6 +8,7 @@ const c = (value: string, label: string, color?: string, closed?: boolean) => ({
 list('us_state', 'State', ['AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'].map((s) => ({ value: s, label: s })), true);
 list('priority', 'Priority', [c('low', 'Low', 'default'), c('normal', 'Normal', 'blue'), c('high', 'High', 'orange'), c('urgent', 'Urgent', 'red')]);
 list('language', 'Language', ['English', 'Spanish', 'Mixteco', 'Vietnamese', 'Chinese (Traditional)', 'Chinese (Simplified)', 'Armenian', 'Russian', 'Farsi', 'Korean', 'Arabic', 'Tagalog', 'Hmong', 'Khmer', 'Punjabi', 'American Sign Language', 'Other']);
+list('reminder_channel', 'Appointment reminders by', ['Text message', 'Email']);
 list('contact_method', 'Contact method', ['Phone call', 'Text message', 'Email', 'Mail', 'In person', 'Video', 'Member app', 'Through a helper']);
 list('yes_no_unsure', 'Yes / No / Unsure', [c('yes', 'Yes'), c('no', 'No'), c('unsure', 'Unsure')], true);
 list('county_ca', 'County', ['Santa Barbara', 'San Luis Obispo', 'Ventura', 'Kern', 'Los Angeles', 'Riverside', 'San Bernardino', 'Orange', 'San Diego', 'Monterey', 'Fresno', 'Other']);

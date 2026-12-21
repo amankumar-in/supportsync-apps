@@ -86,10 +86,10 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
   return sent;
 }
 
-export interface MemberContact { id: string; first_name: string; preferred_name: string | null; phone: string | null; email: string | null; ok_text: boolean | null; ok_email: boolean | null; written_language: string | null; quiet_start: string | null; quiet_end: string | null; safety_hold: boolean | null }
+export interface MemberContact { id: string; first_name: string; preferred_name: string | null; phone: string | null; email: string | null; ok_text: boolean | null; ok_email: boolean | null; written_language: string | null; reminder_channel?: string | null; reminders_exempt?: boolean | null; quiet_start: string | null; quiet_end: string | null; safety_hold: boolean | null }
 
 export async function loadMemberContact(agencyId: string, memberId: string): Promise<MemberContact | null> {
-  const rows = await query<MemberContact>(`select id, first_name, preferred_name, phone, email, ok_text, ok_email, written_language, quiet_start, quiet_end, safety_hold from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, memberId]);
+  const rows = await query<MemberContact>(`select id, first_name, preferred_name, phone, email, ok_text, ok_email, written_language, reminder_channel, reminders_exempt, quiet_start, quiet_end, safety_hold from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, memberId]);
   return rows[0] ?? null;
 }
 
@@ -105,7 +105,7 @@ export function quietUntil(member: Pick<MemberContact, 'quiet_start' | 'quiet_en
   return fromLocal({ ...endDay, h: e.h, mi: e.mi, s: 0 }, tz);
 }
 
-export type MemberMessageResult = { queued: true; channel: 'sms' | 'email'; send_after: Date | null } | { queued: false; reason: 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' };
+export type MemberMessageResult = { queued: true; channel: 'sms' | 'email'; send_after: Date | null } | { queued: false; reason: 'exempt' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' };
 
 /**
  * Queues one message to a member about an appointment, if they allow it.
@@ -116,9 +116,13 @@ export async function messageMember(agency: AgencyRow, row: EventRow, memberId: 
   const member = await loadMemberContact(agency.id, memberId);
   if (!member) return { queued: false, reason: 'member_not_found' };
   if (member.safety_hold) return { queued: false, reason: 'safety_hold' };
+  // A member who asked for no reminders gets none, from the automatic run or a staff-run one.
+  if ((purpose === 'reminder' || purpose === 'confirm') && member.reminders_exempt === true) return { queued: false, reason: 'exempt' };
   const canText = member.ok_text === true && Boolean(member.phone);
   const canEmail = member.ok_email === true && Boolean(member.email);
-  const channel = options.channel ?? (canText ? 'sms' : 'email');
+  // The member's own choice of channel wins where they allow that kind of contact; otherwise the reminder's own channel is used.
+  const preferred = member.reminder_channel === 'text_message' ? 'sms' : member.reminder_channel === 'email' ? 'email' : null;
+  const channel = (purpose === 'reminder' || purpose === 'confirm') && preferred && (preferred === 'sms' ? canText : canEmail) ? preferred : options.channel ?? (canText ? 'sms' : 'email');
   if (channel === 'sms' ? !canText : !canEmail) {
     const allowed = channel === 'sms' ? member.ok_text === true : member.ok_email === true;
     return { queued: false, reason: allowed ? 'no_contact_details' : 'no_permission' };

@@ -6,10 +6,13 @@ export const PortalContext = createContext<PortalValue>({ lang: 'en', t: STRINGS
 export const usePortal = () => useContext(PortalContext);
 
 /** Dates in the person's language, without a time zone surprise for a plain date. */
-export function longDate(value: string | null | undefined, lang: Lang): string {
+/** A date in words. For a moment in time, pass the time zone its clock time is shown in, so the day and the time agree:
+ *  a visit at 10:30 in the morning in California is on that California day wherever the phone is. */
+export function longDate(value: string | null | undefined, lang: Lang, timeZone?: string): string {
   if (!value) return '';
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00`) : new Date(value);
-  return date.toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+  const plain = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const date = plain ? new Date(`${value}T12:00:00`) : new Date(value);
+  return date.toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', ...(timeZone && !plain ? { timeZone } : {}) });
 }
 export function clockTime(value: string, lang: Lang, timeZone?: string): string {
   return new Date(value).toLocaleTimeString(lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) });

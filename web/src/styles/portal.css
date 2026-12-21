@@ -64,3 +64,6 @@
   .pt-list li { flex-direction: column; align-items: flex-start; }
   .pt-hello { font-size: 23px; }
 }
+
+/* A label above a field in the member app. */
+.pt-label { display: block; font-weight: 600; margin: 12px 0 4px; }

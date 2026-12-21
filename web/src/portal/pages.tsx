@@ -93,12 +93,15 @@ function FormCard({ item, onDone }: { item: FormItem; onDone: () => void }) {
   );
 }
 
+/** How the visit happens, in words. */
+const howText = (how: string | null, t: ReturnType<typeof usePortal>['t']) => (how === 'telehealth' || how === 'video' ? t.howVideo : how === 'phone' ? t.howPhone : how === 'member_home' ? t.howHome : how === 'community' ? t.howCommunity : how === 'site' ? t.howSite : null);
+
 function VisitLines({ a }: { a: Appointment }) {
   const { t, lang } = usePortal();
   return (
     <>
-      <p className="pt-when">{longDate(a.start, lang)}, {clockTime(a.start, lang, a.time_zone)}</p>
-      <p className="pt-quiet">{[a.kind_name, a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? a.how].filter(Boolean).join(' · ')}</p>
+      <p className="pt-when">{longDate(a.start, lang, a.time_zone)}, {clockTime(a.start, lang, a.time_zone)}</p>
+      <p className="pt-quiet">{[a.kind_name, a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? howText(a.how, t)].filter(Boolean).join(' · ')}</p>
     </>
   );
 }
@@ -200,6 +203,8 @@ function VisitCard({ a, onDone }: { a: Appointment; onDone: () => void }) {
       {a.response === 'confirmed' && <p className="pt-ok"><CheckCircleFilled /> {t.confirmed}</p>}
       {a.video_link && !a.past && <a className="pt-link" href={a.video_link} target="_blank" rel="noreferrer"><VideoCameraOutlined /> {t.videoLink}</a>}
       {a.video_here && !a.past && <Button type="primary" size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
+      {a.arrived && <p className="pt-ok"><CheckCircleFilled /> {t.arrived}</p>}
+      {a.can_check_in && !a.arrived && <Button type="primary" size="large" block loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/arrive`, { json: {} }), t.arrived)}>{t.imHere}</Button>}
       {!a.past && (
         <div className="pt-actions">
           {a.can_confirm && a.response !== 'confirmed' && <Button type="primary" size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }), t.confirmed)}>{t.confirm}</Button>}
@@ -228,8 +233,39 @@ export function AppointmentsPage() {
       <h1 className="pt-hello">{t.appointments}</h1>
       <h2 className="pt-section">{t.upcoming}</h2>
       {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : q.data.upcoming.map((a) => <VisitCard key={a.id} a={a} onDone={() => void q.refetch()} />)}
+      {q.data.available && <AskForVisit />}
       {q.data.past.length > 0 && <><h2 className="pt-section">{t.past}</h2>{q.data.past.slice(0, 10).map((a) => <Card key={a.id}><VisitLines a={a} /></Card>)}</>}
     </>
+  );
+}
+
+/** Asking for an appointment: the care team sets the time. Nothing is put on the calendar from here. */
+function AskForVisit() {
+  const { t } = usePortal();
+  const { message } = App.useApp();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [when, setWhen] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try { await papi('/api/portal/appointment-requests', { json: { reason: reason.trim() || null, when: when.trim() || null } }); setDone(true); setOpen(false); setReason(''); setWhen(''); }
+    catch (e) { void message.error(say(e, t)); }
+    finally { setBusy(false); }
+  };
+  if (done) return <Card><p className="pt-ok"><CheckCircleFilled /> {t.askVisitDone}</p></Card>;
+  if (!open) return <div className="pt-actions"><Button size="large" block onClick={() => setOpen(true)}>{t.askVisit}</Button></div>;
+  return (
+    <Card>
+      <h2 className="pt-section">{t.askVisit}</h2>
+      <p className="pt-quiet">{t.askVisitIntro}</p>
+      <label className="pt-label" htmlFor="pt-ask-what">{t.askVisitWhat}</label>
+      <Input.TextArea id="pt-ask-what" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+      <label className="pt-label" htmlFor="pt-ask-when">{t.askVisitWhen}</label>
+      <Input id="pt-ask-when" size="large" maxLength={300} value={when} onChange={(e) => setWhen(e.target.value)} />
+      <div className="pt-actions"><Button type="primary" size="large" loading={busy} disabled={!reason.trim()} onClick={() => void send()}>{t.askVisitSend}</Button><Button size="large" onClick={() => setOpen(false)}>{t.cancel}</Button></div>
+    </Card>
   );
 }
 

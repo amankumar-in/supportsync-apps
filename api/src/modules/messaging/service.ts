@@ -921,7 +921,15 @@ export async function receiveInbound(agencyId: string, input: Inbound): Promise<
   }
   const followers = await query<{ user_id: string }>(`select user_id from msg_participant where thread_id = $1 and kind = 'staff' and follower = true and user_id is not null and user_id <> coalesce($2, '')`, [thread.id, thread.assignee_id]);
   await notifyMany(agencyId, followers.map((f) => f.user_id), { event: 'message.reply', kind: 'message', title: `New reply: ${thread.subject}`, link: `/inbox?c=${thread.id}` });
-  return { handled: 'message', threadId: thread.id, messageId: message!.id, reply: null };
+  // "1" or "2" in answer to an appointment reminder: confirm, or ask staff to change it. Only for a member, and only when
+  // it is clear which appointment is meant; otherwise staff get a task and nothing is changed.
+  let reply: string | null = null;
+  if ((meaning.kind === 'confirm' || meaning.kind === 'change') && person?.kind === 'member') {
+    const { memberTextReply } = await import('../scheduling/booking.js');
+    reply = await memberTextReply(agency, person.id, meaning.kind, /spanish|^es/i.test(String(person.language ?? ''))).catch(() => null);
+    if (reply) await addEvent(agencyId, thread.id, meaning.kind === 'confirm' ? `Replied 1 to an appointment reminder. Sent back: “${reply}”` : `Replied 2 to an appointment reminder: asked to change it. A task was made for staff. Sent back: “${reply}”`, null);
+  }
+  return { handled: 'message', threadId: thread.id, messageId: message!.id, reply };
 }
 
 // ---------- A member's communication log ----------

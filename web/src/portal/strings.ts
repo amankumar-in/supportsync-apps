@@ -21,6 +21,8 @@ const en = {
   closeAccount: 'Close my account', closeSure: 'Close your account for this app? Your care does not change. You can ask us to set it up again.', closed: 'Your account is closed.',
   signIn: 'Sign in', email: 'Email', password: 'Password', forgot: 'Forgot your password?', wrongSignIn: 'That email and password do not match. Check them and try again.', notSetUp: 'This sign-in is not set up for this app. Please call your care team.',
   setUp: 'Set up your account', setUpIntro: 'Choose a password to see your appointments, messages and things to do.', dob: 'Your date of birth', dobWhy: 'So we know it is you.', newPassword: 'Choose a password', passwordRule: 'At least 12 characters.', terms: 'I agree to the terms of use and the privacy notice.', create: 'Set up my account', linkDead: 'This link has expired. Please call us.', haveSignIn: 'Already set up? Sign in', setUpDone: 'Your account is ready. Sign in to continue.',
+  howVideo: 'Video visit', howPhone: 'Phone call', howHome: 'At your home', howCommunity: 'In the community', howSite: 'At our office',
+  imHere: 'I’m here', arrived: 'We know you are here.', askVisit: 'Ask for an appointment', askVisitIntro: 'Tell us what you need. Your care team will contact you to set a time.', askVisitWhat: 'What is it for?', askVisitWhen: 'Good days or times', askVisitSend: 'Send my request', askVisitDone: 'Your care team will contact you to set a time.',
   preview: 'Preview: nothing here can be changed.',
 };
 type Strings = typeof en;
@@ -45,6 +47,8 @@ const es: Strings = {
   closeAccount: 'Cerrar mi cuenta', closeSure: '¿Cerrar su cuenta de esta aplicación? Su cuidado no cambia. Puede pedirnos que la activemos de nuevo.', closed: 'Su cuenta está cerrada.',
   signIn: 'Iniciar sesión', email: 'Correo electrónico', password: 'Contraseña', forgot: '¿Olvidó su contraseña?', wrongSignIn: 'Ese correo y contraseña no coinciden. Revíselos e inténtelo de nuevo.', notSetUp: 'Este inicio de sesión no está configurado para esta aplicación. Por favor llame a su equipo de cuidado.',
   setUp: 'Configure su cuenta', setUpIntro: 'Elija una contraseña para ver sus citas, mensajes y cosas por hacer.', dob: 'Su fecha de nacimiento', dobWhy: 'Para saber que es usted.', newPassword: 'Elija una contraseña', passwordRule: 'Al menos 12 caracteres.', terms: 'Acepto los términos de uso y el aviso de privacidad.', create: 'Configurar mi cuenta', linkDead: 'Este enlace ha vencido. Por favor llámenos.', haveSignIn: '¿Ya la configuró? Inicie sesión', setUpDone: 'Su cuenta está lista. Inicie sesión para continuar.',
+  howVideo: 'Visita por video', howPhone: 'Llamada telefónica', howHome: 'En su casa', howCommunity: 'En la comunidad', howSite: 'En nuestra oficina',
+  imHere: 'Ya llegué', arrived: 'Sabemos que ya llegó.', askVisit: 'Pedir una cita', askVisitIntro: 'Díganos qué necesita. Su equipo de atención se comunicará con usted para fijar la hora.', askVisitWhat: '¿Para qué es?', askVisitWhen: 'Días u horas que le convienen', askVisitSend: 'Enviar mi solicitud', askVisitDone: 'Su equipo de atención se comunicará con usted para fijar la hora.',
   preview: 'Vista previa: aquí no se puede cambiar nada.',
 };
 

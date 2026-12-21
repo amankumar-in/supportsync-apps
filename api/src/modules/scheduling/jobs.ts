@@ -53,6 +53,12 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
       if (reminder.audience === 'member') {
         if (!(await claim(agency.id, row.id, occurrence, tag, `member:${row.member_id}`, 'handled'))) continue;
         const sent = await messageMember(agency, row, row.member_id!, 'reminder', { channel: reminder.channel as 'sms' | 'email', start: instance.start, notAfter: instance.start });
+        // No allowed contact time is left before the visit: a person is asked to reach the member instead. One task per appointment.
+        if (!sent.queued && sent.reason === 'quiet_hours' && row.member_id) {
+          const { createTask } = await import('../clinical/common.js');
+          const { systemCtxFor } = await import('../workflow/store.js');
+          await createTask(systemCtxFor(agency), { subject: `Remind the member by phone: the appointment on ${formatWhen(instance.start, agency.timezone, row.all_day === true).text}`, description: 'The automatic reminder was not sent because no time inside the member’s allowed contact hours is left before the appointment.', assignee_id: row.staff_id ?? row.organizer_id ?? null, member_id: row.member_id, episode_id: row.episode_id, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Calendar', source_key: `reminder_skipped:${row.id}:${occurrence}` }).catch(() => undefined);
+        }
         if (sent.queued) run.queued++; else { run.skipped++; await query(`update calendar_reminder_log set outcome = $5 where event_id = $1 and occurrence = $2 and reminder = $3 and recipient = $4`, [row.id, occurrence, tag, `member:${row.member_id}`, `skipped:${sent.reason}`]); }
         continue;
       }

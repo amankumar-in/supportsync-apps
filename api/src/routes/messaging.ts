@@ -649,10 +649,14 @@ async function webhookRoutes(app: FastifyInstance) {
     const { params, ok } = twilioParams(request);
     if (!ok) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
     const agencyId = await agencyForAddress('sms', params.To ?? null);
+    let answer: string | null = null;
     if (agencyId && params.From) {
-      await svc.receiveInbound(agencyId, { channel: 'sms', from: params.From, to: params.To ?? null, body: params.Body ?? '', providerId: params.MessageSid ?? null }).catch((error) => request.log.warn({ err: String(error) }, 'inbound text not filed'));
+      const result = await svc.receiveInbound(agencyId, { channel: 'sms', from: params.From, to: params.To ?? null, body: params.Body ?? '', providerId: params.MessageSid ?? null }).catch((error) => { request.log.warn({ err: String(error) }, 'inbound text not filed'); return null; });
+      // The answer to "1" or "2" on an appointment reminder goes back in the same exchange. STOP, START and HELP are answered by the carrier's own rules.
+      if (result?.handled === 'message' && result.reply) answer = result.reply;
     }
-    return reply.header('content-type', 'text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+    const xml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return reply.header('content-type', 'text/xml').send(`<?xml version="1.0" encoding="UTF-8"?><Response>${answer ? `<Message>${xml(answer)}</Message>` : ''}</Response>`);
   });
 
   app.post('/api/messaging/webhooks/twilio/status', async (request, reply) => {

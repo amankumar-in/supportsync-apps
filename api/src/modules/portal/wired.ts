@@ -40,7 +40,7 @@ async function staffNames(agencyId: string, ids: Array<string | null | undefined
 export interface PortalAppointment {
   id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null;
   how: string | null; where: string | null; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
-  can_confirm: boolean; can_ask: boolean;
+  can_confirm: boolean; can_ask: boolean; /** "I'm here": an in-person visit today, from an hour before it starts until it ends. */ can_check_in: boolean; arrived: boolean;
 }
 
 export async function listAppointments(view: View): Promise<{ available: boolean; upcoming: PortalAppointment[]; past: PortalAppointment[] }> {
@@ -73,6 +73,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           response: row.confirmation_status === 'confirmed' || row.status === 'confirmed' ? 'confirmed' : row.confirmation_status === 'declined' ? 'declined' : 'no_reply',
           waiting_for_approval: row.status === 'requested', past,
           can_confirm: !past && oneOff && row.status === 'scheduled', can_ask: !past,
+          can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status),
         };
       });
     return { available: true, upcoming: all.filter((a) => !a.past), past: all.filter((a) => a.past).reverse().slice(0, 20) };
@@ -98,6 +99,38 @@ export async function joinVisit(view: View, id: string, userAgent?: string | nul
   return { ...seat, room: row.telehealth_room as string };
 }
 const whenText = (view: View, at: Date) => new Intl.DateTimeFormat('en-US', { timeZone: view.agency.timezone, dateStyle: 'full', timeStyle: 'short' }).format(at);
+
+/** "I'm here" is offered for an in-person visit that is still open, from an hour before its start until its end. The member app
+ *  never asks for the device's location, so there is no arrival prompt by place. */
+function arrivalOpen(row: EventRow, start: Date, end: Date, at: Date): boolean {
+  return !row.rrule && ['scheduled', 'confirmed'].includes(row.status) && !['telehealth', 'video', 'phone'].includes(String(row.location_type ?? '')) && at.getTime() >= start.getTime() - 60 * 60_000 && at.getTime() <= end.getTime();
+}
+
+/** The member says they have arrived. The visit is marked checked in with the time, and its staff are told at once. */
+export async function arriveAtAppointment(view: View, id: string) {
+  noPreview(view);
+  const { row } = await appointmentFor(view, id);
+  if (['checked_in', 'in_session'].includes(row.status)) return { ok: true, message: 'We know you are here.' };
+  if (!arrivalOpen(row, row.start_at, row.end_at, now())) throw conflict('You can tell us you are here from one hour before an in-person visit. Please tell the front desk.');
+  const ctx = portalCtx(view.agency, view.self ? 'Member (member app)' : `${view.actorName} (helper, member app)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by);
+  await updateRecord(ctx, 'calendar_event', row.id, { status: 'checked_in', checked_in_at: now().toISOString() }, { system: true, reason: view.self ? 'The member said “I’m here” in the member app' : 'A helper said the member is here, in the member app' });
+  // No health detail in the notification: only that someone has arrived.
+  const { notify } = await import('../messaging/notify.js');
+  for (const userId of [...new Set([row.staff_id, row.organizer_id].filter((x): x is string => Boolean(x)))]) await notify(view.agency.id, userId, { kind: 'calendar', title: 'A member has arrived for an appointment', body: 'Open your calendar to see who.', link: '/calendar/day', urgent: true }).catch(() => undefined);
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_arrived', detail: { event: row.id } });
+  return { ok: true, message: 'Thank you. We know you are here.' };
+}
+
+/** With self-scheduling off, a member asks for an appointment and staff set the time: one task, nothing put on the calendar. */
+export async function requestAppointment(view: View, input: { reason: string | null; when: string | null }) {
+  noPreview(view);
+  if (!has(view, 'scheduling')) throw neutral();
+  await assertAllowed(view, { scope: 'appointments' }, 'appointment');
+  const lines = [input.reason?.trim() ? `What it is for: ${input.reason.trim().slice(0, 500)}` : null, input.when?.trim() ? `Good days or times: ${input.when.trim().slice(0, 300)}` : null, 'Nothing was put on the calendar.'].filter(Boolean);
+  await followUp(view, 'Member app: asked for an appointment', lines.join('\n'), 'follow_up');
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_requested', detail: {} });
+  return { ok: true, message: 'Your care team will contact you to set a time.' };
+}
 
 /** Confirm writes "confirmed". Silence writes nothing, ever: "no reply" is never turned into an absence. */
 export async function confirmAppointment(view: View, id: string) {
@@ -128,7 +161,7 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
   const subject = ask === 'cancel' ? 'Member app: asked to cancel an appointment' : ask === 'change' ? 'Member app: asked to change an appointment' : 'Member app: asked for a call about an appointment';
   await followUp(view, subject, `Appointment: ${when}.${note?.trim() ? `\nNote: ${note.trim().slice(0, 1000)}` : ''}\nNothing was changed on the calendar.`, ask === 'call' ? 'call' : 'follow_up');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
-  return { ok: true, done: false, message: ask === 'call' ? 'We will call you.' : 'Your care team will contact you about it.' };
+  return { ok: true, done: false, message: ask === 'call' ? 'We will call you.' : ask === 'change' ? 'Your care team will contact you to change it.' : 'Your care team will contact you about it.' };
 }
 
 // ---------- Documents to sign (documents module) ----------

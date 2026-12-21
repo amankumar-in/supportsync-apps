@@ -94,6 +94,7 @@ defineObject({
     phone('phone', 'Main phone', { searchable: true }), phone('phone_alt', 'Other phone'), email('email', 'Email', { searchable: true }),
     pick('preferred_contact', 'Prefers', 'contact_method'), text('best_time', 'Best time to reach'),
     bool('ok_voicemail', 'OK to leave a voicemail', { default: false }), bool('ok_text', 'OK to text', { default: false }), bool('ok_email', 'OK to email', { default: false }), bool('ok_mail', 'OK to send mail', { default: false }),
+    pick('reminder_channel', 'Appointment reminders by', 'reminder_channel', { help: 'Used when the member allows that kind of contact. Leave empty to use the channel each reminder is set to.' }), bool('reminders_exempt', 'No appointment reminders', { default: false, help: 'The member gets no automatic or staff-run appointment reminders. Messages a person writes are not affected.' }),
     time('quiet_start', 'Quiet hours start'), time('quiet_end', 'Quiet hours end'),
     pick('spoken_language', 'Spoken language', 'language', { default: 'english' }), pick('written_language', 'Written language', 'language', { default: 'english' }), bool('interpreter_needed', 'Needs an interpreter'),
     ...address(), pick('county', 'County', 'county_ca'), bool('no_fixed_address', 'No fixed address'), text('location_notes', 'Where to find them'),
@@ -109,7 +110,7 @@ defineObject({
   sections: [
     { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'sex_at_birth', 'gender_identity', 'pronouns', 'race', 'ethnicity', 'date_of_death'] },
     { key: 'ids', label: 'Identifiers', columns: 3, fields: ['cin', 'plan_member_id', 'mbi', 'ssn', 'mrn'] },
-    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_alt', 'email', 'preferred_contact', 'best_time', 'ok_voicemail', 'ok_text', 'ok_email', 'ok_mail', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed'] },
+    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_alt', 'email', 'preferred_contact', 'best_time', 'ok_voicemail', 'ok_text', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed'] },
     { key: 'address', label: 'Where they live', columns: 3, fields: [...addressKeys(), 'county', 'no_fixed_address', 'location_notes', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
     { key: 'safety', label: 'Safety', columns: 2, fields: ['safety_flags', 'safety_hold', 'safety_notes', 'is_minor_consent'] },

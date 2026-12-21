@@ -166,6 +166,38 @@ describe.skipIf(!url)('member app journey', () => {
     expect(request!.status).toBe('completed');
   });
 
+  it('lets the member say "I\'m here", ask for an appointment, and join a video visit, from the member app', async () => {
+    const at = Date.now();
+    const iso = (minutes: number) => new Date(at + minutes * 60_000).toISOString();
+    const make = async (event: Record<string, unknown>) => (await call('POST', '/api/calendar/events', staff, { event: { kind: 'appointment', title: 'Visit', member_id: memberId, ...event }, override_reason: 'Test' })).json().event.id as string;
+    const soon = await make({ start_at: iso(30), end_at: iso(60), location_type: 'site' });
+    const later = await make({ start_at: iso(60 * 30), end_at: iso(60 * 31), location_type: 'site' });
+    const video = await make({ start_at: iso(5), end_at: iso(35), location_type: 'telehealth' });
+    const list = (await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; can_check_in: boolean; video_here: boolean; arrived: boolean }>;
+    const of = (id: string) => list.find((a) => a.id === id)!;
+    // "I'm here" is offered only for an in-person visit that starts within the hour.
+    expect([of(soon).can_check_in, of(later).can_check_in, of(video).can_check_in]).toEqual([true, false, false]);
+    expect((await call('POST', `/api/portal/appointments/${later}/arrive`, member, {})).json().message).toMatch(/one hour before/);
+    expect((await call('POST', `/api/portal/appointments/${soon}/arrive`, member, {})).json().message).toMatch(/We know you are here/);
+    const [row] = await db.query<{ status: string; checked_in_at: Date | null }>(`select status, checked_in_at from o_calendar_event where id = $1`, [soon]);
+    expect(row!.status).toBe('checked_in'); expect(row!.checked_in_at).toBeTruthy();
+    // Staff are told someone arrived, with no name in the notification.
+    const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where title = 'A member has arrived for an appointment' order by created_at desc limit 1`);
+    expect(`${note!.title} ${note!.body}`).not.toMatch(/Mila|Zztestportal/);
+    expect(((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; arrived: boolean }>).find((a) => a.id === soon)!.arrived).toBe(true);
+    // Asking for an appointment makes one task for staff and puts nothing on the calendar.
+    const before = Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where member_id = $1`, [memberId]))[0]!.n);
+    expect((await call('POST', '/api/portal/appointment-requests', member, { reason: 'I need help with my housing papers', when: 'Mornings' })).json().message).toBe('Your care team will contact you to set a time.');
+    expect(Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where member_id = $1`, [memberId]))[0]!.n)).toBe(before);
+    expect(await db.query(`select 1 from o_task where member_id = $1 and subject = 'Member app: asked for an appointment'`, [memberId])).toHaveLength(1);
+    // The video visit is joined from the app with no second sign-in: a seat that waits to be let in.
+    expect(of(video).video_here).toBe(true);
+    const seat = (await call('POST', `/api/portal/appointments/${video}/visit`, member, {})).json();
+    expect(seat).toMatchObject({ role: 'member', name: 'Mila Zztestportal' });
+    expect(seat.room).toMatch(/^[A-Za-z0-9_-]{12,}$/);
+    expect((await call('POST', `/api/portal/appointments/${video}/visit`, staff, {})).statusCode).toBe(403);
+  });
+
   it('ends access when staff take it back', async () => {
     expect((await call('POST', `/api/members/${memberId}/portal/revoke`, staff, { reason: 'Fictional: the member asked us to close it.' })).statusCode).toBe(200);
     // The member's sessions are ended, and the account no longer opens the app.
