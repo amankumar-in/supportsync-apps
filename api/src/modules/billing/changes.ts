@@ -9,7 +9,7 @@ import { badRequest, forbidden } from '../../lib/errors.js';
 import { PROTECTED, protectedChanges } from '../../objects/setup-guard.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { create, get, isoDate, logBilling, rows, today, update, type Row } from './store.js';
+import { billingSettings, create, EXCEPTION_OFF, get, isoDate, logBilling, rows, saveBillingSettings, today, twoPeopleRequired, update, type Row } from './store.js';
 
 const SYSTEM = Symbol.for('supportsync.system_write');
 const NAMES: Record<string, string> = { rate: 'rate', payer_contract: 'contract terms', billing_provider: 'billing provider', payer: 'payer route' };
@@ -66,7 +66,7 @@ export async function requestChange(ctx: Ctx, input: ChangeInput): Promise<Recor
 export async function approveChange(ctx: Ctx, changeId: string, note?: string | null): Promise<RecordRow> {
   const change = await get(ctx, 'billing_change', changeId);
   if (change.status !== 'pending') throw badRequest('This change was already decided.');
-  if (change.requested_by === ctx.user.id) throw forbidden('You asked for this change, so someone else must approve it.');
+  if (change.requested_by === ctx.user.id && twoPeopleRequired(ctx)) throw forbidden('You asked for this change, so someone else must approve it.');
   const object = String(change.object_key);
   const values = { ...((change.after ?? {}) as Row), [SYSTEM]: true };
   const effective = isoDate(change.effective_date) ?? today(ctx);
@@ -106,4 +106,31 @@ export async function rejectChange(ctx: Ctx, changeId: string, note: string): Pr
 
 export async function pendingCount(ctx: Ctx): Promise<number> {
   return (await rows(ctx, 'billing_change', `t.status = 'pending'`)).length;
+}
+
+// ---------- The single-person exception (BILL-275) ----------
+// A very small agency may let one person ask for and approve write-offs, refunds, setup changes and month reopening.
+// Turning that on needs two people: one asks with a reason, a different person approves. Anyone may turn it off.
+
+export async function requestSinglePersonException(ctx: Ctx, reason: string) {
+  const current = billingSettings(ctx).singlePersonException;
+  if (current.status === 'on') throw badRequest('The single-person exception is already on.');
+  return saveBillingSettings(ctx, { singlePersonException: { ...EXCEPTION_OFF, status: 'requested', reason: reason.trim().slice(0, 500), requestedBy: ctx.user.id, requestedByName: ctx.user.name, requestedAt: now().toISOString() } });
+}
+
+export async function approveSinglePersonException(ctx: Ctx) {
+  const current = billingSettings(ctx).singlePersonException;
+  if (current.status !== 'requested') throw badRequest('Nobody has asked to turn on the single-person exception.');
+  if (current.requestedBy === ctx.user.id) throw forbidden('You asked for the exception, so someone else must approve it.');
+  const saved = await saveBillingSettings(ctx, { singlePersonException: { ...current, status: 'on', approvedBy: ctx.user.id, approvedByName: ctx.user.name, approvedAt: now().toISOString() } });
+  await logBilling(ctx, `Single-person exception turned on: asked by ${current.requestedByName ?? 'someone'}, approved by ${ctx.user.name}. Reason: ${current.reason ?? ''}`.slice(0, 500), 'agency', ctx.agency.id);
+  return saved;
+}
+
+export async function turnOffSinglePersonException(ctx: Ctx) {
+  const current = billingSettings(ctx).singlePersonException;
+  if (current.status === 'off') return billingSettings(ctx);
+  const saved = await saveBillingSettings(ctx, { singlePersonException: EXCEPTION_OFF });
+  if (current.status === 'on') await logBilling(ctx, `Single-person exception turned off by ${ctx.user.name}. Two people are needed again.`, 'agency', ctx.agency.id);
+  return saved;
 }

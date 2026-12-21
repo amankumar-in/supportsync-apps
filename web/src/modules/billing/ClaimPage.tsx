@@ -1,6 +1,6 @@
 // One claim: what it bills, whether it passes its checks, where it is on its way to the payer, what the payer decided, and every action on it.
 import { CheckOutlined, DollarOutlined, DownloadOutlined, EditOutlined, ExclamationCircleOutlined, FileSearchOutlined, MoreOutlined, PrinterOutlined, ReloadOutlined, RollbackOutlined, SafetyCertificateOutlined, SendOutlined, StopOutlined, SwapOutlined } from '@ant-design/icons';
-import { Alert, App, Breadcrumb, Button, Checkbox, Descriptions, Dropdown, Form, Input, Modal, Result, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Breadcrumb, Button, Card, Checkbox, Descriptions, Dropdown, Form, Input, Modal, Result, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -37,7 +37,7 @@ export function ClaimPage() {
 }
 
 function ClaimView({ detail }: { detail: ClaimDetail }) {
-  const { claim, lines, submissions, ledger, workItems, remittanceLines, related } = detail;
+  const { claim, lines, submissions, ledger, workItems, remittanceLines, related, difference } = detail;
   const { can } = useMeta();
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
@@ -177,6 +177,22 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
 
       {!draft && claim.status !== 'approved' && claim.status !== 'voided' && claim.status !== 'superseded' && <div className="bl-levels-wrap"><DeliveryLevels claim={claim} submission={latest} /></div>}
 
+      {difference && (
+        <Card size="small" className="ss-gap-bottom" title={<span>What this correction changes against <Link to={paths.claim(difference.against.id)}>{difference.against.number}</Link> as sent</span>}>
+          {difference.changes.length ? (
+            <Table
+              className="bl-table" size="small" rowKey={(r) => `${r.line ?? 'claim'}-${r.field}`} pagination={false} dataSource={difference.changes}
+              columns={[
+                { title: 'Where', key: 'w', render: (_, r) => (r.line === null ? 'Claim' : `Line ${r.line}`) },
+                { title: 'What', key: 'f', dataIndex: 'label' },
+                { title: 'Was', key: 'b', render: (_, r) => <span className="bl-was">{r.before ?? '—'}</span> },
+                { title: 'Now', key: 'a', render: (_, r) => <strong>{r.after ?? '—'}</strong> },
+              ]}
+            />
+          ) : <Typography.Text type="secondary">Nothing differs yet from the claim it replaces. Correct the lines, then approve and send.</Typography.Text>}
+        </Card>
+      )}
+
       {claim.status === 'rejected' && (
         <Alert type="error" showIcon className="ss-gap-bottom" title="Rejected before the payer processed it"
           description={<span>{rejection?.errors ?? rejection?.ack_277_result ?? rejection?.ack_999_result ?? 'See the submission for the payer’s codes.'} {openWork[0] && <Link to={paths.followUpItem(openWork[0].id)}>Open the follow-up item</Link>}</span>} />
@@ -202,7 +218,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
           { key: 'forms', label: 'Claim form', children: <ClaimForms claim={claim} route={route} /> },
           { key: 'submissions', label: `Submissions (${submissions.length})`, children: <SubmissionsTab submissions={submissions} canDownload={can('billing.submit')} /> },
           { key: 'status', label: 'Status checks', children: <StatusChecksTab claim={claim} /> },
-          { key: 'payments', label: `Payments (${remittanceLines.length})`, children: <PaymentsTab remits={remittanceLines} ledger={ledger} /> },
+          { key: 'payments', label: `Payments (${remittanceLines.length})`, children: <PaymentsTab remits={remittanceLines} ledger={ledger} charge={['superseded', 'voided'].includes(claim.status) ? null : Number(claim.total_charge ?? 0)} /> },
           { key: 'follow-up', label: `Follow-up (${workItems.length})`, children: <FollowUpTab items={workItems} /> },
           { key: 'related', label: `Related claims (${related.filter((r) => r.id !== claim.id).length})`, children: <RelatedTab claim={claim} related={related} /> },
           { key: 'history', label: 'History', children: <ClaimFacts claim={claim} /> },
@@ -402,7 +418,14 @@ function StatusChecksTab({ claim }: { claim: Claim }) {
   );
 }
 
-function PaymentsTab({ remits, ledger }: { remits: RemitLine[]; ledger: LedgerEntry[] }) {
+function PaymentsTab({ remits, ledger, charge }: { remits: RemitLine[]; ledger: LedgerEntry[]; charge: number | null }) {
+  // Running balance from the claim's total charge, counting only entries that lower what is owed (as the charges count them).
+  const REDUCES = ['payment', 'recoupment', 'patient_payment', 'refund', 'adjustment', 'other_adjustment', 'write_off'];
+  const withRunning = ledger.reduce<Array<LedgerEntry & { running: number | null }>>((out, t) => {
+    const before = out.length ? out[out.length - 1]!.running : charge;
+    const running = before === null ? null : REDUCES.includes(String(t.type)) && t.status === 'posted' ? Math.round((before - Number(t.amount ?? 0)) * 100) / 100 : before;
+    return [...out, { ...t, running }];
+  }, []);
   return (
     <div className="bl-stack">
       {!remits.length && !ledger.length && <Typography.Text type="secondary">Nothing posted yet. Payments, adjustments and denials appear here when the payer’s remittance is posted.</Typography.Text>}
@@ -424,7 +447,7 @@ function PaymentsTab({ remits, ledger }: { remits: RemitLine[]; ledger: LedgerEn
         <>
           <Typography.Text strong>Ledger</Typography.Text>
           <Table
-            className="bl-table" size="small" rowKey="id" pagination={false} dataSource={ledger} scroll={{ x: 'max-content' }}
+            className="bl-table" size="small" rowKey="id" pagination={false} dataSource={withRunning} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Entry', dataIndex: 'number' },
               { title: 'Date', key: 'd', render: (_, t) => formatDate(t.posted_on) },
@@ -433,6 +456,7 @@ function PaymentsTab({ remits, ledger }: { remits: RemitLine[]; ledger: LedgerEn
               { title: 'Reason', key: 'r', render: (_, t) => [t.group_code && t.reason_code ? `${t.group_code}-${t.reason_code}` : null, t.reason_text, t.write_off_reason].filter(Boolean).join(' · ') || '—' },
               { title: 'Reference', key: 'ref', render: (_, t) => t.reference ?? '—' },
               { title: 'Amount', key: 'a', align: 'right', render: (_, t) => <Money value={t.amount} strong /> },
+              { title: 'Still owed', key: 'run', align: 'right', render: (_, t) => (t.running === null ? '—' : <Money value={t.running} />) },
             ]}
           />
         </>

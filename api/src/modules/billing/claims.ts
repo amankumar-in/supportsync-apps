@@ -6,6 +6,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import type { RecordRow } from '../../platform/types.js';
 import { scrubClaim, validNpi, type ScrubResult } from './claim-scrub.js';
+import { diffClaimDocs } from './claim-diff.js';
 import { filingStatus, filingTerms } from './deadlines.js';
 import { build837P, validate837P, type Adjustment, type ClaimDoc, type ClaimLineDoc, type InterchangeOptions, type OtherPayerDoc, type RenderingProvider } from './edi837.js';
 import { cms1500, invoicePayload, portalWorksheet } from './forms.js';
@@ -733,8 +734,11 @@ export async function claimDetail(ctx: Ctx, claimId: string) {
     rows(ctx, 'billing_transaction', 't.claim_id = $2', [claimId], 'order by t.posted_on asc, t.created_at asc'), rows(ctx, 'work_item', 't.claim_id = $2', [claimId], 'order by t.created_at desc'),
     rows(ctx, 'remittance_line', 't.claim_id = $2', [claimId], 'order by t.created_at asc'), rows(ctx, 'claim', '(t.original_claim_id = $2 or t.primary_claim_id = $2 or t.id = $3 or t.id = $4)', [claimId, claim.original_claim_id ?? null, claim.primary_claim_id ?? null]),
   ]);
+  // A correction shows what it changes against the claim it replaces, as approved and sent (BILL-207).
+  const original = claim.frequency === '7' && claim.original_claim_id ? await find(ctx, 'claim', String(claim.original_claim_id)) : null;
+  const difference = original?.snapshot ? { against: { id: original.id, number: original.number }, changes: diffClaimDocs(original.snapshot as ClaimDoc, (claim.snapshot as ClaimDoc | null) ?? doc) } : null;
   return {
-    claim, document: doc, lines, submissions: submissions.map(({ file_content: _file, ...s }) => s), ledger: transactions, workItems, remittanceLines,
+    claim, document: doc, lines, difference, submissions: submissions.map(({ file_content: _file, ...s }) => s), ledger: transactions, workItems, remittanceLines,
     related: related.map((c) => ({ id: c.id, number: c.number, status: c.status, frequency: c.frequency, relation: c.id === claim.original_claim_id ? 'original' : c.id === claim.primary_claim_id ? 'earlier_payer' : c.original_claim_id === claimId ? (c.frequency === '8' ? 'void' : 'replacement') : 'later_payer' })),
   };
 }

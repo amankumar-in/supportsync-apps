@@ -6,7 +6,7 @@ import { badRequest, forbidden } from '../../lib/errors.js';
 import { daysBetween } from './deadlines.js';
 import { carcText } from './reference.js';
 import { eligibilityNoAnswer } from './eligibility-batch.js';
-import { billingSettings, create, n, round2, rows, today, update, type Row } from './store.js';
+import { billingSettings, create, n, round2, rows, today, twoPeopleRequired, update, type Row } from './store.js';
 
 const q = <T = Row>(ctx: Ctx, sql: string, params: unknown[] = []) => query<T>(sql, [ctx.agency.id, ...params]);
 const monthStart = (date: string) => `${date.slice(0, 7)}-01`;
@@ -190,7 +190,7 @@ export async function closePeriod(ctx: Ctx, period: string, acceptedExceptions?:
 export async function reopenPeriod(ctx: Ctx, period: string, reason: string) {
   const existing = (await rows(ctx, 'billing_period', `t.period = $2 and t.status = 'closed'`, [period], 'limit 1'))[0];
   if (!existing) throw badRequest(`${period} is not closed.`);
-  if (billingSettings(ctx).separationOfDuty && existing.closed_by === ctx.user.id) throw forbidden('You closed this month, so someone else must reopen it.');
+  if (twoPeopleRequired(ctx) && existing.closed_by === ctx.user.id) throw forbidden('You closed this month, so someone else must reopen it.');
   return update(ctx, 'billing_period', existing.id, { status: 'open', reopened_by: ctx.user.id, reopened_at: now().toISOString(), reopen_reason: reason }, reason);
 }
 

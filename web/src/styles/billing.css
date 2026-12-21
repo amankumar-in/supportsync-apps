@@ -358,3 +358,5 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-money-strip dd { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
 .bl-money-strip .bl-money-warn dd { color: var(--ant-color-warning-text); }
 .bl-tab-money { color: var(--ant-color-text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.bl-stack-tight > .ant-tag { justify-self: start; }
+.bl-stack-tight > .ant-btn, .bl-stack-tight > .ant-space { justify-self: start; }

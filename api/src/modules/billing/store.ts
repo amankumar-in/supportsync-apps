@@ -13,13 +13,25 @@ import { defaultContractualCarcs } from './reference.js';
 
 export type Row = Record<string, any>;
 
+export interface SinglePersonException {
+  status: 'off' | 'requested' | 'on';
+  reason: string | null;
+  requestedBy: string | null; requestedByName: string | null; requestedAt: string | null;
+  approvedBy: string | null; approvedByName: string | null; approvedAt: string | null;
+}
+
+export const EXCEPTION_OFF: SinglePersonException = { status: 'off', reason: null, requestedBy: null, requestedByName: null, requestedAt: null, approvedBy: null, approvedByName: null, approvedAt: null };
+
 export interface BillingSettings {
   /** The person who prepared a claim cannot be the one who approves it. */
   separationOfDuty: boolean;
   /** The person who wrote the note cannot approve the claim for it. */
   documenterCannotApprove: boolean;
-  /** A write-off must be approved by someone other than the person who asked for it. */
-  writeOffSecondPerson: boolean;
+  /**
+   * Two different people are always needed for a rate or rule change, a write-off, a refund and reopening a closed month,
+   * unless this exception is on. Turning it on itself needs a second person's approval (BILL-275).
+   */
+  singlePersonException: SinglePersonException;
   /** Contact methods that count as phone or telehealth (modifier GQ). */
   telehealthMethods: string[];
   /** Note types that are outreach attempts. Services before enrollment are outreach as well. */
@@ -57,7 +69,7 @@ export interface BillingSettings {
 }
 
 export const defaultSettings: BillingSettings = {
-  separationOfDuty: true, documenterCannotApprove: false, writeOffSecondPerson: true,
+  separationOfDuty: true, documenterCannotApprove: false, singlePersonException: EXCEPTION_OFF,
   telehealthMethods: ['phone', 'video', 'text', 'email'], outreachNoteTypes: ['outreach'], eligibilityWindow: 'same_month', billUnreachedAttempts: false,
   filingWarnDays: 30, maxLinesPerClaim: 50, underpaymentTolerance: 0.01, contractualCarcs: defaultContractualCarcs, caseRateCarcs: [],
   autoPost: true, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null, followUpOwnerId: null, posByContactMethod: { phone: '02', video: '02', text: '02', email: '02', street: '27', home: '12', in_person_home: '12' },
@@ -80,6 +92,9 @@ export async function saveBillingSettings(ctx: Ctx, patch: Partial<BillingSettin
 
 const SYSTEM_WRITE = Symbol.for('supportsync.system_write');
 export const sys = { system: true } as const;
+
+/** True unless the agency's single-person exception was approved by a second person and is on (BILL-275). */
+export const twoPeopleRequired = (ctx: Ctx): boolean => billingSettings(ctx).singlePersonException?.status !== 'on';
 export const get = (ctx: Ctx, object: string, id: string) => getRecord(ctx, object, id, sys);
 export const find = async (ctx: Ctx, object: string, id: unknown): Promise<RecordRow | null> => {
   if (!isUuid(id)) return null;
