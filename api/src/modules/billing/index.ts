@@ -25,6 +25,8 @@ async function runBillingJobs(): Promise<void> {
       if (!got?.ok) return;
       const agencies = await query<{ id: string }>(`select id from agency where coalesce(settings->'billing'->>'unbilledEligibility', 'off') <> 'off'`);
       for (const a of agencies) await runScheduledUnbilledEligibility(await systemCtx(a.id));
+      // Last days on follow-up items, late payers and overpayments close to their return date.
+      await (await import('./denials.js')).runAlertsEverywhere();
     });
   } catch (error) { console.error('Billing job failed', error); }
 }
@@ -35,3 +37,4 @@ export * as claims from './claims.js';
 export * as posting from './posting.js';
 export * as inbound from './inbound.js';
 export * as reports from './reports.js';
+export * as denials from './denials.js';

@@ -21,6 +21,7 @@ describe.skipIf(!url)('billing with a database', () => {
   let inbound: typeof import('../../src/modules/billing/inbound.js');
   let reports: typeof import('../../src/modules/billing/reports.js');
   let edi: typeof import('../../src/modules/billing/edi837.js');
+  let denials: typeof import('../../src/modules/billing/denials.js');
   let ctx: Ctx; let approver: Ctx;
   let clinicianId: string; let chwId: string;
   let payer: RecordRow; let payer2: RecordRow; let program: RecordRow; let contract: RecordRow; let provider: RecordRow;
@@ -81,6 +82,7 @@ describe.skipIf(!url)('billing with a database', () => {
     inbound = await import('../../src/modules/billing/inbound.js');
     reports = await import('../../src/modules/billing/reports.js');
     edi = await import('../../src/modules/billing/edi837.js');
+    denials = await import('../../src/modules/billing/denials.js');
     const { runMigrations } = await import('../../src/db/migrate.js');
     const { syncObjectTables } = await import('../../src/platform/ddl.js');
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
@@ -808,6 +810,131 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(engine.updateRecord(ctx, 'billing_transaction', request!.id, { amount: 1 }, { system: true })).rejects.toThrow('Ledger entries cannot be changed');
   });
 
+  it('works a denial to an outcome: last days from the contract, dated disputes and appeals, and a close the ledger supports', async () => {
+    const cal = await import('../../src/modules/workflow/calendar.js');
+    const { today } = await import('../../src/modules/billing/store.js');
+    const now = today(ctx);
+    // The contract's own rules; nothing is assumed where it has none.
+    await engine.updateRecord(ctx, 'payer_contract', contract.id, { dispute_months: 6, appeal_days: 90, dispute_ack_business_days: 15, dispute_decision_business_days: 45, expected_payment_days: 30, [SYSTEM]: true }, { system: true });
+    const play = await make('denial_playbook', { reason_code: 'co-197', payer_id: payer.id, category: 'authorization', action: 'ZZTEST: check the authorization number against the plan’s notice, then send a corrected claim.' });
+    expect(play.reason_code).toBe('197');
+    const s = await sentClaim();
+    await inbound.importEdi(ctx, remit('EFT-DN1', 0, [`CLP*${s.number}*4*75*0*0*MC*PCN-D1*11*1~`, 'SVC*HC:G9008:U1*75*0**3~', 'DTM*472*20261103~', 'CAS*CO*197*75~', `REF*6R*${s.lineNumber}~`]));
+    const [found] = await sql(`select id, to_char(received_on, 'YYYY-MM-DD') as received, to_char(deadline, 'YYYY-MM-DD') as deadline, deadline_basis, suggestion, root_cause from o_work_item where claim_id = $1`, [s.claimId]);
+    expect(found).toMatchObject({ root_cause: 'authorization', deadline: cal.addCalendarDays(found!.received, 30) });
+    expect(found!.suggestion).toContain('ZZTEST: check the authorization number');
+    expect(found!.deadline_basis).toContain('Send a corrected claim');
+    const itemId = found!.id as string;
+    let v = await denials.view(ctx, itemId);
+    expect(v.ways.map((w) => [w.key, w.deadline])).toEqual([['correct', cal.addCalendarDays(found!.received, 30)], ['dispute', cal.addMonths(found!.received, 6)], ['appeal', cal.addCalendarDays(found!.received, 90)]]);
+    expect(v.playbook[0]).toMatchObject({ code: '197', payerSpecific: true });
+    expect(v).toMatchObject({ balance: 75, paid: 0 });
+    // It cannot be closed as something the ledger does not show.
+    await expect(denials.close(ctx, itemId, { outcome: 'paid', cause: 'authorization_number' })).rejects.toThrow('still owed');
+    await expect(denials.close(ctx, itemId, { outcome: 'upheld_written_off', cause: 'authorization_number' })).rejects.toThrow('No approved write-off');
+    await expect(engine.updateRecord(ctx, 'work_item', itemId, { status: 'resolved' })).rejects.toThrow('Close with an outcome');
+    // A dispute is sent: the payer's acknowledgment and decision are due in business days.
+    await expect(denials.recordStep(ctx, itemId, { kind: 'dispute', sentOn: cal.addCalendarDays(now, 1) })).rejects.toThrow('future');
+    const sent = await denials.recordStep(ctx, itemId, { kind: 'dispute', sentOn: now, method: 'Provider portal', reference: 'ZZ-DSP-1' });
+    const calendar = cal.makeCalendar({ holidays: await sql<{ date: string }>(`select to_char(date, 'YYYY-MM-DD') as date from o_agency_holiday where agency_id = $1 and deleted_at is null`, [ctx.agency.id]) });
+    expect(sent.step).toMatchObject({ kind: 'dispute', level: 1, sent_late: false, ack_due: cal.addBusinessDays(now, 15, calendar), decision_due: cal.addBusinessDays(now, 45, calendar) });
+    expect(sent.item).toMatchObject({ status: 'appealed', appeal_reference: 'ZZ-DSP-1', deadline: null });
+    await expect(denials.recordStep(ctx, itemId, { kind: 'appeal', sentOn: now })).rejects.toThrow('has not decided the last one');
+    await expect(denials.close(ctx, itemId, { outcome: 'paid', cause: 'other' })).rejects.toThrow('still waiting for the payer');
+    expect(await denials.recordAcknowledgment(ctx, sent.step.id, now)).toMatchObject({ acknowledged_on: now });
+    // Upheld: the last day to appeal counts from that decision.
+    await expect(denials.recordDecision(ctx, sent.step.id, { decision: 'overturned_part', on: now })).rejects.toThrow('amount the payer agreed to pay');
+    const upheld = await denials.recordDecision(ctx, sent.step.id, { decision: 'upheld', on: now, note: 'ZZTEST letter of the 22nd' });
+    expect(String(upheld.item.deadline).slice(0, 10)).toBe(cal.addCalendarDays(now, 90));
+    expect(upheld.item).toMatchObject({ status: 'working' });
+    // An appeal overturns part of it. That is a promise to pay, not a payment: the item stays open.
+    const appeal = await denials.recordStep(ctx, itemId, { kind: 'appeal', sentOn: now, reference: 'ZZ-APL-1' });
+    expect(appeal.step.level).toBe(1);
+    await expect(denials.recordDecision(ctx, appeal.step.id, { decision: 'overturned_part', on: now, amount: 500 })).rejects.toThrow('cannot be more than the amount at stake');
+    const won = await denials.recordDecision(ctx, appeal.step.id, { decision: 'overturned_part', on: now, amount: 50 });
+    expect(won.item).toMatchObject({ status: 'working', overturned: 50, deadline: null });
+    expect(String(won.item.follow_up_on).slice(0, 10)).toBe(cal.addCalendarDays(now, 30));
+    await expect(denials.close(ctx, itemId, { outcome: 'partially_paid', cause: 'authorization_number' })).rejects.toThrow('No payment is posted');
+    // The note's author is asked for an amendment; billing changes no note.
+    await expect(denials.askForAmendment(ctx, itemId, 'short')).rejects.toThrow('Say what needs to change');
+    const asked = await denials.askForAmendment(ctx, itemId, 'ZZTEST: the place of service on the note should be the member’s home.');
+    expect(asked.task).toMatchObject({ assignee_id: clinicianId, priority: 'high', source: 'billing_follow_up' });
+    expect(String(asked.task.subject)).toContain('Add an amendment to note');
+    // The rest is written off with a second person's approval, and the item closes itself as upheld.
+    await expect(posting.requestWriteOff(ctx, { claimId: s.claimId, reason: 'denial_upheld' })).rejects.toThrow('Add a note');
+    const [wo] = await posting.requestWriteOff(ctx, { claimId: s.claimId, reason: 'denial_upheld', notes: 'ZZTEST upheld at appeal' });
+    await posting.decideWriteOff(approver, wo!.id, true);
+    expect(await read('work_item', itemId)).toMatchObject({ status: 'written_off', outcome_code: 'upheld_written_off', close_cause: 'authorization_missing' });
+    // Undone only by a reversing entry: both stay in the ledger, the balance comes back and the item opens again.
+    await expect(posting.reverseWriteOff(approver, wo!.id, 'no')).rejects.toThrow('Say why');
+    const back = await posting.reverseWriteOff(approver, wo!.id, 'ZZTEST the plan reprocessed the claim');
+    expect(back).toMatchObject({ type: 'write_off', amount: -75, reverses_id: wo!.id });
+    await expect(posting.reverseWriteOff(approver, wo!.id, 'ZZTEST again')).rejects.toThrow('already reversed');
+    expect(await read('service_line', s.lineId)).toMatchObject({ balance: 75, written_off: 0 });
+    expect(await read('work_item', itemId)).toMatchObject({ status: 'working', outcome_code: null, close_cause: null });
+    // Withdrawn needs its reason; then it can be reopened with one.
+    await expect(denials.close(ctx, itemId, { outcome: 'withdrawn', cause: 'authorization_number' })).rejects.toThrow('Say why this item is withdrawn');
+    await expect(denials.close(ctx, itemId, { outcome: 'withdrawn', reason: 'ZZTEST the claim is being voided' })).rejects.toThrow('Choose the root cause');
+    expect(await denials.close(ctx, itemId, { outcome: 'withdrawn', cause: 'authorization_number', reason: 'ZZTEST the claim is being voided' })).toMatchObject({ status: 'resolved', outcome_code: 'withdrawn', close_cause: 'authorization_number' });
+    expect(await denials.reopen(ctx, itemId, 'ZZTEST closed by mistake')).toMatchObject({ status: 'working', outcome_code: null });
+    v = await denials.view(ctx, itemId);
+    expect(v.steps.map((x) => [x.kind, x.decision])).toEqual([['dispute', 'upheld'], ['appeal', 'overturned_part']]);
+    // Reports: what was sent, how it was decided, and what was overturned; write-offs by reason with the reversal.
+    const report = await denials.appealReport(ctx, cal.addCalendarDays(now, -1), now);
+    expect(report.total).toMatchObject({ sent: 2, decided: 2, overturned: 1, upheld: 1, waiting: 0, amount: 50 });
+    const written = await denials.writeOffReport(ctx, cal.addCalendarDays(now, -1), now);
+    expect(written.byReason.find((r) => r.reason === 'denial_upheld')).toMatchObject({ entries: 1, amount: 75, reversed: 75, net: 0 });
+  });
+
+  it('warns before a last day, when a payer is late and daily for an overpayment; an overpayment returns only with an approved notice and proof', async () => {
+    const cal = await import('../../src/modules/workflow/calendar.js');
+    const { today } = await import('../../src/modules/billing/store.js');
+    const now = today(ctx);
+    const s = await sentClaim();
+    await inbound.importEdi(ctx, remit('EFT-DN2', 0, [`CLP*${s.number}*4*75*0*0*MC*PCN-D2*11*1~`, 'SVC*HC:G9008:U1*75*0**3~', 'DTM*472*20261103~', 'CAS*CO*16*75~', `REF*6R*${s.lineNumber}~`]));
+    const [item] = await sql(`select id, number, assignee_id from o_work_item where claim_id = $1`, [s.claimId]);
+    await sql(`update o_work_item set deadline = $2::date + 10, deadline_alert_stage = 0 where id = $1`, [item!.id, now]);
+    await sql(`update o_work_item set deadline_alert_stage = 9 where agency_id = $1 and id <> $2`, [ctx.agency.id, item!.id]);
+    const count = async (title: string) => (await sql(`select count(*)::int as n from notification where agency_id = $1 and title like $2`, [ctx.agency.id, `%${title}%`]))[0]!.n as number;
+    expect((await denials.runAlerts(ctx)).deadlines).toBe(1);
+    expect(await count(`Follow-up ${item!.number}: 10 days left to act`)).toBeGreaterThanOrEqual(1);
+    expect((await denials.runAlerts(ctx)).deadlines).toBe(0);
+    await sql(`update o_work_item set deadline = $2::date + 2 where id = $1`, [item!.id, now]);
+    expect((await denials.runAlerts(ctx)).deadlines).toBe(1);
+    await sql(`update o_work_item set deadline = $2::date - 1 where id = $1`, [item!.id, now]);
+    expect((await denials.runAlerts(ctx)).deadlines).toBe(1);
+    expect(await count(`Follow-up ${item!.number}: the last day to act has passed`)).toBeGreaterThanOrEqual(1);
+    expect((await denials.runAlerts(ctx)).deadlines).toBe(0);
+    // A payer that is later than the contract's day count: the owner is told once.
+    const step = await denials.recordStep(ctx, item!.id, { kind: 'dispute', sentOn: cal.addCalendarDays(now, -100) });
+    expect(step.step.decision_due! < now).toBe(true);
+    expect((await denials.runAlerts(ctx)).payerLate).toBe(1);
+    expect((await denials.runAlerts(ctx)).payerLate).toBe(0);
+    // An overpayment close to its return date: a reminder each day, not twice in a day.
+    const ovp = await make('overpayment_case', { amount: 25, claim_id: s.claimId, service_line_id: s.lineId, payer_id: payer.id, status: 'confirmed', assignee_id: ctx.user.id, identified_on: cal.addCalendarDays(now, -55) });
+    expect((await denials.runAlerts(ctx)).overpayments).toBeGreaterThanOrEqual(1);
+    expect((await denials.runAlerts(ctx)).overpayments).toBe(0);
+    await sql(`update o_overpayment_case set last_alert_on = $2::date - 1 where id = $1`, [ovp.id, now]);
+    expect((await denials.runAlerts(ctx)).overpayments).toBe(1);
+    // The notice must be complete and approved, and a second person approves the return, before the money is recorded as back.
+    await denials.saveNoticeChecklist(ctx, ovp.id, ['claim_number', 'service_date', 'not_a_real_item']);
+    await expect(denials.approveNotice(approver, ovp.id)).rejects.toThrow('The notice is not complete');
+    await denials.saveNoticeChecklist(ctx, ovp.id, denials.NOTICE_ITEMS.map((i) => i.key));
+    await expect(denials.approveNotice(approver, ovp.id)).rejects.toThrow('Write the reason');
+    await engine.updateRecord(ctx, 'overpayment_case', ovp.id, { reason_sent: 'ZZTEST the plan paid this service twice.' });
+    await expect(denials.recordReturn(ctx, ovp.id, { method: 'Check', on: now, proof: 'ZZTEST check 2002' })).rejects.toThrow('notice to the payer has not been approved');
+    expect(await denials.approveNotice(approver, ovp.id)).toMatchObject({ notice_approved_by: approver.user.id });
+    await expect(denials.recordReturn(ctx, ovp.id, { method: 'Check', on: now, proof: 'ZZTEST check 2002' })).rejects.toThrow('second person to approve returning');
+    await posting.approveOverpaymentReturn(approver, ovp.id);
+    expect(await denials.recordReturn(ctx, ovp.id, { method: 'Check', on: now, proof: 'ZZTEST check 2002' })).toMatchObject({ status: 'repaid', proof: 'ZZTEST check 2002' });
+    const [entry] = await sql(`select type, amount::float as amount, status from o_billing_transaction where service_line_id = $1 and type = 'refund' and reference = 'ZZTEST check 2002'`, [s.lineId]);
+    expect(entry).toMatchObject({ type: 'refund', amount: -25, status: 'posted' });
+    // Changing the checklist after approval takes the approval away (on a case still open).
+    const other = await make('overpayment_case', { amount: 5, claim_id: s.claimId, payer_id: payer.id, status: 'open', reason_sent: 'ZZTEST', notice_checklist: denials.NOTICE_ITEMS.map((i) => i.key) });
+    await denials.approveNotice(approver, other.id);
+    expect(await denials.saveNoticeChecklist(ctx, other.id, ['claim_number'])).toMatchObject({ notice_approved_by: null });
+  });
+
   it('needs two people for refunds and overpayment returns, and for turning on the single-person exception', async () => {
     const changes = await import('../../src/modules/billing/changes.js');
     const s = await sentClaim();
@@ -822,13 +949,14 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(posting.approveOverpaymentReturn(ctx, ovp.id)).rejects.toThrow('someone else must approve');
     await posting.approveOverpaymentReturn(approver, ovp.id);
     await expect(engine.updateRecord(approver, 'overpayment_case', ovp.id, { status: 'repaid' })).rejects.toThrow('someone else must record');
-    expect(await engine.updateRecord(ctx, 'overpayment_case', ovp.id, { status: 'repaid', returned_on: '2026-12-02' })).toMatchObject({ status: 'repaid', approved_by: approver.user.id });
+    await expect(engine.updateRecord(ctx, 'overpayment_case', ovp.id, { status: 'repaid', returned_on: '2026-12-02' })).rejects.toThrow('the reason given to the payer, how it was returned, proof of the return');
+    expect(await engine.updateRecord(ctx, 'overpayment_case', ovp.id, { status: 'repaid', returned_on: '2026-12-02', reason_sent: 'ZZTEST paid twice', return_method: 'Check', proof: 'ZZTEST check 1001' })).toMatchObject({ status: 'repaid', approved_by: approver.user.id });
     // The single-person exception needs two people to turn on; once on, one person may decide their own request.
     await changes.requestSinglePersonException(ctx, 'ZZTEST: one biller on staff until March');
     await expect(changes.approveSinglePersonException(ctx)).rejects.toThrow('someone else must approve');
     expect((await changes.approveSinglePersonException(approver)).singlePersonException).toMatchObject({ status: 'on', requestedBy: ctx.user.id, approvedBy: approver.user.id });
     try {
-      const [own] = await posting.requestWriteOff(ctx, { claimId: s.claimId, amount: 1, reason: 'small_balance' });
+      const [own] = await posting.requestWriteOff(ctx, { claimId: s.claimId, amount: 1, reason: 'small_balance', notes: 'ZZTEST below the cost of collecting' });
       expect(await posting.decideWriteOff(ctx, own!.id, false, 'ZZTEST not needed')).toMatchObject({ status: 'rejected' });
     } finally {
       expect((await changes.turnOffSinglePersonException(ctx)).singlePersonException.status).toBe('off');

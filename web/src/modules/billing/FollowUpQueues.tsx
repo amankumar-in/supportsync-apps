@@ -9,6 +9,7 @@ import { useRecord, useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
 import { billingPost, useBilling, useBillingRefresh } from './data';
+import { OverpaymentCaseDrawer } from './OverpaymentCase';
 import { count, DeadlineTag, errorText, label, Loaded, Money, money, NothingHere, paths, PickTag, ReasonModal, usePhone, type ReasonRequest } from './shared';
 import type { LedgerEntry } from './types';
 
@@ -105,7 +106,6 @@ export function WriteOffsQueue() {
 }
 
 const OPEN_CASES = ['open', 'confirmed', 'notice_sent'];
-const NOTICE = ['Claim number and the payer’s claim number', 'Date of service', 'Member ID', 'Reason for the refund', 'Backup documents (remittance, corrected claim)'];
 
 export function OverpaymentsQueue() {
   const { can, object } = useMeta();
@@ -132,12 +132,12 @@ export function OverpaymentsQueue() {
   const approval = (row: RecordRow) => (row.approved_by
     ? <span className="bl-hint">Return approved by {label(row, 'approved_by')}</span>
     : canApproveReturn && OPEN_CASES.includes(String(row.status)) ? <Button size="small" onClick={() => void approveReturn(row)}>Approve the return</Button> : <span className="bl-hint">Return not approved yet</span>);
-  const open = (row: RecordRow) => (canEdit ? <Button size="small" onClick={() => setEditing(row)}>Record notice or return</Button> : <Link to={paths.record('overpayment_case', row.id)}>Open</Link>);
+  const open = (row: RecordRow) => <Button size="small" onClick={() => setEditing(row)}>{canEdit && OPEN_CASES.includes(String(row.status)) ? 'Work the case' : 'Open'}</Button>;
   return (
     <div className="bl-stack">
       <Alert
         type="warning" showIcon title="Money that is not the agency’s must go back by the return-by date"
-        description={<>The return-by date is counted from the day the overpayment was found, using your agency’s return window. A notice to the payer should name: {NOTICE.join('; ')}. The agency sends the notice and the money itself; record the date, method and proof here.</>}
+        description="The return-by date is counted from the day the overpayment was found, using your agency’s return window. The agency writes and sends the notice and the money itself. Each case shows what the notice must contain, who approved it, and the proof of return."
       />
       <div className="bl-row-spread">
         <Segmented value={show} onChange={(value) => { setShow(value as 'open' | 'closed'); setPage(1); }} options={[{ value: 'open', label: 'Open cases' }, { value: 'closed', label: 'Returned or closed' }]} />
@@ -185,7 +185,7 @@ export function OverpaymentsQueue() {
         }}
       </Loaded>
       <RecordForm object="overpayment_case" open={adding} onClose={() => setAdding(false)} defaults={defaults} title="Flag a possible overpayment" onSaved={() => refresh()} />
-      <RecordForm object="overpayment_case" open={Boolean(editing)} record={editing} onClose={() => setEditing(null)} onSaved={() => refresh()} />
+      <OverpaymentCaseDrawer caseId={editing ? editing.id : null} onClose={() => setEditing(null)} />
     </div>
   );
 }

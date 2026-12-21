@@ -5,7 +5,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 
-export const REPORT_TABS = ['aging', 'denials', 'unbilled', 'payments', 'authorizations', 'productivity', 'holds'] as const;
+export const REPORT_TABS = ['aging', 'denials', 'appeals', 'unbilled', 'payments', 'authorizations', 'productivity', 'holds'] as const;
 export type ReportTab = typeof REPORT_TABS[number];
 
 const DAY = 'YYYY-MM-DD';

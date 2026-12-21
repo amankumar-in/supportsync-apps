@@ -8,6 +8,7 @@ import { agencyPicklists } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createSecondaryClaim, linesAsSent, loadClaimLines, recomputeClaim } from './claims.js';
 import { addDays } from './deadlines.js';
+import { causeFromCategory, playbookFor, ways } from './denials.js';
 import type { Remit835, RemitClaim } from './edi835.js';
 import type { Adjustment } from './edi837.js';
 import { allocate, planLine, type PostingPlan } from './posting-rules.js';
@@ -58,6 +59,18 @@ async function openWorkItem(ctx: Ctx, input: { type: string; claim: Row; lineId:
     payer_reason_codes: input.codes.slice(0, 250) || null, payer_reason_text: input.text.slice(0, 250) || null, root_cause: await safePick(ctx, 'denial_root_cause', input.rootCause, 'other'), suggestion: input.suggestion,
     amount: input.amount, received_on: input.receivedOn, deadline: input.deadlineDays ? addDays(input.receivedOn, input.deadlineDays) : null, remittance_line_id: input.remittanceLineId, submission_id: input.submissionId ?? null,
   };
+  // The agency's own playbook for this payer and reason code comes before the built-in advice (BILL-204). It only advises; it changes no claim.
+  const advice = await playbookFor(ctx, (input.claim.payer_id as string | null) ?? null, input.codes);
+  if (advice.length) {
+    data.suggestion = advice.map((a) => `${a.code}: ${a.action}`).join('\n').slice(0, 2000);
+    const category = advice.find((a) => a.category)?.category;
+    if (category) data.root_cause = await safePick(ctx, 'denial_root_cause', category, 'other');
+  }
+  // The date to act by is the nearest last day among the ways forward the contract gives a rule for. An underpayment was billed right, so its day is the dispute's.
+  if (['denial', 'underpayment'].includes(input.type)) {
+    const open = (await ways(ctx, { id: existing[0]?.id ?? '00000000-0000-0000-0000-000000000000', claim_id: input.claim.id, service_line_id: input.lineId, received_on: input.receivedOn }, [])).ways.filter((w) => w.deadline && (input.type === 'denial' || w.key !== 'correct')).sort((a, b) => a.deadline!.localeCompare(b.deadline!));
+    if (open[0]) { data.deadline = open[0].deadline; data.deadline_basis = `${open[0].label}: ${open[0].basis}`; }
+  }
   if (existing[0]) return update(ctx, 'work_item', existing[0].id, data);
   // Every follow-up item has an owner: the agency's chosen follow-up owner, else the claim's preparer, else the first billing specialist (BILL-199).
   const owner = billingSettings(ctx).followUpOwnerId ?? (input.claim.prepared_by as string | null) ?? (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'billing_specialist' and m.status = 'active' order by m.created_at limit 1`, [ctx.agency.id]))[0]?.user_id ?? null;
@@ -258,7 +271,9 @@ export async function settleFollowUp(ctx: Ctx, claim: Row, lineId: string | null
   const chain = await claimChain(ctx, claim);
   const open = await rows(ctx, 'work_item', `t.status not in ('resolved', 'written_off') and t.type = any($2::text[]) and (t.claim_id = any($3::uuid[])) and ($4::uuid is null or t.service_line_id is null or t.service_line_id = $4)`, [types, chain, lineId]);
   for (const item of open) {
-    await update(ctx, 'work_item', item.id, { status: 'resolved', outcome: outcome.slice(0, 250), resolved_at: now().toISOString(), recovered: item.type === 'rejection' ? item.recovered ?? null : n(item.amount) || null }, outcome);
+    // Closed by the ledger itself: the payer accepted, answered or paid. For a denial the root cause starts from the reason code's category; a person can correct it.
+    const code = item.type === 'rejection' ? 'accepted' : item.type === 'no_response' ? 'answered' : 'paid';
+    await update(ctx, 'work_item', item.id, { status: 'resolved', outcome_code: code, close_cause: ['denial', 'underpayment'].includes(String(item.type)) ? causeFromCategory(item.root_cause) : null, outcome: outcome.slice(0, 250), resolved_at: now().toISOString(), deadline: null, follow_up_on: null, recovered: item.type === 'rejection' ? item.recovered ?? null : n(item.amount) || null }, outcome);
   }
   return open.length;
 }
@@ -365,6 +380,7 @@ export async function requestWriteOff(ctx: Ctx, input: { claimId?: string; servi
   const balance = round2(lines.reduce((s, l) => s + n(l.balance), 0));
   const amount = input.amount ?? balance;
   if (!(amount > 0) || amount > balance + 0.005) throw badRequest(`The write-off must be more than zero and no more than the balance (${balance.toFixed(2)}).`);
+  if (String(input.notes ?? '').trim().length < 5) throw badRequest('Add a note that says why this balance is written off. The approver reads it.');
   const shares = allocate(amount, lines.map((l) => n(l.balance)));
   const reason = await safePick(ctx, 'write_off_reason', input.reason, 'other');
   const out: RecordRow[] = [];
@@ -381,6 +397,9 @@ export async function decideWriteOff(ctx: Ctx, transactionId: string, approve: b
   const what = tx.type === 'refund' ? 'refund' : 'write-off';
   if (!['write_off', 'refund'].includes(String(tx.type)) || tx.status !== 'pending_approval') throw badRequest(`This ${what} is not waiting for approval.`);
   if (twoPeopleRequired(ctx) && tx.requested_by === ctx.user.id) throw forbidden(`You asked for this ${what}, so someone else must approve it.`);
+  // Above the agency's own limit, approving takes the right to approve large write-offs (BILL-218). Without a limit, one approver is enough for any amount.
+  const limit = billingSettings(ctx).writeOffSeniorAbove;
+  if (approve && tx.type === 'write_off' && limit !== null && Math.abs(n(tx.amount)) > limit && !ctx.can('billing.write_off_large')) throw forbidden(`Write-offs above ${limit.toFixed(2)} need someone who may approve large write-offs.`);
   const postedOn = today(ctx);
   if (approve) await assertPeriodOpen(ctx, postedOn);
   const saved = await update(ctx, 'billing_transaction', transactionId, { status: approve ? 'posted' : 'rejected', approved_by: ctx.user.id, approved_at: now().toISOString(), posted_on: postedOn, ...(note ? { notes: [tx.notes, note].filter(Boolean).join(' | ') } : {}) }, approve ? `${what === 'refund' ? 'Refund' : 'Write-off'} approved` : `${what === 'refund' ? 'Refund' : 'Write-off'} not approved`);
@@ -389,10 +408,29 @@ export async function decideWriteOff(ctx: Ctx, transactionId: string, approve: b
     if (tx.claim_id) await recomputeClaim(ctx, String(tx.claim_id));
     if (tx.service_line_id) {
       const line = await get(ctx, 'service_line', String(tx.service_line_id));
-      if (tx.type === 'write_off' && n(line.balance) <= 0.005) for (const w of await rows(ctx, 'work_item', `t.service_line_id = $2 and t.status not in ('resolved', 'written_off')`, [line.id])) await update(ctx, 'work_item', w.id, { status: 'written_off', outcome: 'Written off with approval' });
+      if (tx.type === 'write_off' && n(line.balance) <= 0.005) for (const w of await rows(ctx, 'work_item', `t.service_line_id = $2 and t.status not in ('resolved', 'written_off')`, [line.id])) await update(ctx, 'work_item', w.id, { status: 'written_off', outcome_code: n(line.paid) > 0 ? 'partially_paid' : 'upheld_written_off', close_cause: w.close_cause ?? causeFromCategory(w.root_cause), outcome: 'Written off with approval', deadline: null, follow_up_on: null });
     }
   }
   return saved;
+}
+
+/**
+ * Undoes an approved write-off with a reversing ledger entry; the original entry stays (BILL-219). The balance comes
+ * back, and the follow-up item it closed opens again.
+ */
+export async function reverseWriteOff(ctx: Ctx, transactionId: string, reason: string): Promise<RecordRow> {
+  const tx = await get(ctx, 'billing_transaction', transactionId);
+  if (tx.type !== 'write_off' || tx.status !== 'posted' || tx.reverses_id) throw badRequest('Only an approved write-off can be reversed.');
+  if ((await rows(ctx, 'billing_transaction', `t.reverses_id = $2 and t.status = 'posted'`, [transactionId], 'limit 1')).length) throw badRequest('This write-off was already reversed.');
+  if (reason.trim().length < 5) throw badRequest('Say why the write-off is reversed.');
+  const postedOn = today(ctx);
+  await assertPeriodOpen(ctx, postedOn);
+  const entry = await postEntry(ctx, { type: 'write_off', amount: round2(-n(tx.amount)), posted_on: postedOn, claim_id: tx.claim_id, service_line_id: tx.service_line_id, member_id: tx.member_id, payer_id: tx.payer_id, write_off_reason: tx.write_off_reason, reason_text: `Reversal: ${reason.trim()}`.slice(0, 250), reverses_id: tx.id, requested_by: ctx.user.id });
+  if (tx.service_line_id) await recomputeLine(ctx, String(tx.service_line_id));
+  if (tx.claim_id) await recomputeClaim(ctx, String(tx.claim_id));
+  const closed = await rows(ctx, 'work_item', `t.status in ('written_off', 'resolved') and t.outcome_code in ('upheld_written_off', 'partially_paid') and ($2::uuid is null or t.service_line_id = $2 or (t.service_line_id is null and t.claim_id = $3))`, [tx.service_line_id ?? null, tx.claim_id ?? null]);
+  for (const w of closed) await update(ctx, 'work_item', w.id, { status: 'working', outcome: null }, `Write-off reversed: ${reason.trim()}`);
+  return entry;
 }
 
 /**
@@ -403,7 +441,9 @@ export async function approveOverpaymentReturn(ctx: Ctx, caseId: string): Promis
   const c = await get(ctx, 'overpayment_case', caseId);
   if (['repaid', 'recouped', 'closed'].includes(String(c.status))) throw badRequest('This overpayment is already settled.');
   if (c.approved_by) throw badRequest('Returning this overpayment was already approved.');
-  if (twoPeopleRequired(ctx) && [c.assignee_id, c.updated_by].includes(ctx.user.id)) throw forbidden('You are working this overpayment, so someone else must approve returning it.');
+  // Approving the notice is itself a second person's check, so it does not count as working the case.
+  const worked = [c.assignee_id, c.notice_approved_by === ctx.user.id ? null : c.updated_by];
+  if (twoPeopleRequired(ctx) && worked.includes(ctx.user.id)) throw forbidden('You are working this overpayment, so someone else must approve returning it.');
   return update(ctx, 'overpayment_case', caseId, { approved_by: ctx.user.id }, `Return of ${Number(c.amount ?? 0).toFixed(2)} approved`);
 }
 

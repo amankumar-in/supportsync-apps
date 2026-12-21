@@ -13,7 +13,11 @@ definePicklist('billing_batch_status', 'Batch status', [o('prepared', 'Prepared'
 definePicklist('billing_transport', 'How the file travels', [o('partner', 'The payer’s trading partner connection (direct, or the clearinghouse set up for this payer)'), o('download', 'Download and upload by hand'), o('stedi', 'Stedi clearinghouse'), o('sftp', 'Secure file transfer (SFTP)'), o('manual', 'Entered or mailed by a person')], true);
 definePicklist('billing_tx_type', 'Transaction type', [o('payment', 'Payer payment', 'green'), o('adjustment', 'Contractual adjustment'), o('other_adjustment', 'Other adjustment'), o('patient_responsibility', 'Moved to member responsibility'), o('denial', 'Denied amount (still owed)', 'red'), o('write_off', 'Write-off'), o('patient_payment', 'Member payment', 'green'), o('refund', 'Refund'), o('interest', 'Interest from payer'), o('provider_adjustment', 'Provider-level adjustment'), o('recoupment', 'Recoupment by payer', 'red')], true);
 definePicklist('billing_tx_status', 'Transaction status', [o('posted', 'Posted', 'green'), o('pending_approval', 'Waiting for approval', 'gold'), o('rejected', 'Not approved', 'default'), o('reversed', 'Reversed', 'default')], true);
-definePicklist('write_off_reason', 'Write-off reason', ['Timely filing', 'Small balance', 'Denial upheld', 'Authorization not obtained', 'Not covered', 'Duplicate', 'Payer contract', 'Charity or hardship', 'Other']);
+definePicklist('write_off_reason', 'Write-off reason', ['Timely filing', 'Small balance', 'Denial upheld', 'Authorization not obtained', 'Not covered', 'Duplicate', 'Payer contract', 'Charity or hardship', 'Bad debt', 'Other']);
+// How a follow-up item ended. A denial or underpayment closes only as paid, partly paid, upheld with an approved write-off, or withdrawn with a reason.
+definePicklist('work_item_outcome', 'How it ended', [o('paid', 'Paid', 'green'), o('partially_paid', 'Partially paid', 'green'), o('upheld_written_off', 'Denial upheld, write-off approved', 'default'), o('withdrawn', 'Withdrawn', 'default'), o('accepted', 'Corrected and accepted by the payer', 'green'), o('answered', 'The payer answered', 'green'), o('returned', 'Money returned to the payer', 'green')], true);
+// Why the money was at risk, chosen by a person when the item closes. Separate from the category the reason code suggested when it opened.
+definePicklist('denial_close_cause', 'Root cause', [o('eligibility', 'Eligibility'), o('authorization_missing', 'Authorization missing or exhausted'), o('authorization_number', 'Authorization number wrong'), o('coding_modifier', 'Coding or modifier'), o('units', 'Units'), o('diagnosis', 'Diagnosis'), o('duplicate', 'Duplicate'), o('timely_filing', 'Timely filing'), o('provider_identifiers', 'Provider identifiers or taxonomy'), o('other_coverage', 'Other coverage'), o('documentation', 'Documentation'), o('plan_processing_error', 'Plan processing error'), o('case_rate', 'Covered by case rate'), o('other', 'Other')], true);
 definePicklist('overpayment_status', 'Overpayment status', [o('open', 'Open', 'blue'), o('confirmed', 'Amount confirmed', 'gold'), o('notice_sent', 'Notice sent to payer', 'cyan'), o('repaid', 'Returned', 'green', true), o('recouped', 'Taken back by payer', 'green', true), o('closed', 'Closed, nothing owed', 'default', true)], true);
 definePicklist('overpayment_cause', 'Overpayment cause', ['Paid twice', 'Paid above contract rate', 'Service corrected or voided', 'Paid by another payer or grant', 'Payer reversal', 'Other']);
 definePicklist('edi_file_kind', 'File type', [o('999', 'File acknowledgment (999)'), o('277ca', 'Claim acknowledgment (277CA)'), o('835', 'Electronic remittance (835)')], true);
@@ -66,6 +70,9 @@ defineObject({
     text('contract_reference', 'Contract number'), date('effective_from', 'Effective from', { required: true }), date('effective_to', 'Effective to'), pick('status', 'Status', 'active_status', { default: 'active' }),
     pick('unit_rule', 'How minutes become units', 'unit_rule', { help: 'CenCal’s public guide counts any part of 15 minutes as one unit; the state table counts one unit per encounter. Use what the signed contract says.' }),
     num('timely_filing_days', 'Timely filing limit (days)'), num('correction_days', 'Days to send a corrected claim'), num('dispute_days', 'Days to dispute'), num('expected_payment_days', 'Days payment usually takes'),
+    num('correction_months', 'Months to send a corrected claim', { min: 1, max: 36, help: 'Counted from the remittance date. Use this when the contract counts in months.' }),
+    num('dispute_months', 'Months to dispute', { min: 1, max: 36, help: 'Counted from the remittance date. Use this when the contract counts in months; months are never turned into days.' }), num('appeal_days', 'Days to appeal', { min: 1, max: 730, help: 'Counted from the date of the payer’s decision.' }),
+    num('dispute_ack_business_days', 'Business days for the payer to acknowledge a dispute or an appeal', { min: 1, max: 120 }), num('dispute_decision_business_days', 'Business days for the payer to decide a dispute or an appeal', { min: 1, max: 365 }),
     bool('auth_required', 'Authorization required'), text('default_diagnosis', 'Default diagnosis code', { format: 'icd10' }), pick('claim_form', 'Claim form', 'claim_form', { default: '837p' }),
     pick('filing_rule', 'How the filing deadline is counted', 'filing_rule'), num('filing_months', 'Months to file', { min: 1, max: 36, help: 'For example 6: claims are due by the end of the sixth month after the month of service.' }),
     json('reduction_tiers', 'Late filing reductions', { help: 'Each step: through which month (or day) after service, and the percent the payer takes off. After the last step the claim is denied.' }),
@@ -76,7 +83,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Contract', columns: 2, fields: ['number', 'name', 'payer_id', 'program_id', 'billing_provider_id', 'contract_reference', 'effective_from', 'effective_to', 'status'] },
-    { key: 'rules', label: 'Billing rules', columns: 2, fields: ['unit_rule', 'claim_form', 'claim_grouping', 'max_lines_per_claim', 'claim_filing_indicator', 'auth_required', 'auth_exempt_outreach', 'default_diagnosis', 'timely_filing_days', 'filing_rule', 'filing_months', 'reduction_tiers', 'correction_days', 'dispute_days', 'expected_payment_days', 'terms_confirmed', 'confirmation_reference', 'notes'] },
+    { key: 'rules', label: 'Billing rules', columns: 2, fields: ['unit_rule', 'claim_form', 'claim_grouping', 'max_lines_per_claim', 'claim_filing_indicator', 'auth_required', 'auth_exempt_outreach', 'default_diagnosis', 'timely_filing_days', 'filing_rule', 'filing_months', 'reduction_tiers', 'correction_days', 'correction_months', 'dispute_days', 'dispute_months', 'appeal_days', 'dispute_ack_business_days', 'dispute_decision_business_days', 'expected_payment_days', 'terms_confirmed', 'confirmation_reference', 'notes'] },
   ],
   listColumns: ['name', 'payer_id', 'program_id', 'effective_from', 'effective_to', 'unit_rule', 'terms_confirmed', 'status'],
   related: [{ object: 'rate', field: 'contract_id', label: 'Rates' }],
@@ -246,17 +253,38 @@ defineObject({
     text('payer_reason_codes', 'Payer reason codes'), text('payer_reason_text', 'Payer’s reason'), pick('root_cause', 'Root cause', 'denial_root_cause'), money('amount', 'Amount at stake'),
     date('received_on', 'Received on'), date('deadline', 'Act by'), user('assignee_id', 'Assigned to'), area('action_taken', 'What was done'), date('follow_up_on', 'Check again on'),
     area('suggestion', 'Suggested next step', { readOnly: true }), ref('submission_id', 'Submission', 'claim_submission'), text('appeal_reference', 'Appeal or dispute reference'), money('recovered', 'Recovered'), text('outcome', 'Outcome'), datetime('resolved_at', 'Resolved', { readOnly: true }),
+    pick('outcome_code', 'How it ended', 'work_item_outcome', { readOnly: true }), pick('close_cause', 'Root cause at close', 'denial_close_cause', { readOnly: true }), money('overturned', 'Overturned on appeal or dispute', { readOnly: true, default: 0 }),
+    text('deadline_basis', 'What the date is for', { readOnly: true }), num('deadline_alert_stage', 'Deadline alerts sent', { readOnly: true, default: 0 }),
   ],
   sections: [
     { key: 'main', label: 'Follow-up', columns: 3, fields: ['number', 'type', 'status', 'priority', 'claim_id', 'service_line_id', 'member_id', 'payer_id', 'amount', 'assignee_id'] },
     { key: 'reason', label: 'Why', columns: 2, fields: ['payer_reason_codes', 'payer_reason_text', 'root_cause', 'suggestion', 'received_on', 'deadline', 'submission_id'] },
-    { key: 'work', label: 'Work', columns: 2, fields: ['action_taken', 'follow_up_on', 'appeal_reference', 'recovered', 'outcome', 'resolved_at'] },
+    { key: 'work', label: 'Work', columns: 2, fields: ['action_taken', 'follow_up_on', 'appeal_reference', 'overturned', 'recovered', 'outcome_code', 'close_cause', 'outcome', 'resolved_at'] },
   ],
   listColumns: ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'root_cause', 'amount', 'deadline', 'assignee_id'],
   hooks: {
     beforeSave: (_ctx, next, existing) => {
-      if (next.status && ['resolved', 'written_off'].includes(String(next.status)) && !['resolved', 'written_off'].includes(String(existing?.status))) next.resolved_at = now().toISOString();
+      const closing = next.status && ['resolved', 'written_off'].includes(String(next.status)) && !['resolved', 'written_off'].includes(String(existing?.status));
+      // An item never closes by a plain edit: it needs an outcome, which only the close action (with its checks) or the posting engine sets.
+      if (closing && !(next.outcome_code ?? existing?.outcome_code)) throw badRequest('Close this item with “Close with an outcome”, so it is recorded how it ended.');
+      if (closing) next.resolved_at = now().toISOString();
+      if (next.status && !['resolved', 'written_off'].includes(String(next.status)) && existing && ['resolved', 'written_off'].includes(String(existing.status))) { next.outcome_code = null; next.close_cause = null; next.resolved_at = null; }
     },
+  },
+});
+
+defineObject({
+  key: 'denial_playbook', label: 'Denial playbook entry', plural: 'Denial playbook', group: 'billing', icon: 'read', hidden: true,
+  description: 'The agency’s own advice for a payer’s reason code: the category it belongs to and what to do next. It is shown on follow-up items and never changes a claim.',
+  nameTemplate: '{reason_code}',
+  fields: [
+    text('reason_code', 'Reason code', { required: true, maxLength: 5, searchable: true, help: 'The code as the payer prints it, without the group letters. For example 197.' }), ref('payer_id', 'Payer', 'payer', { help: 'Leave empty for advice that applies to every payer. A payer’s own entry is used first.' }),
+    pick('category', 'Category', 'denial_root_cause'), area('action', 'What to do next', { required: true }), bool('active', 'In use', { default: true }), text('source', 'Where this advice comes from', { help: 'For example the payer’s provider manual and page, or the date of a call with the payer.' }),
+  ],
+  sections: [{ key: 'main', label: 'Playbook entry', columns: 2, fields: ['reason_code', 'payer_id', 'category', 'active', 'action', 'source'] }],
+  listColumns: ['reason_code', 'payer_id', 'category', 'action', 'active'],
+  hooks: {
+    beforeSave: (_ctx, next) => { if (typeof next.reason_code === 'string') next.reason_code = next.reason_code.toUpperCase().replace(/^(CO|PR|OA|PI|CR)[- ]?(?=\d)/, '').trim(); },
   },
 });
 
@@ -323,7 +351,8 @@ defineObject({
     pick('status', 'Status', 'overpayment_status', { default: 'open', required: true }), pick('cause', 'Cause', 'overpayment_cause'), money('amount', 'Amount', { required: true }),
     ref('claim_id', 'Claim', 'claim'), ref('service_line_id', 'Charge', 'service_line'), ref('member_id', 'Member', 'member'), ref('payer_id', 'Payer', 'payer'), ref('remittance_id', 'Remittance', 'remittance'),
     date('identified_on', 'Found on', { required: true, default: '$today' }), date('return_by', 'Return by', { help: 'Filled in from the agency’s return window when left empty.' }), user('assignee_id', 'Assigned to'),
-    area('reason_sent', 'Reason given to the payer'), text('return_method', 'How it was returned'), date('returned_on', 'Returned on'), text('proof', 'Proof'), money('recouped', 'Taken back by payer', { readOnly: true, default: 0 }),
+    area('reason_sent', 'Reason given to the payer'), text('return_method', 'How it was returned'), date('returned_on', 'Returned on'), text('proof', 'Proof'),
+    json('notice_checklist', 'What the notice to the payer contains'), user('notice_approved_by', 'Notice approved by', { readOnly: true }), datetime('notice_approved_at', 'Notice approved', { readOnly: true }), date('last_alert_on', 'Last alert', { readOnly: true }), money('recouped', 'Taken back by payer', { readOnly: true, default: 0 }),
     user('approved_by', 'Approved by', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Overpayment', columns: 3, fields: ['number', 'status', 'cause', 'amount', 'claim_id', 'service_line_id', 'member_id', 'payer_id', 'remittance_id', 'identified_on', 'return_by', 'assignee_id', 'reason_sent', 'return_method', 'returned_on', 'proof', 'recouped', 'approved_by', 'notes'] }],
@@ -336,6 +365,10 @@ defineObject({
         if (!approver) throw badRequest('Ask a second person to approve returning this overpayment before marking it returned.');
         const rows = await ctx.query<{ status: string | null }>(`select settings->'billing'->'singlePersonException'->>'status' as status from agency where id = $1`, [ctx.agencyId]);
         if (approver === ctx.userId && rows[0]?.status !== 'on') throw badRequest('You approved this return, so someone else must record that it was sent.');
+        // A return closes only with the written reason, the method, the date and proof (BILL-227).
+        const has = (key: string) => String(next[key] ?? existing?.[key] ?? '').trim().length > 0;
+        const missing = [['reason_sent', 'the reason given to the payer'], ['return_method', 'how it was returned'], ['returned_on', 'the date it was returned'], ['proof', 'proof of the return']].filter(([key]) => !has(key!)).map(([, label]) => label);
+        if (missing.length) throw badRequest(`Before this is marked returned, record ${missing.join(', ')}.`);
       }
       const found = (next.identified_on ?? existing?.identified_on) as string | undefined;
       if (found && !(next.return_by ?? existing?.return_by)) {

@@ -6,7 +6,7 @@ import dayjs from 'dayjs';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
-import { formatDate, formatMoney } from '../../lib/format';
+import { agencyToday, formatDate, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import type { Adjustment, Charge, Finding } from './types';
@@ -65,7 +65,7 @@ export function TestModeTag({ mode }: { mode: string | null | undefined }) {
 /** Days left to a date, in words and color (never color alone). */
 export function deadlineInfo(date: string | null | undefined, warnDays = 30): { text: string; tone: 'none' | 'ok' | 'warn' | 'late'; days: number | null } {
   if (!date) return { text: 'Deadline not entered', tone: 'none', days: null };
-  const days = dayjs(String(date).slice(0, 10)).startOf('day').diff(dayjs().startOf('day'), 'day');
+  const days = dayjs(String(date).slice(0, 10)).startOf('day').diff(dayjs(agencyToday()).startOf('day'), 'day');
   if (days < 0) return { text: `${count(-days, 'day')} past`, tone: 'late', days };
   if (days === 0) return { text: 'Due today', tone: 'late', days };
   return { text: `${count(days, 'day')} left`, tone: days <= warnDays ? 'warn' : 'ok', days };

@@ -57,4 +57,5 @@ export function permissionsFor(template: RoleTemplate): string[] {
 export const roleGrants: Array<{ version: number; role: string; permissions: string[]; why: string }> = [
   { version: 1, role: 'intake_coordinator', permissions: ['exchange_file.view', 'exchange_file.create', 'exchange_file.edit', 'exchange_profile.view', 'exchange_connection.view', 'exchange_mapping.view'], why: 'Intake staff receive and apply the plan’s member files.' },
   { version: 1, role: 'supervisor', permissions: ['exchange_file.create', 'exchange_file.edit'], why: 'Supervisors approve the monthly return file as the second person.' },
+  { version: 2, role: 'agency_admin', permissions: ['billing.write_off_large'], why: 'The agency admin approves write-offs above the agency’s limit.' },
 ];

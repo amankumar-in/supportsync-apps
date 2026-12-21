@@ -10,6 +10,7 @@ import { badRequest, forbidden } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import '../modules/billing/index.js';
 import * as claims from '../modules/billing/claims.js';
+import * as denials from '../modules/billing/denials.js';
 import { filingStatus, filingTerms } from '../modules/billing/deadlines.js';
 import { parse277CA, parse999 } from '../modules/billing/edi-acks.js';
 import { parse835 } from '../modules/billing/edi835.js';
@@ -71,7 +72,7 @@ export async function billingRoutes(app: FastifyInstance) {
       separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
       eligibilityWindow: z.enum(['same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
       contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), chargePolicy: z.enum(['contract', 'fee_schedule']), denialCategoryMap: z.record(z.string().regex(/^[A-Z0-9]{1,4}$/), z.enum(['eligibility', 'authorization', 'coding', 'duplicate', 'timely_filing', 'missing_information', 'provider_enrollment', 'coordination_of_benefits', 'medical_necessity', 'payer_error', 'other'])).refine((m) => Object.keys(m).length <= 200, 'At most 200 codes.'), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
-      noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(),
+      noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(), followUpWarnDays: z.number().int().min(1).max(120), writeOffSeniorAbove: z.number().min(0).max(1_000_000).nullable(),
       edi: z.object({ senderId: z.string().max(15).nullable(), senderQualifier: z.string().length(2), submitterName: z.string().max(60).nullable(), submitterId: z.string().max(80).nullable(), contactName: z.string().max(60).nullable(), contactPhone: z.string().max(20).nullable(), contactEmail: z.email().nullable(), usageIndicator: z.enum(['T', 'P']), transport: z.enum(['download', 'stedi', 'sftp']) }).partial(),
     }).partial().parse(request.body);
     return { settings: await saveBillingSettings(ctx, body as Parameters<typeof saveBillingSettings>[1]) };
@@ -588,6 +589,46 @@ export async function billingRoutes(app: FastifyInstance) {
   });
 
   // ----- Reports -----
+  // ----- Working a denial to an outcome -----
+  const stepKind = z.enum(['dispute', 'appeal', 'reconsideration']);
+  app.get<{ Params: { id: string } }>('/api/billing/follow-up/:id/work', async (request) => denials.view(await member(request, 'work_item.view'), params(request)));
+  app.post<{ Params: { id: string } }>('/api/billing/follow-up/:id/steps', async (request, reply) => {
+    const ctx = await member(request, 'work_item.edit');
+    const body = z.object({ kind: stepKind, level: z.number().int().min(1).max(5).optional(), sentOn: date, method: z.string().trim().max(80).nullable().optional(), reference: z.string().trim().max(80).nullable().optional(), note: z.string().trim().max(1000).nullable().optional() }).parse(request.body);
+    reply.code(201);
+    return denials.recordStep(ctx, params(request), body);
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/follow-up/steps/:id/acknowledged', async (request) => ({ step: await denials.recordAcknowledgment(await member(request, 'work_item.edit'), params(request), z.object({ on: date }).parse(request.body).on) }));
+  app.post<{ Params: { id: string } }>('/api/billing/follow-up/steps/:id/decision', async (request) => {
+    const ctx = await member(request, 'work_item.edit');
+    return denials.recordDecision(ctx, params(request), z.object({ decision: z.enum(['overturned_full', 'overturned_part', 'upheld', 'withdrawn']), on: date, amount: z.number().min(0).max(10_000_000).nullable().optional(), note: z.string().trim().max(1000).nullable().optional() }).parse(request.body));
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/follow-up/:id/close', async (request) => {
+    const ctx = await member(request, 'work_item.edit');
+    const body = z.object({ outcome: z.enum(['paid', 'partially_paid', 'upheld_written_off', 'withdrawn', 'accepted', 'answered', 'returned']), cause: z.string().max(40).nullable().optional(), reason: z.string().trim().max(500).nullable().optional(), note: z.string().trim().max(1000).nullable().optional() }).parse(request.body);
+    return { item: await denials.close(ctx, params(request), { ...body, cause: body.cause ? await posting.safePick(ctx, 'denial_close_cause', body.cause) : null }) };
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/follow-up/:id/reopen', async (request) => ({ item: await denials.reopen(await member(request, 'work_item.edit'), params(request), z.object({ reason }).parse(request.body).reason) }));
+  app.post<{ Params: { id: string } }>('/api/billing/follow-up/:id/amendment', async (request, reply) => {
+    const ctx = await member(request, 'work_item.edit');
+    reply.code(201);
+    return denials.askForAmendment(ctx, params(request), z.object({ what: z.string().trim().min(10, 'Say what needs to change.').max(1000) }).parse(request.body).what);
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/write-offs/:id/reverse', async (request) => ({ entry: await posting.reverseWriteOff(await member(request, 'billing.write_off'), params(request), z.object({ reason }).parse(request.body).reason) }));
+
+  // ----- Overpayment: what the notice contains, its approval, and the return -----
+  app.get('/api/billing/overpayments/notice-items', async (request) => { await member(request); return { items: denials.NOTICE_ITEMS }; });
+  app.post<{ Params: { id: string } }>('/api/billing/overpayments/:id/notice', async (request) => ({ case: await denials.saveNoticeChecklist(await member(request, 'overpayment_case.edit'), params(request), z.object({ checked: z.array(z.string().max(40)).max(20) }).parse(request.body).checked) }));
+  app.post<{ Params: { id: string } }>('/api/billing/overpayments/:id/notice/approve', async (request) => {
+    const ctx = await member(request);
+    anyOf(ctx, 'setup.agency', 'billing.write_off');
+    return { case: await denials.approveNotice(ctx, params(request)) };
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/overpayments/:id/return', async (request) => {
+    const ctx = await member(request, 'billing.post');
+    return { case: await denials.recordReturn(ctx, params(request), z.object({ method: z.string().trim().min(2).max(120), on: date, proof: z.string().trim().min(2, 'Say where the proof of return is: a check number, a confirmation number or the document’s name.').max(250) }).parse(request.body)) };
+  });
+
   const range = z.object({ from: date.optional(), to: date.optional() });
   const report = async (request: FastifyRequest) => member(request, 'reports.view', 'claim.view');
 
@@ -599,6 +640,8 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/reports/dashboard', async (request) => reports.dashboard(await report(request), range.parse(request.query)));
   app.get('/api/billing/reports/ar-aging', async (request) => reports.arAging(await report(request), z.object({ by: z.enum(['payer', 'program']).optional(), basis: z.enum(['submission', 'service']).optional(), asOf: date.optional() }).parse(request.query)));
   app.get('/api/billing/reports/denials', async (request) => reports.denialReport(await report(request), range.parse(request.query)));
+  app.get('/api/billing/reports/appeals', async (request) => { const ctx = await report(request); const r = range.parse(request.query); const [from, to] = reports.defaultRange(ctx, r.from, r.to); return denials.appealReport(ctx, from, to); });
+  app.get('/api/billing/reports/write-offs', async (request) => { const ctx = await report(request); const r = range.parse(request.query); const [from, to] = reports.defaultRange(ctx, r.from, r.to); return denials.writeOffReport(ctx, from, to); });
   app.get('/api/billing/reports/days-in-ar', async (request) => reports.daysInAr(await report(request), z.object({ asOf: date.optional() }).parse(request.query).asOf));
   app.get('/api/billing/reports/clean-claim-rate', async (request) => reports.cleanClaimRate(await report(request), range.parse(request.query)));
   app.get('/api/billing/reports/activity', async (request) => reports.activityByPeriod(await report(request), range.parse(request.query)));

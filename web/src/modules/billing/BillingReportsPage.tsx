@@ -3,6 +3,7 @@
 import { Tabs } from 'antd';
 import { useMeta } from '../../lib/meta';
 import { AgingReportTab } from './ReportAging';
+import { AppealsReportTab } from './ReportAppeals';
 import { DenialsReportTab, HoldsReportTab } from './ReportDenials';
 import { AuthorizationsReportTab, PaymentsReportTab, ProductivityReportTab, UnbilledReportTab } from './ReportMoney';
 import { PeriodPicker, useReportParams, type ReportTab } from './reportShared';
@@ -24,6 +25,7 @@ export function BillingReportsPage() {
         items={[
           { key: 'aging', label: 'Owed by age', children: <AgingReportTab /> },
           { key: 'denials', label: 'Denials', children: <DenialsReportTab /> },
+          { key: 'appeals', label: 'Appeals and write-offs', children: <AppealsReportTab /> },
           { key: 'unbilled', label: 'Unbilled charges', children: <UnbilledReportTab /> },
           { key: 'payments', label: 'Payments by month', children: <PaymentsReportTab /> },
           { key: 'authorizations', label: 'Authorization use', children: <AuthorizationsReportTab /> },

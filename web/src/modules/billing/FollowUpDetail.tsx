@@ -1,16 +1,16 @@
 // One follow-up item: what the payer said, what to do next, and everything a person can do about it.
-import { CheckCircleOutlined, FileTextOutlined, RollbackOutlined, StopOutlined, ToolOutlined, UndoOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, DatePicker, Drawer, Form, Input, InputNumber, Modal, Select, Skeleton, Tag, Timeline, Typography } from 'antd';
-import dayjs from 'dayjs';
+import { CheckCircleOutlined, FileTextOutlined, StopOutlined, ToolOutlined, UndoOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Drawer, Form, Input, Select, Skeleton, Tag, Timeline, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { formatDate } from '../../lib/format';
+import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import { DateInput, PicklistInput, UserInput } from '../../platform/FieldInput';
 import { billingPost, useBillingRefresh, useClaim, useReference } from './data';
-import { ACTIONS, isOpen, logAction, OUTCOMES, parseLog, parseReasonCodes, patchItem, type CodeRef, type LetterKind } from './followUpData';
+import { ACTIONS, isOpen, logAction, parseLog, parseReasonCodes, patchItem, type CodeRef, type LetterKind } from './followUpData';
 import { LetterModal } from './FollowUpLetter';
+import { AckModal, AmendmentModal, CloseModal, DecisionModal, StepModal, StepsSent, useFollowUpWork, WaysForward, type Step } from './FollowUpWork';
 import { AdjustmentLine, AgeTag, codeText, DeadlineTag, errorText, label, LoadError, Money, money, paths, PickTag, ReasonModal, type ReasonRequest } from './shared';
 import type { Claim, ClaimDetail, WorkItem } from './types';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
@@ -91,8 +91,13 @@ function Detail({ item }: { item: WorkItem }) {
   const [writeOff, setWriteOff] = useState<WriteOffTarget | null>(null);
   const [letter, setLetter] = useState(false);
   const [appeal, setAppeal] = useState<LetterKind | null>(null);
-  const [decision, setDecision] = useState(false);
+  const [ack, setAck] = useState<Step | null>(null);
+  const [decision, setDecision] = useState<Step | null>(null);
   const [resolving, setResolving] = useState(false);
+  const [amending, setAmending] = useState(false);
+  const workQuery = useFollowUpWork(item.id);
+  const work = workQuery.data;
+  const today = agencyToday();
   const [busy, setBusy] = useState<string | null>(null);
   const [logForm] = Form.useForm<{ action: string; text: string }>();
   const codes = parseReasonCodes(item.payer_reason_codes);
@@ -149,7 +154,7 @@ function Detail({ item }: { item: WorkItem }) {
         <div><span className="bl-hint">Assigned to</span><div>{item.assignee_id ? label(item, 'assignee_id') : <Tag variant="filled">Nobody yet</Tag>}</div></div>
         <div><span className="bl-hint">Check again on</span><div>{item.follow_up_on ? formatDate(item.follow_up_on) : '—'}</div></div>
       </div>
-      {!item.deadline && open && <Alert type="warning" showIcon title="No deadline is entered" description="The contract for this payer has no correction or dispute window recorded, so SupportSync cannot work out a date. Enter the window on the payer contract in Billing setup, or set a date below." />}
+      {item.deadline_basis && open && <Typography.Paragraph className="bl-fu-about">{String(item.deadline_basis)}</Typography.Paragraph>}
       <Typography.Paragraph type="secondary" className="bl-fu-about">{TYPE_ABOUT[item.type] ?? ''}</Typography.Paragraph>
 
       <Section title="What the payer said">
@@ -171,11 +176,25 @@ function Detail({ item }: { item: WorkItem }) {
 
       <Section title="Suggested next step">
         <div className="bl-stack-tight">
-          <div className="bl-row"><Typography.Text type="secondary">Likely root cause:</Typography.Text> <PickTag list="denial_root_cause" value={item.root_cause} fallback="Not set" /></div>
+          <div className="bl-row"><Typography.Text type="secondary">Category:</Typography.Text> <PickTag list="denial_root_cause" value={item.root_cause} fallback="Not set" /></div>
           <Typography.Paragraph className="bl-fu-reason">{item.suggestion || 'No suggestion is on file for this reason code.'}</Typography.Paragraph>
-          <span className="bl-hint">This comes from the playbook of fixed rules for each reason code. It is not written by AI, and it never changes a claim by itself.</span>
+          <span className="bl-hint">{work?.playbook.length ? `From your agency’s playbook${work.playbook.some((e) => e.payerSpecific) ? ' for this payer' : ''}.` : 'From the standard advice for this reason code. Your agency can write its own per payer in the denial playbook.'} It is not written by AI, and it never changes a claim by itself. {can('denial_playbook.view') && <Link to="/o/denial_playbook">Open the playbook</Link>}</span>
         </div>
       </Section>
+
+      {['denial', 'underpayment', 'dispute', 'appeal'].includes(item.type) && (
+        <Section title="Ways forward and their last days">
+          {workQuery.isLoading && <Skeleton active paragraph={{ rows: 2 }} title={false} />}
+          {workQuery.error ? <LoadError error={workQuery.error} onRetry={() => void workQuery.refetch()} title="Could not load the dates" /> : null}
+          {work && <WaysForward work={work} canSetup={can('payer_contract.view')} />}
+        </Section>
+      )}
+      {work && (work.steps.length > 0 || item.status === 'appealed') && (
+        <Section title="Disputes and appeals sent">
+          <StepsSent work={work} canEdit={canEdit} today={today} onAck={setAck} onDecision={setDecision} />
+          {(item.overturned ?? 0) > 0 && <div className="bl-hint">The payer has agreed to pay {money(Number(item.overturned))} in all. {money(work.paid)} is posted so far.</div>}
+        </Section>
+      )}
 
       <Section title="Claim and service">
         <dl className="bl-kv">{facts.map(([name, value]) => <div key={name} className="bl-fu-merge-row"><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
@@ -195,21 +214,22 @@ function Detail({ item }: { item: WorkItem }) {
                   : <Button disabled icon={<ToolOutlined />} title="Your role cannot correct and resend claims.">{correction.label}</Button>
               )}
               {item.type !== 'rejection' && <Button icon={<FileTextOutlined />} onClick={() => setLetter(true)}>{item.type === 'underpayment' ? 'Write a dispute letter' : 'Write an appeal or dispute letter'}</Button>}
-              {canEdit && item.type !== 'rejection' && item.status !== 'appealed' && <Button onClick={() => setAppeal(item.type === 'underpayment' ? 'dispute' : 'appeal')}>Record an appeal or dispute</Button>}
-              {canEdit && item.status === 'appealed' && <Button onClick={() => setDecision(true)}>Record the payer’s decision</Button>}
+              {canEdit && item.type !== 'rejection' && !work?.open && <Button onClick={() => setAppeal(item.type === 'underpayment' ? 'dispute' : 'appeal')}>Record a dispute or an appeal as sent</Button>}
+              {canEdit && work?.open && <Button onClick={() => setDecision(work.open)}>Record the payer’s decision</Button>}
+              {canEdit && work?.noteId && <Button onClick={() => setAmending(true)}>Ask the note’s author for an amendment</Button>}
               {can('billing.post') && ['denial', 'underpayment', 'rejection', 'no_response'].includes(item.type) && (
                 <Button icon={<StopOutlined />} onClick={() => setWriteOff(item.service_line_id ? { serviceLineId: item.service_line_id, label: `the balance on ${label(item, 'service_line_id', 'this charge')}`, balance: charge?.balance ?? item.amount } : { claimId: item.claim_id, label: `the balance on ${label(item, 'claim_id', 'this claim')}`, balance: claim?.balance ?? item.amount })}>Ask to write off</Button>
               )}
-              {canEdit && <Button icon={<CheckCircleOutlined />} onClick={() => setResolving(true)}>Resolve</Button>}
+              {canEdit && <Button icon={<CheckCircleOutlined />} onClick={() => setResolving(true)}>Close with an outcome</Button>}
             </div>
           </div>
         </Section>
       )}
       {!open && (
         <Alert
-          type="success" showIcon title={`Resolved${item.resolved_at ? ` on ${formatDate(item.resolved_at)}` : ''}${item.outcome ? `: ${item.outcome}` : ''}`}
-          description={item.recovered ? `Recovered ${money(item.recovered)}.` : undefined}
-          action={canEdit ? <Button size="small" icon={<UndoOutlined />} loading={busy === 'status'} onClick={() => setReason({ title: `Reopen ${item.number}`, okText: 'Reopen', onSubmit: async (why) => { await addLog('note', `Reopened: ${why}`, { status: 'working' }); } })}>Reopen</Button> : undefined}
+          type="success" showIcon title={`Closed${item.resolved_at ? ` on ${formatDate(item.resolved_at)}` : ''}${item.outcome ? `: ${item.outcome}` : ''}`}
+          description={<>{item.close_cause ? <>Root cause: <PickTag list="denial_close_cause" value={String(item.close_cause)} />. </> : null}{item.recovered ? `Recovered ${money(item.recovered)}.` : null}</>}
+          action={canEdit ? <Button size="small" icon={<UndoOutlined />} loading={busy === 'status'} onClick={() => setReason({ title: `Reopen ${item.number}`, okText: 'Reopen', onSubmit: async (why) => { await billingPost(`/follow-up/${item.id}/reopen`, { reason: why }); refresh(); } })}>Reopen</Button> : undefined}
         />
       )}
 
@@ -219,13 +239,13 @@ function Detail({ item }: { item: WorkItem }) {
           <Form.Item label="Status">
             <Select
               value={item.status} disabled={!canEdit || !open} onChange={(value) => void save({ status: value }, 'Status changed')}
-              options={(picklist('work_item_status')?.options ?? []).filter((o) => !['resolved', 'written_off'].includes(o.value) || o.value === item.status).map((o) => ({ value: o.value, label: o.label }))}
+              options={(picklist('work_item_status')?.options ?? []).filter((o) => !['resolved', 'written_off', 'appealed'].includes(o.value) || o.value === item.status).map((o) => ({ value: o.value, label: o.label }))}
             />
           </Form.Item>
           <Form.Item label="Priority"><PicklistInput picklist="priority" value={item.priority ?? undefined} onChange={(value) => void save({ priority: value ?? 'normal' }, 'Priority changed')} /></Form.Item>
           <Form.Item label="Check again on"><DateInput value={item.follow_up_on ?? undefined} onChange={(value) => void save({ follow_up_on: value }, value ? 'Follow-up date set' : 'Follow-up date removed')} /></Form.Item>
           <Form.Item label="Act by (deadline)" extra={item.deadline ? undefined : 'Not worked out from the contract. Enter the payer’s date by hand if you know it.'}><DateInput value={item.deadline ?? undefined} onChange={(value) => void save({ deadline: value }, 'Deadline changed')} /></Form.Item>
-          <Form.Item label="Root cause"><PicklistInput picklist="denial_root_cause" value={item.root_cause ?? undefined} onChange={(value) => void save({ root_cause: value }, 'Root cause changed')} /></Form.Item>
+          <Form.Item label="Category" extra="What the payer’s reason code points to. The root cause is chosen when the item closes."><PicklistInput picklist="denial_root_cause" value={item.root_cause ?? undefined} onChange={(value) => void save({ root_cause: value }, 'Category changed')} /></Form.Item>
         </Form>
         {(item.appeal_reference || item.recovered) && (
           <dl className="bl-kv">
@@ -259,99 +279,11 @@ function Detail({ item }: { item: WorkItem }) {
       <ReasonModal request={reason} onClose={() => setReason(null)} />
       <WriteOffModal target={writeOff} onClose={() => setWriteOff(null)} />
       <LetterModal item={item} detail={detail} open={letter} onClose={() => setLetter(false)} onSent={(kind) => { setLetter(false); setAppeal(kind); }} />
-      <AppealModal kind={appeal} item={item} onClose={() => setAppeal(null)} onSave={addLog} />
-      <DecisionModal open={decision} item={item} onClose={() => setDecision(false)} onSave={addLog} />
-      <ResolveModal open={resolving} item={item} onClose={() => setResolving(false)} onSave={addLog} />
+      <StepModal open={Boolean(appeal)} preset={appeal} item={item} work={work} onClose={() => setAppeal(null)} />
+      <AckModal step={ack} onClose={() => setAck(null)} />
+      <DecisionModal step={decision} item={item} onClose={() => setDecision(null)} />
+      <CloseModal open={resolving} item={item} work={work} onClose={() => setResolving(false)} onWriteOff={() => setWriteOff(item.service_line_id ? { serviceLineId: item.service_line_id, label: `the balance on ${label(item, 'service_line_id', 'this charge')}`, balance: charge?.balance ?? item.amount } : { claimId: item.claim_id, label: `the balance on ${label(item, 'claim_id', 'this claim')}`, balance: claim?.balance ?? item.amount })} />
+      <AmendmentModal open={amending} item={item} onClose={() => setAmending(false)} />
     </div>
-  );
-}
-
-type SaveLog = (action: string, text: string, extra?: Record<string, unknown>) => Promise<void>;
-const LEVELS = ['First level', 'Second level', 'Independent or state review'];
-
-function useSubmit(onClose: () => void) {
-  const { message } = App.useApp();
-  const [busy, setBusy] = useState(false);
-  const run = async (work: () => Promise<void>, done: string) => {
-    setBusy(true);
-    try { await work(); message.success(done); onClose(); }
-    catch (e) { message.error(errorText(e)); }
-    finally { setBusy(false); }
-  };
-  return { busy, run };
-}
-
-function AppealModal({ kind, item, onClose, onSave }: { kind: LetterKind | null; item: WorkItem; onClose: () => void; onSave: SaveLog }) {
-  const [form] = Form.useForm<{ kind: string; level: string; sent: dayjs.Dayjs; reference?: string; how?: string; due?: dayjs.Dayjs | null }>();
-  const { busy, run } = useSubmit(onClose);
-  return (
-    <Modal
-      open={Boolean(kind)} title="Record an appeal or dispute" okText="Save" okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden
-      onOk={async () => {
-        const v = await form.validateFields().catch(() => null);
-        if (!v) return;
-        const what = v.kind === 'dispute' ? 'Payment dispute' : v.kind === 'reconsideration' ? 'Request to reprocess' : 'Appeal';
-        const text = `${what} sent, ${v.level.toLowerCase()}, on ${v.sent.format('MMM D, YYYY')}${v.how ? ` by ${v.how}` : ''}${v.reference ? `. Reference ${v.reference}` : ''}${v.due ? `. Decision expected by ${v.due.format('MMM D, YYYY')}` : ''}.`;
-        await run(() => onSave('sent_letter', text, { status: 'appealed', ...(v.reference ? { appeal_reference: v.reference } : {}), ...(v.due ? { follow_up_on: v.due.format('YYYY-MM-DD') } : {}) }), 'Recorded. The item is now waiting for the payer’s decision.');
-      }}
-    >
-      <Typography.Paragraph type="secondary">Record this after a person has signed and sent the letter or the payer’s form. SupportSync does not send it.</Typography.Paragraph>
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ kind: kind ?? 'appeal', level: LEVELS[0], sent: dayjs(), reference: item.appeal_reference ?? undefined }}>
-        <Form.Item name="kind" label="What was sent" rules={[{ required: true }]}><Select options={[{ value: 'appeal', label: 'Appeal' }, { value: 'dispute', label: 'Payment dispute' }, { value: 'reconsideration', label: 'Request to reprocess' }]} /></Form.Item>
-        <Form.Item name="level" label="Level" rules={[{ required: true }]}><Select options={LEVELS.map((l) => ({ value: l, label: l }))} /></Form.Item>
-        <Form.Item name="sent" label="Date sent" rules={[{ required: true, message: 'Enter the date it was sent.' }]}><DatePicker className="ss-full" format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(), 'day')} /></Form.Item>
-        <Form.Item name="how" label="How it was sent"><Input maxLength={80} placeholder="Payer portal, certified mail, fax" /></Form.Item>
-        <Form.Item name="reference" label="Payer’s reference number"><Input maxLength={80} /></Form.Item>
-        <Form.Item name="due" label="Decision expected by" extra="From the payer’s own rules. This becomes the “check again on” date."><DatePicker className="ss-full" format="MM/DD/YYYY" /></Form.Item>
-      </Form>
-    </Modal>
-  );
-}
-
-function DecisionModal({ open, item, onClose, onSave }: { open: boolean; item: WorkItem; onClose: () => void; onSave: SaveLog }) {
-  const [form] = Form.useForm<{ decision: string; date: dayjs.Dayjs; amount?: number | null; note?: string }>();
-  const { busy, run } = useSubmit(onClose);
-  return (
-    <Modal
-      open={open} title="Record the payer’s decision" okText="Save" okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden
-      onOk={async () => {
-        const v = await form.validateFields().catch(() => null);
-        if (!v) return;
-        const text = `Payer’s decision on ${v.date.format('MMM D, YYYY')}: ${v.decision}${v.amount ? `. Amount overturned ${money(v.amount)}` : ''}${v.note ? `. ${v.note}` : ''}`;
-        await run(() => onSave('payer_answer', text, { status: 'working', ...(v.amount ? { recovered: Number(item.recovered ?? 0) + v.amount } : {}) }), 'Decision recorded');
-      }}
-    >
-      <Typography.Paragraph type="secondary">The item stays open until the money is posted or the balance is written off with approval. Resolve it then.</Typography.Paragraph>
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ date: dayjs() }}>
-        <Form.Item name="decision" label="Decision" rules={[{ required: true, message: 'Choose the decision.' }]}><Select options={['Overturned in full', 'Overturned in part', 'Upheld (the payer did not change its decision)', 'Sent back for more information'].map((d) => ({ value: d, label: d }))} /></Form.Item>
-        <Form.Item name="date" label="Date of the decision" rules={[{ required: true }]}><DatePicker className="ss-full" format="MM/DD/YYYY" /></Form.Item>
-        <Form.Item name="amount" label="Amount overturned" extra="What the payer agreed to pay after the appeal or dispute."><InputNumber className="ss-full" min={0} precision={2} prefix="$" /></Form.Item>
-        <Form.Item name="note" label="Note"><Input.TextArea rows={2} maxLength={500} /></Form.Item>
-      </Form>
-    </Modal>
-  );
-}
-
-function ResolveModal({ open, item, onClose, onSave }: { open: boolean; item: WorkItem; onClose: () => void; onSave: SaveLog }) {
-  const [form] = Form.useForm<{ outcome: string; root_cause: string; recovered?: number | null; note: string }>();
-  const { busy, run } = useSubmit(onClose);
-  return (
-    <Modal
-      open={open} title={`Resolve ${item.number}`} okText="Resolve" okButtonProps={{ loading: busy, icon: <RollbackOutlined /> }} onCancel={onClose} destroyOnHidden
-      onOk={async () => {
-        const v = await form.validateFields().catch(() => null);
-        if (!v) return;
-        const writtenOff = v.outcome.startsWith('Denial upheld');
-        await run(() => onSave('note', `Resolved: ${v.outcome}. ${v.note}`, { status: writtenOff ? 'written_off' : 'resolved', outcome: v.outcome, root_cause: v.root_cause, ...(v.recovered !== undefined && v.recovered !== null ? { recovered: v.recovered } : {}) }), 'Resolved');
-      }}
-    >
-      <Typography.Paragraph type="secondary">An item closes only with an outcome and a root cause, so reports can show why money was at risk and what came back.</Typography.Paragraph>
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ root_cause: item.root_cause ?? undefined, recovered: item.recovered ?? undefined }}>
-        <Form.Item name="outcome" label="Outcome" rules={[{ required: true, message: 'Choose the outcome.' }]}><Select options={OUTCOMES.map((o) => ({ value: o, label: o }))} /></Form.Item>
-        <Form.Item name="root_cause" label="Root cause" rules={[{ required: true, message: 'Choose the root cause.' }]}><PicklistInput picklist="denial_root_cause" /></Form.Item>
-        <Form.Item name="recovered" label="Amount recovered"><InputNumber className="ss-full" min={0} precision={2} prefix="$" /></Form.Item>
-        <Form.Item name="note" label="Closing note" rules={[{ required: true, whitespace: true, min: 3, message: 'Say how it ended, in a few words.' }]}><Input.TextArea rows={3} maxLength={500} showCount /></Form.Item>
-      </Form>
-    </Modal>
   );
 }

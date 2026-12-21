@@ -28,6 +28,33 @@ for (const c of contracts) {
   const result = await recheckWhere(ctx, `t.contract_id = $2 and t.status in ('ready', 'held', 'encounter_only') and t.claim_id is null`, [c.id]);
   console.log(`Contract "${c.name}": six months after the month of service, 25% less in months 7–9, 50% less in months 10–12. ${result.checked} open charges checked again.`);
 }
+// Dispute and appeal rules. CenCal's public pages: corrections and disputes within six months of the remittance date;
+// appeal within 90 days of the action; a dispute is acknowledged in 15 business days and resolved in 45. These are
+// research defaults, not a contract: they go only onto contracts still marked unconfirmed, and the fictional demo
+// contracts, and only where nothing is entered. The follow-up screen says the dates are unconfirmed.
+const SYS = Symbol.for('supportsync.system_write');
+const open = await query<{ id: string; agency_id: string; name: string }>(
+  `select c.id, c.agency_id, c.name from o_payer_contract c join o_payer p on p.id = c.payer_id and p.deleted_at is null
+    where c.deleted_at is null and c.appeal_days is null and c.dispute_months is null
+      and ((p.payer_id = '95386' and coalesce(c.terms_confirmed, false) = false) or c.name like '%(fictional%' or p.name like '%(fictional)%')`);
+for (const c of open) {
+  await updateRecord(await systemCtx(c.agency_id), 'payer_contract', c.id, { correction_months: 6, correction_days: null, dispute_months: 6, dispute_days: null, appeal_days: 90, dispute_ack_business_days: 15, dispute_decision_business_days: 45, [SYS]: true }, { system: true });
+  console.log(`Contract "${c.name}": corrections and disputes within 6 months of the remittance, appeal within 90 days, acknowledgment in 15 business days, decision in 45.`);
+}
+// Open denials and underpayments with no date get the nearest last day their contract now gives.
+const { ways } = await import('../modules/billing/denials.js');
+const undated = await query<{ id: string; agency_id: string; type: string; claim_id: string; service_line_id: string | null; received_on: string | null }>(
+  `select w.id, w.agency_id, w.type, w.claim_id, w.service_line_id, to_char(w.received_on, 'YYYY-MM-DD') as received_on from o_work_item w
+    where w.deleted_at is null and w.status in ('open', 'working') and w.deadline is null and w.type in ('denial', 'underpayment') and not exists (select 1 from denial_step s where s.work_item_id = w.id)`);
+let dated = 0;
+for (const w of undated) {
+  const ctx = await systemCtx(w.agency_id);
+  const found = (await ways(ctx, w, [])).ways.filter((x) => x.deadline && (w.type === 'denial' || x.key !== 'correct')).sort((a, b) => a.deadline!.localeCompare(b.deadline!))[0];
+  if (!found) continue;
+  await updateRecord(ctx, 'work_item', w.id, { deadline: found.deadline, deadline_basis: `${found.label}: ${found.basis}`, [SYS]: true }, { system: true });
+  dated += 1;
+}
+if (dated) console.log(`${dated} open follow-up item(s) given the date to act by from their contract.`);
 // The demonstration billing provider was seeded with a 5-digit ZIP; electronic claims need ZIP+4. Only the fictional demo provider is touched.
 const demo = await query<{ id: string; agency_id: string }>(`select id, agency_id from o_billing_provider where deleted_at is null and legal_name like '%(fictional)%' and length(regexp_replace(coalesce(zip, ''), '\\D', '', 'g')) = 5`);
 for (const p of demo) await updateRecord(await systemCtx(p.agency_id), 'billing_provider', p.id, { zip: '93454-0001', [Symbol.for('supportsync.system_write')]: true }, { system: true });

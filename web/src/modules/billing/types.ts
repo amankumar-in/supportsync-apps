@@ -44,7 +44,7 @@ export interface LedgerEntry extends RecordRow {
 export interface WorkItem extends RecordRow {
   number: string; type: string; status: string; priority: string | null; claim_id: string; service_line_id: string | null; member_id: string | null; payer_id: string | null; remittance_line_id: string | null; submission_id: string | null;
   payer_reason_codes: string | null; payer_reason_text: string | null; root_cause: string | null; amount: number | null; received_on: string | null; deadline: string | null; assignee_id: string | null; action_taken: string | null;
-  follow_up_on: string | null; suggestion: string | null; appeal_reference: string | null; recovered: number | null; outcome: string | null; resolved_at: string | null;
+  follow_up_on: string | null; suggestion: string | null; appeal_reference: string | null; recovered: number | null; outcome: string | null; resolved_at: string | null; outcome_code?: string | null; close_cause?: string | null; overturned?: number | null; deadline_basis?: string | null;
 }
 export interface Adjustment { group: string; reason: string; amount: number; meaning?: string | null; groupMeaning?: string | null }
 export interface RemitLine extends RecordRow {

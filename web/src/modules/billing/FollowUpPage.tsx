@@ -109,7 +109,7 @@ function Worklist({ tabKey, onTab, onOpen }: { tabKey: string; onTab: (key: stri
           <>
             {can('payer.view') && <Select allowClear className="bl-filter" placeholder="Payer" aria-label="Payer" loading={payers.isLoading} value={filters.payer} onChange={(value) => set({ payer: value })} showSearch={{ optionFilterProp: 'label' }} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p.name) }))} />}
             <Input allowClear className="bl-fu-reason-filter" placeholder="Reason code, e.g. CO-197" aria-label="Reason code" value={filters.reason ?? ''} onChange={(e) => set({ reason: e.target.value })} />
-            <Select allowClear className="bl-filter" placeholder="Root cause" aria-label="Root cause" value={filters.rootCause} onChange={(value) => set({ rootCause: value })} options={(picklist('denial_root_cause')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
+            <Select allowClear className="bl-filter" placeholder="Category" aria-label="Root cause" value={filters.rootCause} onChange={(value) => set({ rootCause: value })} options={(picklist('denial_root_cause')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
             <Select
               allowClear className="bl-filter" placeholder="Owner" aria-label="Owner" value={filters.owner} onChange={(value) => set({ owner: value })} showSearch={{ optionFilterProp: 'label' }}
               options={[{ value: 'me', label: 'Assigned to me' }, { value: 'none', label: 'Not assigned' }, ...meta.people.filter((p) => p.status === 'active' && p.id !== meta.user.id).map((p) => ({ value: p.id, label: p.name }))]}
@@ -186,7 +186,7 @@ function Worklist({ tabKey, onTab, onOpen }: { tabKey: string; onTab: (key: stri
             { title: 'Type', render: (_, row) => <PickTag list="work_item_type" value={row.type} /> },
             { title: 'Claim and member', render: (_, row) => <div><div>{label(row, 'member_id', 'Member not set')}</div><span className="bl-hint">{label(row, 'claim_id', '')} · {label(row, 'payer_id', '')}</span></div> },
             { title: 'Payer’s reason', width: 260, render: (_, row) => reasonCell(row) },
-            { title: 'Root cause', render: (_, row) => <PickTag list="denial_root_cause" value={row.root_cause} /> },
+            { title: 'Category', render: (_, row) => <PickTag list="denial_root_cause" value={row.root_cause} /> },
             { title: 'Amount', align: 'right', render: (_, row) => <Money value={row.amount} strong /> },
             { title: 'Age', render: (_, row) => <AgeTag since={row.received_on} /> },
             { title: 'Act by', render: (_, row) => (isOpen(row) ? <DeadlineTag date={row.deadline} warnDays={14} /> : <span>{row.resolved_at ? `Resolved ${formatDate(row.resolved_at)}` : 'Resolved'}</span>) },

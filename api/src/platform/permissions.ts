@@ -20,6 +20,7 @@ export const specialPermissions = [
   { key: 'billing.submit', group: 'Billing', label: 'Submit claims and invoices to payers' },
   { key: 'billing.post', group: 'Billing', label: 'Post payments and adjustments' },
   { key: 'billing.write_off', group: 'Billing', label: 'Write off balances' },
+  { key: 'billing.write_off_large', group: 'Billing', label: 'Approve write-offs above the agency’s limit' },
   { key: 'eligibility.run', group: 'Billing', label: 'Run eligibility checks' },
   { key: 'reports.view', group: 'Reports', label: 'Open reports and dashboards' },
   { key: 'reports.build', group: 'Reports', label: 'Create and change reports and dashboards' },

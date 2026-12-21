@@ -363,3 +363,17 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-fee-codes { display: grid; grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr)); gap: 0 8px; }
 .bl-fee-money { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; }
 @media (max-width: 600px) { .bl-fee-codes, .bl-fee-money { grid-template-columns: 1fr 1fr; } }
+
+/* Follow-up: the ways forward with their last days. */
+.bl-ways { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.bl-ways li { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 10px 0; border-block-end: 1px solid var(--ant-color-border-secondary); }
+.bl-ways li:last-child { border-block-end: 0; }
+.bl-ways-date { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bl-radio-stack { display: grid; gap: 8px; }
+@media (max-width: 560px) { .bl-ways li { flex-direction: column; gap: 6px; } }
+
+/* An overpayment case: its steps in order. */
+.bl-ovp-step { display: grid; gap: 8px; padding-block-end: 16px; border-block-end: 1px solid var(--ant-color-border-secondary); }
+.bl-ovp-step h5 { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bl-ovp-checks { display: grid; gap: 6px; }
+.bl-ovp-step > .ant-btn, .bl-ovp-step form > .ant-btn { justify-self: start; }

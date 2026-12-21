@@ -40,3 +40,9 @@ export function ageFrom(dob: unknown): number | null {
   return dayjs().diff(dayjs(String(dob).slice(0, 10)), 'year');
 }
 export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('');
+
+/** Today's date (YYYY-MM-DD) in the agency's time zone: the day the agency's deadlines and "today" checks count from, wherever the person is sitting. */
+export function agencyToday(): string {
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: displayZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+  catch { return new Date().toISOString().slice(0, 10); }
+}
