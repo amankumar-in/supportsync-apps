@@ -217,6 +217,38 @@ describe.skipIf(!url)('billing with a database', () => {
     }
   });
 
+  it('bills the agency fee schedule as the charge, keeps the contract rate as the expected payment, and changes it only with approval', async () => {
+    const changes = await import('../../src/modules/billing/changes.js');
+    const store = await import('../../src/modules/billing/store.js');
+    await expect(engine.createRecord(ctx, 'fee_schedule_item', { service_code: 'G9008', modifier_1: 'U1', amount: 40, effective_from: '2026-01-01' })).rejects.toThrow('second person');
+    const asked = await changes.requestChange(ctx, { object: 'fee_schedule_item', action: 'create', values: { service_code: 'G9008', modifier_1: 'U1', amount: 40, effective_from: '2026-01-01' }, sourceReference: 'ZZTEST fee schedule 2026, page 1' });
+    await changes.approveChange(approver, asked.id);
+    await store.saveBillingSettings(ctx, { chargePolicy: 'fee_schedule' });
+    try {
+      const m = await member();
+      const { line } = await signedNote(m.member.id, { service_date: '2026-11-20' });
+      expect(line).toMatchObject({ service_code: 'G9008', modifier_1: 'U1', units: 3, charge: 120, expected: 75, charge_source: 'fee_schedule' });
+      // End to end: the claim and its 837P bill the fee schedule charge; the payer pays the contract rate and writes down the rest.
+      const claim = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
+      expect(claim).toMatchObject({ total_charge: 120, total_expected: 75 });
+      await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
+      const batch = await claims.createBatch(approver, { claimIds: [claim.id] });
+      expect(String(batch.file_content)).toContain(`CLM*${claim.number}*120*`);
+      await claims.transmitBatch(approver, batch.id);
+      await inbound.importEdi(ctx, remit('EFT-FEE', 75, [`CLP*${claim.number}*1*120*75*0*MC*PCN-FEE*11*1~`, 'SVC*HC:G9008:U1*120*75**3~', 'DTM*472*20261120~', 'CAS*CO*45*45~', `REF*6R*${line!.number}~`]));
+      expect(await read('service_line', line!.id)).toMatchObject({ status: 'paid', paid: 75, adjusted: 45, balance: 0 });
+      expect(await sql(`select id from o_work_item where service_line_id = $1`, [line!.id])).toEqual([]);
+      const ledgerView = await posting.memberLedger(ctx, m.member.id);
+      expect(ledgerView.balance).toBe(ledgerView.accountBalance);
+      // A code with no fee schedule row keeps the contract's charge, with a warning to add it.
+      const { line: phone } = await signedNote(m.member.id, { service_date: '2026-11-21', contact_method: 'phone', place_of_service: '02', duration_minutes: 20, start_time: null, end_time: null });
+      expect(phone).toMatchObject({ modifier_2: 'GQ', charge_source: 'fee_schedule_missing', charge: 50 });
+      expect(((phone!.check_results as any).findings ?? []).map((f: any) => f.code)).toContain('fee_schedule_missing');
+    } finally {
+      await store.saveBillingSettings(ctx, { chargePolicy: 'contract' });
+    }
+  });
+
   it('holds for unverified coverage and releases when an eligibility check is recorded', async () => {
     const m = await member({ verified: false });
     const { line } = await signedNote(m.member.id);

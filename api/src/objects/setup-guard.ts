@@ -9,6 +9,7 @@ const SYSTEM_WRITE = Symbol.for('supportsync.system_write');
 /** The fields under change control, per record type. 'all' means every field, including creating and deleting. */
 export const PROTECTED: Record<string, string[] | 'all'> = {
   rate: 'all',
+  fee_schedule_item: 'all',
   payer_contract: ['unit_rule', 'filing_rule', 'filing_months', 'timely_filing_days', 'reduction_tiers', 'terms_confirmed', 'auth_required', 'auth_exempt_outreach', 'claim_grouping', 'max_lines_per_claim', 'claim_form', 'default_diagnosis', 'effective_from', 'effective_to', 'billing_provider_id', 'claim_filing_indicator', 'correction_days', 'dispute_days'],
   billing_provider: ['legal_name', 'display_name', 'npi', 'tax_id', 'taxonomy', 'medi_cal_provider_id', 'ptan', 'street', 'unit', 'city', 'state', 'zip', 'pay_to_street', 'pay_to_unit', 'pay_to_city', 'pay_to_state', 'pay_to_zip', 'submitter_id'],
   payer: ['claim_route', 'edi_test_mode', 'correction_method', 'payer_id', 'edi_receiver_id', 'timely_filing_days'],

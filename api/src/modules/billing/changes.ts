@@ -12,7 +12,9 @@ import type { RecordRow } from '../../platform/types.js';
 import { billingSettings, create, EXCEPTION_OFF, get, isoDate, logBilling, rows, saveBillingSettings, today, twoPeopleRequired, update, type Row } from './store.js';
 
 const SYSTEM = Symbol.for('supportsync.system_write');
-const NAMES: Record<string, string> = { rate: 'rate', payer_contract: 'contract terms', billing_provider: 'billing provider', payer: 'payer route' };
+/** Records priced by date of service: a change from a later date ends the old row the day before and starts a new one. */
+const DATED = ['rate', 'fee_schedule_item'];
+const NAMES: Record<string, string> = { rate: 'rate', fee_schedule_item: 'fee schedule charge', payer_contract: 'contract terms', billing_provider: 'billing provider', payer: 'payer route' };
 const addDays = (date: string, days: number) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 
 export interface ChangeInput { object: string; recordId?: string | null; action: 'create' | 'update' | 'delete'; values?: Row; effectiveDate?: string | null; sourceReference?: string | null; sourceDocumentId?: string | null }
@@ -23,6 +25,13 @@ async function impactOf(ctx: Ctx, object: string, record: Row | null, values: Ro
   if (object === 'rate') contractId = String(values.contract_id ?? record?.contract_id ?? '') || null;
   if (object === 'payer_contract') contractId = String(record?.id ?? '') || null;
   if (object === 'payer') payerId = String(record?.id ?? '') || null;
+  if (object === 'fee_schedule_item') {
+    const code = values.service_code ?? record?.service_code ?? null;
+    const [f] = await query<{ open: number; claims: number }>(
+      `select count(*) filter (where claim_id is null and status in ('ready', 'held', 'encounter_only'))::int as open, count(*) filter (where claim_id is not null and status = 'on_claim')::int as claims
+         from o_service_line where agency_id = $1 and deleted_at is null and service_date >= $2 and ($3::text is null or service_code = $3)`, [ctx.agency.id, effective, code]);
+    return { open: f?.open ?? 0, onClaims: f?.claims ?? 0, note: 'Only when the agency bills its own fee schedule. Charges already submitted keep the values they were sent with.' };
+  }
   if (!contractId && !payerId) return { open: 0, onClaims: 0, note: object === 'billing_provider' ? 'Every claim not yet approved uses the new details.' : null };
   const where = contractId ? 'contract_id = $2' : 'payer_id = $2';
   const [r] = await query<{ open: number; claims: number }>(
@@ -34,9 +43,9 @@ async function impactOf(ctx: Ctx, object: string, record: Row | null, values: Ro
 }
 
 function describe(object: string, action: string, record: Row | null, values: Row): string {
-  const what = object === 'rate' ? `${values.service_code ?? record?.service_code ?? ''} ${[values.modifier_1 ?? record?.modifier_1, values.modifier_2 ?? record?.modifier_2].filter(Boolean).join(' ')}`.trim() : String(record?.name ?? record?.legal_name ?? values.name ?? values.legal_name ?? '');
+  const what = DATED.includes(object) ? `${values.service_code ?? record?.service_code ?? ''} ${[values.modifier_1 ?? record?.modifier_1, values.modifier_2 ?? record?.modifier_2].filter(Boolean).join(' ')}`.trim() : String(record?.name ?? record?.legal_name ?? values.name ?? values.legal_name ?? '');
   const verb = action === 'create' ? 'New' : action === 'delete' ? 'End' : 'Change';
-  return `${verb} ${NAMES[object] ?? object}${what ? `: ${what}` : ''}${object === 'rate' && values.amount !== undefined ? ` at $${Number(values.amount).toFixed(2)}` : ''}`.slice(0, 250);
+  return `${verb} ${NAMES[object] ?? object}${what ? `: ${what}` : ''}${DATED.includes(object) && values.amount !== undefined ? ` at $${Number(values.amount).toFixed(2)}` : ''}`.slice(0, 250);
 }
 
 /** Stages a change. Fails if it changes nothing under change control. */
@@ -48,8 +57,8 @@ export async function requestChange(ctx: Ctx, input: ChangeInput): Promise<Recor
   const values = { ...(input.values ?? {}) };
   for (const k of Object.keys(values)) if (k.startsWith('_')) delete values[k];
   if (input.action === 'update' && record && !protectedChanges(input.object, values, record).length) throw badRequest('Nothing under change control was changed.');
-  const effective = input.effectiveDate ?? (input.object === 'rate' ? String(values.effective_from ?? record?.effective_from ?? today(ctx)).slice(0, 10) : today(ctx));
-  if (input.object === 'rate' && input.action !== 'delete') {
+  const effective = input.effectiveDate ?? (DATED.includes(input.object) ? String(values.effective_from ?? record?.effective_from ?? today(ctx)).slice(0, 10) : today(ctx));
+  if (DATED.includes(input.object) && input.action !== 'delete') {
     const ends = values.effective_to !== undefined ? values.effective_to : record?.effective_to;
     if (ends && effective > String(ends).slice(0, 10)) throw badRequest(`The change takes effect on ${effective}, after this rate ends on ${String(ends).slice(0, 10)}. Add a new rate for the later period instead, or move the end date.`);
   }
@@ -76,18 +85,19 @@ export async function approveChange(ctx: Ctx, changeId: string, note?: string | 
   } else if (change.action === 'delete') {
     const record = await getRecord(ctx, object, String(change.record_id), { system: true });
     // A rate is ended, never removed, so charges priced with it keep their history.
-    applied = object === 'rate' ? await updateRecord(ctx, object, record.id, { effective_to: addDays(effective, -1) < String(record.effective_from ?? '') ? String(record.effective_from) : addDays(effective, -1), [SYSTEM]: true }, { system: true, reason: `Ended by change ${change.number}` }) : null;
-    if (object !== 'rate') throw badRequest('Only rates can be ended through a change request.');
+    applied = DATED.includes(object) ? await updateRecord(ctx, object, record.id, { effective_to: addDays(effective, -1) < String(record.effective_from ?? '') ? String(record.effective_from) : addDays(effective, -1), [SYSTEM]: true }, { system: true, reason: `Ended by change ${change.number}` }) : null;
+    if (!DATED.includes(object)) throw badRequest('Only rates and fee schedule rows can be ended through a change request.');
   } else {
     const record = await getRecord(ctx, object, String(change.record_id), { system: true });
     const pricing = ['amount', 'charge_amount', 'payment_basis', 'service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'staff_classification', 'telehealth', 'outreach'];
-    const startsLater = object === 'rate' && String(record.effective_from ?? '') < effective && Object.keys(change.after ?? {}).some((k) => pricing.includes(k));
+    const startsLater = DATED.includes(object) && String(record.effective_from ?? '') < effective && Object.keys(change.after ?? {}).some((k) => pricing.includes(k));
     if (startsLater) {
       // By date of service: the old rate stops the day before; a new rate with the change starts on the effective date.
-      await updateRecord(ctx, 'rate', record.id, { effective_to: addDays(effective, -1), [SYSTEM]: true }, { system: true, reason: `Replaced from ${effective} by change ${change.number}` });
+      await updateRecord(ctx, object, record.id, { effective_to: addDays(effective, -1), [SYSTEM]: true }, { system: true, reason: `Replaced from ${effective} by change ${change.number}` });
       const copy: Row = {};
-      for (const k of ['contract_id', 'service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'telehealth', 'outreach', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_to', 'contract_clause']) copy[k] = record[k] ?? null;
-      applied = await createRecord(ctx, 'rate', { ...copy, ...(change.after as Row), effective_from: effective, [SYSTEM]: true }, { system: true });
+      const keys = object === 'rate' ? ['contract_id', 'service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'telehealth', 'outreach', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_to', 'contract_clause'] : ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'amount', 'effective_to'];
+      for (const k of keys) copy[k] = record[k] ?? null;
+      applied = await createRecord(ctx, object, { ...copy, ...(change.after as Row), effective_from: effective, [SYSTEM]: true }, { system: true });
     } else {
       applied = await updateRecord(ctx, object, record.id, values, { system: true, reason: `Change ${change.number}` });
     }

@@ -111,7 +111,7 @@ defineObject({
     num('units', 'Units', { required: true, min: 0 }), text('unit_rule_used', 'Unit rule used', { readOnly: true }), pick('place_of_service', 'Place of service', 'place_of_service'),
     text('diagnosis_1', 'Diagnosis 1', { format: 'icd10' }), text('diagnosis_2', 'Diagnosis 2', { format: 'icd10' }), text('diagnosis_3', 'Diagnosis 3', { format: 'icd10' }), text('diagnosis_4', 'Diagnosis 4', { format: 'icd10' }),
     user('rendering_user_id', 'Rendering staff'), pick('staff_classification', 'Staff classification', 'staff_classification'), text('rendering_npi', 'Rendering NPI', { format: 'npi' }),
-    money('charge', 'Charge'), money('expected', 'Expected payment'), money('paid', 'Paid', { readOnly: true, default: 0 }), money('adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true }),
+    money('charge', 'Charge'), pick('charge_source', 'Charge from', 'charge_source', { readOnly: true }), money('expected', 'Expected payment'), money('paid', 'Paid', { readOnly: true, default: 0 }), money('adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true }),
     pick('status', 'Status', 'line_status', { default: 'ready', required: true }), pick('hold_reason', 'Hold reason', 'hold_reason', { visibleWhen: { field: 'status', in: ['held'] } }), text('hold_detail', 'Hold detail'),
     json('check_results', 'Checks', { readOnly: true }), ref('claim_id', 'Claim', 'claim', { readOnly: true }), date('filing_deadline', 'File by', { readOnly: true }),
     pick('check_status', 'Check result', 'check_verdict', { readOnly: true }), tags('hold_reasons', 'All hold reasons', { readOnly: true }), json('overrides', 'Checks accepted by a person', { readOnly: true }),
@@ -381,6 +381,21 @@ defineObject({
   hooks: { beforeSave: engineOwned('Billing setup changes') },
 });
 
+defineObject({
+  key: 'fee_schedule_item', label: 'Fee schedule charge', plural: 'Fee schedule', group: 'billing', icon: 'dollar', hidden: true, dateField: 'effective_from',
+  description: 'The agency’s own standard charge for a code and modifiers, by date of service. Billed on claims when the agency’s charge policy is its fee schedule; what a payer is expected to pay stays on the payer contract.',
+  nameTemplate: '{service_code} {modifier_1} {amount}',
+  fields: [
+    text('service_code', 'Code', { required: true, maxLength: 5 }), text('modifier_1', 'Modifier 1', { maxLength: 2 }), text('modifier_2', 'Modifier 2', { maxLength: 2 }), text('modifier_3', 'Modifier 3', { maxLength: 2 }), text('modifier_4', 'Modifier 4', { maxLength: 2 }),
+    text('description', 'Description'), money('amount', 'Standard charge', { required: true }), date('effective_from', 'From', { required: true }), date('effective_to', 'To'),
+  ],
+  sections: [{ key: 'main', label: 'Fee schedule charge', columns: 3, fields: ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'amount', 'effective_from', 'effective_to'] }],
+  listColumns: ['service_code', 'modifier_1', 'modifier_2', 'amount', 'effective_from', 'effective_to'],
+  defaultSort: { field: 'service_code', dir: 'asc' },
+  hooks: { beforeSave: guardSetup('fee_schedule_item', { allowCreate: false }) },
+});
+
+definePicklist('charge_source', 'Where the billed charge came from', [o('contract', 'Payer contract'), o('fee_schedule', 'Agency fee schedule'), o('fee_schedule_missing', 'Payer contract (no fee schedule row)', 'orange')], true);
 definePicklist('charge_batch_status', 'Charge batch status', [o('open', 'Open', 'blue'), o('closed', 'Closed', 'green', true)], true);
 defineObject({
   key: 'charge_batch', label: 'Charge batch', plural: 'Charge batches', group: 'billing', icon: 'inbox', numberPrefix: 'CB', hidden: true, stageField: 'status', dateField: 'batch_date',

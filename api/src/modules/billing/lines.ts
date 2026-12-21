@@ -145,6 +145,26 @@ async function recodeOutreach(ctx: Ctx, line: RecordRow): Promise<RecordRow> {
  * Prices a charge again from the contract's rate for its current code, modifiers and units (charge and expected
  * payment). Used after a correction on a draft claim, where the full recheck does not run. A price typed by hand stays.
  */
+/**
+ * The agency's own standard charge for a code and modifiers on a date, when its charge policy is the fee schedule
+ * (BILL-013, following Tebra's practice fee schedule): the row with the same modifiers first, then the code alone.
+ */
+export async function feeFor(ctx: Ctx, code: string | null, modifiers: string[], date: string): Promise<{ amount: number; id: string } | null> {
+  if (!code) return null;
+  const found = await rows(ctx, 'fee_schedule_item', `t.service_code = $2 and t.effective_from <= $3 and (t.effective_to is null or t.effective_to >= $3)`, [code, date], 'order by t.effective_from desc');
+  const mods = (r: Row) => [r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4].filter(Boolean).map(String).sort().join(' ');
+  const want = [...modifiers].sort().join(' ');
+  const row = found.find((r) => mods(r) === want) ?? found.find((r) => mods(r) === '');
+  return row ? { amount: n(row.amount), id: String(row.id) } : null;
+}
+
+/** The billed charge rate: the fee schedule when the agency bills it, else the contract's billed charge or rate. */
+async function chargeRateFor(ctx: Ctx, line: Row, rate: Row, date: string): Promise<{ chargeRate: number | null; source: 'contract' | 'fee_schedule' | 'fee_schedule_missing' }> {
+  if (billingSettings(ctx).chargePolicy !== 'fee_schedule') return { chargeRate: (rate.charge_amount as number | null) ?? null, source: 'contract' };
+  const fee = await feeFor(ctx, (line.service_code as string) ?? null, modifiersOf(line), date);
+  return fee ? { chargeRate: fee.amount, source: 'fee_schedule' } : { chargeRate: (rate.charge_amount as number | null) ?? null, source: 'fee_schedule_missing' };
+}
+
 export async function repriceLine(ctx: Ctx, lineId: string): Promise<RecordRow> {
   const line = await get(ctx, 'service_line', lineId);
   const overrides: string[] = Array.isArray(line.overrides) ? (line.overrides as Row[]).map((o) => (typeof o === 'string' ? o : String(o.code))) : [];
@@ -158,9 +178,10 @@ export async function repriceLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   if (!rate) return update(ctx, 'service_line', lineId, { rate_id: null, charge: null, expected: null, balance: null }, 'No contract rate matches the corrected code');
   const units = n(line.units);
   const counted = rate.payment_basis === 'case_rate_month' ? await caseRateCounted(ctx, line, contract.id) : false;
-  const price = priceLine({ rate: rate.amount, chargeRate: rate.charge_amount, basis: rate.payment_basis as PaymentBasis, units, caseRateAlreadyCounted: counted });
+  const billed = await chargeRateFor(ctx, line, rate, date);
+  const price = priceLine({ rate: rate.amount, chargeRate: billed.chargeRate, basis: rate.payment_basis as PaymentBasis, units, caseRateAlreadyCounted: counted });
   return update(ctx, 'service_line', lineId, {
-    rate_id: rate.id, contract_id: contract.id, charge: price.charge, expected: price.expected,
+    rate_id: rate.id, contract_id: contract.id, charge: price.charge, expected: price.expected, charge_source: billed.source,
     balance: price.charge === null ? null : round2(price.charge - n(line.paid) - n(line.adjusted) - n(line.written_off)),
   }, `Priced again: ${units} ${units === 1 ? 'unit' : 'units'} at the contract rate`);
 }
@@ -200,8 +221,9 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   let encounterOnly = Boolean(line.encounter_only);
   if (rate && !manualPrice) {
     const counted = rate.payment_basis === 'case_rate_month' && contract ? await caseRateCounted(ctx, line, contract.id) : false;
-    const price = priceLine({ rate: rate.amount, chargeRate: rate.charge_amount, basis: rate.payment_basis as PaymentBasis, units, caseRateAlreadyCounted: counted });
-    patch.charge = price.charge; patch.expected = price.expected; encounterOnly = price.encounterOnly;
+    const billed = await chargeRateFor(ctx, line, rate, date);
+    const price = priceLine({ rate: rate.amount, chargeRate: billed.chargeRate, basis: rate.payment_basis as PaymentBasis, units, caseRateAlreadyCounted: counted });
+    patch.charge = price.charge; patch.expected = price.expected; patch.charge_source = billed.source; encounterOnly = price.encounterOnly;
     patch.balance = price.charge === null ? null : round2(price.charge - n(line.paid) - n(line.adjusted));
   }
 
@@ -263,6 +285,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     coverage: { found: Boolean(coverage), activeOnDate: coverageActive, verified, verifiedActive, otherCoverage: Boolean(coverage?.other_health_coverage), detail: coverageDetail },
     authorization: { found: Boolean(anyAuth), inDates: Boolean(chosen), number: (anyAuth?.plan_reference as string) ?? (anyAuth?.number as string) ?? null, authorized: chosen?.units_authorized ?? null, usedByOthers, window: anyAuth ? `${anyAuth.start_date ?? 'no start'} to ${anyAuth.end_date ?? 'no end'}` : null },
     duplicates, overlaps, otherUnitsSameDay, otherUnitsSameMonth: monthRows[0]!.used, filing, shareOfCost,
+    chargeSource: (patch.charge_source as string | undefined) ?? (line.charge_source as string | undefined) ?? null,
     staff: staffOnDate ? { source: staffOnDate.source, problem: staffOnDate.problem, classification: staffOnDate.classification, trainee: Boolean(staffOnDate.trainee) } : null,
   };
   const result = checkLine(facts);

@@ -9,7 +9,7 @@ export interface Charge extends RecordRow {
   number: string; member_id: string; note_id: string | null; payer_id: string | null; coverage_id: string | null; contract_id: string | null; rate_id: string | null; authorization_id: string | null; program_id: string | null;
   service_date: string; minutes: number | null; service_code: string; modifier_1: string | null; modifier_2: string | null; modifier_3: string | null; modifier_4: string | null; units: number; unit_rule_used: string | null;
   place_of_service: string | null; diagnosis_1: string | null; diagnosis_2: string | null; diagnosis_3: string | null; diagnosis_4: string | null; rendering_user_id: string | null; staff_classification: string | null;
-  charge: number | null; expected: number | null; paid: number | null; adjusted: number | null; balance: number | null; allowed: number | null; patient_responsibility: number | null; written_off: number | null;
+  charge: number | null; charge_source?: string | null; expected: number | null; paid: number | null; adjusted: number | null; balance: number | null; allowed: number | null; patient_responsibility: number | null; written_off: number | null;
   status: string; hold_reason: string | null; hold_reasons: string[] | null; hold_detail: string | null; check_status: string | null; check_results: CheckResults | null; claim_id: string | null; filing_deadline: string | null;
   is_outreach: boolean | null; telehealth: boolean | null; encounter_only: boolean | null; result: string | null; non_billable_reason: string | null; voided_at: string | null; void_reason?: string | null; episode_id?: string | null; overrides?: Array<{ code: string; by?: string; by_name?: string; at?: string; reason?: string }> | null;
 }
@@ -70,7 +70,7 @@ export interface Batch extends RecordRow {
 export interface Transport { key: string; label: string; ok: boolean; message: string }
 export interface SinglePersonException { status: 'off' | 'requested' | 'on'; reason: string | null; requestedBy: string | null; requestedByName: string | null; requestedAt: string | null; approvedBy: string | null; approvedByName: string | null; approvedAt: string | null }
 export interface BillingSettings {
-  separationOfDuty: boolean; documenterCannotApprove: boolean; singlePersonException: SinglePersonException; denialCategoryMap: Record<string, string>; telehealthMethods: string[]; outreachNoteTypes: string[]; eligibilityWindow: 'same_month' | 'same_day'; billUnreachedAttempts: boolean;
+  separationOfDuty: boolean; documenterCannotApprove: boolean; singlePersonException: SinglePersonException; denialCategoryMap: Record<string, string>; chargePolicy: 'contract' | 'fee_schedule'; telehealthMethods: string[]; outreachNoteTypes: string[]; eligibilityWindow: 'same_month' | 'same_day'; billUnreachedAttempts: boolean;
   filingWarnDays: number; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoSecondary: boolean; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number; unbilledEligibility: "off" | "daily" | "weekly"; unbilledEligibilityLastRun: string | null; posByContactMethod: Record<string, string>;
   edi: { senderId: string | null; senderQualifier: string; submitterName: string | null; submitterId: string | null; contactName: string | null; contactPhone: string | null; contactEmail: string | null; usageIndicator: 'T' | 'P'; transport: string };
 }
