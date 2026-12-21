@@ -181,3 +181,4 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
   .ss-rt th, .ss-rt td { white-space: normal; }
   .ss-rt-drill { text-decoration: none; }
 }
+.ss-chart-empty { display: flex; align-items: center; justify-content: center; min-height: 64px; height: 100%; text-align: center; padding: 8px; }

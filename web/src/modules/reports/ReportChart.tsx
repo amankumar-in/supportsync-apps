@@ -1,7 +1,8 @@
 // Charts for a report result. Loaded on demand (the chart library is large), colored from the
 // Ant Design theme so light and dark both work, and clickable: a bar or slice drills to its records.
 import { Area, Bar, Column, Funnel, Line, Pie, Scatter } from '@ant-design/plots';
-import { Empty, theme } from 'antd';
+import { theme } from 'antd';
+import { NoData } from './NoData';
 import { useMemo } from 'react';
 import type { ChartType, GridColumn, GridRow, ReportResult } from './api';
 import { formatCompact, formatMeasure } from './format';
@@ -104,7 +105,7 @@ export default function ReportChart({ result, type: asked, measure, measure2, he
     };
   }, [data, height, palette, many, type, meta, labelled, bars, whole, maxY, onDrill, points, result.suppressed]);
 
-  if (!points.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing to show for these filters." />;
+  if (!points.length) return <NoData result={result} />;
 
   // One series takes the theme's first palette color; several series take the palette in order.
   const color = many ? { colorField: 'series' } : {};

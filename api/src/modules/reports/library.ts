@@ -11,7 +11,7 @@ import { getSettings, saveSettings } from './store.js';
 import type { BucketSpec, CalcSpec, ChartType, DashboardDefinition, GroupSpec, MeasureSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 2;
+export const LIBRARY_VERSION = 3;
 
 export function normalizeDefinition(partial: Partial<ReportDefinition> & { object: string }): ReportDefinition {
   return {
@@ -109,7 +109,7 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
   }),
   // ----- Billing -----
   report('charges_by_status', 'Charges by status', 'Billing', 'Charges and their dollar value by status.', {
-    object: 'service_line', rows: [g('status')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount' }], chart: chart('bar', 'charge'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
+    object: 'service_line', rows: [g('status')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }], chart: chart('bar', 'count'), // counted, so charges with no price yet still show dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
   }),
   report('claims_by_status', 'Claims by status', 'Billing', 'Claims, billed amount and open balance by status.', {
     object: 'claim', rows: [g('status')], measures: [count('Claims'), { id: 'charge', fn: 'sum', field: 'total_charge', label: 'Billed' }, { id: 'paid', fn: 'sum', field: 'total_paid', label: 'Paid' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance' }],
@@ -133,7 +133,7 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     measures: [{ id: 'avg_days', fn: 'avg', field: 'calc:days', label: 'Average days', format: 'days', decimals: 1 }, { id: 'median_days', fn: 'median', field: 'calc:days', label: 'Median days', format: 'days', decimals: 1 }, count('Claims paid')], chart: chart('bar', 'avg_days'), dashboardFields: { date: 'paid_on' },
   }),
   report('unbilled_charges', 'Unbilled charges', 'Billing', 'Charges ready to bill or on hold that are not on a claim yet.', {
-    object: 'service_line', filters: [f('status', 'in', ['ready', 'held'])], rows: [g('status'), g('hold_reason')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount' }], chart: chart('bar', 'charge'),
+    object: 'service_line', filters: [f('status', 'in', ['ready', 'held'])], rows: [g('status'), g('hold_reason')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }], chart: chart('bar', 'count'), // counted, so charges with no price yet still show
     columns: cols('number', 'member_id', 'service_date', 'service_code', 'units', 'charge', 'status', 'hold_reason', 'filing_deadline'), detailSort: [{ field: 'filing_deadline', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'none', careManager: 'rendering_user_id' },
   }),
   report('authorization_utilization', 'Authorization utilization', 'Billing', 'Units used against units authorized on current authorizations.', {
