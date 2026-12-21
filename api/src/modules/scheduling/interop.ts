@@ -9,7 +9,8 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { createRecord, deleteRecord, updateRecord } from '../../platform/engine.js';
-import { calendarLevel, eventAccess, loadCalendars, publicBaseUrl, requireCalendar, type CalendarRow } from './access.js';
+import { audit } from '../../platform/audit.js';
+import { calendarLevel, eventAccess, loadCalendars, neutralTitle, outsideDetailAllowed, publicBaseUrl, requireCalendar, type CalendarRow } from './access.js';
 import { findOccurrence, loadEventRow, overrideKey, TABLE, type EventRow } from './events.js';
 import { buildIcs, parseIcs, type IcsEvent } from './ics.js';
 import { toIcsEvent } from './notify.js';
@@ -49,7 +50,16 @@ export async function resetFeedToken(ctx: Ctx, calendarId: string, remove = fals
  * The subscription feed. Anyone holding the address can read it, so by default it carries only
  * times and "Busy"/the appointment type: no member names, notes, addresses or guests.
  */
-export async function feedIcs(token: string): Promise<string | null> {
+/** When a person is deactivated or leaves the agency: their outside calendar connections end and the published links of their
+ *  own calendars stop working, the same day, with no manual step. */
+export async function revokeCalendarAccessOf(agencyId: string, userId: string, by: { id: string; name: string; ip?: string }): Promise<{ connections: number; links: number }> {
+  const connections = await query<{ id: string }>(`delete from calendar_connection where agency_id = $1 and user_id = $2 returning id`, [agencyId, userId]).catch(() => []);
+  const links = await query<{ id: string }>(`update o_calendar set feed_token = null, updated_at = $3 where agency_id = $1 and staff_id = $2 and feed_token is not null returning id`, [agencyId, userId, now()]);
+  if (connections.length || links.length) await audit({ agencyId, userId: by.id, userName: by.name, action: 'calendar.access_revoked', object: 'user', recordId: userId, summary: `Deactivated: ${connections.length} outside calendar ${connections.length === 1 ? 'connection' : 'connections'} ended and ${links.length} published calendar ${links.length === 1 ? 'link' : 'links'} turned off`, ip: by.ip });
+  return { connections: connections.length, links: links.length };
+}
+
+export async function feedIcs(token: string, ip?: string): Promise<string | null> {
   if (!/^[A-Za-z0-9_-]{40,100}$/.test(token)) return null;
   const [calendar] = await query<CalendarRow>(`select * from o_calendar where feed_token = $1 and deleted_at is null`, [token]);
   if (!calendar) return null;
@@ -59,17 +69,20 @@ export async function feedIcs(token: string): Promise<string | null> {
   const rows = await query<EventRow>(
     `select t.* from ${TABLE} t where t.agency_id = $1 and t.calendar_id = $2 and t.deleted_at is null and t.status not in ('cancelled_by_member', 'cancelled_by_agency', 'rescheduled')
        and (t.end_at > $3 or (t.rrule is not null and (t.series_until is null or t.series_until > $3))) order by t.start_at limit 5000`, [agency.id, calendar.id, from]);
-  const details = calendar.feed_include_details === true;
-  const typeIds = [...new Set(rows.map((r) => r.appointment_type_id).filter(Boolean))];
-  const types = new Map((typeIds.length ? await query<{ id: string; name: string }>(`select id, name from o_appointment_type where id = any($1::uuid[])`, [typeIds]) : []).map((t) => [t.id, t.name]));
+  // Names and details go into a published link only when the calendar's owner asked for them and the agency allows it.
+  const details = calendar.feed_include_details === true && outsideDetailAllowed(agency);
+  if (ip) await audit({ agencyId: agency.id, action: 'calendar.feed_read', object: 'calendar', recordId: calendar.id, recordLabel: calendar.name, summary: 'A published calendar link was read', ip });
   const byId = new Map(rows.map((r) => [r.id, r]));
   const events: IcsEvent[] = [];
   for (const row of rows) {
     const isPrivate = row.visibility === 'private';
-    const title = details && !isPrivate ? row.title : row.kind === 'appointment' ? (row.appointment_type_id && types.get(row.appointment_type_id)) || 'Appointment' : row.kind === 'out_of_office' ? 'Out of office' : 'Busy';
+    // A published link needs no sign-in, so a member's appointment is only ever "Appointment" in it, whatever is switched on.
+    const withMember = Boolean(row.member_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0;
+    const open = details && !isPrivate && !withMember;
+    const title = open ? row.title : neutralTitle(row);
     const master = row.series_id ? byId.get(row.series_id) : undefined;
     if (row.series_id && row.original_start && !master) continue;
-    events.push({ ...toIcsEvent(row, agency.timezone, { minimal: !details || isPrivate, title, recurrenceId: master ? row.original_start : null }), ...(master ? { uid: master.ics_uid ?? `${master.id}@supportsync` } : {}) });
+    events.push({ ...toIcsEvent(row, agency.timezone, { minimal: !open, title, recurrenceId: master ? row.original_start : null }), ...(master ? { uid: master.ics_uid ?? `${master.id}@supportsync` } : {}) });
   }
   return buildIcs(events, { name: calendar.name, timeZone: calendar.time_zone ?? agency.timezone, now: now() });
 }

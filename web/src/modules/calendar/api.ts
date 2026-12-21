@@ -90,7 +90,8 @@ export const fetchFreeBusy = (body: { from: string; to: string; staff_ids: strin
 export function useFreeBusy(body: { from: string; to: string; staff_ids: string[]; resource_ids?: string[] } | null) {
   return useQuery({ queryKey: ['cal', 'free-busy', body], queryFn: () => fetchFreeBusy(body!), enabled: Boolean(body && (body.staff_ids.length || body.resource_ids?.length)), placeholderData: keepPreviousData, staleTime: 30_000 });
 }
-export const searchEvents = (params: Record<string, string | number | undefined | string[]>) => cal<{ total: number; events: CalEvent[] }>(`/api/calendar/search${qs(params)}`);
+/** Sent in the request body: the search text can be a member's name and must not be in an address. */
+export const searchEvents = (params: Record<string, string | number | undefined | string[]>) => cal<{ total: number; events: CalEvent[] }>('/api/calendar/search', { json: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : v])) });
 
 // ----- Changing: every call returns an action result -----
 export interface WriteExtra { override_reason?: string | null; notify?: boolean; scope?: 'this' | 'following' | 'all'; version?: string | null; skip_occurrences?: string[] }

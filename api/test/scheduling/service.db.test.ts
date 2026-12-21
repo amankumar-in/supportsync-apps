@@ -21,7 +21,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
   let notify: typeof import('../../src/modules/scheduling/notify.js');
   let clock: typeof import('../../src/lib/clock.js');
   let tz: typeof import('../../src/modules/scheduling/tz.js');
-  let admin: Ctx; let ana: Ctx; let ben: Ctx;
+  let admin: Ctx; let ana: Ctx; let ben: Ctx; let cara: Ctx;
   let agencySlug: string;
   let anaCalendar: string;
   let memberId: string; let typeId: string; let roomId: string;
@@ -72,10 +72,11 @@ describe.skipIf(!url)('scheduling with a database', () => {
     admin = await person('Avery Admin', 'agency_admin', 'all');
     ana = await person('Ana Ortiz', 'care_manager', 'team');
     ben = await person('Ben Cho', 'care_manager', 'team');
+    cara = await person('Cara Diaz', 'care_manager', 'own');
     setNow('2027-02-25T18:00:00Z');
     anaCalendar = (await access.ensurePersonalCalendar(ana)).id;
     await access.ensurePersonalCalendar(ben);
-    const member = await make('member', { first_name: 'Zztest', last_name: 'Rivera', date_of_birth: '1980-01-15', status: 'active', phone: '805-555-0142', email: 'zztest.rivera@example.test', ok_text: true, ok_email: false, quiet_start: '21:00', quiet_end: '08:00' });
+    const member = await make('member', { first_name: 'Zztest', last_name: 'Rivera', date_of_birth: '1980-01-15', status: 'active', phone: '805-555-0142', email: 'zztest.rivera@example.test', ok_text: true, ok_email: false, quiet_start: '21:00', quiet_end: '08:00', care_manager_id: ana.user.id, backup_care_manager_id: ben.user.id });
     memberId = member.id;
     typeId = (await make('appointment_type', { name: 'Care plan visit', default_duration: 60, service_code: 'G9008', buffer_before: 0, buffer_after: 0, default_reminders: [{ minutes: 1440, channel: 'sms' }], online_bookable: true })).id;
     roomId = (await make('schedule_resource', { name: 'Room A', type: 'room', capacity: 6 })).id;
@@ -391,8 +392,23 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const token = feed_url!.split('/').pop()!.replace('.ics', '');
     const feed = (await interop.feedIcs(token))!;
     expect(feed).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10');
-    expect(feed).toContain('SUMMARY:Care plan visit');
-    expect(feed).not.toMatch(/Rivera|check-in|performance/);
+    // A published link says "Appointment" and the time: no member, program or service name.
+    expect(feed).toContain('SUMMARY:Appointment');
+    expect(feed).not.toMatch(/Rivera|check-in|performance|Care plan visit/);
+    // Asking for details on the calendar is not enough: the agency must have recorded the agreement that allows it.
+    await db.query(`update o_calendar set feed_include_details = true where id = $1`, [anaCalendar]);
+    expect((await interop.feedIcs(token))!).not.toMatch(/Rivera|check-in|Care plan visit/);
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{scheduling}', coalesce(settings->'scheduling', '{}'::jsonb) || '{"outside_detail": {"allowed": true, "agreement": "ZZTEST agreement dated 2027-01-05"}}'::jsonb) where id = $1`, [ana.agency.id]);
+    // With both in place, staff entries keep their titles; a member's appointment is still only "Appointment".
+    await actions.createEvent(ana, { kind: 'event', title: 'ZZTEST team huddle', start_at: at(2, 15), end_at: at(2, 15, 30), show_as: 'free' });
+    const open = (await interop.feedIcs(token))!;
+    expect(open).not.toMatch(/Rivera|check-in|Care plan visit/);
+    expect(open).toContain('SUMMARY:ZZTEST team huddle');
+    await db.query(`update agency set settings = settings #- '{scheduling,outside_detail}' where id = $1 and settings ? 'scheduling'`, [ana.agency.id]);
+    await db.query(`update o_calendar set feed_include_details = false where id = $1`, [anaCalendar]);
+    // Each read of a published link is logged with the network address.
+    await interop.feedIcs(token, '203.0.113.9');
+    expect(await db.query(`select 1 from audit_log where agency_id = $1 and action = 'calendar.feed_read' and ip = '203.0.113.9'`, [ana.agency.id])).toHaveLength(1);
     expect(await interop.feedIcs('x'.repeat(43))).toBeNull();
     const file = await interop.eventIcs(ana, seriesId, '20270315T090000');
     expect(file.body).toContain('SUMMARY:Weekly check-in (care plan)');
@@ -535,15 +551,22 @@ describe.skipIf(!url)('scheduling with a database', () => {
       remove: async (_t: any, _c: string, id: string) => { sent.push({ op: 'remove', id }); },
     };
     const first = await sync.syncConnection(connection, fakeAdapter);
-    // Ben's own meeting goes out as it is; the appointment goes out without the member's name.
+    // Nothing but "Appointment" or "Busy", the time and a link back that needs a sign-in leaves the product by default:
+    // no member, program or service name, and no meeting title either.
     expect(first).toMatchObject({ pulled: 2, pushed: 2 });
-    expect(sent.map((x) => x.body.title).sort()).toEqual(['Appointment (Care plan visit)', 'Ben training']);
+    expect(sent.map((x) => x.body.title).sort()).toEqual(['Appointment', 'Busy']);
     const appointmentOut = sent.find((x) => x.body.title.startsWith('Appointment'))!;
-    expect(appointmentOut.body).toMatchObject({ private: true, description: null, start: { dateTime: at(26, 9), timeZone: LA } });
+    expect(appointmentOut.body).toMatchObject({ private: true, start: { dateTime: at(26, 9), timeZone: LA } });
+    expect(appointmentOut.body.description).toMatch(/^Open in SupportSync \(sign-in needed\): https:\/\/app\.example\.test\/calendar\/day\/2027-03-26$/);
+    expect(JSON.stringify(sent)).not.toMatch(/Care plan visit|Ben training/);
     expect(JSON.stringify(sent)).not.toContain('Rivera');
     // Ana sees Ben's outside entries only as busy time; Ben sees them in full.
     const anaView = (await range(ana, at(26, 0), at(29, 0), { calendarIds: [benCalendar] })).events;
-    expect(anaView.map((e) => `${e.title} ${e.all_day}`)).toEqual(['Visit with Zztest Rivera false', 'Busy false', 'Busy true']);
+    expect(anaView.map((e) => `${e.title} ${e.all_day}`)).toEqual(['Visit with Zztest Rivera false', 'Busy (outside calendar) false', 'Busy (outside calendar) true']);
+    // Cara shares the calendar but the member is not on her caseload: the appointment is only "Busy" to her, with no name or place.
+    const caraView = (await range(cara, at(26, 0), at(29, 0), { calendarIds: [benCalendar] })).events;
+    expect(caraView.map((e) => e.title)).toEqual(['Busy', 'Busy (outside calendar)', 'Busy (outside calendar)']);
+    expect(JSON.stringify(caraView)).not.toMatch(/Rivera|member_id/);
     const trip = (await range(ben, at(27, 0), at(29, 0), { calendarIds: [benCalendar] })).events[0]!;
     expect(trip).toMatchObject({ title: 'Trip', all_day: true, start_date: '2027-03-27', end_date: '2027-03-28', external_source: 'google', visibility: 'private' });
     // A second run with nothing new does nothing; then an outside delete and a local move flow through.
@@ -577,5 +600,43 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(local(copy.event!.end_at)).toBe('4/16, 11:00');
     const trashed = await queries.trash(ben);
     expect(trashed.map((e) => e.title)).not.toContain('Supervision'); // nothing of the series is in the trash after the undo
+  });
+  it('keeps a member\'s details inside the agency: invitations, conflict messages, and links after a person is deactivated', async () => {
+    // An outside guest on a member's appointment is told "Appointment" and the time, nothing else.
+    const made = await actions.createEvent(ana, { kind: 'appointment', title: 'Housing review with landlord', member_id: memberId, start_at: at(30, 9), end_at: at(30, 10), description: '<p>Bring the lease and the notice.</p>',
+      attendees: [{ type: 'guest', email: 'landlord@example.test', name: 'Lee Landlord' }, { user_id: ben.user.id }] }, { override_reason: 'Test' });
+    const row = (await db.query<any>(`select * from o_calendar_event where id = $1`, [made.event!.id]))[0];
+    await db.query(`delete from outbox_message where agency_id = $1`, [ana.agency.id]);
+    await notify.emailGuests(ana.agency, ana.user, row, 'invited', 'See you there, and bring Zztest\'s lease.');
+    const mail = await db.query<{ to: string; subject: string; body: string; attachments: Array<{ content: string }> }>(`select "to", subject, body, attachments from outbox_message where agency_id = $1 order by "to"`, [ana.agency.id]);
+    const outside = mail.find((m) => m.to === 'landlord@example.test')!; const inside = mail.find((m) => m.to !== 'landlord@example.test')!;
+    expect(outside.subject).toMatch(/^Invitation: Appointment \(/);
+    expect(`${outside.subject} ${outside.body} ${outside.attachments[0]!.content}`).not.toMatch(/Housing|Rivera|lease|notice|Ben Cho|See you there/);
+    expect(outside.attachments[0]!.content).toContain('SUMMARY:Appointment');
+    expect(inside.subject).toContain('Housing review with landlord');
+    // A meeting with no member keeps its title for outside guests.
+    const meeting = await actions.createEvent(ana, { kind: 'event', title: 'Partner agencies roundtable', start_at: at(30, 13), end_at: at(30, 14), show_as: 'free', attendees: [{ type: 'guest', email: 'partner@example.test' }] });
+    await db.query(`delete from outbox_message where agency_id = $1`, [ana.agency.id]);
+    await notify.emailGuests(ana.agency, ana.user, (await db.query<any>(`select * from o_calendar_event where id = $1`, [meeting.event!.id]))[0], 'invited');
+    expect((await db.query<{ subject: string }>(`select subject from outbox_message where agency_id = $1`, [ana.agency.id]))[0]!.subject).toContain('Partner agencies roundtable');
+
+    // A conflict with someone's private entry says the time is taken, not what by; the owner still sees the title.
+    await actions.createEvent(ben, { kind: 'event', title: 'ZZTEST doctor appointment', start_at: at(31, 9), end_at: at(31, 10), visibility: 'private' });
+    const clash = { kind: 'event', title: 'Team huddle', start_at: at(31, 9, 30), end_at: at(31, 10), attendees: [{ user_id: ben.user.id }] };
+    const forAna = await actions.createEvent(ana, clash).catch((e) => e);
+    expect(JSON.stringify(forAna.warnings)).toMatch(/Busy/);
+    expect(JSON.stringify(forAna.warnings)).not.toMatch(/doctor/);
+    const forBen = await actions.createEvent(ben, { ...clash, attendees: [] }).catch((e) => e);
+    expect(JSON.stringify(forBen.warnings)).toMatch(/ZZTEST doctor appointment/);
+
+    // Deactivating a person ends their outside connections and turns off their calendars' published links.
+    const benCalendar = (await access.ensurePersonalCalendar(ben)).id;
+    const { feed_url } = await interop.resetFeedToken(ben, benCalendar);
+    const token = feed_url!.split('/').pop()!.replace('.ics', '');
+    expect(await interop.feedIcs(token)).toBeTruthy();
+    const ended = await interop.revokeCalendarAccessOf(ben.agency.id, ben.user.id, { id: admin.user.id, name: admin.user.name });
+    expect(ended.links).toBe(1);
+    expect(await interop.feedIcs(token)).toBeNull();
+    expect(await db.query(`select 1 from calendar_connection where agency_id = $1 and user_id = $2`, [ben.agency.id, ben.user.id])).toHaveLength(0);
   });
 });

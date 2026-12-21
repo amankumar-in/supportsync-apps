@@ -258,7 +258,7 @@ function CalendarSettings({ id, onBack }: { id: string; onBack: () => void }) {
           {c.feed_url ? (
             <>
               <Space.Compact className="ss-full"><Input readOnly value={c.feed_url} aria-label="Private address" /><Button icon={<CopyOutlined />} onClick={() => { void navigator.clipboard.writeText(c.feed_url!); void message.success('Address copied'); }}>Copy</Button></Space.Compact>
-              <SwitchRow label="Include titles and places" help="Member names never appear." checked={Boolean(c.feed_include_details)} onChange={(on) => void patch({ feed_include_details: on })} />
+              <SwitchRow label="Include titles and places" help="Only where your agency allows it (Admin, Scheduling rules). A member's appointment is always shown as “Appointment”." checked={Boolean(c.feed_include_details)} onChange={(on) => void patch({ feed_include_details: on })} />
               <Space className="ss-gap-top">
                 <Button icon={<ReloadOutlined />} onClick={() => modal.confirm({ title: 'Reset the private address?', content: 'The old address stops working at once.', okText: 'Reset', onOk: () => feed('reset') })}>Reset</Button>
                 <Button danger onClick={() => void feed('remove')}>Turn off</Button>
@@ -408,6 +408,7 @@ function AgencyRules() {
   if (error) return <Failed error={error} retry={() => void refetch()} />;
   // Older agencies may have no saved values for some of these; fall back to empty ones.
   const d = { ...data!, reminder_templates: data!.reminder_templates ?? {}, merge_fields: data!.merge_fields ?? [], not_confirmed: data!.not_confirmed ?? [], lists: data!.lists ?? [], notify_member: data!.notify_member ?? { created: false, changed: false, cancelled: false }, member_reminders: data!.member_reminders ?? [] };
+  const outside = d.outside_detail ?? { allowed: false, agreement: null, by: null, at: null };
   const unconfirmed = (key: string) => (d.not_confirmed.includes(key) ? <Tag color="gold">Proposed default, not confirmed</Tag> : null);
   const tpl = d.reminder_templates[lang] ?? {};
   const setTpl = (patch: Record<string, string>) => void save({ reminder_templates: { ...d.reminder_templates, [lang]: { ...tpl, ...patch } } });
@@ -419,6 +420,10 @@ function AgencyRules() {
         <SwitchRow label="Create a follow-up task after a late cancel" checked={d.follow_up_task_on_late_cancel} onChange={(on) => void save({ follow_up_task_on_late_cancel: on })} />
         <Row label={<span>Notes overdue after {unconfirmed('missing_note_days')}</span>} help="Completed appointments with no signed note after this many days are listed under Requests and approvals." htmlFor="ag-notes"><SaveOnBlurNumber id="ag-notes" value={d.missing_note_days} min={0} max={60} suffix="days" onSave={(v) => void save({ missing_note_days: v ?? 3 })} /></Row>
         <SwitchRow label="Time off needs a supervisor's approval" checked={d.time_off_needs_approval} onChange={(on) => void save({ time_off_needs_approval: on })} />
+      </Section>
+      <Section title="Outside calendars, published links and invitations" description="By default anything that leaves SupportSync says only “Appointment” or “Busy” and the time: no member, program or service name, no notes and no address. A member's appointment in a published link is always “Appointment”.">
+        <Row label="Agreement that covers fuller detail" help="For example the outside calendar provider's business associate agreement and its date. Needed before the switch below can be turned on." htmlFor="ag-outside" top stack><SaveOnBlurInput id="ag-outside" maxLength={500} value={outside.agreement} onSave={(text) => void save({ outside_detail: { allowed: outside.allowed && Boolean(text.trim()), agreement: text.trim() || null } } as never)} /></Row>
+        <SwitchRow label="Allow staff to send titles and details outside" help={outside.allowed && outside.by ? `Turned on by ${outside.by}${outside.at ? ` on ${new Date(outside.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}. Each person still chooses it for their own calendar.` : 'Staff meeting titles, descriptions and places may then go to outside guests, published links and connected calendars, where the person chooses it. Every change here is written to the audit log.'} checked={outside.allowed} disabled={!outside.agreement} onChange={(on) => void save({ outside_detail: { allowed: on, agreement: outside.agreement } } as never)} />
       </Section>
       <Section title="Messages to members" description="Messages go only to members who agreed to that kind of contact, and are held during their quiet hours.">
         <SwitchRow label="When an appointment is booked" checked={d.notify_member.created} onChange={(on) => void save({ notify_member: { ...d.notify_member, created: on } })} />

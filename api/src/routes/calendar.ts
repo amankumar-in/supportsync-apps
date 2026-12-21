@@ -154,13 +154,21 @@ export async function calendarRoutes(app: FastifyInstance) {
     const body = z.object({
       late_cancel_hours: z.number().min(0).max(720), time_off_needs_approval: z.boolean(), follow_up_task_on_no_show: z.boolean(), follow_up_task_on_late_cancel: z.boolean(), missing_note_days: z.number().int().min(0).max(365),
       notify_member: z.object({ created: z.boolean(), changed: z.boolean(), cancelled: z.boolean() }).partial(), member_reminders: z.array(reminder).max(10), reminder_templates: z.record(z.string().max(40), template),
+      outside_detail: z.object({ allowed: z.boolean(), agreement: z.string().max(500).nullable().optional() }),
     }).partial().parse(request.body);
+    // More than the neutral default may leave the product only with the agreement that covers it on record, with who recorded it and when.
+    let outside: Record<string, unknown> | undefined;
+    if (body.outside_detail) {
+      const agreement = (body.outside_detail.agreement ?? '').trim();
+      if (body.outside_detail.allowed && !agreement) throw badRequest('Record the agreement with the outside calendar provider that covers this (for example its business associate agreement and date) before turning it on.');
+      outside = { allowed: body.outside_detail.allowed, agreement: agreement || null, by: ctx.user.name, at: now().toISOString() };
+    }
     if (body.member_reminders) body.member_reminders = normalizeReminders(body.member_reminders);
     const current = ((ctx.agency.settings ?? {}).scheduling ?? {}) as Record<string, unknown>;
-    const next = { ...current, ...body, notify_member: { ...((current.notify_member ?? {}) as object), ...(body.notify_member ?? {}) } };
+    const next = { ...current, ...body, notify_member: { ...((current.notify_member ?? {}) as object), ...(body.notify_member ?? {}) }, ...(outside ? { outside_detail: outside } : {}) };
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{scheduling}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
     invalidateAgencySetup(ctx.agency.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: 'Changed scheduling settings', ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: outside ? `Outside calendars and invitations: fuller detail turned ${outside.allowed ? `on. Agreement: ${String(outside.agreement)}` : 'off'}` : 'Changed scheduling settings', ip: ctx.ip });
     return { settings: schedulingSettings({ settings: { ...ctx.agency.settings, scheduling: next } }) };
   });
 
@@ -278,6 +286,12 @@ export async function calendarRoutes(app: FastifyInstance) {
     assertCan(ctx, 'data.export');
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported the day sheet for ${q.date}`, ip: ctx.ip });
     return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${q.date}.csv"`).send(daySheetCsv(result.days, result.time_zone));
+  });
+  // The search text can be a member's name, so it travels in the request body, never in the address (which servers log).
+  app.post('/api/calendar/search', async (request) => {
+    const ctx = await requireMember(request);
+    const q = z.record(z.string().max(40), z.union([z.string().max(500), z.number()]).transform(String).optional()).parse(request.body ?? {}) as Record<string, string | undefined>;
+    return searchEvents(ctx, { q: q.q, member_id: q.member_id, staff_id: q.staff_id, appointment_type_id: q.appointment_type_id, status: csvList(q.status), kind: csvList(q.kind), site_id: q.site_id, from: q.from, to: q.to, limit: q.limit ? Number(q.limit) : undefined });
   });
   app.get('/api/calendar/search', async (request) => {
     const ctx = await requireMember(request);
@@ -661,7 +675,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.post<{ Params: { token: string } }>('/api/public/offer/:token/accept', async (request) => { limit(request, 'appt-write', 12, 10 * 60_000); return publicAcceptOffer(request.params.token, request.ip); });
   app.get<{ Params: { file: string } }>('/api/public/calendar/feed/:file', async (request, reply) => {
     limit(request, 'feed', 120, 60_000);
-    const body = await feedIcs(request.params.file.replace(/\.ics$/i, ''));
+    const body = await feedIcs(request.params.file.replace(/\.ics$/i, ''), request.ip);
     if (!body) throw notFound('Calendar');
     return reply.header('Content-Type', 'text/calendar; charset=utf-8').header('Cache-Control', 'private, max-age=300').send(body);
   });

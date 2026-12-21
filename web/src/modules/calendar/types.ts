@@ -77,6 +77,7 @@ export interface AgencySchedulingSettings {
   late_cancel_hours: number; time_off_needs_approval: boolean; follow_up_task_on_no_show: boolean; follow_up_task_on_late_cancel: boolean; missing_note_days: number;
   notify_member: { created: boolean; changed: boolean; cancelled: boolean }; member_reminders: Reminder[];
   reminder_templates: Record<string, { sms?: string; email_subject?: string; email_body?: string; confirm_sms?: string }>; not_confirmed: string[];
+  outside_detail?: { allowed: boolean; agreement: string | null; by: string | null; at: string | null };
 }
 type Crud = { view: boolean; create: boolean; edit: boolean; delete: boolean };
 export interface Bootstrap {

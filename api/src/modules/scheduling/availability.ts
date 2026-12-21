@@ -291,6 +291,8 @@ export interface BusyEvent extends Interval {
   staff_ids: string[]; resource_ids: string[]; member_ids: string[];
   /** out_of_office blocks are reported as time off instead of a double booking. */
   kind: string;
+  /** Who may be told this entry's own title in a conflict message: its owners. Everyone else gets a neutral name. */
+  guard?: { private: boolean; outside: boolean; owners: string[]; hasMember: boolean };
   buffer_before_min?: number; buffer_after_min?: number;
 }
 

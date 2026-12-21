@@ -448,6 +448,17 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
   return { records: await present(ctx, object, rows), total: count[0]?.count ?? 0, page, pageSize };
 }
 
+/** Which of these records this person may open, under their role and caseload. One query, for screens that show many at once. */
+export async function visibleIds(ctx: Ctx, key: string, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const object = await resolveObject(ctx.agency.id, key);
+  if (!ctx.can(`${object.key}.view`)) return new Set();
+  const sql = new Sql();
+  const where = whereSql(ctx, object, {}, sql);
+  const rows = await query<{ id: string }>(`select t.id from ${tableOf(object.base)} t where ${where} and t.id = any(${sql.p(ids)}::uuid[])`, sql.params);
+  return new Set(rows.map((r) => r.id));
+}
+
 export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean } = {}): Promise<RecordRow> {
   const object = await resolveObject(ctx.agency.id, key);
   if (!options.system) assertObjectPermission(ctx, object, 'view');

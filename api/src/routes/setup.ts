@@ -164,7 +164,10 @@ export async function setupRoutes(app: FastifyInstance) {
         body.title === undefined ? target.title : body.title, body.credentials === undefined ? target.credentials : body.credentials, body.npi === undefined ? target.npi : body.npi, body.phone === undefined ? target.phone : body.phone,
         body.languages ?? target.languages, JSON.stringify(preferences), now()],
     );
-    if (body.status === 'deactivated') await query(`delete from session where user_id = $1`, [target.user_id]);
+    if (body.status === 'deactivated') {
+      await query(`delete from session where user_id = $1`, [target.user_id]);
+      await (await import('../modules/scheduling/interop.js')).revokeCalendarAccessOf(ctx.agency.id, String(target.user_id), { id: ctx.user.id, name: ctx.user.name, ip: ctx.ip });
+    }
     // Charges held only because this person's staff type was missing are checked again now that it is known.
     if (body.staffClassification !== undefined) await recheckWhere(ctx, "t.rendering_user_id = $2 and t.status = 'held'", [target.user_id]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: target.user_id, summary: `Changed a person’s access: ${Object.keys(body).join(', ')}`, ip: ctx.ip });

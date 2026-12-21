@@ -186,6 +186,9 @@ export interface SchedulingSettings {
   member_reminders: Reminder[];
   /** Wording by language code; "en" is the fallback. Merge fields: {first_name} {date} {time} {staff} {location} {agency} {link}. */
   reminder_templates: Record<string, { sms?: string; email_subject?: string; email_body?: string; confirm_sms?: string }>;
+  /** Whether titles and details may leave the product (invitations to outside guests, published links, outside calendars).
+   *  Off until an administrator records the agreement with the outside calendar provider that covers it. */
+  outside_detail: { allowed: boolean; agreement: string | null; by: string | null; at: string | null };
   /** Settings still on SupportSync's proposed default (shown as "not confirmed" in Setup). */
   not_confirmed: string[];
 }
@@ -215,8 +218,14 @@ export function schedulingSettings(agency: { settings: Record<string, unknown> }
     notify_member: { created: notify.created === true, changed: notify.changed === true, cancelled: notify.cancelled === true },
     member_reminders: Array.isArray(saved.member_reminders) ? saved.member_reminders : [],
     reminder_templates: { ...(saved.reminder_templates ?? {}), en: { ...DEFAULT_TEMPLATES, ...(saved.reminder_templates?.en ?? {}) }, es: { ...DEFAULT_TEMPLATES_ES, ...(saved.reminder_templates?.es ?? {}) } },
+    outside_detail: (() => { const o = (saved.outside_detail ?? {}) as Partial<SchedulingSettings['outside_detail']>; const agreement = typeof o.agreement === 'string' && o.agreement.trim() ? o.agreement.trim() : null; return { allowed: o.allowed === true && Boolean(agreement), agreement, by: o.by ?? null, at: o.at ?? null }; })(),
     not_confirmed: ['late_cancel_hours', 'missing_note_days'].filter((k) => (saved as Record<string, unknown>)[k] === undefined || (saved as Record<string, unknown>)[k] === null),
   };
 }
+
+/** True only when the agency has recorded an agreement that lets titles and details leave the product. */
+export const outsideDetailAllowed = (agency: { settings: Record<string, unknown> }) => schedulingSettings(agency).outside_detail.allowed;
+/** What an entry is called wherever it leaves the product without that agreement: never a member, program or service name. */
+export const neutralTitle = (row: { kind?: string | null }) => (row.kind === 'appointment' ? 'Appointment' : row.kind === 'out_of_office' ? 'Out of office' : 'Busy');
 
 export const publicBaseUrl = () => (process.env.PUBLIC_WEB_URL || process.env.WEB_ORIGINS?.split(',')[0]?.trim() || 'http://localhost:5183').replace(/\/$/, '');

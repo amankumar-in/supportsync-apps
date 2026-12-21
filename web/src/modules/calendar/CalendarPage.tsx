@@ -53,7 +53,7 @@ function CalendarScreen() {
 function Calendar() {
   const params = useParams();
   const navigate = useNavigate();
-  const [search, setSearch] = useSearchParams();
+  const [search] = useSearchParams();
   const screens = Grid.useBreakpoint();
   const phone = !screens.md;
   const { boot, tz, format, typeById, staffById, calendarById, resourceById } = useCalContext();
@@ -196,12 +196,14 @@ function Calendar() {
   const [holiday, setHoliday] = useState<Holiday | null>(null);
 
   // ----- Search -----
-  const [searchOpen, setSearchOpen] = useState(Boolean(search.get('q')));
-  const [searchText, setSearchText] = useState(search.get('q') ?? '');
-  const searchTerm = search.get('q') ?? '';
+  // What is searched for stays on this screen and never goes into the address: a member's name must not end up in a copied
+  // link, the browser's history or a server log.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
   const searchResults = useQuery({ queryKey: ['cal', 'search', searchTerm], queryFn: () => searchEvents({ q: searchTerm, limit: 200 }), enabled: searchTerm.length >= 2 });
-  const runSearch = (text: string) => { const next = new URLSearchParams(search); if (text.trim()) next.set('q', text.trim()); else next.delete('q'); setSearch(next, { replace: true }); };
-  const closeSearch = () => { setSearchOpen(false); setSearchText(''); const next = new URLSearchParams(search); next.delete('q'); setSearch(next, { replace: true }); };
+  const runSearch = (text: string) => setSearchTerm(text.trim());
+  const closeSearch = () => { setSearchOpen(false); setSearchText(''); setSearchTerm(''); };
 
   // ----- Go to date -----
   const [goOpen, setGoOpen] = useState(false);

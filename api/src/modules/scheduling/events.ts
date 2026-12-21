@@ -218,10 +218,14 @@ export async function loadLabels(agencyId: string, rows: EventRow[], extraUsers:
 const HIDDEN_FIELDS = ['agency_id', 'custom', 'deleted_at', 'external_etag', 'series_until'];
 
 /** The JSON for one event as one viewer may see it. Returns null when they may not see it at all. */
-export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labels: Labels, calendar?: CalendarRow): Record<string, unknown> | null {
+export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labels: Labels, calendar?: CalendarRow, hiddenMembers?: Set<string>): Record<string, unknown> | null {
   const { row } = instance;
-  const access = eventAccess(ctx, level, row);
+  let access = eventAccess(ctx, level, row);
   if (access.see === 'none') return null;
+  // Sharing a calendar never shows a member's appointment to someone whose role and caseload would not let them see that
+  // member: to them the time is simply taken.
+  const memberIds = [...new Set([...(row.member_id ? [row.member_id] : []), ...(row.member_ids ?? []), ...(row.roster ?? []).map((e) => e.member_id)])];
+  if (access.see === 'details' && !access.involved && memberIds.length && (!ctx.can('member.view') || memberIds.some((id) => hiddenMembers?.has(id)))) access = { ...access, see: 'busy', edit: false };
   const base = {
     id: row.id, instance_id: instanceId(instance), series_id: instance.seriesId, occurrence: instance.exception ? null : instance.key,
     is_recurring: Boolean(instance.seriesId), is_exception: instance.exception,
@@ -231,7 +235,7 @@ export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labe
     time_zone: row.time_zone, show_as: row.show_as ?? 'busy', staff_id: row.staff_id,
   };
   if (access.see === 'busy') {
-    return { ...base, kind: row.kind === 'out_of_office' ? 'out_of_office' : 'busy', title: row.kind === 'out_of_office' ? 'Out of office' : 'Busy', status: INACTIVE_STATUSES.includes(row.status) ? 'cancelled' : 'scheduled', access: 'busy', can_edit: false,
+    return { ...base, kind: row.kind === 'out_of_office' ? 'out_of_office' : 'busy', title: row.kind === 'out_of_office' ? 'Out of office' : row.external_source ? 'Busy (outside calendar)' : 'Busy', status: INACTIVE_STATUSES.includes(row.status) ? 'cancelled' : 'scheduled', access: 'busy', can_edit: false,
       _labels: { staff_id: row.staff_id ? labels.users.get(row.staff_id) ?? null : null } };
   }
   const out: Record<string, unknown> = { ...row, ...(row.custom ?? {}), ...base };
@@ -258,16 +262,26 @@ export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labe
   return out;
 }
 
+/** The members on these entries that this person's role and caseload do not let them see. */
+export async function hiddenMembersFor(ctx: Ctx, rows: EventRow[]): Promise<Set<string>> {
+  const ids = [...new Set(rows.flatMap((r) => [...(r.member_id ? [r.member_id] : []), ...(r.member_ids ?? []), ...(r.roster ?? []).map((e) => e.member_id)]))];
+  if (!ids.length || ctx.role.record_access === 'all') return new Set();
+  const { visibleIds } = await import('../../platform/engine.js');
+  const seen = await visibleIds(ctx, 'member', ids);
+  return new Set(ids.filter((id) => !seen.has(id)));
+}
+
 /** Presents instances for a viewer, working out each calendar's sharing level once. */
 export async function presentAll(ctx: Ctx, instances: Instance[]): Promise<Array<Record<string, unknown>>> {
   if (!instances.length) return [];
   const rows = [...new Set(instances.map((i) => i.row))];
   const calendars = new Map((await loadCalendars(ctx.agency.id, [...new Set(rows.map((r) => r.calendar_id))])).map((c) => [c.id, c]));
   const labels = await loadLabels(ctx.agency.id, rows);
+  const hidden = await hiddenMembersFor(ctx, rows);
   const out: Array<Record<string, unknown>> = [];
   for (const instance of instances) {
     const calendar = calendars.get(instance.row.calendar_id);
-    const presented = presentInstance(ctx, instance, calendar ? calendarLevel(ctx, calendar) : 'none', labels, calendar);
+    const presented = presentInstance(ctx, instance, calendar ? calendarLevel(ctx, calendar) : 'none', labels, calendar, hidden);
     if (presented) out.push(presented);
   }
   return out;
@@ -305,6 +319,8 @@ export async function busyFor(agencyId: string, agencyTz: string, parties: Parti
       staff_ids: [...staff], resource_ids: [...new Set([...(r.room_id ? [r.room_id] : []), ...(r.resource_ids ?? [])])],
       member_ids: [...new Set([...(r.member_id ? [r.member_id] : []), ...(r.member_ids ?? []), ...(r.roster ?? []).filter((e) => e.status === 'enrolled').map((e) => e.member_id)])],
       kind: r.kind, buffer_before_min: Number(buffer?.buffer_before ?? 0), buffer_after_min: Number(buffer?.buffer_after ?? 0),
+      guard: { private: r.visibility === 'private', outside: Boolean(r.external_source), hasMember: Boolean(r.member_id) || (r.member_ids ?? []).length > 0,
+        owners: [...new Set([r.organizer_id, r.staff_id, r.created_by, personal.get(r.calendar_id), ...(r.attendees ?? []).map((a) => a.user_id)].filter((x): x is string => Boolean(x)))] },
     };
   });
 }
@@ -370,6 +386,15 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   const resourceIds = allResources.filter((id) => !shareable.has(id));
   const first = list[0]!;
   const others = await busyFor(agencyId, tz, { staffIds, resourceIds, memberIds }, from, to, { excludeIds: first.id ? [first.id] : [], excludeSeriesId: first.seriesId ?? null });
+  // A conflict message names the other entry only to the people on it. Anyone else learns that the time is taken, not what by:
+  // an entry read in from an outside calendar is "Busy (outside calendar)", a private one "Busy", a member's appointment "Appointment".
+  for (const other of others) {
+    const g = other.guard;
+    if (!g || g.owners.includes(ctx.user.id)) continue;
+    if (g.outside) other.title = 'Busy (outside calendar)';
+    else if (g.private) other.title = 'Busy';
+    else if (g.hasMember && !ctx.can('member.view')) other.title = 'Appointment';
+  }
   const working = await workingFor(agencyId, staffIds, from, to, tz);
   const holidays = (await holidaysBetween(agencyId, localDate(from, tz), localDate(to, tz))).filter((h) => h.closed);
   const schedules = await loadSchedules(agencyId, staffIds, tz);

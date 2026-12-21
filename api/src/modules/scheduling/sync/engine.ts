@@ -9,7 +9,7 @@ import { now } from '../../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../../lib/context.js';
 import { badRequest, notFound } from '../../../lib/errors.js';
 import { createRecord, deleteRecord, updateRecord } from '../../../platform/engine.js';
-import { ensurePersonalCalendar, requireCalendar } from '../access.js';
+import { ensurePersonalCalendar, neutralTitle, outsideDetailAllowed, publicBaseUrl, requireCalendar } from '../access.js';
 import { decryptSecret, encryptSecret, tokenKeyConfigured } from '../crypto.js';
 import { TABLE, type EventRow } from '../events.js';
 import { ensureSchedulingTables } from '../tables.js';
@@ -167,14 +167,18 @@ export function externalToLocal(e: ExternalEvent, tz: string): Record<string, un
   return out;
 }
 
-/** A SupportSync entry as what is sent out. Appointments leave without names or notes unless `details` is on. */
-export function localToExternal(row: EventRow, agencyTz: string, details: boolean, typeName?: string | null): ExternalEventInput {
+/** A SupportSync entry as what is sent out. Without `details` (the person's own choice, and only where the agency allows it)
+ *  an entry leaves as "Appointment" or "Busy" with its time and a link back that needs a sign-in: no member, program or
+ *  service name, no notes and no address. A private entry is always "Busy". */
+export function localToExternal(row: EventRow, agencyTz: string, details: boolean, link?: string | null): ExternalEventInput {
   const tz = row.time_zone || agencyTz;
   const appointment = row.kind === 'appointment';
-  const title = details || !appointment ? row.title : typeName ? `Appointment (${typeName})` : 'Appointment';
+  const isPrivate = row.visibility === 'private';
+  if (isPrivate) details = false;
+  const title = details ? row.title : isPrivate && !appointment ? 'Busy' : neutralTitle(row);
   const out: ExternalEventInput = {
-    status: row.status === 'requested' ? 'tentative' : 'confirmed', title, description: details ? String(row.description ?? '').replace(/<[^>]+>/g, '') || null : null,
-    location: details ? (row.address as string | null) ?? null : null, showAs: row.show_as === 'free' ? 'free' : 'busy', private: row.visibility === 'private' || (appointment && !details),
+    status: row.status === 'requested' ? 'tentative' : 'confirmed', title, description: details ? String(row.description ?? '').replace(/<[^>]+>/g, '') || null : link ? `Open in SupportSync (sign-in needed): ${link}` : null,
+    location: details ? (row.address as string | null) ?? null : null, showAs: row.show_as === 'free' ? 'free' : 'busy', private: isPrivate || (appointment && !details),
     start: row.all_day ? { date: localDate(row.start_at, tz) } : { dateTime: row.start_at.toISOString(), timeZone: tz },
     end: row.all_day ? { date: localDate(row.end_at, tz) } : { dateTime: row.end_at.toISOString(), timeZone: tz },
   };
@@ -278,8 +282,6 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
     const rows = await query<EventRow>(
       `select t.* from ${TABLE} t where t.agency_id = $1 and t.calendar_id = $2 and coalesce(t.external_source, '') not in ('ical') and (t.end_at > $3 or t.rrule is not null or t.updated_at > $3) order by (t.series_id is not null), t.start_at`,
       [agency.id, connection.calendar_id, new Date(now().getTime() - 30 * 86_400_000)]);
-    const typeIds = [...new Set(rows.map((r) => r.appointment_type_id).filter(Boolean))];
-    const typeNames = new Map((typeIds.length ? await query<{ id: string; name: string }>(`select id, name from o_appointment_type where id = any($1::uuid[])`, [typeIds]) : []).map((t) => [t.id, t.name]));
     for (const row of rows) {
       const known = linked.get(row.id);
       const gone = Boolean(row.deleted_at) || ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status);
@@ -291,7 +293,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
         if (known && row.updated_at <= known.synced_at) continue;
         // Entries that came from the outside calendar are only sent back when they were changed here.
         if (!known && row.external_source === adapter.provider) continue;
-        const body = localToExternal(row, agency.timezone, connection.push_details, row.appointment_type_id ? typeNames.get(row.appointment_type_id) : null);
+        const body = localToExternal(row, agency.timezone, connection.push_details && outsideDetailAllowed(agency), `${publicBaseUrl()}/calendar/day/${localDate(row.start_at, row.time_zone || agency.timezone)}`);
         if (row.series_id && row.original_start) {
           const series = linked.get(row.series_id);
           if (!series || adapter.provider !== 'google') { result.skipped++; continue; }
