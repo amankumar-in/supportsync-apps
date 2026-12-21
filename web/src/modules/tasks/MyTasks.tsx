@@ -4,7 +4,7 @@
 // menu to move it without dragging.
 import { CalendarOutlined, DeleteOutlined, DownOutlined, EditOutlined, LeftOutlined, MoreOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Empty, Input, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Dropdown, Empty, Input, Modal, Skeleton, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useState, type DragEvent } from 'react';
 import { api } from '../../lib/api';
@@ -81,7 +81,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen }: { layout: MyLayo
     let value = s.name;
     modal.confirm({
       title: 'Rename section', icon: null, okText: 'Rename',
-      content: <Input defaultValue={s.name} maxLength={80} autoFocus onChange={(e) => { value = e.target.value; }} aria-label="Section name" />,
+      content: <Input defaultValue={s.name} maxLength={80} autoFocus onChange={(e) => { value = e.target.value; }} onPressEnter={() => { void api(`/api/tasks/my/sections/${s.id}`, { method: 'PATCH', json: { name: value } }).then(actions.refresh); Modal.destroyAll(); }} aria-label="Section name" />,
       onOk: async () => { await api(`/api/tasks/my/sections/${s.id}`, { method: 'PATCH', json: { name: value } }); actions.refresh(); },
     });
   };
@@ -101,7 +101,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen }: { layout: MyLayo
     let value = '';
     modal.confirm({
       title: 'Add a section', icon: null, okText: 'Add',
-      content: <Input placeholder="For example: Waiting on the county" maxLength={80} autoFocus onChange={(e) => { value = e.target.value; }} aria-label="Section name" />,
+      content: <Input placeholder="For example: Waiting on the county" maxLength={80} autoFocus onChange={(e) => { value = e.target.value; }} onPressEnter={() => { if (value.trim()) { void api('/api/tasks/my/sections', { json: { name: value } }).then(actions.refresh); Modal.destroyAll(); } }} aria-label="Section name" />,
       onOk: async () => { await api('/api/tasks/my/sections', { json: { name: value } }); actions.refresh(); },
     });
   };
@@ -114,11 +114,25 @@ export function MyTasks({ layout, show, sort, openId, onOpen }: { layout: MyLayo
     ],
     onClick: ({ key }: { key: string }) => { if (key === 'rename') renameSection(s); else if (key === 'up') void moveSection(s, -1); else if (key === 'down') void moveSection(s, 1); else if (key === 'delete') deleteSection(s); },
   });
-  const moveMenu = (t: TaskRow, current: string) => (
-    <Dropdown trigger={['click']} menu={{ items: sections.filter((s) => s.id !== current).map((s) => ({ key: s.id, label: `Move to ${s.name}` })), onClick: ({ key }) => void place(t.id, key) }}>
-      <Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Move ${t.subject} to another section`} />
+  const moveMenu = (t: TaskRow, current: string) => {
+    const list = bySection.get(current) ?? [];
+    const at = list.findIndex((x) => x.id === t.id);
+    const shift = (dir: -1 | 1) => {
+      const other = list[at + dir];
+      if (!other) return;
+      // Above the one before it, or below the one after it.
+      const position = dir === -1 ? (list[at - 2] ? (list[at - 2]!._pos + other._pos) / 2 : other._pos - 1) : (list[at + 2] ? (other._pos + list[at + 2]!._pos) / 2 : other._pos + 1);
+      void api('/api/tasks/my/place', { json: { taskId: t.id, sectionId: current, position } }).then(actions.refresh);
+    };
+    return (
+    <Dropdown trigger={['click']} menu={{ items: [
+      ...(sort === 'manual' ? [{ key: 'up', label: 'Move up', disabled: at <= 0 }, { key: 'down', label: 'Move down', disabled: at < 0 || at >= list.length - 1 }, { type: 'divider' as const }] : []),
+      ...sections.filter((s) => s.id !== current).map((s) => ({ key: s.id, label: `Move to ${s.name}` })),
+    ], onClick: ({ key }) => (key === 'up' ? shift(-1) : key === 'down' ? shift(1) : void place(t.id, key)) }}>
+      <Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Move ${t.subject}`} />
     </Dropdown>
-  );
+    );
+  };
 
   if (layout === 'calendar') return <MonthCalendar tasks={(tasks.data?.records ?? []) as unknown as TaskRow[]} today={today} onOpen={onOpen} actions={actions} />;
 
@@ -194,8 +208,11 @@ function InlineAdd({ sectionId, section, today, onAdded }: { sectionId: string; 
     try {
       const due = parsed.due ?? (section.builtin === 'today' ? today : null);
       const created = await api<{ id: string }>('/api/o/task', { json: { subject: parsed.subject, due_date: due, due_time: parsed.time, priority: parsed.priority ?? 'normal', assignee_id: parsed.assigneeId ?? meta.user.id, labels: parsed.labels.length ? parsed.labels : undefined, recurrence: parsed.recurrence, status: 'open', type: 'to_do' } });
-      if (!parsed.assigneeId || parsed.assigneeId === meta.user.id) await api('/api/tasks/my/place', { json: { taskId: created.id, sectionId } });
+      const mine = !parsed.assigneeId || parsed.assigneeId === meta.user.id;
+      if (mine) await api('/api/tasks/my/place', { json: { taskId: created.id, sectionId } });
       setText(''); onAdded();
+      const person = meta.people.find((p) => p.id === parsed.assigneeId)?.name;
+      void message.success(mine ? `Added to ${section.name}${due ? `, due ${dayjs(due).format('ddd, MMM D')}` : ''}` : `Given to ${person ?? 'them'}${due ? `, due ${dayjs(due).format('ddd, MMM D')}` : ''}. It is in their tasks, not yours.`);
     } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not add.'); } finally { setBusy(false); }
   };
   return (

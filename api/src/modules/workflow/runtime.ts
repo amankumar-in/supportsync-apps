@@ -436,7 +436,7 @@ export class Run {
     try {
       const task = await getRecord(this.ctx, 'task', row.task_id, { system: true });
       if (['done', 'cancelled'].includes(String(task.status))) return;
-      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled' }, { system: true });
+      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled', cancel_reason: 'The workflow step it stood for was cancelled or skipped' }, { system: true });
       else if (actor.ctx) await updateRecord(actor.ctx, 'task', row.task_id, { status: 'done' }, { system: true });
       // The software itself finished the step: the task closes with no person named as having done it.
       else await updateRecord(this.ctx, 'task', row.task_id, { status: 'done', completed_at: now().toISOString() }, { system: true, skipHooks: true });

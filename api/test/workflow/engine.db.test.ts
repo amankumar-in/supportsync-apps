@@ -146,7 +146,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await settle();
     expect((await steps(instance.id)).get('b_pof')!.owner_id).toBe(careManager.user.id);
     // Cancelling a task skips its step with the reason on record, and the workflow moves on.
-    await engine.updateRecord(careManager, 'task', pof.task_id!, { status: 'cancelled' }, { system: true });
+    await engine.updateRecord(careManager, 'task', pof.task_id!, { status: 'cancelled', cancel_reason: 'ZZTEST no longer needed' }, { system: true });
     await settle();
     rows = await steps(instance.id);
     expect(rows.get('b_pof')!.status).toBe('skipped');

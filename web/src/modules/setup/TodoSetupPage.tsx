@@ -3,9 +3,9 @@
 // shown on every task row; some can require a member), Templates, Subjects, and team Queues.
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Input, Result, Select, Skeleton, Switch, Table, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Form, Input, Modal, Result, Select, Skeleton, Switch, Table, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { ObjectListPage } from '../../platform/ObjectListPage';
@@ -18,6 +18,8 @@ const keyOf = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '_')
 
 export function TodoSetupPage() {
   const { can } = useMeta();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') ?? 'statuses';
   if (!can('setup.customize')) return <div className="ss-page"><Result status="403" title="To Do setup is for administrators" /></div>;
   return (
     <div className="ss-page">
@@ -27,12 +29,12 @@ export function TodoSetupPage() {
           <Typography.Text type="secondary">Your agency’s task statuses, categories, templates, subjects and team queues.</Typography.Text>
         </div>
       </header>
-      <Tabs items={[
+      <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} items={[
         { key: 'statuses', label: 'Statuses', children: <StatusesTab /> },
         { key: 'categories', label: 'Categories', children: <CategoriesTab /> },
         { key: 'templates', label: 'Templates', children: <ObjectListPage object="task_template" embedded /> },
         { key: 'subjects', label: 'Subjects', children: <SubjectsTab /> },
-        { key: 'queues', label: 'Team queues', children: <ObjectListPage object="task_queue" embedded /> },
+        { key: 'queues', label: 'Team queues', children: <QueuesTab /> },
       ]} />
     </div>
   );
@@ -105,6 +107,51 @@ function SubjectsTab() {
     <Card extra={<Link to="/setup/lists?list=task_subject">Edit the list</Link>}>
       <Typography.Paragraph type="secondary">Standard task titles people pick from when they create a task, so the same work is named the same way.</Typography.Paragraph>
       <ul className="todo-subjects">{options.map((o) => <li key={o.value}>{o.label}</li>)}</ul>
+    </Card>
+  );
+}
+
+interface QueueRow { id: string; name: string; description: string | null; member_ids: string[] | null; active: boolean | null }
+
+/** Team queues: a name, who works from it, and whether it is in use. Members see the queue's tasks and can take them. */
+function QueuesTab() {
+  const { meta, personName } = useMeta();
+  const { message } = App.useApp();
+  const queues = useQuery({ queryKey: ['records', 'task_queue', 'setup'], queryFn: () => api<{ records: QueueRow[] }>('/api/o/task_queue/query', { json: { sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 } }) });
+  const counts = useQuery({ queryKey: ['tasks', 'queues'], queryFn: () => api<{ queues: Array<{ id: string; open: number }> }>('/api/tasks/queues') });
+  const [editing, setEditing] = useState<Partial<QueueRow> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.title ? `${p.name} · ${p.title}` : p.name }));
+  const save = async () => {
+    if (!editing?.name?.trim()) { void message.error('Give the queue a name.'); return; }
+    setSaving(true);
+    const body = { name: editing.name.trim(), description: editing.description?.trim() || null, member_ids: editing.member_ids ?? [], active: editing.active !== false };
+    try {
+      if (editing.id) await api(`/api/o/task_queue/${editing.id}`, { method: 'PATCH', json: body }); else await api('/api/o/task_queue', { json: body });
+      setEditing(null); await queues.refetch(); void counts.refetch(); void message.success('Queue saved');
+    } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(false); }
+  };
+  if (queues.isPending) return <Skeleton active />;
+  return (
+    <Card extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ member_ids: [], active: true })}>New queue</Button>}>
+      <Typography.Paragraph type="secondary">A queue holds tasks for a team until one of its members takes it. Members see its tasks in Tasks › Team queues; supervisors see every queue.</Typography.Paragraph>
+      <Table rowKey="id" dataSource={queues.data?.records ?? []} pagination={false} size="small" locale={{ emptyText: 'No queues yet.' }}
+        onRow={(r) => ({ onClick: () => setEditing({ ...r }), className: 'tk-clickable' })}
+        columns={[
+          { title: 'Queue', key: 'n', render: (_, r) => <span>{r.name}{r.description ? <Typography.Text type="secondary"> · {r.description}</Typography.Text> : null}</span> },
+          { title: 'Members', key: 'm', render: (_, r) => ((r.member_ids ?? []).length ? (r.member_ids ?? []).map((id) => personName(id)).join(', ') : <Typography.Text type="warning">No members yet</Typography.Text>) },
+          { title: 'Waiting', key: 'w', width: 90, render: (_, r) => counts.data?.queues.find((q) => q.id === r.id)?.open ?? 0 },
+          { title: 'In use', key: 'a', width: 80, render: (_, r) => (r.active === false ? 'No' : 'Yes') },
+          { title: '', key: 'e', width: 70, render: (_, r) => <Button size="small" onClick={(e) => { e.stopPropagation(); setEditing({ ...r }); }}>Edit</Button> },
+        ]} />
+      <Modal open={Boolean(editing)} title={editing?.id ? 'Edit queue' : 'New queue'} okText="Save" confirmLoading={saving} onOk={() => void save()} onCancel={() => setEditing(null)} destroyOnHidden>
+        <Form layout="vertical">
+          <Form.Item label="Name" required><Input autoFocus value={editing?.name ?? ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} maxLength={80} placeholder="For example: Intake queue" /></Form.Item>
+          <Form.Item label="Members" extra="They see the queue’s tasks and can take them."><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} value={editing?.member_ids ?? []} onChange={(v) => setEditing({ ...editing, member_ids: v })} options={people} placeholder="Choose people" aria-label="Members" /></Form.Item>
+          <Form.Item label="What goes here"><Input.TextArea value={editing?.description ?? ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} maxLength={500} autoSize={{ minRows: 2 }} /></Form.Item>
+          <Form.Item label="In use"><Switch checked={editing?.active !== false} onChange={(v) => setEditing({ ...editing, active: v })} aria-label="In use" /></Form.Item>
+        </Form>
+      </Modal>
     </Card>
   );
 }

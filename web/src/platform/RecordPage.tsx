@@ -2,7 +2,7 @@ import { ArrowLeftOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutl
 import { useQuery } from '@tanstack/react-query';
 import { App, Badge, Breadcrumb, Button, Card, Col, Collapse, Descriptions, Dropdown, Empty, Result, Row, Skeleton, Steps, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { Fragment, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
@@ -128,7 +128,14 @@ function Details({ def, record }: { def: ObjectDef; record: RecordRow }) {
 
 export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode }>; actions?: ReactNode; banner?: ReactNode }
 
-export function RecordPage({ object: objectProp, extras }: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
+export function RecordPage(props: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
+  const params = useParams();
+  // A task has one screen: its panel in Tasks (Asana's single task pane), not a record page.
+  if ((props.object ?? params.object) === 'task' && params.id) return <Navigate to={`/tasks?task=${params.id}`} replace />;
+  return <RecordPageInner {...props} />;
+}
+
+function RecordPageInner({ object: objectProp, extras }: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
   const params = useParams();
   const object = objectProp ?? params.object!;
   const id = params.id!;

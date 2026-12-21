@@ -2,7 +2,7 @@
 // tasks, in sections), the team queues I belong to with their counts (Salesforce queues; counts beside names as in
 // Epic In Basket folders), Unassigned for supervisors, and Workload for supervisors (Asana Workload). Recently deleted
 // sits apart at the bottom (TASK-023). Completing a workflow task moves its workflow on.
-import { AppstoreOutlined, CalendarOutlined, ReloadOutlined, UnorderedListOutlined, UserAddOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, CalendarOutlined, PlusOutlined, ReloadOutlined, UnorderedListOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Dropdown, Empty, Segmented, Select, Skeleton, Space, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
@@ -12,6 +12,7 @@ import { useMeta } from '../../lib/meta';
 import { listRecords } from '../../lib/records';
 import { MyTasks, type MyLayout, type MyShow, type MySort } from './MyTasks';
 import { Deleted, Workload } from './TaskExtras';
+import { TaskCreate } from './TaskCreate';
 import { TaskDrawer } from './TaskDrawer';
 import { TaskRowView, useTaskActions } from './TaskRowView';
 import { compareTasks, todayIso, type TaskRow } from './taskUtils';
@@ -32,6 +33,7 @@ export function TasksPage() {
   const sort = (['due', 'priority', 'alpha'].includes(params.get('sort') ?? '') ? params.get('sort') : 'manual') as MySort;
   const set = (patch: Record<string, string | null>) => { const n = new URLSearchParams(params); for (const [k, v] of Object.entries(patch)) { if (v === null) n.delete(k); else n.set(k, v); } setParams(n, { replace: true }); };
   const open = (id: string | null) => set({ task: id });
+  const [creating, setCreating] = useState(false);
   const actions = useTaskActions((id) => open(id));
   const queues = useQuery({ queryKey: ['tasks', 'queues'], queryFn: () => api<Queues>('/api/tasks/queues'), refetchInterval: 60_000 });
   const myCount = useQuery({ queryKey: ['records', 'task', 'my-count'], queryFn: () => listRecords('task', { filters: [{ field: 'assignee_id', op: 'eq', value: meta.user.id }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], pageSize: 1 }) });
@@ -65,6 +67,7 @@ export function TasksPage() {
                 options={[{ value: 'manual', label: 'Sort: my order' }, { value: 'due', label: 'Sort: due date' }, { value: 'priority', label: 'Sort: priority' }, { value: 'alpha', label: 'Sort: A to Z' }]} />}
             </>
           )}
+          {can('task.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New task</Button>}
           <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={actions.refresh} /></Tooltip>
         </Space>
       </header>
@@ -109,7 +112,8 @@ export function TasksPage() {
         </section>
       </div>
       <TaskDrawer taskId={openId} onClose={() => open(null)} onChanged={actions.refresh} onOpenTask={(id) => open(id)}
-        onDeleted={(t) => actions.undoable('Task deleted', () => void actions.restore([t.id]))} />
+        onDeleted={(t) => { actions.refresh(); actions.undoable('Task deleted', () => void actions.restore([t.id])); }} />
+      <TaskCreate open={creating} onClose={() => setCreating(false)} onCreated={(id) => { actions.refresh(); open(id); }} queueId={view === 'queue' ? queueId : null} />
     </div>
   );
 }

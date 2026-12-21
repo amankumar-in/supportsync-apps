@@ -75,7 +75,10 @@ export async function myBoard(ctx: Ctx, input: { show: 'incomplete' | 'completed
     let section = placed ?? byKey.get(byDate(r.due, r.start, today) ?? 'later')!;
     // Like Asana, a task moves up when its day comes: to Upcoming once it is 7 days out, to Today once it is 1 day out.
     // Only a threshold reached after the task was put where it is moves it, so a task someone just placed stays put.
-    if (placed?.builtin && placed.builtin !== 'today' && r.placed_on) {
+    // Overdue work is always in Today unless the person filed it in a section of their own.
+    const first = [r.due, r.start].filter(Boolean).sort()[0] ?? null;
+    if ((!placed || placed.builtin) && first && first < today) section = byKey.get('today')!;
+    else if (placed?.builtin && placed.builtin !== 'today' && r.placed_on) {
       const d = [r.due, r.start].filter(Boolean).sort()[0] ?? null;
       if (d) {
         const todayFrom = addDays(d, -1); const upcomingFrom = addDays(d, -7);

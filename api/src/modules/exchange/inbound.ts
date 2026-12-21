@@ -143,7 +143,7 @@ export async function setScope(ctx: Ctx, fileId: string, scope: 'full' | 'additi
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { scope, changes, counts }, { system: true, reason: 'What the file covers was corrected' });
   if (scope === 'additions') {
     const [link] = await query<{ record_id: string }>(`select record_id from exchange_record_link where agency_id = $1 and link_key = $2`, [ctx.agency.id, `MIF-dropped:${fileId}`]);
-    if (link) await updateRecord(ctx, 'task', link.record_id, { status: 'cancelled' }, { system: true, reason: 'The file lists only additions, so nobody left' }).catch(() => undefined);
+    if (link) await updateRecord(ctx, 'task', link.record_id, { status: 'cancelled', cancel_reason: 'The file lists only additions, so nobody left' }, { system: true, reason: 'The file lists only additions, so nobody left' }).catch(() => undefined);
   } else if (file.status === 'applied' && dropped.length) {
     const a = await applyContext(ctx, file);
     await task(a, `MIF-dropped:${fileId}`, {

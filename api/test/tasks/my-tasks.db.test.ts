@@ -103,6 +103,20 @@ describe.skipIf(!url)('my tasks, queues and To Do setup', () => {
     expect((await my.takeTasks(admin, [task.id])).skipped[0]!.reason).toMatch(/already/);
   });
 
+  it('cancelling needs a reason; a task created in a queue waits there unassigned; overdue work sits in Today', async () => {
+    const t = await engine.createRecord(ana, 'task', { subject: 'Zztest to cancel', assignee_id: ana.user.id });
+    await expect(engine.updateRecord(ana, 'task', t.id, { status: 'cancelled' })).rejects.toThrow(/why the task is cancelled/);
+    expect(await engine.updateRecord(ana, 'task', t.id, { status: 'cancelled', cancel_reason: 'Done at the clinic' })).toMatchObject({ status: 'cancelled', cancel_reason: 'Done at the clinic' });
+    const queue = await engine.createRecord(admin, 'task_queue', { name: 'Zztest second queue', member_ids: [ana.user.id] }, { system: true });
+    const queued = await engine.createRecord(ana, 'task', { subject: 'Zztest for the team', assignee_id: ana.user.id, queue_id: queue.id });
+    expect(queued.assignee_id).toBeNull();
+    const board = await my.myBoard(ana, { show: 'incomplete' });
+    const later = board.sections.find((x) => x.builtin === 'later')!;
+    const late = await engine.createRecord(ana, 'task', { subject: 'Zztest overdue', assignee_id: ana.user.id, due_date: '2027-02-20' });
+    await my.placeTask(ana, { taskId: late.id, sectionId: later.id });
+    expect(await sectionOf(ana, late.id)).toBe('Today');
+  });
+
   it('To Do setup: an agency status sets its fixed status; a category can require a member', async () => {
     await my.saveTodoSettings(admin, { statuses: [{ key: 'waiting_county', label: 'Waiting for the county', category: 'waiting', active: true }], memberRequired: ['call'] });
     const fresh = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [admin.agency.id]);
