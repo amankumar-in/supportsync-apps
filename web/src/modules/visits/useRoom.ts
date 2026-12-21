@@ -12,9 +12,11 @@ export interface ChatLine { id: number; from: string; name: string; text: string
 export interface Reaction { id: number; from: string; kind: string }
 /** One line on the shared whiteboard. Points are x, y pairs as fractions of the board (0 to 1). */
 export interface BoardStroke { id: string; by: string; color: string; width: number; points: number[] }
+/** Breakout rooms as this person sees them: their own room, and (for a host) every room with who is in it. */
+export interface BreakoutState { active: boolean; mine: { id: string; name: string } | null; rooms?: Array<{ id: string; name: string; seats: Array<{ id: string; name: string; host: boolean }> }> }
 export interface BoardState { open: boolean; everyone: boolean; strokes: BoardStroke[] }
 export type RoomStatus = 'connecting' | 'waiting' | 'in' | 'removed' | 'ended' | 'left' | 'invalid';
-export interface Notice { id: number; kind: 'asked_mute' | 'asked_stop' | 'audio_only_self' | 'audio_only_peer' | 'error' | 'reconnected'; name?: string; text?: string }
+export interface Notice { id: number; kind: 'asked_mute' | 'asked_stop' | 'audio_only_self' | 'audio_only_peer' | 'error' | 'reconnected' | 'info'; name?: string; text?: string }
 
 interface PeerInfo { id: string; name: string; role: Role; guestRole: string | null; mic: boolean; cam: boolean; sharing: boolean; hand: number | null; audioOnly: boolean; quality: Quality | null }
 const asPeer = (raw: Record<string, unknown>): PeerInfo => ({
@@ -36,6 +38,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   const [staffMessages, setStaffMessages] = useState<Array<{ id: number; from: string; text: string }>>([]);
   const [spotlight, setSpotlight] = useState<string | null>(null);
   const [board, setBoard] = useState<BoardState>({ open: false, everyone: false, strokes: [] });
+  const [breakout, setBreakout] = useState<BreakoutState>({ active: false, mine: null });
   const [locked, setLocked] = useState(false);
   const [hand, setHand] = useState(false);
   const [screen, setScreen] = useState<MediaStream | null>(null);
@@ -115,6 +118,9 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         }
         case 'reaction': { const id = ++seq.current; setReactions((all) => [...all, { id, from: String(msg.from), kind: String(msg.kind) }]); window.setTimeout(() => setReactions((all) => all.filter((r) => r.id !== id)), 4000); return; }
         case 'spotlight': setSpotlight((msg.id as string | null) ?? null); return;
+        case 'breakout': setBreakout({ active: msg.active === true, mine: (msg.mine as BreakoutState['mine']) ?? null, rooms: msg.rooms as BreakoutState['rooms'] }); return;
+        case 'host_note': note({ kind: 'info', text: `${String(msg.from ?? 'The host')}: ${String(msg.text ?? '')}` }); return;
+        case 'breakout_help': note({ kind: 'info', text: `${String(msg.name ?? 'Someone')} in ${String(msg.room ?? 'a room')} is asking you to come.` }); return;
         case 'board': setBoard((b) => ({ ...b, open: msg.open === true, everyone: msg.everyone === true })); return;
         case 'board_stroke': setBoard((b) => ({ ...b, strokes: [...b.strokes.filter((x) => x.id !== (msg.stroke as BoardStroke).id), msg.stroke as BoardStroke] })); return;
         case 'board_remove': setBoard((b) => ({ ...b, strokes: b.strokes.filter((x) => x.id !== msg.id) })); return;
@@ -176,6 +182,11 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
     messageWaiting: (seat: string, text: string) => send({ t: 'waiting_message', seat, text }),
     hostMute: (seat: string) => send({ t: 'host_mute', seat }), hostStopVideo: (seat: string) => send({ t: 'host_stop_video', seat }),
     rename: (seat: string, name: string) => send({ t: 'rename', seat, name }), cohost: (seat: string) => send({ t: 'cohost', seat }),
+    breakoutStart: (rooms: Array<{ name: string; seats: string[] }>) => send({ t: 'breakout_start', rooms }),
+    breakoutMove: (seat: string, room: string) => send({ t: 'breakout_move', seat, room }),
+    breakoutSay: (text: string) => send({ t: 'breakout_broadcast', text }),
+    breakoutHelp: () => send({ t: 'breakout_help' }),
+    breakoutEnd: () => send({ t: 'breakout_end' }),
     // The whiteboard: a line shows at once for the person drawing it and is sent to everyone else.
     boardStroke: (stroke: BoardStroke) => { setBoard((b) => ({ ...b, strokes: [...b.strokes, stroke] })); send({ t: 'board_stroke', stroke }); },
     boardUndo: () => send({ t: 'board_undo' }),
@@ -189,6 +200,6 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   }), [send, shareScreen, stopShare]);
 
   const withMedia: RoomPeer[] = peers.map((p) => ({ ...p, media: streams[p.id] ?? null }));
-  return { board, status, link, me, peers: withMedia, waiting, chat, unread, waitingMessage, staffMessages, spotlight, locked, hand, screen, audioOnly, quality, notices, reactions, capacity, actions };
+  return { board, breakout, status, link, me, peers: withMedia, waiting, chat, unread, waitingMessage, staffMessages, spotlight, locked, hand, screen, audioOnly, quality, notices, reactions, capacity, actions };
 }
 export type Room = ReturnType<typeof useRoom>;

@@ -103,6 +103,21 @@ const afterMember = [await ink(s), await ink(m)];
 console.log('whiteboard: host line seen by both:', afterHost[0] > 0 && afterHost[1] > 0, '| member blocked until allowed:', blocked, '| member line seen by host:', afterMember[0] > afterHost[0]);
 await s.screenshot({ path: 'shots/_visit_board_staff.png' }); await m.screenshot({ path: 'shots/_visit_board_member.png' });
 await s.getByRole('button', { name: 'Close the whiteboard' }).click(); await m.locator('.vv-board-canvas').waitFor({ state: 'detached', timeout: 8000 }); console.log('whiteboard closed for both: true');
+// Breakout rooms: the member goes to Room 1 alone; neither side sees the other; the member asks for the host; the host goes; everyone comes back.
+const others = (p) => p.locator('.vv-tile:not(.vv-self)').count();
+await s.getByRole('button', { name: 'More' }).click(); await s.getByRole('menuitem', { name: 'Breakout rooms' }).click();
+await s.getByLabel('Room for Zed R.').click({ force: true }); await s.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: 'Room 1' }).click();
+await s.getByRole('button', { name: 'Open the rooms' }).click();
+await m.getByText(/You are in Room 1/).waitFor({ timeout: 8000 }); await s.waitForTimeout(1200);
+console.log('breakout: apart, staff sees', await others(s), 'others and member sees', await others(m));
+await m.getByRole('button', { name: 'Ask the host to come' }).click(); await s.getByText(/Zed R\. in Room 1 is asking you to come/).waitFor({ timeout: 8000 }); console.log('breakout: the request reached the host: true');
+await s.locator('.vv-breakout-room', { hasText: 'Room 1' }).getByRole('button', { name: 'Go to this room' }).click();
+console.log('breakout: host joined the room, pictures both ways:', (await Promise.all([playing(s), playing(m)])).join(' '));
+await s.getByPlaceholder('Say something to every room').fill('Two more minutes.'); await s.getByRole('button', { name: 'Send' }).last().click(); await m.getByText(/Two more minutes/).waitFor({ timeout: 8000 }); console.log('breakout: the message to every room arrived: true');
+await s.screenshot({ path: 'shots/_visit_breakout_staff.png' }); await m.screenshot({ path: 'shots/_visit_breakout_member.png' });
+await s.getByRole('button', { name: 'Bring everyone back' }).click(); await m.getByText(/You are in Room 1/).waitFor({ state: 'detached', timeout: 8000 });
+console.log('breakout: everyone back, pictures both ways:', (await Promise.all([playing(s), playing(m)])).join(' '));
+await s.getByRole('button', { name: 'Close panel' }).click().catch(() => undefined);
 // Start-of-visit checks beside the picture.
 await s.getByRole('button', { name: 'Start-of-visit checks' }).click();
 await s.getByLabel('Where the member is').fill('At home in Santa Maria'); await s.locator('.vv-panel').getByRole('button', { name: 'Confirm' }).nth(1).click();

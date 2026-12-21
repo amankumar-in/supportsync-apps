@@ -165,3 +165,12 @@
 .vv-board-dot0 { width: 4px; height: 4px; } .vv-board-dot1 { width: 8px; height: 8px; } .vv-board-dot2 { width: 12px; height: 12px; }
 .vv-board-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--ant-color-text); }
 .vv-board-bar { color: var(--ant-color-text); }
+
+/* Breakout rooms panel. */
+.vv-breakout { display: grid; gap: 8px; }
+.vv-breakout-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vv-breakout-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vv-breakout-select.ant-select { width: 150px; flex: none; }
+.vv-breakout-head { margin-top: 6px; }
+.vv-breakout-room { border-top: 1px solid var(--ant-color-border-secondary); padding-top: 8px; display: grid; gap: 4px; }
+.vv-breakout-say { display: flex; margin-top: 6px; }

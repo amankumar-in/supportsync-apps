@@ -6,10 +6,11 @@
 import {
   AppstoreOutlined, AudioMutedOutlined, AudioOutlined, CheckOutlined, CloseOutlined, CompressOutlined, DesktopOutlined, EllipsisOutlined, ExpandOutlined, EyeInvisibleOutlined, EyeOutlined,
   HeartOutlined, LikeOutlined, MessageOutlined, PhoneOutlined, PushpinFilled, PushpinOutlined, SettingOutlined, SmileOutlined, SwitcherOutlined, TeamOutlined, UserOutlined, VideoCameraAddOutlined,
-  VideoCameraOutlined, WifiOutlined, EditOutlined,
+  VideoCameraOutlined, WifiOutlined, EditOutlined, ApartmentOutlined,
 } from '@ant-design/icons';
 import { Alert, App, Badge, Button, Dropdown, Input, Popover, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
 import { Whiteboard } from './Whiteboard';
+import { Breakouts } from './Breakouts';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatClock } from '../../lib/format';
 import type { LocalMedia } from './devices';
@@ -19,7 +20,7 @@ import type { Room, RoomPeer } from './useRoom';
 
 export interface SideTab { key: string; label: string; icon: ReactNode; badge?: number; content: ReactNode; /** Also gets a button in the control row. The rest are reached from the panel's own tabs. */ inBar?: boolean }
 interface Props {
-  room: Room; media: LocalMedia; t: VisitStrings; features: { chat: boolean; screenShare: boolean; reactions: boolean; whiteboard?: boolean };
+  room: Room; media: LocalMedia; t: VisitStrings; features: { chat: boolean; screenShare: boolean; reactions: boolean; whiteboard?: boolean; breakouts?: boolean };
   /** Staff are reminded to share one window before a screen share starts. */
   staff?: boolean; tabs?: SideTab[]; header?: ReactNode; quickReplies?: string[];
   /** Shown when this device cannot reach another person's device at all: the documented fallback. */
@@ -231,6 +232,7 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
     { key: 'people', label: t.people, icon: <TeamOutlined />, badge: host ? room.waiting.length : 0, content: people, inBar: true },
     ...(features.chat ? [{ key: 'chat', label: t.chat, icon: <MessageOutlined />, badge: room.unread, content: chat, inBar: true }] : []),
     ...tabs,
+    ...(host && features.breakouts !== false ? [{ key: 'breakout', label: 'Breakout rooms', icon: <ApartmentOutlined />, content: <Breakouts room={room} />, inBar: false }] : []),
   ];
   const open = allTabs.find((x) => x.key === panel);
 
@@ -244,6 +246,8 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
         <div className="vv-notices" aria-live="assertive">
           {room.link === 'reconnecting' && <Alert type="warning" showIcon title={t.reconnecting} />}
           {room.audioOnly && <Alert type="warning" showIcon title={t.audioOnly} description={t.audioOnlyWhy} action={<Button size="small" onClick={() => media.setCam(true)}>{t.startVideo}</Button>} />}
+          {room.breakout.active && !host && <Alert type="info" showIcon title={`${t.inRoom} ${room.breakout.mine?.name ?? ''}`} description={t.inRoomWhy} action={<Button size="small" onClick={() => { actions.breakoutHelp(); void message.success(t.askedHost); }}>{t.askHost}</Button>} />}
+          {room.breakout.active && host && <Alert type="info" showIcon title={`Breakout rooms are open. You are in ${room.breakout.mine?.name ?? 'the main room'}.`} action={<Button size="small" onClick={() => setPanel('breakout')}>Manage rooms</Button>} />}
           {room.screen && <Alert type="info" showIcon title={t.sharing} action={<Button size="small" onClick={() => actions.stopShare()}>{t.stopShare}</Button>} />}
           {room.notices.map((n) => (
             <Alert key={n.id} closable onClose={() => actions.dismiss(n.id)} showIcon type={n.kind === 'error' ? 'error' : n.kind === 'reconnected' ? 'success' : 'info'}

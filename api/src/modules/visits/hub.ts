@@ -19,7 +19,12 @@ interface Conn { seat: SeatRow; socket: WebSocket; live: Live; alive: boolean }
 interface Stroke { id: string; by: string; color: string; width: number; points: number[] }
 /** The whiteboard lives only while the room does: it is never written to the database or the visit log. */
 interface Board { open: boolean; everyone: boolean; strokes: Stroke[] }
-interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board }
+/** Breakout rooms: the people of one visit split into smaller rooms. Someone with no place is in the main room. */
+interface Breakout { active: boolean; rooms: Array<{ id: string; name: string }>; place: Map<string, string> }
+interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board; breakout: Breakout }
+const MAIN = 'main';
+const groupOf = (room: Room, seatId: string) => (room.breakout.active ? room.breakout.place.get(seatId) ?? MAIN : MAIN);
+const together = (room: Room, a: string, b: string) => groupOf(room, a) === groupOf(room, b);
 const BOARD_COLORS = ['#1f2937', '#1d4ed8', '#b91c1c', '#15803d', '#b45309', '#7e22ce'];
 const MAX_STROKES = 1500;
 function readStroke(raw: unknown, by: string): Stroke | null {
@@ -40,6 +45,31 @@ const waitingList = (room: Room) => [...room.conns.values()].filter((c) => c.sea
 /** Only hosts learn who is waiting. People waiting never learn of each other. */
 const tellHosts = (room: Room) => { const list = waitingList(room); for (const c of admitted(room)) if (isHost(c.seat)) send(c, { t: 'waiting', list }); };
 const broadcast = (room: Room, message: Record<string, unknown>, except?: string) => { for (const c of admitted(room)) if (c.seat.id !== except) send(c, message); };
+/** To the people who can see and hear this person: everyone, or their breakout room. */
+const broadcastNear = (room: Room, from: Conn, message: Record<string, unknown>, includeSelf = true) => { for (const c of admitted(room)) if ((includeSelf || c.seat.id !== from.seat.id) && together(room, c.seat.id, from.seat.id)) send(c, message); };
+/** What each person is told about breakout rooms: hosts see every room and who is in it; everyone else sees only their own. */
+function tellBreakout(room: Room): void {
+  const b = room.breakout;
+  for (const c of admitted(room)) {
+    const mine = groupOf(room, c.seat.id);
+    const name = mine === MAIN ? 'Main room' : b.rooms.find((r) => r.id === mine)?.name ?? 'Room';
+    send(c, { t: 'breakout', active: b.active, mine: b.active ? { id: mine, name } : null,
+      rooms: b.active && isHost(c.seat) ? [{ id: MAIN, name: 'Main room' }, ...b.rooms].map((r) => ({ ...r, seats: admitted(room).filter((x) => groupOf(room, x.seat.id) === r.id).map((x) => ({ id: x.seat.id, name: x.seat.name, host: isHost(x.seat) })) })) : undefined });
+  }
+}
+/** Applies a change to who is in which room, then connects and disconnects exactly the pairs it affects. */
+function regroup(room: Room, change: () => void): void {
+  const before = new Map(admitted(room).map((c) => [c.seat.id, groupOf(room, c.seat.id)]));
+  change();
+  const list = admitted(room);
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    const a = list[i]!; const b = list[j]!;
+    const was = before.get(a.seat.id) === before.get(b.seat.id); const now = together(room, a.seat.id, b.seat.id);
+    if (was && !now) { send(a, { t: 'peer_left', id: b.seat.id }); send(b, { t: 'peer_left', id: a.seat.id }); }
+    if (!was && now) { send(a, { t: 'peer_joined', peer: peerOf(b) }); send(b, { t: 'peer_joined', peer: peerOf(a) }); }
+  }
+  tellBreakout(room);
+}
 
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max) : '');
 
@@ -51,7 +81,7 @@ function welcome(room: Room, conn: Conn, visit: VisitRow, waitingMessage: string
   const inRoom = conn.seat.state === 'admitted';
   send(conn, {
     t: 'welcome', you: { id: conn.seat.id, name: conn.seat.name, role: conn.seat.role, guestRole: conn.seat.guest_role }, state: conn.seat.state, locked: visit.locked, modality: visit.modality,
-    peers: inRoom ? admitted(room).filter((c) => c.seat.id !== conn.seat.id).map(peerOf) : [], spotlight: inRoom ? room.spotlight : null,
+    peers: inRoom ? admitted(room).filter((c) => c.seat.id !== conn.seat.id && together(room, c.seat.id, conn.seat.id)).map(peerOf) : [], spotlight: inRoom ? room.spotlight : null,
     waiting: inRoom && isHost(conn.seat) ? waitingList(room) : undefined, waitingMessage: inRoom ? undefined : waitingMessage,
     topology: mediaProvider().topology, maxParticipants: mediaProvider().maxParticipants,
     board: inRoom ? room.board : undefined,
@@ -78,7 +108,7 @@ export function attach(socket: WebSocket, ticket: string): void {
     if (visit.status === 'ended') { socket.send(JSON.stringify({ t: 'ended' })); socket.close(); return; }
     const agency = await agencyOf(visit.agency_id);
     const settings = visitSettings(agency ?? { settings: {} });
-    room = rooms.get(visit.id) ?? { visitId: visit.id, agencyId: visit.agency_id, conns: new Map(), spotlight: null, hands: 0, board: { open: false, everyone: false, strokes: [] } };
+    room = rooms.get(visit.id) ?? { visitId: visit.id, agencyId: visit.agency_id, conns: new Map(), spotlight: null, hands: 0, board: { open: false, everyone: false, strokes: [] }, breakout: { active: false, rooms: [], place: new Map() } };
     rooms.set(visit.id, room);
     const earlier = room.conns.get(seat.id);
     if (earlier) { earlier.socket.removeAllListeners('close'); try { earlier.socket.close(); } catch { /* already closed */ } }
@@ -89,7 +119,8 @@ export function attach(socket: WebSocket, ticket: string): void {
     room.conns.set(seat.id, conn);
     welcome(room, conn, visit, settings.waitingMessage[seat.language === 'es' ? 'es' : 'en']);
     if (seat.state === 'admitted') {
-      broadcast(room, { t: 'peer_joined', peer: peerOf(conn) }, seat.id);
+      broadcastNear(room, conn, { t: 'peer_joined', peer: peerOf(conn) }, false);
+      if (room.breakout.active) tellBreakout(room);
       if (!earlier) await writeLog(visit, { kind: returning ? 'rejoined' : 'joined', seat });
     } else {
       tellHosts(room);
@@ -114,6 +145,7 @@ async function depart(room: Room, conn: Conn, chose: boolean): Promise<void> {
   const visit = await refreshVisit(room.visitId);
   if (conn.seat.state === 'admitted') {
     broadcast(room, { t: 'peer_left', id: conn.seat.id });
+    if (room.breakout.active) tellBreakout(room);
     if (room.spotlight === conn.seat.id) { room.spotlight = null; broadcast(room, { t: 'spotlight', id: null }); }
     await touchSeat(conn.seat.id, { state: 'left', left: true });
     if (visit) await writeLog(visit, { kind: chose ? 'left' : 'disconnected', seat: conn.seat });
@@ -140,7 +172,7 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
   switch (kind) {
     case 'signal': {
       const to = typeof m.to === 'string' ? room.conns.get(m.to) : undefined;
-      if (to && to.seat.state === 'admitted') send(to, { t: 'signal', from: conn.seat.id, data: m.data });
+      if (to && to.seat.state === 'admitted' && together(room, to.seat.id, conn.seat.id)) send(to, { t: 'signal', from: conn.seat.id, data: m.data });
       return;
     }
     case 'state': {
@@ -158,7 +190,14 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
     }
     case 'chat': {
       const message = text(m.text, 2000);
-      if (message) broadcast(room, { t: 'chat', from: conn.seat.id, name: conn.seat.name, text: message, at: new Date().toISOString() });
+      if (message) broadcastNear(room, conn, { t: 'chat', from: conn.seat.id, name: conn.seat.name, text: message, at: new Date().toISOString() });
+      return;
+    }
+    case 'breakout_help': {
+      // Someone in a breakout room asks the host to come.
+      if (!room.breakout.active) return;
+      const where = room.breakout.rooms.find((r) => r.id === groupOf(room, conn.seat.id))?.name ?? 'Main room';
+      for (const c of admitted(room)) if (isHost(c.seat)) send(c, { t: 'breakout_help', from: conn.seat.id, name: conn.seat.name, room: where });
       return;
     }
     case 'board_stroke': {
@@ -181,14 +220,45 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
     }
     case 'reaction': {
       const what = String(m.kind ?? '');
-      if (['thumbs_up', 'clap', 'heart', 'yes', 'no'].includes(what)) broadcast(room, { t: 'reaction', from: conn.seat.id, kind: what });
+      if (['thumbs_up', 'clap', 'heart', 'yes', 'no'].includes(what)) broadcastNear(room, conn, { t: 'reaction', from: conn.seat.id, kind: what });
       return;
     }
     default: break;
   }
   if (!host) return;
   switch (kind) {
+    case 'breakout_start': {
+      const wanted = Array.isArray(m.rooms) ? (m.rooms as Array<Record<string, unknown>>).slice(0, 5) : [];
+      if (!wanted.length) return;
+      const rooms = wanted.map((r, i) => ({ id: `b${i + 1}`, name: text(r.name, 40) || `Room ${i + 1}` }));
+      const place = new Map<string, string>();
+      wanted.forEach((r, i) => { for (const seat of Array.isArray(r.seats) ? r.seats : []) if (typeof seat === 'string' && room.conns.get(seat)?.seat.state === 'admitted') place.set(seat, `b${i + 1}`); });
+      // The whiteboard belongs to the whole visit, so it is closed while people are in separate rooms.
+      if (room.board.open) { room.board = { ...room.board, open: false, everyone: false }; broadcast(room, { t: 'board', open: false, everyone: false }); }
+      regroup(room, () => { room.breakout = { active: true, rooms, place }; });
+      await writeLog(await visit(), { kind: 'breakout_started', seat: conn.seat, detail: { rooms: rooms.length } });
+      return;
+    }
+    case 'breakout_move': {
+      if (!room.breakout.active || !target || target.seat.state !== 'admitted') return;
+      const to = String(m.room ?? MAIN);
+      if (to !== MAIN && !room.breakout.rooms.some((r) => r.id === to)) return;
+      regroup(room, () => { if (to === MAIN) room.breakout.place.delete(target.seat.id); else room.breakout.place.set(target.seat.id, to); });
+      return;
+    }
+    case 'breakout_broadcast': {
+      const message = text(m.text, 300);
+      if (message && room.breakout.active) broadcast(room, { t: 'host_note', text: message, from: conn.seat.name }, conn.seat.id);
+      return;
+    }
+    case 'breakout_end': {
+      if (!room.breakout.active) return;
+      regroup(room, () => { room.breakout = { active: false, rooms: [], place: new Map() }; });
+      await writeLog(await visit(), { kind: 'breakout_ended', seat: conn.seat });
+      return;
+    }
     case 'board_open': {
+      if (room.breakout.active && m.on === true) { send(conn, { t: 'error', message: 'Bring everyone back to the main room before opening the whiteboard.' }); return; }
       const on = m.on === true; const everyone = m.everyone === true;
       const changed = room.board.open !== on;
       room.board = { ...room.board, open: on, everyone: on && everyone };
@@ -209,12 +279,13 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
         if (admitted(room).length >= mediaProvider().maxParticipants) { send(conn, { t: 'error', message: `This visit holds ${mediaProvider().maxParticipants} people at once with the current video service. Nobody else can be let in.` }); break; }
         c.seat = await touchSeat(c.seat.id, { state: 'admitted', admitted: true });
         welcome(room, c, v, '');
-        broadcast(room, { t: 'peer_joined', peer: peerOf(c) }, c.seat.id);
+        broadcastNear(room, c, { t: 'peer_joined', peer: peerOf(c) }, false);
         await writeLog(v, { kind: 'admitted', seat: c.seat, detail: { by: conn.seat.name } });
         await writeLog(v, { kind: 'joined', seat: c.seat });
         await hostAudit(conn, v, 'admit', `Let in: ${c.seat.name} (${c.seat.guest_role ?? c.seat.role})`);
       }
       tellHosts(room);
+      if (room.breakout.active) tellBreakout(room);
       return;
     }
     case 'remove': {
