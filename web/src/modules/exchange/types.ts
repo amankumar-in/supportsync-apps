@@ -14,7 +14,7 @@ export interface Options {
 
 export interface FileRow {
   id: string; number: string; kind: FileKind | 'CUSTOM'; direction: 'inbound' | 'outbound'; status: string; payer_id: string | null; payer_name: string | null; profile_id: string | null; profile_name: string | null; profile_status: ProfileStatus | null;
-  practice: boolean | null; period_start: string | null; period_end: string | null; file_name: string | null; sha256: string | null; size_bytes: number | null; source: string | null; row_count: number | null; error_count: number | null; warning_count: number | null;
+  practice: boolean | null; entered_by_hand?: boolean | null; period_start: string | null; period_end: string | null; file_name: string | null; sha256: string | null; size_bytes: number | null; source: string | null; row_count: number | null; error_count: number | null; warning_count: number | null;
   counts: Record<string, number> | null; header_problems: Array<{ level: 'error' | 'warning'; message: string }> | null; changes: { comparedWith: { id: string; number: string }; new: number; changed: number; same: number; dropped: Array<{ key: string; name: string }> } | null;
   version: number | null; previous_file_id: string | null; created_at: string; deleted_at: string | null; submitted_at: string | null; approved_at: string | null; generated_at: string | null; applied_at: string | null; delivered_at: string | null; delivery_route: string | null; delivery_reference: string | null;
   ack_reference: string | null; ack_on: string | null; received_by_name: string | null; prepared_by_name: string | null; approved_by_name: string | null; delivered_by_name: string | null; applied_by_name: string | null; ack_recorded_by_name: string | null; prepared_by: string | null;

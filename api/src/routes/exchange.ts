@@ -12,11 +12,13 @@ import type { RecordRow } from '../platform/types.js';
 import { addDays, cadenceText, expectedDates } from '../modules/exchange/calendar.js';
 import { dryRun, readForMapping, runExport, runImport, type Mapping } from '../modules/exchange/generic.js';
 import { applyInbound, isInboundKind, receiveInbound, resolveRow, setScope, summarizeInbound } from '../modules/exchange/inbound.js';
-import { acknowledgeOutbound, cancelOutbound, decideOutbound, deliverOutbound, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
+import { recordEnteredByHand, acknowledgeOutbound, cancelOutbound, decideOutbound, deliverOutbound, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
 import { checkProfile, EXTRA_SOURCES, headerSlots, QUESTIONS_FOR_PLAN, routeLabels, writePlanFile, fileNameFor, packagingOf, type Cadence, type Profile } from '../modules/exchange/packaging.js';
 import { confirmProfile, createProfile, ensureDefaults, NOT_CONFIRMED_WARNING, toProfile, unconfirmProfile, updateProfile } from '../modules/exchange/profiles.js';
 import { allFiles, codeLists, FILE_KINDS, FILE_NAMES, formats, isFileKind, nullSemantics, requirementLabel, SCHEMA_VERSION, schemaSummary, sourceIssues, type FileKind } from '../modules/exchange/schema.js';
 import { defaultSettings, getSettings, logEvent, saveSettings, todayIn } from '../modules/exchange/settings.js';
+import { reconcile } from '../modules/exchange/reconcile.js';
+import { createTask } from '../modules/clinical/common.js';
 import { connectionFor, pullFiles, secretIsSet, testConnection } from '../modules/exchange/sftp.js';
 import { keepFile, readKept } from '../modules/exchange/store.js';
 import { conditionText } from '../modules/exchange/validate.js';
@@ -110,7 +112,51 @@ async function calendar(ctx: Ctx, today: string) {
   return items.sort((a, b) => String(a.due).localeCompare(String(b.due)));
 }
 
+/**
+ * The reporting cycle starts with a task. For each file the agency owes a plan, a task is made when its period has
+ * ended (or its date is within a week) and nobody has started the file. One task per file and date; it is not made
+ * again once the file exists. The task goes to the person the agency chose for plan files, else to someone who may
+ * prepare them.
+ */
+export async function makeReportingTasks(ctx: Ctx, today = todayIn(ctx.agency.timezone)): Promise<number> {
+  const items = (await calendar(ctx, today)) as Array<{ key: string; kind: string; kindName: string; direction: string; payerId: string; payerName: string; due: string; periodStart: string | null; periodEnd: string | null; state: string; file: { id: string } | null; timingConfirmed?: boolean }>;
+  const owed = items.filter((i) => i.direction === 'outbound' && !i.file && ['overdue', 'due_today', 'upcoming'].includes(i.state) && i.due <= addDays(today, 7) && (!i.periodEnd || i.periodEnd < today));
+  if (!owed.length) return 0;
+  const settings = await getSettings(ctx.agency.id);
+  const [fallback] = await query<{ user_id: string }>(
+    `select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.permissions @> array['exchange_file.create']::text[] order by (r.key = 'agency_admin') asc, m.created_at limit 1`, [ctx.agency.id]);
+  const assignee = settings.taskAssigneeId ?? fallback?.user_id ?? null;
+  if (!assignee) return 0;
+  let made = 0;
+  for (const item of owed) {
+    const key = `exchange-report:${item.key}`;
+    const [has] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, key]);
+    if (has) continue;
+    const period = item.periodStart && item.periodEnd ? `${item.periodStart} to ${item.periodEnd}` : 'the period';
+    await createTask(ctx, {
+      subject: `Prepare the ${item.kindName} for ${item.payerName}: ${period}`, priority: item.state === 'overdue' ? 'high' : 'normal', due_date: item.due < today ? today : item.due, assignee_id: assignee, type: 'follow_up',
+      description: `Due ${item.due}${item.timingConfirmed === false ? ' (the plan has not confirmed this schedule)' : ''}. Open Plan data files, choose Send, and prepare the file for ${period}. The file lists what each member’s record is missing before it can be sent.`,
+      source: 'Plan data files', source_key: key,
+    });
+    made += 1;
+  }
+  return made;
+}
+let reportingTimer: NodeJS.Timeout | null = null;
+
 export async function exchangeRoutes(app: FastifyInstance) {
+  // Every six hours: a task for each file the agency owes a plan and nobody has started.
+  app.addHook('onReady', async () => {
+    if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || reportingTimer) return;
+    const tick = async () => {
+      try {
+        const { systemCtx } = await import('../modules/workflow/store.js');
+        for (const a of await query<{ id: string }>(`select distinct agency_id as id from o_exchange_profile where deleted_at is null`)) await makeReportingTasks(await systemCtx(a.id));
+      } catch (error) { app.log.error({ error: (error as Error).message }, 'Reporting task check failed'); }
+    };
+    reportingTimer = setInterval(() => { void tick(); }, 6 * 60 * 60 * 1000); reportingTimer.unref();
+    setTimeout(() => { void tick(); }, 90_000).unref();
+  });
   // ---------- what every screen needs ----------
   app.get('/api/exchange/options', async (request) => {
     const ctx = await requireMember(request);
@@ -315,6 +361,15 @@ export async function exchangeRoutes(app: FastifyInstance) {
     return resolveRow(ctx, request.params.id, body);
   });
 
+  // ---------- comparing a return file with billing ----------
+  app.get<{ Params: { id: string } }>('/api/exchange/files/:id/billing-compare', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'exchange_file.view');
+    // The comparison names charges and claims, so it needs sight of billing too.
+    if (!ctx.can('service_line.view') && !ctx.can('claim.view')) throw forbidden('Comparing with billing needs access to charges or claims.');
+    return reconcile(ctx, request.params.id);
+  });
+
   // ---------- sending ----------
   app.post('/api/exchange/outbound', async (request, reply) => {
     const ctx = await requireMember(request);
@@ -336,6 +391,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   step('return', (ctx, id, body) => decideOutbound(ctx, id, { approve: false, ...z.object({ note: z.string().trim().min(1, 'Say what needs to change.').max(500) }).parse(body) }));
   step('generate', (ctx, id) => generateOutbound(ctx, id));
   step('deliver', (ctx, id, body) => deliverOutbound(ctx, id, z.object({ route: z.enum(['sftp', 'portal', 'secure_email']), reference: z.string().max(250).nullable().optional() }).parse(body)));
+  step('entered-by-hand', (ctx, id, body) => recordEnteredByHand(ctx, id, z.object({ route: z.enum(['portal', 'secure_email']), reference: z.string().max(250).nullable().optional(), note: z.string().trim().min(10, 'Say which template you filled in and who it went to.').max(1000) }).parse(body)));
   step('acknowledge', (ctx, id, body) => acknowledgeOutbound(ctx, id, z.object({ reference: z.string().trim().min(1, 'Enter the plan’s confirmation.').max(250), receivedOn: isoDate.nullable().optional(), note: z.string().max(500).nullable().optional() }).parse(body)));
   step('cancel', (ctx, id, body) => cancelOutbound(ctx, id, z.object({ reason: z.string().trim().min(1, 'Say why this file is being cancelled.').max(500) }).parse(body).reason));
   app.patch<{ Params: { id: string } }>('/api/exchange/rows/:id', async (request) => {

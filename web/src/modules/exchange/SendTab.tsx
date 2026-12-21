@@ -11,6 +11,7 @@ import { step, useExchangeRefresh, useFile, useLog, useOptions, useRows, useSche
 import { RowsTable } from './ReceiveTab';
 import { bytes, errorText, fixLink, NotConfirmed, period, plural, ProblemIcon, Sha, StatusTag } from './shared';
 import type { ColumnInfo, DataRow, FileRow, FileView, Options, Schemas } from './types';
+import { BillingCompare } from './BillingCompare';
 
 type Go = (params: Record<string, string | null>) => void;
 const STEP_OF: Record<string, number> = { draft: 1, awaiting_approval: 2, approved: 3, generated: 4, sent: 5, acknowledged: 5, replaced: 5, cancelled: 1 };
@@ -227,6 +228,8 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [route, setRoute] = useState<'sftp' | 'portal' | 'secure_email'>(view.connection ? 'sftp' : 'portal');
+  const [handRoute, setHandRoute] = useState<'portal' | 'secure_email'>('portal');
+  const [handNote, setHandNote] = useState('');
   const [reference, setReference] = useState('');
   const [planRef, setPlanRef] = useState('');
   const [planDate, setPlanDate] = useState<Dayjs>(dayjs(options.today));
@@ -340,6 +343,23 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
             <>
               <Alert type="warning" showIcon className="ss-gap-bottom" title="Practice file: it cannot be sent" description="Download it and compare it with the plan’s own template. When the plan confirms its layout, record that on the plan’s setup, then make the file again here." />
               {canWork && <Button loading={busy === 'generate'} onClick={() => void run('generate', {}, 'The file was made again.')}>Make the file again</Button>}
+              {canWork && (
+                <>
+                  <Typography.Title level={5} className="ss-gap-top">Until the plan confirms its layout</Typography.Title>
+                  <Typography.Paragraph type="secondary">The plan still needs this period’s data. Copy the checked values from the practice file into the template the plan gave you, send that the way the plan asked, and record it here. The history will say the plan received a hand-filled template, not this file.</Typography.Paragraph>
+                  <Radio.Group value={handRoute} onChange={(e) => setHandRoute(e.target.value as typeof handRoute)} className="exch-candidates">
+                    <Radio value="portal">I uploaded the template on the plan’s portal</Radio>
+                    <Radio value="secure_email">I sent the template by secure email</Radio>
+                  </Radio.Group>
+                  <Form layout="vertical" className="ss-gap-top">
+                    <div className="exch-row">
+                      <Form.Item label="Which template, and who it went to" required><Input value={handNote} onChange={(e) => setHandNote(e.target.value)} maxLength={1000} placeholder="For example: the plan’s February return template, to the ECM mailbox" /></Form.Item>
+                      <Form.Item label="Reference from the portal or email (optional)"><Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={250} /></Form.Item>
+                    </div>
+                  </Form>
+                  <div className="exch-actions"><Button disabled={handNote.trim().length < 10} loading={busy === 'entered-by-hand'} onClick={() => void run('entered-by-hand', { route: handRoute, reference: reference || null, note: handNote }, 'Recorded as entered by hand and sent.')}>Record that it was entered by hand and sent</Button></div>
+                </>
+              )}
             </>
           )}
           {f.status === 'generated' && !f.practice && canWork && (
@@ -357,6 +377,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
               </div>
             </>
           )}
+          {sent && f.entered_by_hand && <Alert type="info" showIcon className="ss-gap-bottom" title="Entered by hand into the plan’s own template" description="The plan received a template a person filled in from these checked values, not this file. The plan’s layout was not confirmed at the time." />}
           {sent && (
             <Typography.Paragraph className="ss-tight">
               Sent {f.delivered_at ? formatDateTime(f.delivered_at) : ''}{f.delivered_by_name ? ` by ${f.delivered_by_name}` : ''} · {options.routes.find((r) => r.value === f.delivery_route)?.label ?? f.delivery_route}{f.delivery_reference ? ` · ${f.delivery_reference}` : ''}
@@ -381,6 +402,8 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
       )}
 
       {['approved', 'generated'].includes(f.status) && canWork && <div><Button danger type="text" onClick={() => askReason('Cancel this file', 'The file and its history are kept, marked as cancelled.', 'cancel', 'reason', 'Cancelled.')}>Cancel this file</Button></div>}
+
+      {['ECM_RTF', 'OUTREACH', 'CS_RTF'].includes(f.kind) && <BillingCompare fileId={f.id} />}
 
       <div className="exch-panel">
         <Typography.Title level={5} className="exch-panel-title">History</Typography.Title>

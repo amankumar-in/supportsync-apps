@@ -259,6 +259,61 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect((await outbound.outboundSummary(file.id))).toMatchObject({ rows: 3, errors: 0, changedByHand: 1 });
   });
 
+  it('compares the return file with billing: reported with no charge, held, not sent, and billed without being reported', async () => {
+    const { reconcile } = await import('../../src/modules/exchange/reconcile.js');
+    const SYS = Symbol.for('supportsync.system_write');
+    const sys = (object: string, data: Record<string, unknown>) => engine.createRecord(ctx, object, { ...data, [SYS]: true }, { system: true });
+    const m1 = await memberId('90000001A'); const m2 = await memberId('90000002A'); const m4 = await memberId('90000004A');
+    const notes = await db.query<{ id: string; day: string; status: string }>(`select id, to_char(service_date, 'YYYY-MM-DD') as day, status from o_note where agency_id = $1 and member_id = $2 and service_date between '2026-02-01' and '2026-02-28' order by service_date`, [ctx.agency.id, m1]);
+    const on = (day: string) => notes.find((n) => n.day === day)!.id;
+    // Before anything is billed: every reported contact that should have a charge is a difference.
+    const before = await reconcile(ctx, rtfId);
+    expect(before.canCompare).toBe(true);
+    expect(before.totals.billedAndSent).toBe(0);
+    expect(before.members.find((m) => m.memberId === m1)!.differences.filter((d) => d.code === 'no_charge').map((d) => d.date)).toEqual(expect.arrayContaining(['2026-02-15', '2026-02-16']));
+    // One contact billed and sent, one on hold, one charge entered by hand, and one for a member the file does not carry.
+    const claim = await sys('claim', { member_id: m1, payer_id: payer.id, status: 'submitted', service_from: '2026-02-15', service_to: '2026-02-15' });
+    const line = (data: Record<string, unknown>) => sys('service_line', { payer_id: payer.id, program_id: ecm.id, units: 1, service_code: 'G9008', ...data });
+    await line({ member_id: m1, note_id: on('2026-02-15'), service_date: '2026-02-15', status: 'on_claim', claim_id: claim.id });
+    await line({ member_id: m1, note_id: on('2026-02-16'), service_date: '2026-02-16', status: 'held', hold_detail: 'ZZTEST no authorization covers this date' });
+    const byHand = await line({ member_id: m1, service_date: '2026-02-20', status: 'ready' });
+    const stray = await line({ member_id: m2, service_date: '2026-02-05', status: 'ready' });
+    const r = await reconcile(ctx, rtfId);
+    const first = r.members.find((m) => m.memberId === m1)!;
+    expect(first.billedAndSent).toBe(1);
+    expect(first.differences.find((d) => d.date === '2026-02-16')).toMatchObject({ code: 'held', message: expect.stringContaining('ZZTEST no authorization covers this date') });
+    expect(first.differences.find((d) => d.code === 'billed_not_reported')).toMatchObject({ date: '2026-02-20', what: expect.stringContaining(String(byHand.number)), message: expect.stringContaining('entered by hand') });
+    expect(first.differences.some((d) => d.date === '2026-02-15')).toBe(false);
+    expect(r.members.find((m) => m.memberId === m2)).toMatchObject({ inFile: false, differences: [expect.objectContaining({ code: 'billed_member_not_in_file', what: expect.stringContaining(String(stray.number)) })] });
+    // The outreach attempts the file counts for the member still in outreach have no charge.
+    expect(r.members.find((m) => m.memberId === m4)!.differences.every((d) => d.code === 'no_charge')).toBe(true);
+    expect(r.byCode.map((c) => c.code)).toEqual(expect.arrayContaining(['no_charge', 'held', 'billed_not_reported', 'billed_member_not_in_file']));
+    expect(r.totals.differences).toBe(r.members.reduce((n, m) => n + m.differences.length, 0));
+    // A claim that is drafted and not sent is its own difference, and a file that is not a return file cannot be compared.
+    await db.query(`update o_claim set status = 'approved' where id = $1`, [claim.id]);
+    expect((await reconcile(ctx, rtfId)).members.find((m) => m.memberId === m1)!.differences.find((d) => d.date === '2026-02-15')).toMatchObject({ code: 'claim_not_sent' });
+    const [mif] = await db.query<{ id: string }>(`select id from o_exchange_file where agency_id = $1 and kind = 'MIF' limit 1`, [ctx.agency.id]);
+    await expect(reconcile(ctx, mif!.id)).rejects.toThrow('Only a return file or an outreach tracker');
+    // Leave billing as it was for the tests that follow.
+    await db.query(`update o_service_line set deleted_at = now() where agency_id = $1`, [ctx.agency.id]);
+    await db.query(`update o_claim set deleted_at = now() where agency_id = $1`, [ctx.agency.id]);
+  });
+
+  it('makes one task for each file the agency owes a plan and nobody has started, and not a second one', async () => {
+    const { makeReportingTasks } = await import('../../src/routes/exchange.js');
+    // Nothing is owed for periods before the plan's files were set up, so a new agency starts with no tasks.
+    expect(await makeReportingTasks(ctx)).toBe(0);
+    // Forty days on, the files for the period that has ended are owed.
+    const later = new Date(Date.now() + 40 * 86400000).toISOString().slice(0, 10);
+    const made = await makeReportingTasks(ctx, later);
+    expect(made).toBeGreaterThan(0);
+    const tasks = await db.query<{ subject: string; assignee_id: string; source: string; description: string }>(`select subject, assignee_id, source, description from o_task where agency_id = $1 and source_key like 'exchange-report:%' and deleted_at is null`, [ctx.agency.id]);
+    expect(tasks).toHaveLength(made);
+    expect(tasks.every((t) => t.subject.startsWith('Prepare the ') && t.assignee_id && t.source === 'Plan data files')).toBe(true);
+    expect(tasks.some((t) => /ECM|Outreach/i.test(t.subject))).toBe(true);
+    expect(await makeReportingTasks(ctx, later)).toBe(0);
+  });
+
   it('needs the warnings acknowledged, a second person to approve, and makes a practice file that cannot be sent', async () => {
     await expect(outbound.submitOutbound(ctx, rtfId, {})).rejects.toThrow(/warning/);
     expect((await outbound.submitOutbound(ctx, rtfId, { acknowledgeWarnings: true })).status).toBe('awaiting_approval');
@@ -269,6 +324,14 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect(made).toMatchObject({ status: 'generated', practice: true });
     expect(String(made.file_name)).toMatch(/^PRACTICE_PRTF_1234567893_ZZTESTCOMMUNITYCARE_022026_\d{8}\.csv$/);
     await expect(outbound.deliverOutbound(ctx, rtfId, { route: 'portal' })).rejects.toThrow(/practice file/);
+    // Until the layout is confirmed the plan still gets its data: a person fills the plan's own template and records that.
+    await expect(outbound.recordEnteredByHand(ctx, rtfId, { route: 'portal', note: 'short' })).rejects.toThrow(/which template/);
+    const byHand = await outbound.recordEnteredByHand(ctx, rtfId, { route: 'portal', reference: 'ZZ-PORTAL-9', note: 'ZZTEST: filled the plan’s February template and uploaded it.' });
+    expect(byHand).toMatchObject({ status: 'sent', entered_by_hand: true, practice: true, delivery_route: 'portal', delivery_reference: 'ZZ-PORTAL-9' });
+    await expect(outbound.recordEnteredByHand(ctx, rtfId, { route: 'portal', note: 'ZZTEST: a second time for the same period' })).rejects.toThrow(/already recorded as sent/);
+    expect((await db.query<{ summary: string }>(`select summary from exchange_event where file_id = $1 and action = 'entered_by_hand'`, [rtfId]))[0]!.summary).toContain('entered by hand into the plan’s own template');
+    // Put the file back as a practice file for the steps that follow.
+    await db.query(`update o_exchange_file set status = 'generated', entered_by_hand = false, delivered_by = null, delivered_at = null, delivery_route = null, delivery_reference = null where id = $1`, [rtfId]);
   });
 
   it('after the plan confirms its layout the file is made again, round-trips cleanly, and is sent exactly once', async () => {

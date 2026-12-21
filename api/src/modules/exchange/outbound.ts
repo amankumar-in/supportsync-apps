@@ -569,6 +569,27 @@ export async function deliverOutbound(ctx: Ctx, fileId: string, input: { route: 
   return saved;
 }
 
+/**
+ * While a plan has not confirmed its layout, the file made here is a practice file and is never sent. The agency still
+ * owes the plan its data: a person copies the checked values into the template the plan gave them, sends that, and
+ * records it here. The record says plainly that the plan received a hand-filled template, not this file.
+ */
+export async function recordEnteredByHand(ctx: Ctx, fileId: string, input: { route: 'portal' | 'secure_email'; reference?: string | null; note: string }): Promise<RecordRow> {
+  const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
+  if (file.direction !== 'outbound') throw badRequest('This is not a file prepared for a plan.');
+  if (['sent', 'acknowledged', 'replaced'].includes(String(file.status))) throw conflict('This period was already recorded as sent. To send a change, start a corrected version.');
+  if (file.status !== 'generated') throw conflict('Make the practice file first, so the values you copy are the checked ones.');
+  if (file.practice !== true) throw badRequest('The plan’s layout is confirmed, so send the file itself. Entering by hand is only for a plan whose layout is not confirmed yet.');
+  if (input.note.trim().length < 10) throw badRequest('Say which template you filled in and who it went to.');
+  const reference = input.reference?.trim() || null;
+  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'sent', entered_by_hand: true, delivered_by: ctx.user.id, delivered_at: now().toISOString(), delivery_route: input.route, delivery_reference: reference }, { system: true });
+  if (file.previous_file_id) await updateRecord(ctx, 'exchange_file', String(file.previous_file_id), { status: 'replaced' }, { system: true });
+  const how = input.route === 'portal' ? 'uploaded on the plan’s portal' : 'sent by secure email';
+  await logEvent(ctx, fileId, 'entered_by_hand', `The checked values were entered by hand into the plan’s own template and ${how}${reference ? ` (reference ${reference})` : ''}. ${input.note.trim()}`, { route: input.route, reference, sha256: file.sha256 });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'exchange_file', recordId: fileId, recordLabel: String(file.number), summary: `Plan data for ${String(file.number)} entered by hand into the plan’s template and ${how}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  return saved;
+}
+
 export async function acknowledgeOutbound(ctx: Ctx, fileId: string, input: { reference: string; receivedOn?: string | null; note?: string | null }): Promise<RecordRow> {
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
   if (file.direction !== 'outbound' || !['sent', 'acknowledged'].includes(String(file.status))) throw conflict('Only a file that was sent can be marked as confirmed by the plan.');

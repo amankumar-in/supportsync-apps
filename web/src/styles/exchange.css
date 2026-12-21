@@ -118,3 +118,14 @@
 .exch-row-late > td:first-child { box-shadow: inset 3px 0 0 var(--ant-color-error); }
 .exch-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .exch-small { font-size: 12px; }
+
+/* A return file compared with billing. */
+.exch-compare-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0 0 12px; }
+.exch-compare-facts div { display: grid; gap: 2px; }
+.exch-compare-facts dt { color: var(--ant-color-text-tertiary); font-size: 12px; }
+.exch-compare-facts dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.exch-compare-codes { display: flex; flex-wrap: wrap; gap: 6px; margin-block-end: 12px; }
+.exch-compare-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.exch-compare-list li { display: grid; grid-template-columns: 110px minmax(0, 1fr) max-content; gap: 12px; align-items: start; }
+.exch-compare-date { font-variant-numeric: tabular-nums; color: var(--ant-color-text-secondary); }
+@media (max-width: 640px) { .exch-compare-list li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
