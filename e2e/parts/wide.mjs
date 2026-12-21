@@ -1,0 +1,5 @@
+export default async ({ p, state, base }) => {
+  await p.goto(base + process.env.PATH_.replace('{member}', state.memberId).replace('{episode}', state.episodeId)); await p.waitForTimeout(4000);
+  const out = await p.evaluate(() => { const w = document.documentElement.clientWidth; const all = [...document.querySelectorAll('body *')].map((el) => ({ el, r: el.getBoundingClientRect() })).filter((x) => x.r.width > 0 && x.r.right > w + 1 && !x.el.closest('.ant-tabs-nav, .ant-table-content')); const leaf = all.filter((x) => ![...x.el.children].some((c) => c.getBoundingClientRect().right > w + 1)); return { w, page: document.documentElement.scrollWidth, offenders: leaf.slice(0, 8).map((x) => `${x.el.tagName.toLowerCase()}.${String(x.el.className).split(' ').slice(0, 3).join('.')} right=${Math.round(x.r.right)} w=${Math.round(x.r.width)} "${(x.el.textContent ?? '').trim().slice(0, 40)}" in ${[...Array(4)].reduce((acc) => { const pnt = acc.at(-1)?.parentElement; if (pnt) acc.push(pnt); return acc; }, [x.el]).slice(1).map((e) => String(e.className).split(' ')[0]).join(' < ')}`) }; });
+  console.log(JSON.stringify(out, null, 1));
+};

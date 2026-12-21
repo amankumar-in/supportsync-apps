@@ -3,6 +3,7 @@
 // recorded (episodes, outreach attempts, notes, referral status, closure reasons), checked against
 // DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
+import { SAME_CONTACT } from '../billing/lines.js';
 import { query } from '../../db/client.js';
 import { enrollmentGaps } from '../casework/gates.js';
 import { now } from '../../lib/clock.js';
@@ -158,8 +159,11 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
   const attempts = ids.length ? await query<{ episode_id: string; method: string; n: number }>(
     `select o.episode_id, o.method, count(*)::int as n from o_outreach_attempt o where o.agency_id = $1 and o.episode_id = any($2::uuid[]) and o.deleted_at is null and coalesce(o.method, '') <> 'mass'
         and (o.attempted_at at time zone $5)::date between $3::date and $4::date
-        and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null) group by 1, 2`,
-    [b.ctx.agency.id, ids, b.periodStart, b.periodEnd, tz]) : [];
+        and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)
+        -- One contact is counted once: an attempt that billing found to be the same contact as a signed note is the note's interaction, not a second one.
+        and not exists (select 1 from o_service_line l where l.outreach_attempt_id = o.id and l.deleted_at is null and l.status = 'non_billable' and l.non_billable_reason like $6)
+      group by 1, 2`,
+    [b.ctx.agency.id, ids, b.periodStart, b.periodEnd, tz, `${SAME_CONTACT}%`]) : [];
   const mif = await latestMifRows(b);
   const x = b.settings.crosswalks;
   const out: Built[] = [];

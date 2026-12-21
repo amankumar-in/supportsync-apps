@@ -409,7 +409,7 @@
 .cal-ft-suggestions { display: flex; flex-wrap: wrap; gap: 8px; }
 .cal-ft-suggestion.ant-btn { height: auto; padding: 6px 12px; }
 .cal-next-banner.ant-alert { margin-bottom: 12px; }
-.cal-member-tab { display: grid; gap: 12px; }
+.cal-member-tab { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .cal-member-tab-head { width: 100%; }
 
 /* ----- Shared formatted text ----- */

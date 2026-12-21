@@ -111,6 +111,7 @@
   .clp-objectives > li > .cl-grow { width: 100%; display: block; }
   .clp-objective-status.ant-select, .clp-objectives > li > .ant-tag { float: none; margin-top: 4px; }
   .clp-diff-row { grid-template-columns: minmax(0, 1fr); }
-  .clp-episode-select.ant-select { min-width: 0; width: 100%; }
+  .clp-episode-select.ant-select, .clp-version-select.ant-select { min-width: 0; width: auto; flex: 1 1 160px; max-width: 100%; }
+  .cl-row:has(> .clp-episode-select) { flex-wrap: wrap; width: 100%; min-width: 0; }
   .clp-template { flex-direction: column; align-items: stretch; }
 }

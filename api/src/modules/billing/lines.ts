@@ -477,7 +477,7 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   if (note.type !== 'outreach') {
     const same = await sameEncounterAttempts(ctx, String(note.member_id), date.slice(0, 10), staffId);
     for (const l of same) {
-      await update(ctx, 'service_line', l.id, { status: 'non_billable', non_billable_reason: `The same contact is billed on note ${String(note.number)} (one encounter, one charge).` }, 'One encounter, one charge');
+      await update(ctx, 'service_line', l.id, { status: 'non_billable', non_billable_reason: `${SAME_CONTACT} ${String(note.number)} (one encounter, one charge).` }, 'One encounter, one charge');
       await syncHoldTasks(ctx, await get(ctx, 'service_line', l.id), []);
     }
   }
@@ -495,6 +495,8 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
 const REACHED = ['reached', 'reached_helper', 'booked'];
 
 /** Outreach charges for attempts that reached the member on this day by this person, not yet on a claim. */
+/** How a charge says its outreach attempt and a signed note were one and the same contact. The plan's return file counts that contact once, the same way. */
+export const SAME_CONTACT = 'The same contact is billed on note';
 async function sameEncounterAttempts(ctx: Ctx, memberId: string, date: string, staffId: string | null): Promise<Array<{ id: string }>> {
   return query<{ id: string }>(
     `select l.id from o_service_line l join o_outreach_attempt a on a.id = l.outreach_attempt_id

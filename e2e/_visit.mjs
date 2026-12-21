@@ -27,11 +27,11 @@ const s = await staffCtx.newPage(); s.setDefaultTimeout(20000); watch(s, 'staff'
 await s.goto(base + '/sign-in'); await s.getByLabel('Work email').fill(live ? process.env.LIVE_ADMIN_EMAIL : process.env.SEED_ADMIN_EMAIL); await s.getByLabel('Password').fill(live ? process.env.LIVE_ADMIN_PASSWORD : process.env.SEED_ADMIN_PASSWORD);
 await s.getByRole('button', { name: 'Sign in' }).click(); await s.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 20000 });
 // A fictional video appointment starting in a few minutes, for the signed-in person and a demo member.
-const made = await s.evaluate(async (apiBase) => {
+const made = await s.evaluate(async ({ apiBase, wanted }) => {
   const agency = localStorage.getItem('supportsync.agencyId');
   const call = async (path, json) => { const r = await fetch(apiBase + path, { credentials: 'include', method: json ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(agency ? { 'x-agency-id': agency } : {}) }, ...(json ? { body: JSON.stringify(json) } : {}) }); return { status: r.status, body: await r.json().catch(() => null) }; };
   const members = await call('/api/o/member/query', { pageSize: 5, q: 'ZZTEST' });
-  const member = (members.body.records ?? members.body.rows ?? [])[0];
+  const member = wanted ? (await call(`/api/o/member/${wanted}`)).body.record ?? (await call(`/api/o/member/${wanted}`)).body : (members.body.records ?? members.body.rows ?? [])[0];
   const start = new Date(Date.now() + 3 * 60000); const end = new Date(start.getTime() + 30 * 60000);
   const ev = await call('/api/calendar/events', { event: { title: 'ZZTEST video check-in', kind: 'appointment', member_id: member?.id, start_at: start.toISOString(), end_at: end.toISOString(), location_type: 'telehealth' }, override_reason: 'Fictional walk-through' });
   const event = ev.body?.event ?? ev.body;
@@ -39,8 +39,8 @@ const made = await s.evaluate(async (apiBase) => {
   const visit = await call('/api/visits/for-event', { event: event.instance_id ?? event.id });
   const view = await call(`/api/visits/${visit.body.id}`);
   return { visit: visit.body.id, url: view.body?.join?.url, member: member?._name, problem: visit.status >= 400 ? visit.body : null };
-}, live ? process.env.LIVE_API_URL : '');
-console.log('made:', JSON.stringify(made).slice(0, 300));
+}, { apiBase: live ? process.env.LIVE_API_URL : '', wanted: process.argv.find((x) => x.startsWith('--member='))?.slice(9) ?? null });
+console.log('made:', JSON.stringify({ ...made, url: made.url ? '(join link made)' : null, visit: made.visit ? '(visit made)' : null }).slice(0, 300));
 if (!made.visit) { await b.close(); process.exit(1); }
 const joinPath = new URL(made.url).pathname;
 
