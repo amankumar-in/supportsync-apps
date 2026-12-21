@@ -105,7 +105,7 @@ export interface WaitlistMatch {
   id: string; score: number; reasons: string[];
   entry: { id: string; member_id: string; member_name: string | null; appointment_type_id: string | null; urgency: string | null; status: string; preferred_days: string[] | null; time_from: string | null; time_to: string | null; created_at: string; last_contact_at: string | null; days_waiting: number };
 }
-export interface HoursBlock { start: string; end: string; location?: string | null; site_id?: string | null; appointment_type_ids?: string[]; program_ids?: string[]; modalities?: string[] }
+export interface HoursBlock { start: string; end: string; location?: string | null; site_id?: string | null; appointment_type_ids?: string[]; program_ids?: string[]; modalities?: string[]; payer_ids?: string[] }
 export type WeekHours = Partial<Record<'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun', HoursBlock[]>>;
 export interface AvailabilitySchedule { id: string; name: string; staff_id: string | null; time_zone: string | null; effective_from: string | null; effective_to: string | null; hours: WeekHours; max_per_day: number | null; max_per_week: number | null; notes?: string | null }
 export interface AvailabilityResult {

@@ -12,6 +12,7 @@ import { CalHost, useCalHost } from './host';
 import { BlocksEditor, CalPage, DayPicker, HoursEditor, hoursProblem, StaffSelect, ZoneSelect } from './shared';
 import { hoursSummary, blocksText, Loading, Failed } from './settings/common';
 import { addDays, longDate, today as todayIn, whenText, instantAt, type Day } from './time';
+import { BlockLimits } from './BlockLimits';
 import type { AvailabilityResult, AvailabilitySchedule, CalEvent, HoursBlock, WeekHours } from './types';
 import './_parts/settings.css';
 
@@ -100,7 +101,7 @@ function ScheduleCard({ schedule, format, weekStart, onSave, onDelete }: { sched
         <label className="cals-field"><span className="cals-small">Most appointments a day</span><InputNumber min={1} max={50} value={draft.max_per_day ?? undefined} onChange={(n) => setDraft({ ...draft, max_per_day: n ?? null })} placeholder="No limit" /></label>
         <label className="cals-field"><span className="cals-small">Most a week</span><InputNumber min={1} max={200} value={draft.max_per_week ?? undefined} onChange={(n) => setDraft({ ...draft, max_per_week: n ?? null })} placeholder="No limit" /></label>
       </div>
-      <HoursEditor value={draft.hours} onChange={(hours) => setDraft({ ...draft, hours })} format={format} weekStart={weekStart} />
+      <HoursEditor value={draft.hours} onChange={(hours) => setDraft({ ...draft, hours })} format={format} weekStart={weekStart} extra={(block, change) => <BlockLimits block={block} onChange={change} />} />
       <div className="cals-schedule-foot">
         {problem && <Typography.Text type="danger">{problem}</Typography.Text>}
         <span className="ss-toolbar-spacer" />

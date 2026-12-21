@@ -273,6 +273,23 @@ describe.skipIf(!url)('scheduling with a database', () => {
     setNow('2027-02-25T18:00:00Z');
   });
 
+  it('a working-hours block kept for one health plan or one appointment type warns when someone else is booked in it', async () => {
+    const planA = await make('payer', { name: 'ZZTEST Plan A', short_name: 'Plan A', payer_id: 'ZZA', type: 'medi_cal_mcp' });
+    const planB = await make('payer', { name: 'ZZTEST Plan B', short_name: 'Plan B', payer_id: 'ZZB', type: 'medi_cal_mcp' });
+    const other = await make('member', { first_name: 'ZZTEST Rosa', last_name: 'Planb', date_of_birth: '1979-05-05' });
+    await make('coverage', { member_id: other.id, payer_id: planB.id, rank: 1, status: 'active', effective_date: '2027-01-01' });
+    const otherType = await make('appointment_type', { name: 'ZZTEST Intake only', default_duration: 30 });
+    // Cara works Tuesday afternoons for Plan A members, and for intake only.
+    await make('staff_availability', { name: 'Cara plan hours', staff_id: cara.user.id, effective_from: '2027-07-01', hours: { tue: [{ start: '13:00', end: '17:00', payer_ids: [String(planA.id)], appointment_type_ids: [String(otherType.id)] }] } });
+    setNow(at(1, 8, 0, 7));
+    const event = { kind: 'appointment', title: 'Visit', appointment_type_id: typeId, member_id: String(other.id), staff_id: cara.user.id, start_at: at(6, 14, 0, 7), end_at: at(6, 15, 0, 7), location_type: 'phone' };
+    const refused = await actions.createEvent(cara, event).catch((e) => e);
+    const text = JSON.stringify(refused.warnings ?? refused.details ?? String(refused));
+    expect(text).toMatch(/keeps this time for members of Plan A\. This member’s plan is Plan B/);
+    expect(text).toMatch(/keeps this time for ZZTEST Intake only/);
+    setNow('2027-02-25T18:00:00Z');
+  });
+
   it('class series: plan and approval, capacity with a review task, a reminder preview that names one person at a time, and answers', async () => {
     const classes = await import('../../src/modules/scheduling/classes.js');
     const two = [await make('member', { first_name: 'ZZTEST Olga', last_name: 'Classone', date_of_birth: '1980-01-01', phone: '8055550301', ok_text: true }), await make('member', { first_name: 'ZZTEST Pavel', last_name: 'Classtwo', date_of_birth: '1981-01-01', email: 'pavel.zztest@example.test', ok_email: true, written_language: 'spanish' })];

@@ -432,6 +432,25 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
 
   const appointments = others.filter((o) => o.kind === 'appointment');
   const out: ConflictWarning[] = [];
+  // Working-hours blocks kept for certain appointment types, programs or health plans: names for the messages, and the
+  // member's own plan (their active primary coverage on the day).
+  const limited = Object.values(working).flatMap((blocks) => blocks ?? []).filter((b) => b.block.appointment_type_ids?.length || b.block.program_ids?.length || b.block.payer_ids?.length);
+  const labelOf = new Map<string, string>();
+  let memberPayer: { id: string; name: string } | null = null;
+  if (limited.length) {
+    const typeIds = [...new Set(limited.flatMap((b) => b.block.appointment_type_ids ?? []))]; const programIds = [...new Set(limited.flatMap((b) => b.block.program_ids ?? []))]; const payerIds = [...new Set(limited.flatMap((b) => b.block.payer_ids ?? []))];
+    const uuids = (ids: string[]) => ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+    if (uuids(typeIds).length) for (const r of await query<{ id: string; name: string }>(`select id, name from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(typeIds)])) labelOf.set(r.id, r.name);
+    if (uuids(programIds).length) for (const r of await query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(programIds)])) labelOf.set(r.id, r.name);
+    if (uuids(payerIds).length) for (const r of await query<{ id: string; name: string }>(`select id, coalesce(short_name, name) as name from o_payer where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(payerIds)])) labelOf.set(r.id, r.name);
+    if (payerIds.length && first.member_ids[0]) {
+      const day = localDate(first.start, tz);
+      [memberPayer = null] = await query<{ id: string; name: string }>(
+        `select p.id, coalesce(p.short_name, p.name) as name from o_coverage c join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active'
+            and (c.effective_date is null or c.effective_date <= $3::date) and (c.end_date is null or c.end_date >= $3::date) order by c.rank nulls last, c.created_at limit 1`, [agencyId, first.member_ids[0], day]);
+    }
+  }
+  const namesOf = (ids: string[] | undefined) => (ids ?? []).map((id) => labelOf.get(id) ?? 'another kind').join(', ');
   for (const c of list) {
     const limits: Record<string, { perDay?: number | null; perWeek?: number | null; dayCount: number; weekCount: number }> = {};
     if (c.kind === 'appointment') {
@@ -460,6 +479,16 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
         }
         // Each occurrence of a series uses up units for the ones after it.
         unitBudget.committed += these;
+      }
+    }
+    if (c.kind === 'appointment' && limited.length) {
+      for (const staff of c.staff_ids) {
+        for (const b of (working[staff] ?? []).filter((x) => x.start < c.end.getTime() && x.end > c.start.getTime())) {
+          const who = names[staff] ?? 'This person';
+          if (b.block.appointment_type_ids?.length && c.appointment_type_id && !b.block.appointment_type_ids.includes(c.appointment_type_id)) found.push({ code: 'block_limit', message: `${who} keeps this time for ${namesOf(b.block.appointment_type_ids)}.`, subject_id: staff, subject_name: who });
+          if (b.block.program_ids?.length && c.program_id && !b.block.program_ids.includes(c.program_id)) found.push({ code: 'block_limit', message: `${who} keeps this time for ${namesOf(b.block.program_ids)}.`, subject_id: staff, subject_name: who });
+          if (b.block.payer_ids?.length && memberPayer && !b.block.payer_ids.includes(memberPayer.id)) found.push({ code: 'block_limit', message: `${who} keeps this time for members of ${namesOf(b.block.payer_ids)}. This member’s plan is ${memberPayer.name}.`, subject_id: staff, subject_name: who });
+        }
       }
     }
     // Meetings and other internal events only warn about double bookings. Working hours, holidays,

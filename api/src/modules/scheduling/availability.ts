@@ -60,6 +60,8 @@ export interface HoursBlock {
   location?: string; site_id?: string;
   /** When set, only these appointment types, programs or locations can be booked in the block. */
   appointment_type_ids?: string[]; program_ids?: string[]; modalities?: string[];
+  /** When set, the block is kept for members of these payers (health plans). */
+  payer_ids?: string[];
 }
 export type WeeklyHours = Partial<Record<Weekday, HoursBlock[]>>;
 export interface Schedule {
@@ -137,11 +139,13 @@ export function validateBlock(raw: unknown): HoursBlock {
     ...(block.location ? { location: String(block.location) } : {}), ...(block.site_id ? { site_id: String(block.site_id) } : {}),
     ...(list(block.appointment_type_ids) ? { appointment_type_ids: list(block.appointment_type_ids) } : {}),
     ...(list(block.program_ids) ? { program_ids: list(block.program_ids) } : {}), ...(list(block.modalities) ? { modalities: list(block.modalities) } : {}),
+    ...(list(block.payer_ids) ? { payer_ids: list(block.payer_ids) } : {}),
   };
 }
 
 /** Whether a working block may be used for this kind of appointment. */
-export function blockAllows(block: HoursBlock, want: { appointment_type_id?: string | null; program_id?: string | null; modality?: string | null; site_id?: string | null }): boolean {
+export function blockAllows(block: HoursBlock, want: { appointment_type_id?: string | null; program_id?: string | null; modality?: string | null; site_id?: string | null; payer_id?: string | null }): boolean {
+  if (block.payer_ids?.length && want.payer_id && !block.payer_ids.includes(want.payer_id)) return false;
   if (block.appointment_type_ids?.length && want.appointment_type_id && !block.appointment_type_ids.includes(want.appointment_type_id)) return false;
   if (block.program_ids?.length && want.program_id && !block.program_ids.includes(want.program_id)) return false;
   if (block.modalities?.length && want.modality && !block.modalities.includes(want.modality)) return false;
@@ -272,7 +276,7 @@ export function bookingSlots(input: BookingSlotInput): number[] {
 
 export type ConflictCode =
   | 'staff_double_booked' | 'room_double_booked' | 'member_double_booked' | 'outside_working_hours' | 'time_off' | 'holiday'
-  | 'buffer' | 'daily_limit' | 'weekly_limit' | 'room_over_capacity' | 'authorization' | 'type_not_allowed' | 'notice' | 'credential';
+  | 'buffer' | 'daily_limit' | 'weekly_limit' | 'room_over_capacity' | 'authorization' | 'type_not_allowed' | 'notice' | 'credential' | 'block_limit';
 
 export interface ConflictWarning {
   code: ConflictCode;

@@ -572,3 +572,9 @@
 .calc-earlier li { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; }
 .calc-earlier-when { color: var(--ant-color-text-secondary); }
 .calc-wording pre { white-space: pre-wrap; font: inherit; margin: 0; }
+
+/* What a block of working hours is kept for. */
+.calk { display: grid; gap: 10px; width: 320px; max-width: 80vw; }
+.calk-field { display: grid; gap: 2px; }
+.calk-select.ant-select { width: 100%; }
+.calk-note { margin: 0; font-size: 12px; }
