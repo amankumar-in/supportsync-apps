@@ -14,6 +14,7 @@ import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
+import { AuthorizationCard } from './AuthorizationCard';
 import { ContactDialog } from './ContactDialog';
 import '../../styles/members.css';
 
@@ -138,6 +139,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           </section>
         </div>
       )}
+      {ep && can('authorization.view') && <div className="cs-forms"><AuthorizationCard memberId={member.id} onChanged={() => void refresh()} /></div>}
       {ep && can('plan_form.view') && <div className="cs-forms"><PlanFormsCard subject={{ memberId: member.id, episodeId: ep.id }} /></div>}
       {contact && <ContactDialog memberId={member.id} onClose={(logged) => { setContact(false); if (logged) void refresh(); }} />}
       {form && <RecordForm object={form.object} open defaults={form.defaults} title={form.title} onClose={() => setForm(null)} onSaved={() => { setForm(null); void refresh(); }} />}

@@ -1,0 +1,133 @@
+// Authorization for ECM services (flow phase 5): what the request needs, the plan's decision clock in business days,
+// a request for more information and the reply, an approval that starts the clocks, a denial, and a late decision.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Ctx } from '../../src/lib/context.js';
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)('authorization for ECM services', () => {
+  let db: typeof import('../../src/db/client.js');
+  let engine: typeof import('../../src/platform/engine.js');
+  let clock: typeof import('../../src/lib/clock.js');
+  let auth: typeof import('../../src/modules/casework/authorization.js');
+  let admin: Ctx; let viewer: Ctx;
+  let program: { id: string }; let payer: { id: string };
+  let n = 0;
+
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    await import('../../src/objects/index.js');
+    db = await import('../../src/db/client.js');
+    engine = await import('../../src/platform/engine.js');
+    clock = await import('../../src/lib/clock.js');
+    auth = await import('../../src/modules/casework/authorization.js');
+    const { runMigrations } = await import('../../src/db/migrate.js');
+    const { syncObjectTables } = await import('../../src/platform/ddl.js');
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    await runMigrations();
+    await syncObjectTables();
+    const slug = `zztest-auth-${Date.now()}`;
+    const agency = await createAgency({ name: 'ZZTEST Auth Agency', slug, timezone: 'America/Los_Angeles' });
+    const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
+    const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password: 'zztest-Password-1!' });
+    const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
+    admin = { user: { id, name: 'Avery Admin', email: `avery@${slug}.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Admin', record_access: 'all' }, permissions: new Set(), can: () => true, ip: 'test', userAgent: 'test' };
+    viewer = { ...admin, can: (p: string) => p.endsWith('.view') };
+    // Monday 1 March 2027, 10 am Pacific.
+    clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
+    program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
+    payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Plan', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
+  });
+  afterAll(async () => { clock.setClockOffset(0); await db?.pool.end(); });
+
+  const newCase = async (extra: Record<string, unknown> = {}, origin = 'plan_assignment_file') => {
+    n += 1;
+    const member = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: `Auth${n}`, date_of_birth: '1980-02-02' }, { system: true });
+    const referral = await engine.createRecord(admin, 'referral', { member_id: member.id, program_id: program.id, payer_id: payer.id, status: 'in_review', direction: 'in', origin, received_at: '2027-02-20T17:00:00Z', person_first_name: 'Zztest', person_last_name: `Auth${n}` }, { system: true });
+    const episode = await engine.createRecord(admin, 'episode', { member_id: member.id, program_id: program.id, payer_id: payer.id, referral_id: referral.id, stage: 'outreach', care_manager_id: admin.user.id, engagement_status: 'accepted', engagement_status_date: '2027-02-22', populations: ['avoidable_utilization'], ...extra }, { system: true });
+    await engine.createRecord(admin, 'eligibility_check', { member_id: member.id, payer_id: payer.id, service_date: '2027-03-01', active: true, run_at: '2027-03-01T17:00:00Z' }, { system: true });
+    return { memberId: member.id as string, episodeId: episode.id as string };
+  };
+
+  it('says what the request needs and when it is due, from the records', async () => {
+    const assigned = await newCase();
+    let panel = await auth.authorizationPanel(admin, assigned.memberId);
+    expect(panel).toMatchObject({ required: true, kind: 'initial', current: null });
+    // The plan assigned this member, so no referral form is asked for; Form B is shown as optional.
+    expect(panel.checklist!.items.map((i) => [i.key, i.done, Boolean(i.optional)])).toEqual([['engaged', true, false], ['eligible', true, false], ['pof', true, false], ['exclusion', false, true]]);
+    expect(panel.checklist!.ready).toBe(true);
+    // Engaged 22 Feb: 30 days of services without an authorization end 24 Mar; the request is due five working days before.
+    expect(panel.presumptive).toMatchObject({ engaged_on: '2027-02-22', ends_on: '2027-03-24', request_by: '2027-03-17', late: false });
+    // A member the agency found needs the plan's referral form sent first.
+    const found = await newCase({ populations: [] }, 'hospital');
+    panel = await auth.authorizationPanel(admin, found.memberId);
+    expect(panel.checklist!.items.filter((i) => !i.done && !i.optional).map((i) => i.key)).toEqual(['pof', 'referral_form']);
+    await expect(auth.submitRequest(admin, found.memberId, { route: 'portal' })).rejects.toThrow(/Not ready to send: at least one population of focus is recorded; the plan’s ecm referral form was sent/);
+    // A person may still send it, saying why, and that is kept on the authorization.
+    const sent = await auth.submitRequest(admin, found.memberId, { route: 'portal', overrideReason: 'The plan’s nurse asked us by phone to send it today.' });
+    const saved = await engine.getRecord(admin, 'authorization', String(sent.authorizationId), { system: true });
+    expect(String(saved.notes)).toMatch(/Sent without: .*Reason: The plan’s nurse asked us by phone/);
+    await expect(auth.submitRequest(viewer, assigned.memberId, { route: 'portal' })).rejects.toThrow(/cannot work on authorizations/);
+  });
+
+  it('keeps the plan’s decision clock in business days, stops it while the plan waits for more, and restarts it on the reply', async () => {
+    const { memberId } = await newCase();
+    await expect(auth.submitRequest(admin, memberId, { route: 'portal', requestedOn: '2027-03-02' })).rejects.toThrow(/future/);
+    // Sent Monday 1 March: five business days is Monday 8 March.
+    const sent = await auth.submitRequest(admin, memberId, { route: 'portal', reference: 'Portal 7781', unitsRequested: 40 });
+    expect(sent.decisionDue).toBe('2027-03-08');
+    await expect(auth.submitRequest(admin, memberId, { route: 'portal' })).rejects.toThrow(/already with the plan/);
+    const id = String(sent.authorizationId);
+    let panel = await auth.authorizationPanel(admin, memberId);
+    expect(panel.current).toMatchObject({ status: 'submitted', requested_on: '2027-03-01', decision_due: '2027-03-08', submitted_via: 'portal', request_reference: 'Portal 7781', decision_late: false });
+    expect(panel.checklist).toBeNull();
+
+    await expect(auth.recordInfoRequest(admin, id, { what: ' ', dueOn: '2027-03-05' })).rejects.toThrow(/what the plan asked for/);
+    await auth.recordInfoRequest(admin, id, { what: 'Hospital discharge summary', dueOn: '2027-03-05' });
+    panel = await auth.authorizationPanel(admin, memberId);
+    expect(panel.current).toMatchObject({ status: 'pended', info_requested: 'Hospital discharge summary', info_due: '2027-03-05', decision_due: null });
+    // Replied Thursday 4 March: the plan's five business days run to Thursday 11 March.
+    clock.setClockOffset(new Date('2027-03-04T18:00:00Z').getTime() - Date.now());
+    expect((await auth.recordInfoReply(admin, id, { reference: 'Portal 7790' })).decisionDue).toBe('2027-03-11');
+
+    // No decision by the due date: the care manager is told once.
+    clock.setClockOffset(new Date('2027-03-12T18:00:00Z').getTime() - Date.now());
+    expect((await auth.authorizationPanel(admin, memberId)).current!.decision_late).toBe(true);
+    const notices = async () => (await db.query(`select 1 from notification where agency_id = $1 and event = 'authorization.decision_late' and link like $2`, [admin.agency.id, `%${id}`])).length;
+    await auth.flagLateDecisions();
+    await auth.flagLateDecisions();
+    expect(await notices()).toBe(1);
+
+    // The approval is recorded from the plan's notice, with its number and period.
+    await expect(auth.recordDecision(admin, id, { decision: 'approved' })).rejects.toThrow(/plan’s authorization number/);
+    await expect(auth.recordDecision(admin, id, { decision: 'approved', planReference: 'w1234567', startDate: '2027-03-12', endDate: '2027-03-01' })).rejects.toThrow(/cannot end before it starts/);
+    await auth.recordDecision(admin, id, { decision: 'approved', planReference: 'w1234567', startDate: '2027-03-12', endDate: '2028-03-11', unitsAuthorized: 40 });
+    const approved = await engine.getRecord(admin, 'authorization', id, { system: true });
+    expect(approved).toMatchObject({ status: 'approved', plan_reference: 'W1234567', decision_on: '2027-03-12', renewal_due: '2028-03-01' });
+    await expect(auth.recordDecision(admin, id, { decision: 'denied', reason: 'x' })).rejects.toThrow(/already decided/);
+    // With an approved authorization the next request is a reauthorization, which needs the updated care plan form.
+    panel = await auth.authorizationPanel(admin, memberId);
+    expect(panel).toMatchObject({ kind: 'reauthorization', presumptive: null, checklist: null });
+    // Within 60 days of the end, the renewal checklist appears and asks for the updated care plan form.
+    clock.setClockOffset(new Date('2028-02-01T18:00:00Z').getTime() - Date.now());
+    panel = await auth.authorizationPanel(admin, memberId);
+    expect(panel.checklist!.items.find((i) => i.key === 'care_plan')).toMatchObject({ done: false });
+    clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
+  });
+
+  it('decides an urgent request in 72 hours, and a denial leaves a task and keeps the case', async () => {
+    const { memberId, episodeId } = await newCase();
+    const sent = await auth.submitRequest(admin, memberId, { route: 'x12_278', expedited: true });
+    expect(sent.decisionDue).toBe('2027-03-04');
+    const id = String(sent.authorizationId);
+    await expect(auth.recordDecision(admin, id, { decision: 'denied' })).rejects.toThrow(/reason the plan gave/);
+    await auth.recordDecision(admin, id, { decision: 'denied', reason: 'Does not meet a Population of Focus on the plan’s records.' });
+    expect(await engine.getRecord(admin, 'authorization', id, { system: true })).toMatchObject({ status: 'denied', decision_on: '2027-03-01' });
+    const [task] = await db.query<{ subject: string; assignee_id: string; priority: string }>(`select subject, assignee_id, priority from o_task where agency_id = $1 and episode_id = $2 and subject like 'Authorization denied%'`, [admin.agency.id, episodeId]);
+    expect(task).toMatchObject({ assignee_id: admin.user.id, priority: 'high' });
+    expect((await engine.getRecord(admin, 'episode', episodeId, { system: true })).stage).not.toBe('closed');
+    // After a denial a new request can be made.
+    expect((await auth.authorizationPanel(admin, memberId)).checklist).not.toBeNull();
+    expect((await auth.submitRequest(admin, memberId, { route: 'portal' })).decisionDue).toBe('2027-03-08');
+  });
+});

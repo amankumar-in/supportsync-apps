@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 13",
+ "version": "1.0 (16 December 2026), revision 14",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -4838,7 +4838,11 @@
       "Optional Form B"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open the authorization",
+      "path": "/o/member/{member}#authorization"
+     }
     },
     "layout": {
      "col": 1,
@@ -4955,8 +4959,8 @@
      ],
      "conversionNote": "Completes when an authorization for the episode is recorded as sent, or when checked off with the confirmation.",
      "open": {
-      "label": "Open authorizations",
-      "path": "/o/member/{member}?group=coverage&tab=rel-authorization-member_id"
+      "label": "Open the authorization",
+      "path": "/o/member/{member}#authorization"
      }
     },
     "layout": {
@@ -5157,7 +5161,11 @@
       "Form F, or a decision"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open the authorization",
+      "path": "/o/member/{member}#authorization"
+     }
     },
     "layout": {
      "col": 5,
@@ -5220,7 +5228,11 @@
       "Reply and delivery record"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "open": {
+      "label": "Open the authorization",
+      "path": "/o/member/{member}#authorization"
+     }
     },
     "layout": {
      "col": 6,
@@ -5330,8 +5342,8 @@
      "electronicOptions": [],
      "conversionNote": "Answered from the status of the authorization record (entered by a named person from the plan’s record). The date shown is the plan’s own deadline to decide.",
      "open": {
-      "label": "Open authorizations",
-      "path": "/o/member/{member}?group=coverage&tab=rel-authorization-member_id"
+      "label": "Open the authorization",
+      "path": "/o/member/{member}#authorization"
      }
     },
     "layout": {
@@ -5483,8 +5495,8 @@
      "timing": [],
      "electronicOptions": [],
      "open": {
-      "label": "Open authorizations",
-      "path": "/o/member/{member}?group=coverage&tab=rel-authorization-member_id"
+      "label": "Open the authorization",
+      "path": "/o/member/{member}#authorization"
      }
     },
     "layout": {
@@ -5584,8 +5596,8 @@
      ],
      "conversionNote": "Completes when the authorization record shows the approval and its decision date.",
      "open": {
-      "label": "Open authorizations",
-      "path": "/o/member/{member}?group=coverage&tab=rel-authorization-member_id"
+      "label": "Open the authorization",
+      "path": "/o/member/{member}#authorization"
      }
     },
     "layout": {

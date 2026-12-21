@@ -548,6 +548,21 @@ export async function setupRoutes(app: FastifyInstance) {
     return proposeUnableToReach(ctx, z.string().uuid().parse(request.params.id), z.object({ note: z.string().max(2000) }).parse(request.body).note);
   });
 
+  /** Authorization for ECM services on a member's case (flow phase 5). */
+  const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+  app.get<{ Params: { id: string } }>('/api/members/:id/authorization', async (request) => (await import('../modules/casework/authorization.js')).authorizationPanel(await requireMember(request), z.string().uuid().parse(request.params.id)));
+  app.post<{ Params: { id: string } }>('/api/members/:id/authorization/request', async (request, reply) => {
+    const body = z.object({ route: z.enum(['portal', 'x12_278', 'fax', 'secure_email', 'phone']), requestedOn: dayString.nullable().optional(), expedited: z.boolean().optional(), unitsRequested: z.number().min(0).max(100000).nullable().optional(), startDate: dayString.nullable().optional(), endDate: dayString.nullable().optional(), reference: z.string().max(200).nullable().optional(), overrideReason: z.string().max(1000).nullable().optional() }).parse(request.body);
+    reply.code(201);
+    return (await import('../modules/casework/authorization.js')).submitRequest(await requireMember(request), z.string().uuid().parse(request.params.id), body);
+  });
+  app.post<{ Params: { id: string } }>('/api/authorizations/:id/info-request', async (request) => (await import('../modules/casework/authorization.js')).recordInfoRequest(await requireMember(request), z.string().uuid().parse(request.params.id),
+    z.object({ what: z.string().min(1).max(2000), askedOn: dayString.nullable().optional(), dueOn: dayString }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/authorizations/:id/info-reply', async (request) => (await import('../modules/casework/authorization.js')).recordInfoReply(await requireMember(request), z.string().uuid().parse(request.params.id),
+    z.object({ repliedOn: dayString.nullable().optional(), reference: z.string().max(200).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/authorizations/:id/decision', async (request) => (await import('../modules/casework/authorization.js')).recordDecision(await requireMember(request), z.string().uuid().parse(request.params.id),
+    z.object({ decision: z.enum(['approved', 'partial', 'denied']), decisionOn: dayString.nullable().optional(), planReference: z.string().max(60).nullable().optional(), startDate: dayString.nullable().optional(), endDate: dayString.nullable().optional(), unitsAuthorized: z.number().min(0).max(100000).nullable().optional(), reason: z.string().max(2000).nullable().optional() }).parse(request.body)));
+
   /** My Work: what to do now, for the signed-in person (CM-S01). */
   app.get('/api/home/my-work', async (request) => {
     const ctx = await requireMember(request);

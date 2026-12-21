@@ -373,12 +373,16 @@ defineObject({
     date('requested_on', 'Requested on'), date('decision_on', 'Decision date'), date('start_date', 'Valid from'), date('end_date', 'Valid until'),
     num('units_requested', 'Units asked for', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Units used before go-live', { min: 0, help: 'Units already used under this authorization before it was tracked here, for example in the previous EHR. Added to units used.' }), num('units_used', 'Units used', { readOnly: true, default: 0, help: 'Units used before go-live plus units on counted charges.' }), text('unit_type', 'Unit'),
     date('renewal_due', 'Start renewal by'), text('submitted_via', 'Sent through'), text('denial_reason', 'Reason denied', { visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
+    bool('expedited', 'Urgent request', { help: 'The plan decides an urgent request in 72 hours instead of 5 business days.' }), date('decision_due', 'Decision due', { readOnly: true }), text('request_reference', 'Confirmation from sending'),
+    area('info_requested', 'What the plan asked for', { help: 'When the plan asks for more before it decides (CenCal Form F).' }), date('info_requested_on', 'Plan asked on'), date('info_due', 'Reply due'), date('info_replied_on', 'Replied on'), text('info_reply_reference', 'Confirmation of the reply'),
+    datetime('decision_overdue_flagged_at', 'Late decision flagged', { readOnly: true }),
     area('notes', 'Notes'),
   ],
   sections: [
     { key: 'main', label: 'Authorization', columns: 3, fields: ['number', 'member_id', 'episode_id', 'payer_id', 'program_id', 'type', 'status', 'plan_reference'] },
     { key: 'service', label: 'Service', columns: 3, fields: ['service_code', 'modifiers', 'diagnosis_code', 'units_authorized', 'units_used_prior', 'units_used', 'unit_type'] },
-    { key: 'dates', label: 'Dates', columns: 3, fields: ['requested_on', 'decision_on', 'start_date', 'end_date', 'renewal_due', 'submitted_via', 'denial_reason', 'notes'] },
+    { key: 'dates', label: 'Dates', columns: 3, fields: ['requested_on', 'expedited', 'decision_due', 'decision_on', 'start_date', 'end_date', 'renewal_due', 'submitted_via', 'request_reference', 'denial_reason', 'notes'] },
+    { key: 'info', label: 'More information asked for', columns: 3, collapsed: true, fields: ['info_requested', 'info_requested_on', 'info_due', 'info_replied_on', 'info_reply_reference'] },
   ],
   listColumns: ['number', 'member_id', 'payer_id', 'type', 'status', 'plan_reference', 'start_date', 'end_date', 'units_authorized', 'units_used', 'renewal_due'],
   hooks: {
