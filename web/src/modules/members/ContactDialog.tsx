@@ -19,6 +19,7 @@ export interface ContactContext {
   cautions: string[]; helpers: Array<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null }>;
   episode: null | { id: string; number: string; stage: string; attempts: number; required: number | null; in_person: number; minimum_met: boolean; started: string | null; last_contact_on: string | null; engagement_status: string | null };
   referralId: string | null; nextAttemptOn: string | null; today: string; canLog: boolean;
+  unableToReach: { applies: boolean; eligible: boolean; needs: string[]; review: null | { id: string; status: string; comment: string | null } };
   attempts: Array<{ id: string; attempted_at: string; method: string; outcome: string; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null }>;
 }
 interface Values { method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
@@ -38,6 +39,8 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [logged, setLogged] = useState(false);
+  const [proposing, setProposing] = useState(false);
+  const [why, setWhy] = useState('');
   const chosenMethod = Form.useWatch('method', form);
   const outcome = Form.useWatch('outcome', form);
   const d = q.data;
@@ -101,6 +104,24 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
             {d.nextAttemptOn && <Typography.Paragraph type={d.nextAttemptOn < d.today ? 'danger' : 'secondary'}>Next attempt {d.nextAttemptOn < d.today ? 'was due' : 'is due'} {formatDate(d.nextAttemptOn)}.</Typography.Paragraph>}
             {d.attempts.length === 0 ? <Typography.Text type="secondary">No attempt is logged yet.</Typography.Text> : (
               <ul className="cs-contact-list">{d.attempts.slice(0, 6).map((a) => <li key={a.id}><strong>{label('outreach_method', a.method)}</strong>: {label('outreach_outcome', a.outcome)}<br /><Typography.Text type="secondary">{formatDateTime(a.attempted_at)} · {personName(a.staff_id) || 'Someone'}{a.comment ? ` · ${a.comment}` : ''}</Typography.Text></li>)}</ul>
+            )}
+            {d.unableToReach.applies && (
+              <div className="cs-utr">
+                <Typography.Title level={5}>Unable to reach</Typography.Title>
+                {d.unableToReach.review?.status === 'pending' ? <Tag color="gold" variant="filled">Proposed: waiting for the supervisor</Tag>
+                  : d.unableToReach.eligible ? (
+                    <>
+                      {d.unableToReach.review?.status === 'returned' && <Typography.Paragraph type="secondary">The supervisor asked for more outreach{d.unableToReach.review.comment ? `: ${d.unableToReach.review.comment}` : '.'}</Typography.Paragraph>}
+                      <Typography.Paragraph type="secondary">The plan’s minimum outreach is done. If more attempts would not help, propose it to the supervisor. Nothing closes until they decide.</Typography.Paragraph>
+                      {proposing ? (
+                        <>
+                          <Input.TextArea value={why} onChange={(e) => setWhy(e.target.value)} maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="What was tried, and why more attempts would not help" aria-label="What was tried, and why more attempts would not help" />
+                          <Button type="primary" loading={busy} disabled={!why.trim()} onClick={() => { setBusy(true); setProblem(null); api(`/api/members/${memberId}/unable-to-reach`, { json: { note: why.trim() } }).then(async () => { setProposing(false); setWhy(''); setLogged(true); void message.success('Sent to the supervisor.'); await client.invalidateQueries({ queryKey: ['member-contact', memberId] }); }).catch((e: unknown) => setProblem(e instanceof Error ? e.message : 'The proposal could not be sent.')).finally(() => setBusy(false)); }}>Send to the supervisor</Button>
+                        </>
+                      ) : d.canLog && <Button onClick={() => setProposing(true)}>Propose “unable to reach”</Button>}
+                    </>
+                  ) : <Typography.Paragraph type="secondary">Can be proposed after the plan’s minimum outreach. Still needed: {d.unableToReach.needs.join('; ')}.</Typography.Paragraph>}
+              </div>
             )}
           </section>
           {d.canLog && (

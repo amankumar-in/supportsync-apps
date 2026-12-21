@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 11;
+const TEMPLATE_REVISION = 12;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -237,6 +237,7 @@ const OPEN: Record<string, { label: string; path: string }> = {
   f_sign: { label: 'Open the plan’s assessment form', path: '/plan-forms/for?episode={episode}&kind=assessment' }, f_up: { label: 'Open the plan’s assessment form', path: '/plan-forms/for?episode={episode}&kind=assessment' },
   g_sign: { label: 'Open the plan’s care plan form', path: '/plan-forms/for?episode={episode}&kind=care_plan' }, g_up: { label: 'Open the plan’s care plan form', path: '/plan-forms/for?episode={episode}&kind=care_plan' },
   n_forme: { label: 'Open the plan’s discontinuation form', path: '/plan-forms/for?episode={episode}&kind=discontinuation' }, n_send: { label: 'Open the plan’s discontinuation form', path: '/plan-forms/for?episode={episode}&kind=discontinuation' },
+  c_utr: { label: 'Open the contact log', path: '/o/member/{member}?contact=1' }, c_sup: { label: 'Open the review queue', path: '/supervision' },
   n_reason: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' }, n_close: { label: 'Open the case', path: '/o/episode/{episode}?edit=1' },
 };
 
@@ -329,6 +330,7 @@ const overrides: Record<string, Override> = {
   b_elem: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'referral.person_first_name', op: 'is_not_empty' }, { field: 'referral.person_last_name', op: 'is_not_empty' }, { field: 'referral.person_dob', op: 'is_not_empty' }, { field: 'referral.program_id', op: 'is_not_empty' }, { field: 'referral.received_at', op: 'is_not_empty' }) }, note: 'Completes when the referral has the person’s name and date of birth, the program and the date received.' },
   b_pof: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.populations', op: 'is_not_empty' }) }, note: 'Completes when the episode lists at least one ECM population of focus.' },
   c_d3: { branchWhen: { Yes: all({ field: 'subject.outreach_minimum_met', op: 'eq', value: true }), 'No: try again': all({ field: 'subject.outreach_minimum_met', op: 'ne', value: true }) }, note: 'Answered from the episode: CenCal asks for at least three attempts with one in person, and at least four for homeless or other hard-to-reach members (CenCal Health ECM FAQ, page 7).' },
+  c_utr: { completion: ev('review_item', 'any', undefined, all({ field: 'type', op: 'eq', value: 'unable_to_reach' }, { field: 'status', op: 'in', value: ['pending', 'approved'] })), note: 'Completes when “unable to reach” is proposed to the supervisor from the member’s contact log, with the attempts as evidence.' },
   c_sup: { branchWhen: { Yes: all({ field: 'utr_review.status', op: 'eq', value: 'approved' }), No: all({ field: 'utr_review.status', op: 'in', value: ['returned', 'cancelled'] }) }, note: 'Answered when the supervisor decides the unable-to-reach proposal in the review queue.' },
   f_assess: { completion: { mode: 'record_event', allowManual: true, event: { object: 'form_response', on: 'any', conditions: all({ field: 'category', op: 'eq', value: 'assessment' }, { field: 'status', op: 'in', value: ['completed', 'signed', 'amended'] }) } }, note: 'Completes when an assessment form is completed for the member.' },
   f_tool: { completion: { mode: 'record_event', allowManual: true, event: { object: 'form_response', on: 'any', conditions: all({ field: 'category', op: 'eq', value: 'instrument' }, { field: 'status', op: 'in', value: ['completed', 'signed', 'amended'] }) } }, note: 'Completes when a screening tool is completed for the member.' },

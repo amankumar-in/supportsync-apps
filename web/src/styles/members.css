@@ -48,3 +48,5 @@
 .cs-wide { width: 100%; }
 .cs-next { display: grid; gap: 4px; }
 @media (max-width: 767px) { .cs-contact { grid-template-columns: 1fr; } .cs-contact-how { padding-right: 0; border-right: 0; border-bottom: 1px solid var(--ant-color-border-secondary); padding-bottom: 12px; } .cs-contact-row { grid-template-columns: 1fr; } }
+.cs-utr { display: grid; gap: 6px; justify-items: start; padding-top: 8px; border-top: 1px solid var(--ant-color-border-secondary); }
+.cs-utr .ant-input { width: 100%; }

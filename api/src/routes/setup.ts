@@ -541,6 +541,13 @@ export async function setupRoutes(app: FastifyInstance) {
     return logContact(ctx, z.string().uuid().parse(request.params.id), body);
   });
 
+  app.post<{ Params: { id: string } }>('/api/members/:id/unable-to-reach', async (request, reply) => {
+    const ctx = await requireMember(request);
+    const { proposeUnableToReach } = await import('../modules/casework/contact.js');
+    reply.code(201);
+    return proposeUnableToReach(ctx, z.string().uuid().parse(request.params.id), z.object({ note: z.string().max(2000) }).parse(request.body).note);
+  });
+
   /** My Work: what to do now, for the signed-in person (CM-S01). */
   app.get('/api/home/my-work', async (request) => {
     const ctx = await requireMember(request);

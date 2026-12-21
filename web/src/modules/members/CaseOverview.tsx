@@ -39,7 +39,8 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const client = useQueryClient();
   const q = useQuery({ queryKey: ['case', member.id], queryFn: () => api<Overview>(`/api/members/${member.id}/case`) });
   const [form, setForm] = useState<null | { object: string; defaults: Record<string, unknown>; title: string }>(null);
-  const [contact, setContact] = useState(false);
+  // A workflow step that says “open the contact log” lands here with ?contact=1.
+  const [contact, setContact] = useState(() => new URLSearchParams(window.location.search).get('contact') === '1');
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="The case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Try again</Button>} />;
   const d = q.data;

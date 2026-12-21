@@ -6,8 +6,10 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
-import { createRecord, getRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { openReview } from '../clinical/common.js';
+import { notify } from '../messaging/notify.js';
 import { onDelivered } from '../messaging/sender.js';
 import { systemCtx } from '../workflow/store.js';
 
@@ -20,6 +22,41 @@ async function openCase(agencyId: string, memberId: string) {
   const [referral] = episode?.referral_id ? [] : await query<{ id: string }>(
     `select id from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('new', 'in_review', 'waiting') and coalesce(direction, 'in') <> 'out' order by received_at desc limit 1`, [agencyId, memberId]);
   return { episode: episode ?? null, referralId: (episode?.referral_id as string | null) ?? referral?.id ?? null };
+}
+
+/** Whether "unable to reach" can be proposed for a case (flow c_d3, c_utr), and if not, what is still needed. */
+async function unableToReach(agencyId: string, episode: RecordRow | null) {
+  if (!episode || String(episode.stage) !== 'outreach') return { applies: false, eligible: false, needs: [] as string[], review: null as null | { id: string; status: string; comment: string | null; decided_at: unknown } };
+  const [review] = await query<{ id: string; status: string; comment: string | null; decided_at: unknown }>(
+    `select id, status, comment, decided_at from o_review_item where agency_id = $1 and episode_id = $2 and type = 'unable_to_reach' and deleted_at is null order by created_at desc limit 1`, [agencyId, episode.id]);
+  const needs: string[] = [];
+  const required = Number(episode.outreach_attempts_required ?? 3);
+  const made = Number(episode.outreach_attempts ?? 0);
+  if (made < required) needs.push(`${required - made} more ${required - made === 1 ? 'attempt' : 'attempts'} (${made} of ${required} made)`);
+  if (Number(episode.outreach_in_person ?? 0) < 1) needs.push('one attempt in person');
+  if (episode.engagement_status === 'accepted') needs.push('nothing: the member agreed to take part');
+  if (episode.outreach_minimum_met !== true && !needs.length) needs.push('the plan’s minimum outreach');
+  return { applies: true, eligible: needs.length === 0 && review?.status !== 'pending', needs, review: review ?? null };
+}
+
+/** Proposes "unable to reach" to the supervisor, with the attempts as the evidence. Nothing closes until they decide. */
+export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: string) {
+  if (!ctx.can('outreach_attempt.create')) throw forbidden('Your role cannot propose this.');
+  await getRecord(ctx, 'member', memberId);
+  const { episode } = await openCase(ctx.agency.id, memberId);
+  const state = await unableToReach(ctx.agency.id, episode);
+  if (!episode || !state.applies) throw badRequest('“Unable to reach” is proposed for a member in outreach.');
+  if (state.review?.status === 'pending') throw badRequest('A proposal is already waiting for the supervisor.');
+  if (state.needs.length) throw badRequest(`Not yet. Still needed: ${state.needs.join('; ')}.`);
+  if (!note.trim()) throw badRequest('Say what was tried and why more attempts would not help.');
+  const attempts = await query<{ attempted_at: Date; method: string; outcome: string; contact_used: string | null }>(
+    `select attempted_at, method, outcome, contact_used from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and method <> 'mass' order by attempted_at`, [ctx.agency.id, episode.id]);
+  const review = await openReview(ctx, {
+    object: 'episode', record_id: String(episode.id), type: 'unable_to_reach', member_id: memberId, episode_id: String(episode.id),
+    summary: `Unable to reach after ${attempts.length} attempts: ${note.trim()}`.slice(0, 480),
+    checklist: attempts.map((a) => ({ label: `${day(a.attempted_at)} ${a.method.replace(/_/g, ' ')}: ${a.outcome.replace(/_/g, ' ')}${a.contact_used ? ` (${a.contact_used})` : ''}`, done: true })),
+  });
+  return { reviewId: review.id };
 }
 
 /** What a person needs in front of them before they try to reach a member (c_plan): how and when it is safe to make
@@ -46,7 +83,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
     },
     cautions, helpers,
     episode: episode ? { id: episode.id, number: episode.number, stage: episode.stage, attempts: Number(episode.outreach_attempts ?? 0), required: episode.outreach_attempts_required ?? null, in_person: Number(episode.outreach_in_person ?? 0), minimum_met: episode.outreach_minimum_met === true, started: day(episode.outreach_started_on), last_contact_on: day(episode.last_contact_on), engagement_status: episode.engagement_status ?? null } : null,
-    referralId, attempts, nextAttemptOn: next, today: now().toISOString().slice(0, 10), canLog: ctx.can('outreach_attempt.create'),
+    referralId, attempts, nextAttemptOn: next, unableToReach: await unableToReach(ctx.agency.id, episode), today: now().toISOString().slice(0, 10), canLog: ctx.can('outreach_attempt.create'),
   };
 }
 
@@ -85,6 +122,19 @@ let installed = false;
 export function installContactLog(): void {
   if (installed) return;
   installed = true;
+  // The supervisor's decision on an "unable to reach" proposal (flow c_sup): approval starts the closing with the DHCS
+  // reason; a return goes back to the person who proposed it as a task with what was asked.
+  onRecordEvent(async (event) => {
+    if (event.object !== 'review_item' || event.type !== 'updated' || event.record.type !== 'unable_to_reach' || !event.changes.status || !event.record.episode_id) return;
+    const { ctx, record } = event;
+    const who = String(record.requested_by ?? '');
+    if (record.status === 'approved') {
+      await updateRecord(ctx, 'episode', String(record.episode_id), { stage: 'closing', closure_reason: '4' }, { system: true, reason: 'Unable to reach, approved by the supervisor' });
+      if (who) await notify(ctx.agency.id, who, { event: 'outreach.unable_to_reach', kind: 'info', title: 'Unable to reach was approved', body: 'Closing has started on the case. Finish the closing steps.', link: `/o/episode/${String(record.episode_id)}` });
+    } else if (record.status === 'returned' && who) {
+      await createRecord(ctx, 'task', { subject: 'More outreach asked for before “unable to reach”', description: String(record.comment ?? ''), assignee_id: who, member_id: record.member_id ?? null, episode_id: record.episode_id, due_date: new Date(now().getTime() + 2 * 86_400_000).toISOString().slice(0, 10), priority: 'high', status: 'open' }, { system: true });
+    }
+  });
   onDelivered(async (event) => {
     // Nothing is counted for a bulk send (DHCS: a mass text or email is not outreach), a system message, or a message
     // that did not leave because the channel is not connected.

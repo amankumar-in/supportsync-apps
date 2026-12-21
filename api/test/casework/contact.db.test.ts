@@ -90,4 +90,37 @@ describe.skipIf(!url)('one contact log', () => {
     const [row] = await db.query<{ method: string; outcome: string; staff_id: string; contact_used: string }>(`select method, outcome, staff_id, contact_used from o_outreach_attempt where member_id = $1 and source = 'message'`, [memberId]);
     expect(row).toMatchObject({ method: 'text', outcome: 'left_message', staff_id: admin.user.id, contact_used: '+18055550111' });
   });
+  it('proposes “unable to reach” only after the plan’s minimum, and acts on the supervisor’s decision', async () => {
+    const { addUserToAgency } = await import('../../src/lib/agencies.js');
+    const supervision = await import('../../src/modules/clinical/supervision.js');
+    const [roles] = await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = 'supervisor'`, [admin.agency.id]);
+    const supId = await addUserToAgency({ agencyId: admin.agency.id, roleId: roles!.id, name: 'Sam Supervisor', email: `sam@zz-${Date.now()}.test`, password: 'zztest-Password-1!' });
+    const supervisor: Ctx = { ...admin, user: { id: supId, name: 'Sam Supervisor', email: 'sam@x.test' }, permissions: new Set(['notes.cosign']) };
+    // A second member with too little outreach.
+    const m2 = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Pocos', date_of_birth: '1975-05-05' }, { system: true });
+    const ep2 = await engine.getRecord(admin, 'episode', episodeId, { system: true });
+    const e2 = await engine.createRecord(admin, 'episode', { member_id: m2.id, program_id: ep2.program_id, payer_id: ep2.payer_id, stage: 'outreach', care_manager_id: admin.user.id, supervisor_id: supId }, { system: true });
+    await contact.logContact(admin, m2.id, { method: 'phone', outcome: 'no_answer' });
+    expect((await contact.contactContext(admin, m2.id)).unableToReach).toMatchObject({ applies: true, eligible: false });
+    await expect(contact.proposeUnableToReach(admin, m2.id, 'Tried once.')).rejects.toThrow(/Still needed: 2 more attempts \(1 of 3 made\); one attempt in person/);
+    await contact.logContact(admin, m2.id, { method: 'in_person', outcome: 'not_home' });
+    await contact.logContact(admin, m2.id, { method: 'phone', outcome: 'no_answer' });
+    expect((await contact.contactContext(admin, m2.id)).unableToReach).toMatchObject({ eligible: true, needs: [] });
+    await expect(contact.proposeUnableToReach(admin, m2.id, ' ')).rejects.toThrow(/what was tried/);
+    const { reviewId } = await contact.proposeUnableToReach(admin, m2.id, 'Three tries on two numbers and one home visit; neighbours say the family moved.');
+    const item = await engine.getRecord(admin, 'review_item', reviewId, { system: true });
+    expect(item).toMatchObject({ type: 'unable_to_reach', status: 'pending', episode_id: e2.id, reviewer_id: supId });
+    expect((item.checklist as unknown[]).length).toBe(3);
+    await expect(contact.proposeUnableToReach(admin, m2.id, 'again')).rejects.toThrow(/already waiting/);
+    // Returned: the proposer gets a task with what was asked, and may propose again later.
+    contact.installContactLog();
+    await supervision.decideReview(supervisor, reviewId, 'returned', 'Try the emergency contact first.');
+    const [task] = await db.query<{ description: string; assignee_id: string }>(`select description, assignee_id from o_task where agency_id = $1 and episode_id = $2 and subject like 'More outreach asked%'`, [admin.agency.id, e2.id]);
+    expect(task).toMatchObject({ description: 'Try the emergency contact first.', assignee_id: admin.user.id });
+    expect((await engine.getRecord(admin, 'episode', e2.id, { system: true })).stage).toBe('outreach');
+    // Approved: closing starts with the DHCS reason "unable to connect after multiple attempts".
+    const again = await contact.proposeUnableToReach(admin, m2.id, 'Emergency contact also has no number that works.');
+    await supervision.decideReview(supervisor, again.reviewId, 'approved');
+    expect(await engine.getRecord(admin, 'episode', e2.id, { system: true })).toMatchObject({ stage: 'closing', closure_reason: '4', closing_started_on: '2027-03-01' });
+  });
 });
