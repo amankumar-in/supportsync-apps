@@ -104,8 +104,8 @@ SUPPORTS = {
 
 # The builder's reading of where each phase stands, to be proved or corrected by each phase's full-flow test.
 PHASE_STATE = {
-    'p1': 'Member file import, validation, matching, additions vs full list: built and tested. A referral by another route gets an owner, a backup and its clocks on arrival. The original referral document is not yet kept at intake.',
-    'p2': "The referral inbox (CM-S03) and referral page (CM-S04) are built: claim, assign, ask for information, duplicates, accept with the intake checks. Referral data carries to the member and coverage. The plan's own referral forms and exclusion checklist are completed on the plan's PDF from verified facts, finalized, and recorded as sent. Possible matches are not yet shown before a new member is made.",
+    'p1': 'Member file import, validation, matching, additions vs full list: built and tested. A referral by another route gets an owner, a backup and its clocks on arrival, and keeps its original document (Documents workspace and record files), which carries to the member.',
+    'p2': "The referral inbox (CM-S03) and referral page (CM-S04) are built: claim, assign, ask for information, duplicates, accept with the intake checks. Before a new member is made, people on file who may be the same person are shown and a person decides. Referral data carries to the member and coverage. The plan's own referral forms and exclusion checklist are completed on the plan's PDF from verified facts, finalized, and recorded as sent.",
     'p3': 'Outreach attempts, clocks and billing of attempts work. No quick capture; the unable-to-reach path to closure is not wired end to end.',
     'p4': 'Consent with e-signature or uploaded paper, AB 133 answers, enrollment from the first signed service: built and tested.',
     'p5': 'Authorizations arrive from the member file; the request packet and denial path are not built.',
