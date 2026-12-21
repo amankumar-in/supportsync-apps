@@ -219,6 +219,28 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
 
 // ---------- To-dos ----------
 
+/** An open or returned to-do that has passed its due date gets exactly one staff follow-up with the reason "overdue", however
+ *  often this runs. To-dos in any other state get none. No reply is never recorded as a decline. */
+export async function flagOverdueTodos(): Promise<number> {
+  const due = await query<{ id: string; agency_id: string; member_id: string; title: string; due_on: string }>(
+    `select t.id, t.agency_id, t.member_id, t.title, t.due_on::text as due_on from portal_todo t join agency a on a.id = t.agency_id
+      where t.status in ('open', 'returned') and t.due_on is not null and t.overdue_task_id is null and t.due_on < (now() at time zone coalesce(a.timezone, 'America/Los_Angeles'))::date limit 500`);
+  let made = 0;
+  for (const todo of due) {
+    const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [todo.agency_id]);
+    const member = agency ? await loadMember(agency.id, todo.member_id) : null;
+    if (!agency || !member) continue;
+    const ctx = portalCtx(agency, 'Member app', '', member.care_manager_id);
+    const task = await createRecord(ctx, 'task', {
+      subject: `Member app to-do is overdue: ${todo.title}`.slice(0, 200), type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? null,
+      due_date: todayIn(agency.timezone), description: `Reason: overdue. It was due ${todo.due_on} and has no response. No reply is not a decline: reach the member another way.`, source: 'Member app', source_key: `todo_overdue:${todo.id}`,
+    }, { system: true });
+    const claimed = await query(`update portal_todo set overdue_task_id = $2 where id = $1 and overdue_task_id is null returning id`, [todo.id, task.id]);
+    if (claimed.length) made += 1;
+  }
+  return made;
+}
+
 export interface TodoRow {
   id: string; agency_id: string; member_id: string; kind: string; title: string; detail: string | null; question: string | null; due_on: string | null; status: string; only_member: boolean;
   response: { text?: string; choice?: string; file?: { name: string; mime: string; size: number; sha256: string; document_id?: string | null } } | null;

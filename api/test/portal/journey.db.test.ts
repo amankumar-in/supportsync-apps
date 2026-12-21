@@ -198,6 +198,20 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('POST', `/api/portal/appointments/${video}/visit`, staff, {})).statusCode).toBe(403);
   });
 
+  it('makes one follow-up for a to-do that passes its due date, however often the check runs', async () => {
+    const portal = await import('../../src/modules/portal/service.js');
+    const late = (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: 'Your new phone number', question: 'What is your new phone number?', due_on: '2020-01-02' })).json().id as string;
+    const future = (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: 'Later question', question: 'Anything else?', due_on: '2099-01-02' })).json().id as string;
+    await portal.flagOverdueTodos(); await portal.flagOverdueTodos();
+    const tasks = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where source_key = $1`, [`todo_overdue:${late}`]);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]!.subject).toBe('Member app to-do is overdue: Your new phone number');
+    expect(tasks[0]!.description).toMatch(/Reason: overdue.*not a decline/s);
+    expect(await db.query(`select 1 from o_task where source_key = $1`, [`todo_overdue:${future}`])).toHaveLength(0);
+    // The to-do itself stays open: no reply is never turned into a decline.
+    expect((await db.query<{ status: string }>(`select status from portal_todo where id = $1`, [late]))[0]!.status).toBe('open');
+  });
+
   it('ends access when staff take it back', async () => {
     expect((await call('POST', `/api/members/${memberId}/portal/revoke`, staff, { reason: 'Fictional: the member asked us to close it.' })).statusCode).toBe(200);
     // The member's sessions are ended, and the account no longer opens the app.

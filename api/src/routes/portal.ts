@@ -13,6 +13,7 @@ import * as wired from '../modules/portal/wired.js';
 import { queueOutbox } from '../modules/scheduling/tables.js';
 import { getRecord } from '../platform/engine.js';
 
+let overdueTimer: NodeJS.Timeout | null = null;
 const uuid = z.string().uuid();
 const id = z.object({ id: uuid });
 const token = z.object({ token: z.string().min(20).max(80) });
@@ -41,6 +42,13 @@ async function staff(request: FastifyRequest, memberId: string, level: 'view' | 
 }
 
 export async function portalRoutes(app: FastifyInstance) {
+  // Once a day: a to-do past its due date with no response becomes one follow-up for staff.
+  app.addHook('onReady', async () => {
+    if (process.env.DISABLE_JOBS === 'true' || overdueTimer) return;
+    const tick = () => { portal.flagOverdueTodos().then((n) => { if (n) app.log.info({ todos: n }, 'Overdue member to-dos flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Overdue to-do check failed')); };
+    overdueTimer = setInterval(tick, 6 * 60 * 60 * 1000); overdueTimer.unref();
+    setTimeout(tick, 60_000).unref();
+  });
   // ----- Setting up: the invitation link -----
   app.get<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.inviteState(token.parse(request.params).token));
   app.post<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.acceptInvite(token.parse(request.params).token,

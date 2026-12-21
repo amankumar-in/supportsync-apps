@@ -32,6 +32,7 @@ registerDdl(
      response jsonb, responded_at timestamptz, responded_account_id uuid, responded_as text, responded_name text,
      verified_by text, verified_by_name text, verified_at timestamptz, return_reason text, cancel_reason text, call_requested_at timestamptz,
      task_id uuid, created_by text not null, created_by_name text not null, created_at timestamptz not null, updated_at timestamptz not null)`,
+  `alter table portal_todo add column if not exists overdue_task_id uuid`,
   `create index if not exists portal_todo_member_idx on portal_todo (agency_id, member_id, status)`,
   // The secure conversation between a member (or one helper) and the care team. thread is 'member' or 'helper:<account id>'.
   `create table if not exists portal_message (
