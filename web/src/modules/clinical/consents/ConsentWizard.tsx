@@ -1,7 +1,10 @@
 // Record a consent in guided steps: which form applies, explain it, capture the choices, who signed, review.
 // Nothing is pre-selected and no name is prefilled. The ASCMI permission wording comes from the server.
 import { Alert, App, Button, Checkbox, Drawer, Form, Input, Radio, Select, Spin, Steps, Typography } from 'antd';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router';
+import { listRecords } from '../../../lib/records';
 import { formatDate, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
@@ -14,13 +17,13 @@ interface Draft {
   kind: 'ascmi' | 'other' | null; type: string | null; criteria: Criteria; explained: boolean; choices: Record<string, string>; contact_choice: string | null; contact_phone: string;
   categories: string[]; recipient_name: string; recipient_organization_id: string | null; purpose: string; expires_on: string | null; expiry_event: string; title: string;
   signers: string[]; signer_name: string; signer_relationship: string | null; legal_rep_authority: boolean; determined_by: string | null; method: string | null;
-  signed_on: string | null; received_on: string | null; document_ref: string; witness: string; recording_ref: string; notes: string; episode_id: string | null;
+  signed_on: string | null; received_on: string | null; document_ref: string; witness: string; recording_ref: string; notes: string; episode_id: string | null; signature_request_id: string | null;
 }
 const blank = (today: string, type?: string | null): Draft => ({
   kind: type ? (isAscmiType(type) ? 'ascmi' : 'other') : null, type: type && !isAscmiType(type) ? type : null, criteria: {}, explained: false, choices: {}, contact_choice: null, contact_phone: '',
   categories: [], recipient_name: '', recipient_organization_id: null, purpose: '', expires_on: null, expiry_event: '', title: '',
   signers: [], signer_name: '', signer_relationship: null, legal_rep_authority: false, determined_by: null, method: null, signed_on: today, received_on: null,
-  document_ref: '', witness: '', recording_ref: '', notes: '', episode_id: null,
+  document_ref: '', witness: '', recording_ref: '', notes: '', episode_id: null, signature_request_id: null,
 });
 const STEPS = ['Which form', 'Explain', 'Choices', 'Signature', 'Review'];
 
@@ -46,6 +49,18 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
     if (open) { setStep(0); setDraft(blank(today, presetType)); setForm(null); setProblems([]); setDeclining(false); setDeclineNote(''); }
   }, [open, presetType, today]);
 
+  // Answers already given for the member's open episode (in the workflow) start the questions, so nobody asks twice.
+  useEffect(() => {
+    if (!open) return;
+    const ep = (episodes.data ?? []).find((e) => ['ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'].every((k) => typeof (e as Record<string, unknown>)[k] === 'boolean')) as Record<string, unknown> | undefined;
+    if (ep) setDraft((d) => (Object.keys(d.criteria).length ? d : { ...d, criteria: { managed_care: ep.ab133_managed_care as boolean, bh_services: ep.ab133_bh_services as boolean, ji_prerelease: ep.ab133_ji_prerelease as boolean } }));
+  }, [open, episodes.data]);
+  // Completed signature requests for this member: an electronic signature is one of these, signed in the signer's own session.
+  const signed = useQuery({
+    queryKey: ['records', 'signature_request', 'member-completed', panel.member.id],
+    queryFn: () => listRecords('signature_request', { filters: [{ field: 'member_id', op: 'eq', value: panel.member.id }, { field: 'status', op: 'eq', value: 'completed' }], sort: [{ field: 'completed_at', dir: 'desc' }], pageSize: 50 }),
+    enabled: open,
+  });
   // The form is chosen by the server from the three answers. It is asked again whenever an answer changes.
   const criteriaKey = AB133_QUESTIONS.map((q) => String(draft.criteria[q.key])).join(',');
   const criteriaDone = AB133_QUESTIONS.every((q) => typeof draft.criteria[q.key] === 'boolean');
@@ -98,6 +113,8 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
       if (draft.signers.includes('representative') && !draft.signer_relationship) out.push('Choose the representative’s relationship to the member.');
       if (ascmi && !draft.determined_by) out.push('Choose the staff member who determined who signs.');
       if (!draft.method) out.push('Choose how it was signed.');
+      if (draft.method === 'electronic' && !draft.signature_request_id) out.push('Pick the completed signature request. An electronic signature is made by the signer in their own session, not typed here.');
+      if (draft.method === 'written' && !draft.document_ref.trim()) out.push('Say where the scanned paper copy is kept.');
       if (!draft.signed_on) out.push('Enter the date signed.');
       else if (draft.signed_on > today) out.push('The date signed cannot be in the future.');
     }
@@ -123,7 +140,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
         ...(!ascmi ? { expires_on: draft.expires_on, expiry_event: draft.expiry_event.trim() || null } : {}),
         signers: draft.signers, signer_name: draft.signer_name.trim(), signer_relationship: draft.signers.includes('representative') ? draft.signer_relationship : null,
         legal_rep_authority: draft.legal_rep_authority, determined_by: draft.determined_by, method: draft.method, signed_on: draft.signed_on, received_on: draft.received_on,
-        document_ref: draft.document_ref.trim() || null, witness: draft.witness.trim() || null, recording_ref: draft.method === 'verbal' ? draft.recording_ref.trim() || null : null, notes: draft.notes.trim() || null,
+        document_ref: draft.document_ref.trim() || null, signature_request_id: draft.method === 'electronic' ? draft.signature_request_id : null, witness: draft.witness.trim() || null, recording_ref: draft.method === 'verbal' ? draft.recording_ref.trim() || null : null, notes: draft.notes.trim() || null,
       });
       message.success('Consent recorded');
       refresh(); onClose();
@@ -293,8 +310,15 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                 <Form.Item label="How it was signed" required extra={!verbalAllowed ? (ascmi && draft.choices.SUD_PART2 === 'Yes' ? 'Permission to share Part 2 substance use information must be in writing, so verbal consent is not offered.' : 'Recorded verbal consent is off until the agency records that its plans accept it.') : undefined}>
                   <Radio.Group aria-label="How it was signed" className="clc-answer-group" value={draft.method} onChange={(e) => set({ method: e.target.value })} options={(picklist('consent_method')?.options ?? []).map((o) => ({ value: o.value, label: o.label, disabled: o.value === 'verbal' && !verbalAllowed }))} />
                 </Form.Item>
+                {draft.method === 'electronic' && (
+                  <Form.Item label="Completed signature request" required htmlFor="clc-sig-request"
+                    extra={<>The signer signs in their own session; this records which request. <Link to={`/documents/signing?member=${panel.member.id}`}>Send the form for signature</Link>, then come back once it is signed.</>}>
+                    <Select id="clc-sig-request" allowClear placeholder={signed.data?.records.length ? 'Choose the signed request' : 'No completed signature request for this member yet'} value={draft.signature_request_id ?? undefined} onChange={(v) => set({ signature_request_id: v ?? null })}
+                      options={(signed.data?.records ?? []).map((r) => ({ value: String(r.id), label: `${String(r.number ?? '')} ${String(r.title ?? '')}${r.completed_at ? ` · signed ${formatDate(String(r.completed_at))}` : ''}`.trim() }))} />
+                  </Form.Item>
+                )}
                 <div className="clc-form-grid">
-                  <Form.Item label="Where the signed copy is kept" htmlFor="clc-document-ref" extra="Document name or number."><Input id="clc-document-ref" maxLength={250} value={draft.document_ref} onChange={(e) => set({ document_ref: e.target.value })} /></Form.Item>
+                  <Form.Item label="Where the signed copy is kept" htmlFor="clc-document-ref" required={draft.method === 'written'} extra="The scanned document’s name or number."><Input id="clc-document-ref" maxLength={250} value={draft.document_ref} onChange={(e) => set({ document_ref: e.target.value })} /></Form.Item>
                   <Form.Item label="Date received (if different)" htmlFor="clc-received-on"><DateInput id="clc-received-on" value={draft.received_on ?? undefined} onChange={(v) => set({ received_on: v })} /></Form.Item>
                   <Form.Item label="Witness (optional)" htmlFor="clc-witness"><Input id="clc-witness" autoComplete="off" maxLength={200} value={draft.witness} onChange={(e) => set({ witness: e.target.value })} /></Form.Item>
                   {draft.method === 'verbal' && <Form.Item label="Where the recording is kept" htmlFor="clc-recording"><Input id="clc-recording" maxLength={250} value={draft.recording_ref} onChange={(e) => set({ recording_ref: e.target.value })} /></Form.Item>}

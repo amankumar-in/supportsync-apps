@@ -72,18 +72,21 @@ describe.skipIf(!url)('case engine', () => {
     expect((await get('member', member.id)).county).toBe('santa_barbara');
     expect((await get('episode', episodeId)).eligibility_verified_on).toBe('2027-03-01');
 
-    // Accepted plus an approved authorization: Enrolled on the authorization start; member Active.
+    // Accepted plus an approved authorization: still not enrolled. The authorization's dates are the authorized period, not the benefit.
     await engine.updateRecord(admin, 'episode', episodeId, { engagement_status: 'accepted' });
     await engine.createRecord(admin, 'authorization', { member_id: member.id, payer_id: payer.id, episode_id: episodeId, status: 'approved', start_date: '2027-03-03', end_date: '2027-09-03', units_authorized: 10 }, { system: true });
     episode = await get('episode', episodeId);
-    expect(episode).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-03', benefit_start: '2027-03-03', benefit_end: '2027-09-03' });
-    expect((await get('member', member.id)).status).toBe('active');
+    expect(episode).toMatchObject({ stage: 'outreach', enrolled_on: null, benefit_start: null, benefit_end: null });
 
-    // A signed note without an episode is linked to it and records the contact.
+    // The first ECM service after the member agreed (a signed note that is not outreach) starts the benefit on its date,
+    // the member becomes Active, and a person is asked to confirm the date. The note is linked and records the contact.
     const note = await engine.createRecord(admin, 'note', { member_id: member.id, type: 'care_coordination', service_date: '2027-03-05', status: 'draft' }, { system: true });
     expect((await get('note', note.id)).episode_id).toBe(episodeId);
     await engine.updateRecord(admin, 'note', note.id, { status: 'signed' }, { system: true });
-    expect(await get('episode', episodeId)).toMatchObject({ last_contact_on: '2027-03-05', next_contact_due: '2027-04-04' });
+    expect(await get('episode', episodeId)).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-05', benefit_start: '2027-03-05', last_contact_on: '2027-03-05', next_contact_due: '2027-04-04' });
+    expect((await get('member', member.id)).status).toBe('active');
+    const confirm = await db.query<{ subject: string }>(`select subject from o_task where agency_id = $1 and episode_id = $2 and subject like 'Confirm the ECM benefit start date%'`, [admin.agency.id, episodeId]);
+    expect(confirm).toHaveLength(1);
 
     // Closing: closing date, and the member becomes Inactive with no other open episode.
     const [reason] = (await engine.agencyPicklists(admin.agency.id)).find((l) => l.key === 'closure_reason')!.options;

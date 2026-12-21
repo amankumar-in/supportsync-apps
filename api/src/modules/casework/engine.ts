@@ -55,21 +55,23 @@ async function patchEpisode(ctx: Ctx, episode: RecordRow, patch: Record<string, 
   if (Object.keys(changed).length) await updateRecord(ctx, 'episode', String(episode.id), changed, { ...SYS, reason });
 }
 
-/** Enrolled once the member has accepted and an authorization is approved. */
-async function maybeEnroll(ctx: Ctx, episode: RecordRow) {
+/**
+ * The first ECM service after the member agreed starts the benefit (the research dates enrollment from the first
+ * billable service that is not outreach; DHCS reports it as the ECM benefit start). The episode becomes Enrolled on
+ * that service date and a person is asked to confirm the date, as the workflow's "Confirm benefit start date" step says.
+ */
+async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: string, noteNumber: string) {
   if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || episode.engagement_status !== 'accepted') return;
-  const [auth] = await query<{ start_date: string | null }>(
-    `select to_char(start_date, 'YYYY-MM-DD') as start_date from o_authorization where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('approved', 'partial') order by start_date desc nulls last limit 1`, [ctx.agency.id, episode.id]);
-  if (!auth) return;
-  // Enrollment starts when the member agreed, never before the authorization starts. The authorization date alone
-  // would backdate enrollment to before the member was ever reached and push outreach out of the outreach tracker.
-  const accepted = day(episode.engagement_status_date) ?? todayIn(ctx);
-  const enrolled = maxDay(accepted, auth.start_date)!;
-  await patchEpisode(ctx, episode, { stage: 'enrolled', enrolled_on: day(episode.enrolled_on) ?? enrolled }, 'Enrolled: the member accepted and the authorization is approved');
+  await patchEpisode(ctx, episode, { stage: 'enrolled', enrolled_on: serviceDate, benefit_start: serviceDate }, `Enrolled: first ECM service (${noteNumber}) after the member agreed`);
   if (typeof episode.member_id === 'string') {
     const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(() => null);
     if (member && member.status === 'prospect') await updateRecord(ctx, 'member', episode.member_id, { status: 'active' }, { ...SYS, reason: 'Enrolled in an episode' });
   }
+  const owner = typeof episode.care_manager_id === 'string' ? episode.care_manager_id : typeof episode.supervisor_id === 'string' ? episode.supervisor_id : null;
+  await createRecord(ctx, 'task', {
+    subject: `Confirm the ECM benefit start date: ${serviceDate}`, type: 'review', priority: 'normal', status: 'open', assignee_id: owner, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case',
+    description: `The member agreed to ECM, and note ${noteNumber} on ${serviceDate} is the first ECM service, so the episode is now Enrolled with that benefit start date. Check the date is right; if this service was still outreach, change the episode back and correct the date.`,
+  }, { ...SYS, reason: 'Enrollment to confirm' });
 }
 
 /** Three attempts, or four for hard-to-reach members (see HARD_TO_REACH_POPULATIONS). */
@@ -150,7 +152,6 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   }
   if (changes.engagement_status?.to === 'accepted' && !episode.engagement_status_date) patch.engagement_status_date = todayIn(ctx);
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, 'Case milestones');
-  if (changes.engagement_status?.to === 'accepted') await maybeEnroll(ctx, { ...episode, ...patch });
   if (changes.stage?.to === 'enrolled' && typeof episode.member_id === 'string') {
     const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(() => null);
     if (member?.status === 'prospect') await updateRecord(ctx, 'member', episode.member_id, { status: 'active' }, { ...SYS, reason: 'Enrolled in an episode' });
@@ -190,6 +191,9 @@ export async function onNote(ctx: Ctx, note: RecordRow, changes: Record<string, 
   const last = maxDay(day(episode.last_contact_on), served)!;
   const due = maxDay(day(episode.next_contact_due), addDays(last, NEXT_CONTACT_DAYS));
   await patchEpisode(ctx, episode, { last_contact_on: last, next_contact_due: due, ...(String(episode.stage ?? 'referral') === 'referral' ? { stage: 'outreach' } : {}) }, 'Signed note recorded a contact');
+  // A completed service that is not outreach, after the member agreed, is the first ECM service.
+  const service = note.type !== 'outreach' && !['no_show', 'cancelled', 'failed', 'attempted'].includes(String(note.encounter_status ?? 'completed'));
+  if (service) await enrollFromService(ctx, await getRecord(ctx, 'episode', String(episode.id), SYS), served, String(note.number ?? 'the note'));
 }
 
 export async function onAuthorization(ctx: Ctx, auth: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
@@ -197,9 +201,9 @@ export async function onAuthorization(ctx: Ctx, auth: RecordRow, changes: Record
   if (!changes.status && !changes.start_date && !changes.end_date && !changes.episode_id) return;
   const episode = await episodeFor(ctx, auth);
   if (!episode) return;
+  // The authorization joins the episode. Its dates are the authorized period, not the ECM benefit: the benefit starts
+  // with the first ECM service after the member agrees (see onNote), so they are not copied to benefit start or end.
   if (!auth.episode_id) await updateRecord(ctx, 'authorization', String(auth.id), { episode_id: episode.id }, { ...SYS, reason: 'Linked to the member’s open episode' });
-  await patchEpisode(ctx, episode, { benefit_start: day(auth.start_date) ?? day(episode.benefit_start), benefit_end: day(auth.end_date) ?? day(episode.benefit_end) }, 'Authorization approved');
-  await maybeEnroll(ctx, await getRecord(ctx, 'episode', String(episode.id), SYS));
 }
 
 export async function onEligibility(ctx: Ctx, check: RecordRow) {

@@ -591,6 +591,25 @@ defineObject({
 });
 
 // ----- Consents and disclosures -----
+
+/**
+ * A consent is recorded as signed only with proof that someone signed: an electronic signature is a completed
+ * signature request the signer finished in their own session (sealed copy); a paper signature names where the
+ * scanned copy is kept. Typing a name is not a signature.
+ */
+async function signatureProof(ctx: HookContext, method: string, requestId: string | null | undefined, documentRef: string | null | undefined, memberId: string | null | undefined): Promise<string[]> {
+  if (method === 'electronic') {
+    if (!requestId) return ['An electronic signature is collected in the signer’s own session: send the form for signature (Documents › Signature requests), then pick the completed request here.'];
+    const [request] = await ctx.query<{ status: string; member_id: string | null }>(`select status, member_id from o_signature_request where id = $1 and agency_id = $2 and deleted_at is null`, [requestId, ctx.agencyId]);
+    if (!request) return ['That signature request was not found.'];
+    if (request.status !== 'completed') return ['That signature request is not signed yet. The consent can be recorded once everyone has signed.'];
+    if (memberId && request.member_id && request.member_id !== memberId) return ['That signature request is for another member.'];
+    return [];
+  }
+  if (method === 'written' && !String(documentRef ?? '').trim()) return ['Say where the signed paper copy is kept (the scanned document’s name or number).'];
+  return [];
+}
+
 defineObject({
   key: 'consent', label: 'Consent', plural: 'Consents', group: 'clinical', icon: 'safety-certificate', numberPrefix: 'CON', phi: true, stageField: 'status', dateField: 'expires_on',
   description: 'Every consent, authorization and notice for a member: what was chosen, who signed, how, when it ends and whether it was taken back.',
@@ -609,7 +628,7 @@ defineObject({
     date('guardianship_changed_on', 'Guardianship changed on'),
     date('revocation_signed_on', 'Revocation signed'), date('revocation_received_on', 'Revocation received'), date('revocation_effective_on', 'Revocation applies from', { readOnly: true }), pick('revocation_method', 'How it was revoked', 'consent_method'), text('revocation_form', 'Revocation form', { readOnly: true }),
     date('superseded_on', 'Replaced on', { readOnly: true }), ref('superseded_by_id', 'Replaced by', 'consent', { readOnly: true }), date('ended_on', 'Ended on'), text('ended_reason', 'Why it ended'),
-    text('document_ref', 'Signed copy (document)', { help: 'The document holding the signed form.' }), text('document_sha256', 'Checksum of the signed copy', { maxLength: 64 }), text('recording_ref', 'Recording (verbal consent)'), text('witness', 'Witness'),
+    ref('signature_request_id', 'Electronic signature request', 'signature_request'), text('document_ref', 'Signed copy (document)', { help: 'The document holding the signed form.' }), text('document_sha256', 'Checksum of the signed copy', { maxLength: 64 }), text('recording_ref', 'Recording (verbal consent)'), text('witness', 'Witness'),
     ref('form_response_id', 'Completed form', 'form_response'), user('collected_by', 'Collected by', { default: '$me' }), date('reminder_on', 'Reminder date', { readOnly: true }), ref('reminder_task_id', 'Reminder task', 'task', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [
@@ -648,10 +667,13 @@ defineObject({
             legal_rep_authority: value<boolean>('legal_rep_authority') === true, criteria: (value('criteria') ?? undefined) as { managed_care?: unknown } | undefined,
           }, settings);
           if (!value('criteria')) problems.push('Answer the three AB 133 questions so the right form is used.');
+          problems.push(...await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_ref'), memberId));
           if (problems.length) throw badRequest(problems.join(' '));
         }
       } else if (signedOn && !existing?.signed_on && !declined) {
         if (!value('method')) throw badRequest('Choose how it was signed.');
+        const proof = await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_ref'), memberId);
+        if (proof.length) throw badRequest(proof.join(' '));
         if (value('method') === 'verbal' && !settings.verbalConsentAccepted) throw badRequest('A recorded verbal consent can be used only after the agency records that its plans accept it.');
         if (type === 'release_of_information') {
           if (!((value('categories') ?? []) as string[]).length) throw badRequest('Choose the kinds of information this release covers.');
@@ -687,6 +709,18 @@ defineObject({
       if (facts.expires_on) next.reminder_on = addDays(facts.expires_on, -settings.consentReminderDays);
     },
     afterSave: async (ctx, saved, existing) => {
+      // The AB 133 answers given here are the episode's answers too, so the workflow step that asks them is answered.
+      const criteria = saved.criteria as { managed_care?: unknown; bh_services?: unknown; ji_prerelease?: unknown } | null;
+      if (isAscmi(saved.type) && criteria && JSON.stringify(criteria) !== JSON.stringify(existing?.criteria ?? null)) {
+        const answers = [criteria.managed_care, criteria.bh_services, criteria.ji_prerelease];
+        if (answers.every((a) => typeof a === 'boolean')) {
+          await ctx.query(
+            `update o_episode set ab133_managed_care = $3, ab133_bh_services = $4, ab133_ji_prerelease = $5, updated_at = $6
+              where agency_id = $1 and deleted_at is null and coalesce(stage, 'referral') <> 'closed' and (id = $2 or ($2::uuid is null and member_id = $7))`,
+            [ctx.agencyId, saved.episode_id ?? null, answers[0], answers[1], answers[2], now(), saved.member_id],
+          );
+        }
+      }
       // A new ASCMI form takes effect the day it is signed; the earlier one is marked as replaced that day.
       if (isAscmi(saved.type) && saved.signed_on && !existing?.signed_on && !saved.declined) {
         await ctx.query(

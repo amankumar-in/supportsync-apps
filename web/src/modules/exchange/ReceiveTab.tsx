@@ -196,6 +196,7 @@ export function ReceiveTab({ options, fileId, go, initialKind, initialPayer }: {
           {f.file_name} · {bytes(f.size_bytes)} · from {f.payer_name} · received {formatDateTime(f.created_at)}{f.received_by_name ? ` by ${f.received_by_name}` : ''} · fingerprint <Sha value={f.sha256} />
         </Typography.Paragraph>
         {view.warning && <NotConfirmed text={view.warning} profileId={f.profile_id} />}
+        {f.kind === 'MIF' && f.direction === 'inbound' && <ScopeLine file={f} canChange={options.can.work} />}
         {(f.header_problems ?? []).length > 0 && (
           <Alert
             type={blocked ? 'error' : 'warning'} showIcon className="ss-gap-bottom" title={blocked ? 'This file could not be read as the kind of file chosen' : 'The file’s columns are not exactly what this plan’s setup expects'}
@@ -252,5 +253,32 @@ export function ReceiveTab({ options, fileId, go, initialKind, initialPayer }: {
         <RowsTable fileId={f.id} inbound />
       </div>
     </div>
+  );
+}
+
+/** What a member file covers (everyone the plan assigns, or only additions), why the app thinks so, and a way to correct it. */
+function ScopeLine({ file, canChange }: { file: FileView['file']; canChange: boolean }) {
+  const { message, modal } = App.useApp();
+  const refresh = useExchangeRefresh();
+  const scope = (file as { scope?: string | null }).scope === 'additions' ? 'additions' : 'full';
+  const why = (file.counts as { scopeReason?: string } | null)?.scopeReason;
+  const change = () => {
+    const next = scope === 'full' ? 'additions' : 'full';
+    modal.confirm({
+      title: next === 'additions' ? 'This file lists only members added since the last full list?' : 'This file lists everyone the plan assigns?',
+      content: next === 'additions' ? 'Nobody will be treated as having left, and the return file keeps every member from the last full list.' : 'Members on the last full list who are not in this file will be listed as no longer assigned, and a task is made to check them.',
+      okText: 'Change it',
+      onOk: async () => {
+        try { await api(`/api/exchange/files/${file.id}/scope`, { json: { scope: next } }); refresh(); void message.success('Saved'); }
+        catch (e) { void message.error(errorText(e)); }
+      },
+    });
+  };
+  return (
+    <Typography.Paragraph className="exch-scope">
+      <Typography.Text strong>{scope === 'full' ? 'Lists everyone the plan assigns (full list)' : 'Lists only members added since the last full list'}</Typography.Text>
+      {why ? <Typography.Text type="secondary"> · {why}</Typography.Text> : null}
+      {canChange && <Button type="link" size="small" onClick={change}>Not right? Change it</Button>}
+    </Typography.Paragraph>
   );
 }

@@ -107,3 +107,4 @@
   .exch-panel { padding: 12px; }
   .exch-values { grid-template-columns: minmax(0, 1fr); }
 }
+.exch-scope { margin-bottom: 12px; }

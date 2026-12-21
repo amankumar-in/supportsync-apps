@@ -105,8 +105,9 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     expect(alma).toMatchObject({ spoken_language: 'spanish', written_language: 'english', sex_at_birth: 'F', state: 'CA', zip: '93454', plan_race_code: '7', cin: '91000001A' });
     const [pcp] = await db.query<Record<string, any>>(`select name, npi from o_organization where id = $1`, [alma.pcp_organization_id]);
     expect(pcp).toEqual({ name: 'ZZ Fictional Community Clinic', npi: '1234567893' });
-    // The homeless member: no fixed address and unsheltered, never the 99999 placeholder ZIP.
-    expect(await member('Bruno')).toMatchObject({ no_fixed_address: true, housing_status: 'unsheltered', zip: null, phone: null });
+    // The homeless member: no fixed address, never the 99999 placeholder ZIP. The file says homeless, not where they
+    // sleep, so housing status is left for staff (no invented "unsheltered").
+    expect(await member('Bruno')).toMatchObject({ no_fixed_address: true, housing_status: null, zip: null, phone: null });
     // A non-standard plan ID is kept as the plan member ID, not as a Medi-Cal ID.
     expect(await member('Gil')).toMatchObject({ cin: null, plan_member_id: 'CC7700123' });
   });
@@ -152,7 +153,9 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     expect(String(episode!.eligibility_verified_on).slice(0, 10)).toBe('2026-12-15');
     const [auth] = await recordsOf('o_authorization', alma.id);
     expect(auth!.episode_id).toBe(episode!.id);
-    expect(String(episode!.benefit_start).slice(0, 10)).toBe('2026-11-01');
+    // The plan's number is its outreach authorization (CenCal's A number, or unclear): it joins the case, but its dates are not the ECM benefit.
+    expect(auth!.type).toBe('outreach');
+    expect(episode!.benefit_start).toBeNull();
   });
 
   it('the care manager a supervisor assigns can open the member and everything recorded about them', async () => {
@@ -172,9 +175,14 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     await engine.createRecord(casey, 'outreach_attempt', { member_id: alma.id, episode_id: almaEpisode.id, attempted_at: '2026-12-02T18:00:00Z', method: 'phone', outcome: 'no_answer', staff_id: casey.user.id }, { system: true });
     await engine.createRecord(casey, 'outreach_attempt', { member_id: alma.id, episode_id: almaEpisode.id, attempted_at: '2026-12-09T18:00:00Z', method: 'in_person', outcome: 'reached', staff_id: casey.user.id }, { system: true });
     await engine.updateRecord(casey, 'episode', String(almaEpisode.id), { engagement_status: 'accepted', engagement_status_date: '2026-12-09' }, { system: true });
+    // Agreeing is not yet enrollment: the first ECM service is.
+    expect((await engine.getRecord(admin, 'episode', String(almaEpisode.id), { system: true })).stage).toBe('outreach');
+    const note = await engine.createRecord(casey, 'note', { member_id: alma.id, episode_id: almaEpisode.id, type: 'care_coordination', service_date: '2026-12-10', status: 'draft' }, { system: true });
+    await engine.updateRecord(casey, 'note', note.id, { status: 'signed' }, { system: true });
     const episode = await engine.getRecord(admin, 'episode', String(almaEpisode.id), { system: true });
     expect(episode.stage).toBe('enrolled');
-    expect(String(episode.enrolled_on).slice(0, 10)).toBe('2026-12-09');
+    expect(String(episode.enrolled_on).slice(0, 10)).toBe('2026-12-10');
+    expect(String(episode.benefit_start).slice(0, 10)).toBe('2026-12-10');
     expect((await member('Alma')).status).toBe('active');
   });
 
@@ -205,12 +213,34 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     expect(await db.query(`select 1 from o_task where agency_id = $1 and subject like '%ZZFRESH, Carmen%Termed%'`, [admin.agency.id])).toHaveLength(1);
   });
 
-  it('a weekly additions file never reports members as gone', async () => {
+  it('a weekly additions file is recognised from its rows (no Continuing members) whatever its name, and staff can correct it', async () => {
     const text = fixture(DEC).toString('utf8').split('\n');
     const additions = Buffer.from([text[0], text.find((l) => l.startsWith('91000010K'))].join('\n') + '\n');
-    const { file } = await receive('MIF_1245319599_HARBOR_W_122026_12192026080000.csv', additions);
+    // A name with neither _W_ nor _M_, as a plan might send it.
+    const { file } = await receive('ZZFRESH_CenCal_weekly_2026-12-19.csv', additions);
     expect(file.scope).toBe('additions');
+    expect((file.counts as { scopeReason: string }).scopeReason).toMatch(/Continuing/);
     expect((file.changes as { dropped: unknown[] } | null)?.dropped ?? []).toEqual([]);
+    // Said to be a full list by mistake: everyone else would count as gone. Correcting it back clears that.
+    const asFull = await inbound.setScope(admin, file.id, 'full');
+    expect((asFull.changes as { dropped: unknown[] }).dropped.length).toBeGreaterThan(3);
+    const back = await inbound.setScope(admin, file.id, 'additions');
+    expect((back.changes as { dropped: unknown[] }).dropped).toEqual([]);
+  });
+
+  it('placeholder text from the plan never becomes a record; the named nursing facility is kept on the care team', async () => {
+    const text = fixture(NOV).toString('utf8').split('\n');
+    const header = text[0]!;
+    const cols = header.split(',');
+    // A new fictional member whose pharmacy and prescriber cells say "None on file", with a skilled nursing facility.
+    const row = text.find((l) => l.startsWith('91000003C'))!.replace(/91000003C/g, '91000077Z').replace(/Carmen/g, 'Petra').replace('metformin 500mg; lisinopril 10mg', 'None on file').replace('ZZ Dr. Fictional Prescriber', 'None on file');
+    void cols;
+    const { file } = await receive('ZZFRESH_placeholder_test.csv', Buffer.from([header, row].join('\n') + '\n'), admin);
+    await inbound.applyInbound(admin, file.id, { acknowledgeNotConfirmed: true });
+    const petra = await member('Petra');
+    expect(await recordsOf('o_medication', petra.id)).toEqual([]);
+    const team = await recordsOf('o_care_team_member', petra.id);
+    expect(team.map((t) => t.name)).toEqual(['ZZ Fictional Skilled Nursing']);
   });
 
   it('the December return file has a row for every member on the plan’s list, with ID and name, and does not send old details as new', async () => {
@@ -218,7 +248,7 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     const rows = await rowsOf(file.id);
     const names = await db.query<{ first_name: string }>(`select first_name from o_member where id = any($1::uuid[]) order by first_name`, [rows.map((r) => r.member_id)]);
     // Everyone on the December list (Dario left), including those still waiting for outreach and Carmen, Termed this month.
-    expect(names.map((n) => n.first_name)).toEqual(['Alma', 'Bruno', 'Carmen', 'Elena', 'Felix', 'Gil', 'Ines']);
+    expect(names.map((n) => n.first_name)).toEqual(['Alma', 'Bruno', 'Carmen', 'Elena', 'Felix', 'Gil', 'Ines', 'Petra']); // Ines and Petra came in additions files
     const row = (first: string) => rows.find((r) => r.member_label?.endsWith(first))!;
     expect(row('Alma').values).toMatchObject({ 'ECM_RTF.T5.02': '0', 'ECM_RTF.T5.06': '0', 'ECM_RTF.T5.27': '3', 'ECM_RTF.T5.29': 'Casey Caremanager' });
     expect(row('Elena').values['ECM_RTF.T5.27']).toBe('1'); // Pending Outreach

@@ -40,8 +40,8 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * The research dataset names the first customer and cites internal documents. A template any agency installs
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
-/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. */
-const TEMPLATE_REVISION = 6;
+/** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. */
+const TEMPLATE_REVISION = 7;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -378,7 +378,8 @@ const body: WorkflowBody = {
   responsibilities, phases, steps, clocks,
   anchors: { referral_received: 'referral.received_at', assignment: 'subject.assigned_on', enrollment: 'subject.enrolled_on', authorization_decision: 'authorization.decision_on' },
   context: [
-    { alias: 'authorization', object: 'authorization', linkField: 'episode_id', sort: { field: 'created_at', dir: 'desc' } },
+    // The services authorization: a plan's outreach authorization (CenCal's "A" number) is not it.
+    { alias: 'authorization', object: 'authorization', linkField: 'episode_id', filters: [{ field: 'type', op: 'ne', value: 'outreach' }], sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'last_outreach', object: 'outreach_attempt', linkField: 'episode_id', sort: { field: 'attempted_at', dir: 'desc' } },
     { alias: 'assessment_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'assessment' }], sort: { field: 'created_at', dir: 'desc' } },
     { alias: 'care_plan_review', object: 'review_item', linkField: 'episode_id', filters: [{ field: 'type', op: 'eq', value: 'care_plan' }], sort: { field: 'created_at', dir: 'desc' } },

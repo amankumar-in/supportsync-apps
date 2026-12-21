@@ -11,7 +11,7 @@ import { createRecord, getRecord, updateRecord } from '../platform/engine.js';
 import type { RecordRow } from '../platform/types.js';
 import { addDays, cadenceText, expectedDates } from '../modules/exchange/calendar.js';
 import { dryRun, readForMapping, runExport, runImport, type Mapping } from '../modules/exchange/generic.js';
-import { applyInbound, isInboundKind, receiveInbound, resolveRow, summarizeInbound } from '../modules/exchange/inbound.js';
+import { applyInbound, isInboundKind, receiveInbound, resolveRow, setScope, summarizeInbound } from '../modules/exchange/inbound.js';
 import { acknowledgeOutbound, cancelOutbound, decideOutbound, deliverOutbound, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
 import { checkProfile, EXTRA_SOURCES, headerSlots, QUESTIONS_FOR_PLAN, routeLabels, writePlanFile, fileNameFor, packagingOf, type Cadence, type Profile } from '../modules/exchange/packaging.js';
 import { confirmProfile, createProfile, ensureDefaults, NOT_CONFIRMED_WARNING, toProfile, unconfirmProfile, updateProfile } from '../modules/exchange/profiles.js';
@@ -272,6 +272,15 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const body = z.object({ acknowledgeNotConfirmed: z.boolean().optional() }).parse(request.body ?? {});
     const outcome = await applyInbound(ctx, request.params.id, body);
     return { ...(await fileView(ctx, request.params.id)), appliedNow: outcome.appliedNow, nothingToDo: outcome.nothingToDo };
+  });
+
+  /** Staff correct whether a member file lists everyone the plan assigns or only additions. */
+  app.post<{ Params: { id: string } }>('/api/exchange/files/:id/scope', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'exchange_file.edit');
+    const body = z.object({ scope: z.enum(['full', 'additions']) }).parse(request.body);
+    await setScope(ctx, request.params.id, body.scope);
+    return fileView(ctx, request.params.id);
   });
 
   /** Rows waiting for a person to say who they are, across every file. */

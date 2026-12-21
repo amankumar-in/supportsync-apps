@@ -22,6 +22,9 @@ export const LANGUAGE_BY_CODE: Record<string, string> = {
 const RELATION_BY_CODE: Record<string, string> = { '1': 'spouse_or_partner', '2': 'spouse_or_partner', '3': 'parent', '4': 'sibling', '5': 'legal_guardian', '6': 'other_relative', '7': 'child', '8': 'other_relative', '9': 'friend', '10': 'other' };
 
 const CONDITION_PREFIX = 'Clinical chronic condition indicator: ';
+/** Words a plan puts in a free-text cell to say there is nothing: never turned into a record. */
+const NOTHING = /^(none|none on file|no data|not available|n\/?a|na|unknown|nothing on file|no medications?|0|-|\.)$/i;
+export const isNothing = (value: string) => !value.trim() || NOTHING.test(value.trim());
 
 export interface PlanFacts { language: { spoken: string | null; written: string | null; unknown: string[] }; sex: string | null; raceCode: string | null }
 
@@ -65,11 +68,11 @@ export async function applyPlanClinical(a: PlanApply, member: RecordRow, v: (id:
     await once(`condition:${name}`, 'diagnosis', { member_id: member.id, kind: 'problem', description: name, status: 'active', source: 'plan', notes: from });
   }
   const other = v(M('Other clinical chronic conditions or conditions of concern'));
-  if (other) await once(`other:${other.toLowerCase()}`, 'diagnosis', { member_id: member.id, kind: 'problem', description: other.slice(0, 250), status: 'active', source: 'plan', notes: from });
+  if (other && !isNothing(other)) await once(`other:${other.toLowerCase()}`, 'diagnosis', { member_id: member.id, kind: 'problem', description: other.slice(0, 250), status: 'active', source: 'plan', notes: from });
 
   // Emergency and inpatient use in the six months before the file.
   const erCount = v(M('Emergency Room admissions in previous six (6) months, count'));
-  const erDate = statewideToIso(v(M('Emergency Room admission, last date (MM/DD/YYYY)')));
+  const erDate = isNothing(erCount) && erCount !== '' ? null : statewideToIso(v(M('Emergency Room admission, last date (MM/DD/YYYY)')));
   if (erDate) await once(`ed:${erDate}`, 'transition_event', {
     member_id: member.id, type: 'ed_visit', facility: v(M('Emergency Room admission, facility name')) || null, admit_date: erDate, source: 'plan', owner_user_id: member.care_manager_id ?? null,
     notes: `${from} The plan counts ${erCount || 'an unknown number of'} emergency visits in the six months before the file; this is the most recent.`,
@@ -82,12 +85,23 @@ export async function applyPlanClinical(a: PlanApply, member: RecordRow, v: (id:
   });
 
   // Medications filled in the prior 90 days: one record per item, as listed.
-  const prescriber = v(M('Prescribing provider (most recent)')) || null;
-  for (const item of v(M('Pharmacy/drug listing from the prior 90 days')).split(/[;\n|]+/).map((s) => s.trim()).filter(Boolean).slice(0, 40)) {
+  const prescriberText = v(M('Prescribing provider (most recent)'));
+  const prescriber = isNothing(prescriberText) ? null : prescriberText;
+  for (const item of v(M('Pharmacy/drug listing from the prior 90 days')).split(/[;\n|]+/).map((s) => s.trim()).filter((s) => s && !isNothing(s)).slice(0, 40)) {
     const m = /^(.*?)\s+(\d[\d.,]*\s*(?:mg|mcg|g|ml|units?|iu|%)\b.*)$/i.exec(item);
     await once(`med:${item.toLowerCase()}`, 'medication', { member_id: member.id, name: (m ? m[1]! : item).slice(0, 200), dose: m ? m[2]!.slice(0, 100) : null, prescriber, status: 'active', source: 'plan', notes: `${from} Listed by the plan as filled in the 90 days before the file.` });
   }
 
+  // The skilled nursing facility named for a nursing-facility transition: outreach happens there, so it is kept as an
+  // outside member of the care team with its phone.
+  const snf = v(M('Name of Skilled Nursing Facility'));
+  if (snf && !isNothing(snf)) {
+    const snfPhone = v(M('Skilled Nursing Facility Phone Number'));
+    await once(`snf:${snf.toLowerCase()}`, 'care_team_member', {
+      member_id: member.id, kind: 'outside', name: snf.slice(0, 200), role: 'other', organization_name: snf.slice(0, 200), phone: /^0+$/.test(snfPhone) ? null : normalizePhone(snfPhone) || null, sharing_basis: 'none', active: true,
+      notes: `${from} The plan names this skilled nursing facility for the member's transition.`,
+    });
+  }
   // Guardian or conservator, and the emergency or alternate contact.
   const gFirst = v(M('Member Guardian or Conservator First Name (if applicable)'));
   const gLast = v(M('Member Guardian or Conservator Last Name (if applicable)'));

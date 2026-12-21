@@ -97,18 +97,62 @@ const ROUTINE_CHANGE = new Set([M('ECM Member Record: New/Continuing/Returned/Te
 
 /**
  * Whether a member file lists everyone the plan assigns (the monthly file) or only members added since (CenCal's
- * weekly additions). Said by the person receiving it, else by the name (a weekly name carries _W_ where the monthly
- * carries _M_), else a second file for a period that already has an applied full list is treated as additions.
- * Only a full list is compared for members who left: an additions file never says anyone left.
+ * weekly additions). In order: what the person receiving it said; the rows themselves (once a full list has been
+ * applied, a full list carries Continuing members, so a file with none is additions, whatever its name says); the
+ * name (a weekly name carries _W_ where the monthly carries _M_); a second file for a period that already has a full
+ * list. Only a full list is compared for members who left. Staff can correct it on the file afterwards.
  */
-async function scopeOf(ctx: Ctx, input: ReceiveInput, periodStart: string | null, payerId: string): Promise<'full' | 'additions'> {
-  if (input.kind !== 'MIF') return 'full';
-  if (input.scope) return input.scope;
-  if (/_W_/i.test(input.fileName)) return 'additions';
-  if (/_M_/i.test(input.fileName)) return 'full';
-  if (!periodStart) return 'full';
+async function scopeOf(ctx: Ctx, input: ReceiveInput, periodStart: string | null, payerId: string, rows: Row[]): Promise<{ scope: 'full' | 'additions'; why: string }> {
+  if (input.kind !== 'MIF') return { scope: 'full', why: '' };
+  if (input.scope) return { scope: input.scope, why: 'Chosen when the file was received.' };
+  const [anyFull] = await query<{ id: string }>(`select id from o_exchange_file where agency_id = $1 and payer_id = $2 and kind = 'MIF' and direction = 'inbound' and status = 'applied' and deleted_at is null and coalesce(scope, 'full') = 'full' limit 1`, [ctx.agency.id, payerId]);
+  const recordType = M('ECM Member Record: New/Continuing/Returned/Termed (final report)');
+  const continuing = rows.filter((r) => (r[recordType] ?? '').trim() === 'Continuing').length;
+  if (anyFull && rows.length && continuing === 0) return { scope: 'additions', why: 'No member in the file is marked Continuing, so it lists only additions.' };
+  if (/_W_/i.test(input.fileName)) return { scope: 'additions', why: 'The file name marks it as a weekly file (_W_).' };
+  if (/_M_/i.test(input.fileName)) return { scope: 'full', why: 'The file name marks it as the monthly file (_M_).' };
+  if (!periodStart) return { scope: 'full', why: 'Nothing in the file says it is partial.' };
   const [full] = await query<{ id: string }>(`select id from o_exchange_file where agency_id = $1 and payer_id = $2 and kind = 'MIF' and direction = 'inbound' and status = 'applied' and deleted_at is null and coalesce(scope, 'full') = 'full' and period_start = $3::date limit 1`, [ctx.agency.id, payerId, periodStart]);
-  return full ? 'additions' : 'full';
+  return full ? { scope: 'additions', why: 'A full list for this month was already applied.' } : { scope: 'full', why: 'Nothing in the file says it is partial.' };
+}
+
+/** Members a full file no longer lists, compared with the last full list and later additions (only usable rows). */
+async function droppedSince(ctx: Ctx, kind: InboundKind, payerId: string, fileId: string | null, keys: Set<string>): Promise<Array<{ key: string; name: string }>> {
+  const identity = IDENTITY[kind];
+  const [previous] = await query<{ id: string }>(
+    `select id from o_exchange_file where agency_id = $1 and kind = $2 and payer_id = $3 and direction = 'inbound' and status = 'applied' and deleted_at is null and coalesce(scope, 'full') = 'full' ${fileId ? 'and id <> $4 and created_at < (select created_at from o_exchange_file where id = $4)' : ''} order by created_at desc limit 1`,
+    fileId ? [ctx.agency.id, kind, payerId, fileId] : [ctx.agency.id, kind, payerId]);
+  if (!previous) return [];
+  const rows = await query<{ row_key: string; values: Row; member_label: string | null }>(
+    `select distinct on (r.row_key) r.row_key, r."values", r.member_label from exchange_file_row r join o_exchange_file f on f.id = r.file_id
+      where f.agency_id = $1 and f.kind = $2 and f.payer_id = $3 and f.direction = 'inbound' and f.status = 'applied' and f.deleted_at is null and r.row_key is not null and coalesce(r.match_status, '') not in ('invalid', 'skipped')
+        and f.created_at >= (select created_at from o_exchange_file where id = $4) ${fileId ? 'and f.id <> $5' : ''}
+      order by r.row_key, f.created_at desc`, fileId ? [ctx.agency.id, kind, payerId, previous.id, fileId] : [ctx.agency.id, kind, payerId, previous.id]);
+  return rows.filter((r) => !keys.has(r.row_key)).map((r) => ({ key: r.row_key, name: r.member_label ?? `${r.values[identity.last] ?? ''}, ${r.values[identity.first] ?? ''}` }));
+}
+
+/** Staff correct what a member file covers. Who left is worked out again; a "no longer in the file" task from a wrong guess is closed. */
+export async function setScope(ctx: Ctx, fileId: string, scope: 'full' | 'additions'): Promise<RecordRow> {
+  const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
+  if (file.kind !== 'MIF' || file.direction !== 'inbound') throw badRequest('Only a member file from a plan lists members.');
+  if (file.scope === scope) return file;
+  const keys = new Set((await query<{ row_key: string }>(`select row_key from exchange_file_row where file_id = $1 and row_key is not null`, [fileId])).map((r) => r.row_key));
+  const dropped = scope === 'full' ? await droppedSince(ctx, 'MIF', String(file.payer_id), fileId, keys) : [];
+  const changes = { ...((file.changes ?? {}) as object), dropped };
+  const counts = { ...((file.counts ?? {}) as object), droppedSinceLast: dropped.length, scopeReason: `Changed by ${ctx.user.name}.` };
+  const saved = await updateRecord(ctx, 'exchange_file', fileId, { scope, changes, counts }, { system: true, reason: 'What the file covers was corrected' });
+  if (scope === 'additions') {
+    const [link] = await query<{ record_id: string }>(`select record_id from exchange_record_link where agency_id = $1 and link_key = $2`, [ctx.agency.id, `MIF-dropped:${fileId}`]);
+    if (link) await updateRecord(ctx, 'task', link.record_id, { status: 'cancelled' }, { system: true, reason: 'The file lists only additions, so nobody left' }).catch(() => undefined);
+  } else if (file.status === 'applied' && dropped.length) {
+    const a = await applyContext(ctx, file);
+    await task(a, `MIF-dropped:${fileId}`, {
+      subject: `${dropped.length} member${dropped.length === 1 ? ' is' : 's are'} no longer in the plan’s member file`, type: 'review', priority: 'high',
+      description: `These members were in the last member file from ${String(a.payer.name)} and are not in ${String(file.number)}: ${dropped.slice(0, 40).map((d) => `${d.name} (${d.key})`).join('; ')}${dropped.length > 40 ? '; and more (see the file)' : ''}. Check coverage and whether each is still assigned. Nothing was closed automatically.`,
+    }, { action: 'unchanged' });
+  }
+  await logEvent(ctx, fileId, 'scope_changed', `${ctx.user.name} said this file lists ${scope === 'full' ? 'everyone the plan assigns' : 'only members added since the last full list'}. ${dropped.length ? `${dropped.length} member${dropped.length === 1 ? '' : 's'} not in it.` : 'Nobody is treated as having left.'}`, { scope });
+  return saved;
 }
 
 export async function receiveInbound(ctx: Ctx, input: ReceiveInput): Promise<{ file: RecordRow; duplicate: boolean }> {
@@ -153,7 +197,7 @@ export async function receiveInbound(ctx: Ctx, input: ReceiveInput): Promise<{ f
 
   const first = mapped.rows[0] ?? {};
   const period = (first[input.kind === 'MIF' ? M('Member Information File Reporting Period') : A('Community Supports Authorization Status File Reporting Period')] ?? '').split('.');
-  const scope = await scopeOf(ctx, input, statewideToIso(period[0]), payer.id);
+  const { scope, why: scopeWhy } = await scopeOf(ctx, input, statewideToIso(period[0]), payer.id, mapped.rows);
 
   // What the plan said last time, to show what is new, gone or different. Each member is compared with the latest row
   // any applied file gave for them; who left is judged only between full lists, and only among rows that were applied.
@@ -216,7 +260,7 @@ export async function receiveInbound(ctx: Ctx, input: ReceiveInput): Promise<{ f
 
   const file = await createRecord(ctx, 'exchange_file', {
     ...base, status: blocked ? 'blocked' : 'checked', row_count: mapped.rows.length, error_count: totals.errors + headerProblems.filter((p) => p.level === 'error').length, warning_count: totals.warnings + headerProblems.filter((p) => p.level === 'warning').length,
-    header_problems: headerProblems, counts, period_start: statewideToIso(period[0]), period_end: statewideToIso(period[1]), scope,
+    header_problems: headerProblems, counts: { ...counts, scopeReason: scopeWhy }, period_start: statewideToIso(period[0]), period_end: statewideToIso(period[1]), scope,
     changes: previous ? { comparedWith: { id: previous.id, number: previous.number }, new: counts.newSinceLast, changed: counts.changedSinceLast, same: counts.sameAsLast, dropped } : null,
   }, { system: true });
 
@@ -351,7 +395,7 @@ async function upsertMember(a: ApplyContext, row: FileRowRecord, kind: InboundKi
     result.memberId = member.id;
     return getRecord(a.ctx, 'member', member.id, { system: true });
   }
-  const created = await createRecord(a.ctx, 'member', { ...filled, status: 'prospect', no_fixed_address: homeless, ...(homeless ? { housing_status: 'unsheltered' } : {}) }, { system: true, reason: a.reason });
+  const created = await createRecord(a.ctx, 'member', { ...filled, status: 'prospect', no_fixed_address: homeless }, { system: true, reason: a.reason });
   if (kind === 'MIF') await rememberPlanValues(a.ctx.agency.id, created.id, a.file.id, filled);
   result.memberId = created.id; result.memberCreated = true; result.action = 'created';
   return created;
@@ -419,7 +463,14 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
         if (result.action === 'unchanged') result.action = 'updated';
       }
     } else {
-      const created = await createRecord(a.ctx, 'authorization', { member_id: member.id, payer_id: a.payer.id, program_id: a.programs.ecm, type: 'initial', status: 'approved', ...data, submitted_via: 'Plan member file', notes: `ECM authorization as listed in the plan’s file ${fileNo}.` }, { system: true, reason: a.reason });
+      // DHCS labels this column "ECM Benefit Authorization", but CenCal's public ECM guide says the number it sends here
+      // (starting with A) authorizes outreach only; ECM services need a separate number (starting with W) requested on
+      // its portal. So an A number, or one whose kind is unclear, is kept as an outreach authorization and says why.
+      const kind = /^W/i.test(authNumber) ? 'initial' : 'outreach';
+      const why = kind === 'initial'
+        ? `Listed in the plan’s file ${fileNo} with a services authorization number (W).`
+        : `Listed in the plan’s file ${fileNo}. ${/^A/i.test(authNumber) ? 'CenCal’s ECM guide says an A number authorizes outreach only.' : 'The number does not say whether it covers outreach or services; it is kept as outreach until the plan confirms.'} ECM services need their own authorization from the plan’s portal.`;
+      const created = await createRecord(a.ctx, 'authorization', { member_id: member.id, payer_id: a.payer.id, program_id: a.programs.ecm, type: kind, status: 'approved', ...data, submitted_via: 'Plan member file', notes: why }, { system: true, reason: a.reason });
       await setLink(a.ctx.agency.id, key, 'authorization', created.id, a.file.id);
       result.authorizationsCreated = 1; result.authorizationIds = [created.id];
       if (result.action === 'unchanged') result.action = 'updated';
