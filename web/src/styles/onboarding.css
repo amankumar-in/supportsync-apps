@@ -1,0 +1,53 @@
+/* Client onboarding: plan, questionnaire, health plan readiness. Shared by the public page, the app and the console. */
+.ob-summary { margin-bottom: 12px; }
+.ob-summary-row { display: flex; flex-wrap: wrap; gap: 12px 40px; align-items: center; }
+.ob-summary-row > .ant-descriptions { flex: 1 1 480px; }
+.ob-progress { flex: 0 1 260px; min-width: 200px; }
+.ob-owner-filter { min-width: 200px; }
+.ob-stage { margin-bottom: 12px; }
+.ob-stage > .ant-card-body, .ob-flush > .ant-card-body { padding: 0; }
+.ob-stage .ant-table-tbody > tr:last-child > td { border-bottom: 0; }
+.ob-title { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ob-title.is-closed { color: var(--ant-color-text-secondary); }
+.ob-auto-done { color: var(--ant-color-success); font-size: 16px; }
+.ob-open { color: var(--ant-color-text-quaternary); font-size: 16px; }
+.ob-desc { white-space: pre-wrap; }
+.ob-comments { display: grid; gap: 12px; max-width: 760px; }
+.ob-comment-actions { justify-content: flex-end; width: 100%; }
+.ob-comment { padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); }
+.ob-comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ob-list { margin: 0; padding-inline-start: 18px; }
+.ob-approval { display: flex; justify-content: space-between; gap: 16px; align-items: center; padding: 8px 0; }
+.ob-approval + .ob-approval { border-top: 1px solid var(--ant-color-border-secondary); }
+.ob-legal-body { white-space: pre-wrap; padding: 16px; border: 1px solid var(--ant-color-border-secondary); border-radius: 6px; background: var(--ant-color-fill-quaternary); }
+
+.ob-q { display: grid; grid-template-columns: 240px minmax(0, 760px); gap: 32px; }
+.ob-q-side { position: sticky; top: 16px; align-self: start; }
+.ob-q-side .ant-menu { border-inline-end: 0 !important; background: transparent; }
+.ob-q-section { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ob-q-pick { display: none; width: 100%; }
+.ob-question { margin-bottom: 12px; }
+.ob-question-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.ob-field { margin-top: 10px; }
+.ob-question-foot { margin-top: 8px; min-height: 22px; }
+.ob-plan { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); }
+
+.ob-public { min-height: 100vh; background: var(--ant-color-bg-layout); }
+.ob-public-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 24px; background: var(--ant-color-bg-container); border-bottom: 1px solid var(--ant-color-border-secondary); }
+.ob-public-logo img, img.ob-public-logo { height: 28px; }
+.ob-public-main { max-width: 1120px; margin: 0 auto; padding: 24px 24px 64px; }
+.ob-public-title.ant-typography { margin: 0 0 16px; }
+.ob-name { max-width: 420px; }
+
+@media (max-width: 820px) {
+  .ob-q { grid-template-columns: minmax(0, 1fr); }
+  .ob-q-side .ant-menu { display: none; }
+  .ob-q-side { position: static; }
+  .ob-q-pick { display: inline-flex; }
+  .ob-public-main { padding: 16px 12px 48px; }
+}
+
+@media (max-width: 600px) {
+  .ob-public-main { padding: 16px 12px 48px; }
+  .ob-progress { flex: 1 1 100%; }
+}

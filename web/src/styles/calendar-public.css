@@ -47,3 +47,8 @@
 .calp-calendar .ant-picker-cell-disabled::before { background: transparent; }
 .calp-calendar .ant-picker-cell-disabled .calp-day { color: var(--ant-color-text-quaternary); }
 @media (prefers-color-scheme: dark) { .calp-shell { color-scheme: dark; } }
+
+/* Drawn inside an agency's own website: no page background and no frame of its own. */
+.calp-shell.calp-embedded { min-height: 0; padding: 0; background: transparent; }
+.calp-embedded .calp-card.ant-card { border: 0; box-shadow: none; max-width: none; }
+.calp-logo img { height: 26px; }

@@ -38,6 +38,8 @@ export async function setupRoutes(app: FastifyInstance) {
       settings: z.record(z.string(), z.unknown()).optional(),
     }).parse(request.body);
     if (body.timezone) { try { new Intl.DateTimeFormat('en-US', { timeZone: body.timezone }); } catch { throw badRequest('Choose a valid time zone.'); } }
+    // What SupportSync decides about an agency (its kind, its BAA, its package) is changed in the console only.
+    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion']) if (body.settings) delete body.settings[key];
     const current = ctx.agency;
     await query(
       `update agency set name = $2, legal_name = $3, npi = $4, tax_id = $5, timezone = $6, phone = $7, address = $8, branding = $9, settings = settings || $10::jsonb, updated_at = $11 where id = $1`,
@@ -309,7 +311,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const isCustom = key.startsWith('custom.');
     if (!base && !isCustom) throw notFound('Dropdown list');
     if (base?.locked) throw forbidden('This list follows an outside standard or drives the software’s own steps, so its values are fixed.');
-    const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional() })).min(1).max(300) }).parse(request.body);
+    const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional() })).min(1).max(300) }).parse(request.body);
     const seen = new Set<string>();
     const options = body.options.map((o) => {
       const value = o.value || slug(o.label);

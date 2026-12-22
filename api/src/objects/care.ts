@@ -1,6 +1,7 @@
 // Members and the work done for them: referrals, program episodes, outreach, authorizations,
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
+import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
 import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import { confirmPopulations, enrollmentGaps } from '../modules/casework/gates.js';
@@ -144,7 +145,12 @@ defineObject({
       const has = Object.entries(kept ?? {}).filter(([, n]) => n > 0).map(([what, n]) => count(n, what));
       if (has.length) throw badRequest(`This member has ${has.length > 1 ? `${has.slice(0, -1).join(', ')} and ${has.at(-1)}` : has[0]} on record and cannot be deleted. Change the member’s status instead, or merge a duplicate.`);
     },
-    beforeSave: async (ctx, next) => {
+    beforeSave: async (ctx, next, existing) => {
+      if (next.first_name !== undefined || next.last_name !== undefined || !existing) {
+        const [tenant] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
+        const name = `${String(next.first_name ?? existing?.first_name ?? '')} ${String(next.last_name ?? existing?.last_name ?? '')}`;
+        if (tenant && mustBeFictional(tenant) && !/\bZZTEST\b/.test(name)) throw badRequest('This workspace is for fictional members only. Start the first name with ZZTEST.');
+      }
       if (typeof next.date_of_birth === 'string' && next.date_of_birth > (await todayAt(ctx.query, ctx.agencyId))) throw badRequest('Date of birth cannot be in the future.');
       if (typeof next.date_of_death === 'string' && typeof next.date_of_birth === 'string' && next.date_of_death < next.date_of_birth) throw badRequest('Date of death cannot be before the date of birth.');
     },

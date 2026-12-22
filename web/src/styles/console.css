@@ -1,0 +1,18 @@
+/* SupportSync console */
+.pc-filter { min-width: 180px; }
+.pc-form { max-width: 980px; }
+.pc-short { max-width: 240px; }
+.pc-link { display: grid; gap: 4px; max-width: 760px; margin: 0 auto 12px; text-align: start; }
+.ant-card .pc-link { margin-inline: 0; margin-bottom: 4px; }
+.pc-modules.ant-checkbox-group { display: grid; gap: 8px; }
+.pc-wrap { max-width: 640px; white-space: normal; }
+.pc-json { margin: 0; max-height: 260px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+.pc-stage-name { max-width: 360px; font-weight: 600; padding-inline: 0; }
+.pc-task-row { display: grid; grid-template-columns: minmax(220px, 1fr) 140px 150px 190px 64px; gap: 8px; align-items: center; margin-bottom: 8px; }
+.pc-task-head { color: var(--ant-color-text-secondary); font-size: 12px; }
+.pc-unsaved { margin-inline-start: 12px; }
+@media (max-width: 860px) {
+  .pc-task-row { grid-template-columns: 1fr 1fr; padding-bottom: 8px; border-bottom: 1px solid var(--ant-color-border-secondary); }
+  .pc-task-row > :first-child { grid-column: 1 / -1; }
+  .pc-task-head { display: none; }
+}

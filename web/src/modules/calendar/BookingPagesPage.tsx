@@ -2,19 +2,23 @@
 // request, round robin or collective, booking window and notice, buffers, custom hours, intake
 // questions, and what members may change afterwards. Each page has a public link, single-use
 // personal links, and numbers on how it is used.
-import { BarChartOutlined, CopyOutlined, DeleteOutlined, EditOutlined, LinkOutlined, PlusOutlined } from '@ant-design/icons';
+import { CopyOutlined, DeleteOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Tooltip, Card, Checkbox, Col, Drawer, Empty, Form, Input, InputNumber, List, Modal, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography } from 'antd';
+import { Alert, App, Button, Tooltip, Card, Checkbox, Col, Drawer, Dropdown, Empty, Form, Input, InputNumber, List, Modal, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { useInvalidateRecords } from '../../lib/records';
+import { DataTable } from '../../platform/DataTable';
 import { cal, errorText, useCalContext } from './api';
 import { CalPage, HoursEditor, hoursProblem, RecordSelect, StaffSelect, ZoneSelect } from './shared';
 import type { WeekHours } from './types';
+import { GuestReminders, RoutingEditor, type GuestReminder, type Routing } from './BookingRouting';
 
 interface PageRow { id: string; name: string; slug: string; mode: string; assignment: string; active: boolean; staff_ids: string[]; appointment_type_ids: string[]; url: string }
-interface Question { key: string; label: string; type: 'text' | 'textarea' | 'dropdown' | 'checkbox' | 'phone'; required: boolean; options?: string[] }
+export interface Question { key: string; label: string; type: 'text' | 'textarea' | 'dropdown' | 'multiselect' | 'checkbox' | 'phone'; required: boolean; options?: string[]; before?: boolean }
+
+const ASSIGNMENT: Record<string, string> = { one: 'One person', round_robin_availability: 'Round robin, soonest free', round_robin_equal: 'Round robin, shared evenly', collective: 'Everyone together' };
 
 export function BookingPagesPage() {
   const { boot } = useCalContext();
@@ -24,6 +28,8 @@ export function BookingPagesPage() {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [stats, setStats] = useState<PageRow | null>(null);
   const [linkFor, setLinkFor] = useState<PageRow | null>(null);
+  const [embed, setEmbed] = useState<PageRow | null>(null);
+  const embedCode = embed ? `<iframe src="${embed.url}?embed=1" title="${embed.name.replace(/"/g, '&quot;')}" width="100%" height="760" loading="lazy" frameborder="0"></iframe>` : '';
   const copy = (text: string) => { void navigator.clipboard.writeText(text); void message.success('Link copied'); };
   const typeName = (id: string) => boot?.appointment_types.find((t) => t.id === id)?.name ?? 'Appointment';
   return (
@@ -31,28 +37,25 @@ export function BookingPagesPage() {
       {pages.error ? <Alert type="error" showIcon title={errorText(pages.error)} /> : pages.isPending ? <Skeleton active /> : pages.data!.pages.length === 0 ? (
         <Empty description="No booking pages yet">{can('booking_page.create') && <Button type="primary" onClick={() => setEditing('new')}>New booking page</Button>}</Empty>
       ) : (
-        <div className="calf-pages">
-          {pages.data!.pages.map((p) => (
-            <Card key={p.id} size="small" className="calf-page-card" title={<Space>{p.name}{!p.active && <Tag>Off</Tag>}</Space>}
-              actions={[
-                <Tooltip key="c" title="Copy link"><Button type="text" icon={<CopyOutlined />} aria-label="Copy link" onClick={() => copy(p.url)} /></Tooltip>,
-                <Tooltip key="l" title="Create personal link"><Button type="text" icon={<LinkOutlined />} aria-label="Personal link" onClick={() => setLinkFor(p)} /></Tooltip>,
-                <Tooltip key="s" title="Usage"><Button type="text" icon={<BarChartOutlined />} aria-label="Usage" onClick={() => setStats(p)} /></Tooltip>,
-                can('booking_page.edit') ? <Tooltip key="e" title="Edit"><Button type="text" icon={<EditOutlined />} aria-label="Edit" onClick={() => setEditing(p.id)} /></Tooltip> : null,
-              ].filter(Boolean)}
-            >
-              <a href={p.url} target="_blank" rel="noopener noreferrer" className="calf-page-url">{p.url.replace(/^https?:\/\//, '')}</a>
-              <Space wrap size={4}>
-                <Tag color={p.mode === 'instant' ? 'green' : 'gold'}>{p.mode === 'instant' ? 'Instant booking' : 'Approval required'}</Tag>
-                <Tag>{{ one: 'One person', round_robin_availability: 'Round robin, soonest free', round_robin_equal: 'Round robin, shared evenly', collective: 'Everyone together' }[p.assignment] ?? p.assignment}</Tag>
-              </Space>
-              <Typography.Paragraph type="secondary" className="cal-note">{p.staff_ids.length} {p.staff_ids.length === 1 ? 'person' : 'people'} · {p.appointment_type_ids.map(typeName).join(', ') || 'Any type'}</Typography.Paragraph>
-            </Card>
-          ))}
-        </div>
+        <DataTable<PageRow> size="middle" rowKey="id" pagination={false} scroll={{ x: 900 }} dataSource={pages.data!.pages} opens={can('booking_page.edit') ? { run: (p) => setEditing(p.id) } : null}
+          columns={[
+            { title: 'Name', dataIndex: 'name', render: (_, p) => <Space size={8}><Typography.Text strong>{p.name}</Typography.Text>{!p.active && <Tag>Off</Tag>}</Space> },
+            { title: 'Link', dataIndex: 'url', render: (_, p) => <Space size={4}><a href={p.url} target="_blank" rel="noopener noreferrer">{new URL(p.url, window.location.origin).pathname}</a><Tooltip title="Copy link"><Button type="text" size="small" icon={<CopyOutlined />} aria-label={`Copy link to ${p.name}`} onClick={() => copy(p.url)} /></Tooltip></Space> },
+            { title: 'Appointment types', key: 'types', render: (_, p) => p.appointment_type_ids.map(typeName).join(', ') || 'Any type' },
+            { title: 'Staff', key: 'staff', render: (_, p) => p.staff_ids.length },
+            { title: 'Assignment', dataIndex: 'assignment', render: (v: string) => ASSIGNMENT[v] ?? v },
+            { title: 'Booking', dataIndex: 'mode', render: (v: string) => (v === 'instant' ? 'Instant' : 'Approval required') },
+            { title: '', key: 'more', width: 56, render: (_, p) => <Dropdown trigger={['click']} menu={{ items: [
+              ...(can('booking_page.edit') ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(p.id) }] : []),
+              { key: 'link', label: 'Create personal link', onClick: () => setLinkFor(p) }, { key: 'embed', label: 'Embed', onClick: () => setEmbed(p) }, { key: 'stats', label: 'Usage', onClick: () => setStats(p) },
+            ] }}><Button type="text" size="small" icon={<EllipsisOutlined />} aria-label={`Actions for ${p.name}`} /></Dropdown> },
+          ]} />
       )}
       {editing && <PageEditor id={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void pages.refetch(); }} />}
       {stats && <StatsDrawer page={stats} onClose={() => setStats(null)} />}
+      <Modal open={Boolean(embed)} title="Embed on a website" onCancel={() => setEmbed(null)} footer={<Button type="primary" icon={<CopyOutlined />} onClick={() => { void navigator.clipboard.writeText(embedCode); void message.success('Code copied'); }}>Copy code</Button>}>
+        <Input.TextArea readOnly value={embedCode} autoSize aria-label="Embed code" />
+      </Modal>
       {linkFor && <PersonalLink page={linkFor} onClose={() => setLinkFor(null)} />}
     </CalPage>
   );
@@ -65,6 +68,8 @@ const pageLanguages = (value: unknown): string[] => {
   return ['en', ...(codes.has('es') ? ['es'] : [])];
 };
 
+const STANDARD_REMINDERS: GuestReminder[] = [{ minutes: 1440, channel: 'email' }, { minutes: 60, channel: 'sms' }];
+
 function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () => void; onSaved: () => void }) {
   const { boot, format } = useCalContext();
   const { picklist } = useMeta();
@@ -75,8 +80,13 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
   const [questions, setQuestions] = useState<Question[] | null>(null);
   const [hours, setHours] = useState<WeekHours | null | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  const [routing, setRouting] = useState<Routing | null>(null);
+  const [reminders, setReminders] = useState<GuestReminder[] | null>(null);
+  const typeIds = Form.useWatch('appointment_type_ids', form) as string[] | undefined;
   const loaded = id ? record.data : {};
   const qs: Question[] = questions ?? ((loaded?.questions as Question[] | undefined) ?? []);
+  const rules: Routing = routing ?? ((loaded?.routing as Routing | null | undefined) ?? { rules: [], otherwise: { to: 'any' } });
+  const remind: GuestReminder[] = reminders ?? ((loaded?.guest_reminders as GuestReminder[] | null | undefined) ?? STANDARD_REMINDERS);
   const customHours: WeekHours | null = hours !== undefined ? hours : ((loaded?.custom_hours as WeekHours | null | undefined) && Object.keys(loaded!.custom_hours as object).length ? loaded!.custom_hours as WeekHours : null);
   const opts = (key: string) => (picklist(key)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const save = async () => {
@@ -85,14 +95,14 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
     setSaving(true);
     try {
       // No special hours is stored as null, which means each person's working hours. An empty object would mean no open times at all.
-      const body = { ...v, questions: qs, custom_hours: customHours };
+      const body = { ...v, questions: qs, custom_hours: customHours, routing: qs.some((q) => q.before) ? rules : null, guest_reminders: remind };
       if (id) await api(`/api/o/booking_page/${id}`, { method: 'PATCH', json: body }); else await api('/api/o/booking_page', { json: body });
       invalidate(); void message.success('Booking page saved'); onSaved();
     } catch (e) { void message.error(errorText(e)); } finally { setSaving(false); }
   };
   const remove = () => modal.confirm({ title: 'Delete this booking page?', content: 'Its link stops working. Appointments already booked stay.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/o/booking_page/${id}`, { method: 'DELETE' }); invalidate(); onSaved(); } });
   if (id && (record.isPending || !loaded)) return <Drawer open onClose={onClose} size={720}><Skeleton active /></Drawer>;
-  const initial = { mode: 'instant', assignment: 'one', client_rule: 'anyone', window_days: 30, min_notice_minutes: 240, slot_increment: 30, allow_reschedule: true, allow_cancel: true, show_staff_names: true, active: true, cancel_cutoff_hours: 24, offer_text_consent: true, ...loaded, languages: id ? pageLanguages(loaded?.languages) : ['en', 'es'] };
+  const initial = { mode: 'instant', assignment: 'one', client_rule: 'anyone', window_days: 30, min_notice_minutes: 240, slot_increment: 30, allow_reschedule: true, allow_cancel: true, show_staff_names: true, active: true, cancel_cutoff_hours: 24, offer_text_consent: true, follow_up_hours: 2, ...loaded, languages: id ? pageLanguages(loaded?.languages) : ['en', 'es'] };
   return (
     <Drawer open onClose={onClose} size={760} title={id ? 'Edit booking page' : 'New booking page'} destroyOnHidden
       extra={<Space>{id && <Button danger icon={<DeleteOutlined />} onClick={remove}>Delete</Button>}<Button type="primary" loading={saving} onClick={() => void save()}>Save</Button></Space>}>
@@ -139,12 +149,22 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
           <Form.Item name="ask_medi_cal_id" valuePropName="checked" noStyle><Checkbox>Ask for the Medi-Cal ID (CIN)</Checkbox></Form.Item>
           <Form.Item name="ask_health_plan" valuePropName="checked" noStyle><Checkbox>Ask for the health plan</Checkbox></Form.Item>
           <Form.Item name="require_phone" valuePropName="checked" noStyle><Checkbox>Require phone number</Checkbox></Form.Item>
+          <Form.Item name="ask_organization" valuePropName="checked" noStyle><Checkbox>Ask for the organization</Checkbox></Form.Item>
           <Form.Item name="offer_text_consent" valuePropName="checked" noStyle><Checkbox>Offer “OK to text” option</Checkbox></Form.Item>
         </Space>
         <Form.Item name="languages" label="Languages"><Select mode="multiple" options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }]} /></Form.Item>
         <QuestionsEditor value={qs} onChange={setQuestions} />
+        <RoutingEditor value={rules} onChange={setRouting} questions={qs} types={(boot?.appointment_types ?? []).filter((t) => typeIds?.includes(t.id)).map((t) => ({ value: t.id, label: t.name }))} />
+        <Form.Item name="privacy_note" label="Privacy notice" className="ss-gap-top"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder="Do not include health details here. Your contact details are used only for this appointment." /></Form.Item>
         <Typography.Title level={5} className="ss-gap-top">After booking</Typography.Title>
         <Form.Item name="confirmation_message" label="Confirmation message"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder="Thanks! We will see you then. Call us if anything changes." /></Form.Item>
+        {qs.some((q) => q.before) && <Form.Item name="contact_message" label="Message after a contact request"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder="Thank you for contacting us. We will be in touch." /></Form.Item>}
+        <Form.Item label="Reminders"><GuestReminders value={remind} onChange={setReminders} /></Form.Item>
+        <Row gutter={16}>
+          <Col xs={24} md={16}><Form.Item name="follow_up_message" label="Follow-up email"><Input.TextArea maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="Not sent" /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="follow_up_hours" label="Send after (hours)"><InputNumber min={0} max={336} className="ss-full" /></Form.Item></Col>
+        </Row>
+        <Form.Item name="no_show_message" label="No-show email"><Input.TextArea maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="Not sent" /></Form.Item>
         <Space wrap>
           <Form.Item name="allow_reschedule" valuePropName="checked" noStyle><Checkbox>Allow rescheduling</Checkbox></Form.Item>
           <Form.Item name="allow_cancel" valuePropName="checked" noStyle><Checkbox>Allow cancelling</Checkbox></Form.Item>
@@ -165,11 +185,12 @@ function QuestionsEditor({ value, onChange }: { value: Question[]; onChange: (q:
         <Card key={q.key} size="small" className="calf-question">
           <Space wrap className="ss-full">
             <Input value={q.label} onChange={(e) => set(i, { label: e.target.value })} placeholder="Question" maxLength={200} aria-label="Question" className="calf-question-label" />
-            <Select value={q.type} onChange={(type) => set(i, { type })} options={[{ value: 'text', label: 'Short answer' }, { value: 'textarea', label: 'Paragraph' }, { value: 'dropdown', label: 'Dropdown' }, { value: 'checkbox', label: 'Checkbox' }, { value: 'phone', label: 'Phone number' }]} aria-label="Answer type" />
+            <Select value={q.type} onChange={(type) => set(i, { type })} options={[{ value: 'text', label: 'Short answer' }, { value: 'textarea', label: 'Paragraph' }, { value: 'dropdown', label: 'Dropdown' }, { value: 'multiselect', label: 'Multiple choice' }, { value: 'checkbox', label: 'Checkbox' }, { value: 'phone', label: 'Phone number' }]} aria-label="Answer type" />
             <Checkbox checked={q.required} onChange={(e) => set(i, { required: e.target.checked })}>Required</Checkbox>
+            <Checkbox checked={q.before === true} onChange={(e) => set(i, { before: e.target.checked })}>Ask before times</Checkbox>
             <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove question" onClick={() => onChange(value.filter((_, j) => j !== i))} />
           </Space>
-          {q.type === 'dropdown' && <Select mode="tags" className="ss-full ss-gap-top" value={q.options ?? []} onChange={(options) => set(i, { options })} placeholder="Add choices" aria-label="Choices" />}
+          {(q.type === 'dropdown' || q.type === 'multiselect') && <Select mode="tags" className="ss-full ss-gap-top" value={q.options ?? []} onChange={(options) => set(i, { options })} placeholder="Add choices" aria-label="Choices" />}
         </Card>
       ))}
       <Button icon={<PlusOutlined />} onClick={() => onChange([...value, { key: `q${Date.now().toString(36)}`, label: '', type: 'text', required: false }])}>Add question</Button>
@@ -199,15 +220,16 @@ function StatsDrawer({ page, onClose }: { page: PageRow; onClose: () => void }) 
 
 function PersonalLink({ page, onClose }: { page: PageRow; onClose: () => void }) {
   const { message } = App.useApp();
-  const [memberId, setMemberId] = useState<string | null>(null);
+  const [kind, setKind] = useState<'member' | 'lead'>('member');
+  const [personId, setPersonId] = useState<string | null>(null);
   const [days, setDays] = useState(14);
   const [link, setLink] = useState<{ url: string; expires_at: string } | null>(null);
-  const make = async () => { try { setLink(await cal(`/api/calendar/booking-pages/${page.id}/link`, { json: { member_id: memberId, expires_in_days: days } })); } catch (e) { void message.error(errorText(e)); } };
+  const make = async () => { try { setLink(await cal(`/api/calendar/booking-pages/${page.id}/link`, { json: { [`${kind}_id`]: personId, expires_in_days: days } })); } catch (e) { void message.error(errorText(e)); } };
   return (
     <Modal open title="Personal link" onCancel={onClose} footer={<Button onClick={onClose}>Done</Button>} destroyOnHidden>
-      <Typography.Paragraph type="secondary">The link works once. With a member selected, the booking goes onto their record instead of creating a lead.</Typography.Paragraph>
       <Space orientation="vertical" className="ss-full">
-        <RecordSelect object="member" value={memberId} onChange={(v: never) => setMemberId(v)} placeholder="Member" />
+        <Radio.Group value={kind} onChange={(e) => { setKind(e.target.value as 'member' | 'lead'); setPersonId(null); }} options={[{ value: 'member', label: 'Member' }, { value: 'lead', label: 'Lead' }]} />
+        <RecordSelect key={kind} object={kind} value={personId} onChange={(v: never) => setPersonId(v)} placeholder={kind === 'member' ? 'Member' : 'Lead'} />
         <Space><span>Expires after</span><InputNumber min={1} max={90} value={days} onChange={(n) => setDays(Number(n ?? 14))} /><span>days</span></Space>
         <Button type="primary" onClick={() => void make()}>Create link</Button>
         {link && <Input.Search readOnly value={link.url} enterButton={<CopyOutlined />} onSearch={() => { void navigator.clipboard.writeText(link.url); void message.success('Link copied'); }} aria-label="Personal link" />}

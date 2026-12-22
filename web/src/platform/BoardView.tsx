@@ -1,8 +1,10 @@
 import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { App, Badge, Card, Empty, Spin, Typography } from 'antd';
+import { App, Badge, Card, Empty, Segmented, Spin, Typography } from 'antd';
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { formatMoney } from '../lib/format';
 import { useMeta } from '../lib/meta';
+import { inPipeline } from '../lib/pipeline';
 import { useRecords, useSaveRecord, type ListParams } from '../lib/records';
 import type { FieldDef, ObjectDef, PicklistOption, RecordRow } from '../lib/types';
 import { FieldValue, recordPath } from './FieldValue';
@@ -43,8 +45,12 @@ export function BoardView({ def, params, boardField }: { def: ObjectDef; params:
   const { picklist, can } = useMeta();
   const { message } = App.useApp();
   const field = def.fields.find((f) => f.key === boardField)!;
-  const options = (picklist(field.picklist)?.options ?? []).filter((o) => o.active !== false);
-  const { data, isLoading } = useRecords(def.key, { ...params, page: 1, pageSize: 300 });
+  // A record type with pipelines shows one pipeline at a time, each with its own stages (as HubSpot and Pipedrive do).
+  const pipelines = (picklist(def.fields.find((f) => f.key === 'pipeline')?.picklist)?.options ?? []).filter((o) => o.active !== false);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const pipeline = pipelines.length > 1 ? chosen ?? pipelines[0]!.value : null;
+  const options = (picklist(field.picklist)?.options ?? []).filter((o) => o.active !== false && inPipeline(o, pipeline));
+  const { data, isLoading } = useRecords(def.key, { ...params, ...(pipeline ? { filters: [...(params.filters ?? []), { field: 'pipeline', op: 'in' as const, value: [pipeline] }] } : {}), page: 1, pageSize: 300 });
   const save = useSaveRecord(def.key);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const canEdit = can(`${def.key}.edit`);
@@ -64,11 +70,13 @@ export function BoardView({ def, params, boardField }: { def: ObjectDef; params:
   };
 
   if (isLoading) return <div className="ss-center-block"><Spin /></div>;
-  if (!data?.records.length) return <Empty description="No records" />;
+  const picker = pipeline && <Segmented className="ss-gap-bottom" value={pipeline} onChange={setChosen} options={pipelines.map((p) => ({ value: p.value, label: p.label }))} aria-label="Pipeline" />;
+  if (!data?.records.length) return <>{picker}<Empty description="No records" /></>;
   const none = data.records.filter((r) => !options.some((o) => o.value === r[boardField]));
   const columns = none.length ? [{ value: '__none', label: 'None' } as PicklistOption, ...options] : options;
   return (
     <DndContext sensors={sensors} onDragEnd={(e) => void onDragEnd(e)}>
+      {picker}
       {data.total > data.records.length && <Typography.Paragraph type="secondary">Showing the first {data.records.length} of {data.total}. Add filters to narrow the board.</Typography.Paragraph>}
       <div className="ss-board">
         {columns.map((option) => {

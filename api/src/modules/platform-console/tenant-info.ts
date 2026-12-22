@@ -12,6 +12,8 @@ export interface PlatformInfo {
   /** Reference of the signed business associate agreement. Until it exists the agency may hold fictional records only. */
   baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null;
   orderReference: string | null; trialEndsOn: string | null; prospectId: string | null;
+  /** The workspace SupportSync's own sales team works in. It holds business contacts, never members. */
+  company: boolean;
   suspendedReason: string | null; flags: Record<string, boolean>; planningFacts: Record<string, unknown>;
   compliance: Record<string, { on: boolean; question?: string; answer?: unknown; by?: string; at?: string; note?: string }>;
 }
@@ -23,13 +25,19 @@ export function platformInfo(agency: AgencyLike): PlatformInfo {
   return {
     // An agency created before the console existed is treated as a demo: it holds fictional records only.
     kind: raw.kind ?? 'demo', baaReference: raw.baaReference ?? null, baaRecordedBy: raw.baaRecordedBy ?? null, baaRecordedAt: raw.baaRecordedAt ?? null,
-    orderReference: raw.orderReference ?? null, trialEndsOn: raw.trialEndsOn ?? null, prospectId: raw.prospectId ?? null, suspendedReason: raw.suspendedReason ?? null,
+    orderReference: raw.orderReference ?? null, trialEndsOn: raw.trialEndsOn ?? null, prospectId: raw.prospectId ?? null, suspendedReason: raw.suspendedReason ?? null, company: raw.company === true,
     flags: raw.flags ?? {}, planningFacts: raw.planningFacts ?? {}, compliance: raw.compliance ?? {},
   };
 }
 
 /** Only a production agency with a recorded BAA may hold real member records. Everything else is fictional (names start ZZTEST). */
 export const isFictionalOnly = (agency: AgencyLike): boolean => { const info = platformInfo(agency); return info.kind !== 'production' || !info.baaReference; };
+
+/**
+ * The same rule, for the parts of the product that refuse real data and hold back messages. It applies once an agency has
+ * been given a kind in the console; an agency made before that keeps working as it did.
+ */
+export const mustBeFictional = (agency: AgencyLike): boolean => Boolean((agency.settings?.platform as { kind?: string } | undefined)?.kind) && isFictionalOnly(agency);
 
 export interface AgencyRecord { id: string; name: string; slug: string; legal_name: string | null; npi: string | null; tax_id: string | null; timezone: string; phone: string | null; address: Record<string, string> | null; branding: Record<string, string>; settings: Record<string, unknown>; status: string; created_at: string; updated_at: string }
 

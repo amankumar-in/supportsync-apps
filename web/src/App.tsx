@@ -27,6 +27,8 @@ const PublicFormPage = lazy(() => import('./modules/clinical/forms/PublicFormPag
 const OfferPublicPage = lazy(() => import('./modules/calendar/public/OfferPublicPage').then((m) => ({ default: m.OfferPublicPage })));
 const PayPage = lazy(() => import('./modules/billing/public/PayPage').then((m) => ({ default: m.PayPage })));
 const ClassInvitePublicPage = lazy(() => import('./modules/calendar/public/ClassInvitePublicPage').then((m) => ({ default: m.ClassInvitePublicPage })));
+const OnboardingPublicPage = lazy(() => import('./onboarding/OnboardingPublicPage').then((m) => ({ default: m.OnboardingPublicPage })));
+const QuestionnairePublicPage = lazy(() => import('./onboarding/OnboardingPublicPage').then((m) => ({ default: m.QuestionnairePublicPage })));
 const PublicSite = lazy(() => import('./public/PublicSite').then((m) => ({ default: m.PublicSite })));
 const ConsoleApp = lazy(() => import('./console/ConsoleApp').then((m) => ({ default: m.ConsoleApp })));
 const PortalApp = lazy(() => import('./portal/PortalApp').then((m) => ({ default: m.PortalApp })));
@@ -107,11 +109,13 @@ export function App() {
             <Route path="/offer/:token" element={<OfferPublicPage />} />
             <Route path="/class/:token" element={<ClassInvitePublicPage />} />
             <Route path="/pay/:token" element={<PayPage />} />
+            <Route path="/onboarding/:token" element={<OnboardingPublicPage />} />
+            <Route path="/questionnaire/:token" element={<QuestionnairePublicPage />} />
             <Route path="/form/:token" element={<PublicFormPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/sign-in/verify" element={<SignInVerifyPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
-            <Route path="/welcome" element={<PublicSite />} />
+            <Route path="/welcome" element={<Navigate to="/demo" replace />} />
             <Route path="/demo/*" element={<PublicSite />} />
             <Route path="/console/*" element={<ConsoleApp />} />
             <Route path="/my/*" element={<PortalApp />} />

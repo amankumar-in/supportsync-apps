@@ -1,0 +1,50 @@
+import { PlusOutlined } from '@ant-design/icons';
+import { Button, Input, Select, Space, Tag, Typography } from 'antd';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { formatDate, formatDateTime } from '../../lib/format';
+import { DataTable } from '../../platform/DataTable';
+import { useConsole, useOperator, useOptions } from '../api';
+import { PageHead, QueryState } from '../bits';
+
+export interface Tenant { id: string; name: string; slug: string; status: string; created_at: string; staff: number; members: number; last_seen: string | null; cells: number; live: number; kind: string; company: boolean; baa: boolean; ends_on: string | null; package: string | null }
+
+export function AgenciesPage() {
+  const query = useConsole<{ agencies: Tenant[] }>(['agencies'], '/api/console/agencies');
+  const options = useOptions().data;
+  const me = useOperator().data;
+  const [text, setText] = useState('');
+  const [kind, setKind] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const kindName = (k: string) => options?.kinds.find((x) => x.value === k)?.label ?? k;
+  return (
+    <div className="ss-page">
+      <PageHead title="Agencies" actions={me?.keys.includes('tenants.manage') && !me.scopeAgencyId ? <Link to="/console/agencies/new"><Button type="primary" icon={<PlusOutlined />}>New agency</Button></Link> : undefined} />
+      <QueryState query={query}>
+        {({ agencies }) => {
+          const needle = text.trim().toLowerCase();
+          const rows = agencies.filter((a) => !a.company && (!needle || `${a.name} ${a.slug}`.toLowerCase().includes(needle)) && (!kind || a.kind === kind) && (!status || a.status === status));
+          return (
+            <>
+              <Space wrap className="ss-gap-bottom">
+                <Input.Search allowClear placeholder="Search agencies" aria-label="Search agencies" value={text} onChange={(e) => setText(e.target.value)} />
+                <Select allowClear placeholder="Type" aria-label="Type" className="pc-filter" value={kind} onChange={(v) => setKind(v ?? null)} options={options?.kinds} />
+                <Select allowClear placeholder="Status" aria-label="Status" className="pc-filter" value={status} onChange={(v) => setStatus(v ?? null)} options={[{ value: 'active', label: 'Active' }, { value: 'suspended', label: 'Suspended' }]} />
+              </Space>
+              <DataTable<Tenant> rowKey="id" dataSource={rows} opens={{ to: (a) => `/console/agencies/${a.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No agencies' }} columns={[
+                { title: 'Agency', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, a) => <><strong>{a.name}</strong><br /><Typography.Text type="secondary">{a.slug}</Typography.Text></> },
+                { title: 'Type', render: (_, a) => <Space size={4}><Tag color={a.kind === 'production' ? 'blue' : undefined}>{kindName(a.kind)}</Tag>{a.kind === 'production' && !a.baa && <Tag color="gold">No BAA</Tag>}</Space> },
+                { title: 'Status', render: (_, a) => <Tag color={a.status === 'active' ? 'green' : 'red'}>{a.status === 'active' ? 'Active' : 'Suspended'}</Tag> },
+                { title: 'Package', render: (_, a) => options?.packages.find((p) => p.key === a.package)?.name ?? '' },
+                { title: 'Staff', dataIndex: 'staff', align: 'right', sorter: (a, b) => a.staff - b.staff }, { title: 'Members', dataIndex: 'members', align: 'right', sorter: (a, b) => a.members - b.members },
+                { title: 'Live health plans', align: 'right', render: (_, a) => (a.cells ? `${a.live} of ${a.cells}` : '') },
+                { title: 'Ends', render: (_, a) => formatDate(a.ends_on) },
+                { title: 'Last activity', sorter: (a, b) => (a.last_seen ?? '').localeCompare(b.last_seen ?? ''), render: (_, a) => (a.last_seen ? formatDateTime(a.last_seen) : '') },
+              ]} />
+            </>
+          );
+        }}
+      </QueryState>
+    </div>
+  );
+}

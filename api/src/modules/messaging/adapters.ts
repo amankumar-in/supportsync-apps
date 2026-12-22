@@ -94,7 +94,7 @@ const simulator = (channel: 'sms' | 'email'): DeliveryAdapter => ({
     return { ok: true, providerId: `SIM-${Date.now().toString(36)}-${simulatorSerial}`, status: 'delivered', error: null, retry: false, simulated: true };
   },
 });
-const simulators = { sms: simulator('sms'), email: simulator('email') };
+export const simulators = { sms: simulator('sms'), email: simulator('email') };
 
 /** The carrier for a channel. Real sending needs keys; in production without keys nothing is sent at all. */
 export function adapterFor(channel: 'sms' | 'email'): DeliveryAdapter | null {

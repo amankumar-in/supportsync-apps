@@ -16,7 +16,7 @@ import { createRecord, deleteRecord, invalidateAgencySetup, updateRecord } from 
 import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, eventAccess, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings } from '../modules/scheduling/access.js';
 import { acceptProposal, bulkReassign, cancelEvent, changeRoster, changeStatus, createEvent, decideTimeOff, deleteEvent, duplicateEvent, rescheduleEvent, rsvp, ScheduleConflict, startNote, STATUS_ACTIONS, undoAction, updateEvent, waitlistMatches, type WriteOptions } from '../modules/scheduling/actions.js';
 import { validateBlock, validateHours } from '../modules/scheduling/availability.js';
-import { bookingAnalytics, bookingPageUrl, createBookingLink, offerSlot, publicAcceptOffer, publicAppointmentAction, publicAppointmentIcs, publicAppointmentView, publicBook, publicOffer, publicPage, publicRescheduleSlots, publicSlots, requestConfirmation } from '../modules/scheduling/booking.js';
+import { bookingAnalytics, bookingPageUrl, createBookingLink, offerSlot, publicAcceptOffer, publicAppointmentAction, publicAppointmentIcs, publicAppointmentView, publicBook, publicContactRequest, publicScreen, publicOffer, publicPage, publicRescheduleSlots, publicSlots, requestConfirmation } from '../modules/scheduling/booking.js';
 import { normalizeEvent, normalizeReminders } from '../modules/scheduling/event-rules.js';
 import { asInstance, conflictsFor, loadEventRow, presentAll, parseInstanceId, partiesOf, TABLE, type Candidate, type EventRow } from '../modules/scheduling/events.js';
 import { buildIcs } from '../modules/scheduling/ics.js';
@@ -696,7 +696,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/calendar/booking-pages/:id/link', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'booking_page.edit');
-    const body = z.object({ member_id: z.string().uuid().nullish(), appointment_type_id: z.string().uuid().nullish(), expires_in_days: z.number().int().min(1).max(90).optional() }).parse(request.body ?? {});
+    const body = z.object({ member_id: z.string().uuid().nullish(), lead_id: z.string().uuid().nullish(), appointment_type_id: z.string().uuid().nullish(), expires_in_days: z.number().int().min(1).max(90).optional() }).parse(request.body ?? {});
     reply.code(201);
     return createBookingLink(ctx, request.params.id, body);
   });
@@ -746,9 +746,20 @@ export async function calendarRoutes(app: FastifyInstance) {
     const q = request.query as { type?: string; from?: string; to?: string; link?: string };
     return publicSlots(request.params.agency, request.params.slug, q);
   });
+  app.post<{ Params: { agency: string; slug: string } }>('/api/public/booking/:agency/:slug/screen', async (request) => {
+    limit(request, 'booking-read', 120, 60_000);
+    return publicScreen(request.params.agency, request.params.slug, z.object({ answers: z.record(z.string(), z.unknown()).optional() }).parse(request.body ?? {}));
+  });
+  app.post<{ Params: { agency: string; slug: string } }>('/api/public/booking/:agency/:slug/contact', async (request, reply) => {
+    limit(request, 'booking-write', 8, 10 * 60_000);
+    const body = z.object({ first_name: z.string().max(80), last_name: z.string().max(80).optional(), email: z.string().max(200).optional(), phone: z.string().max(30).optional(), organization: z.string().max(200).optional(), answers: z.record(z.string(), z.unknown()).optional(),
+      language: z.string().max(20).optional(), website: z.string().max(200).optional(), ok_text: z.boolean().optional(), elapsed_ms: z.number().optional(), campaign: z.record(z.string(), z.string()).optional() }).parse(request.body);
+    reply.code(201);
+    return publicContactRequest(request.params.agency, request.params.slug, { ...body, start: '' }, request.ip);
+  });
   app.post<{ Params: { agency: string; slug: string } }>('/api/public/booking/:agency/:slug/book', async (request, reply) => {
     limit(request, 'booking-write', 8, 10 * 60_000);
-    const body = z.object({ appointment_type_id: z.string().uuid().optional(), start: instant, first_name: z.string().max(80).optional(), last_name: z.string().max(80).optional(), email: z.string().max(200).optional(), phone: z.string().max(30).optional(),
+    const body = z.object({ organization: z.string().max(200).optional(), campaign: z.record(z.string(), z.string()).optional(), appointment_type_id: z.string().uuid().optional(), start: instant, first_name: z.string().max(80).optional(), last_name: z.string().max(80).optional(), email: z.string().max(200).optional(), phone: z.string().max(30).optional(),
       answers: z.record(z.string(), z.unknown()).optional(), time_zone: z.string().max(60).optional(), language: z.string().max(20).optional(), link: z.string().max(100).optional(), website: z.string().max(200).optional(),
       ok_text: z.boolean().optional(), date_of_birth: z.string().max(10).optional(), cin: z.string().max(20).optional(), health_plan: z.string().max(120).optional(), elapsed_ms: z.number().optional() }).parse(request.body);
     reply.code(201);

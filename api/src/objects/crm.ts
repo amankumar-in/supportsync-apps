@@ -1,7 +1,9 @@
 // Relationship management: the organizations and people an agency works with, the people who ask
 // for help (leads), partnership and contract opportunities, and outreach campaigns.
+import { now } from '../lib/clock.js';
+import { checkOpportunity } from '../modules/crm/pipelines.js';
 import { defineObject } from '../platform/registry.js';
-import { address, addressKeys, area, bool, date, email, money, multi, num, pct, phone, pick, ref, tags, text, url, user } from './helpers.js';
+import { address, addressKeys, area, bool, date, datetime, email, money, multi, num, pct, phone, pick, ref, tags, text, url, user } from './helpers.js';
 
 defineObject({
   key: 'organization', label: 'Organization', plural: 'Organizations', group: 'crm', icon: 'bank',
@@ -93,6 +95,8 @@ defineObject({
     num('contact_attempts', 'Contact attempts', { readOnly: true, default: 0 }), date('last_contact_date', 'Last contact', { readOnly: true }), date('next_follow_up', 'Next follow-up'),
     pick('lost_reason', 'Closed reason', 'lost_reason', { visibleWhen: { field: 'status', in: ['unqualified', 'lost'] } }),
     ref('converted_member_id', 'Converted member', 'member', { readOnly: true }), ref('converted_referral_id', 'Converted referral', 'referral', { readOnly: true }),
+    ref('converted_organization_id', 'Converted organization', 'organization', { readOnly: true }), ref('converted_opportunity_id', 'Converted opportunity', 'opportunity', { readOnly: true }),
+    datetime('response_due_at', 'First response due', { readOnly: true }), datetime('first_response_at', 'First response', { readOnly: true }),
     date('converted_on', 'Conversion date', { readOnly: true }),
     tags('tags', 'Tags'),
   ],
@@ -102,10 +106,19 @@ defineObject({
     { key: 'need', label: 'Needs', columns: 2, fields: ['interests', 'need', 'date_of_birth', 'cin', 'health_plan'] },
     { key: 'source', label: 'Source', columns: 2, fields: ['source', 'source_detail', 'campaign_id', 'referred_by_org_id', 'referred_by_contact_id'] },
     { key: 'address', label: 'Address', columns: 2, fields: [...addressKeys(), 'county'] },
-    { key: 'follow', label: 'Follow-up', columns: 2, fields: ['contact_attempts', 'last_contact_date', 'next_follow_up', 'lost_reason', 'converted_member_id', 'converted_referral_id', 'converted_on', 'tags'] },
+    { key: 'follow', label: 'Follow-up', columns: 2, fields: ['response_due_at', 'first_response_at', 'contact_attempts', 'last_contact_date', 'next_follow_up', 'lost_reason', 'converted_member_id', 'converted_referral_id', 'converted_organization_id', 'converted_opportunity_id', 'converted_on', 'tags'] },
   ],
   related: [{ object: 'task', field: 'lead_id' }, { object: 'calendar_event', field: 'lead_id', label: 'Appointments' }],
   listColumns: ['number', 'first_name', 'last_name', 'status', 'rating', 'phone', 'source', 'interests', 'next_follow_up', 'owner_id', 'created_at'],
+  hooks: {
+    // Every new lead gets a time by which someone should answer it. The agency sets how many hours; 0 turns it off.
+    beforeSave: async (ctx, next, existing) => {
+      if (existing || (next.status && next.status !== 'new')) return;
+      const [agency] = await ctx.query<{ settings: { crm?: { lead_response_hours?: number } } | null }>(`select settings from agency where id = $1`, [ctx.agencyId]);
+      const hours = agency?.settings?.crm?.lead_response_hours ?? 24;
+      if (hours > 0) next.response_due_at = new Date(now().getTime() + hours * 3_600_000).toISOString();
+    },
+  },
 });
 
 defineObject({
@@ -115,7 +128,7 @@ defineObject({
   fields: [
     text('name', 'Opportunity name', { required: true, searchable: true }),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Main contact', 'contact'),
-    pick('type', 'Type', 'opportunity_type'), pick('stage', 'Stage', 'opportunity_stage', { required: true, default: 'identified' }),
+    pick('pipeline', 'Pipeline', 'opportunity_pipeline', { default: 'partnerships' }), pick('type', 'Type', 'opportunity_type'), pick('stage', 'Stage', 'opportunity_stage', { required: true, default: 'identified' }),
     money('amount', 'Annual value'), pct('probability', 'Probability', { min: 0, max: 100 }),
     num('expected_members', 'Expected members'),
     date('close_date', 'Close date'), date('start_date', 'Start date'),
@@ -126,12 +139,13 @@ defineObject({
     area('description', 'Description'), tags('tags', 'Tags'),
   ],
   sections: [
-    { key: 'main', label: 'Opportunity', columns: 2, fields: ['number', 'name', 'organization_id', 'contact_id', 'type', 'stage', 'owner_id'] },
+    { key: 'main', label: 'Opportunity', columns: 2, fields: ['number', 'name', 'organization_id', 'contact_id', 'pipeline', 'type', 'stage', 'owner_id'] },
     { key: 'value', label: 'Value and timing', columns: 2, fields: ['amount', 'probability', 'expected_members', 'close_date', 'start_date', 'program_id', 'campaign_id'] },
     { key: 'next', label: 'Next step', columns: 2, fields: ['next_step', 'next_step_date', 'lost_reason', 'competitors'] },
     { key: 'notes', label: 'Details', columns: 1, fields: ['description', 'tags'] },
   ],
-  related: [{ object: 'task', field: 'opportunity_id' }],
+  related: [{ object: 'task', field: 'opportunity_id' }, { object: 'calendar_event', field: 'opportunity_id', label: 'Appointments' }],
+  hooks: { beforeSave: (ctx, next, existing) => checkOpportunity(ctx, next, existing) },
   listColumns: ['name', 'organization_id', 'type', 'stage', 'amount', 'probability', 'close_date', 'next_step', 'owner_id'],
 });
 

@@ -39,7 +39,7 @@ export function signOffRefusals(input: {
   const out: string[] = [];
   const open = openItems(input.itemIds, input.checks);
   if (open.length) out.push(`Checklist items still open: ${open.join(', ')}.`);
-  if (input.level < 3) out.push(`The cell is at readiness level ${input.level}. Sign-off needs level 3 (contract, approved way to send and named portal users).`);
+  if (input.level < 3) out.push(`This health plan is at readiness level ${input.level}. Sign-off needs level 3 (contract, approved way to send and named portal users).`);
   if (!input.agency?.name.trim()) out.push('The agency’s approver has not typed their name.');
   if (!input.supportsync?.name.trim()) out.push('SupportSync’s approver has not typed their name.');
   if (!input.date) out.push('The sign-off date is missing.');
@@ -68,7 +68,7 @@ export class GoLiveRecord {
   check(input: { itemId: string; by: string; byId?: string | null; at: string; evidenceRef: string }): Check {
     if (!this.itemIds.includes(input.itemId)) throw new Refused(`"${input.itemId}" is not an item on the go-live checklist.`);
     if (!input.by?.trim() || !input.at?.trim() || !input.evidenceRef?.trim()) throw new Refused('Record who checked it, when, and the evidence reference (a document or test-run ID).');
-    if (this.state.status === 'approved') throw new Refused('This cell is approved for go-live. Reopen it before changing the checklist.');
+    if (this.state.status === 'approved') throw new Refused('This health plan is approved for go-live. Reopen it before changing the checklist.');
     const check = { itemId: input.itemId, by: input.by.trim(), byId: input.byId ?? null, at: input.at, evidenceRef: input.evidenceRef.trim() };
     this.state.checks[input.itemId] = check;
     this.log({ kind: 'check', item: check.itemId, by: check.by, at: check.at, evidence: check.evidenceRef });
@@ -80,7 +80,7 @@ export class GoLiveRecord {
     if (this.state.status === 'approved') throw new Refused('This cell is already approved for go-live.');
     const open = openItems(this.itemIds, this.state.checks);
     if (open.length) throw new Refused(`Checklist items still open: ${open.join(', ')}.`);
-    if (context.level < 3) throw new Refused(`The cell is at readiness level ${context.level}. Sign-off needs level 3 (contract, approved way to send and named portal users).`);
+    if (context.level < 3) throw new Refused(`This health plan is at readiness level ${context.level}. Sign-off needs level 3 (contract, approved way to send and named portal users).`);
     if (!approver.typedName?.trim()) throw new Refused('Type your own name to approve.');
     if (!same(approver.typedName, approver.accountName)) throw new Refused('Type your own name exactly as it appears on your account. Nobody can enter a name for someone else.');
     if (side === 'agency') {

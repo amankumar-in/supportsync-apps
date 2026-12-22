@@ -140,6 +140,8 @@ export interface PicklistOption {
   active?: boolean;
   /** For stage lists: this value ends the process (won/lost/closed). */
   closed?: boolean;
+  /** For opportunity stages: the pipelines that use this stage. Every pipeline uses it when left out. */
+  pipelines?: string[];
 }
 
 export interface Filter {

@@ -8,6 +8,7 @@ import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
+import { inPipeline } from '../lib/pipeline';
 import { useDeleteRecord, useRecord, useSaveRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { extrasFor, layoutFor } from '../modules/registry';
@@ -74,7 +75,7 @@ function StagePath({ def, record, canEdit }: { def: ObjectDef; record: RecordRow
   const save = useSaveRecord(def.key);
   const field = def.fields.find((f) => f.key === def.stageField);
   if (!field || field.readOnly) return null;
-  const options = (picklist(field.picklist)?.options ?? []).filter((o) => o.active !== false || o.value === record[field.key]);
+  const options = (picklist(field.picklist)?.options ?? []).filter((o) => (o.active !== false && inPipeline(o, record.pipeline)) || o.value === record[field.key]);
   const current = options.findIndex((o) => o.value === record[field.key]);
   const open = options.filter((o) => !o.closed);
   const closed = options.filter((o) => o.closed);

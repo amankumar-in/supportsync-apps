@@ -25,6 +25,8 @@ const schema = z.object({
   // Speech to text on the agency's own hardware (speech/server.py). Both are needed; without them it is not offered.
   SPEECH_URL: z.string().url().optional(),
   SPEECH_TOKEN: z.string().min(16).optional(),
+  /** The account that becomes the first SupportSync Operator. Read only while there is none. */
+  PLATFORM_ADMIN_EMAIL: z.email().optional(),
   DISABLE_JOBS: z.stringbool().optional(),
 });
 

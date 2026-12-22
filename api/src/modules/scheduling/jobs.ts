@@ -11,6 +11,7 @@ import { systemCtx } from './booking.js';
 import type { Reminder } from './event-rules.js';
 import { resolveReminders } from './jobs-rules.js';
 import { expandRows, loadRows, type EventRow, type Instance } from './events.js';
+import { runGuestMessagesFor } from './guests.js';
 import { refreshSubscription } from './interop.js';
 import { eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
 import { syncAll } from './sync/engine.js';
@@ -119,9 +120,10 @@ async function activeAgencies(): Promise<AgencyRow[]> {
 export async function runMinuteJobs(at: Date = now()): Promise<void> {
   await ensureSchedulingTables();
   for (const agency of await activeAgencies()) {
-    try { await runRemindersFor(agency, at); await runAgendaEmailsFor(agency, at); }
+    try { await runRemindersFor(agency, at); await runGuestMessagesFor(agency, at); await runAgendaEmailsFor(agency, at); }
     catch (error) { console.error('Scheduling reminders failed for agency', agency.id, error); }
   }
+  await import('../crm/lead-response.js').then((m) => m.alertLateLeads(at)).catch((error) => console.error('Lead alerts failed', error));
   const [{ closeFinishedVisits }, { __rooms }] = await Promise.all([import('../visits/service.js'), import('../visits/hub.js')]);
   await closeFinishedVisits(at, (id) => (__rooms.get(id)?.conns.size ?? 0) > 0);
   await query(`delete from calendar_undo where created_at < $1`, [new Date(at.getTime() - 2 * 86_400_000)]);

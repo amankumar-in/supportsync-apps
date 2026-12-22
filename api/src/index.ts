@@ -15,6 +15,7 @@ await import('./modules/compliance/role-sync.js').then((m) => m.grantModulePermi
 // Agencies with no appointment type get the starter set (a failure here never stops the server from starting).
 await import('./modules/scheduling/starter.js').then((m) => m.ensureStarterAppointmentTypes()).catch((error: unknown) => app.log.error(error, 'Starter appointment types could not be made'));
 await import('./modules/workforce/access.js').then((m) => m.adoptOpenInvitations()).catch((error: unknown) => app.log.error(error, 'Open invitations could not be given staff records'));
+await import('./modules/platform-console/first-operator.js').then((m) => m.ensureFirstOperator()).catch((error: unknown) => app.log.error(error, 'The first Operator could not be set'));
 startClockSync(app.log);
 
 const shutdown = async () => {

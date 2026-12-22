@@ -1,0 +1,59 @@
+import { PlusOutlined } from '@ant-design/icons';
+import { App, Button, Checkbox, Drawer, Form, Input, Radio, Select, Space, Tag, Typography } from 'antd';
+import { useState } from 'react';
+import { formatDate } from '../../lib/format';
+import { DataTable } from '../../platform/DataTable';
+import { capi, errorText, useConsole, useOperator } from '../api';
+import { PageHead, Problem, QueryState } from '../bits';
+import { useSave } from '../useSave';
+import type { Tenant } from './AgenciesPage';
+import { DayInput } from '../DayInput';
+
+interface Op { user_id: string; name: string; email: string; role: 'admin' | 'operator'; title: string | null; keys: string[]; scope_agency_id: string | null; scope_agency: string | null; ends_on: string | null; two_factor: boolean }
+
+export function OperatorsPage() {
+  const query = useConsole<{ keys: Record<string, string>; operators: Op[] }>(['operators'], '/api/console/operators');
+  const [open, setOpen] = useState<Op | 'new' | null>(null);
+  return (
+    <div className="ss-page">
+      <PageHead title="Operators" actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen('new')}>Add Operator</Button>} />
+      <QueryState query={query}>
+        {({ operators, keys }) => (
+          <>
+            <DataTable<Op> rowKey="user_id" pagination={false} dataSource={operators} opens={{ run: setOpen }} scroll={{ x: 'max-content' }} columns={[
+              { title: 'Name', render: (_, o) => <><strong>{o.name}</strong><br /><Typography.Text type="secondary">{o.email}</Typography.Text></> }, { title: 'Title', dataIndex: 'title' },
+              { title: 'Access', render: (_, o) => (o.role === 'admin' ? <Tag color="blue">Administrator</Tag> : `${o.keys.length} of ${Object.keys(keys).length} permissions`) },
+              { title: 'Agencies', render: (_, o) => o.scope_agency ?? 'All' }, { title: 'Two-factor sign-in', render: (_, o) => <Tag color={o.two_factor ? 'green' : 'gold'}>{o.two_factor ? 'On' : 'Off'}</Tag> }, { title: 'End date', render: (_, o) => formatDate(o.ends_on) },
+            ]} />
+            {open && <OperatorDrawer key={open === 'new' ? 'new' : open.user_id} value={open === 'new' ? null : open} keys={keys} onClose={() => setOpen(null)} />}
+          </>
+        )}
+      </QueryState>
+    </div>
+  );
+}
+
+function OperatorDrawer({ value, keys, onClose }: { value: Op | null; keys: Record<string, string>; onClose: () => void }) {
+  const [form] = Form.useForm();
+  const { modal, message } = App.useApp();
+  const me = useOperator().data;
+  const agencies = useConsole<{ agencies: Tenant[] }>(['agencies'], '/api/console/agencies').data?.agencies ?? [];
+  const { save, busy, problem } = useSave();
+  const role = Form.useWatch('role', form) as string | undefined;
+  const self = value?.user_id === me?.user.id;
+  const submit = async (v: Record<string, unknown>) => { const body = { ...v, keys: v.keys ?? value?.keys ?? [], ends_on: v.ends_on || null, scope_agency_id: v.scope_agency_id ?? null }; if (await save(value ? `/api/console/operators/${value.user_id}` : '/api/console/operators', value ? 'PATCH' : 'POST', body, 'Operator saved')) onClose(); };
+  const remove = () => modal.confirm({ title: `Remove ${value!.name} from the console?`, okText: 'Remove', okButtonProps: { danger: true }, onOk: async () => { try { await capi(`/api/console/operators/${value!.user_id}`, { method: 'DELETE' }); onClose(); location.reload(); } catch (e) { void message.error(errorText(e)); } } });
+  return (
+    <Drawer open size={560} title={value?.name ?? 'Add Operator'} onClose={onClose} extra={!self && <Space>{value && <Button danger onClick={remove}>Remove</Button>}<Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></Space>}>
+      <Problem error={problem} />
+      <Form form={form} layout="vertical" disabled={self} onFinish={(v) => void submit(v)} initialValues={{ role: value?.role ?? 'operator', title: value?.title ?? '', keys: value?.keys ?? [], scope_agency_id: value?.scope_agency_id ?? undefined, ends_on: value?.ends_on ?? '' }}>
+        {!value && <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email', message: 'Enter a valid email address.' }]}><Input maxLength={200} /></Form.Item>}
+        <Form.Item name="title" label="Title"><Input maxLength={120} /></Form.Item>
+        <Form.Item name="role" label="Access"><Radio.Group options={[{ value: 'operator', label: 'Selected permissions' }, { value: 'admin', label: 'Administrator', disabled: me?.role !== 'admin' }]} /></Form.Item>
+        {role !== 'admin' && <Form.Item name="keys" label="Permissions"><Checkbox.Group className="pc-modules" options={Object.entries(keys).map(([v, label]) => ({ value: v, label }))} /></Form.Item>}
+        <Form.Item name="scope_agency_id" label="Limit to one agency"><Select allowClear options={agencies.map((a) => ({ value: a.id, label: a.name }))} showSearch={{ optionFilterProp: 'label' }} placeholder="All agencies" /></Form.Item>
+        <Form.Item name="ends_on" label="End date"><DayInput /></Form.Item>
+      </Form>
+    </Drawer>
+  );
+}

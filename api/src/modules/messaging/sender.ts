@@ -5,7 +5,8 @@
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
-import { adapterFor } from './adapters.js';
+import { mustBeFictional, platformInfo } from '../platform-console/tenant-info.js';
+import { adapterFor, simulators } from './adapters.js';
 import { recount, tickBroadcasts } from './broadcast.js';
 import { notify, notifyMany, sendDigests } from './notify.js';
 import { loadPerson } from './people.js';
@@ -96,7 +97,11 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     if (built.address && built.address !== address) return finish(row, 'blocked', { error: `The person’s ${channel === 'sms' ? 'phone number' : 'email address'} changed after this message was written. Send it again.` });
     if (built.outside) { body = built.outside.body; subject = built.outside.subject; }
   }
-  const adapter = adapterFor(channel);
+  // A demo, trial or practice agency reaches nobody outside. Its staff still get the emails that let them sign in.
+  const [tenant] = await query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [row.agency_id]);
+  const signIn = row.meta.staff === true || ['password_reset', 'invitation', 'staff_invitation'].includes(row.kind ?? '');
+  const held = !signIn && Boolean(tenant) && mustBeFictional(tenant!) && !platformInfo(tenant!).company;
+  const adapter = held ? simulators[channel] : adapterFor(channel);
   if (!adapter) return finish(row, 'blocked', { error: `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet.` });
   const headers = channel === 'email' && !system && row.meta.staff !== true ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }; })() : undefined;
   const result = await adapter.send({ id: row.id, channel, to: address, subject, body, attachments: row.attachments ?? [], statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);

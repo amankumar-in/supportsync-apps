@@ -16,3 +16,4 @@ import './reports';
 import './exchange';
 import './members';
 import './documents';
+import './onboarding';

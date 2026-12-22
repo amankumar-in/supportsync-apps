@@ -17,6 +17,13 @@ import { tidyStops } from './message-language.js';
 import { ensureSchedulingTables, queueOutbox } from './tables.js';
 import { isValidTimeZone, localDate, startOfDay } from './tz.js';
 import { bookingLanguage, bookingLanguages } from '../../lib/booking-language.js';
+import { answerValues, normalizeRouting, routeVisitor, type BookingQuestion } from './booking-routing.js';
+
+/** Who a visitor is, for an agency whose online bookings become more than a new lead (SupportSync's own sales, for one). */
+export interface VisitorDetails { firstName: string; lastName: string; email: string; phone: string; organization: string; okText: boolean; answers: Record<string, string | boolean | string[]>; labelled: Array<{ key: string; label: string; value: unknown }>; pageName: string; leadId: string | null; campaign: Record<string, string> }
+export interface VisitorHandler { fits: (agency: AgencyRow) => boolean; person: (ctx: Ctx, details: VisitorDetails, booked: boolean) => Promise<string>; after: (ctx: Ctx, leadId: string, eventId: string, what: 'booked' | 'cancelled' | 'moved', start: Date) => Promise<void> }
+let visitorHandler: VisitorHandler | null = null;
+export const setVisitorHandler = (handler: VisitorHandler) => { visitorHandler = handler; };
 
 /** A page's own hours count only when at least one day is listed; an empty object (from older saves) means each person's working hours. */
 const hasHours = (hours: WeeklyHours | null | undefined): boolean => Boolean(hours && typeof hours === 'object' && Object.keys(hours).length > 0);
@@ -25,7 +32,7 @@ interface PageRow {
   id: string; agency_id: string; name: string; slug: string; description: string | null; staff_ids: string[] | null; program_id: string | null; appointment_type_ids: string[] | null;
   ask_date_of_birth?: boolean | null; ask_medi_cal_id?: boolean | null; ask_health_plan?: boolean | null; require_phone?: boolean | null; offer_text_consent?: boolean | null;
   mode: string; assignment: string; client_rule: string | null; window_days: number | null; min_notice_minutes: number | null; max_per_day: number | null; buffer_before: number | null; buffer_after: number | null;
-  slot_increment: number | null; custom_hours: WeeklyHours | null; time_zone: string | null; questions: Array<{ key: string; label: string; type: string; required: boolean; options?: string[] }> | null; routing: unknown;
+  slot_increment: number | null; custom_hours: WeeklyHours | null; time_zone: string | null; questions: BookingQuestion[] | null; routing: unknown; ask_organization?: boolean | null; privacy_note?: string | null; contact_message?: string | null;
   confirmation_message: string | null; cancel_cutoff_hours: number | null; allow_reschedule: boolean | null; allow_cancel: boolean | null; show_staff_names: boolean | null; languages: string[] | null;
   branding: Record<string, unknown> | null; translations: unknown; location_type: string | null; site_id: string | null; calendar_id: string | null; active: boolean | null;
 }
@@ -55,7 +62,7 @@ async function loadPage(agencySlug: string, pageSlug: string): Promise<{ agency:
   return { agency, page, types };
 }
 
-interface LinkRow { token: string; booking_page_id: string; member_id: string | null; preset: { appointment_type_id?: string; from?: string; to?: string }; expires_at: Date | null; used_at: Date | null }
+interface LinkRow { token: string; booking_page_id: string; member_id: string | null; preset: { appointment_type_id?: string; from?: string; to?: string; lead_id?: string }; expires_at: Date | null; used_at: Date | null }
 
 async function loadLink(agencyId: string, page: PageRow, token: string | undefined): Promise<LinkRow | null> {
   if (!token) { if (page.client_rule === 'existing') throw forbidden('This page can only be opened with a personal booking link.'); return null; }
@@ -74,10 +81,10 @@ export async function publicPage(agencySlug: string, pageSlug: string, linkToken
   const staff = page.show_staff_names && page.staff_ids?.length ? await query<{ name: string }>(`select u.name from "user" u where u.id = any($1::text[]) order by u.name`, [page.staff_ids]) : [];
   return {
     agency: { name: agency.name, branding: agency.branding ?? {} },
-    page: { title: page.name, description: page.description, mode: page.mode, time_zone: page.time_zone || agency.timezone, questions: page.questions ?? [], routing: page.routing ?? null, languages: bookingLanguages(page.languages),
+    page: { title: page.name, description: page.description, mode: page.mode, time_zone: page.time_zone || agency.timezone, questions: page.questions ?? [], screening: (page.questions ?? []).some((q) => q.before) && !link, languages: bookingLanguages(page.languages),
       branding: page.branding ?? {}, translations: page.translations ?? null, window_days: page.window_days ?? 60, allow_reschedule: page.allow_reschedule !== false, allow_cancel: page.allow_cancel !== false, cancel_cutoff_hours: page.cancel_cutoff_hours ?? 24,
       location_type: page.location_type, staff: staff.map((s) => s.name), personal_link: Boolean(link),
-      ask_date_of_birth: Boolean(page.ask_date_of_birth), ask_medi_cal_id: Boolean(page.ask_medi_cal_id), ask_health_plan: Boolean(page.ask_health_plan), require_phone: Boolean(page.require_phone), offer_text_consent: page.offer_text_consent !== false },
+      ask_date_of_birth: Boolean(page.ask_date_of_birth), ask_medi_cal_id: Boolean(page.ask_medi_cal_id), ask_health_plan: Boolean(page.ask_health_plan), require_phone: Boolean(page.require_phone), ask_organization: Boolean(page.ask_organization), privacy_note: page.privacy_note ?? null, offer_text_consent: page.offer_text_consent !== false },
     appointment_types: types.filter((t) => !link?.preset.appointment_type_id || t.id === link.preset.appointment_type_id)
       .map((t) => ({ id: t.id, name: t.name, description: t.description, color: t.color, duration_minutes: Number(t.default_duration), modalities: t.modalities ?? [] })),
   };
@@ -165,6 +172,7 @@ export async function publicSlots(agencySlug: string, pageSlug: string, input: {
   return { time_zone: tz, duration_minutes: plan.durationMin, slots, days: [...new Set(plan.starts.map((s) => localDate(s, tz)))] };
 }
 
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const clip = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
 export interface BookingInput {
@@ -176,6 +184,57 @@ export interface BookingInput {
   elapsed_ms?: number;
   /** Hidden field real people leave empty. */
   website?: string;
+  organization?: string;
+  /** Where the visitor came from: utm_source and the like, and the page that linked here. */
+  campaign?: Record<string, string>;
+}
+
+/** Checks a visitor's answers against the page's questions. With `only: 'before'`, just the ones asked before the times. */
+function readAnswers(page: PageRow, given: Record<string, unknown> | undefined, skipBefore = false, only?: 'before'): Record<string, string | boolean | string[]> {
+  const answers: Record<string, string | boolean | string[]> = {};
+  for (const q of page.questions ?? []) {
+    if (only === 'before' && !q.before) continue;
+    const raw = given?.[q.key];
+    const value = q.type === 'checkbox' ? raw === true : q.type === 'multiselect' ? (Array.isArray(raw) ? raw.map((v) => clip(v, 200)).filter(Boolean).slice(0, 50) : []) : clip(raw, 2000);
+    const empty = value === '' || value === false || (Array.isArray(value) && !value.length);
+    if (q.required && empty && !(skipBefore && q.before)) throw badRequest(`Please answer: ${q.label}`);
+    if (['dropdown', 'multiselect'].includes(q.type) && !empty && q.options?.length && answerValues(value).some((v) => !q.options!.includes(v))) throw badRequest(`Choose one of the options for: ${q.label}`);
+    answers[q.key] = value;
+  }
+  return answers;
+}
+const labelledAnswers = (page: PageRow, answers: Record<string, unknown>) => (page.questions ?? []).map((q) => ({ key: q.key, label: q.label, value: answers[q.key] ?? null }));
+const campaignOf = (raw: Record<string, string> | undefined) => Object.fromEntries(Object.entries(raw ?? {}).filter(([k, v]) => ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'referrer', 'page'].includes(k) && typeof v === 'string' && v).map(([k, v]) => [k, v.slice(0, 200)]));
+
+/** Where the answers before the times lead: one kind of appointment, any of them, or a request that staff answer. */
+export async function publicScreen(agencySlug: string, pageSlug: string, input: { answers?: Record<string, unknown> }) {
+  const { page, types } = await loadPage(agencySlug, pageSlug);
+  const go = routeVisitor(normalizeRouting(page.routing), readAnswers(page, input.answers, false, 'before'));
+  return go.to === 'contact' ? { to: 'contact' as const, appointment_type_ids: [] } : { to: 'times' as const, appointment_type_ids: go.to === 'type' ? types.filter((t) => t.id === go.appointment_type_id).map((t) => t.id) : types.map((t) => t.id) };
+}
+
+/** The visitor leaves their details instead of taking a time. Staff get a lead and a notification. */
+export async function publicContactRequest(agencySlug: string, pageSlug: string, input: BookingInput, ip: string) {
+  const { agency, page } = await loadPage(agencySlug, pageSlug);
+  if (input.website || (typeof input.elapsed_ms === 'number' && input.elapsed_ms < 2500)) throw badRequest('This could not be sent. Please try again.');
+  const firstName = clip(input.first_name, 80); const lastName = clip(input.last_name, 80); const email = clip(input.email, 200).toLowerCase(); const phone = clip(input.phone, 30); const organization = clip(input.organization, 200);
+  if (!firstName) throw badRequest('Enter your first name.');
+  if (!EMAIL.test(email) && phone.replace(/\D/g, '').length < 10) throw badRequest('Enter an email address or a phone number so we can reach you.');
+  // Someone looking for care may write on their own behalf, so the organization is asked for but not required here.
+  const answers = readAnswers(page, input.answers, false, 'before');
+  const owner = (page.staff_ids ?? [])[0] ?? null;
+  const ctx = systemCtx(agency, 'Contact request', ip, owner);
+  const labelled = labelledAnswers(page, answers).filter((a) => answerValues(a.value).length);
+  let leadId: string;
+  if (visitorHandler?.fits(agency)) leadId = await visitorHandler.person(ctx, { firstName, lastName, email, phone, organization, okText: input.ok_text === true, answers, labelled, pageName: page.name, leadId: null, campaign: campaignOf(input.campaign) }, false);
+  else leadId = (await createRecord(ctx, 'lead', { first_name: firstName, last_name: lastName || null, company: organization || null, email: email || null, phone: phone || null, sms_ok: input.ok_text === true, consent_to_contact: true, status: 'new', source: 'website_form', source_detail: `Contact request: ${page.name}`.slice(0, 250), need: labelled.map((a) => `${a.label}: ${answerValues(a.value).join(', ')}`).join('\n') || null, owner_id: owner }, { system: true })).id;
+  await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: `Contact request: ${organization || [firstName, lastName].filter(Boolean).join(' ')}`, body: page.name, link: `/o/lead/${leadId}` });
+  if (EMAIL.test(email)) {
+    const es = bookingLanguage(input.language) === 'es';
+    await queueOutbox({ agencyId: agency.id, channel: 'email', to: email, kind: 'booking_contact', at: now(), subject: es ? `Recibimos su mensaje: ${agency.name}` : `We received your message: ${agency.name}`,
+      body: [es ? `Hola ${firstName}:` : `Hello ${firstName},`, '', page.contact_message?.trim() || (es ? 'Gracias por escribirnos. Nos comunicaremos con usted.' : 'Thank you for contacting us. We will be in touch.')].join('\n') });
+  }
+  return { ok: true, message: page.contact_message ?? null };
 }
 
 /** Books an open time: creates a lead (unless a personal link names the member) and the appointment, tentative until staff approve when the page works by request. */
@@ -198,13 +257,12 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   if (dob && (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || dob > dayIn(agency.timezone) || dob < '1900-01-01')) throw badRequest('Check the date of birth.');
   // Medi-Cal ID (CIN): eight digits and a letter. Checked for shape only; eligibility is checked by staff.
   if (cin && !/^\d{8}[A-Z]$/.test(cin)) throw badRequest('A Medi-Cal ID is 8 numbers followed by a letter, for example 91234567A.');
-  const answers: Record<string, string | boolean> = {};
-  for (const q of page.questions ?? []) {
-    const raw = input.answers?.[q.key];
-    const value = q.type === 'checkbox' ? raw === true : clip(raw, 2000);
-    if (q.required && (value === '' || value === false)) throw badRequest(`Please answer: ${q.label}`);
-    if (q.type === 'dropdown' && value && q.options?.length && !q.options.includes(String(value))) throw badRequest(`Choose one of the options for: ${q.label}`);
-    answers[q.key] = value;
+  const answers = readAnswers(page, input.answers, Boolean(link));
+  if (page.ask_organization && !link && !clip(input.organization, 200)) throw badRequest('Enter your organization’s name.');
+  if (!link) {
+    const go = routeVisitor(normalizeRouting(page.routing), answers);
+    if (go.to === 'contact') throw badRequest('Send your details and we will contact you to arrange a time.');
+    if (go.to === 'type' && go.appointment_type_id !== type.id) throw badRequest('Choose the kind of appointment.');
   }
   const tz = page.time_zone || agency.timezone;
 
@@ -222,8 +280,11 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
     }
     const ctx = systemCtx(agency, 'Online booking', ip, staffId);
     let leadId: string | null = null;
-    if (!link?.member_id) {
-      const lead = await createRecord(ctx, 'lead', { first_name: firstName, last_name: lastName || null, email: email || null, phone: phone || null, ...(dob ? { date_of_birth: dob } : {}), ...(cin ? { cin } : {}), ...(healthPlan ? { health_plan: healthPlan } : {}), sms_ok: input.ok_text === true, consent_to_contact: true, status: 'new', source: 'website_form', source_detail: `Booking page: ${page.name}`.slice(0, 250), owner_id: staffId }, { system: true });
+    if (!link?.member_id && visitorHandler?.fits(agency)) {
+      leadId = await visitorHandler.person(ctx, { firstName, lastName, email, phone, organization: clip(input.organization, 200), okText: input.ok_text === true, answers, labelled: labelledAnswers(page, answers), pageName: page.name, leadId: link?.preset.lead_id ?? null, campaign: campaignOf(input.campaign) }, true);
+    } else if (!link?.member_id && link?.preset.lead_id) leadId = link.preset.lead_id;
+    else if (!link?.member_id) {
+      const lead = await createRecord(ctx, 'lead', { first_name: firstName, last_name: lastName || null, company: clip(input.organization, 200) || null, email: email || null, phone: phone || null, ...(dob ? { date_of_birth: dob } : {}), ...(cin ? { cin } : {}), ...(healthPlan ? { health_plan: healthPlan } : {}), sms_ok: input.ok_text === true, consent_to_contact: true, status: 'new', source: 'website_form', source_detail: `Booking page: ${page.name}`.slice(0, 250), owner_id: staffId }, { system: true });
       leadId = lead.id;
     }
     const calendarId = page.calendar_id ?? (await ensurePersonalCalendar(ctx, staffId)).id;
@@ -233,13 +294,14 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       status: page.mode === 'instant' ? 'scheduled' : 'requested', start_at: start.toISOString(), end_at: new Date(start.getTime() + plan.durationMin * 60000).toISOString(), time_zone: tz,
       staff_id: staffId, organizer_id: staffId, owner_id: staffId, attendees: others.map((id) => ({ type: 'staff', user_id: id })), member_id: link?.member_id ?? null, lead_id: leadId, program_id: page.program_id,
       location_type: page.location_type ?? type.default_location_type ?? null, site_id: page.site_id, service_code: type.service_code, place_of_service: type.place_of_service,
-      booking_page_id: page.id, booked_online: true, booking_answers: { answers, labelled: (page.questions ?? []).map((q) => ({ key: q.key, label: q.label, value: answers[q.key] ?? null })), ok_text: input.ok_text === true, time_zone: isValidTimeZone(input.time_zone) ? input.time_zone : null, language: bookingLanguage(input.language) ?? (clip(input.language, 20) || null), contact: link?.member_id ? null : { first_name: firstName, last_name: lastName, email, phone, date_of_birth: dob || null, cin: cin || null, health_plan: healthPlan || null } },
+      booking_page_id: page.id, booked_online: true, booking_answers: { answers, labelled: labelledAnswers(page, answers), ok_text: input.ok_text === true, time_zone: isValidTimeZone(input.time_zone) ? input.time_zone : null, language: bookingLanguage(input.language) ?? (clip(input.language, 20) || null), contact: link?.member_id ? null : { organization: clip(input.organization, 200) || null, first_name: firstName, last_name: lastName, email, phone, date_of_birth: dob || null, cin: cin || null, health_plan: healthPlan || null } },
     }, { system: true });
     if (link) await q(`update calendar_booking_link set used_at = $2 where token = $1`, [link.token, now()]);
     return { eventId: event.id, staffId, leadId };
   });
 
   const row = (await loadEventRow(agency.id, result.eventId))!;
+  if (result.leadId && visitorHandler?.fits(agency)) await visitorHandler.after(systemCtx(agency, 'Online booking', ip, result.staffId), result.leadId, row.id, 'booked', row.start_at);
   // The booker reads the time in the zone they picked on the page, with the zone named.
   const bookerTz = isValidTimeZone(input.time_zone) ? input.time_zone! : tz;
   const bookerLang = bookingLanguage(input.language) ?? 'en';
@@ -345,18 +407,19 @@ export async function memberTextReply(agency: AgencyRow, memberId: string, kind:
 export async function publicAppointmentAction(token: string, action: 'confirm' | 'cancel' | 'reschedule', input: { reason?: string; start?: string }, ip: string) {
   const { agency, row, page } = await byToken(token);
   const view = publicAppointment(agency, row, page);
-  const ctx = systemCtx(agency, 'Member (appointment link)', ip, row.staff_id ?? row.organizer_id ?? row.created_by);
+  const who = row.member_id ? 'member' : 'guest';
+  const ctx = systemCtx(agency, row.member_id ? 'Member (appointment link)' : 'Guest (appointment link)', ip, row.staff_id ?? row.organizer_id ?? row.created_by);
   const at = now();
   if (action === 'confirm') {
     if (view.confirmed) return view;
     if (!view.can_confirm) throw conflict('This appointment can no longer be confirmed online. Please call us.');
     await updateRecord(ctx, 'calendar_event', row.id, { status: 'confirmed', confirmation_status: 'confirmed', confirmed_at: at.toISOString(), confirmed_via: 'link' }, { system: true });
-    await notifyUsers(agency.id, [row.staff_id], { title: 'Appointment confirmed by the member', body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
+    await notifyUsers(agency.id, [row.staff_id], { title: `Appointment confirmed by the ${who}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
   } else if (action === 'cancel') {
     if (!view.can_cancel) throw conflict('This appointment can no longer be cancelled online. Please call us.');
     const late = row.start_at.getTime() - at.getTime() < schedulingSettings(agency).late_cancel_hours * 3_600_000;
-    await updateRecord(ctx, 'calendar_event', row.id, { status: 'cancelled_by_member', cancel_reason: 'member_request', cancel_note: clip(input.reason, 1000) || null, cancelled_at: at.toISOString(), late_cancel: late, confirmation_status: 'declined' }, { system: true, reason: 'Cancelled by the member through their link' });
-    await notifyUsers(agency.id, [row.staff_id], { kind: 'cancellation', title: `Appointment cancelled by the member${late ? ' (late)' : ''}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
+    await updateRecord(ctx, 'calendar_event', row.id, { status: 'cancelled_by_member', cancel_reason: 'member_request', cancel_note: clip(input.reason, 1000) || null, cancelled_at: at.toISOString(), late_cancel: late, confirmation_status: 'declined' }, { system: true, reason: `Cancelled by the ${who} through their link` });
+    await notifyUsers(agency.id, [row.staff_id], { kind: 'cancellation', title: `Appointment cancelled by the ${who}${late ? ' (late)' : ''}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
   } else {
     if (!view.can_reschedule || !page) throw conflict('This appointment can no longer be changed online. Please call us.');
     const start = new Date(String(input.start));
@@ -368,11 +431,13 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
       // Keep the same staff member: only times they have open count.
       const plan = await planSlots(agency, { ...page, staff_ids: [row.staff_id!], assignment: 'one' }, type, new Date(start.getTime() - 3_600_000), new Date(start.getTime() + plan0(type) + 3_600_000), row.id);
       if (!plan.byStart.has(start.getTime())) throw conflict('That time is not available. Please choose another.');
-      await updateRecord(ctx, 'calendar_event', row.id, { start_at: start.toISOString(), end_at: new Date(start.getTime() + plan.durationMin * 60000).toISOString(), status: page.mode === 'instant' ? 'scheduled' : 'requested', confirmation_status: 'not_requested', rescheduled_by: 'member' }, { system: true, reason: 'Moved by the member through their link' });
+      await updateRecord(ctx, 'calendar_event', row.id, { start_at: start.toISOString(), end_at: new Date(start.getTime() + plan.durationMin * 60000).toISOString(), status: page.mode === 'instant' ? 'scheduled' : 'requested', confirmation_status: 'not_requested', rescheduled_by: 'member' }, { system: true, reason: `Moved by the ${who} through their link` });
     });
-    await notifyUsers(agency.id, [row.staff_id], { title: 'Appointment moved by the member', body: `${row.title} · now ${formatWhen(start, agency.timezone).text}`, link: eventLink({ id: row.id, start_at: start }, agency.timezone) });
+    await notifyUsers(agency.id, [row.staff_id], { title: `Appointment moved by the ${who}`, body: `${row.title} · now ${formatWhen(start, agency.timezone).text}`, link: eventLink({ id: row.id, start_at: start }, agency.timezone) });
   }
   const fresh = (await loadEventRow(agency.id, row.id))!;
+  const lead = row.lead_id as string | null | undefined;
+  if (lead && action !== 'confirm' && visitorHandler?.fits(agency)) await visitorHandler.after(ctx, lead, row.id, action === 'cancel' ? 'cancelled' : 'moved', fresh.start_at);
   return publicAppointment(agency, fresh, page);
 }
 
@@ -390,15 +455,16 @@ export async function publicRescheduleSlots(token: string, input: { from?: strin
 
 // ---------- Staff side: single-use links, asking for confirmation, analytics ----------
 
-export async function createBookingLink(ctx: Ctx, pageId: string, input: { member_id?: string | null; appointment_type_id?: string | null; expires_in_days?: number }) {
+export async function createBookingLink(ctx: Ctx, pageId: string, input: { member_id?: string | null; lead_id?: string | null; appointment_type_id?: string | null; expires_in_days?: number }) {
   await ensureSchedulingTables();
   const [page] = await query<PageRow>(`select * from o_booking_page where id = $1 and agency_id = $2 and deleted_at is null`, [pageId, ctx.agency.id]);
   if (!page) throw notFound('Booking page');
   if (input.member_id) { const [m] = await query(`select 1 from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [input.member_id, ctx.agency.id]); if (!m) throw badRequest('Choose a member from the list.'); }
+  if (input.lead_id) { const [l] = await query(`select 1 from o_lead where id = $1 and agency_id = $2 and deleted_at is null`, [input.lead_id, ctx.agency.id]); if (!l) throw badRequest('Choose a lead from the list.'); }
   const token = randomBytes(18).toString('base64url');
   const expires = new Date(now().getTime() + Math.min(Math.max(1, Number(input.expires_in_days ?? 14)), 90) * 86_400_000);
   await query(`insert into calendar_booking_link (token, agency_id, booking_page_id, member_id, preset, expires_at, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [token, ctx.agency.id, page.id, input.member_id ?? null, JSON.stringify(input.appointment_type_id ? { appointment_type_id: input.appointment_type_id } : {}), expires, ctx.user.id, now()]);
+    [token, ctx.agency.id, page.id, input.member_id ?? null, JSON.stringify({ ...(input.appointment_type_id ? { appointment_type_id: input.appointment_type_id } : {}), ...(input.lead_id ? { lead_id: input.lead_id } : {}) }), expires, ctx.user.id, now()]);
   return { token, url: `${publicBaseUrl()}/book/${ctx.agency.slug}/${page.slug}?link=${token}`, expires_at: expires.toISOString() };
 }
 
@@ -409,13 +475,13 @@ export async function bookingAnalytics(ctx: Ctx, pageId: string, days = 90) {
   const rows = await query<{ status: string; start_at: Date; created_at: Date; rescheduled_by: string | null }>(`select status, start_at, created_at, rescheduled_by from ${TABLE} where agency_id = $1 and booking_page_id = $2 and created_at >= $3 and deleted_at is null`, [ctx.agency.id, pageId, since]);
   const byHour: Record<string, number> = {}; const byWeekday: Record<string, number> = {};
   for (const r of rows) {
-    const hour = new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, hour: 'numeric' }).format(r.start_at);
+    const hour = String(Number(new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, hour: 'numeric', hourCycle: 'h23' }).format(r.start_at)));
     const day = new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, weekday: 'long' }).format(r.start_at);
     byHour[hour] = (byHour[hour] ?? 0) + 1; byWeekday[day] = (byWeekday[day] ?? 0) + 1;
   }
   const count = (...statuses: string[]) => rows.filter((r) => statuses.includes(r.status)).length;
   return { days, bookings: rows.length, waiting_for_approval: count('requested'), cancelled: count('cancelled_by_member', 'cancelled_by_agency'), rescheduled: rows.filter((r) => r.rescheduled_by === 'member').length + count('rescheduled'),
-    completed: count('completed'), no_show: count('no_show'), popular_hours: Object.entries(byHour).sort((a, b) => b[1] - a[1]).map(([hour, n]) => ({ hour, bookings: n })), popular_days: Object.entries(byWeekday).sort((a, b) => b[1] - a[1]).map(([day, n]) => ({ day, bookings: n })) };
+    completed: count('completed'), no_show: count('no_show'), popular_hours: Object.entries(byHour).sort((a, b) => b[1] - a[1]).map(([hour, n]) => ({ hour: Number(hour), count: n })), popular_days: Object.entries(byWeekday).sort((a, b) => b[1] - a[1]).map(([day, n]) => ({ day, count: n })) };
 }
 
 // ---------- Waitlist: offer an open slot, first to accept gets it ----------

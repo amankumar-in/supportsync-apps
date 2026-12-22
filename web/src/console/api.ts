@@ -1,4 +1,4 @@
-// Data access for the platform console. Same server, but a 401 sends the person to the console's own sign-in page,
+// Data access for the platform console. Same server, but a 401 sends the person to sign in and back again,
 // and no agency is ever named in the request (Operators do not belong to an agency).
 import { useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import { API_URL } from '../config';
@@ -21,9 +21,7 @@ export async function capi<T>(path: string, init: RequestInit & { json?: unknown
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    if (response.status === 401 && path.startsWith('/api/console') && !location.pathname.startsWith('/console/sign-in')) {
-      location.assign(`/console/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`);
-    }
+    if (response.status === 401 && path.startsWith('/api/console')) location.assign(`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`);
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? []);
   }
   return body as T;
@@ -52,4 +50,11 @@ export function useConsole<T>(key: unknown[], path: string, options: Partial<Use
   return useQuery<T>({ queryKey: ['console', ...key], queryFn: () => capi<T>(path), ...options });
 }
 
-export interface OperatorMe { user: { id: string; name: string; email: string }; role: string; title: string | null; keys: string[]; scopeAgencyId: string | null }
+export interface OperatorMe { user: { id: string; name: string; email: string }; role: string; title: string | null; keys: string[]; scopeAgencyId: string | null; company: { id: string; slug: string } | null }
+
+export interface ConsoleOption { value: string; label: string }
+export interface Module { key: string; name: string; description: string; neverGated?: boolean; scope: 'tenant' | 'cell' | 'seat' }
+export interface Package { key: string; version: number; name: string; description: string | null; modules: string[]; active: boolean; created_at: string | null; created_by_name: string | null; agencies: number }
+export interface ConsoleOptions { plans: ConsoleOption[]; programs: ConsoleOption[]; kinds: ConsoleOption[]; packages: Package[]; modules: Module[]; operators: Array<{ id: string; name: string }>; keys: Record<string, string> }
+export const useOptions = () => useConsole<ConsoleOptions>(['options'], '/api/console/options', { staleTime: 60_000 });
+export const useOperator = () => useConsole<OperatorMe>(['me'], '/api/console/me', { retry: false, staleTime: 60_000 });

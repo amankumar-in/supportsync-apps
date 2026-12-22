@@ -63,6 +63,8 @@ export async function platformRoutes(app: FastifyInstance) {
       picklists,
       people,
       teams,
+      /** SupportSync staff also get a way into the console. */
+      platformOperator: (await query(`select 1 from platform_admin where user_id = $1`, [ctx.user.id])).length > 0,
       serverTime: now().toISOString(),
     };
   });

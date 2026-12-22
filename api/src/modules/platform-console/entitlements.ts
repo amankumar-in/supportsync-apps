@@ -28,8 +28,8 @@ export const MODULE_CATALOG: CatalogEntry[] = [
   { key: 'workforce', name: 'Workforce, grants and marketing', description: 'Credentials, timesheets, grants and outreach campaigns.', scope: 'tenant' },
   { key: 'telehealth', name: 'Telehealth, recording and AI assistance', description: 'Video visits, recording and AI note help. Stays off until the recording and AI consent conditions are met.', scope: 'tenant' },
   { key: 'forms.statewide_prefill', name: 'Statewide form prefill', description: 'Prefill of statewide forms from verified facts (readiness level 1).', scope: 'tenant' },
-  { key: 'forms.plan_pack', name: 'Health plan form pack', description: 'Prefill of one health plan’s own forms. Offered only in a cell at readiness level 2 or higher.', scope: 'cell' },
-  { key: 'route.electronic', name: 'Electronic submission route', description: 'Electronic sending for one cell. Needs readiness level 3 and the production switch.', scope: 'cell' },
+  { key: 'forms.plan_pack', name: 'Health plan form pack', description: 'Prefill of one health plan’s own forms. Offered only at readiness level 2 or higher.', scope: 'cell' },
+  { key: 'route.electronic', name: 'Electronic submission route', description: 'Electronic sending for one health plan and program. Needs readiness level 3 and the production switch.', scope: 'cell' },
 ];
 
 export const NEVER_GATED = MODULE_CATALOG.filter((m) => m.neverGated).map((m) => m.key);

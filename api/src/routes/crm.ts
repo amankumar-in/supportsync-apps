@@ -271,7 +271,7 @@ export async function crmRoutes(app: FastifyInstance) {
         const opportunity = await createRecord(ctx, 'opportunity', { name: body.opportunityName?.trim() || `Partnership with ${String(lead.company ?? lead.first_name)}`, organization_id: organizationId, contact_id: contact.id, stage: 'identified', campaign_id: opt(lead.campaign_id), description: opt(lead.need), owner_id: opt(lead.owner_id) });
         result.opportunityId = opportunity.id;
       }
-      await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_on: today }, { system: true });
+      await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_on: today, converted_organization_id: organizationId, converted_opportunity_id: result.opportunityId ?? null }, { system: true });
     }
     // The lead's timeline travels with it so nothing said before conversion is lost.
     const target = result.memberId ? { object: 'member', id: result.memberId } : { object: 'organization', id: result.organizationId! };
@@ -359,7 +359,7 @@ export async function touchLastContact(agencyId: string, objectKey: string, reco
     await query(`update ${tableOf(def)} set last_contact_date = greatest(coalesce(last_contact_date, $3::date), $3::date) where id = $1 and agency_id = $2`, [recordId, agencyId, day]);
   }
   if (objectKey === 'lead') {
-    await query(`update o_lead set contact_attempts = coalesce(contact_attempts, 0) + 1, status = case when status = 'new' then 'attempting' else status end where id = $1 and agency_id = $2`, [recordId, agencyId]);
+    await query(`update o_lead set contact_attempts = coalesce(contact_attempts, 0) + 1, status = case when status = 'new' then 'attempting' else status end, first_response_at = coalesce(first_response_at, $3) where id = $1 and agency_id = $2`, [recordId, agencyId, new Date(occurredAt)]);
   }
   if (objectKey === 'contact') {
     await query(`update o_organization set last_contact_date = greatest(coalesce(last_contact_date, $3::date), $3::date) where agency_id = $2 and id = (select organization_id from o_contact where id = $1)`, [recordId, agencyId, day]);

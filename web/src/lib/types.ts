@@ -16,7 +16,7 @@ export interface ObjectDef {
   fields: FieldDef[]; sections: SectionDef[]; listColumns: string[]; related?: RelatedDef[]; stageField?: string; dateField?: string;
   numberPrefix?: string; phi?: boolean; hidden?: boolean; noClone?: boolean; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
 }
-export interface PicklistOption { value: string; label: string; color?: string; active?: boolean; closed?: boolean }
+export interface PicklistOption { value: string; label: string; color?: string; active?: boolean; closed?: boolean; /** Sales pipelines this stage belongs to. None means every pipeline. */ pipelines?: string[] }
 export interface Picklist { key: string; label: string; locked: boolean; options: PicklistOption[] }
 export interface Person { id: string; name: string; email: string; image: string | null; title: string | null; credentials: string | null; status: string; team_id: string | null; /** The role's name as the agency sees it. */ role: string; /** The role's fixed key; an agency's own role has its own key. */ role_key?: string; role_system?: boolean }
 export interface Meta {
@@ -30,6 +30,7 @@ export interface Meta {
   picklists: Picklist[];
   people: Person[];
   teams: Array<{ id: string; name: string; lead_user_id: string | null }>;
+  platformOperator?: boolean;
   serverTime: string;
 }
 export interface RecordRow { id: string; _name?: string | null; _labels?: Record<string, string>; _masked?: string[]; owner_id?: string | null; created_at: string; updated_at: string; [key: string]: unknown }

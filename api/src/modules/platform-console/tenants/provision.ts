@@ -1,0 +1,245 @@
+// Making an agency from the console: the agency and its roles, its package, its first administrator, its plans and
+// programs, its onboarding project and, for a demo or trial, fictional records. Also its life afterwards: the BAA, a
+// change of kind, pausing, and the end of a demo.
+import { query } from '../../../db/client.js';
+import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
+import { createAgency } from '../../../lib/agencies.js';
+import { now } from '../../../lib/clock.js';
+import type { Ctx } from '../../../lib/context.js';
+import { badRequest } from '../../../lib/errors.js';
+import { registerDdl } from '../../../platform/ddl.js';
+import { invalidateAgencySetup } from '../../../platform/engine.js';
+import { publicBaseUrl } from '../../scheduling/access.js';
+import { ensureStarterAppointmentTypes } from '../../scheduling/starter.js';
+import { queueOutbox } from '../../scheduling/tables.js';
+import { systemCtx } from '../../workflow/store.js';
+import { addStaffMember, renewInvitation } from '../../workforce/access.js';
+import { consoleAudit, type Operator } from '../access.js';
+import { projectView, startProject } from '../onboarding/projects.js';
+import { operatorCtx } from '../packs/sections.js';
+import { openCell } from '../readiness/cells.js';
+import { createLink } from '../readiness/questionnaire.js';
+import { loadAgency, patchPlatformInfo, platformInfo, TENANT_KINDS, type TenantKind } from '../tenant-info.js';
+import { addDemoStaff, loadDemoRecords, loadDemoVisits } from './demo-data.js';
+import { assignPackage } from './packages.js';
+import { closeRequest, getRequest } from './requests.js';
+
+/** What a reset keeps: people, roles and configuration. Every other row of the agency is a fictional record. */
+const KEPT = ['audit_log', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
+  'wf_definition', 'wf_definition_version', 'wf_agency_settings', 'wf_message_template', 'doc_template_version', 'doc_blob', 'lead_form', 'exchange_settings', 'calendar_connection', 'calendar_startup_step', 'code_set_edition', 'ref_icd10', 'msg_rule', 'msg_user_setting', 'counter', 'marketing_brand', 'ob_project', 'client_error',
+  'o_staff_profile', 'o_appointment_type', 'o_calendar', 'o_form_definition', 'o_form_version', 'o_document_template', 'o_message_template', 'o_agency_holiday', 'o_task_template', 'o_task_queue', 'o_care_plan_template', 'o_training_course', 'o_training_requirement', 'o_staff_availability', 'o_service_code', 'o_plan_form', 'o_schedule_resource', 'o_staff_checklist_template'];
+registerDdl(
+  // Tables point at each other, so a table that cannot be emptied yet is tried again on the next pass.
+  `create or replace function pc_clear_agency(target uuid, kept text[]) returns integer language plpgsql as $$
+   declare t record; stuck integer; pass integer := 0;
+   begin
+     loop
+       stuck := 0; pass := pass + 1;
+       for t in select c.table_name from information_schema.columns c join information_schema.tables b on b.table_name = c.table_name and b.table_schema = c.table_schema and b.table_type = 'BASE TABLE'
+                 where c.table_schema = 'public' and c.column_name = 'agency_id' and c.table_name not like 'pc\\_%' and not (c.table_name = any(kept)) loop
+         begin execute format('delete from %I where agency_id = $1', t.table_name) using target;
+         exception when foreign_key_violation then stuck := stuck + 1; end;
+       end loop;
+       exit when stuck = 0 or pass > 8;
+     end loop;
+     return stuck;
+   end $$`,
+);
+
+export interface ProvisionInput {
+  name: string; slug: string; kind: TenantKind; legalName?: string | null; npi?: string | null; timezone?: string | null; packageKey: string; packageFrom?: string | null; packageTo?: string | null;
+  orderReference?: string | null; baaReference?: string | null; admin?: { name: string; email: string } | null; cells?: Array<{ planId: string; program: string }>;
+  endsOn?: string | null; demoRecords?: boolean; onboarding?: boolean; targetOn?: string | null; requestId?: string | null;
+}
+export interface Provisioned { id: string; name: string; slug: string; inviteUrl: string | null; questionnaireUrl: string | null; onboardingUrl: string | null }
+
+/** Problems with the form, all at once, before anything is made. */
+export function provisionProblems(input: ProvisionInput, today: string): string[] {
+  const out: string[] = [];
+  if (input.name.trim().length < 2) out.push('Name is required.');
+  if (!/^[a-z0-9][a-z0-9-]{2,58}[a-z0-9]$/.test(input.slug)) out.push('The web address name needs 4 to 60 lowercase letters, numbers or dashes.');
+  if (input.npi && !/^\d{10}$/.test(input.npi)) out.push('Enter a 10-digit NPI.');
+  const temporary = input.kind === 'demo' || input.kind === 'trial';
+  if (temporary && !input.endsOn) out.push('End date is required for a demo or trial.');
+  if (input.endsOn && input.endsOn <= today) out.push('The end date must be in the future.');
+  if (input.kind === 'production' && !input.admin) out.push('The first administrator is required.');
+  if (input.kind === 'production' && !input.orderReference?.trim()) out.push('The signed order reference is required.');
+  if (input.kind === 'production' && input.demoRecords) out.push('Fictional records go into a demo, trial or practice agency only.');
+  if (input.admin && (!input.admin.name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.admin.email))) out.push('Enter the administrator’s name and email.');
+  return out;
+}
+
+async function adminCtx(agencyId: string, operator: Operator): Promise<Ctx> { return operatorCtx(await loadAgency(agencyId), operator); }
+
+async function emailInvitation(agencyId: string, agencyName: string, admin: { name: string; email: string }, url: string): Promise<void> {
+  await queueOutbox({ agencyId, channel: 'email', to: admin.email, kind: 'staff_invitation', meta: { staff: true }, at: now(), subject: `Your SupportSync account for ${agencyName}`,
+    body: [`Hello ${admin.name},`, '', `You are the administrator of ${agencyName} on SupportSync. Choose your password to sign in:`, '', url, '', 'The link works for 7 days.'].join('\n') });
+}
+
+export async function provisionAgency(input: ProvisionInput, operator: Operator): Promise<Provisioned> {
+  const problems = provisionProblems(input, dayIn(DEFAULT_ZONE));
+  if (problems.length) throw badRequest(problems.join(' '));
+  const request = input.requestId ? await getRequest(input.requestId) : null;
+  if (request && request.status !== 'open') throw badRequest('This request is already closed.');
+  const made = await createAgency({ name: input.name.trim(), slug: input.slug, ...(input.timezone ? { timezone: input.timezone } : {}), ...(input.legalName?.trim() ? { legalName: input.legalName.trim() } : {}), ...(input.npi ? { npi: input.npi } : {}) });
+  const id = made.id;
+  try {
+    await patchPlatformInfo(id, { kind: input.kind, orderReference: input.orderReference?.trim() || null, trialEndsOn: input.endsOn || null, prospectId: request?.opportunity_id ?? null, ...(input.baaReference?.trim() ? { baaReference: input.baaReference.trim(), baaRecordedBy: operator.user.name, baaRecordedAt: now().toISOString() } : {}) });
+    await assignPackage(id, { packageKey: input.packageKey, from: input.packageFrom ?? null, to: input.packageTo ?? null, orderRef: input.orderReference ?? null }, operator);
+    await ensureStarterAppointmentTypes();
+    const { seedWorkflowDefaults } = await import('../../workflow/seed.js');
+    await seedWorkflowDefaults(id);
+    if (input.demoRecords) await seedDemo(id, made.roles);
+    const refused: string[] = [];
+    for (const cell of input.cells ?? []) await openCell({ agencyId: id, planId: cell.planId, program: cell.program, operator }).catch((e: Error) => { refused.push(e.message); });
+    if (refused.length) throw badRequest(refused.join(' '));
+    let inviteUrl: string | null = null;
+    if (input.admin) {
+      const invitation = await addStaffMember(await adminCtx(id, operator), { name: input.admin.name, email: input.admin.email, roleId: made.roles.agency_admin! });
+      inviteUrl = `${publicBaseUrl()}/invite/${invitation.token}`;
+      await emailInvitation(id, input.name.trim(), input.admin, inviteUrl);
+    }
+    let questionnaireUrl: string | null = null;
+    let onboardingUrl: string | null = null;
+    if (input.onboarding !== false && input.kind === 'production') {
+      const token = await createLink(id, operator);
+      questionnaireUrl = `${publicBaseUrl()}/questionnaire/${token}`;
+      await startProject({ agencyId: id, targetOn: input.targetOn ?? null, contactName: input.admin?.name ?? null, contactEmail: input.admin?.email ?? null }, operator);
+      onboardingUrl = (await projectView({ agencyId: id }, 'supportsync')).link;
+    }
+    if (request) {
+      await closeRequest(request.id, { status: 'done', tenantId: id }, operator);
+      if (request.opportunity_id) await afterRequest(request.opportunity_id, input, operator);
+    }
+    await consoleAudit(operator, { action: 'tenant.create', area: 'tenants', agencyId: id, summary: `${TENANT_KINDS[input.kind]} agency "${input.name.trim()}" was created.`, after: { kind: input.kind, package: input.packageKey, endsOn: input.endsOn ?? null }, agencySummary: 'SupportSync created this agency.' });
+    return { id, name: input.name.trim(), slug: input.slug, inviteUrl, questionnaireUrl, onboardingUrl };
+  } catch (error) {
+    // Half an agency is worse than none: the attempt is taken back so the same name can be used again.
+    await query(`delete from agency where id = $1`, [id]).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function afterRequest(opportunityId: string, input: ProvisionInput, operator: Operator): Promise<void> {
+  const [opp] = await query<{ agency_id: string; organization_id: string | null; contact_id: string | null; name: string; owner_id: string | null; stage: string }>(`select agency_id, organization_id, contact_id, name, owner_id, stage from o_opportunity where id = $1`, [opportunityId]);
+  if (!opp) return;
+  const { openRenewal } = await import('../sales/company.js');
+  const { notifyUsers } = await import('../../scheduling/notify.js');
+  if (input.kind === 'production') {
+    if (opp.organization_id && input.packageTo) await openRenewal({ organizationId: opp.organization_id, contactId: opp.contact_id, name: opp.name, termEnd: input.packageTo, ownerId: opp.owner_id });
+  } else if (['ag_new', 'ag_qualified', 'demo_booked', 'demo_held'].includes(opp.stage)) {
+    const { updateRecord } = await import('../../../platform/engine.js');
+    await updateRecord(await systemCtx(opp.agency_id), 'opportunity', opportunityId, { stage: 'ag_trial', next_step: 'Follow up before the demo tenant ends', next_step_date: addDays(input.endsOn!, -7) }, { system: true });
+  }
+  if (opp.owner_id !== operator.user.id) await notifyUsers(opp.agency_id, [opp.owner_id], { kind: 'info', title: input.kind === 'production' ? `${input.name} is ready` : `Demo tenant ready: ${input.name}`, body: null, link: `/o/opportunity/${opportunityId}` });
+}
+
+async function seedDemo(agencyId: string, roles: Record<string, string>): Promise<void> {
+  const ids = await addDemoStaff(agencyId, roles);
+  const ctx = await systemCtx(agencyId);
+  const { members } = await loadDemoRecords({ ...ctx, user: { id: ids.supervisor!, name: 'ZZTEST Sam Supervisor', email: '' } }, ids);
+  await loadDemoVisits({ ...ctx, user: { id: ids.supervisor!, name: 'ZZTEST Sam Supervisor', email: '' } }, ids, members);
+}
+
+/** Puts a demo, trial or practice agency back to the fictional records it started with. People, roles and settings stay. */
+export async function resetDemo(agencyId: string, confirmName: string, operator: Operator): Promise<void> {
+  const agency = await loadAgency(agencyId);
+  const info = platformInfo(agency);
+  if (!(agency.settings.platform as { kind?: string } | undefined)?.kind || !['demo', 'trial', 'practice'].includes(info.kind) || info.company) throw badRequest('Only a demo, trial or practice agency can be reset.');
+  if (confirmName.trim() !== agency.name) throw badRequest('Type the agency’s name exactly as it is shown.');
+  const [left] = await query<{ stuck: number }>(`select pc_clear_agency($1, $2) as stuck`, [agencyId, KEPT]);
+  const roles = await query<{ key: string; id: string }>(`select key, id from role where agency_id = $1`, [agencyId]);
+  invalidateAgencySetup(agencyId);
+  await seedDemo(agencyId, Object.fromEntries(roles.map((r) => [r.key, r.id])));
+  await consoleAudit(operator, { action: 'tenant.reset', area: 'tenants', agencyId, summary: `The fictional records of "${agency.name}" were reset${left?.stuck ? ` (${left.stuck} tables kept rows)` : ''}.`, agencySummary: 'SupportSync reset the fictional records.' });
+}
+
+export async function changeTenant(agencyId: string, patch: { kind?: TenantKind; baaReference?: string | null; orderReference?: string | null; endsOn?: string | null; status?: 'active' | 'suspended'; reason?: string | null; name?: string }, operator: Operator): Promise<void> {
+  const agency = await loadAgency(agencyId);
+  const info = platformInfo(agency);
+  const reason = patch.reason?.trim() || null;
+  const said: string[] = [];
+  if (info.company && (patch.kind || patch.status || patch.baaReference !== undefined)) throw badRequest('This is SupportSync’s own workspace.');
+  if (patch.kind && patch.kind !== info.kind) {
+    if (!reason) throw badRequest('Reason is required.');
+    const [members] = await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and concat_ws(' ', first_name, last_name) not like '%ZZTEST%'`, [agencyId]);
+    const [fictional] = await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and concat_ws(' ', first_name, last_name) like '%ZZTEST%'`, [agencyId]);
+    if (patch.kind === 'production' && fictional!.n) throw badRequest('This agency has fictional members. Create a production agency instead, so fictional and real records never mix.');
+    if (patch.kind !== 'production' && members!.n) throw badRequest('This agency has member records, so it stays a production agency.');
+    said.push(`kind changed from ${TENANT_KINDS[info.kind]} to ${TENANT_KINDS[patch.kind]}`);
+  }
+  if (patch.baaReference !== undefined && (patch.baaReference?.trim() || null) !== info.baaReference) {
+    if (!patch.baaReference?.trim() && !reason) throw badRequest('Reason is required to remove the BAA reference.');
+    said.push(patch.baaReference?.trim() ? `BAA ${patch.baaReference.trim()} recorded` : 'BAA reference removed');
+  }
+  if (patch.orderReference !== undefined && (patch.orderReference?.trim() || null) !== info.orderReference) said.push(`order reference ${patch.orderReference?.trim() || 'removed'}`);
+  if (patch.endsOn !== undefined && patch.endsOn !== info.trialEndsOn) said.push(patch.endsOn ? `end date set to ${patch.endsOn}` : 'end date removed');
+  if (patch.status && patch.status !== agency.status) {
+    if (patch.status === 'suspended' && !reason) throw badRequest('Reason is required.');
+    said.push(patch.status === 'suspended' ? 'access paused' : 'access restored');
+  }
+  if (patch.name && patch.name.trim() !== agency.name) said.push(`renamed to ${patch.name.trim()}`);
+  if (!said.length) return;
+  await patchPlatformInfo(agencyId, {
+    ...(patch.kind ? { kind: patch.kind } : {}), ...(patch.orderReference !== undefined ? { orderReference: patch.orderReference?.trim() || null } : {}), ...(patch.endsOn !== undefined ? { trialEndsOn: patch.endsOn } : {}),
+    ...(patch.baaReference !== undefined ? { baaReference: patch.baaReference?.trim() || null, baaRecordedBy: patch.baaReference?.trim() ? operator.user.name : null, baaRecordedAt: patch.baaReference?.trim() ? now().toISOString() : null } : {}),
+    ...(patch.status ? { suspendedReason: patch.status === 'suspended' ? reason : null } : {}),
+  });
+  if (patch.status || patch.name) await query(`update agency set status = $2, name = $3, updated_at = $4 where id = $1`, [agencyId, patch.status ?? agency.status, patch.name?.trim() || agency.name, now()]);
+  await consoleAudit(operator, { action: 'tenant.change', area: 'tenants', agencyId, summary: `${agency.name}: ${said.join(', ')}.`, reason, agencySummary: `SupportSync changed this agency: ${said.join(', ')}.` });
+}
+
+export async function resendInvitation(agencyId: string, userId: string, operator: Operator): Promise<string> {
+  const agency = await loadAgency(agencyId);
+  const ctx = await adminCtx(agencyId, operator);
+  const invitation = await renewInvitation(ctx, userId) as { token: string };
+  const [user] = await query<{ name: string; email: string }>(`select name, email from "user" where id = $1`, [userId]);
+  const url = `${publicBaseUrl()}/invite/${invitation.token}`;
+  await emailInvitation(agencyId, agency.name, user!, url);
+  await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: `The invitation for ${user!.name} was sent again.` });
+  return url;
+}
+
+/** Once a day: warns the owner a week before a demo ends, and pauses access on the day after its end date. */
+export async function runTenantEndDates(at: Date = now()): Promise<{ warned: number; paused: number }> {
+  const today = dayIn(DEFAULT_ZONE, at);
+  const rows = await query<{ id: string; name: string; settings: Record<string, unknown> }>(`select id, name, settings from agency where status = 'active' and settings->'platform'->>'trialEndsOn' is not null and settings->'platform'->>'kind' in ('demo', 'trial', 'practice')`);
+  let warned = 0; let paused = 0;
+  for (const agency of rows) {
+    const info = platformInfo(agency);
+    if (info.trialEndsOn! < today) {
+      await patchPlatformInfo(agency.id, { suspendedReason: `The ${info.kind} ended on ${info.trialEndsOn}.` });
+      await query(`update agency set status = 'suspended', updated_at = $2 where id = $1`, [agency.id, at]);
+      await consoleAudit(null, { action: 'tenant.ended', area: 'tenants', agencyId: agency.id, summary: `Access to "${agency.name}" was paused because its end date passed.`, agencySummary: 'Access was paused because the end date passed.' });
+      paused++;
+    } else if (info.trialEndsOn === addDays(today, 7) && info.prospectId) {
+      const [opp] = await query<{ agency_id: string; owner_id: string | null }>(`select agency_id, owner_id from o_opportunity where id = $1 and deleted_at is null`, [info.prospectId]);
+      if (!opp) continue;
+      const { createTask } = await import('../../clinical/common.js');
+      const task = await createTask(await systemCtx(opp.agency_id), { subject: `Demo tenant ends in a week: ${agency.name}`, assignee_id: opp.owner_id, due_date: addDays(today, 2), source: 'sales', source_key: `tenant_end:${agency.id}:${info.trialEndsOn}` });
+      await query(`update o_task set opportunity_id = $2 where id = $1`, [task.id, info.prospectId]);
+      warned++;
+    }
+  }
+  return { warned, paused };
+}
+
+export async function listTenants() {
+  const rows = await query<{ id: string; name: string; slug: string; status: string; settings: Record<string, unknown>; created_at: Date; staff: number; members: number; last_seen: Date | null; cells: number; live: number }>(
+    `select a.id, a.name, a.slug, a.status, a.settings, a.created_at,
+       (select count(*)::int from membership m where m.agency_id = a.id and m.status = 'active') as staff, (select count(*)::int from o_member m where m.agency_id = a.id and m.deleted_at is null) as members,
+       (select max(l.at) from audit_log l where l.agency_id = a.id and l.user_id is not null) as last_seen,
+       (select count(*)::int from pc_cell c where c.agency_id = a.id) as cells, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.production = 'on') as live
+      from agency a order by lower(a.name)`);
+  return rows.map(({ settings, ...a }) => { const info = platformInfo({ settings }); return { ...a, kind: info.kind, company: info.company, baa: Boolean(info.baaReference), ends_on: info.trialEndsOn, package: (settings.entitlements as { packageKey?: string } | undefined)?.packageKey ?? null }; });
+}
+
+export async function tenantDetail(agencyId: string) {
+  const agency = await loadAgency(agencyId);
+  const info = platformInfo(agency);
+  const admins = await query(`select m.user_id, u.name, u.email, m.status, r.name as role, coalesce(u.two_factor_enabled, false) as two_factor, (select max(expires_at) from invitation i where i.agency_id = m.agency_id and i.email = u.email and i.accepted_at is null and i.revoked_at is null) as invitation_expires
+    from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.status <> 'deactivated' order by m.created_at`, [agencyId]);
+  const [counts] = await query<{ staff: number; members: number; claims: number }>(`select (select count(*)::int from membership where agency_id = $1 and status = 'active') as staff, (select count(*)::int from o_member where agency_id = $1 and deleted_at is null) as members, (select count(*)::int from o_claim where agency_id = $1 and deleted_at is null) as claims`, [agencyId]);
+  const { settings, ...rest } = agency;
+  return { agency: rest, info, entitlements: settings.entitlements ?? null, admins, counts };
+}

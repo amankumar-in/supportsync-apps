@@ -15,6 +15,7 @@ import { DashboardView } from '../modules/reports/Dashboard';
 import { recordPath } from '../platform/FieldValue';
 import { MyWork } from './MyWork';
 import { SupervisorHome } from './SupervisorHome';
+import { OnboardingHomeCard } from '../modules/onboarding/HomeCard';
 
 function MyTasks() {
   const { can, object: getObject } = useMeta();
@@ -62,6 +63,7 @@ export function HomePage() {
         </div>
         {canReports && !workHome && !supervisorHome && <Link to="/reports?view=dashboards"><Button icon={<DashboardOutlined />}>Dashboards</Button></Link>}
       </header>
+      {can('setup.agency') && <OnboardingHomeCard />}
       {(can('calendar_event.view') || can('task.view')) && <div className="ss-gap-bottom"><MyDayCard only={workHome ? 'appointments' : undefined} /></div>}
       {workHome ? <MyWork /> : supervisorHome ? <SupervisorHome /> : (<>
       {canReports && home.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}

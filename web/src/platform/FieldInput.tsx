@@ -5,6 +5,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
+import { inPipeline } from '../lib/pipeline';
 import type { FieldDef, Filter } from '../lib/types';
 import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
 
@@ -86,10 +87,10 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles }: In
   );
 }
 
-export function PicklistInput({ value, onChange, id, disabled, picklist, multiple }: InputProps<string | string[]> & { picklist: string; multiple?: boolean }) {
+export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline }: InputProps<string | string[]> & { picklist: string; multiple?: boolean; pipeline?: string | null }) {
   const { picklist: getPicklist } = useMeta();
   const current = new Set(Array.isArray(value) ? value : value ? [value] : []);
-  const options = (getPicklist(picklist)?.options ?? []).filter((o) => o.active !== false || current.has(o.value));
+  const options = (getPicklist(picklist)?.options ?? []).filter((o) => (o.active !== false && inPipeline(o, pipeline)) || current.has(o.value));
   return (
     <Select
       id={id}
@@ -116,7 +117,7 @@ function BooleanInput({ value, onChange, id, disabled }: InputProps<boolean>) {
 }
 
 /** The right input for a field. Works as the child of an Ant Design Form.Item. */
-export function FieldInput({ field, initialLabel, ...props }: InputProps & { field: FieldDef; initialLabel?: string }) {
+export function FieldInput({ field, initialLabel, pipeline, ...props }: InputProps & { field: FieldDef; initialLabel?: string; pipeline?: string | null }) {
   const p = props as InputProps<never>;
   switch (field.type) {
     case 'textarea':
@@ -134,7 +135,7 @@ export function FieldInput({ field, initialLabel, ...props }: InputProps & { fie
     // A yes/no question with no default is unanswered until someone answers it: nothing is pre-selected (research p4
     // d_explain). Toggles with a default stay switches.
     case 'boolean': return field.default === undefined ? <AnswerInput {...(props as InputProps<boolean>)} /> : <BooleanInput {...(props as InputProps<boolean>)} />;
-    case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} />;
+    case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} pipeline={pipeline} />;
     case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} multiple />;
     case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
     case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} initialLabel={initialLabel} />;

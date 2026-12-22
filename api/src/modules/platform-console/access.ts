@@ -4,7 +4,7 @@
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { query } from '../../db/client.js';
+import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { requirePlatformAdmin, type SessionUser } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
@@ -30,9 +30,9 @@ export const OPERATOR_KEYS: Record<string, string> = {
   'tenants.manage': 'Create agencies, change their details and status',
   'entitlements.edit': 'Change packages and what an agency holds',
   'flags.change': 'Change feature flags and kill switches',
-  'readiness.manage': 'Work onboarding questionnaires, cells and go-live checklists',
+  'readiness.manage': 'Work onboarding questionnaires, health plan readiness and go-live checklists',
   'golive.approve': 'Approve go-live for SupportSync',
-  'production.switch': 'Switch production on for a cell',
+  'production.switch': 'Switch production on for a health plan',
   'packs.manage': 'Export and install configuration packs',
   'imports.manage': 'Run data import and migration jobs',
   'support.request': 'Ask an agency for time-limited support access',
@@ -65,20 +65,30 @@ export interface ConsoleAuditEntry { action: string; area: string; agencyId?: st
 
 export const chainHash = (prev: string | null, body: string) => createHash('sha256').update(`${prev ?? ''}\n${body}`).digest('hex');
 
+/** The same text for the same content: the database keeps an object's keys in an order of its own, so they are sorted here. */
+export function canonical(value: unknown): string {
+  const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, sorted(x)])) : v);
+  return JSON.stringify(sorted(JSON.parse(JSON.stringify(value))));
+}
+
 /**
  * Writes one entry to the console's append-only, hash-chained audit trail. Entries are never edited or deleted.
  * When the action affects an agency, the same event is written in plain words to that agency's own change history.
  * Never put a member's name or member content in an entry.
  */
 export async function consoleAudit(operator: Pick<Operator, 'user' | 'ip'> | null, entry: ConsoleAuditEntry): Promise<void> {
-  const at = now();
-  const [last] = await query<{ hash: string }>(`select hash from pc_audit order by id desc limit 1`);
-  const body = JSON.stringify([at.toISOString(), operator?.user.id ?? null, entry.action, entry.area, entry.agencyId ?? null, entry.target ?? null, entry.summary, entry.before ?? null, entry.after ?? null, entry.reason ?? null]);
-  await query(
-    `insert into pc_audit (at, user_id, user_name, action, area, agency_id, target, summary, before, after, reason, ip, prev_hash, hash) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-    [at, operator?.user.id ?? null, operator?.user.name ?? 'System', entry.action, entry.area, entry.agencyId ?? null, entry.target ?? null, entry.summary,
-      entry.before === undefined ? null : JSON.stringify(entry.before), entry.after === undefined ? null : JSON.stringify(entry.after), entry.reason ?? null, operator?.ip ?? null, last?.hash ?? null, chainHash(last?.hash ?? null, body)],
-  );
+  // One writer at a time, so two entries never follow the same one.
+  await transaction(async (q) => {
+    await q(`select pg_advisory_xact_lock(hashtext('pc_audit'))`);
+    const at = now();
+    const [last] = await q<{ hash: string }>(`select hash from pc_audit order by id desc limit 1`);
+    const body = canonical([at.toISOString(), operator?.user.id ?? null, entry.action, entry.area, entry.agencyId ?? null, entry.target ?? null, entry.summary, entry.before ?? null, entry.after ?? null, entry.reason ?? null]);
+    await q(
+      `insert into pc_audit (at, user_id, user_name, action, area, agency_id, target, summary, before, after, reason, ip, prev_hash, hash) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [at, operator?.user.id ?? null, operator?.user.name ?? 'System', entry.action, entry.area, entry.agencyId ?? null, entry.target ?? null, entry.summary,
+        entry.before === undefined ? null : JSON.stringify(entry.before), entry.after === undefined ? null : JSON.stringify(entry.after), entry.reason ?? null, operator?.ip ?? null, last?.hash ?? null, chainHash(last?.hash ?? null, body)],
+    );
+  });
   if (entry.agencyId && entry.agencySummary) {
     await audit({ agencyId: entry.agencyId, userId: operator?.user.id ?? null, userName: operator ? `${operator.user.name} (SupportSync)` : 'SupportSync', action: 'platform', summary: entry.agencySummary, reason: entry.reason ?? null, ip: operator?.ip ?? null });
   }
@@ -89,7 +99,7 @@ export async function verifyConsoleAudit(): Promise<{ intact: boolean; entries: 
   const rows = await query<{ id: number; at: Date; user_id: string | null; action: string; area: string; agency_id: string | null; target: string | null; summary: string; before: unknown; after: unknown; reason: string | null; prev_hash: string | null; hash: string }>(`select * from pc_audit order by id asc`);
   let prev: string | null = null;
   for (const row of rows) {
-    const body = JSON.stringify([new Date(row.at).toISOString(), row.user_id, row.action, row.area, row.agency_id, row.target, row.summary, row.before ?? null, row.after ?? null, row.reason]);
+    const body = canonical([new Date(row.at).toISOString(), row.user_id, row.action, row.area, row.agency_id, row.target, row.summary, row.before ?? null, row.after ?? null, row.reason]);
     if (row.prev_hash !== prev || row.hash !== chainHash(prev, body)) return { intact: false, entries: rows.length, brokenAt: row.id };
     prev = row.hash;
   }

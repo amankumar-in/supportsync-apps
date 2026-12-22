@@ -72,6 +72,7 @@ const AREAS: AreaDef[] = [
 const ADMIN: AdminGroupDef[] = [
   { key: 'organization', label: 'Organization', icon: <Icons.BankOutlined />, description: 'Agency profile, programs, sites, teams, roles', pages: [
     { label: 'Agency profile', path: '/setup/agency', keywords: 'NPI tax ID EIN address logo branding name time zone' }, { label: 'Programs', object: 'program', keywords: 'ECM Community Supports service lines queues' }, { label: 'Sites', object: 'site', keywords: 'locations offices addresses' }, { label: 'Teams', path: '/setup/teams', keywords: 'teams team lead groups' }, { label: 'Roles and permissions', path: '/setup/roles', keywords: 'access security profiles permission sets RBAC' },
+    { label: 'Getting started', path: '/getting-started', permission: 'setup.agency', keywords: 'onboarding plan questionnaire implementation' }, { label: 'Health plans and go-live', path: '/readiness', permission: 'setup.agency', keywords: 'readiness contract portal users checklist approval lawyer consent notice' },
   ] },
   { key: 'scheduling', label: 'Scheduling', icon: <Icons.CalendarOutlined />, description: 'Scheduling rules, appointment types, rooms, holidays, calendars', pages: [
     { label: 'Scheduling rules', path: '/admin/scheduling', keywords: 'reminders cancellation policy booking rules no-show late cancel' }, { label: 'Video visits', path: '/admin/video-visits', keywords: 'telehealth video waiting room consent join link guests screen share' }, { label: 'Appointment types', object: 'appointment_type', keywords: 'visit types services durations' }, { label: 'Rooms and resources', object: 'schedule_resource', keywords: 'equipment vehicles locations' }, { label: 'Holidays', object: 'agency_holiday', keywords: 'closures days off federal holidays' }, { label: 'Calendars', path: '/o/calendar', object: 'calendar', keywords: 'shared calendars team calendars' },
@@ -142,8 +143,18 @@ const prefixesOf = (pages: NavPage[], defs: PageDef[], objects: ObjectDef[]) => 
   ...defs.filter((d) => !d.path?.includes('?')).map((d) => objects.find((o) => o.key === d.object)?.route).filter((r): r is string => Boolean(r)),
 ];
 
-export function buildAreas(objects: ObjectDef[], can: (permission: string) => boolean): NavArea[] {
-  return AREAS.map((area) => {
+/** SupportSync's own sales workspace has business contacts and no members, so its menu is the sales one. */
+const SALES_AREAS: AreaDef[] = [
+  ...AREAS.filter((a) => ['home', 'inbox', 'tasks'].includes(a.key)),
+  { key: 'sales', label: 'Sales', icon: <Icons.ContactsOutlined />, pages: [
+    { label: 'Opportunities', object: 'opportunity' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Campaigns', object: 'campaign' }, { label: 'Web-to-lead forms', path: '/crm/lead-forms' },
+  ] },
+  { key: 'calendar', label: 'Calendar', icon: <Icons.CalendarOutlined />, pages: [{ label: 'Calendar', path: '/calendar', permission: 'calendar_event.view' }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' }] },
+  ...AREAS.filter((a) => ['documents', 'reports'].includes(a.key)),
+];
+
+export function buildAreas(objects: ObjectDef[], can: (permission: string) => boolean, company = false): NavArea[] {
+  return (company ? SALES_AREAS : AREAS).map((area) => {
     const pages = area.pages.map((p) => resolve(p, objects, can)).filter((p): p is NavPage => p !== null);
     return { key: area.key, label: area.label, icon: area.icon, path: pages[0]?.path ?? '/', pages, prefixes: prefixesOf(pages, area.pages, objects) };
   }).filter((a) => a.pages.length > 0);

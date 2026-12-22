@@ -500,8 +500,6 @@
 .calf-match-head { margin-bottom: 6px; }
 .calf-match-slots { display: grid; gap: 4px; }
 .calf-match-slot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
-.calf-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
-.calf-page-url.ant-typography { margin-bottom: 8px; }
 .calf-questions { display: grid; gap: 8px; }
 .calf-question-label.ant-input { width: 280px; }
 @media print { .calf-toolbar, .calf-stats { display: none; } }
@@ -512,7 +510,6 @@
 .calf-waiting-item .calf-time { display: inline; }
 .calf-waiting-item .calf-time-len { display: none; }
 .cal-set-select.ant-select { width: 260px; max-width: 100%; }
-.calf-page-url { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 8px; font-size: 13px; }
 .cal-booking-answers { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
 .cal-booking-answers .cal-dl { grid-template-columns: max-content 1fr; column-gap: 12px; }
 .cal-booking-answers .cal-dl > div { display: contents; }
@@ -529,7 +526,6 @@
 .cal-quick-kinds.ant-segmented .ant-segmented-group { flex-wrap: wrap; row-gap: 2px; }
 
 /* Booking page cards are titled with the page name, which reads as a name, not a section heading. */
-.calf-page-card .ant-card-head-title { font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--ant-color-text); }
 
 /* A repeating entry: the dates that differ from its pattern. */
 .cal-details-exceptions .ant-collapse-header { padding-inline: 0 !important; }
@@ -580,3 +576,10 @@
 .calk-note { margin: 0; font-size: 12px; }
 
 .cal-editor-role.ant-select { min-width: 130px; }
+
+/* Booking page editor: routing rules and reminders */
+.calf-rule-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.calf-rule-word { min-width: 72px; }
+.calf-rule-grow { flex: 1 1 200px; min-width: 0; }
+.calf-reminder-channel { width: 140px; }
+.calf-reminder-unit { width: 110px; }

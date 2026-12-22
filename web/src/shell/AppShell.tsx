@@ -1,5 +1,5 @@
 import { RouteBoundary } from './ErrorBoundary';
-import { ArrowLeftOutlined, BellOutlined, BulbOutlined, CheckOutlined, ControlOutlined, LogoutOutlined, MenuOutlined, PlusOutlined, SearchOutlined, SettingOutlined, SwapOutlined, UserOutlined } from '@ant-design/icons';
+import { BankOutlined, ArrowLeftOutlined, BellOutlined, BulbOutlined, CheckOutlined, ControlOutlined, LogoutOutlined, MenuOutlined, PlusOutlined, SearchOutlined, SettingOutlined, SwapOutlined, UserOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AutoComplete, Avatar, Badge, Button, Drawer, Dropdown, Empty, Grid, Input, Layout, List, Menu, Popover, Result, Spin, Tabs, Tooltip, Typography } from 'antd';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
@@ -9,7 +9,7 @@ import type { Appearance } from '../App';
 import { activeAgency, api } from '../lib/api';
 import { AppearanceContext } from '../lib/appearance';
 import { fromNow, initials } from '../lib/format';
-import { useMeta } from '../lib/meta';
+import { isCompany, useMeta } from '../lib/meta';
 import '../modules';
 import { moduleRoutes } from '../modules/registry';
 import { RecordForm } from '../platform/RecordForm';
@@ -102,7 +102,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const [createObject, setCreateObject] = useState<string | null>(null);
   // A page behind a switch the agency has not turned on is left out of the menu (member billing is off by default).
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
-  const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p))), [meta.objects, can, memberBilling]);
+  const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta)), [meta, can, memberBilling]);
   const adminGroups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
   const admin = isAdmin(can);
   const where = locate(location.pathname, areas, adminGroups, admin);
@@ -222,6 +222,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
                 { key: 'profile', icon: <UserOutlined />, label: <Link to="/settings/profile">Profile</Link> },
                 { key: 'settings', icon: <SettingOutlined />, label: <Link to="/settings/profile">Settings</Link> },
                 ...(admin ? [{ key: 'admin', icon: <ControlOutlined />, label: <Link to="/admin">Admin</Link> }] : []),
+                ...(meta.platformOperator ? [{ key: 'console', icon: <BankOutlined />, label: <Link to="/console">SupportSync console</Link> }] : []),
                 { type: 'divider' },
                 { key: 'out', icon: <LogoutOutlined />, label: 'Sign out', onClick: () => void signOut() },
               ],

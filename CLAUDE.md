@@ -1,0 +1,129 @@
+# SupportSync product: read this first
+
+A California Medi-Cal EHR, CRM and claims product for community care agencies. This file holds the rules the finished
+modules share. Reread it, and the code of the modules you connect to, at the start of each module and whenever the
+earlier conversation is gone. A module that sets a new shared pattern changes this file in the same commit.
+
+This repository is public: no secrets, no site addresses, no customer or competitor names, no personal details.
+`api/test` has a test that refuses the names. Research digests (`docs/research`) and reviews (`docs/reviews`) stay local.
+
+## Where to look
+| Question | File |
+| --- | --- |
+| What happens to a member, step by step, and what is still missing | `docs/ehr-flow.md` |
+| Record engine, routes, tests, web building blocks | `docs/engineering.md` |
+| Words on screen, and the glossary of standard terms | `docs/ui-text-brief.md` |
+| Which leading product or research screen a screen follows | `docs/requirements/screen-precedents.md` |
+| Requirements by area | `docs/requirements/` |
+| Faults set aside until the modules are built | `docs/parked-after-build.md` |
+
+## How a module is built
+1. Read the research workflow and the leading product for it. Name the precedent in a comment at the top of the file.
+2. Put record types in `api/src/objects/<area>.ts`, rules in `api/src/modules/<area>/`, routes in `api/src/routes/<area>.ts`,
+   screens in `web/src/modules/<area>/`, styles in one `web/src/styles/<area>.css`.
+3. Connect it (see "One record leads to the next"). A module that only stands beside the others is not finished.
+4. Test the rules with fictional data, walk every screen in a browser at desktop and phone width, then ship.
+
+Never invent a rule, rate, deadline, route, signature or clinical judgment. What the research marks unconfirmed is a
+setting that says "Not confirmed". When an outside company is needed, our side is built in full and shows "Not connected".
+
+## Pages
+- A page is `<div className="ss-page">` with a head: `ss-page-head` holding `<Typography.Title level={3} className="ss-page-title">`
+  on the left and at most one primary button, last on the right. No subtitle that explains the feature.
+- The menu has a short fixed list of areas (`shell/nav.tsx`). A new screen becomes a tab in the area where the work
+  happens, or a page under Admin when it is set up once. Do not add an area without a decision by the owner.
+- Tabs under the title split one list by state, with the count in the tab. Keep the tab in the address (`?tab=`).
+- Spacing helpers: `ss-gap-top`, `ss-gap-bottom`, `ss-full`. No `style=` anywhere. Colors only from `var(--ant-…)`, so dark mode works.
+- Refused: rows of counter tiles that repeat the tabs, card grids where a table belongs, large line art in empty panels,
+  green zeros, success banners over nothing, a side stripe on a card.
+- The browser tab names the page and never a person (`lib/title.ts`).
+
+## Tables and lists
+- Every table is `platform/DataTable`. Ant's own `Table` is refused by lint. `opens` is required: `{ to }` when the record
+  has a page, `{ run }` when it opens in a panel, `null` when there is nothing to open. The whole row opens; buttons,
+  links and checkboxes inside keep their own action. No "Open" or "View" button in a row.
+- First column: the name of the thing, in bold. Actions other than opening go in a `…` menu in the last column, except
+  the one or two buttons that are the point of a work queue (Accept, Approve).
+- Plain record lists use the generic list (`ObjectListPage`): search, filters, saved views, columns, import and export.
+  Write a page of its own only for a work queue or when the precedent has a different shape.
+- A date is a column; "overdue" is a red tag on the row, never a tile. An empty list says "No <plural noun>".
+
+## Records, forms and panels
+- A record has a page: the generic `RecordPage`, or its own page when the work has steps (note editor, claim, closing).
+  Its own page carries the same head: back arrow, type, name, status tag, then actions.
+- Create and edit happen in a right-hand drawer (`RecordForm`, `ss-form-drawer`), with Cancel and one primary button that
+  names the action. A short question with one to four fields is a `Modal`. A drawer on top of a drawer is refused.
+- Reuse `FieldInput` and `FieldValue` for record fields. Required fields say "<Label> is required."
+- A drop-down that lists people or records searches as you type. With one possible answer, it is filled in.
+- Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
+- Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
+  record's history needs one.
+
+## One name for one thing
+Member (never patient or client), Episode, Care manager, Referral (incoming), Outgoing referral, Outreach attempt,
+Authorization, Assessment, Care plan, Note, Consent, Charge, Claim, Remittance, Task, Appointment, Health plan (payer in
+billing), Staff. Agency is the customer; Operator is SupportSync's own staff, in the console only.
+Stored values never reach the screen: show the picklist label. Add new terms to the glossary in the text brief.
+
+## Dates and time
+- "Now" is `now()` from `lib/clock.ts`. `new Date()` and SQL `now()` or `current_date` must not decide anything.
+- "Today" is the agency's day: `agencyToday(ctx)`, `dayIn(zone, at)`, `addDays` in `lib/agency-date.ts`; in SQL `agency_day(…)`;
+  on the web `agencyToday()` in `lib/format.ts`. A test refuses UTC shortcuts.
+- Business days and holidays come from the agency's one calendar (`addBusinessDays`, `agencySetup(id).calendar`).
+- A date is shown as "Dec 22, 2026" and typed as MM/DD/YYYY (`DateInput`; `console/DayInput` outside an agency). Never a native date input.
+- A deadline that counts from a decision needs that decision's date on file. Without it the date stays empty; it is not guessed.
+- Counted words: `count(n, 'day')` in `lib/words.ts`.
+
+## Permissions and privacy
+- Each record type has view, create, edit and delete; anything else is a named permission in `platform/permissions.ts`,
+  given to roles in `platform/default-roles.ts` (existing agencies receive it through a start-up step like
+  `modules/compliance/role-sync.ts`).
+- The server decides, every time (`requireMember`, `assertCan`, the engine). The screen hides what the role cannot do.
+- Every query is filtered by `agency_id`. `{ system: true }` is only for the system's own work.
+- Restricted rows use `restrictedField` or `rowFilter`, so lists, totals, exports and links all obey them.
+- A second person approves what one person must not decide alone, and the person who asked cannot approve.
+- Notifications, emails, tab titles and addresses carry no member name and no health detail.
+- A member's or lawyer's signature is given by that person. Software and staff never sign for them.
+- Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`.
+
+## One record leads to the next
+- **Tasks**: `createTask(ctx, { subject, assignee_id, due_date, member_id, episode_id, source, source_key })` in
+  `modules/clinical/common.ts`. The subject starts with a verb. `source_key` is `<kind>:<record id>:<step>`, so the same
+  work is never asked for twice, and `closeTask(ctx, source_key)` closes it when the work is done elsewhere. The task
+  opens the screen where the work is done. People are assigned from the case (`careManagerOf`, `supervisorOf`,
+  `taskAssignee`), and the task goes to someone's list, not to nobody.
+- **Workflow**: a case follows a published workflow (`modules/workflow`). A step finishes from the record that proves it
+  (a signed note, a decided authorization), read through record events, not from a tick, unless the step allows one.
+  Deadlines belong to the workflow step. A module adds the events; it does not keep a second list of steps.
+- **Events**: react to a save with `onRecordEvent(listener)`. Listeners run after the save, must be safe to run twice,
+  and must not fail the save. Tests wait for them with `expect.poll`.
+- **Calendar**: anything with a time is a `calendar_event` made through `modules/scheduling/actions.ts`, so conflicts,
+  reminders, invitations and visit records work. A due date is a task, not an event.
+- **Member record**: `registerRecordExtras('member', …)` adds a tab, an action or a banner, and
+  `registerRecordLayout('member', …)` in `modules/members/index.tsx` says which group shows it. A tab in no group is
+  hidden. What blocks the case belongs on the Case tab; what happened belongs on the timeline.
+- **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
+  note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
+- **Money**: a signed, billable note makes the charge; the charge makes the claim. A Medi-Cal member is never billed.
+- **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
+- After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies.
+
+## Facts are kept once
+A person's staff facts are on the staff profile (`staff_account`), the agency's on Agency profile, holidays in one list,
+languages, counties and plans in their lists. Another module reads them; it does not ask again.
+
+## Agencies shape it
+Labels, fields, drop-down values, layouts, stages, workflows, forms, message templates and roles are configuration.
+Code depends on a value only when its list is marked `locked`. After writing setup directly, call `invalidateAgencySetup`.
+
+## SupportSync's own side
+The console (`web/src/console`, `api/src/modules/platform-console`) is for Operators and holds no member data. Sales work
+happens in an ordinary agency marked as the company's, with the same CRM. A booked demo makes the lead, organization,
+contact and opportunity; a request from the opportunity makes the agency; the agency gets an onboarding plan, a
+questionnaire and a go-live checklist per health plan and program.
+
+## Checking and shipping
+- `npm run typecheck` and `npm test` in `api`; `npm run typecheck` and `npm run lint` in `web` (tests need `TEST_DATABASE_URL` and `TEST_REPORTS_DATABASE_URL`).
+- Reuse the running local servers. Look at each new screen at 1440 and 390 pixels, light and dark.
+- `./e2e/ship.sh "<message>"` checks everything, commits what is staged, pushes and deploys. Then open the live screens.
+- Fictional people only, named so (`ZZTEST`). Files starting `e2e/_` are scratch and stay out of commits.

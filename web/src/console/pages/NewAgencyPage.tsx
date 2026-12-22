@@ -1,0 +1,119 @@
+// A new agency in one form: who it is, what was sold, its first administrator and the health plans it starts with.
+import { CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { App, Button, Card, Checkbox, Col, Form, Input, Radio, Result, Row, Select, Space, Typography } from 'antd';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { useConsole, useOptions, type ConsoleOptions } from '../api';
+import { PageHead, Problem, QueryState } from '../bits';
+import { useSave } from '../useSave';
+import type { TenantRequest } from './RequestsPage';
+import { DayInput } from '../DayInput';
+
+const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+const ZONES = ['America/Los_Angeles', 'America/Phoenix', 'America/Denver', 'America/Chicago', 'America/New_York', 'Pacific/Honolulu'].map((z) => ({ value: z, label: z.replace('_', ' ') }));
+interface Made { id: string; name: string; inviteUrl: string | null; onboardingUrl: string | null }
+const plusDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+export function CopyLink({ label, url }: { label: string; url: string }) {
+  const { message } = App.useApp();
+  return <div className="pc-link"><Typography.Text strong>{label}</Typography.Text><Space.Compact className="ss-full"><Input readOnly value={url} aria-label={label} /><Button icon={<CopyOutlined />} onClick={() => { void navigator.clipboard.writeText(url); void message.success('Link copied'); }}>Copy</Button></Space.Compact></div>;
+}
+
+export function NewAgencyPage() {
+  const options = useOptions();
+  const [params] = useSearchParams();
+  const requestId = params.get('request');
+  const requests = useConsole<{ requests: TenantRequest[] }>(['requests'], '/api/console/requests', { enabled: Boolean(requestId) });
+  const [made, setMade] = useState<Made | null>(null);
+  if (made) {
+    return (
+      <div className="ss-page">
+        <Result status="success" title={`${made.name} is ready`} extra={<Space><Link to={`/console/agencies/${made.id}`}><Button type="primary">Open agency</Button></Link><Link to="/console/agencies"><Button>All agencies</Button></Link></Space>}>
+          {made.inviteUrl && <CopyLink label="Administrator invitation" url={made.inviteUrl} />}
+          {made.onboardingUrl && <CopyLink label="Onboarding link for the client" url={made.onboardingUrl} />}
+        </Result>
+      </div>
+    );
+  }
+  if (requestId && requests.isLoading) return <QueryState query={requests}>{() => null}</QueryState>;
+  const request = requests.data?.requests.find((r) => r.id === requestId && r.status === 'open') ?? null;
+  return <div className="ss-page"><PageHead title={request?.kind === 'demo' ? 'New demo agency' : 'New agency'} subtitle={request ? `${request.opportunity_number ?? ''} ${request.opportunity_name ?? ''}`.trim() : undefined} /><QueryState query={options}>{(o) => <AgencyForm options={o} request={request} onMade={setMade} />}</QueryState></div>;
+}
+
+function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; request: TenantRequest | null; onMade: (made: Made) => void }) {
+  const [form] = Form.useForm();
+  const [slugTouched, setSlugTouched] = useState(false);
+  const { save, busy, problem } = useSave();
+  const kind = Form.useWatch('kind', form) as string | undefined;
+  const production = kind === 'production';
+  const temporary = kind === 'demo' || kind === 'trial';
+  const name = request?.organization ?? '';
+  const demo = request?.kind === 'demo';
+  const initial = {
+    kind: request ? (demo ? 'demo' : 'production') : 'production', name: demo && name ? `${name} demo` : name, slug: slugOf(demo && name ? `${name} demo` : name), timezone: 'America/Los_Angeles', packageKey: options.packages.find((p) => p.active)?.key,
+    adminName: request?.contact_name ?? '', adminEmail: request?.contact_email ?? '', endsOn: demo ? plusDays(request?.details.days ?? 14) : undefined, demoRecords: true, onboarding: true, cells: [],
+  };
+  const submit = async (v: Record<string, unknown>) => {
+    const { adminName, adminEmail, ...rest } = v as { adminName?: string; adminEmail?: string };
+    const body = { ...Object.fromEntries(Object.entries(rest).map(([k, x]) => [k, x === '' ? null : x])), admin: adminName?.trim() || adminEmail?.trim() ? { name: adminName?.trim() ?? '', email: adminEmail?.trim() ?? '' } : null, demoRecords: !production && rest && (v.demoRecords as boolean) === true, onboarding: production && (v.onboarding as boolean) === true, requestId: request?.id ?? null };
+    const result = await save<Made>('/api/console/agencies', 'POST', body, 'Agency created');
+    if (result) onMade(result); else window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const need = (message: string) => [{ required: true, message }];
+  return (
+    <Form form={form} layout="vertical" initialValues={initial} onFinish={(v) => void submit(v)} scrollToFirstError className="pc-form"
+      onValuesChange={(changed: { name?: string }) => { if (changed.name !== undefined && !slugTouched) form.setFieldValue('slug', slugOf(changed.name)); }}>
+      <Problem error={problem} />
+      <Card size="small" title="Agency" className="ss-gap-bottom">
+        <Form.Item name="kind" label="Type"><Radio.Group optionType="button" options={options.kinds} /></Form.Item>
+        <Row gutter={16}>
+          <Col xs={24} md={12}><Form.Item name="name" label="Name" rules={need('Name is required.')}><Input maxLength={120} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="slug" label="Web address name" rules={need('Web address name is required.')}><Input maxLength={60} onChange={() => setSlugTouched(true)} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="legalName" label="Legal name"><Input maxLength={200} /></Form.Item></Col>
+          <Col xs={12} md={6}><Form.Item name="npi" label="NPI"><Input maxLength={10} inputMode="numeric" /></Form.Item></Col>
+          <Col xs={12} md={6}><Form.Item name="timezone" label="Time zone"><Select options={ZONES} /></Form.Item></Col>
+          {temporary && <Col xs={24} md={12}><Form.Item name="endsOn" label="End date" rules={need('End date is required.')}><DayInput /></Form.Item></Col>}
+        </Row>
+        {!production && <Form.Item name="demoRecords" valuePropName="checked" noStyle><Checkbox>Add fictional members, referrals and appointments</Checkbox></Form.Item>}
+      </Card>
+      <Card size="small" title="Package" className="ss-gap-bottom">
+        <Row gutter={16}>
+          <Col xs={24} md={12}><Form.Item name="packageKey" label="Package" rules={need('Package is required.')}><Select options={options.packages.filter((p) => p.active).map((p) => ({ value: p.key, label: p.name }))} /></Form.Item></Col>
+          <Col xs={12} md={6}><Form.Item name="packageFrom" label="Starts"><DayInput /></Form.Item></Col>
+          <Col xs={12} md={6}><Form.Item name="packageTo" label="Ends"><DayInput /></Form.Item></Col>
+          {production && <Col xs={24} md={12}><Form.Item name="orderReference" label="Signed order reference" rules={need('Signed order reference is required.')}><Input maxLength={200} /></Form.Item></Col>}
+          {production && <Col xs={24} md={12}><Form.Item name="baaReference" label="Business associate agreement reference"><Input maxLength={200} /></Form.Item></Col>}
+        </Row>
+      </Card>
+      <Card size="small" title="First administrator" className="ss-gap-bottom">
+        <Row gutter={16}>
+          <Col xs={24} md={12}><Form.Item name="adminName" label="Name" rules={production ? need('Name is required.') : []}><Input maxLength={120} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="adminEmail" label="Email" rules={[...(production ? need('Email is required.') : []), { type: 'email', message: 'Enter a valid email address.' }]}><Input maxLength={200} /></Form.Item></Col>
+        </Row>
+      </Card>
+      <Card size="small" title="Health plans" className="ss-gap-bottom">
+        <Form.List name="cells">
+          {(fields, { add, remove }) => (
+            <>
+              {fields.map((f) => (
+                <Row key={f.key} gutter={8} align="top">
+                  <Col xs={24} md={11}><Form.Item name={[f.name, 'planId']} rules={need('Health plan is required.')}><Select placeholder="Health plan" aria-label="Health plan" options={options.plans} showSearch={{ optionFilterProp: 'label' }} /></Form.Item></Col>
+                  <Col xs={20} md={11}><Form.Item name={[f.name, 'program']} rules={need('Program is required.')}><Select placeholder="Program" aria-label="Program" options={options.programs} showSearch={{ optionFilterProp: 'label' }} /></Form.Item></Col>
+                  <Col xs={4} md={2}><Button type="text" icon={<DeleteOutlined />} aria-label="Remove health plan" onClick={() => remove(f.name)} /></Col>
+                </Row>
+              ))}
+              <Button icon={<PlusOutlined />} onClick={() => add({})}>Add health plan</Button>
+            </>
+          )}
+        </Form.List>
+      </Card>
+      {production && (
+        <Card size="small" title="Onboarding" className="ss-gap-bottom">
+          <Form.Item name="onboarding" valuePropName="checked"><Checkbox>Start the onboarding plan</Checkbox></Form.Item>
+          <Form.Item name="targetOn" label="Go-live date" className="pc-short"><DayInput /></Form.Item>
+        </Card>
+      )}
+      <Space><Button type="primary" htmlType="submit" size="large" loading={busy}>Create agency</Button><Link to="/console/agencies"><Button size="large">Cancel</Button></Link></Space>
+    </Form>
+  );
+}

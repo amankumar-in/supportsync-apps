@@ -2,6 +2,8 @@
 // appointments (single and repeating), working hours, holidays, the waitlist, recall and public
 // booking pages. The calendar screens use /api/calendar/* (routes/calendar.ts); these definitions
 // give every record the standard list, form, history, import/export and customisation.
+import { normalizeRouting, routingProblem, type BookingQuestion } from '../modules/scheduling/booking-routing.js';
+import { normalizeGuestReminders } from '../modules/scheduling/guests.js';
 import { badRequest } from '../lib/errors.js';
 import { bookingLanguages } from '../lib/booking-language.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
@@ -164,19 +166,20 @@ defineObject({
     bool('show_staff_names', 'Show staff names', { default: false }), tags('languages', 'Languages'), json('branding', 'Branding'), json('translations', 'Translations'),
     pick('location_type', 'Location', 'event_location_type'), ref('site_id', 'Site', 'site'), ref('calendar_id', 'Calendar', 'calendar'),
     bool('ask_date_of_birth', 'Request date of birth'), bool('ask_medi_cal_id', 'Request Medi-Cal ID (CIN)'), bool('ask_health_plan', 'Request health plan'),
-    bool('require_phone', 'Phone required'), bool('offer_text_consent', 'Offer text consent', { default: true }),
+    bool('require_phone', 'Phone required'), bool('offer_text_consent', 'Offer text consent', { default: true }), bool('ask_organization', 'Organization required'),
+    area('privacy_note', 'Privacy notice'), area('contact_message', 'Message after a contact request'), json('guest_reminders', 'Reminders'), area('follow_up_message', 'Follow-up message'), num('follow_up_hours', 'Follow-up after (hours)', { default: 2, min: 0, max: 336 }), area('no_show_message', 'No-show message'),
     bool('active', 'Open for booking', { default: true }),
   ],
   sections: [
     { key: 'main', label: 'Booking page', columns: 2, fields: ['name', 'slug', 'active', 'description', 'staff_ids', 'program_id', 'appointment_type_ids', 'location_type', 'site_id', 'calendar_id'] },
     { key: 'rules', label: 'Rules', columns: 2, fields: ['mode', 'assignment', 'client_rule', 'window_days', 'min_notice_minutes', 'max_per_day', 'buffer_before', 'buffer_after', 'slot_increment', 'custom_hours', 'time_zone', 'cancel_cutoff_hours', 'allow_reschedule', 'allow_cancel'] },
-    { key: 'form', label: 'Form', columns: 1, fields: ['questions', 'routing', 'confirmation_message'] },
+    { key: 'form', label: 'Form', columns: 1, fields: ['questions', 'routing', 'privacy_note', 'confirmation_message', 'contact_message', 'guest_reminders', 'follow_up_message', 'follow_up_hours', 'no_show_message'] },
     { key: 'look', label: 'Branding and languages', columns: 2, fields: ['show_staff_names', 'languages', 'branding', 'translations'] },
   ],
   listColumns: ['name', 'slug', 'mode', 'assignment', 'active'],
   defaultSort: { field: 'name', dir: 'asc' },
   hooks: {
-    beforeSave: (_ctx, next) => {
+    beforeSave: (_ctx, next, existing) => {
       if (typeof next.slug === 'string') {
         next.slug = next.slug.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
         if (!next.slug || String(next.slug).length < 3) throw badRequest('The link name needs at least 3 letters or numbers.');
@@ -192,10 +195,17 @@ defineObject({
       if (next.questions !== undefined && next.questions !== null) {
         if (!Array.isArray(next.questions) || next.questions.length > 30) throw badRequest('Questions must be a list of up to 30.');
         next.questions = (next.questions as Array<Record<string, unknown>>).map((q, i) => {
-          const type = ['text', 'textarea', 'dropdown', 'checkbox', 'phone'].includes(String(q?.type)) ? String(q.type) : 'text';
+          const type = ['text', 'textarea', 'dropdown', 'multiselect', 'checkbox', 'phone'].includes(String(q?.type)) ? String(q.type) : 'text';
           if (!q?.label || typeof q.label !== 'string') throw badRequest('Each question needs its wording.');
-          return { key: typeof q.key === 'string' && q.key ? q.key : `q${i + 1}`, label: q.label.slice(0, 300), type, required: q.required === true, options: Array.isArray(q.options) ? q.options.map(String).slice(0, 50) : undefined };
+          return { key: typeof q.key === 'string' && q.key ? q.key : `q${i + 1}`, label: q.label.slice(0, 300), type, required: q.required === true, options: Array.isArray(q.options) ? q.options.map(String).slice(0, 50) : undefined, before: q.before === true };
         });
+      }
+      if (next.guest_reminders !== undefined && next.guest_reminders !== null) next.guest_reminders = normalizeGuestReminders(next.guest_reminders);
+      if (next.routing !== undefined || next.questions !== undefined || next.appointment_type_ids !== undefined) {
+        const routing = normalizeRouting(next.routing === undefined ? existing?.routing : next.routing);
+        if (next.routing !== undefined) next.routing = routing;
+        const problem = routing && routingProblem(routing, ((next.questions === undefined ? existing?.questions : next.questions) ?? []) as BookingQuestion[], ((next.appointment_type_ids === undefined ? existing?.appointment_type_ids : next.appointment_type_ids) ?? []) as string[]);
+        if (problem) throw badRequest(problem);
       }
     },
   },
@@ -241,7 +251,7 @@ defineObject({
     datetime('confirmation_requested_at', 'Confirmation requested', { readOnly: true }), datetime('confirmed_at', 'Confirmation date', { readOnly: true }), text('confirmed_via', 'Confirmation method', { readOnly: true }),
     pick('time_off_type', 'Time off type', 'time_off_type'), pick('approval_status', 'Approval status', 'time_off_approval'), user('approved_by', 'Decided by', { readOnly: true }),
     bool('auto_decline', 'Auto-decline invitations'), text('out_of_office_message', 'Out-of-office message', { maxLength: 500 }),
-    ref('booking_page_id', 'Booking page', 'booking_page', { readOnly: true }), ref('lead_id', 'Lead', 'lead'), json('booking_answers', 'Booking answers'), bool('booked_online', 'Booked online', { readOnly: true }),
+    ref('booking_page_id', 'Booking page', 'booking_page', { readOnly: true }), ref('lead_id', 'Lead', 'lead'), ref('opportunity_id', 'Opportunity', 'opportunity'), json('booking_answers', 'Booking answers'), bool('booked_online', 'Booked online', { readOnly: true }),
     text('external_source', 'External calendar', { readOnly: true }), text('external_id', 'External event ID', { readOnly: true, maxLength: 1024 }), text('external_etag', 'External version', { readOnly: true, maxLength: 200 }),
     text('ics_uid', 'iCalendar UID', { readOnly: true, maxLength: 300 }), num('sequence', 'Revision', { readOnly: true }), tags('tags', 'Tags'),
   ],

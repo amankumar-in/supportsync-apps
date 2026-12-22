@@ -215,8 +215,8 @@ export async function openCell(input: { agencyId: string; planId: string; progra
     return { id: existing!.id, created: false };
   }
   const label = `${planById(input.planId)!.shortName} × ${programByKey(input.program)!.name}`;
-  await query(`insert into pc_cell_history (cell_id, agency_id, at, from_level, to_level, reason, by_id, by_name) values ($1,$2,$3,null,0,$4,$5,$6)`, [made.id, input.agencyId, now(), 'Cell opened at level 0.', input.operator?.user.id ?? null, input.operator?.user.name ?? 'System']);
-  await consoleAudit(input.operator, { action: 'cell.open', area: 'readiness', agencyId: input.agencyId, target: made.id, summary: `Cell ${label} opened at level 0.`, after: { planId: input.planId, program: input.program, level: 0 }, agencySummary: `SupportSync opened the cell ${label} at readiness level 0. Manual work is available from today.` });
+  await query(`insert into pc_cell_history (cell_id, agency_id, at, from_level, to_level, reason, by_id, by_name) values ($1,$2,$3,null,0,$4,$5,$6)`, [made.id, input.agencyId, now(), 'Added at level 0.', input.operator?.user.id ?? null, input.operator?.user.name ?? 'System']);
+  await consoleAudit(input.operator, { action: 'cell.open', area: 'readiness', agencyId: input.agencyId, target: made.id, summary: `${label} added at readiness level 0.`, after: { planId: input.planId, program: input.program, level: 0 }, agencySummary: `SupportSync added ${label} at readiness level 0. Manual work is available from today.` });
   // The level is computed straight away: it rises only as far as what is already true allows.
   await syncLevels(await cellRows(`where c.id = $1`, [made.id]), input.operator, 'First calculation after the cell was opened.');
   return { id: made.id, created: true };
@@ -264,12 +264,12 @@ export async function requestCell(input: { agencyId: string; planId: string; pro
   const refusal = cellRefusal(input.planId, input.program, PLANS, PROGRAMS);
   if (refusal) throw badRequest(refusal);
   const [cell] = await query(`select 1 from pc_cell where agency_id = $1 and plan_id = $2 and program = $3`, [input.agencyId, input.planId, input.program]);
-  if (cell) throw badRequest('Your agency already has this cell.');
+  if (cell) throw badRequest('Your agency already has this health plan and program.');
   const [pending] = await query(`select 1 from pc_cell_request where agency_id = $1 and plan_id = $2 and program = $3 and status = 'pending'`, [input.agencyId, input.planId, input.program]);
-  if (pending) throw badRequest('This cell has already been requested and is waiting for SupportSync.');
+  if (pending) throw badRequest('This health plan and program has already been requested and is waiting for SupportSync.');
   const [row] = await query<CellRequest>(`insert into pc_cell_request (agency_id, plan_id, program, note, requested_by, requested_by_name, requested_at) values ($1,$2,$3,$4,$5,$6,$7) returning *`, [input.agencyId, input.planId, input.program, input.note?.trim() || null, actor.user.id, actor.user.name, now()]);
   const label = `${planById(input.planId)!.shortName} × ${programByKey(input.program)!.name}`;
-  await recordChange(actor, { action: 'cell.request', area: 'readiness', agencyId: input.agencyId, target: row!.id, summary: `An agency administrator asked for the cell ${label}.`, agencySummary: `Asked SupportSync for the cell ${label}.` }, true);
+  await recordChange(actor, { action: 'cell.request', area: 'readiness', agencyId: input.agencyId, target: row!.id, summary: `An agency administrator asked for ${label}.`, agencySummary: `Asked SupportSync for ${label}.` }, true);
   return row!;
 }
 
@@ -284,11 +284,11 @@ export async function decideCellRequest(id: string, input: { confirm: boolean; o
   const [request] = await query<CellRequest>(`select * from pc_cell_request where id = $1`, [id]);
   if (!request) throw notFound('Request');
   if (request.status !== 'pending') throw badRequest('This request has already been decided.');
-  if (input.confirm && !input.orderReference?.trim()) throw badRequest('Give the reference of the order change that adds this cell.');
+  if (input.confirm && !input.orderReference?.trim()) throw badRequest('Give the reference of the order change that adds this health plan.');
   if (!input.confirm && !input.note?.trim()) throw badRequest('Say why the request is declined.');
   await query(`update pc_cell_request set status = $2, decided_by = $3, decided_by_name = $4, decided_at = $5, order_reference = $6, decision_note = $7 where id = $1`, [id, input.confirm ? 'confirmed' : 'declined', operator.user.id, operator.user.name, now(), input.orderReference?.trim() || null, input.note?.trim() || null]);
   const label = `${planById(request.plan_id)?.shortName} × ${programByKey(request.program)?.name}`;
-  await consoleAudit(operator, { action: input.confirm ? 'cell.request.confirm' : 'cell.request.decline', area: 'readiness', agencyId: request.agency_id, target: id, summary: `Request for the cell ${label} ${input.confirm ? `confirmed (order ${input.orderReference})` : 'declined'}.`, reason: input.note ?? null, agencySummary: `SupportSync ${input.confirm ? 'confirmed' : 'declined'} your request for the cell ${label}.${input.note ? ` ${input.note}` : ''}` });
+  await consoleAudit(operator, { action: input.confirm ? 'cell.request.confirm' : 'cell.request.decline', area: 'readiness', agencyId: request.agency_id, target: id, summary: `Request for ${label} ${input.confirm ? `confirmed (order ${input.orderReference})` : 'declined'}.`, reason: input.note ?? null, agencySummary: `SupportSync ${input.confirm ? 'confirmed' : 'declined'} your request for ${label}.${input.note ? ` ${input.note}` : ''}` });
   if (!input.confirm) return { cellId: null };
   const cell = await openCell({ agencyId: request.agency_id, planId: request.plan_id, program: request.program, operator });
   return { cellId: cell.id };

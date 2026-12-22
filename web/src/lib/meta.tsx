@@ -58,3 +58,6 @@ export function useMeta(): MetaContextValue {
   if (!value) throw new Error('useMeta outside MetaProvider');
   return value;
 }
+
+/** The workspace SupportSync's own sales team works in. */
+export const isCompany = (meta: Meta): boolean => (meta.agency.settings.platform as { company?: boolean } | undefined)?.company === true;
