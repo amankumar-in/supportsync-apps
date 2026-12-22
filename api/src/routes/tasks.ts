@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
 import { notFound } from '../lib/errors.js';
+import { myDay } from '../modules/tasks/my-day.js';
 import { addComment, dayIn, deletedTasks, installTaskEvents, restoreTask, runTaskJobsForAll, taskCounts, workloadByDay } from '../modules/tasks/service.js';
 import { addSection, changeSection, deleteSection, installMyTasks, myBoard, placeTask, queuesFor, saveTodoSettings, takeTasks, todoSettingsOf } from '../modules/tasks/my.js';
 
@@ -31,6 +32,8 @@ export async function taskRoutes(app: FastifyInstance) {
     return restoreTask(ctx, request.params.id);
   });
 
+  // My day: appointments, video visits and tasks for one day, in one list.
+  app.get('/api/my-day', async (request) => myDay(await requireMember(request), z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(request.query).date));
   app.get('/api/tasks/deleted', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'task.view');

@@ -31,7 +31,7 @@ const AREAS: AreaDef[] = [
   { key: 'inbox', label: 'Inbox', icon: <Icons.InboxOutlined />, pages: [
     { label: 'Messages', path: '/inbox' }, { label: 'Staff chat', path: '/chat' }, { label: 'Notifications', path: '/notifications' }, { label: 'Broadcasts', path: '/messages/broadcasts' },
   ] },
-  { key: 'tasks', label: 'Tasks', icon: <Icons.CheckSquareOutlined />, pages: [{ label: 'Tasks', path: '/tasks', object: 'task' }, { label: 'Approvals', path: '/approvals' }] },
+  { key: 'tasks', label: 'Tasks', icon: <Icons.CheckSquareOutlined />, pages: [{ label: 'Tasks', path: '/tasks', object: 'task' }, { label: 'My day', path: '/my-day' }, { label: 'Approvals', path: '/approvals' }] },
   { key: 'calendar', label: 'Calendar', icon: <Icons.CalendarOutlined />, pages: [
     { label: 'Calendar', path: '/calendar', permission: 'calendar_event.view' }, { label: 'Day sheet', path: '/calendar/day-sheet' }, { label: 'Room board', path: '/calendar/room-board', keywords: 'where members are locator rooms waiting area' }, { label: 'Video visits', path: '/visits', permission: 'calendar_event.view' }, { label: 'Video session history', path: '/visits/history', permission: 'calendar_event.view' }, { label: 'Waitlist', path: '/calendar/waitlist' },
     { label: 'Recall list', object: 'recall' }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' },

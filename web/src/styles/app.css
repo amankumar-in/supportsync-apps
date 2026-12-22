@@ -601,3 +601,13 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .ant-empty .ant-empty-image { display: none; }
 .ant-empty { margin-block: 12px; }
 .ant-empty .ant-empty-description { color: var(--ant-color-text-secondary); }
+
+/* My day: one line per appointment or task. */
+.md-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.md-line { display: grid; grid-template-columns: 150px 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.md-line:last-child { border-bottom: 0; }
+.md-time { font-variant-numeric: tabular-nums; color: var(--ant-color-text-secondary); white-space: nowrap; }
+.md-icon { color: var(--ant-color-text-tertiary); }
+.md-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 600px) { .md-line { grid-template-columns: 20px minmax(0, 1fr); } .md-time { grid-column: 2; } .md-icon { grid-row: 1 / span 2; } .md-what { grid-column: 2; white-space: normal; } .md-tags { grid-column: 2; justify-content: flex-start; } }

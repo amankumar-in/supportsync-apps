@@ -8,6 +8,7 @@ function OldWorkPage() { return <Navigate to="/tasks" replace />; }
 registerModule({
   routes: [
     { path: '/tasks', element: lazy(() => import('./TasksPage').then((m) => ({ default: m.TasksPage }))) },
+    { path: '/my-day', element: lazy(() => import('./MyDay').then((m) => ({ default: m.MyDayPage }))) },
     // The former "Workflow work" page now lives inside Tasks.
     { path: 'work', element: OldWorkPage },
   ],
