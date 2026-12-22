@@ -2,9 +2,11 @@
 // go through the generic record routes (/api/o/<type>); the routes here are the workflows on top:
 // forms and scoring, note signing, care plan approval, consents and the sharing check, referrals
 // out, the health record and supervision. Contract: docs/api/clinical.md.
+import { env } from '../env.js';
 import '../modules/members/chart-notes.js';
 import '../modules/members/groups.js';
 import '../modules/quality/actions.js';
+import { installImmunizations, startImmunizationJobs } from '../modules/immunizations/registry.js';
 import '../modules/consents/actions.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -37,6 +39,8 @@ const bool = (value: unknown) => value === 'true' || value === '1' || value === 
 let transitionTimer: NodeJS.Timeout | null = null;
 
 export async function clinicalRoutes(app: FastifyInstance) {
+  installImmunizations();
+  if (!env.DISABLE_JOBS && env.NODE_ENV !== 'test') app.addHook('onReady', async () => { startImmunizationJobs(app.log); });
   // Every fifteen minutes: a transition nobody acknowledged in time goes to the backup and the supervisors.
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || transitionTimer) return;

@@ -79,6 +79,11 @@ list('med_rec_action', 'Reconciliation decision', [c('continue', 'Continue'), c(
 list('allergy_type', 'Allergy type', ['Medication', 'Food', 'Environmental', 'Latex', 'Other']);
 list('allergy_severity', 'Severity', [c('mild', 'Mild', 'default'), c('moderate', 'Moderate', 'gold'), c('severe', 'Severe', 'orange'), c('life_threatening', 'Life-threatening', 'red'), c('unknown', 'Not known', 'default')]);
 list('allergy_status', 'Status', [c('active', 'Active', 'red'), c('inactive', 'No longer active', 'default', true), c('entered_in_error', 'Entered in error', 'default', true)], true);
+list('vaccine_route', 'Vaccine route', [c('im', 'Intramuscular'), c('sc', 'Subcutaneous'), c('id', 'Intradermal'), c('nasal', 'Nasal'), c('oral', 'Oral'), c('percutaneous', 'Percutaneous')], true);
+list('vaccine_body_site', 'Vaccine body site', [c('LD', 'Left deltoid'), c('RD', 'Right deltoid'), c('LA', 'Left arm'), c('RA', 'Right arm'), c('LT', 'Left thigh'), c('RT', 'Right thigh'), c('LVL', 'Left vastus lateralis'), c('RVL', 'Right vastus lateralis'), c('LG', 'Left gluteus medius'), c('RG', 'Right gluteus medius'), c('LLFA', 'Left lower forearm'), c('RLFA', 'Right lower forearm')], true);
+list('vaccine_eligibility', 'Vaccine eligibility', [c('V01', 'Not VFC eligible'), c('V02', 'VFC eligible, Medi-Cal'), c('V03', 'VFC eligible, uninsured'), c('V04', 'VFC eligible, American Indian or Alaska Native'), c('V05', 'VFC eligible, underinsured'), c('V23', '317 funded'), c('CAA01', 'State General Fund vaccine')], true);
+list('vaccine_unit', 'Dose unit', [c('mL', 'mL'), c('mg', 'mg'), c('mcg', 'mcg'), c('kit', 'kit')], true);
+list('vaccine_declined_by', 'Declined by', [c('member', 'Member'), c('parent', 'Parent or guardian')], true);
 list('immunization_status', 'Status', [c('given', 'Given', 'green'), c('reported', 'Reported by member', 'blue'), c('declined', 'Declined', 'orange'), c('due', 'Due', 'gold')]);
 list('transition_type', 'Event type', [c('ed_visit', 'Emergency department visit'), c('hospital_admission', 'Hospital stay'), c('psychiatric_admission', 'Psychiatric hospital stay'), c('snf', 'Skilled nursing stay'), c('residential_treatment', 'Residential treatment'), c('custody_release', 'Release from custody'), c('housing_change', 'Housing change'),
   c('plan_change', 'Change of health plan'), c('coverage_loss', 'Loss of coverage'), c('moved_away', 'Move out of the area'), c('incarceration', 'Went into custody'), c('provider_change', 'New ECM provider'), c('death', 'Death'), c('other', 'Other')]);
@@ -533,12 +538,22 @@ defineObject({
   nameTemplate: '{vaccine}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('vaccine', 'Vaccine', { required: true, searchable: true }), text('cvx_code', 'CVX code', { maxLength: 10 }), date('given_on', 'Date given'),
-    pick('status', 'Status', 'immunization_status', { default: 'reported', required: true }), text('dose_number', 'Dose number'), text('lot_number', 'Lot number'), text('site', 'Body site'), text('administered_by', 'Administered by'),
+    pick('status', 'Status', 'immunization_status', { default: 'reported', required: true }), text('dose_number', 'Dose number'), text('lot_number', 'Lot number'), text('site', 'Body site in words'), text('administered_by', 'Administered by'),
+    text('ndc_code', 'NDC', { maxLength: 14 }), text('maker_code', 'Manufacturer code (MVX)', { maxLength: 5 }), date('expires_on', 'Expiration date'), num('amount', 'Dose amount', { min: 0 }), pick('amount_unit', 'Dose unit', 'vaccine_unit', { default: 'mL' }), pick('route', 'Route', 'vaccine_route'), pick('body_site', 'Body site', 'vaccine_body_site'), pick('eligibility', 'Vaccine eligibility', 'vaccine_eligibility'), date('vis_given_on', 'Information statement given'),
+    user('given_by', 'Given by'), user('ordered_by', 'Ordered by'), ref('site_id', 'Site', 'site'), pick('declined_by', 'Declined by', 'vaccine_declined_by'),
     pick('source', 'Source', 'med_source', { default: 'member' }), date('next_due', 'Next dose due date'), text('decline_reason', 'Decline reason'), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Immunization', columns: 2, fields: ['member_id', 'vaccine', 'cvx_code', 'given_on', 'status', 'dose_number', 'lot_number', 'site', 'administered_by', 'source', 'next_due', 'decline_reason', 'notes'] }],
+  sections: [{ key: 'main', label: 'Immunization', columns: 2, fields: ['member_id', 'vaccine', 'cvx_code', 'given_on', 'status', 'dose_number', 'source', 'administered_by', 'site', 'next_due', 'declined_by', 'decline_reason', 'notes'] },
+    { key: 'given', label: 'Given here', columns: 2, fields: ['given_by', 'ordered_by', 'site_id', 'lot_number', 'maker_code', 'expires_on', 'ndc_code', 'amount', 'amount_unit', 'route', 'body_site', 'eligibility', 'vis_given_on'] }],
   listColumns: ['vaccine', 'given_on', 'status', 'dose_number', 'next_due', 'source'],
   defaultSort: { field: 'given_on', dir: 'desc' },
+  hooks: { beforeSave: (_ctx, next, existing) => {
+    const v = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]);
+    if (next.cvx_code) { next.cvx_code = String(next.cvx_code).trim(); if (!/^\d{2,3}$/.test(String(next.cvx_code))) throw badRequest('A CVX code has two or three digits.'); }
+    if (next.ndc_code && !/^\d{10,11}$/.test(String(next.ndc_code).replace(/-/g, ''))) throw badRequest('An NDC has 10 or 11 digits.');
+    if (next.maker_code) next.maker_code = String(next.maker_code).trim().toUpperCase();
+    if (v('status') === 'given' && !v('given_on')) throw badRequest('Date given is required.');
+  } },
 });
 
 defineObject({

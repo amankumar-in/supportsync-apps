@@ -4,7 +4,7 @@ import { CheckOutlined, EllipsisOutlined, PlusOutlined, SwapOutlined } from '@an
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, AutoComplete, Button, Card, Checkbox, Dropdown, Empty, Form, Input, Modal, Radio, Segmented, Select, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDate, formatDateTime, agencyToday } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -16,6 +16,7 @@ import { MedOrderDrawer } from '../../meds/MedOrderDrawer';
 import { OrderDrawer } from '../../meds/OrderDrawer';
 import { LoadError, PickTag } from '../shared';
 import { HistoryTab } from './HistoryTab';
+import { ImmunizationsTab } from './ImmunizationsTab';
 import { DataTable } from '../../../platform/DataTable';
 
 type Section = 'problems' | 'medications' | 'allergies' | 'vitals' | 'immunizations' | 'labs' | 'stays' | 'history';
@@ -23,7 +24,8 @@ type Section = 'problems' | 'medications' | 'allergies' | 'vitals' | 'immunizati
 export function HealthRecordTab({ member }: { member: RecordRow }) {
   const memberId = String(member.id);
   const chart = useChart(memberId);
-  const [section, setSection] = useState<Section>('problems');
+  const [params] = useSearchParams();
+  const [section, setSection] = useState<Section>((params.get('section') as Section | null) ?? 'problems');
   const [adding, setAdding] = useState<{ object: string; record?: RecordRow; defaults?: Record<string, unknown> } | null>(null);
   const refresh = useRefreshClinical();
   if (chart.isLoading) return <Card loading />;
@@ -41,7 +43,7 @@ export function HealthRecordTab({ member }: { member: RecordRow }) {
           { key: 'medications', label: `Medications${count(c.medications.active.length)}`, children: <Medications chart={c} member={member} onAdd={() => add('medication', { status: 'active' })} onEdit={(r) => edit('medication', r)} onChanged={refresh} /> },
           { key: 'allergies', label: `Allergies${count(c.allergies.list.length)}`, children: <Allergies chart={c} memberId={memberId} onAdd={() => add('allergy', { status: 'active' })} onEdit={(r) => edit('allergy', r)} onChanged={refresh} /> },
           { key: 'vitals', label: 'Vitals', children: <Vitals chart={c} memberId={memberId} onAdd={() => add('vital_sign', { taken_at: new Date().toISOString() })} onEdit={(r) => edit('vital_sign', r)} /> },
-          { key: 'immunizations', label: `Immunizations${count(c.immunizations.length)}`, children: <SimpleList rows={c.immunizations} empty="No immunizations" onAdd={() => add('immunization')} onEdit={(r) => edit('immunization', r)} columns={[['vaccine', 'Vaccine'], ['given_on', 'Date administered', 'date'], ['dose_number', 'Dose'], ['status', 'Status', 'immunization_status'], ['next_due', 'Next due', 'date']]} /> },
+          { key: 'immunizations', label: `Immunizations${count(c.immunizations.length)}`, children: <ImmunizationsTab rows={c.immunizations} member={member} onChanged={refresh} /> },
           { key: 'labs', label: `Lab results${count(c.labs.length)}`, children: <Labs rows={c.labs} member={member} onAdd={() => add('lab_result', { collected_on: agencyToday() })} onEdit={(r) => edit('lab_result', r)} /> },
           { key: 'history', label: `History${count(c.histories.length)}`, children: <HistoryTab rows={c.histories} memberId={memberId} onChanged={refresh} /> },
           { key: 'stays', label: `Hospital and ED${count(c.transitions.length)}`, children: <Stays chart={c} onAdd={() => add('transition_event', { learned_on: agencyToday() })} onEdit={(r) => edit('transition_event', r)} onChanged={refresh} /> },
@@ -295,12 +297,4 @@ function Labs({ rows, member, onAdd, onEdit }: { rows: RecordRow[]; member: Reco
 }
 
 // ----- Immunizations -----
-function SimpleList({ rows, columns, empty, onAdd, onEdit }: { rows: RecordRow[]; columns: Array<[string, string, string?]>; empty: string; onAdd: () => void; onEdit: (r: RecordRow) => void }) {
-  return (
-    <>
-      <SectionHead title="" extra={<Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>Add</Button>} />
-      <DataTable opens={{ run: onEdit }} size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} locale={{ emptyText: empty }} scroll={{ x: 720 }}
-        columns={columns.map(([key, title, kind], i) => ({ title, key, render: (_: unknown, r: RecordRow) => { const v = r[key]; const shown = kind === 'date' ? formatDate(v) : kind ? <PickTag list={kind} value={v} /> : String(v ?? ''); return i === 0 ? <Button type="link" className="cl-link-button" onClick={() => onEdit(r)}>{shown}</Button> : shown; } }))} />
-    </>
-  );
-}
+

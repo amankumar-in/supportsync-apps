@@ -3,7 +3,7 @@ import './setup';
 import './crm';
 import './intake';
 import './planforms';
-import './eligibility'; import './cards'; import './security'; import './quality';
+import './eligibility'; import './cards'; import './security'; import './quality'; import './immunizations';
 import './workflow';
 import './tasks';
 import './billing';
