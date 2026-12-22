@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { lookup, useBootstrap } from './api';
+import { NewMemberDialog } from './NewMemberDialog';
 import { cv, cx, PALETTE, toHex } from './dyncss';
 import { addDays, clock, instantAt, minuteOf, zoneOptions, type Day, type TimeFormat } from './time';
 import type { HoursBlock, Reminder, StaffInfo, WeekHours } from './types';
@@ -37,9 +38,13 @@ export function StaffAvatar({ person, size = 24 }: { person: Pick<StaffInfo, 'na
   return <Avatar size={size} src={person.image ?? undefined} className={cx('cal-avatar', cv.color(person.color))} alt="">{initials(person.name)}</Avatar>;
 }
 
-export function StatusTag({ status }: { status: string | null | undefined }) {
+export function StatusTag({ status, own }: { status: string | null | undefined; own?: unknown }) {
   const { option } = useMeta();
+  const { data } = useBootstrap();
   if (!status) return null;
+  // The agency's own status, when the appointment has one, in place of the fixed one it stands on.
+  const mine = own ? data?.agency_settings.agency_statuses?.find((s) => s.key === own) : undefined;
+  if (mine) return <Tag color={mine.color && mine.color !== 'default' ? mine.color : undefined} className="cal-status-tag">{mine.label}</Tag>;
   const found = option('appointment_status', status);
   return <Tag color={found?.color && found.color !== 'default' ? found.color : undefined} className="cal-status-tag">{found?.label ?? status}</Tag>;
 }
@@ -58,14 +63,20 @@ export function StaffSelect({ value, onChange, multiple, placeholder = 'Select s
 }
 
 /** Type-ahead on any record type (members by name or record number, programs, sites…). */
-export function RecordSelect({ object, value, onChange, label, placeholder, filters, id, disabled, multiple, labels, onLabel, ariaLabel }: {
+export function RecordSelect({ canAdd, object, value, onChange, label, placeholder, filters, id, disabled, multiple, labels, onLabel, ariaLabel }: {
   ariaLabel?: string;
+  /** Offers "New member" under the results, for people who may add one. */
+  canAdd?: boolean;
   object: string; value?: string | string[] | null; onChange?: (value: never) => void; label?: string | null; placeholder?: string; filters?: Array<{ field: string; op: string; value?: unknown }>;
   id?: string; disabled?: boolean; multiple?: boolean; labels?: Record<string, string | null | undefined>; onLabel?: (id: string, name: string) => void;
 }) {
   const [search, setSearch] = useState('');
   const [term, setTerm] = useState('');
   const [known, setKnown] = useState<Record<string, string>>({});
+  const { can } = useMeta();
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState<string | null>(null);
+  const offer = canAdd && object === 'member' && can('member.create');
   useEffect(() => { const t = window.setTimeout(() => setTerm(search.trim()), 200); return () => window.clearTimeout(t); }, [search]);
   const { data, isFetching } = useQuery({ queryKey: ['cal', 'lookup', object, term, filters], queryFn: () => lookup(object, term, filters), staleTime: 30_000 });
   const options = useMemo(() => {
@@ -73,8 +84,9 @@ export function RecordSelect({ object, value, onChange, label, placeholder, filt
     const ids = (Array.isArray(value) ? value : value ? [value] : []).filter((v) => !found.some((f) => f.value === v));
     return [...ids.map((v) => ({ value: v, label: known[v] ?? labels?.[v] ?? (v === value ? label : null) ?? 'Loading…' })), ...found];
   }, [data, value, label, labels, known]);
-  return (
+  return (<>
     <Select
+      {...(offer ? { open, onOpenChange: setOpen, popupRender: (menu: ReactNode) => <>{menu}<div className="cal-select-add"><Button type="text" block icon={<PlusOutlined />} onMouseDown={(e) => e.preventDefault()} onClick={() => { setOpen(false); setAdding(search); }}>New member</Button></div></> } : {})}
       id={id} aria-label={ariaLabel ?? placeholder ?? label ?? 'Search'} disabled={disabled} className="ss-full" mode={multiple ? 'multiple' : undefined} value={value ?? undefined} allowClear placeholder={placeholder ?? 'Search'}
       showSearch={{ filterOption: false, onSearch: setSearch }} loading={isFetching} options={options}
       optionRender={(o) => <span className="cal-option"><span>{o.label}</span>{(o.data as { subtitle?: string | null }).subtitle && <Typography.Text type="secondary" className="cal-option-sub">{(o.data as { subtitle?: string | null }).subtitle}</Typography.Text>}</span>} notFoundContent={isFetching ? 'Searching…' : term ? 'No results' : 'Search'}
@@ -85,7 +97,8 @@ export function RecordSelect({ object, value, onChange, label, placeholder, filt
         onChange?.((v ?? (multiple ? [] : null)) as never);
       }}
     />
-  );
+    {adding !== null && <NewMemberDialog typed={adding} onClose={() => setAdding(null)} onReady={(newId, name) => { setKnown((k) => ({ ...k, [newId]: name })); onLabel?.(newId, name); onChange?.((multiple ? [...(Array.isArray(value) ? value : []), newId] : newId) as never); setAdding(null); }} />}
+  </>);
 }
 
 /** A date as 'YYYY-MM-DD'. */

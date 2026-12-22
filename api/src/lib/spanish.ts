@@ -22,6 +22,7 @@ const ES: Record<string, string> = {
   'This appointment can no longer be confirmed here. Please call us.': 'Esta cita ya no se puede confirmar aquí. Llámenos.',
   'We know you are here.': 'Ya sabemos que usted está aquí.',
   'Thank you. We know you are here.': 'Gracias. Ya sabemos que usted está aquí.',
+  'We will look for another time.': 'Buscaremos otro horario.',
   'Your care team will contact you to set a time.': 'Su equipo de cuidado se comunicará con usted para fijar una hora.',
   'Your appointment is cancelled.': 'Su cita fue cancelada.',
   'This medication is on hold. Please call your care team.': 'Este medicamento está en pausa. Llame a su equipo de cuidado.',

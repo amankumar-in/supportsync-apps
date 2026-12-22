@@ -17,6 +17,8 @@ export interface FieldDef {
   picklist?: string;
   /** Record type a lookup points to. */
   ref?: string;
+  /** For a json field that keeps a list of records: 'user' for people, or the record type. Forms then offer a picker. */
+  listOf?: string;
   /** For a person field: only people with these roles are offered (a care manager list never offers the biller). */
   roles?: string[];
   help?: string;

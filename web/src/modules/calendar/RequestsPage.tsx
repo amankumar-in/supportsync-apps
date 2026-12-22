@@ -9,10 +9,11 @@ import { phoneCells } from '../../lib/phoneTable';
 import { useMeta } from '../../lib/meta';
 import { useCalActions } from './actions';
 import { cal, calendarApi, errorText, useCalContext } from './api';
-import { EventTime, EventWho, useEventActions, useReschedule, RowActions } from './frontdesk/common';
+import { EventTime, EventWho } from './frontdesk/common';
 import { CalHost, useCalHost } from './host';
-import { StaffAvatar } from './shared';
-import { dayOf, shortDate, whenText } from './time';
+import { AppointmentRequests, useAppointmentRequests } from './AppointmentRequests';
+import { RecordSelect, StaffAvatar } from './shared';
+import { whenText } from './time';
 import type { ActionResult, CalEvent } from './types';
 import { act } from '../cards/data';
 import { DataTable } from '../../platform/DataTable';
@@ -38,15 +39,16 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
   const actions = useCalActions();
   const navigate = useNavigate();
   const { message } = App.useApp();
-  const reschedule = useReschedule();
-  const get = useEventActions({ onReschedule: reschedule.open });
   const [notesFor, setNotesFor] = useState<string>('me');
   const [decline, setDecline] = useState<CalEvent | null>(null);
   const [declineNote, setDeclineNote] = useState('');
-  const requests = useQuery({ queryKey: ['cal', 'requests'], queryFn: () => cal<{ booking_requests: CalEvent[]; time_off: Array<CalEvent & { affected?: CalEvent[] }> }>('/api/calendar/requests'), refetchInterval: 60_000, enabled: part === 'requests' });
-  const notes = useQuery({ queryKey: ['cal', 'missing-notes', notesFor], queryFn: () => cal<{ after_days: number; not_confirmed: boolean; events: Array<CalEvent & { days_since: number }> }>(`/api/calendar/missing-notes?staff_id=${notesFor}`), enabled: part === 'notes' });
+  const [program, setProgram] = useState<string | null>(null);
+  const [site, setSite] = useState<string | null>(null);
+  const requests = useQuery({ queryKey: ['cal', 'requests'], queryFn: () => cal<{ time_off: Array<CalEvent & { affected?: CalEvent[] }> }>('/api/calendar/requests'), refetchInterval: 60_000, enabled: part === 'requests' });
+  const notes = useQuery({ queryKey: ['cal', 'missing-notes', notesFor, program, site], queryFn: () => cal<{ after_days: number; not_confirmed: boolean; events: Array<CalEvent & { days_since: number }> }>(`/api/calendar/missing-notes?staff_id=${notesFor}${program ? `&program_id=${program}` : ''}${site ? `&site_id=${site}` : ''}`), enabled: part === 'notes' });
 
   const outside = useQuery({ queryKey: ['cal', 'outside-changes'], queryFn: () => act<{ changes: OutsideChange[] }>('list_outside_calendar_changes', {}), refetchInterval: 60_000, enabled: part === 'requests' });
+  const asked = useAppointmentRequests(part === 'requests');
   const [accepting, setAccepting] = useState<OutsideChange | null>(null);
   const [params, setParams] = useSearchParams();
   const answer = async (c: OutsideChange, input: Record<string, unknown>, done: string) => {
@@ -59,19 +61,6 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
     if (result?.affected?.length) void message.warning(`${result.affected.length} ${result.affected.length === 1 ? 'appointment overlaps' : 'appointments overlap'} this time off. Reassign ${result.affected.length === 1 ? 'it' : 'them'} in the By staff view.`);
     void requests.refetch();
   };
-
-  const bookingTab = requests.isPending ? <Skeleton active /> : requests.error ? <Alert type="error" showIcon title={errorText(requests.error)} /> : requests.data!.booking_requests.length === 0 ? <Empty description="No booking requests" /> : (
-    <div className="ss-list ss-list-embedded"><DataTable opens={{ run: (e) => host.showEvent(e) }}
-      rowKey="instance_id" dataSource={requests.data!.booking_requests} pagination={false} scroll={{ x: 760 }}
-      columns={phoneCells<CalEvent>([
-        { title: 'Requested time', key: 't', render: (_, e: CalEvent) => <EventTime event={e} tz={tz} format={format} withDate /> },
-        { title: 'Member', key: 'w', render: (_, e: CalEvent) => <button type="button" className="calf-linklike" onClick={() => host.showEvent(e)}><EventWho event={e} link={false} /></button> },
-        { title: 'Staff', key: 's', render: (_, e: CalEvent) => e._labels?.staff_id ?? '' },
-        { title: 'Booked', key: 'b', render: (_, e: CalEvent) => (e.created_at ? shortDate(dayOf(e.created_at, tz)) : '') },
-        { title: '', key: 'a', width: 200, render: (_, e: CalEvent) => <RowActions event={e} get={get} label={e.title} /> },
-      ])}
-    /></div>
-  );
 
   const timeOffTab = requests.isPending ? <Skeleton active /> : requests.data!.time_off.length === 0 ? <Empty description="No time off requests" /> : (
     <List
@@ -95,6 +84,8 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
     <>
       <Space wrap className="ss-gap-bottom">
         <Select value={notesFor} onChange={setNotesFor} className="calf-staff-select" aria-label="Whose appointments" options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler ? [{ value: 'all', label: 'All' }] : []), ...(boot?.me.is_scheduler ? (boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name })) : [])]} />
+        <span className="calf-staff-select"><RecordSelect object="program" value={program} onChange={(v: never) => setProgram(v)} placeholder="Any program" ariaLabel="Program" /></span>
+        {(boot?.sites ?? []).length > 0 && <Select allowClear className="calf-staff-select" placeholder="Any site" aria-label="Site" value={site ?? undefined} onChange={(v) => setSite(v ?? null)} options={boot!.sites.map((x) => ({ value: x.id, label: x.name }))} />}
         {notes.data && <Typography.Text type="secondary">Completed more than {notes.data.after_days} {notes.data.after_days === 1 ? 'day' : 'days'} ago · No signed note{notes.data.not_confirmed ? ' · Proposed default, not confirmed' : ''}</Typography.Text>}
       </Space>
       {notes.isPending ? <Skeleton active /> : notes.error ? <Alert type="error" showIcon title={errorText(notes.error)} /> : notes.data!.events.length === 0 ? <Empty description="No appointments without notes" /> : (
@@ -126,11 +117,11 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
     /></div>
   );
 
-  if (part === 'notes') return <section className="cl-stack" aria-label="Completed visits without a note">{notesTab}{reschedule.dialog}</section>;
+  if (part === 'notes') return <section className="cl-stack" aria-label="Completed visits without a note">{notesTab}</section>;
   return (
     <>
       <Tabs size="small" activeKey={['booking', 'timeoff', 'outside'].includes(params.get('list') ?? '') ? params.get('list')! : 'booking'} onChange={(key) => setParams((p) => { p.set('list', key); return p; }, { replace: true })} items={[
-        { key: 'booking', label: <Badge count={requests.data?.booking_requests.length ?? 0} offset={[10, 0]} size="small">Booking requests</Badge>, children: bookingTab },
+        { key: 'booking', label: <Badge count={asked.data?.requests.filter((r) => !r.proposed).length ?? 0} offset={[10, 0]} size="small">Appointment requests</Badge>, children: <AppointmentRequests /> },
         { key: 'timeoff', label: <Badge count={requests.data?.time_off.length ?? 0} offset={[10, 0]} size="small">Time off requests</Badge>, children: timeOffTab },
         { key: 'outside', label: <Badge count={outside.data?.changes.length ?? 0} offset={[10, 0]} size="small">Changed outside</Badge>, children: outsideTab },
       ]} />
@@ -139,7 +130,6 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
         <Input.TextArea placeholder="Reason (shown to the staff member)" value={declineNote} onChange={(e) => setDeclineNote(e.target.value)} autoSize={{ minRows: 2, maxRows: 4 }} maxLength={400} aria-label="Reason" />
       </Modal>
       {accepting && <AcceptOutside change={accepting} onClose={() => setAccepting(null)} onAccept={(input) => { const c = accepting; setAccepting(null); void answer(c, { accept: true, ...input }, c.kind === 'moved' ? 'Appointment moved' : 'Appointment cancelled'); }} />}
-      {reschedule.dialog}
     </>
   );
 }

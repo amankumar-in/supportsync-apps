@@ -148,7 +148,7 @@ defineObject({
     num('units', 'Units', { required: true, min: 0 }), text('unit_rule_used', 'Unit rule used', { readOnly: true }), pick('place_of_service', 'Place of service', 'place_of_service'),
     text('diagnosis_1', 'Diagnosis 1', { format: 'icd10' }), text('diagnosis_2', 'Diagnosis 2', { format: 'icd10' }), text('diagnosis_3', 'Diagnosis 3', { format: 'icd10' }), text('diagnosis_4', 'Diagnosis 4', { format: 'icd10' }),
     user('rendering_user_id', 'Rendering staff'), pick('staff_classification', 'Staff classification', 'staff_classification'), text('rendering_npi', 'Rendering NPI', { format: 'npi' }),
-    user('supervising_user_id', 'Supervising provider'), text('monthly_key', 'Monthly service', { readOnly: true, maxLength: 40 }),
+    user('supervising_user_id', 'Supervising provider'), ref('referring_provider_id', 'Referring provider', 'contact'), ref('calendar_event_id', 'Appointment', 'calendar_event', { readOnly: true }), text('charge_label', 'Description', { readOnly: true, maxLength: 120 }), text('monthly_key', 'Monthly service', { readOnly: true, maxLength: 40 }),
     bool('self_pay', 'Self-pay', { readOnly: true }), pick('financial_class', 'Financial class', 'financial_class', { readOnly: true }), money('copay_due', 'Copay', { readOnly: true }),
     money('charge', 'Charge'), pick('charge_source', 'Charge source', 'charge_source', { readOnly: true }), money('expected', 'Expected payment'), money('paid', 'Paid', { readOnly: true, default: 0 }), money('adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true }),
     pick('status', 'Status', 'line_status', { default: 'ready', required: true }), pick('hold_reason', 'Hold reason', 'hold_reason', { visibleWhen: { field: 'status', in: ['held'] } }), text('hold_detail', 'Hold detail'),
@@ -162,7 +162,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Charge', columns: 3, fields: ['number', 'member_id', 'episode_id', 'note_id', 'outreach_attempt_id', 'program_id', 'status', 'hold_reason', 'hold_detail', 'service_date', 'minutes', 'place_of_service'] },
     { key: 'coding', label: 'Coding', columns: 4, fields: ['service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'unit_rule_used', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4'] },
-    { key: 'who', label: 'Payer and provider', columns: 3, fields: ['payer_id', 'coverage_id', 'contract_id', 'rate_id', 'authorization_id', 'rendering_user_id', 'staff_classification', 'rendering_npi'] },
+    { key: 'who', label: 'Payer and provider', columns: 3, fields: ['payer_id', 'coverage_id', 'contract_id', 'rate_id', 'authorization_id', 'rendering_user_id', 'staff_classification', 'rendering_npi', 'referring_provider_id'] },
     { key: 'money', label: 'Amounts', columns: 3, fields: ['charge', 'expected', 'allowed', 'paid', 'adjusted', 'patient_responsibility', 'written_off', 'balance', 'result', 'claim_id', 'filing_deadline'] },
     { key: 'checks', label: 'Checks', columns: 3, collapsed: true, fields: ['check_status', 'hold_reasons', 'is_outreach', 'telehealth', 'contact_method', 'start_time', 'end_time', 'encounter_only', 'auth_counted', 'non_billable_reason', 'voided_at', 'void_reason'] },
   ],

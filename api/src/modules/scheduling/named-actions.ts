@@ -7,6 +7,9 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { invalidateAgencySetup } from '../../platform/engine.js';
 import './day-route.js';
+import './front-desk.js';
+import './group-roll.js';
+import './requests.js';
 import './reminder-run.js';
 import { createEvent } from './actions.js';
 import { getEvent, nextAvailable, searchEvents } from './queries.js';
@@ -177,7 +180,8 @@ defineAction({
     site_id: z.uuid().optional().describe('The site.'), room_id: z.uuid().optional().describe('The room.'), title: z.string().trim().max(200).optional().describe('A title, when it should differ from the appointment type.'),
     description: z.string().max(5000).optional().describe('Notes for staff.'), rrule: z.string().max(500).optional().describe('How it repeats, as an RFC 5545 rule such as FREQ=WEEKLY;COUNT=6.'),
     skip_dates: z.array(z.string().max(20)).max(400).optional().describe('Dates to leave out of the series, by the occurrence key given in the warnings.'),
+    recall_id: z.uuid().optional().describe('The recall this visit answers; it closes with the booking.'),
     notify_member: z.boolean().default(false).describe('Text or email the member about the booking, when they agreed to it.'), override_reason: z.string().trim().max(500).optional().describe('Why it is booked in spite of the warnings.'),
   }),
-  run: (ctx, { skip_dates, notify_member, override_reason, ...event }) => createEvent(ctx, { ...event, kind: 'appointment' }, { notify: notify_member, override_reason: override_reason ?? null, skip_occurrences: skip_dates }),
+  run: (ctx, { skip_dates, notify_member, override_reason, recall_id, ...event }) => createEvent(ctx, { ...event, kind: 'appointment' }, { recall_id, notify: notify_member, override_reason: override_reason ?? null, skip_occurrences: skip_dates }),
 });

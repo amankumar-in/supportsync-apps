@@ -7,6 +7,7 @@ import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
 import { inPipeline } from '../lib/pipeline';
 import type { FieldDef, Filter } from '../lib/types';
+import { ListInput } from './ListInput';
 import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
 
 interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean }
@@ -119,6 +120,7 @@ function BooleanInput({ value, onChange, id, disabled }: InputProps<boolean>) {
 /** The right input for a field. Works as the child of an Ant Design Form.Item. */
 export function FieldInput({ field, initialLabel, pipeline, ...props }: InputProps & { field: FieldDef; initialLabel?: string; pipeline?: string | null }) {
   const p = props as InputProps<never>;
+  if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
   switch (field.type) {
     case 'textarea':
     case 'richtext':

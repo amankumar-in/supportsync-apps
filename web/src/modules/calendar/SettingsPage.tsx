@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Form, Input, List, Menu, Modal, Radio, Select, Space, Tag, Typography, Upload } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
+import { StatusRules } from './settings/StatusRules';
 import { useMeta } from '../../lib/meta';
 import { cal, useBootstrap, useCalContext, useSaveSettings } from './api';
 import { ColorSwatches, RemindersEditor, StaffSelect, ZoneSelect, CalPage, ColorDot } from './shared';
@@ -368,9 +369,12 @@ function AddCalendars({ onCreated }: { onCreated: (id: string) => void }) {
 function AgencyRules() {
   const { picklist } = useMeta();
   const track = useTrack();
-  const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'agency-settings'], queryFn: () => cal<AgencySchedulingSettings & { merge_fields: string[]; lists: string[] }>('/api/calendar/settings/agency') });
+  const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'agency-settings'], queryFn: async () => { const { settings, ...rest } = await cal<{ settings: AgencySchedulingSettings; merge_fields: string[]; lists: string[] }>('/api/calendar/settings/agency'); return { ...settings, ...rest }; } });
   const save = async (patch: Partial<AgencySchedulingSettings>) => { await track(cal('/api/calendar/settings/agency', { method: 'PUT', json: patch })); void refetch(); };
   const [lang, setLang] = useState('en');
+  // The count and the days are one rule: saved when both are there, or both empty.
+  const [missedDraft, setMissedDraft] = useState<{ count: number | null; days: number | null } | null>(null);
+  const saveMissed = (next: { count: number | null; days: number | null }) => { setMissedDraft(next); if (Boolean(next.count) === Boolean(next.days)) void save({ missed_alert_count: next.count, missed_alert_days: next.days }).then(() => setMissedDraft(null)); };
   const languages = useMemo(() => Object.keys(data?.reminder_templates ?? {}), [data]);
   if (isPending) return <Loading />;
   if (error) return <Failed error={error} retry={() => void refetch()} />;
@@ -386,6 +390,12 @@ function AgencyRules() {
         <Row label={<span>Late cancellation window {unconfirmed('late_cancel_hours')}</span>} htmlFor="ag-late"><SaveOnBlurNumber id="ag-late" value={d.late_cancel_hours} min={0} max={168} suffix="hours" onSave={(v) => void save({ late_cancel_hours: v ?? 24 })} /></Row>
         <SwitchRow label="Create a follow-up task after a no-show" checked={d.follow_up_task_on_no_show} onChange={(on) => void save({ follow_up_task_on_no_show: on })} />
         <SwitchRow label="Create a follow-up task after a late cancel" checked={d.follow_up_task_on_late_cancel} onChange={(on) => void save({ follow_up_task_on_late_cancel: on })} />
+        <Row label="Alert after missed appointments" help="Creates one review task. No-shows and late cancellations count." top>
+          <Space wrap><SaveOnBlurNumber label="Missed appointments" allowEmpty value={missedDraft?.count ?? d.missed_alert_count} min={1} max={50} suffix="missed" onSave={(v) => saveMissed({ count: v, days: missedDraft?.days ?? d.missed_alert_days ?? null })} /><span>in</span><SaveOnBlurNumber label="Days" allowEmpty value={missedDraft?.days ?? d.missed_alert_days} min={1} max={730} suffix="days" onSave={(v) => saveMissed({ count: missedDraft?.count ?? d.missed_alert_count ?? null, days: v })} /></Space>
+        </Row>
+        <Row label="No-show fee" help="Never charged to a Medi-Cal member. Staff charge it from the appointment." htmlFor="ag-nsfee"><SaveOnBlurNumber id="ag-nsfee" allowEmpty value={d.no_show_fee} min={0} max={1000} suffix="USD" onSave={(v) => void save({ no_show_fee: v })} /></Row>
+        <Row label="Late cancellation fee" htmlFor="ag-lcfee"><SaveOnBlurNumber id="ag-lcfee" allowEmpty value={d.late_cancel_fee} min={0} max={1000} suffix="USD" onSave={(v) => void save({ late_cancel_fee: v })} /></Row>
+        <SwitchRow label="Require a signature or identity check for group sessions" help="A participant’s charge is held until one is recorded." checked={d.participation_evidence_required === true} onChange={(on) => void save({ participation_evidence_required: on })} />
         <Row label={<span>Notes overdue after {unconfirmed('missing_note_days')}</span>} htmlFor="ag-notes"><SaveOnBlurNumber id="ag-notes" value={d.missing_note_days} min={0} max={60} suffix="days" onSave={(v) => void save({ missing_note_days: v ?? 3 })} /></Row>
         <SwitchRow label="Require supervisor approval for time off" checked={d.time_off_needs_approval} onChange={(on) => void save({ time_off_needs_approval: on })} />
         <SwitchRow label="Allow notes without an appointment" checked={d.note_without_appointment !== false} onChange={(on) => void save({ note_without_appointment: on })} />
@@ -403,6 +413,7 @@ function AgencyRules() {
         <Row label="Agreement on record" help="Required before you can turn on the switch below." htmlFor="ag-outside" top stack><SaveOnBlurInput id="ag-outside" placeholder="Business associate agreement and date" maxLength={500} value={outside.agreement} onSave={(text) => void save({ outside_detail: { allowed: outside.allowed && Boolean(text.trim()), agreement: text.trim() || null } } as never)} /></Row>
         <SwitchRow label="Allow titles and details outside" help={outside.allowed && outside.by ? `Turned on · ${outside.by}${outside.at ? ` · ${new Date(outside.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}` : 'Changes are written to the audit log.'} checked={outside.allowed} disabled={!outside.agreement} onChange={(on) => void save({ outside_detail: { allowed: on, agreement: outside.agreement } } as never)} />
       </Section>
+      <StatusRules settings={d} save={save} />
       <Section title="Maps">
         <SwitchRow label="Allow links to Google Maps" help="A link sends the address to Google when someone opens it." checked={d.map_links === true} onChange={(on) => void save({ map_links: on })} />
       </Section>

@@ -115,7 +115,7 @@ export async function memberAccount(ctx: Ctx, memberId: string) {
     const paidByMember = round2(paid.find((p) => p.service_line_id === l.id)?.total ?? 0);
     const why = await whyNotMemberBillable(ctx, { memberId, date: String(isoDate(l.service_date)), payerId: (l.payer_id as string) ?? null, programId: (l.program_id as string) ?? null, financialClass: l.self_pay ? ((l.financial_class as FinancialClass) ?? 'self_pay') : null });
     const age = Math.max(0, daysBetween(String(isoDate(l.service_date)), day));
-    owed.push({ id: l.id, number: String(l.number), service_date: String(isoDate(l.service_date)), code: (l.service_code as string) ?? null, charge: n(l.charge), share, paid_by_member: paidByMember, owes: why ? 0 : round2(share - paidByMember), self_pay: Boolean(l.self_pay), financial_class: (l.financial_class as string) ?? null, age_days: age, bucket: bucketOf(age), blocked: why?.message ?? null });
+    owed.push({ id: l.id, number: String(l.number), service_date: String(isoDate(l.service_date)), code: (l.service_code as string) ?? (l.charge_label as string) ?? null, charge: n(l.charge), share, paid_by_member: paidByMember, owes: why ? 0 : round2(share - paidByMember), self_pay: Boolean(l.self_pay), financial_class: (l.financial_class as string) ?? null, age_days: age, bucket: bucketOf(age), blocked: why?.message ?? null });
   }
   const open = owed.filter((l) => l.owes > 0.005);
   const aging = Object.fromEntries(AGING_BUCKETS.map((b) => [b, round2(open.filter((l) => l.bucket === b).reduce((s, l) => s + l.owes, 0))])) as Record<AgingBucket, number>;

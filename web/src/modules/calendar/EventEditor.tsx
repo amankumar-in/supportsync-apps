@@ -1,7 +1,7 @@
 // The full editor for a calendar entry, with a "Find a time" tab. Everything typed in the quick box
 // is carried over. Closing with unsaved changes asks first; a failed save keeps the editor open with
 // everything still filled in. Ctrl+S (Cmd+S on a Mac) saves.
-import { BellOutlined, CalendarOutlined, ClockCircleOutlined, EnvironmentOutlined, ExclamationCircleOutlined, FileTextOutlined, GlobalOutlined, LockOutlined, PlusOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, CloseOutlined } from '@ant-design/icons';
+import { BellOutlined, DollarOutlined, CalendarOutlined, ClockCircleOutlined, EnvironmentOutlined, ExclamationCircleOutlined, FileTextOutlined, GlobalOutlined, LockOutlined, PlusOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, CloseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Collapse, Drawer, Empty, Form, Grid, Input, InputNumber, List, Modal, Radio, Segmented, Select, Skeleton, Space, Switch, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -12,6 +12,7 @@ import { calendarApi, errorText, fetchEvent, useCalContext, useFreeBusy } from '
 import { cv, cx } from './dyncss';
 import type { EditorTarget } from './host';
 import { buildRule, describe, parseRule, presets, BYDAY, type Rule } from './recurrence';
+import { BILLING_FIELDS, EditorFields, missingField, useEditorFields } from './EditorFields';
 import { caseDefaults } from './caseDefaults';
 import { confirmPast, whenLabel } from './past';
 import { ColorSwatches, DayPicker, RecordSelect, RemindersEditor, StaffAvatar, StaffSelect, TimeSelect, ZoneSelect } from './shared';
@@ -35,6 +36,8 @@ interface Values {
   color: string | null; visibility: 'default' | 'public' | 'private'; show_as: 'busy' | 'free';
   reminders: Reminder[]; use_default_reminders: boolean; description: string;
   auto_decline: boolean; out_of_office_message: string; time_off_type: string | null;
+  /** Billing fields and the agency's own fields, by field key. A field that was never set is left for the server to fill in. */
+  more: Record<string, unknown>;
 }
 
 const asKind = (k: unknown): Kind => (['appointment', 'event', 'out_of_office', 'focus_time', 'blocked'].includes(String(k)) ? (k as Kind) : 'event');
@@ -66,7 +69,7 @@ function fromEvent(raw: Record<string, any>, tz: string, myCalendar: string | nu
     attendees: ((e.attendees as Attendee[] | null) ?? []), guest_permissions: { modify: false, invite: true, see_guests: true, ...((e.guest_permissions as object) ?? {}) },
     color: (e.color as string | null) ?? null, visibility: ((e.visibility as Values['visibility']) ?? 'default'), show_as: ((e.show_as as Values['show_as']) ?? (e.kind === 'out_of_office' ? 'busy' : 'busy')),
     reminders: (e.reminders as Reminder[] | null) ?? [], use_default_reminders: e.use_default_reminders !== false && !((e.reminders as Reminder[] | null)?.length),
-    description: String(e.description ?? ''), auto_decline: e.auto_decline !== false && e.kind === 'out_of_office', out_of_office_message: String(e.out_of_office_message ?? ''), time_off_type: (e.time_off_type as string | null) ?? null,
+    description: String(e.description ?? ''), auto_decline: e.auto_decline !== false && e.kind === 'out_of_office', out_of_office_message: String(e.out_of_office_message ?? ''), time_off_type: (e.time_off_type as string | null) ?? null, more: Object.fromEntries(Object.entries(e).filter(([k, x]) => (BILLING_FIELDS.includes(k) || k.startsWith('c_')) && x !== null && x !== undefined)),
   };
 }
 
@@ -105,6 +108,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
   const { picklist, can } = useMeta();
   const actions = useCalActions();
   const { modal } = App.useApp();
+  const fields = useEditorFields();
   const screens = Grid.useBreakpoint();
   const [v, setV] = useState<Values>(initial);
   const [tab, setTab] = useState<'details' | 'find'>(startTab);
@@ -156,6 +160,8 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
       authorization_id: v.authorization_id, interpreter_needed: v.interpreter_needed, language: v.language || null, transportation_needed: v.transportation_needed,
       is_group: v.is_group, capacity: v.is_group ? v.capacity : null, cap_to_authorization: v.rrule && v.authorization_id ? v.cap_to_authorization : undefined,
     });
+    if (isAppt) Object.assign(p, v.more);
+    else Object.assign(p, Object.fromEntries(Object.entries(v.more).filter(([k]) => !BILLING_FIELDS.includes(k))));
     if (v.kind === 'out_of_office') Object.assign(p, { auto_decline: v.auto_decline, out_of_office_message: v.out_of_office_message || null, time_off_type: v.time_off_type });
     return p;
   }, [v, isAppt, type, tz, startAt, endAt]);
@@ -179,6 +185,8 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
     if (backwards) { setError('End must be after start.'); return; }
     if (v.kind === 'event' && !v.title.trim()) { setError('Title is required.'); titleRef.current?.focus(); return; }
     if (isAppt && !v.member_id && !v.is_group) { setError('Member is required for an appointment. Use Event for a meeting without a member.'); return; }
+    const empty = missingField([...(isAppt ? fields.billing : []), ...fields.custom], v.more);
+    if (empty) { setTab('details'); setError(`${empty.label} is required.`); window.setTimeout(() => document.getElementById(`ev-${empty.key}`)?.scrollIntoView({ block: 'center' }), 50); return; }
     // A new appointment in the past, or one moved into the past, is usually a wrong date. Ask once; late entries are still allowed.
     const movedIntoPast = isAppt && !v.all_day && startAt.getTime() < Date.now() && (!event || new Date(String(event.start_at)).getTime() !== startAt.getTime());
     if (movedIntoPast && !(await confirmPast(modal, whenLabel(startAt, shownTz, format)))) return;
@@ -284,7 +292,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
           <Field icon={<UserOutlined />} label="Member">
             {canSeeMembers ? (
               <>
-                <RecordSelect object="member" value={v.member_id} label={v.member_id ? labels[v.member_id] : null} placeholder="Search members" onChange={(id: never) => {
+                <RecordSelect canAdd object="member" value={v.member_id} label={v.member_id ? labels[v.member_id] : null} placeholder="Search members" onChange={(id: never) => {
                   patch({ member_id: id, authorization_id: null, episode_id: null });
                   // Start from the member's case: episode, program, authorization for the date and the lead care manager.
                   if (id) void caseDefaults(id as string, v.start_day).then((d) => patch({ episode_id: d.episodeId, ...(d.programId && !v.program_id ? { program_id: d.programId } : {}), authorization_id: d.authorizationId, ...(d.careManagerId && v.staff_id === boot?.me.id && boot?.staff.some((p) => p.id === d.careManagerId) ? forStaff(d.careManagerId) : {}) })).catch(() => undefined);
@@ -323,6 +331,17 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
                 {v.is_group && <InputNumber min={1} max={500} value={v.capacity ?? undefined} onChange={(n) => set('capacity', n ?? null)} addonBefore="Capacity" aria-label="Capacity" />}
               </Space>
             )}
+          </Field>
+        )}
+
+        {isAppt && fields.billing.length > 0 && (
+          <Field icon={<DollarOutlined />} label="Billing">
+            <Collapse ghost size="small" className="cal-editor-collapse" defaultActiveKey={fields.billing.some((f) => f.required) ? ['billing'] : []} items={[{ key: 'billing', forceRender: true, label: 'Payer, code and copay', children: <EditorFields fields={fields.billing.filter((f) => !(f.key === 'copay' && v.more.self_pay))} values={v.more} labels={event?._labels as Record<string, unknown> | undefined} onChange={(key, value) => set('more', { ...v.more, [key]: value, ...(key === 'self_pay' && value ? { copay: null } : {}) })} /> }]} />
+          </Field>
+        )}
+        {fields.custom.length > 0 && (
+          <Field icon={<FileTextOutlined />} label="More details">
+            <EditorFields fields={fields.custom} values={v.more} labels={event?._labels as Record<string, unknown> | undefined} onChange={(key, value) => set('more', { ...v.more, [key]: value })} />
           </Field>
         )}
 

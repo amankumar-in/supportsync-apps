@@ -14,9 +14,12 @@ import { getObject } from '../../platform/registry.js';
 import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { matchWaitlist, type ConflictWarning, type WaitlistMatch } from './availability.js';
 import { normalizeAttendees, normalizeEvent, occurrenceKeyPattern, type Attendee, type RosterEntry } from './event-rules.js';
-import { asInstance, conflictsFor, expandRows, findOccurrence, loadEventRow, loadRows, overrideKey, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
+import { asInstance, conflictsFor, expandRows, findOccurrence, loadEventRow, loadRows, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
 import { emailGuests, eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
 import { capRule, expand, RecurrenceError, splitRule } from './rrule.js';
+import { closeRecallsFor, reopenRecallsFor } from './front-desk.js';
+import { releaseMakeups } from './group-roll.js';
+import { afterMissedVisit, assertVisitBilling, payersOn } from './visit-rules.js';
 import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, timeOf, toLocal } from './tz.js';
 
 export class ScheduleConflict extends Error {
@@ -41,14 +44,18 @@ export interface WriteOptions {
   notify?: boolean;
   notify_note?: string | null;
   check_conflicts?: boolean;
+  /** Links only the server sets: the request a booking answers, the session a make-up replaces. */
+  /** The recall this visit answers; without it, an open recall of the same type closes. */
+  recall_id?: string | null;
+  links?: { request_id?: string; makeup_for_id?: string };
 }
 
 // Fields only the server sets. Anything a client sends for them is ignored.
-const SERVER_FIELDS = ['series_until', 'split_from_id', 'confirm_token', 'ics_uid', 'sequence', 'external_source', 'external_id', 'external_etag', 'telehealth_room', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at',
+const SERVER_FIELDS = ['cancelled_by_party', 'agency_status', 'request_id', 'proposed_at', 'proposed_by', 'decline_reason', 'makeup_for_id', 'roll_call_at', 'roll_call_by', 'series_until', 'split_from_id', 'confirm_token', 'ics_uid', 'sequence', 'external_source', 'external_id', 'external_etag', 'telehealth_room', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at',
   'note_id', 'cancelled_by', 'cancelled_at', 'late_cancel', 'rescheduled_from_id', 'rescheduled_to_id', 'approved_by', 'booking_page_id', 'booked_online', 'conflict_override_by', 'conflict_override_reason',
   'confirmation_requested_at', 'confirmed_at', 'confirmed_via', 'series_id', 'original_start', 'exdates', 'id', 'agency_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'deleted_at'];
 // Not carried over when an entry is copied (duplicate, reschedule, one changed occurrence, split series).
-const COPY_EXCLUDE = new Set(['rrule', 'exdates', 'series_id', 'original_start', 'series_until', 'split_from_id', 'ics_uid', 'confirm_token', 'sequence', 'external_source', 'external_id', 'external_etag',
+const COPY_EXCLUDE = new Set(['cancelled_by_party', 'agency_status', 'request_id', 'proposed_at', 'proposed_by', 'decline_reason', 'makeup_for_id', 'roll_call_at', 'roll_call_by', 'rrule', 'exdates', 'series_id', 'original_start', 'series_until', 'split_from_id', 'ics_uid', 'confirm_token', 'sequence', 'external_source', 'external_id', 'external_etag',
   'note_id', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at', 'cancel_reason', 'cancel_note', 'cancelled_by', 'cancelled_at', 'late_cancel', 'no_show_reason', 'rescheduled_from_id', 'rescheduled_to_id',
   'reschedule_reason', 'rescheduled_by', 'confirmation_status', 'confirmation_requested_at', 'confirmed_at', 'confirmed_via', 'conflict_override_reason', 'conflict_override_by', 'number', 'booking_answers']);
 const TIME_FIELDS = ['start_at', 'end_at', 'all_day', 'start_date', 'end_date', 'time_zone', 'end_time_zone', 'rrule'];
@@ -123,6 +130,7 @@ export async function undoAction(ctx: Ctx, undoId: string): Promise<{ summary: s
     await query(`update ${TABLE} set updated_at = $3, updated_by = $4, deleted_at = $5, owner_id = $6, custom = $${params.length}, ${sets.join(', ')} where id = $1 and agency_id = $2`, params);
   }
   await query(`update calendar_undo set used_at = $2 where id = $1`, [entry.id, at]);
+  for (const op of entry.ops) if (op.before === null) await reopenRecallsFor(ctx, op.id);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'calendar_event', recordId: entry.ops[0]?.id ?? null, summary: `Undid: ${entry.summary}`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { summary: entry.summary, event_ids: entry.ops.map((o) => o.id) };
 }
@@ -230,7 +238,7 @@ async function applyAutoDecline(ctx: Ctx, attendees: Attendee[], start: Date, en
 
 export async function createEvent(ctx: Ctx, input: Record<string, unknown>, options: WriteOptions = {}): Promise<ActionResult> {
   if (!ctx.can('calendar_event.create')) throw forbidden('Your role does not allow you to add calendar entries.');
-  const data = clean(input);
+  const data: Record<string, unknown> = { ...clean(input), ...options.links };
   const kind = String(data.kind ?? 'appointment');
   data.kind = kind;
   // A visit booked on a case belongs to the case's program, so nobody picks it again.
@@ -238,13 +246,10 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
     const [episode] = await query<{ program_id: string | null }>(`select program_id from o_episode where id = $1 and agency_id = $2 and deleted_at is null`, [data.episode_id, ctx.agency.id]);
     if (episode?.program_id) data.program_id = episode.program_id;
   }
-  // The visit is tied to the member's health plan on that day (their first active coverage), for billing and for hours kept for a plan.
+  // The visit is tied to the member's health plan on that day (their active coverage, by rank), for billing and for hours kept for a plan.
   if (kind === 'appointment' && typeof data.member_id === 'string' && !data.payer_id && data.start_at) {
-    const day = dayIn(ctx.agency.timezone, new Date(String(data.start_at)));
-    const [coverage] = await query<{ payer_id: string | null }>(
-      `select c.payer_id from o_coverage c where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and c.payer_id is not null
-          and (c.effective_date is null or c.effective_date <= $3::date) and (c.end_date is null or c.end_date >= $3::date) order by c.rank nulls last, c.created_at limit 1`, [ctx.agency.id, data.member_id, day]);
-    if (coverage?.payer_id) data.payer_id = coverage.payer_id;
+    const payers = await payersOn(ctx, data.member_id, dayIn(ctx.agency.timezone, new Date(String(data.start_at))));
+    if (data.self_pay !== true) for (const [i, key] of ['payer_id', 'payer_2_id', 'payer_3_id'].entries()) if (data[key] === undefined && payers[i]) data[key] = payers[i];
   }
   // An appointment is a visit with a member: it leads to a note and a claim. Group sessions list their
   // members on the roster; online bookings start from a lead until the person becomes a member.
@@ -313,6 +318,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   delete data.cap_to_authorization;
 
   const probe = merged(ctx, null, data).row;
+  await assertVisitBilling(ctx, probe);
   if (data.attendees !== undefined) data.attendees = await applyAutoDecline(ctx, normalizeAttendees(data.attendees), probe.start_at, probe.end_at);
   const warnings = options.check_conflicts === false ? [] : await conflictsFor(ctx, candidatesOf(ctx, probe));
   enforceWarnings(ctx, warnings, options);
@@ -324,6 +330,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   const row = (await loadEventRow(ctx.agency.id, saved.id))!;
   await tellOthers(ctx, row, 'invited', options, `${ctx.user.name} added "${row.title}" to your calendar`);
   const extra: Record<string, unknown> = { warnings };
+  if (row.kind === 'appointment' && row.status !== 'requested') await closeRecallsFor(ctx, row, options.recall_id);
   const made = await bookingTasks(ctx, row, type);
   if (made.length) extra.tasks = made;
   if (row.kind === 'out_of_office') extra.affected = await affectedAppointments(ctx, row);
@@ -530,6 +537,7 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
   delete patch.cap_to_authorization;
   const t = await target(ctx, id, options.occurrence);
   await assertCanEdit(ctx, t.row);
+  if (['self_pay', 'copay', 'payer_id', 'payer_2_id', 'payer_3_id', 'member_id', 'start_at', 'program_id'].some((k) => k in patch)) await assertVisitBilling(ctx, merged(ctx, t.row, patch).row);
   // Once an appointment has reached a locked status it is not moved or given to someone else; its status is changed first.
   if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status)) && movesIt(t.row, patch)) throw badRequest(`This appointment is ${String(t.row.status).replace(/_/g, ' ')}. Change its status before moving it or giving it to someone else.`);
   const undo = new UndoLog(ctx);
@@ -655,6 +663,15 @@ const FLOW: Record<string, { from: string[]; to: string; label: string }> = {
   no_show: { from: ['scheduled', 'confirmed'], to: 'no_show', label: 'Marked as no-show' },
   reopen: { from: ['confirmed', 'checked_in', 'in_session', 'completed', 'no_show', 'cancelled_by_member', 'cancelled_by_agency'], to: 'scheduled', label: 'Reopened' },
 };
+/** The statuses a step may start from: the product's, or fewer when the agency says so. */
+export function stepsFrom(ctx: Ctx, action: string): string[] {
+  const own = schedulingSettings(ctx.agency).status_rules[action];
+  const all = FLOW[action]?.from ?? [];
+  return Array.isArray(own) ? all.filter((s) => own.includes(s)) : all;
+}
+/** The step that leads to a status, for an agency status standing on it. */
+export const stepTo = (status: string) => Object.keys(FLOW).find((k) => FLOW[k]!.to === status && k !== 'approve') ?? null;
+export const STATUS_FLOW = Object.fromEntries(Object.entries(FLOW).map(([k, v]) => [k, v.from]));
 export type StatusAction = keyof typeof FLOW;
 export const STATUS_ACTIONS = Object.keys(FLOW);
 
@@ -666,40 +683,49 @@ async function followUpTask(ctx: Ctx, row: EventRow, subject: string): Promise<s
   } catch (error) { console.error('Could not create the follow-up task', error); return null; }
 }
 
-export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null } = {}): Promise<ActionResult> {
+export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null; agency_status?: string | null } = {}): Promise<ActionResult> {
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
-  const step = FLOW[action];
-  if (!step) throw badRequest('Unknown status change.');
+  // The agency's own status on the same fixed one: only the label moves.
+  const step = action === 'agency_status' ? null : FLOW[action];
+  if (!step && action !== 'agency_status') throw badRequest('Unknown status change.');
   const undo = new UndoLog(ctx);
   const row = await single(ctx, id, input.occurrence, undo);
   await assertCanEdit(ctx, row);
   if (row.kind !== 'appointment') throw badRequest('Only appointments have a status.');
-  if (!step.from.includes(row.status)) throw conflict(row.status === step.to ? 'This appointment already has that status.' : `An appointment that is "${row.status.replace(/_/g, ' ')}" cannot be ${step.label.toLowerCase()}.`);
+  if (!step) {
+    await undo.touch(row.id);
+    await save(ctx, row.id, { agency_status: input.agency_status ?? null }, undefined, input.version && row.id === id ? input.version : null);
+    return finish(ctx, undo, `Changed the status of "${row.title}"`, [row.id]);
+  }
+  if (!stepsFrom(ctx, action).includes(row.status)) throw conflict(row.status === step.to ? 'This appointment already has that status.' : `An appointment that is "${row.status.replace(/_/g, ' ')}" cannot be ${step.label.toLowerCase()}.`);
   const at = now().toISOString();
-  const patch: Record<string, unknown> = { status: step.to };
+  const patch: Record<string, unknown> = { status: step.to, agency_status: input.agency_status ?? null };
   if (action === 'approve') patch.show_as = 'busy';
   if (action === 'confirm') Object.assign(patch, { confirmation_status: 'confirmed', confirmed_at: at, confirmed_via: 'staff' });
   if (action === 'check_in') Object.assign(patch, { checked_in_at: at, checked_in_by: ctx.user.id, board_cleared_at: null, ...(input.location_id ? { placed_location_id: input.location_id, placed_at: at, placed_by: ctx.user.id } : {}) });
   if (action === 'start') Object.assign(patch, { started_at: at, ...(row.checked_in_at ? {} : { checked_in_at: at, checked_in_by: ctx.user.id }) });
   if (action === 'complete') Object.assign(patch, { completed_at: at, ...(row.started_at ? {} : { started_at: row.start_at.toISOString() }) });
   if (action === 'no_show') patch.no_show_reason = input.reason ?? null;
-  if (action === 'reopen') Object.assign(patch, { placed_location_id: null, placed_at: null, placed_by: null, board_cleared_at: null, checked_in_at: null, checked_in_by: null, started_at: null, completed_at: null, cancel_reason: null, cancel_note: null, cancelled_at: null, cancelled_by: null, late_cancel: false, no_show_reason: null });
+  if (action === 'reopen') Object.assign(patch, { placed_location_id: null, placed_at: null, placed_by: null, board_cleared_at: null, checked_in_at: null, checked_in_by: null, started_at: null, completed_at: null, cancel_reason: null, cancel_note: null, cancelled_at: null, cancelled_by: null, cancelled_by_party: null, late_cancel: false, no_show_reason: null });
   await undo.touch(row.id);
   await save(ctx, row.id, patch, input.note ?? undefined, input.version && row.id === id ? input.version : null);
   const extra: Record<string, unknown> = {};
   if (action === 'check_in' && row.staff_id && row.staff_id !== ctx.user.id) {
     await notifyUsers(ctx.agency.id, [row.staff_id], { kind: 'arrival', title: 'Member arrived', body: `${row.title} · checked in at ${formatWhen(now(), ctx.agency.timezone).time}`, link: eventLink(row, ctx.agency.timezone) });
   }
+  if (action === 'approve') await closeRecallsFor(ctx, row);
   if (action === 'no_show') {
+    await reopenRecallsFor(ctx, row.id);
     const [type] = row.appointment_type_id ? await query<{ follow_up_on_no_show: boolean | null }>(`select follow_up_on_no_show from o_appointment_type where agency_id = $1 and id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];
     if (schedulingSettings(ctx.agency).follow_up_task_on_no_show && type?.follow_up_on_no_show !== false) extra.follow_up_task_id = await followUpTask(ctx, row, 'Follow up on a missed appointment');
+    Object.assign(extra, await afterMissedVisit(ctx, (await loadEventRow(ctx.agency.id, row.id))!, 'no_show'));
   }
   return finish(ctx, undo, `${step.label} "${row.title}"`, [row.id], extra);
 }
 
 // ---------- Cancel ----------
 
-export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string | null; note?: string | null; cancelled_by?: 'member' | 'agency'; occurrence?: string | null; scope?: 'this' | 'following' | 'all'; notify?: boolean; version?: string | null }): Promise<ActionResult> {
+export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string | null; note?: string | null; cancelled_by?: 'member' | 'staff' | 'agency'; occurrence?: string | null; scope?: 'this' | 'following' | 'all'; notify?: boolean; version?: string | null }): Promise<ActionResult> {
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
   if (!input.reason) throw badRequest('Choose a reason for the cancellation.');
   const undo = new UndoLog(ctx);
@@ -708,7 +734,7 @@ export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string
   const scope = input.scope ?? 'this';
   const at = now();
   const patch = (row: EventRow, start: Date) => ({
-    status: input.cancelled_by === 'member' ? 'cancelled_by_member' : 'cancelled_by_agency', cancel_reason: input.reason, cancel_note: input.note ?? null, cancelled_by: ctx.user.id, cancelled_at: at.toISOString(),
+    status: input.cancelled_by === 'member' ? 'cancelled_by_member' : 'cancelled_by_agency', cancel_reason: input.reason, cancel_note: input.note ?? null, cancelled_by_party: input.cancelled_by ?? 'agency', agency_status: null, cancelled_by: ctx.user.id, cancelled_at: at.toISOString(),
     late_cancel: row.kind === 'appointment' && input.cancelled_by === 'member' && start.getTime() - at.getTime() < schedulingSettings(ctx.agency).late_cancel_hours * 3_600_000 && start.getTime() > at.getTime() - 86_400_000,
   });
   let row: EventRow;
@@ -740,9 +766,12 @@ export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string
     await save(ctx, one.id, patch(one, one.start_at), input.note ?? undefined, input.version && one.id === id ? input.version : null);
     row = (await loadEventRow(ctx.agency.id, one.id))!;
   }
+  await reopenRecallsFor(ctx, row.id);
+  if (row.is_group) await releaseMakeups(ctx.agency.id, row.id, (row.roster ?? []).filter((e) => e.makeup_for && !e.attendance).map((e) => e.member_id));
   await tellOthers(ctx, row, 'cancelled', { notify: input.notify }, `${ctx.user.name} cancelled "${row.title}"`);
   const extra: Record<string, unknown> = {};
   if (row.late_cancel && schedulingSettings(ctx.agency).follow_up_task_on_late_cancel) extra.follow_up_task_id = await followUpTask(ctx, row, 'Follow up on a late cancellation');
+  if (row.late_cancel) Object.assign(extra, await afterMissedVisit(ctx, row, 'late_cancel'));
   if (row.kind === 'appointment' && !row.rrule && row.start_at > at) extra.waitlist_suggestions = await waitlistMatches(ctx, { start: row.start_at, end: row.end_at, staff_id: row.staff_id, appointment_type_id: row.appointment_type_id, site_id: row.site_id });
   return finish(ctx, undo, `Cancelled "${row.title}"`, [row.id, ...related], extra);
 }
@@ -814,19 +843,21 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   const startInstant = actual ? started! : row.start_at;
   const endInstant = actual ? completed! : row.end_at;
   const start = toLocal(startInstant, tz);
-  const [type] = row.appointment_type_id ? await query<{ note_type: string | null; service_code: string | null; place_of_service: string | null }>(`select note_type, service_code, place_of_service from o_appointment_type where agency_id = $1 and id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];
+  const [type] = row.appointment_type_id ? await query<{ note_type: string | null; service_code: string | null; place_of_service: string | null; template: string | null }>(`select t.note_type, t.service_code, t.place_of_service, f.id as template from o_appointment_type t left join o_form_definition f on f.id = t.note_template_id and f.deleted_at is null and f.category = 'note_template' and f.published_version is not null where t.agency_id = $1 and t.id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];
   // CMS place-of-service codes for where the visit happened, when the visit or its type does not say.
   const POS_BY_LOCATION: Record<string, string> = { site: '11', member_home: '12', telehealth: '10', phone: '10', community: '99', address: '99' };
   const placeOfService = row.place_of_service ?? type?.place_of_service ?? POS_BY_LOCATION[row.location_type ?? ''] ?? null;
   // "Who else took part": other staff on the visit, not the person writing the note.
   const staffNames = (await query<{ name: string }>(`select name from "user" where id = any($1::text[])`, [(row.attendees ?? []).filter((a) => a.user_id && a.rsvp !== 'no' && a.user_id !== row.staff_id && a.user_id !== ctx.user.id).map((a) => a.user_id)])).map((u) => u.name);
   // Created as the signed-in person, so their own permission to write notes applies.
-  const note = await createRecord(ctx, 'note', {
+  const written = {
     member_id: memberId, episode_id: row.episode_id, program_id: row.program_id, type: type?.note_type ?? (row.is_group ? 'group_session' : row.location_type === 'member_home' ? 'home_visit' : row.location_type === 'phone' ? 'phone_contact' : 'care_coordination'),
     service_date: localDate(startInstant, tz), start_time: timeOf(start), end_time: timeOf(toLocal(endInstant, tz)), duration_minutes: Math.max(0, Math.round((endInstant.getTime() - startInstant.getTime()) / 60000)),
     contact_method: NOTE_CONTACT[row.location_type ?? ''] ?? null, place_of_service: placeOfService, site_id: row.site_id, service_code: row.service_code ?? type?.service_code ?? null,
-    authorization_id: row.authorization_id, participants: staffNames.join(', ') || null,
-  });
+    authorization_id: row.authorization_id, ...(row.billable === false ? { billable: false } : {}), participants: staffNames.join(', ') || null,
+  };
+  // The type's note template, when it has a published one, opens with the note.
+  const note = type?.template ? await (await import('../clinical/notes.js')).createNote(ctx, { ...written, template_form_id: type.template }).then((r) => r.note) : await createRecord(ctx, 'note', written);
   await undo.touch(row.id);
   if (entry) await save(ctx, row.id, { roster: roster.map((e) => (e.member_id === memberId ? { ...e, note_id: note.id } : e)), ...(memberId === row.member_id ? { note_id: note.id } : {}) });
   else await save(ctx, row.id, { note_id: note.id });
@@ -893,6 +924,7 @@ function normalizeRoster(raw: unknown, existing: RosterEntry[], capacity: number
     const before = existing.find((e) => e.member_id === memberId);
     const status = item.status === 'waitlisted' || item.status === 'removed' ? item.status : 'enrolled';
     out.push({ member_id: memberId, status, attendance: typeof item.attendance === 'string' ? item.attendance : before?.attendance ?? null, attendance_note: typeof item.attendance_note === 'string' ? item.attendance_note.slice(0, 500) : before?.attendance_note,
+      ...(before?.evidence ? { evidence: before.evidence, evidence_at: before.evidence_at, evidence_by: before.evidence_by } : {}), ...(before?.makeup_for ? { makeup_for: before.makeup_for } : {}), ...(before?.makeup_event_id ? { makeup_event_id: before.makeup_event_id } : {}),
       note_id: before?.note_id, added_at: before?.added_at ?? now().toISOString(),
       ...(before?.invite ? { invite: before.invite, invited_at: before.invited_at, invite_token: before.invite_token, invite_message_id: before.invite_message_id, answered_at: before.answered_at, answered_how: before.answered_how } : {}) });
   }
@@ -940,7 +972,26 @@ export async function changeRoster(ctx: Ctx, id: string, input: { occurrence?: s
   }
   await undo.touch(row.id);
   await save(ctx, row.id, { roster });
+  if (input.remove?.length) await releaseMakeups(ctx.agency.id, row.id, input.remove);
   return finish(ctx, undo, `Changed the roster of "${row.title}"`, [row.id], { waitlisted: waitlisted.filter((m) => roster.find((e) => e.member_id === m)?.status === 'waitlisted'), promoted: promoted.filter((m) => !(input.add ?? []).includes(m)) });
+}
+
+/** One group session (a date of a series becomes its own row), for roll call and make-ups. */
+export async function groupSession(ctx: Ctx, instance: string): Promise<{ row: EventRow; undo: UndoLog }> {
+  if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
+  const { id, occurrence } = parseInstanceId(instance);
+  const undo = new UndoLog(ctx);
+  const [found] = await query<EventRow>(`select id, is_group from ${TABLE} where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
+  if (!found) throw notFound('Group session');
+  if (!found.is_group) throw badRequest('This is not a group session.');
+  const row = await single(ctx, id, occurrence, undo);
+  await assertCanEdit(ctx, row);
+  return { row, undo };
+}
+export async function saveGroupSession(ctx: Ctx, undo: UndoLog, row: EventRow, patch: Record<string, unknown>, summary: string, version?: string | null): Promise<ActionResult> {
+  await undo.touch(row.id);
+  await save(ctx, row.id, patch, undefined, version);
+  return finish(ctx, undo, summary, [row.id]);
 }
 
 // ---------- Bulk reassignment when someone is out ----------

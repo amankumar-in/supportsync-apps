@@ -21,16 +21,16 @@ type StaffedSlot = Slot & { staff: string[] };
 /** What the visit is held as, for each way it can happen. */
 const PLACE: Record<string, string> = { in_person: 'site', video: 'telehealth', phone: 'phone', home_visit: 'member_home', community: 'community' };
 
-export function FindOpenTime({ memberId: given, onClose }: { memberId?: string | null; onClose: () => void }) {
+export function FindOpenTime({ memberId: given, typeId: givenType, staffId: givenStaff, recallId, onClose }: { memberId?: string | null; typeId?: string | null; staffId?: string | null; recallId?: string; onClose: () => void }) {
   const { boot, tz, format, typeById, staffById } = useCalContext();
   const { picklist } = useMeta();
   const actions = useCalActions();
   const host = useCalHost();
   const client = useQueryClient();
   const [memberId, setMemberId] = useState<string | null>(given ?? null);
-  const [typeId, setTypeId] = useState<string | null>(null);
+  const [typeId, setTypeId] = useState<string | null>(givenType ?? null);
   const [length, setLength] = useState<number | null>(null);
-  const [staffIds, setStaffIds] = useState<string[]>([]);
+  const [staffIds, setStaffIds] = useState<string[]>(givenStaff ? [givenStaff] : []);
   const [siteId, setSiteId] = useState<string | null>(null);
   const [modality, setModality] = useState<string | null>(null);
   const [language, setLanguage] = useState<string | null | undefined>(undefined);
@@ -65,7 +65,7 @@ export function FindOpenTime({ memberId: given, onClose }: { memberId?: string |
     setTried(true);
     if (!memberId || !picked) return;
     setBusy(true);
-    const result = await actions.run({ request: (extra) => cal<ActionResult>('/api/actions/book_appointment', { json: { ...Object.fromEntries(Object.entries(entry()).filter(([, v]) => v !== null)), notify_member: notify, ...(extra.override_reason ? { override_reason: extra.override_reason } : {}) } }), done: 'Appointment booked' });
+    const result = await actions.run({ request: (extra) => cal<ActionResult>('/api/actions/book_appointment', { json: { ...Object.fromEntries(Object.entries(entry()).filter(([, v]) => v !== null)), notify_member: notify, ...(recallId ? { recall_id: recallId } : {}), ...(extra.override_reason ? { override_reason: extra.override_reason } : {}) } }), done: 'Appointment booked' });
     setBusy(false);
     if (result) onClose(); else { setPicked(null); void client.invalidateQueries({ queryKey: ['cal', 'find-open-time'] }); }
   };
@@ -74,7 +74,7 @@ export function FindOpenTime({ memberId: given, onClose }: { memberId?: string |
   return (
     <Drawer open onClose={onClose} title="Find open time" size={960} destroyOnHidden>
       <Form layout="vertical" requiredMark={false} className="cal-find-form">
-        <Form.Item label="Member" htmlFor="find-member" validateStatus={tried && !memberId ? 'error' : undefined} help={tried && !memberId ? 'Member is required.' : undefined}><RecordSelect id="find-member" object="member" value={memberId} onChange={change(setMemberId) as never} placeholder="Select member" /></Form.Item>
+        <Form.Item label="Member" htmlFor="find-member" validateStatus={tried && !memberId ? 'error' : undefined} help={tried && !memberId ? 'Member is required.' : undefined}><RecordSelect id="find-member" object="member" canAdd value={memberId} onChange={change(setMemberId) as never} placeholder="Select member" /></Form.Item>
         <Form.Item label="Appointment type" htmlFor="find-type"><Select id="find-type" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Any" value={typeId ?? undefined} onChange={(v) => change(setTypeId)(v ?? null)} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} /></Form.Item>
         <Form.Item label="Duration" htmlFor="find-length"><InputNumber id="find-length" className="ss-full" min={5} max={480} step={5} suffix="min" placeholder={String(type?.default_duration ?? 60)} value={length} onChange={(v) => change(setLength)(v ?? null)} /></Form.Item>
         <Form.Item label="Staff" htmlFor="find-staff"><StaffSelect id="find-staff" multiple placeholder="Anyone available" value={staffIds} onChange={change(setStaffIds) as never} /></Form.Item>

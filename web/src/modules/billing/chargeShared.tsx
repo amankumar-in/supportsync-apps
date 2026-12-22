@@ -336,7 +336,7 @@ interface NewValues {
 interface CodeRow extends RecordRow { code?: string; modifiers?: string | null; description?: string | null; service_code?: string; modifier_1?: string | null; modifier_2?: string | null }
 
 /** Manual charge entry for services with no note (for example imported or late paper work). The checks run as soon as it is saved. */
-export function NewChargeDrawer({ open, onClose, memberId, onCreated }: { open: boolean; onClose: () => void; memberId?: string | null; onCreated?: (charge: Charge) => void }) {
+export function NewChargeDrawer({ open, onClose, memberId, visit, onCreated }: { open: boolean; onClose: () => void; memberId?: string | null; /** The appointment the charge is for, with what it already says. */ visit?: { event_id: string; values: Record<string, unknown> }; onCreated?: (charge: Charge) => void }) {
   const [form] = Form.useForm<NewValues>();
   const { message } = App.useApp();
   const refresh = useBillingRefresh();
@@ -350,7 +350,8 @@ export function NewChargeDrawer({ open, onClose, memberId, onCreated }: { open: 
   const dateValue = Form.useWatch('service_date', form);
   const codeValue = Form.useWatch('service_code', form);
 
-  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ member_id: memberId ?? undefined, service_date: agencyToday(), modifiers: [], diagnoses: [] } as Partial<NewValues>); setError(null); setDuplicates([]); } }, [open, memberId, form]);
+  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ member_id: memberId ?? undefined, service_date: agencyToday(), modifiers: [], diagnoses: [], ...visit?.values } as Partial<NewValues>); setError(null); setDuplicates([]); }   // eslint-disable-next-line react-hooks/exhaustive-deps -- filled in once, when it opens
+  }, [open, memberId, form]);
 
   // Code library search by code or description.
   useEffect(() => {
@@ -392,7 +393,7 @@ export function NewChargeDrawer({ open, onClose, memberId, onCreated }: { open: 
         member_id: values.member_id, service_date: values.service_date, service_code: values.service_code?.toUpperCase() || null, revenue_code: values.revenue_code || null, modifiers: (values.modifiers ?? []).map((m) => m.toUpperCase()).filter(Boolean).slice(0, 4),
         ...(values.units !== null && values.units !== undefined ? { units: values.units } : {}), minutes: values.minutes ?? null, payer_id: values.payer_id ?? null, program_id: values.program_id ?? null, episode_id: values.episode_id ?? null,
         place_of_service: values.place_of_service ?? null, diagnoses: (values.diagnoses ?? []).map((d) => d.toUpperCase()).slice(0, 4), rendering_user_id: values.rendering_user_id ?? null,
-        ...(values.charge !== null && values.charge !== undefined ? { charge: values.charge } : {}), telehealth: Boolean(values.telehealth), is_outreach: Boolean(values.is_outreach), start_time: values.start_time ?? null, end_time: values.end_time ?? null,
+        ...(values.charge !== null && values.charge !== undefined ? { charge: values.charge } : {}), telehealth: Boolean(values.telehealth), is_outreach: Boolean(values.is_outreach), start_time: values.start_time ?? null, end_time: values.end_time ?? null, ...(visit ? { calendar_event_id: visit.event_id } : {}),
       };
       const { charge } = await billingPost<{ charge: Charge }>('/charges', body);
       message.success(`Charge ${charge.number} saved · ${charge.status === 'held' ? 'On hold' : 'Ready to bill'}`);

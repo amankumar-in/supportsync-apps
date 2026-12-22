@@ -12,6 +12,7 @@ import { agencyPicklists, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { checkLine, codeStatus, csOptionsClash, csServiceOf, selectCode, selectRate, timesOverlap, overridableCodes, type CodeRow, type LineFacts, type RateFacts, codeFields, lineCode } from './checks.js';
 import { filingStatus, filingTerms } from './deadlines.js';
+import { applyVisit, evidenceMissing } from './visit-link.js';
 import { medicareCoverageOn, medicareFacts, payerRule } from './medicare.js';
 import { familyOf, monthlyFacts, syncMonth } from './monthly-codes.js';
 import { DHCS_CODE_SOURCE, dhcsServiceCodes } from './reference.js';
@@ -376,7 +377,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) || facilityCode, modifiers: coding, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
       start_time: (line.start_time as string) ?? null, end_time: (line.end_time as string) ?? null, overrides, is_outreach: Boolean(line.is_outreach), has_note: Boolean(line.note_id) },
     code: line.service_code ? codeStatus(codes, String(line.service_code), modifiers) : facilityCode ? 'known' : 'unknown_code',
-    noteStatus: note ? String(note.status) : null,
+    noteStatus: note ? String(note.status) : null, evidenceMissing: await evidenceMissing(ctx.agency, line.note_id as string | null),
     payerFound: Boolean(payer),
     contract: { found: Boolean(contract), auth_required: Boolean(contract?.auth_required), auth_exempt_outreach: Boolean(contract?.auth_exempt_outreach), terms_confirmed: Boolean(contract?.terms_confirmed), unit_rule: contract?.unit_rule ?? null },
     rate: { found: Boolean(rate), amountSet: manualPrice ? n(line.charge) > 0 : Boolean(rate && rate.amount !== null && rate.amount > 0), max_units_per_day: rate?.max_units_per_day ?? null, max_units_per_month: rate?.max_units_per_month ?? null },
@@ -577,7 +578,9 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
       await syncHoldTasks(ctx, await get(ctx, 'service_line', l.id), []);
     }
   }
-  const checked = await recheckLine(ctx, line.id);
+  await recheckLine(ctx, line.id);
+  await applyVisit(ctx, noteId, line.id);
+  const checked = await get(ctx, 'service_line', line.id);
   if (unitResult && !unitResult.needsMinutes && note.units !== null && note.units !== undefined && Number(note.units) !== unitResult.units) {
     await logBilling(ctx, `Note ${note.number} says ${count(note.units, 'unit')}; the contract’s unit rule gives ${unitResult.units}. The charge uses ${unitResult.units}.`, 'service_line', line.id);
   }
@@ -691,7 +694,7 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
 
 export interface ManualCharge {
   member_id: string; service_date: string; service_code?: string | null; revenue_code?: string | null; modifiers?: string[]; units?: number; minutes?: number | null; payer_id?: string | null; program_id?: string | null; episode_id?: string | null;
-  place_of_service?: string | null; diagnoses?: string[]; rendering_user_id?: string | null; charge?: number | null; is_outreach?: boolean; telehealth?: boolean; start_time?: string | null; end_time?: string | null;
+  place_of_service?: string | null; diagnoses?: string[]; rendering_user_id?: string | null; charge?: number | null; is_outreach?: boolean; telehealth?: boolean; start_time?: string | null; end_time?: string | null; calendar_event_id?: string | null;
 }
 
 /** The open charge batch for this person and day, made when the first charge of the day is entered by hand. */
@@ -756,7 +759,7 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
     units: input.units ?? 0, place_of_service: input.place_of_service ?? null, diagnosis_1: input.diagnoses?.[0] ?? null, diagnosis_2: input.diagnoses?.[1] ?? null, diagnosis_3: input.diagnoses?.[2] ?? null, diagnosis_4: input.diagnoses?.[3] ?? null,
     rendering_user_id: staffId, staff_classification: staff?.classification ?? null, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
     charge: input.charge ?? null, balance: input.charge ?? null, expected: null, paid: 0, adjusted: 0, status: 'held', hold_detail: 'Being checked.', is_outreach: Boolean(input.is_outreach), telehealth: Boolean(input.telehealth),
-    start_time: input.start_time ?? null, end_time: input.end_time ?? null, overrides, charge_batch_id: batch.id,
+    start_time: input.start_time ?? null, end_time: input.end_time ?? null, calendar_event_id: input.calendar_event_id ?? null, overrides, charge_batch_id: batch.id,
   });
   const checked = await recheckLine(ctx, line.id);
   await recountChargeBatch(ctx, String(batch.id));

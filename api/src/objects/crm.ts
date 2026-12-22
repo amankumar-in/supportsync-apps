@@ -52,7 +52,7 @@ defineObject({
   fields: [
     text('first_name', 'First name', { required: true, searchable: true }), text('last_name', 'Last name', { required: true, searchable: true }),
     text('job_title', 'Job title'), pick('role', 'Role', 'contact_role'),
-    ref('organization_id', 'Organization', 'organization'), text('department', 'Department'),
+    ref('organization_id', 'Organization', 'organization'), text('department', 'Department'), text('npi', 'NPI', { format: 'npi' }),
     phone('phone', 'Work phone'), text('extension', 'Extension', { maxLength: 10 }), phone('mobile', 'Mobile'), phone('fax', 'Fax'),
     email('email', 'Email', { searchable: true }),
     pick('preferred_contact', 'Preferred contact method', 'contact_method'), pick('language', 'Language', 'language'),
@@ -63,7 +63,7 @@ defineObject({
     pick('status', 'Status', 'active_status', { default: 'active' }),
   ],
   sections: [
-    { key: 'main', label: 'Person', columns: 2, fields: ['first_name', 'last_name', 'job_title', 'role', 'organization_id', 'department', 'is_primary', 'status', 'owner_id'] },
+    { key: 'main', label: 'Person', columns: 2, fields: ['first_name', 'last_name', 'job_title', 'role', 'organization_id', 'department', 'npi', 'is_primary', 'status', 'owner_id'] },
     { key: 'reach', label: 'Contact details', columns: 2, fields: ['phone', 'extension', 'mobile', 'fax', 'email', 'preferred_contact', 'language', 'email_opt_out'] },
     { key: 'follow', label: 'Follow-up', columns: 2, fields: ['last_contact_date', 'next_follow_up', 'birthday', 'linkedin'] },
     { key: 'notes', label: 'Notes', columns: 1, fields: ['notes', 'tags'] },

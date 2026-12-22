@@ -27,7 +27,7 @@ const span = (columns: number | undefined) => ({ xs: 24, md: columns === 1 ? 24 
 function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
   const map = new Map<string, FieldDef>();
   for (const field of def.fields) {
-    if (field.type === 'autonumber' || field.type === 'json' || field.readOnly || (field.ownControl && !creating)) continue;
+    if (field.type === 'autonumber' || (field.type === 'json' && !field.listOf) || field.readOnly || (field.ownControl && !creating)) continue;
     map.set(field.key, field);
   }
   map.set('owner_id', SYSTEM_FIELDS.owner_id!);

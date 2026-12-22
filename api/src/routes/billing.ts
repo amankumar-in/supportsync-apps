@@ -299,7 +299,7 @@ export async function billingRoutes(app: FastifyInstance) {
       member_id: id, service_date: date, service_code: z.string().regex(/^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, 'Enter a 5-character procedure code.').nullable().optional(), revenue_code: revenueCode.nullable().optional(), modifiers: z.array(z.string().regex(/^[A-Za-z0-9]{2}$/)).max(4).optional(), units: z.number().min(0).optional(),
       minutes: z.number().min(0).max(1440).nullable().optional(), payer_id: id.nullable().optional(), program_id: id.nullable().optional(), episode_id: id.nullable().optional(), place_of_service: z.string().max(2).nullable().optional(),
       diagnoses: z.array(z.string().max(8)).max(4).optional(), rendering_user_id: z.string().nullable().optional(), charge: z.number().min(0).nullable().optional(), is_outreach: z.boolean().optional(), telehealth: z.boolean().optional(),
-      start_time: z.string().nullable().optional(), end_time: z.string().nullable().optional(),
+      start_time: z.string().nullable().optional(), end_time: z.string().nullable().optional(), calendar_event_id: id.nullable().optional(),
     }).parse(request.body);
     reply.code(201);
     return { charge: await lines.createCharge(ctx, body) };

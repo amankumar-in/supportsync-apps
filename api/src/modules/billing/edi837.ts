@@ -47,6 +47,8 @@ export interface ClaimLineDoc {
   revenueName?: string | null;
   nonCovered?: number | null;
   rendering?: RenderingProvider | null;
+  /** 2420F: the referring provider of this line. */
+  referring?: RenderingProvider | null;
   /** 2420D: the supervising provider, where the payer's rule asks for one. */
   supervising?: RenderingProvider | null;
   note?: string | null;
@@ -93,6 +95,8 @@ export interface ClaimDoc {
   delayReason?: string | null;
   note?: string | null;
   rendering?: RenderingProvider | null;
+  /** 2310A: the referring provider when every line has the same one. */
+  referring?: RenderingProvider | null;
   /** 2310D: the supervising provider when every line has the same one. */
   supervising?: RenderingProvider | null;
   otherPayers?: OtherPayerDoc[];
@@ -153,6 +157,7 @@ function renderingSegments(r: RenderingProvider): string[] {
   return out;
 }
 
+const referringSegments = (r: RenderingProvider): string[] => [seg('NM1', 'DN', '1', clean(r.lastName, 60), clean(r.firstName, 35), '', '', '', 'XX', digits(r.npi))];
 const supervisingSegments = (r: RenderingProvider): string[] => [seg('NM1', 'DQ', '1', clean(r.lastName, 60), clean(r.firstName, 35), '', '', '', 'XX', digits(r.npi))];
 
 /** Everything before the claim itself, the same on both kinds of claim: submitter, receiver, billing provider, subscriber and payer. */
@@ -201,6 +206,7 @@ export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setCon
   if (doc.frequency !== '1' && doc.originalPayerClaimNumber) s.push(seg('REF', 'F8', clean(doc.originalPayerClaimNumber, 50)));
   if (doc.note) s.push(seg('NTE', 'ADD', clean(doc.note, 80)));
   s.push(seg('HI', ...doc.diagnoses.slice(0, 12).map((code, i) => composite(i === 0 ? 'ABK' : 'ABF', noDot(code)))));
+  if (doc.referring?.npi) s.push(...referringSegments(doc.referring));
   if (doc.rendering?.npi) s.push(...renderingSegments(doc.rendering));
   if (doc.supervising?.npi) s.push(...supervisingSegments(doc.supervising));
   const lineLevelCob = doc.lines.some((l) => l.adjudication?.length);
@@ -224,6 +230,7 @@ export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setCon
     if (line.note) s.push(seg('NTE', 'ADD', clean(line.note, 80)));
     if (line.rendering?.npi && !doc.rendering?.npi) s.push(...renderingSegments(line.rendering));
     if (line.supervising?.npi && !doc.supervising?.npi) s.push(...supervisingSegments(line.supervising));
+    if (line.referring?.npi && !doc.referring?.npi) s.push(...referringSegments(line.referring));
     for (const adj of line.adjudication ?? []) {
       s.push(seg('SVD', clean(adj.payerId, 80), amount(adj.paid), composite('HC', clean(line.code, 5), ...line.modifiers.slice(0, 4).map((m) => clean(m, 2))), '', amount(adj.units ?? line.units)));
       s.push(...casSegments(adj.adjustments));

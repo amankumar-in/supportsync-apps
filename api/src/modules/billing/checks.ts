@@ -121,6 +121,8 @@ export interface LineFacts {
   };
   code: 'known' | 'unknown_code' | 'unlisted_modifiers';
   noteStatus: string | null;
+  /** A group participant with no signature or identity check, when the agency asks for one. */
+  evidenceMissing?: string | null;
   payerFound: boolean;
   contract: { found: boolean; auth_required: boolean; auth_exempt_outreach: boolean; terms_confirmed: boolean; unit_rule: string | null } ;
   rate: { found: boolean; amountSet: boolean; max_units_per_day: number | null; max_units_per_month: number | null };
@@ -269,6 +271,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
     } else if (f.authorization.found && f.authorization.inDates && (f.authorization.authorized === null || f.authorization.usedByOthers + L.units <= f.authorization.authorized)) authCounted = true;
   }
 
+  if (f.evidenceMissing) add('participation_evidence', 'hold', 'participation_evidence', f.evidenceMissing, 'Staff member who wrote the note');
   if (f.units.needsMinutes) add('minutes_missing', 'hold', 'other', 'This contract counts units from minutes, and the note has no minutes.', 'Staff member who wrote the note');
   if (f.duplicates.length) add('possible_duplicate', 'hold', 'possible_duplicate', `Same member, date, code and modifiers as ${f.duplicates.join(', ')}. If these were separate contacts, confirm and release.`, 'Billing specialist');
   if (f.overlaps.length) add('possible_overlap', 'hold', 'possible_overlap_with_another_program', `The time overlaps a service in another program (${f.overlaps.join(', ')}).`, 'Supervisor');

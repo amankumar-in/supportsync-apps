@@ -1255,6 +1255,15 @@ describe.skipIf(!url)('billing with a database', () => {
     await mb.saveMemberBillingSettings(ctx, { classes: ['self_pay', 'sliding_fee', 'commercial_cost_sharing'] });
     const b = await visit('2026-11-17');
     expect(n2((await mb.setCopay(ctx, b.id, 15)).copay_due)).toBe(15);
+    // What the appointment said about payment reaches the charge its note made; what cannot be done becomes a task.
+    const { applyVisit } = await import('../../src/modules/billing/visit-link.js');
+    const doctor = await make('contact', { first_name: 'ZZTEST Dana', last_name: 'Referrer', npi: '1234567893' });
+    const cal = await make('calendar', { name: 'ZZTEST visits', type: 'team' });
+    const booked = async (l: Record<string, any>, more: Record<string, unknown>) => { await engine.createRecord(ctx, 'calendar_event', { title: 'ZZTEST visit', kind: 'appointment', status: 'completed', calendar_id: cal.id, member_id: l.member_id, note_id: l.note_id, start_at: `${String(l.service_date).slice(0, 10)}T18:00:00Z`, end_at: `${String(l.service_date).slice(0, 10)}T19:00:00Z`, ...more }, { system: true }); await applyVisit(ctx, l.note_id, l.id); return read('service_line', l.id); };
+    await mb.setCopay(ctx, b.id, 0);
+    const billed = await booked(await read('service_line', b.id), { copay: 15, referring_provider_id: doctor.id }); expect(n2(billed.copay_due)).toBe(15); expect(billed.referring_provider_id).toBe(doctor.id);
+    await booked(await read('service_line', mediLine.id), { copay: 10 }); expect((await read('service_line', mediLine.id)).copay_due ?? null).toBeNull();
+    expect(await db.query(`select 1 from o_task where agency_id = $1 and source_key = $2`, [ctx.agency.id, `visit_payment:${mediLine.id}:decide`])).toHaveLength(1);
     let account = await mb.memberAccount(ctx, m.id);
     expect(account).toMatchObject({ owes: 95, unapplied_credit: 0, balance: 95 });
 
@@ -1523,6 +1532,11 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(doc.subscriber.memberId).toBe('1EG4TE5MK73');
     const { claimSegments } = await import('../../src/modules/billing/edi837.js');
     expect(claimSegments(doc, { senderId: 'ZZ', receiverId: 'ZZ', submitterName: 'ZZ', submitterId: 'ZZ', date: '2026-12-01', time: '0900' } as never, '0001').join('~')).toMatch(/NM1\*DQ\*1\*CLINICIAN\*RILEY\*+XX\*1234567893/);
+    // A referring provider on the charge goes first in the claim's providers (NM1*DN) and into box 17.
+    const doctor = await make('contact', { first_name: 'ZZTEST Dana', last_name: 'Referrer', npi: '1234567893' });
+    await db.query(`update o_service_line set referring_provider_id = $2 where id = $1`, [line.id, doctor.id]);
+    const referred = await claims.buildClaimDoc(ctx, built.claims[0]!);
+    expect(claimSegments(referred, { senderId: 'ZZ', receiverId: 'ZZ', submitterName: 'ZZ', submitterId: 'ZZ', date: '2026-12-01', time: '0900' } as never, '0001').join('~')).toMatch(/NM1\*DN\*1\*REFERRER\*ZZTEST DANA\*+XX\*1234567893/);
 
     // Telehealth: no rule for the payer holds the charge; with a rule the place of service and modifier are applied from it.
     const tele = await visit({ service_date: '2026-11-24', contact_method: 'video', place_of_service: '02' });

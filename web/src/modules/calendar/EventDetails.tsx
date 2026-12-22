@@ -3,7 +3,7 @@
 import { SendConsentButton } from '../consents/SendConsentButton';
 import {
   CarOutlined,
-  BellOutlined, CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EnvironmentOutlined,
+  BellOutlined, ExclamationCircleOutlined, CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EnvironmentOutlined,
   FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, SafetyCertificateOutlined, DollarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Collapse, Divider, Dropdown, Input, Segmented, Space, Tag, Timeline, Tooltip, Typography } from 'antd';
@@ -25,6 +25,11 @@ import { notSentText } from './not-sent';
 import { useCalHost } from './host';
 import { reminderText, StaffAvatar, StatusTag } from './shared';
 import { clock, dayOf, minuteOf, shortDate, timeRange, today as todayIn, whenText, zoneLabel } from './time';
+import { StartFormModal } from '../clinical/forms/StartForm';
+import { RecordForm } from '../../platform/RecordForm';
+import type { ActionResult } from './types';
+import { act } from '../cards/data';
+import { NewChargeDrawer } from '../billing/chargeShared';
 import { PaymentModal } from '../billing/MemberPayment';
 import { usePrintRecord } from './print';
 import type { Attendee, CalEvent } from './types';
@@ -57,7 +62,10 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const host = useCalHost();
   const actions = useCalActions();
   const navigate = useNavigate();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
+  const [charging, setCharging] = useState(false);
+  const [starting, setStarting] = useState<string | null>(null);
+  const [addingCoverage, setAddingCoverage] = useState(false);
   const [openingVisit, setOpeningVisit] = useState(false);
   const [checking, setChecking] = useState(false);
   const queryClient = useQueryClient();
@@ -110,8 +118,12 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   // Arrival and session steps are offered only from the visit's own day, so a future visit cannot be marked done by mistake.
   const visitDay = dayOf(event.start_at, tz);
   const notYet = visitDay > todayIn(tz);
-  const statusActions = isAppointment && event.can_edit ? (STATUS_FLOW[event.status] ?? []).filter((a) => (boot?.status_actions.includes(a.action) ?? true) && !(notYet && ['check_in', 'start', 'complete', 'no_show'].includes(a.action))) : [];
-  const primary = statusActions.find((a) => a.primary);
+  const statusActions = isAppointment && event.can_edit ? (STATUS_FLOW[event.status] ?? []).filter((a) => (boot?.status_from?.[a.action]?.includes(event.status) ?? boot?.status_actions.includes(a.action) ?? true) && !(notYet && ['check_in', 'start', 'complete', 'no_show'].includes(a.action))) : [];
+  const primary = statusActions.find((a) => a.primary) ?? (['scheduled', 'confirmed', 'checked_in'].includes(event.status) ? statusActions.find((a) => ['check_in', 'start', 'complete'].includes(a.action)) : undefined);
+  // The agency's own statuses that can be reached from here.
+  const REACH: Record<string, string> = { scheduled: 'reopen', confirmed: 'confirm', checked_in: 'check_in', in_session: 'start', completed: 'complete', no_show: 'no_show' };
+  const ownStatuses = isAppointment && event.can_edit ? (boot?.agency_settings.agency_statuses ?? []).filter((x) => x.active !== false && x.key !== event.agency_status && (x.base === event.status || (boot?.status_from?.[REACH[x.base] ?? '']?.includes(event.status) && !(notYet && ['checked_in', 'in_session', 'completed', 'no_show'].includes(x.base))))) : [];
+  const here = isAppointment && Boolean(event.member_id) && ['checked_in', 'in_session', 'completed'].includes(event.status);
   const writable = (boot?.calendars ?? []).filter((c) => c.id !== event.calendar_id && (c.level === 'edit' || c.level === 'manage' || c.is_mine) && c.type !== 'external' && c.type !== 'holiday');
   const guestEmails = (event.attendees ?? []).map((a) => a.email).filter(Boolean) as string[];
 
@@ -119,8 +131,12 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     ...(event.can_edit && isAppointment && !locked && !closed ? [{ key: 'reschedule', icon: <ClockCircleOutlined />, label: 'Reschedule' }] : []),
     ...(boot?.permissions.calendar_event.create ? [{ key: 'duplicate', icon: <CopyOutlined />, label: 'Duplicate' }] : []),
     ...(writable.length && boot?.permissions.calendar_event.create ? [{ key: 'copyto', icon: <CalendarOutlined />, label: 'Copy to calendar', children: writable.map((c) => ({ key: `copy-${c.id}`, label: c.name })) }] : []),
-    ...(statusActions.length > 1 ? [{ key: 'status', icon: <CheckCircleOutlined />, label: 'Change status', children: statusActions.map((a) => ({ key: `status-${a.action}`, label: a.label })) }] : []),
+    ...(statusActions.length + ownStatuses.length > 1 ? [{ key: 'status', icon: <CheckCircleOutlined />, label: 'Change status', children: [...statusActions.map((a) => ({ key: `status-${a.action}`, label: a.label })), ...ownStatuses.map((x) => ({ key: `own-${x.key}`, label: x.label }))] }] : []),
     ...(isAppointment && event.member_id && event.can_edit && !closed ? [{ key: 'confirm-request', icon: <MessageOutlined />, label: 'Request confirmation' }] : []),
+    ...(here && care?.can_check ? [{ key: 'check-coverage', icon: <SafetyCertificateOutlined />, label: 'Verify eligibility' }] : []),
+    ...(here && can('coverage.create') ? [{ key: 'add-coverage', icon: <SafetyCertificateOutlined />, label: 'Add coverage' }] : []),
+    ...(care?.charge ? [{ key: 'charge', icon: <DollarOutlined />, label: `Open charge ${care.charge.number}` }] : here && !event.note_id && can('service_line.create') && !event.is_group ? [{ key: 'new-charge', icon: <DollarOutlined />, label: 'Create charge' }] : []),
+    ...(care?.missed_fee ? [{ key: 'missed-fee', icon: <DollarOutlined />, label: event.status === 'no_show' ? 'Charge no-show fee' : 'Charge late cancellation fee' }] : []),
     ...(isAppointment && event.member_id && memberBilling && can('billing.post') ? [{ key: 'take-payment', icon: <DollarOutlined />, label: 'Take payment' }] : []),
     ...(isAppointment && !notYet && event.staff_id === me && ['site', 'member_home', 'community', 'address'].includes(event.location_type ?? '') && !event.status?.startsWith('cancelled') && can('feature.expenses') ? [{ key: 'mileage', icon: <CarOutlined />, label: 'Add mileage' }] : []),
     ...(guestEmails.length ? [{ key: 'email', icon: <MailOutlined />, label: 'Email guests' }] : []),
@@ -134,6 +150,12 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     else if (key === 'duplicate') host.duplicateInEditor(event.instance_id);
     else if (key.startsWith('copy-')) { await actions.duplicateEvent(event, key.slice(5)); }
     else if (key.startsWith('status-')) await actions.setStatus(event, key.slice(7));
+    else if (key.startsWith('own-')) await actions.run({ request: () => act<ActionResult>('set_appointment_status', { event_id: event.instance_id, status: key.slice(4) }), done: 'Status changed' });
+    else if (key === 'check-coverage') await checkCoverage();
+    else if (key === 'add-coverage') setAddingCoverage(true);
+    else if (key === 'charge') { onClose(); navigate(`/o/service_line/${care!.charge!.id}`); }
+    else if (key === 'new-charge') setCharging(true);
+    else if (key === 'missed-fee') modal.confirm({ title: event.status === 'no_show' ? 'Charge no-show fee' : 'Charge late cancellation fee', content: `Bill ${memberName(event)} $${care!.missed_fee!.amount.toFixed(2)}.`, okText: 'Charge fee', onOk: async () => { try { await act('charge_missed_visit_fee', { event_id: event.id }); void message.success('Fee charged'); await queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); } catch (e) { void message.error(errorText(e)); } } });
     else if (key === 'take-payment') setPaying(true);
     else if (key === 'mileage') { onClose(); navigate(`/workforce/expenses?trip=${encodeURIComponent(event.instance_id)}`); }
     else if (key === 'confirm-request') {
@@ -215,10 +237,14 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             <Typography.Text type="secondary" className="cal-details-repeat">In {zoneLabel(event.time_zone, event.start_at)}: {timeRange(event.start_at, event.end_at, event.time_zone, format)}</Typography.Text>
           )}
           <Space size={4} wrap className="cal-details-tags">
-            {isAppointment && <StatusTag status={event.status} />}
+            {isAppointment && <StatusTag status={event.status} own={event.agency_status} />}
             {event.kind !== 'appointment' && event.kind !== 'event' && <Tag>{option('event_kind', event.kind)?.label ?? event.kind}</Tag>}
             {event.approval_status === 'pending' && <Tag color="gold">Pending approval</Tag>}
             {event.approval_status === 'declined' && <Tag color="red">Time off declined</Tag>}
+            {event.status === 'requested' && event.proposed_at ? <Tag color="blue">Waiting for the member</Tag> : null}
+            {event.billable === false && <Tag>Not billable</Tag>}
+            {event.self_pay ? <Tag>Self-pay</Tag> : null}
+            {care?.missed && care.missed.missed > 0 && <Tag color={care.missed.reached ? 'red' : undefined}>{care.missed.missed} missed in {care.missed.days} days</Tag>}
             {event.late_cancel && <Tag color="volcano">Late cancel</Tag>}
             {event.booked_online && <Tag color="blue">Booked online</Tag>}
             {event.confirmation_status === 'confirmed' && <Tag color="green">Member confirmed</Tag>}
@@ -264,7 +290,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         {(event.attachments?.length ?? 0) > 0 && <Row icon={<FileTextOutlined />}><Space orientation="vertical" size={2}>{event.attachments!.map((a, i) => (a.url ? <a key={i} href={a.url} target="_blank" rel="noopener noreferrer">{a.name ?? a.url}</a> : a.document_id ? <Link key={i} to={`/o/document/${a.document_id}`} onClick={onClose}>{a.name ?? 'Document'}</Link> : <span key={i}>{a.name}</span>))}</Space></Row>}
         {calendar && <Row icon={<CalendarOutlined />}><Typography.Text type="secondary">{calendar.name}</Typography.Text></Row>}
         {(event.cancel_reason || event.no_show_reason) && (
-          <Alert type="info" showIcon className="ss-gap-top" title={event.no_show_reason ? `No-show · ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Cancelled${event.cancelled_by ? ` · by ${event.cancelled_by === 'member' ? 'member' : 'agency'}` : ''} · ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}`} description={event.cancel_note ?? undefined} />
+          <Alert type="info" showIcon className="ss-gap-top" title={event.no_show_reason ? `No-show · ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Cancelled${event.cancelled_by_party || event.status === 'cancelled_by_member' ? ` · by ${event.status === 'cancelled_by_member' ? 'member' : event.cancelled_by_party === 'staff' ? 'staff' : 'agency'}` : ''} · ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}`} description={event.cancel_note ?? undefined} />
         )}
         {event.rescheduled_to_id && <Alert type="info" showIcon className="ss-gap-top" title="Moved to a new time" action={<Button size="small" onClick={() => void fetchAndShow(event.rescheduled_to_id!, host)}>Open new appointment</Button>} />}
         {care?.coverage && (
@@ -276,6 +302,15 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
               {care.coverage.check_id && <Link to={`/o/eligibility_check/${care.coverage.check_id}`} onClick={onClose}>Open check</Link>}
             </Space>
             {(cards.data?.cards ?? []).map((c) => <CardThumbs key={c.coverage_id} card={c} />)}
+          </Row>
+        )}
+        {Boolean(event._labels?.payer_id || event.copay) && <Row icon={<DollarOutlined />}>{[event._labels?.payer_id, event._labels?.payer_2_id, event._labels?.payer_3_id].filter(Boolean).join(', ')}{Number(event.copay ?? 0) > 0 ? ` · Copay $${Number(event.copay).toFixed(2)}` : ''}{event._labels?.referring_provider_id ? ` · Referred by ${event._labels.referring_provider_id}` : ''}</Row>}
+        {care?.needs?.some((n) => !n.done && !(care.consent && n.key === care.consent.type)) && (
+          <Row icon={<ExclamationCircleOutlined />}>
+            <span>Outstanding</span>
+            <ul className="cal-needs">{care.needs.filter((n) => !n.done && !(care.consent && n.key === care.consent.type)).map((n) => (
+              <li key={n.key}><span>{n.label}</span> {n.kind === 'consent' ? <SendConsentButton memberId={event.member_id!} preset={n.key} size="small" label="Send" /> : can('form_response.create') ? <Button size="small" onClick={() => setStarting(n.key)}>Start form</Button> : null}</li>
+            ))}</ul>
           </Row>
         )}
         {care?.consent && !care.consent.on_file && <Alert type="warning" showIcon className="ss-gap-top" title={`No telehealth consent on file (${care.consent.type === 'telehealth_video' ? 'video' : 'phone'})`} description="Video and phone need separate consents." action={event.member_id ? <Link to={`/o/member/${event.member_id}?group=documents&tab=chart-consents`} onClick={onClose}><Button size="small">Open consents</Button></Link> : undefined} />}
@@ -293,6 +328,9 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         </Typography.Text>
       </div>
       {reschedule.dialog}
+      {charging && <NewChargeDrawer open onClose={() => setCharging(false)} memberId={event.member_id} visit={{ event_id: event.id, values: Object.fromEntries(Object.entries({ service_date: visitDay, service_code: event.service_code, place_of_service: event.place_of_service, payer_id: event.payer_id, program_id: event.program_id, episode_id: event.episode_id, rendering_user_id: event.staff_id }).filter(([, x]) => x)) }} onCreated={() => { setCharging(false); void queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); }} />}
+      {starting && event.member_id && <StartFormModal open onClose={() => setStarting(null)} memberId={event.member_id} memberName={memberName(event)} formId={starting} episodeId={event.episode_id ?? undefined} />}
+      {addingCoverage && <RecordForm object="coverage" open defaults={{ member_id: event.member_id }} defaultLabels={{ member_id: memberName(event) ?? 'Member' }} onClose={() => setAddingCoverage(false)} onSaved={() => { setAddingCoverage(false); void queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); }} title="New coverage" />}
       {rosterOpen && <GroupRosterDrawer event={event} onClose={() => setRosterOpen(false)} />}
     </div>
   );

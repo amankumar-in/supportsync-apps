@@ -609,3 +609,20 @@
 .cal-conflict-why { display: block; }
 .cal-conflict-all { margin-bottom: 8px; }
 .cal-find-who.ant-select { width: 200px; }
+
+.cal-select-add { border-top: 1px solid var(--ant-color-border-secondary); margin-top: 4px; padding-top: 4px; }
+.cal-editor-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); column-gap: 16px; }
+.cal-editor-fields .ant-form-item { margin-bottom: 12px; min-width: 0; }
+.cal-editor-field-wide { grid-column: 1 / -1; }
+.cal-needs { list-style: none; margin: 4px 0 0; padding: 0; }
+.cal-needs li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; }
+.cal-roll { width: 100%; min-width: 0; }
+.cal-roll-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cal-roll-marks { display: grid; grid-template-columns: 150px 230px minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+@media (max-width: 767px) { .cal-roll-marks { grid-template-columns: minmax(0, 1fr); } }
+.cal-makeups .ant-radio-wrapper { align-items: flex-start; }
+.cals-statuses { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 8px; }
+.cals-status-color.ant-select { width: 120px; flex: none; }
+.cals-own-statuses { display: grid; gap: 8px; }
+.cals-own-status { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 120px auto; gap: 8px; align-items: center; }
+@media (max-width: 767px) { .cals-own-status { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; border-bottom: 1px solid var(--ant-color-border-secondary); } }

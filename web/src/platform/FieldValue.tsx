@@ -1,3 +1,4 @@
+import { ListNames } from './ListInput';
 import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import { Avatar, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router';
@@ -47,6 +48,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     case 'richtext':
       return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <div className="ss-longtext">{String(value)}</div>;
     case 'json':
+      if (field.listOf) return <ListNames listOf={field.listOf} value={value} />;
       return compact ? <span className="ss-empty">…</span> : <pre className="ss-json">{JSON.stringify(value, null, 2)}</pre>;
     default:
       return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <>{String(value)}</>;

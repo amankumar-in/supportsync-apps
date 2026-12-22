@@ -21,6 +21,10 @@ export interface Attendee {
 export interface Reminder { minutes: number; channel: 'in_app' | 'email' | 'sms'; audience?: 'staff' | 'member' }
 export type InviteStatus = 'invited' | 'delivered' | 'accepted' | 'declined' | 'undeliverable' | 'no_reply';
 export interface RosterEntry { member_id: string; status: 'enrolled' | 'waitlisted' | 'removed'; attendance: string | null; attendance_note?: string; note_id?: string; added_at: string;
+  /** How the agency knows this person took part, when it asks for that. */
+  evidence?: 'signature' | 'remote_identity' | 'staff_verified'; evidence_at?: string; evidence_by?: string;
+  /** A make-up: this line's missed session, or the session that makes this one up. The missed line keeps its own attendance. */
+  makeup_for?: { event_id: string; date: string }; makeup_event_id?: string;
   /** Class sessions: the invitation sent to this person and what came of it. */
   invite?: InviteStatus; invited_at?: string; invite_token?: string; invite_message_id?: string; answered_at?: string; answered_how?: 'link' | 'staff' }
 

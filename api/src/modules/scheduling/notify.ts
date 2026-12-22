@@ -27,7 +27,7 @@ export async function notifyUsers(agencyId: string, userIds: Array<string | null
 }
 
 export { formatWhen, messageLanguage } from './message-language.js';
-import { formatWhen, messageLanguage, tidyStops } from './message-language.js';
+import { formatWhen, messageLanguage, requestWords, tidyStops, type RequestOutcome } from './message-language.js';
 
 export const renderTemplate = (template: string, fields: Record<string, string>) => tidyStops(template.replace(/\{(\w+)\}/g, (whole, key: string) => (key in fields ? fields[key]! : whole)));
 
@@ -122,7 +122,7 @@ export const callUsWords = (agencyName: string, lang: 'en' | 'es', channel: 'sms
 
 type NotSent = 'exempt' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' | 'call_only' | 'template_incomplete';
 export type MemberMessageResult = { queued: true; channel: 'sms' | 'email'; send_after: Date | null } | { queued: false; reason: NotSent };
-export type MemberMessagePurpose = 'reminder' | 'confirm' | 'created' | 'changed' | 'cancelled' | 'slot_offer' | 'slot_filled';
+export type MemberMessagePurpose = 'reminder' | 'confirm' | 'created' | 'changed' | 'cancelled' | 'slot_offer' | 'slot_filled' | RequestOutcome;
 export interface MemberMessageOptions {
   channel?: 'sms' | 'email'; /** Only these channels may be used; the member's preferred one comes first. */ channels?: Array<'sms' | 'email'>;
   start?: Date; link?: string; notAfter?: Date; staffName?: string | null; /** An approved message template to use instead of the standard wording. */ templateId?: string;
@@ -161,7 +161,7 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const to = channel === 'sms' ? member.phone! : member.email!;
   if (mostSensitive(member)) {
     // An offer or a "taken" notice makes no sense without its time: staff call instead.
-    if (purpose === 'slot_offer' || purpose === 'slot_filled') return { ok: false, reason: 'call_only' };
+    if (purpose === 'slot_offer' || purpose === 'slot_filled' || purpose === 'request_proposed') return { ok: false, reason: 'call_only' };
     return { ok: true, channel, to, language: lang, send_after: sendAfter, ...callUsWords(agency.name, lang, channel) };
   }
   const settings = schedulingSettings(agency);
@@ -178,6 +178,12 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
     if (text.missing.length || subject.missing.length) return { ok: false, reason: 'template_incomplete' };
     const made = composeOutside(channel, 'operational', text.text, { agencyName: agency.name, subject: subject.text || null });
     return { ok: true, channel, to, language: messageLanguage(template.language), send_after: sendAfter, ...made };
+  }
+  if (purpose === 'request_accepted' || purpose === 'request_proposed' || purpose === 'request_declined') {
+    const words = requestWords(purpose, lang, agency.name, when, link);
+    const sentence = words.line.charAt(0).toUpperCase() + words.line.slice(1);
+    return { ok: true, channel, to, language: lang, send_after: sendAfter, subject: channel === 'email' ? words.subject : null,
+      body: channel === 'sms' ? `${agency.name}: ${words.line}` : lang === 'es' ? `Hola ${fields.first_name}:\n\n${sentence}\n\nGracias.` : `Hello ${fields.first_name},\n\n${sentence}\n\nThank you.` };
   }
   const w = lang === 'es' ? {
     created: 'Nueva cita', changed: 'Su cita cambió', cancelled: 'Su cita fue cancelada', slot_offer: 'Se abrió un horario para una cita', slot_filled: 'El horario ya fue tomado',

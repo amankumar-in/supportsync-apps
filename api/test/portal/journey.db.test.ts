@@ -367,7 +367,7 @@ describe.skipIf(!url)('member app journey', () => {
     const before = Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where member_id = $1`, [memberId]))[0]!.n);
     expect((await call('POST', '/api/portal/appointment-requests', member, { reason: 'I need help with my housing papers', when: 'Mornings' })).json().message).toBe('Your care team will contact you to set a time.');
     expect(Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where member_id = $1`, [memberId]))[0]!.n)).toBe(before);
-    expect(await db.query(`select 1 from o_task where member_id = $1 and subject = 'Member app: asked for an appointment'`, [memberId])).toHaveLength(1);
+    expect(await db.query(`select 1 from o_appointment_request where member_id = $1 and status = 'open'`, [memberId])).toHaveLength(1);
     // The video visit is joined from the app with no second sign-in: a seat that waits to be let in.
     expect(of(video).video_here).toBe(true);
     // The member stopped the video consent, so the visit offers it to sign first. Talking to staff first is always open.

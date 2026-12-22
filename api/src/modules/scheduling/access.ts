@@ -173,6 +173,8 @@ export function calendarRowFilter(ctx: Ctx, param: (value: unknown) => string): 
 
 // ----- Agency-wide scheduling settings (stored in agency.settings.scheduling) -----
 
+export const STATUS_BASES = ['scheduled', 'confirmed', 'checked_in', 'in_session', 'completed', 'no_show'] as const;
+export interface AgencyStatus { key: string; label: string; color: string | null; base: (typeof STATUS_BASES)[number]; active: boolean }
 export interface SchedulingSettings {
   /** A cancellation this close to the start counts as late. Proposed default, not confirmed by the agency. */
   late_cancel_hours: number;
@@ -203,6 +205,16 @@ export interface SchedulingSettings {
   class_no_reply_hours: number;
   /** Offer "Directions" on the day route: opens the visit's address, without a name, in the phone's own map app. */
   map_links: boolean;
+  /** Group sessions: a participant's charge waits until they signed in or their identity was checked. */
+  participation_evidence_required: boolean;
+  /** One review task when a member reaches this many missed or late-cancelled visits within the days. Empty: no task. */
+  missed_alert_count: number | null; missed_alert_days: number | null;
+  /** Fees staff may charge a member who can be billed. Never a Medi-Cal member. Empty: no fee. */
+  no_show_fee: number | null; late_cancel_fee: number | null;
+  /** The agency's own statuses. Each one stands on a fixed status, which decides the steps, the reports and the billing. */
+  agency_statuses: AgencyStatus[];
+  /** From which statuses a step may be taken, when the agency allows fewer than the product does. */
+  status_rules: Record<string, string[]>;
   /** Settings still on SupportSync's proposed default (shown as "not confirmed" in Setup). */
   not_confirmed: string[];
 }
@@ -225,6 +237,8 @@ export const DEFAULT_TEMPLATES_ES = {
 /** Statuses an agency may choose to lock an appointment at. */
 export const LOCKABLE = ['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'];
 
+const positive = (v: unknown): number | null => (typeof v === 'number' && v > 0 ? v : null);
+
 export function schedulingSettings(agency: { settings: Record<string, unknown> }): SchedulingSettings {
   const saved = ((agency.settings ?? {}).scheduling ?? {}) as Partial<SchedulingSettings>;
   const defaults = { late_cancel_hours: 24, time_off_needs_approval: false, follow_up_task_on_no_show: true, follow_up_task_on_late_cancel: false, missing_note_days: 3, room_double_booking: 'block' as const, credential_rule: 'warn' as const, note_without_appointment: true, class_capacity: 15, class_no_reply_hours: 48, map_links: false };
@@ -233,6 +247,9 @@ export function schedulingSettings(agency: { settings: Record<string, unknown> }
     ...defaults,
     ...Object.fromEntries(Object.entries(saved).filter(([k, v]) => k in defaults && v !== null && v !== undefined)),
     locked_statuses: Array.isArray(saved.locked_statuses) ? saved.locked_statuses.filter((s) => LOCKABLE.includes(s)) : ['checked_in', 'in_session', 'completed', 'no_show'],
+    missed_alert_count: positive(saved.missed_alert_count), missed_alert_days: positive(saved.missed_alert_days), no_show_fee: positive(saved.no_show_fee), late_cancel_fee: positive(saved.late_cancel_fee),
+    participation_evidence_required: saved.participation_evidence_required === true,
+    agency_statuses: Array.isArray(saved.agency_statuses) ? saved.agency_statuses : [], status_rules: saved.status_rules && typeof saved.status_rules === 'object' ? saved.status_rules : {},
     notify_member: { created: notify.created === true, changed: notify.changed === true, cancelled: notify.cancelled === true },
     member_reminders: Array.isArray(saved.member_reminders) ? saved.member_reminders : [],
     reminder_templates: { ...(saved.reminder_templates ?? {}), en: { ...DEFAULT_TEMPLATES, ...(saved.reminder_templates?.en ?? {}) }, es: { ...DEFAULT_TEMPLATES_ES, ...(saved.reminder_templates?.es ?? {}) } },

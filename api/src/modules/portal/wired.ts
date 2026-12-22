@@ -41,7 +41,7 @@ async function staffNames(agencyId: string, ids: Array<string | null | undefined
 
 export interface PortalAppointment {
   id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null;
-  how: string | null; where: string | null; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
+  how: string | null; where: string | null; /** A time staff proposed for the member's request, waiting for their answer. */ offered: boolean; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
   can_confirm: boolean; can_ask: boolean; /** "I'm here": an in-person visit today, from an hour before it starts until it ends. */ can_check_in: boolean; arrived: boolean;
   /** A video or phone visit whose consent the member can sign now. */ sign_first: VisitConsent | null;
 }
@@ -76,8 +76,9 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           kind_name: view.self && row.appointment_type_id ? typeName.get(row.appointment_type_id) ?? null : null,
           how: row.location_type, where: (row.address as string | null) || null, video_link: video && !past ? (row.telehealth_url as string | null) || null : null, video_here: video && !past && !row.telehealth_url && Boolean(row.telehealth_room),
           response: row.confirmation_status === 'confirmed' || row.status === 'confirmed' ? 'confirmed' : row.confirmation_status === 'declined' ? 'declined' : 'no_reply',
-          waiting_for_approval: row.status === 'requested', past,
-          can_confirm: !past && oneOff && row.status === 'scheduled', can_ask: !past,
+          waiting_for_approval: row.status === 'requested' && !row.proposed_at, past,
+          offered: !past && row.status === 'requested' && Boolean(row.proposed_at),
+          can_confirm: !past && oneOff && (row.status === 'scheduled' || (row.status === 'requested' && Boolean(row.proposed_at))), can_ask: !past,
           can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status), sign_first: null,
         };
       });
@@ -135,13 +136,15 @@ export async function arriveAtAppointment(view: View, id: string) {
   return { ok: true, message: 'Thank you. We know you are here.' };
 }
 
-/** With self-scheduling off, a member asks for an appointment and staff set the time: one task, nothing put on the calendar. */
+/** With self-scheduling off, a member asks for an appointment and staff set the time: the request waits in the appointment requests queue, nothing is put on the calendar. */
 export async function requestAppointment(view: View, input: { reason: string | null; when: string | null }) {
   noPreview(view);
   if (!has(view, 'scheduling')) throw neutral();
   await assertAllowed(view, { scope: 'appointments' }, 'appointment');
-  const lines = [input.reason?.trim() ? `What it is for: ${input.reason.trim().slice(0, 500)}` : null, input.when?.trim() ? `Good days or times: ${input.when.trim().slice(0, 300)}` : null, 'Nothing was put on the calendar.'].filter(Boolean);
-  await followUp(view, 'Member app: asked for an appointment', lines.join('\n'), 'follow_up');
+  const { openRequest: ask } = await import('../scheduling/requests.js');
+  await ask(portalCtx(view.agency, view.self ? 'Member (member app)' : 'Helper (member app)', view.ip, view.member.care_manager_id), {
+    member_id: view.member.id, reason: input.reason?.trim().slice(0, 500) || null, preferred: input.when?.trim().slice(0, 300) || null, asked_by: view.self ? 'The member' : `${view.actorName} (helper)`,
+    tell: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? null });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_requested', detail: {} });
   return { ok: true, message: 'Your care team will contact you to set a time.' };
 }
@@ -151,6 +154,12 @@ export async function confirmAppointment(view: View, id: string) {
   noPreview(view);
   const { row } = await appointmentFor(view, id);
   if (row.rrule) throw conflict('This appointment repeats. Please call us to confirm it.');
+  if (row.status === 'requested' && row.proposed_at) {
+    const { answerProposal } = await import('../scheduling/requests.js');
+    await answerProposal(portalCtx(view.agency, view.self ? 'Member (member app)' : `${view.actorName} (helper, member app)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by), row, true, view.self ? 'member app' : 'member app (helper)');
+    await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_confirmed', detail: { event: row.id } });
+    return { ok: true };
+  }
   if (row.status === 'confirmed' || row.confirmation_status === 'confirmed') return { ok: true };
   if (row.status !== 'scheduled' || row.end_at.getTime() < now().getTime()) throw conflict('This appointment can no longer be confirmed here. Please call us.');
   const ctx = portalCtx(view.agency, view.self ? 'Member (member app)' : `${view.actorName} (helper, member app)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by);
@@ -164,6 +173,11 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
   noPreview(view);
   const { row, occurrence } = await appointmentFor(view, id);
   const start = occurrence ? null : row.start_at;
+  if (ask === 'cancel' && row.status === 'requested' && row.proposed_at) {
+    const { answerProposal } = await import('../scheduling/requests.js');
+    await answerProposal(portalCtx(view.agency, view.self ? 'Member (member app)' : `${view.actorName} (helper, member app)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by), row, false, 'member app');
+    return { ok: true, done: true, message: 'We will look for another time.' };
+  }
   const when = start ? whenText(view, start) : `one visit in a repeating series (${occurrence})`;
   if (ask === 'cancel' && !row.rrule && row.confirm_token && view.self) {
     try {

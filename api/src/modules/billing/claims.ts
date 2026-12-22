@@ -181,6 +181,10 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     const supervisor = named(String(staff.name), String(enrolled.npi));
     return payer?.incident_to_reporting === 'rendering_plus_supervisor' ? { rendering: own, supervising: supervisor } : { rendering: supervisor, supervising: null };
   };
+  const referringOf = async (l: Row): Promise<RenderingProvider | null> => {
+    const c = await raw(ctx, 'contact', l.referring_provider_id);
+    return c?.npi ? { lastName: String(c.last_name), firstName: (c.first_name as string) ?? null, npi: String(c.npi) } : null;
+  };
   const facility = claim.form === '837i' ? await facilityOf(ctx, claim, { contract, member, provider, lines }) : null;
   if (facility) await primeCodeSets(ctx.agency.id);
   // Revenue code: the one on the charge, its rate's, its service code's, then the standing one for the contract or agency.
@@ -200,7 +204,7 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
       ...(revenue ? { revenueCode: revenue.code, revenueName: revenue.name, nonCovered: l.non_covered ? n(l.non_covered) : null } : {}),
       lineNumber: i + 1, controlNumber: String(l.number), serviceLineId: l.id, serviceDate: String(l.service_date), code: String(l.service_code ?? ''), modifiers: modifiersOf(l), description: null,
       charge: n(l.charge), units: n(l.units), minutes: l.minutes ?? null, placeOfService: l.place_of_service ?? null, pointers: own.length ? own.slice(0, 4) : diagnoses.length ? [1] : [],
-      authorizationNumber: await authNumber(l.authorization_id), ...(await providersOf(l)),
+      authorizationNumber: await authNumber(l.authorization_id), ...(await providersOf(l)), referring: await referringOf(l),
       ...(priorLine ? { adjudication: [{ payerId: String(prior!.payerId ?? ''), paid: n(priorLine.paid), paidDate: priorLine.paidDate ?? prior!.paidDate ?? null, units: priorLine.units ?? null, adjustments: (priorLine.adjustments ?? []) as Adjustment[] }] } : {}),
     });
   }
@@ -232,6 +236,7 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     payer: { name: String(payer?.name ?? ''), payerId: String(payer?.payer_id ?? ''), filingIndicator: String(contract?.claim_filing_indicator || filingIndicatorFor(payer?.type)), responsibility: n(claim.payer_rank) >= 3 ? 'T' : n(claim.payer_rank) === 2 ? 'S' : 'P', address: payer?.claims_address ?? null },
     placeOfService: pos, diagnoses, authorizationNumber: claimAuth, totalCharge: round2(lineDocs.reduce((sum, l) => sum + l.charge, 0)), serviceFrom: dates[0] ?? '', serviceTo: dates[dates.length - 1] ?? '',
     delayReason: claim.delay_reason ?? null, note: null, rendering: renderings.length === 1 && renderings[0] ? lineDocs[0]!.rendering ?? null : null,
+    referring: new Set(lineDocs.map((l) => l.referring?.npi ?? '')).size === 1 && lineDocs[0]?.referring?.npi ? lineDocs[0].referring : null,
     supervising: new Set(lineDocs.map((l) => l.supervising?.npi ?? '')).size === 1 && lineDocs[0]?.supervising?.npi ? lineDocs[0].supervising : null, otherPayers, ...(facility ? { facility: facility.doc } : {}), lines: lineDocs,
   };
 }

@@ -16,7 +16,9 @@ import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { createRecord, deleteRecord, invalidateAgencySetup, updateRecord } from '../platform/engine.js';
-import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, eventAccess, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings } from '../modules/scheduling/access.js';
+import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, eventAccess, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings, STATUS_BASES } from '../modules/scheduling/access.js';
+import { checkedRules, keyedStatuses, renameStatuses } from '../modules/scheduling/status-config.js';
+import { stepsFrom } from '../modules/scheduling/actions.js';
 import { acceptProposal, bulkReassign, cancelEvent, changeRoster, changeStatus, createEvent, decideTimeOff, deleteEvent, duplicateEvent, rescheduleEvent, rsvp, ScheduleConflict, scheduleConflictBody, startNote, STATUS_ACTIONS, undoAction, updateEvent, waitlistMatches, type WriteOptions } from '../modules/scheduling/actions.js';
 import { validateBlock, validateHours } from '../modules/scheduling/availability.js';
 import { bookingAnalytics, bookingPageUrl, createBookingLink, offerSlot, publicAcceptOffer, publicAppointmentAction, publicAppointmentIcs, publicAppointmentView, publicBook, publicContactRequest, publicScreen, publicOffer, publicPage, publicRescheduleSlots, publicSlots, requestConfirmation } from '../modules/scheduling/booking.js';
@@ -127,7 +129,7 @@ export async function calendarRoutes(app: FastifyInstance) {
         ...(atLeast(c.level, 'manage') ? { agency_access: c.agency_access ?? 'details', shares: c.shares ?? [], feed_url: c.feed_token ? feedUrl(c.feed_token) : null, feed_include_details: c.feed_include_details === true } : {}) })),
       appointment_types: types, resources, staff, sites,
       permissions: Object.fromEntries(['calendar_event', 'calendar', 'appointment_type', 'schedule_resource', 'staff_availability', 'agency_holiday', 'waitlist_entry', 'booking_page', 'recall'].map((o) => [o, Object.fromEntries(['view', 'create', 'edit', 'delete'].map((a) => [a, ctx.can(`${o}.${a}`)]))])),
-      status_actions: STATUS_ACTIONS, sync_providers: providers(ctx),
+      status_actions: STATUS_ACTIONS, status_from: Object.fromEntries(STATUS_ACTIONS.map((a) => [a, stepsFrom(ctx, a)])), sync_providers: providers(ctx),
     };
   });
 
@@ -161,6 +163,9 @@ export async function calendarRoutes(app: FastifyInstance) {
       notify_member: z.object({ created: z.boolean(), changed: z.boolean(), cancelled: z.boolean() }).partial(), member_reminders: z.array(reminder).max(10), reminder_templates: z.record(z.string().max(40), template),
       outside_detail: z.object({ allowed: z.boolean(), agreement: z.string().max(500).nullable().optional() }),
       locked_statuses: z.array(z.enum(['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'])).max(5), room_double_booking: z.enum(['block', 'warn']), credential_rule: z.enum(['off', 'warn', 'block']), note_without_appointment: z.boolean(), map_links: z.boolean(),
+      participation_evidence_required: z.boolean(), missed_alert_count: z.number().int().min(1).max(50).nullable(), missed_alert_days: z.number().int().min(1).max(730).nullable(), no_show_fee: z.number().min(0).max(1000).nullable(), late_cancel_fee: z.number().min(0).max(1000).nullable(),
+      agency_statuses: z.array(z.object({ key: z.string().max(60).optional(), label: z.string().trim().min(1, 'Status name is required.').max(60), color: z.string().max(20).nullable().default(null), base: z.enum(STATUS_BASES), active: z.boolean().default(true) })).max(30),
+      status_rules: z.record(z.string(), z.array(z.string()).max(10)), status_labels: z.array(z.object({ value: z.string().max(40), label: z.string().trim().min(1, 'Status name is required.').max(60), color: z.string().max(20).nullable().optional() })).max(12),
     }).partial().parse(request.body);
     // More than the neutral default may leave the product only with the agreement that covers it on record, with who recorded it and when.
     let outside: Record<string, unknown> | undefined;
@@ -170,8 +175,13 @@ export async function calendarRoutes(app: FastifyInstance) {
       outside = { allowed: body.outside_detail.allowed, agreement: agreement || null, by: ctx.user.name, at: now().toISOString() };
     }
     if (body.member_reminders) body.member_reminders = normalizeReminders(body.member_reminders);
+    if ((body.missed_alert_count === undefined) !== (body.missed_alert_days === undefined) || Boolean(body.missed_alert_count) !== Boolean(body.missed_alert_days)) throw badRequest('Enter both the number of missed appointments and the days, or leave both empty.');
+    const { status_labels: labels, ...rest } = body;
+    if (labels) await renameStatuses(ctx, labels);
+    if (rest.agency_statuses) rest.agency_statuses = keyedStatuses(rest.agency_statuses, schedulingSettings(ctx.agency).agency_statuses);
+    if (rest.status_rules) rest.status_rules = checkedRules(rest.status_rules);
     const current = ((ctx.agency.settings ?? {}).scheduling ?? {}) as Record<string, unknown>;
-    const next = { ...current, ...body, notify_member: { ...((current.notify_member ?? {}) as object), ...(body.notify_member ?? {}) }, ...(outside ? { outside_detail: outside } : {}) };
+    const next = { ...current, ...rest, notify_member: { ...((current.notify_member ?? {}) as object), ...(body.notify_member ?? {}) }, ...(outside ? { outside_detail: outside } : {}) };
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{scheduling}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
     invalidateAgencySetup(ctx.agency.id);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: outside ? `Outside calendars and invitations: fuller detail turned ${outside.allowed ? `on. Agreement: ${String(outside.agreement)}` : 'off'}` : 'Changed scheduling settings', ip: ctx.ip });
@@ -323,8 +333,8 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.get('/api/calendar/missing-notes', async (request) => {
     const ctx = await requireMember(request);
-    const staff = (request.query as { staff_id?: string }).staff_id;
-    return missingNotes(ctx, staff === 'all' && isScheduler(ctx) ? null : staff && staff !== 'me' && isScheduler(ctx) ? staff : ctx.user.id);
+    const { staff_id: staff, program_id: program, site_id: site } = z.object({ staff_id: z.string().max(80).optional(), program_id: z.string().uuid().optional(), site_id: z.string().uuid().optional() }).parse(request.query);
+    return missingNotes(ctx, staff === 'all' && isScheduler(ctx) ? null : staff && staff !== 'me' && isScheduler(ctx) ? staff : ctx.user.id, { program_id: program, site_id: site });
   });
   app.get('/api/calendar/requests', async (request) => pendingRequests(await requireMember(request)));
 
@@ -383,7 +393,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   // ===== Changing events =====
   app.post('/api/calendar/events', async (request, reply) => {
     const ctx = await requireMember(request);
-    const body = z.object({ event: fields, override_reason: writeOptions.override_reason, notify: writeOptions.notify, notify_note: writeOptions.notify_note, skip_occurrences: z.array(z.string().regex(/^\d{8}T\d{6}$/)).max(400).optional(), check_conflicts: z.boolean().optional() }).parse(request.body);
+    const body = z.object({ event: fields, override_reason: writeOptions.override_reason, notify: writeOptions.notify, notify_note: writeOptions.notify_note, skip_occurrences: z.array(z.string().regex(/^\d{8}T\d{6}$/)).max(400).optional(), check_conflicts: z.boolean().optional(), recall_id: z.string().uuid().nullish() }).parse(request.body);
     return withWarnings(reply, async () => { const result = await createEvent(ctx, body.event, body); reply.code(201); return result; });
   });
   app.patch('/api/calendar/events/:id', async (request, reply) => {
@@ -484,7 +494,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.post('/api/calendar/events/:id/cancel', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ reason: z.string().min(1, 'Choose a reason for the cancellation.').max(100), note: z.string().max(1000).nullish(), cancelled_by: z.enum(['member', 'agency']).default('agency'), occurrence, scope, notify: z.boolean().optional(), version: z.string().nullish() }).parse(request.body);
+    const body = z.object({ reason: z.string().min(1, 'Choose a reason for the cancellation.').max(100), note: z.string().max(1000).nullish(), cancelled_by: z.enum(['member', 'staff', 'agency']).default('agency'), occurrence, scope, notify: z.boolean().optional(), version: z.string().nullish() }).parse(request.body);
     const ref = eventRef(request, body.occurrence);
     return cancelEvent(ctx, ref.id, { ...body, occurrence: ref.occurrence });
   });
@@ -750,7 +760,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { token: string; action: string } }>('/api/public/appointment/:token/:action', async (request) => {
     limit(request, 'appt-write', 12, 10 * 60_000);
-    const action = z.enum(['confirm', 'cancel', 'reschedule']).parse(request.params.action);
+    const action = z.enum(['confirm', 'cancel', 'reschedule', 'accept', 'decline']).parse(request.params.action);
     const body = z.object({ reason: z.string().max(1000).optional(), start: instant.optional() }).parse(request.body ?? {});
     return publicAppointmentAction(request.params.token, action, body, request.ip);
   });

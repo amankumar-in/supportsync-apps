@@ -259,7 +259,7 @@ On a series, name the occurrence; it becomes an exception.
 
 ### `POST /api/calendar/events/:id/cancel`
 
-`{ reason (required, from appointment_cancel_reason), note?, cancelled_by: "member"|"agency", scope?, occurrence?, notify?, version? }`. Result may have `waitlist_suggestions` (see section 10) and `follow_up_task_id`. `late_cancel` is set when a member cancels inside the agency's late-cancel window.
+`{ reason (required, from appointment_cancel_reason), note?, cancelled_by: "member"|"staff"|"agency", scope?, occurrence?, notify?, version? }`. Result may have `waitlist_suggestions` (see section 10) and `follow_up_task_id`. `late_cancel` is set when a member cancels inside the agency's late-cancel window.
 
 ### `POST /api/calendar/events/:id/reschedule`
 
@@ -521,6 +521,12 @@ Behaviour to explain in the UI:
 | `find_open_times` | Open times by staff member. `every: true` lists all of them. Screen: Calendar › Find open time (`FindOpenTime.tsx`). |
 | `book_appointment` | Books a visit or a series. Conflicts answer 409 `schedule_conflict`; send `override_reason`, or `skip_dates` with the occurrence keys from the warnings, or both. |
 | `list_reminder_run`, `send_reminder_run` | One day's appointments with the reminder each member would get, why someone gets none, the last reminder and the answer. Screen: Calendar › Reminders. |
+| `list_appointment_requests`, `accept_appointment_request`, `propose_appointment_time`, `decline_appointment_request` | One queue for booking pages and the member app. A proposed time is held as `requested` with `proposed_at`; the person answers it with `accept` or `decline` on their appointment link, or in the member app. A decline reason is never sent. |
+| `confirm_group_roll_call`, `list_makeup_sessions`, `book_makeup_session` | Attendance for one session with topic, real start and evidence of taking part. A make-up line names the missed session, which keeps its own outcome. With `participation_evidence_required`, a participant without evidence gets a task and only their charge is held. |
+| `list_recalls`, `log_schedule_contact`, `list_schedule_contacts`, `close_recall` | The recall list. Booking a visit of the same type closes the recall; cancelling or missing it opens the recall again. |
+| `set_appointment_status` | One of the agency's own statuses (`agency_statuses`). Each stands on a fixed status, which decides steps, reports and billing. |
+| `list_missing_notes` | Completed visits with no signed note, by staff, program and site. |
+| `charge_missed_visit_fee` | Bills the agency's own fee for a no-show or late cancellation. Refused for a Medi-Cal member. |
 | `show_day_route` | One person's in-person visits in order, with the drive between them. Screen: Calendar › Day route. |
 
 - Drive times need `GEOCODE_URL` (Nominatim search API) and `ROUTE_SERVICE_URL` (OSRM). Without them the screen says "Not connected" and uses the travel minutes entered on the appointments. Addresses are looked up once and kept for 180 days.

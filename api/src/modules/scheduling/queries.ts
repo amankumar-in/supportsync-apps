@@ -1,5 +1,7 @@
 // What the calendar screens ask for: a range of events for many calendars at once, the day agenda,
 // search, a member's appointments, free/busy, find-a-time, next available, trash and work lists.
+import { missedFee, missedVisits, visitNeeds } from './visit-rules.js';
+import { getRecord, resolveObject } from '../../platform/engine.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -91,7 +93,17 @@ export async function getEvent(ctx: Ctx, id: string, occurrence?: string | null)
   if (!event) throw notFound('Calendar entry');
   const master = row.rrule ? row : row.series_id ? await loadEventRow(ctx.agency.id, row.series_id) : null;
   const series = master?.rrule ? { id: master.id, rrule: master.rrule, description: describeRRule(master.rrule, toLocal(master.start_at, master.time_zone || ctx.agency.timezone)), start_at: master.start_at.toISOString(), end_at: master.end_at.toISOString(), exdates: master.exdates ?? [], version: master.updated_at.toISOString(), exceptions: await seriesExceptions(ctx, master) } : null;
+  if (event.access === 'details') Object.assign(event._labels as object, await moreLabels(ctx, row));
   return { event, series, care: event.access === 'details' ? await careFacts(ctx, row) : null };
+}
+
+/** Names the lists leave out: payers, the referring provider and the agency's own linked records. */
+async function moreLabels(ctx: Ctx, row: EventRow): Promise<Record<string, string | null>> {
+  const custom = (await resolveObject(ctx.agency.id, 'calendar_event')).fields.filter((f) => f.custom && f.type === 'lookup' && f.ref);
+  const wanted = [...[['payer_id', 'payer'], ['payer_2_id', 'payer'], ['payer_3_id', 'payer'], ['referring_provider_id', 'contact']].map(([key, ref]) => ({ key: key!, ref: ref!, id: row[key!] })), ...custom.map((f) => ({ key: f.key, ref: f.ref!, id: row.custom?.[f.key] }))];
+  const out: Record<string, string | null> = {};
+  for (const w of wanted) if (typeof w.id === 'string') { const found = await getRecord(ctx, w.ref, w.id, { system: true, audit: false }).catch(() => null); out[w.key] = found ? String(found._name ?? found.name ?? '') || null : null; }
+  return out;
 }
 
 /** The dates of a repeating entry that differ from the pattern: moved or edited on their own, cancelled, or removed. */
@@ -110,6 +122,13 @@ async function seriesExceptions(ctx: Ctx, master: EventRow): Promise<Array<{ occ
 
 /** What the member's chart says that matters for this appointment: coverage as last checked, and whether the telehealth
  *  consent for this kind of visit is on file. Only for a person who may see the member. */
+/** The charge this visit led to, for people who see charges. */
+async function chargeOf(ctx: Ctx, row: EventRow) {
+  if (!ctx.can('service_line.view')) return null;
+  const [line] = await query<{ id: string; number: string; status: string }>(`select id, number, status from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and (calendar_event_id = $2 or note_id = $3) order by created_at limit 1`, [ctx.agency.id, row.id, row.note_id]);
+  return line ?? null;
+}
+
 async function careFacts(ctx: Ctx, row: EventRow) {
   if (row.kind !== 'appointment' || !row.member_id) return null;
   const { visibleIds } = await import('../../platform/engine.js');
@@ -122,7 +141,7 @@ async function careFacts(ctx: Ctx, row: EventRow) {
   const consent = kind && ctx.can('consent.view') ? { type: kind, on_file: Boolean(await consentInForce(ctx.agency.id, row.member_id, kind, today)) } : null;
   return {
     coverage: ctx.can('eligibility_check.view') ? (check ? { check_id: check.id, status: check.status, active: check.active, headline: check.headline, payer: check.payer, checked_at: (check.run_at ?? check.created_at).toISOString() } : { check_id: null, status: null, active: null, headline: null, payer: null, checked_at: null }) : null,
-    can_check: ctx.can('eligibility.run'), consent,
+    can_check: ctx.can('eligibility.run'), consent, needs: await visitNeeds(ctx, row, row.member_id), missed: await missedVisits(ctx.agency, row.member_id), missed_fee: await missedFee(ctx, row), charge: await chargeOf(ctx, row),
   };
 }
 
@@ -321,14 +340,14 @@ export async function trash(ctx: Ctx): Promise<Array<Record<string, unknown>>> {
 }
 
 /** Completed appointments with a member that still have no signed note after the agency's number of days. */
-export async function missingNotes(ctx: Ctx, staffId?: string | null) {
+export async function missingNotes(ctx: Ctx, staffId?: string | null, only: { program_id?: string | null; site_id?: string | null } = {}) {
   const settings = schedulingSettings(ctx.agency);
   const cutoff = new Date(now().getTime() - settings.missing_note_days * 86_400_000);
   const rows = await query<EventRow>(
     `select t.* from ${TABLE} t left join o_note n on n.id = t.note_id and n.deleted_at is null
       where t.agency_id = $1 and t.deleted_at is null and t.kind = 'appointment' and t.status = 'completed' and t.member_id is not null and t.rrule is null and t.end_at < $2 and t.end_at > $3
-        and (n.id is null or n.status not in ('signed', 'amended')) ${staffId ? 'and t.staff_id = $4' : ''} order by t.end_at limit 500`,
-    staffId ? [ctx.agency.id, cutoff, new Date(now().getTime() - 365 * 86_400_000), staffId] : [ctx.agency.id, cutoff, new Date(now().getTime() - 365 * 86_400_000)]);
+        and (n.id is null or n.status not in ('signed', 'amended')) and ($4::text is null or t.staff_id = $4) and ($5::uuid is null or t.program_id = $5) and ($6::uuid is null or t.site_id = $6) order by t.end_at limit 500`,
+    [ctx.agency.id, cutoff, new Date(now().getTime() - 365 * 86_400_000), staffId ?? null, only.program_id ?? null, only.site_id ?? null]);
   const events = (await presentAll(ctx, rows.map((row) => ({ row, start: row.start_at, end: row.end_at, key: null, seriesId: row.series_id, exception: Boolean(row.original_start) })))).filter((e) => e.access === 'details');
   return { after_days: settings.missing_note_days, not_confirmed: settings.not_confirmed.includes('missing_note_days'), events: events.map((e) => ({ ...e, days_since: Math.floor((now().getTime() - new Date(String(e.end_at)).getTime()) / 86_400_000) })) };
 }
@@ -336,7 +355,7 @@ export async function missingNotes(ctx: Ctx, staffId?: string | null) {
 /** Things waiting for a decision: online booking requests, and time off to approve. */
 export async function pendingRequests(ctx: Ctx) {
   const at = now();
-  const rows = await loadRows(ctx.agency.id, at, new Date(at.getTime() + 365 * 86_400_000), { where: `(t.status = 'requested' or (t.kind = 'out_of_office' and t.approval_status = 'pending'))` });
+  const rows = await loadRows(ctx.agency.id, at, new Date(at.getTime() + 365 * 86_400_000), { where: `t.kind = 'out_of_office' and t.approval_status = 'pending'` });
   const shown = await presentAll(ctx, rows.map((row) => ({ row, start: row.start_at, end: row.end_at, key: null, seriesId: row.rrule ? row.id : null, exception: false })));
-  return { booking_requests: shown.filter((e) => e.status === 'requested' && e.can_edit), time_off: shown.filter((e) => e.kind === 'out_of_office' && e.approval_status === 'pending') };
+  return { time_off: shown.filter((e) => e.kind === 'out_of_office' && e.approval_status === 'pending') };
 }

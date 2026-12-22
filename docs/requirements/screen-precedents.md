@@ -100,6 +100,9 @@ The research already specifies the most important screens, and the live app does
 | Calendar: Find open time | New | athenaOne find next available; Google Calendar "Find a time" | What the visit needs, then the shared time picker, then Book | `web/src/modules/calendar/FindOpenTime.tsx` |
 | Calendar: Reminders | New | athenaOne appointment reminder list | One day's appointments with channel, message, last reminder and answer; Send for the chosen rows | `web/src/modules/calendar/ReminderRunPage.tsx` |
 | Calendar: Day route | New | Salesforce Field Service stop list | Visits in order with the drive between them | `web/src/modules/calendar/DayRoutePage.tsx` |
+| Approvals: Appointment requests | Changed | Epic MyChart and athenaOne appointment request inbox | One queue for booking pages and the member app: Accept, Propose another time, Decline | `web/src/modules/calendar/AppointmentRequests.tsx` |
+| Calendar: Recall list | New | athenaOne and eClinicalWorks recall worklist | By due date with attempts; Book, Log contact, Close with a reason | `web/src/modules/calendar/RecallsPage.tsx` |
+| Group roll call | Changed | Group attendance in behavioral health records | Topic and real start, one line per member, saved together; Book make-up for a missed session | `web/src/modules/calendar/RollCall.tsx` |
 | Conflicts in a new series | Changed | Outlook series conflicts | One row per date with Skip or Keep | `web/src/modules/calendar/actions.tsx` |
 | Member app: records and grievances | New | MyChart record request, health plan member site grievance form | Same | `web/src/portal/rights.tsx` |
 

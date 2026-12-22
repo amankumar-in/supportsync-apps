@@ -210,6 +210,7 @@ function VisitCard({ a, onDone }: { a: Appointment; onDone: () => void }) {
   return (
     <Card>
       <VisitLines a={a} />
+      {a.offered && <Tag color="blue" variant="filled">{t.offered}</Tag>}
       {a.waiting_for_approval && <Tag color="gold" variant="filled">{t.waitingApproval}</Tag>}
       {a.response === 'confirmed' && <p className="pt-ok"><CheckCircleFilled /> {t.confirmed}</p>}
       {a.video_link && !a.past && <a className="pt-link" href={a.video_link} target="_blank" rel="noreferrer"><VideoCameraOutlined /> {t.videoLink}</a>}

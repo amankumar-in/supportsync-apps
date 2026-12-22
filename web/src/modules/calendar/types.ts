@@ -10,9 +10,11 @@ export interface Attendee {
   type: 'staff' | 'member' | 'guest'; user_id?: string; member_id?: string; email?: string; name?: string; optional?: boolean; role?: string;
   rsvp?: 'yes' | 'no' | 'maybe' | null; rsvp_note?: string; proposed_start?: string; proposed_end?: string; responded_at?: string;
 }
-export interface RosterEntry { member_id: string; status: 'enrolled' | 'waitlisted' | 'removed'; attendance?: string | null; attendance_note?: string; note_id?: string; added_at?: string }
+export interface RosterEntry { member_id: string; status: 'enrolled' | 'waitlisted' | 'removed'; attendance?: string | null; attendance_note?: string; note_id?: string; added_at?: string;
+  evidence?: 'signature' | 'remote_identity' | 'staff_verified'; evidence_at?: string; makeup_for?: { event_id: string; date: string }; makeup_event_id?: string }
 export interface EventLabels {
   staff_id?: string | null; organizer_id?: string | null; member_id?: string | null; member_phones?: string[]; appointment_type_id?: string | null; site_id?: string | null; room_id?: string | null;
+  payer_id?: string | null; payer_2_id?: string | null; payer_3_id?: string | null; referring_provider_id?: string | null;
   program_id?: string | null; calendar_id?: string | null; resources?: Record<string, string>; members?: Record<string, string | null>; users?: Record<string, string>;
 }
 
@@ -31,7 +33,7 @@ export interface CalEvent {
   attachments?: Array<{ name?: string; url?: string; document_id?: string }> | null; tags?: string[] | null;
   is_group?: boolean | null; capacity?: number | null; roster?: RosterEntry[] | null; is_class?: boolean | null; class_topic?: string | null;
   checked_in_at?: string | null; checked_in_by?: string | null; started_at?: string | null; completed_at?: string | null; note_id?: string | null;
-  cancel_reason?: string | null; cancel_note?: string | null; cancelled_by?: string | null; cancelled_at?: string | null; late_cancel?: boolean | null; no_show_reason?: string | null;
+  cancel_reason?: string | null; cancel_note?: string | null; cancelled_by?: string | null; cancelled_by_party?: string | null; agency_status?: string | null; roll_call_at?: string | null; cancelled_at?: string | null; late_cancel?: boolean | null; no_show_reason?: string | null;
   rescheduled_from_id?: string | null; rescheduled_to_id?: string | null; reschedule_reason?: string | null; rescheduled_by?: string | null;
   confirmation_status?: string | null; confirmed_at?: string | null; confirmed_via?: string | null; confirm_token?: string | null;
   approval_status?: string | null; approved_by?: string | null; time_off_type?: string | null; auto_decline?: boolean | null; out_of_office_message?: string | null;
@@ -73,7 +75,10 @@ export interface CalSettings {
   time_zone: string | null; secondary_time_zone: string | null; show_weekends: boolean; show_declined: boolean; show_week_numbers: boolean; side_by_side_day?: boolean; density: 15 | 30 | 60;
   selected_calendars: string[] | null; site_filter: string[]; keyboard_shortcuts: boolean; daily_agenda_email: boolean; daily_agenda_time: string; saved_filters: SavedFilters;
 }
+export interface AgencyStatus { key: string; label: string; color: string | null; base: string; active: boolean }
 export interface AgencySchedulingSettings {
+  participation_evidence_required?: boolean; missed_alert_count?: number | null; missed_alert_days?: number | null; no_show_fee?: number | null; late_cancel_fee?: number | null;
+  agency_statuses?: AgencyStatus[]; status_rules?: Record<string, string[]>; status_labels?: Array<{ value: string; label: string; color?: string | null }>;
   map_links?: boolean; late_cancel_hours: number; time_off_needs_approval: boolean; follow_up_task_on_no_show: boolean; follow_up_task_on_late_cancel: boolean; missing_note_days: number; locked_statuses?: string[]; room_double_booking?: 'block' | 'warn'; credential_rule?: 'off' | 'warn' | 'block'; note_without_appointment?: boolean;
   notify_member: { created: boolean; changed: boolean; cancelled: boolean }; member_reminders: Reminder[];
   reminder_templates: Record<string, { sms?: string; email_subject?: string; email_body?: string; confirm_sms?: string }>; not_confirmed: string[];
@@ -85,7 +90,7 @@ export interface Bootstrap {
   time_zone: string; settings: CalSettings; agency_settings: AgencySchedulingSettings;
   calendars: CalendarInfo[]; appointment_types: AppointmentType[]; resources: Resource[]; staff: StaffInfo[]; sites: Array<{ id: string; name: string }>;
   permissions: Record<'calendar_event' | 'calendar' | 'appointment_type' | 'schedule_resource' | 'staff_availability' | 'agency_holiday' | 'waitlist_entry' | 'booking_page' | 'recall', Crud>;
-  status_actions: string[]; sync_providers: Array<{ provider: string; name: string; available: boolean }>;
+  status_actions: string[]; status_from?: Record<string, string[]>; sync_providers: Array<{ provider: string; name: string; available: boolean }>;
 }
 
 export interface Holiday { id: string; holiday_id: string; kind: 'holiday'; title: string; all_day: true; start_date: string; end_date: string; closed: boolean; site_id: string | null }
@@ -97,6 +102,7 @@ export interface EventsResult {
 export interface Warning { code: string; message: string; subject_id?: string; subject_name?: string; event_id?: string; occurrence?: string; /** The agency's rule refuses this; no reason overrides it. */ blocking?: boolean }
 export interface ActionResult {
   event: CalEvent | null; related?: CalEvent[]; warnings?: Warning[]; undo_id: string | null; deleted?: boolean;
+  missed_alert?: { missed: number; days: number; task_id: string }; missed_fee?: { amount: number }; missing_evidence?: string[]; required?: boolean;
   waitlist_suggestions?: WaitlistMatch[]; follow_up_task_id?: string | null; affected?: CalEvent[]; skipped_holidays?: Array<{ date: string; holiday: string }>; waitlisted?: string[]; promoted?: string[];
 }
 export interface SeriesException { occurrence: string; original_start: string | null; kind: 'removed' | 'cancelled' | 'moved' | 'changed'; id: string | null; start_at: string | null }

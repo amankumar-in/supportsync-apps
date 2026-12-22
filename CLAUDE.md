@@ -122,6 +122,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   reminders, invitations and visit records work. A due date is a task, not an event. Staff alerts go through `notifyUsers`
   (`scheduling/notify.ts`), so each person's channel choices apply; kinds `reminder` and `arrival` also pop up in the shell.
   A page that prints calls `usePrintRecord`, so the print is in the audit log.
+- **Appointment to charge**: self-pay, copay and the referring provider are set on the appointment and reach the charge through
+  `modules/billing/visit-link.ts`. What an appointment needs and what a missed one leads to is in `scheduling/visit-rules.ts`.
+- **A field that keeps a list of people or records** is `json(key, label, { listOf: 'user' | '<record type>' })`; forms and pages then show a picker and names.
 - **Named action from a screen**: `act(name, input)`; when it can answer 409 `schedule_conflict`, call it with
   `cal('/api/actions/<name>')` inside `useCalActions().run`, which asks for the override reason and sends it again.
 - **Member record**: `registerRecordExtras('member', …)` adds a tab, an action or a banner, and

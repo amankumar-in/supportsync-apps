@@ -1,0 +1,36 @@
+// Chooses several people or records for a field that keeps a list of them (`listOf`), and shows such a list by name.
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { Select } from 'antd';
+import { useState } from 'react';
+import { api } from '../lib/api';
+import { useMeta } from '../lib/meta';
+
+type Option = { id: string; name: string };
+const nameOf = (object: string, id: string) => ({ queryKey: ['lookup', object, 'name', id], queryFn: async (): Promise<Option> => { const r = await api<{ record: { id: string; _name?: string; name?: string } }>(`/api/o/${object}/${id}`); return { id, name: r.record._name ?? r.record.name ?? 'Record' }; }, staleTime: 60_000, retry: false });
+
+function useNames(listOf: string, ids: string[]): Map<string, string> {
+  const { meta } = useMeta();
+  const found = useQueries({ queries: listOf === 'user' ? [] : ids.map((id) => nameOf(listOf, id)) });
+  const people = meta.people;
+  return new Map(ids.map((id, i) => [id, listOf === 'user' ? people.find((u) => u.id === id)?.name ?? 'Former staff' : found[i]?.data?.name ?? '…']));
+}
+
+export function ListInput({ listOf, value, onChange, id, disabled }: { listOf: string; value?: string[] | null; onChange?: (value: string[] | null) => void; id?: string; disabled?: boolean }) {
+  const { object, meta } = useMeta();
+  const [search, setSearch] = useState('');
+  const ids = Array.isArray(value) ? value : [];
+  const names = useNames(listOf, ids);
+  const query = useQuery({ queryKey: ['lookup', listOf, search, undefined], enabled: listOf !== 'user', queryFn: () => api<{ options: Option[] }>(`/api/o/${listOf}/lookup?q=${encodeURIComponent(search)}`), staleTime: 10_000 });
+  const listed: Option[] = listOf === 'user' ? meta.people.filter((u) => u.status === 'active').map((u) => ({ id: u.id, name: u.name })) : query.data?.options ?? [];
+  const options = [...ids.filter((x) => !listed.some((o) => o.id === x)).map((x) => ({ value: x, label: names.get(x) })), ...listed.map((o) => ({ value: o.id, label: o.name }))];
+  return (
+    <Select mode="multiple" id={id} disabled={disabled} allowClear className="ss-full" placeholder="Any" value={ids} options={options} loading={query.isFetching} maxTagCount="responsive"
+      showSearch={listOf === 'user' ? { optionFilterProp: 'label' } : { filterOption: false, onSearch: setSearch }} onChange={(next) => onChange?.(next.length ? next : null)} aria-label={object(listOf)?.plural ?? 'Staff'} />
+  );
+}
+
+export function ListNames({ listOf, value }: { listOf: string; value: unknown }) {
+  const ids = Array.isArray(value) ? value.map(String) : [];
+  const names = useNames(listOf, ids);
+  return ids.length ? <>{ids.map((x) => names.get(x)).join(', ')}</> : null;
+}

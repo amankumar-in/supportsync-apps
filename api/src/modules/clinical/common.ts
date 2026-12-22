@@ -41,7 +41,7 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow>
     if (open[0]) return getRecord(ctx, 'task', open[0].id, { system: true });
   }
   return createRecord(ctx, 'task', {
-    subject: input.subject.slice(0, 250), priority: input.priority ?? 'normal', due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id === 'system' ? null : ctx.user.id),
+    subject: input.subject.slice(0, 250), priority: input.priority ?? 'normal', due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
     member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', description: input.description ?? null,
     source: input.source, source_key: input.source_key ?? null, status: 'open',
   }, { system: true });

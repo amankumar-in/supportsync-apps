@@ -82,7 +82,18 @@ function Calendar() {
   const date = isDay(params.date) ? params.date : today;
   usePrintRecord('calendar', date);
   const go = useCallback((nextView: ViewKey, nextDate: string, replace = false) => navigate(`/calendar/${nextView}/${nextDate}${search.toString() ? `?${search}` : ''}`, { replace }), [navigate, search]);
-  useEffect(() => { if (!isView(params.view) || !isDay(params.date)) go(view, date, true); }, [params.view, params.date, view, date, go]);
+  // Links in notifications and tasks name a day and an entry (?date=…&event=…): go to the day, open the entry, and leave a clean address.
+  const linkedDay = search.get('date'); const linkedEvent = search.get('event');
+  const { showEvent } = host;
+  useEffect(() => {
+    if (linkedDay || linkedEvent) {
+      const rest = new URLSearchParams(search); rest.delete('date'); rest.delete('event');
+      navigate(`/calendar/${view}/${isDay(linkedDay ?? undefined) ? linkedDay : date}${rest.toString() ? `?${rest}` : ''}`, { replace: true });
+      if (linkedEvent) fetchEvent(linkedEvent).then((r) => showEvent(r.event)).catch(() => void message.warning('This appointment was deleted or is not shared with you.'));
+      return;
+    }
+    if (!isView(params.view) || !isDay(params.date)) go(view, date, true);
+  }, [params.view, params.date, view, date, go, linkedDay, linkedEvent, search, navigate, showEvent, message]);
   // On a phone, Week and Custom show three days (as Google Calendar does); seven columns do not fit.
   const shown: ViewKey = phone && ['week', 'work_week', 'custom'].includes(view) ? 'custom' : view;
   const viewSettings = useMemo(() => (phone && shown === 'custom' ? { ...settings, custom_view: { unit: 'days' as const, count: 3 } } : settings), [phone, shown, settings]);

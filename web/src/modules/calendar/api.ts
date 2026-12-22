@@ -81,7 +81,7 @@ export function useEvents(params: EventsParams | null) {
     staleTime: 20_000, refetchInterval: 120_000, refetchOnWindowFocus: true,
   });
 }
-export interface CareFacts { coverage: { check_id: string | null; status: string | null; active: boolean | null; headline: string | null; payer: string | null; checked_at: string | null } | null; can_check: boolean; consent: { type: 'telehealth_video' | 'telehealth_audio'; on_file: boolean } | null }
+export interface CareFacts { coverage: { check_id: string | null; status: string | null; active: boolean | null; headline: string | null; payer: string | null; checked_at: string | null } | null; can_check: boolean; needs?: Array<{ kind: 'consent' | 'form'; key: string; label: string; done: boolean; to: string | null }>; missed?: { missed: number; days: number; limit: number; reached: boolean } | null; missed_fee?: { amount: number } | null; charge?: { id: string; number: string; status: string } | null; consent: { type: 'telehealth_video' | 'telehealth_audio'; on_file: boolean } | null }
 export const fetchEvent = (id: string) => cal<{ event: CalEvent; series: SeriesInfo | null; care?: CareFacts | null }>(`/api/calendar/events/${encodeURIComponent(id)}`);
 export function useEvent(id: string | null | undefined) {
   return useQuery({ queryKey: ['cal', 'event', id], queryFn: () => fetchEvent(id!), enabled: Boolean(id), staleTime: 10_000 });
@@ -95,16 +95,16 @@ export function useFreeBusy(body: { from: string; to: string; staff_ids: string[
 export const searchEvents = (params: Record<string, string | number | undefined | string[]>) => cal<{ total: number; events: CalEvent[] }>('/api/calendar/search', { json: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : v])) });
 
 // ----- Changing: every call returns an action result -----
-export interface WriteExtra { override_reason?: string | null; notify?: boolean; scope?: 'this' | 'following' | 'all'; version?: string | null; skip_occurrences?: string[] }
+export interface WriteExtra { override_reason?: string | null; notify?: boolean; scope?: 'this' | 'following' | 'all'; version?: string | null; skip_occurrences?: string[]; recall_id?: string }
 const enc = encodeURIComponent;
 export const calendarApi = {
-  create: (event: Record<string, unknown>, extra: WriteExtra = {}) => cal<ActionResult>('/api/calendar/events', { json: { event, override_reason: extra.override_reason ?? null, notify: extra.notify ?? false, skip_occurrences: extra.skip_occurrences } }),
+  create: (event: Record<string, unknown>, extra: WriteExtra = {}) => cal<ActionResult>('/api/calendar/events', { json: { event, override_reason: extra.override_reason ?? null, notify: extra.notify ?? false, recall_id: extra.recall_id, skip_occurrences: extra.skip_occurrences } }),
   update: (id: string, changes: Record<string, unknown>, extra: WriteExtra = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}`, { method: 'PATCH', json: { changes, ...extra } }),
   move: (id: string, body: Record<string, unknown>, extra: WriteExtra = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/move`, { json: { ...body, ...extra } }),
   remove: (id: string, extra: { scope?: string; notify?: boolean } = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}${qs({ scope: extra.scope, notify: extra.notify ? 'true' : undefined })}`, { method: 'DELETE' }),
   duplicate: (id: string, body: Record<string, unknown> = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/duplicate`, { json: body }),
   status: (id: string, action: string, body: { reason?: string | null; note?: string | null } = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/status`, { json: { action, ...body } }),
-  cancel: (id: string, body: { reason: string; note?: string | null; cancelled_by: 'member' | 'agency'; scope?: string; notify?: boolean }) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/cancel`, { json: body }),
+  cancel: (id: string, body: { reason: string; note?: string | null; cancelled_by: 'member' | 'staff' | 'agency'; scope?: string; notify?: boolean }) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/cancel`, { json: body }),
   reschedule: (id: string, body: Record<string, unknown>) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/reschedule`, { json: body }),
   note: (id: string, memberId?: string) => cal<{ note: { id: string }; created: boolean; event: CalEvent }>(`/api/calendar/events/${enc(id)}/note`, { json: memberId ? { member_id: memberId } : {} }),
   rsvp: (id: string, body: Record<string, unknown>) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/rsvp`, { json: body }),

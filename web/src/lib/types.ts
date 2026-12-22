@@ -3,6 +3,8 @@ export type FieldType =
   | 'picklist' | 'multipicklist' | 'tags' | 'lookup' | 'user' | 'email' | 'phone' | 'url' | 'json' | 'autonumber';
 
 export interface FieldDef {
+  /** A list of people ('user') or of one record type, kept as json. */
+  listOf?: string;
   /** For a person field: only people with these roles are offered. */
   roles?: string[];
   /** For a person field: only these people are offered. */

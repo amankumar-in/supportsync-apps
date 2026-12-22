@@ -401,6 +401,8 @@ function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | nul
   return {
     agency: { name: agency.name, phone: agency.phone, branding: agency.branding ?? {} }, language, status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: row.time_zone || agency.timezone,
     location_type: row.location_type, confirmed: row.confirmation_status === 'confirmed' || row.status === 'confirmed',
+    // A time staff offered for a request: the person accepts or declines it here.
+    proposed: open && row.status === 'requested' && Boolean(row.proposed_at),
     can_confirm: open && row.status === 'scheduled', can_cancel: open && (page ? page.allow_cancel !== false && beforeCutoff : true), can_reschedule: open && Boolean(page) && page!.allow_reschedule !== false && beforeCutoff,
     late_cancel_hours: schedulingSettings(agency).late_cancel_hours,
   };
@@ -454,12 +456,17 @@ export async function memberTextReply(agency: AgencyRow, memberId: string, kind:
   return say('Your care team will contact you to change it.', 'Su equipo de cuidado se comunicará con usted para cambiarla.');
 }
 
-export async function publicAppointmentAction(token: string, action: 'confirm' | 'cancel' | 'reschedule', input: { reason?: string; start?: string }, ip: string) {
+export async function publicAppointmentAction(token: string, action: 'confirm' | 'cancel' | 'reschedule' | 'accept' | 'decline', input: { reason?: string; start?: string }, ip: string) {
   const { agency, row, page, language } = await byToken(token);
   const view = publicAppointment(agency, row, page, language);
   const who = row.member_id ? 'member' : 'guest';
   const ctx = systemCtx(agency, row.member_id ? 'Member (appointment link)' : 'Guest (appointment link)', ip, row.staff_id ?? row.organizer_id ?? row.created_by);
   const at = now();
+  if (action === 'accept' || action === 'decline') {
+    const { answerProposal } = await import('./requests.js');
+    await answerProposal(ctx, row, action === 'accept', 'link');
+    return publicAppointment(agency, (await loadEventRow(agency.id, row.id))!, page, language);
+  }
   if (action === 'confirm') {
     if (view.confirmed) return view;
     if (!view.can_confirm) throw conflict('This appointment can no longer be confirmed online. Please call us.');
@@ -468,7 +475,7 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
   } else if (action === 'cancel') {
     if (!view.can_cancel) throw conflict('This appointment can no longer be cancelled online. Please call us.');
     const late = row.start_at.getTime() - at.getTime() < schedulingSettings(agency).late_cancel_hours * 3_600_000;
-    await updateRecord(ctx, 'calendar_event', row.id, { status: 'cancelled_by_member', cancel_reason: 'member_request', cancel_note: clip(input.reason, 1000) || null, cancelled_at: at.toISOString(), late_cancel: late, confirmation_status: 'declined' }, { system: true, reason: `Cancelled by the ${who} through their link` });
+    await updateRecord(ctx, 'calendar_event', row.id, { status: 'cancelled_by_member', cancelled_by_party: 'member', cancel_reason: 'member_request', cancel_note: clip(input.reason, 1000) || null, cancelled_at: at.toISOString(), late_cancel: late, confirmation_status: 'declined' }, { system: true, reason: `Cancelled by the ${who} through their link` });
     await notifyUsers(agency.id, [row.staff_id], { kind: 'cancellation', title: `Appointment cancelled by the ${who}${late ? ' (late)' : ''}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
   } else {
     if (!view.can_reschedule || !page) throw conflict('This appointment can no longer be changed online. Please call us.');

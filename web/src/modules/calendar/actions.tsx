@@ -110,6 +110,7 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
         if (result.warnings?.length && !extra.override_reason) notification.warning({ title: 'Saved with warnings', description: result.warnings.map((w) => w.message).join(' ') });
         if (result.skipped_holidays?.length) notification.info({ title: 'Holidays skipped', description: `Skipped: ${result.skipped_holidays.map((s) => `${shortDate(s.date)} (${s.holiday})`).join(', ')}.` });
         if (result.follow_up_task_id) notification.info({ title: 'Follow-up task created' });
+        if (result.missed_alert) notification.warning({ title: 'Repeated missed appointments', description: `${result.missed_alert.missed} in the last ${result.missed_alert.days} days. A review task was created.` });
         refresh();
         spec.onSuccess?.(result);
         return result;
@@ -343,7 +344,7 @@ function ReasonDialog({ state, run, onSuggestions }: { state: ReasonState; run: 
         )}
         <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><Select options={reasons} placeholder="Select reason" showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
         {mode === 'cancel' && what === 'cancel' && (
-          <Form.Item name="cancelled_by" label="Cancelled by" rules={[{ required: true, message: 'Cancelled by is required.' }]}><Radio.Group options={[{ value: 'member', label: 'Member' }, { value: 'agency', label: 'Agency or staff' }]} /></Form.Item>
+          <Form.Item name="cancelled_by" label="Cancelled by" rules={[{ required: true, message: 'Cancelled by is required.' }]}><Radio.Group options={[{ value: 'member', label: 'Member' }, { value: 'staff', label: 'Staff' }, { value: 'agency', label: 'Agency' }]} /></Form.Item>
         )}
         <Form.Item name="note" label="Comments"><Input.TextArea maxLength={800} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
         {mode === 'cancel' && repeating && (

@@ -11,7 +11,7 @@ import { calendarRowFilter, canManageOthers, eventRowFilter } from '../modules/s
 import { validateBlock, validateHours } from '../modules/scheduling/availability.js';
 import { normalizeEvent, normalizeReminders } from '../modules/scheduling/event-rules.js';
 import { isValidTimeZone } from '../modules/scheduling/tz.js';
-import { area, bool, date, datetime, json, multi, num, pick, ref, tags, text, time, url, user } from './helpers.js';
+import { area, bool, date, datetime, json, money, multi, num, pick, ref, tags, text, time, url, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
@@ -36,6 +36,13 @@ list('appointment_modality', 'Modality', [c('in_person', 'In person'), c('video'
 list('event_visibility', 'Visibility', [c('default', 'Calendar default'), c('public', 'Public (anyone who can see the calendar sees details)'), c('private', 'Private (others see only "Busy")')], true);
 list('event_show_as', 'Show as', [c('busy', 'Busy'), c('free', 'Free')], true);
 list('schedule_weekday', 'Day of the week', [c('mon', 'Monday'), c('tue', 'Tuesday'), c('wed', 'Wednesday'), c('thu', 'Thursday'), c('fri', 'Friday'), c('sat', 'Saturday'), c('sun', 'Sunday')], true);
+list('appointment_cancelled_party', 'Cancelled by', [c('member', 'Member'), c('staff', 'Staff'), c('agency', 'Agency')], true);
+list('appointment_request_status', 'Request status', [c('open', 'New', 'gold'), c('proposed', 'Time proposed', 'blue'), c('booked', 'Booked', 'green', true), c('declined', 'Declined', 'default', true)], true);
+list('appointment_request_decline', 'Request decline reason', ['No open time', 'Not eligible for this service', 'Duplicate request', 'Handled by phone', 'Could not reach the person', 'Other']);
+list('participation_evidence', 'Participation evidence', [c('signature', 'Signed in'), c('remote_identity', 'Identity checked by video or phone'), c('staff_verified', 'Identity checked in person')], true);
+list('schedule_contact_method', 'Contact method', ['Phone', 'Text message', 'Email', 'In person', 'Letter']);
+list('schedule_contact_outcome', 'Contact outcome', [c('reached', 'Reached', 'green'), c('left_message', 'Left a message', 'gold'), c('no_answer', 'No answer'), c('wrong_number', 'Wrong number', 'red'), c('declined', 'Declined', 'red')], true);
+list('recall_close_reason', 'Recall close reason', ['Member declined', 'Could not reach the member', 'No longer needed', 'Left the program', 'Other']);
 list('waitlist_status', 'Waitlist status', [c('waiting', 'Waiting', 'blue'), c('offered', 'Slot offered', 'gold'), c('booked', 'Booked', 'green', true), c('removed', 'Removed', 'default', true)], true);
 list('time_off_type', 'Time off type', ['Vacation', 'Sick', 'Training', 'Personal', 'Jury duty', 'Bereavement', 'Other']);
 list('time_off_approval', 'Approval', [c('not_needed', 'No approval needed'), c('pending', 'Pending approval', 'gold'), c('approved', 'Approved', 'green'), c('declined', 'Declined', 'red')], true);
@@ -119,14 +126,14 @@ defineObject({
     text('name', 'Name', { required: true, searchable: true }), text('color', 'Color'), area('description', 'Description', { }),
     num('default_duration', 'Default duration (minutes)', { required: true, default: 60, min: 5, max: 1440 }), multi('modalities', 'Modalities', 'appointment_modality'),
     pick('default_location_type', 'Default location type', 'event_location_type'), pick('place_of_service', 'Place of service', 'place_of_service'),
-    text('service_code', 'Default procedure code', { format: 'hcpcs' }), pick('note_type', 'Default note type', 'note_type'),
+    text('service_code', 'Default procedure code', { format: 'hcpcs' }), pick('note_type', 'Default note type', 'note_type'), ref('note_template_id', 'Note template', 'form_definition'),
     num('buffer_before', 'Buffer before (minutes)', { default: 0, min: 0, max: 240 }), num('buffer_after', 'Buffer after (minutes)', { default: 0, min: 0, max: 240 }),
     bool('interpreter_task', 'Create interpreter task', { default: false }),
     bool('ride_task', 'Create transportation task', { default: false }),
     bool('telehealth_allowed', 'Telehealth allowed', { default: false }), bool('group_allowed', 'Group session allowed', { default: false }), num('capacity', 'Group capacity', { min: 1, visibleWhen: { field: 'group_allowed', in: [true] } }),
-    bool('requires_authorization', 'Authorization required', { default: false }), text('intake_form', 'Intake form'), tags('consent_documents', 'Required consent documents'),
+    bool('requires_authorization', 'Authorization required', { default: false }), text('intake_form', 'Intake form'), multi('required_consents', 'Required consents', 'consent_type'), json('required_forms', 'Required forms', { listOf: 'form_definition' }), tags('consent_documents', 'Required consent documents'),
     num('min_notice_minutes', 'Minimum notice (minutes)', { min: 0 }), num('max_advance_days', 'Maximum advance booking (days)', { min: 1 }), num('slot_increment', 'Slot interval (minutes)', { min: 5, max: 240 }),
-    json('allowed_staff', 'Allowed staff'), json('allowed_programs', 'Allowed programs'), json('allowed_sites', 'Allowed sites'), json('allowed_rooms', 'Allowed rooms'), tags('required_credentials', 'Required credentials'),
+    json('allowed_staff', 'Allowed staff', { listOf: 'user' }), json('allowed_programs', 'Allowed programs', { listOf: 'program' }), json('allowed_sites', 'Allowed sites', { listOf: 'site' }), json('allowed_rooms', 'Allowed rooms', { listOf: 'schedule_resource' }), tags('required_credentials', 'Required credentials'),
     bool('online_bookable', 'Online booking', { default: false }), json('default_reminders', 'Reminders', { help: remindersHelp }),
     bool('follow_up_on_no_show', 'Follow-up task on no-show', { default: true }), pick('status', 'Status', 'active_status', { default: 'active' }), num('position', 'Order'),
   ],
@@ -134,7 +141,7 @@ defineObject({
     { key: 'main', label: 'Appointment type', columns: 2, fields: ['name', 'color', 'default_duration', 'modalities', 'default_location_type', 'status', 'description'] },
     { key: 'rules', label: 'Booking rules', columns: 2, fields: ['buffer_before', 'buffer_after', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization', 'interpreter_task', 'ride_task'] },
     { key: 'who', label: 'Staff and location', columns: 2, fields: ['allowed_staff', 'allowed_programs', 'allowed_sites', 'allowed_rooms', 'required_credentials'] },
-    { key: 'docs', label: 'Documentation and billing', columns: 2, fields: ['service_code', 'place_of_service', 'note_type', 'intake_form', 'consent_documents', 'default_reminders', 'follow_up_on_no_show'] },
+    { key: 'docs', label: 'Documentation and billing', columns: 2, fields: ['service_code', 'place_of_service', 'note_type', 'note_template_id', 'intake_form', 'required_consents', 'required_forms', 'default_reminders', 'follow_up_on_no_show'] },
   ],
   listColumns: ['name', 'default_duration', 'modalities', 'service_code', 'online_bookable', 'status'],
   defaultSort: { field: 'name', dir: 'asc' },
@@ -228,12 +235,14 @@ defineObject({
     ref('episode_id', 'Episode', 'episode'), ref('program_id', 'Program', 'program'), ref('authorization_id', 'Authorization', 'authorization'),
     ref('payer_id', 'Payer', 'payer', { }),
     text('service_code', 'Procedure code', { format: 'hcpcs' }), pick('place_of_service', 'Place of service', 'place_of_service'),
+    bool('billable', 'Billable', { default: true }), bool('self_pay', 'Self-pay', { default: false }), money('copay', 'Expected copay', { min: 0 }),
+    ref('payer_2_id', 'Second payer', 'payer'), ref('payer_3_id', 'Third payer', 'payer'), ref('referring_provider_id', 'Referring provider', 'contact'),
     user('staff_id', 'Staff'), user('organizer_id', 'Organizer', { default: '$me' }), json('attendees', 'Guests'), json('guest_permissions', 'Guest permissions'),
     pick('visibility', 'Visibility', 'event_visibility', { default: 'default' }), pick('show_as', 'Show as', 'event_show_as', { default: 'busy' }), text('color', 'Color'),
     json('attachments', 'Attachments'), json('reminders', 'Reminders', { help: remindersHelp }), bool('use_default_reminders', 'Use default reminders', { default: true }),
     text('rrule', 'Recurrence', { maxLength: 1000 }), json('exdates', 'Excluded dates'), ref('series_id', 'Series', 'calendar_event'), datetime('original_start', 'Original start'),
     datetime('series_until', 'Series end date', { readOnly: true }), ref('split_from_id', 'Split from', 'calendar_event', { readOnly: true }), bool('skip_holidays', 'Skip holidays', { default: false }),
-    pick('cancel_reason', 'Cancellation reason', 'appointment_cancel_reason'), text('cancel_note', 'Cancellation note', { maxLength: 1000 }), user('cancelled_by', 'Cancelled by', { readOnly: true }), datetime('cancelled_at', 'Cancellation date', { readOnly: true }), bool('late_cancel', 'Late cancellation', { readOnly: true }),
+    pick('cancel_reason', 'Cancellation reason', 'appointment_cancel_reason'), text('cancel_note', 'Cancellation note', { maxLength: 1000 }), pick('cancelled_by_party', 'Cancelled by', 'appointment_cancelled_party', { readOnly: true }), user('cancelled_by', 'Cancellation recorded by', { readOnly: true }), datetime('cancelled_at', 'Cancellation date', { readOnly: true }), bool('late_cancel', 'Late cancellation', { readOnly: true }),
     pick('no_show_reason', 'No-show reason', 'appointment_no_show_reason'),
     ref('rescheduled_from_id', 'Rescheduled from', 'calendar_event', { readOnly: true }), ref('rescheduled_to_id', 'Rescheduled to', 'calendar_event', { readOnly: true }), pick('reschedule_reason', 'Reschedule reason', 'appointment_reschedule_reason'), pick('rescheduled_by', 'Rescheduled by', 'appointment_rescheduled_by'),
     datetime('checked_in_at', 'Check-in time', { readOnly: true }), user('checked_in_by', 'Checked in by', { readOnly: true }),
@@ -251,17 +260,23 @@ defineObject({
     datetime('confirmation_requested_at', 'Confirmation requested', { readOnly: true }), datetime('confirmed_at', 'Confirmation date', { readOnly: true }), text('confirmed_via', 'Confirmation method', { readOnly: true }),
     pick('time_off_type', 'Time off type', 'time_off_type'), pick('approval_status', 'Approval status', 'time_off_approval'), user('approved_by', 'Decided by', { readOnly: true }),
     bool('auto_decline', 'Auto-decline invitations'), text('out_of_office_message', 'Out-of-office message', { maxLength: 500 }),
+    // An agency's own status sits on top of one of the fixed ones, which drive the steps.
+    text('agency_status', 'Agency status', { readOnly: true, maxLength: 60 }),
+    ref('request_id', 'Appointment request', 'appointment_request', { readOnly: true }), datetime('proposed_at', 'Time proposed', { readOnly: true }), user('proposed_by', 'Proposed by', { readOnly: true }), pick('decline_reason', 'Decline reason', 'appointment_request_decline', { readOnly: true }),
+    // A make-up session names the session it replaces; the missed one keeps its own outcome.
+    ref('makeup_for_id', 'Make-up for', 'calendar_event', { readOnly: true }), datetime('roll_call_at', 'Roll call confirmed', { readOnly: true }), user('roll_call_by', 'Roll call by', { readOnly: true }),
     ref('booking_page_id', 'Booking page', 'booking_page', { readOnly: true }), ref('lead_id', 'Lead', 'lead'), ref('opportunity_id', 'Opportunity', 'opportunity'), json('booking_answers', 'Booking answers'), bool('booked_online', 'Booked online', { readOnly: true }),
     text('external_source', 'External calendar', { readOnly: true }), text('external_id', 'External event ID', { readOnly: true, maxLength: 1024 }), text('external_etag', 'External version', { readOnly: true, maxLength: 200 }),
     text('ics_uid', 'iCalendar UID', { readOnly: true, maxLength: 300 }), num('sequence', 'Revision', { readOnly: true }), tags('tags', 'Tags'),
   ],
   sections: [
     { key: 'main', label: 'Entry', columns: 3, fields: ['title', 'kind', 'calendar_id', 'appointment_type_id', 'status', 'start_at', 'end_at', 'time_zone', 'all_day', 'start_date', 'end_date', 'rrule', 'staff_id', 'organizer_id'] },
-    { key: 'who', label: 'Member and program', columns: 3, fields: ['member_id', 'member_ids', 'episode_id', 'program_id', 'authorization_id', 'service_code', 'place_of_service', 'interpreter_needed', 'language', 'transportation_needed'] },
+    { key: 'who', label: 'Member and program', columns: 3, fields: ['member_id', 'member_ids', 'episode_id', 'program_id', 'authorization_id', 'interpreter_needed', 'language', 'transportation_needed'] },
+    { key: 'billing', label: 'Billing', columns: 3, fields: ['payer_id', 'payer_2_id', 'payer_3_id', 'service_code', 'place_of_service', 'billable', 'self_pay', 'copay', 'referring_provider_id'] },
     { key: 'where', label: 'Location', columns: 3, fields: ['location_type', 'site_id', 'room_id', 'resource_ids', 'address', 'location_notes', 'telehealth_url', 'travel_minutes_before', 'travel_minutes_after'] },
     { key: 'detail', label: 'Details', columns: 2, fields: ['description', 'attendees', 'guest_permissions', 'visibility', 'show_as', 'color', 'reminders', 'use_default_reminders', 'attachments', 'tags'] },
-    { key: 'group', label: 'Group session', columns: 3, collapsed: true, fields: ['is_group', 'capacity', 'roster'] },
-    { key: 'outcome', label: 'Outcome', columns: 3, collapsed: true, fields: ['checked_in_at', 'checked_in_by', 'started_at', 'completed_at', 'note_id', 'confirmation_status', 'confirmed_at', 'cancel_reason', 'cancel_note', 'cancelled_by', 'cancelled_at', 'late_cancel', 'no_show_reason', 'reschedule_reason', 'rescheduled_by', 'rescheduled_from_id', 'rescheduled_to_id', 'conflict_override_reason', 'conflict_override_by'] },
+    { key: 'group', label: 'Group session', columns: 3, collapsed: true, fields: ['is_group', 'capacity', 'roster', 'makeup_for_id', 'roll_call_at', 'roll_call_by'] },
+    { key: 'outcome', label: 'Outcome', columns: 3, collapsed: true, fields: ['checked_in_at', 'checked_in_by', 'started_at', 'completed_at', 'note_id', 'confirmation_status', 'confirmed_at', 'cancel_reason', 'cancel_note', 'cancelled_by_party', 'cancelled_by', 'cancelled_at', 'late_cancel', 'no_show_reason', 'reschedule_reason', 'rescheduled_by', 'rescheduled_from_id', 'rescheduled_to_id', 'conflict_override_reason', 'conflict_override_by'] },
     { key: 'timeoff', label: 'Time off', columns: 3, collapsed: true, fields: ['time_off_type', 'approval_status', 'approved_by', 'auto_decline', 'out_of_office_message'] },
   ],
   listColumns: ['start_at', 'title', 'kind', 'status', 'member_id', 'staff_id', 'appointment_type_id', 'location_type', 'calendar_id'],
@@ -342,7 +357,7 @@ defineObject({
   nameTemplate: '{status}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('appointment_type_id', 'Appointment type', 'appointment_type'), ref('program_id', 'Program', 'program'),
-    json('preferred_staff', 'Preferred staff'), multi('preferred_days', 'Preferred days', 'schedule_weekday'), time('time_from', 'Earliest time'), time('time_to', 'Latest time'),
+    json('preferred_staff', 'Preferred staff', { listOf: 'user' }), multi('preferred_days', 'Preferred days', 'schedule_weekday'), time('time_from', 'Earliest time'), time('time_to', 'Latest time'),
     date('earliest_date', 'Earliest date'), date('latest_date', 'Latest date'), pick('modality', 'Modality', 'appointment_modality'), ref('site_id', 'Site', 'site'),
     pick('urgency', 'Urgency', 'priority', { default: 'normal' }), pick('status', 'Status', 'waitlist_status', { default: 'waiting', required: true }),
     datetime('last_contact_at', 'Last contact date'), text('last_contact_note', 'Last contact note', { maxLength: 500 }), datetime('offered_at', 'Slot offered', { readOnly: true }),
@@ -360,15 +375,45 @@ defineObject({
 });
 
 defineObject({
-  key: 'recall', label: 'Recall', plural: 'Recall list', group: 'scheduling', icon: 'notification', phi: true, stageField: 'status', dateField: 'due_date',
+  key: 'recall', label: 'Recall', plural: 'Recall list', group: 'scheduling', icon: 'notification', phi: true, route: '/calendar/recalls', stageField: 'status', dateField: 'due_date',
   description: 'Follow-up recalls',
   nameTemplate: '{reason}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), date('due_date', 'Due date', { required: true }), text('reason', 'Reason', { required: true }),
     ref('appointment_type_id', 'Appointment type', 'appointment_type'), user('staff_id', 'Staff'), pick('status', 'Status', 'recall_status', { default: 'due', required: true }),
-    num('attempts', 'Attempts', { default: 0, min: 0 }), datetime('last_contact_at', 'Last attempt date'), ref('booked_event_id', 'Booked appointment', 'calendar_event'), area('notes', 'Notes'),
+    num('attempts', 'Attempts', { default: 0, min: 0, readOnly: true }), datetime('last_contact_at', 'Last attempt date', { readOnly: true }), ref('booked_event_id', 'Booked appointment', 'calendar_event', { readOnly: true }),
+    pick('close_reason', 'Close reason', 'recall_close_reason', { readOnly: true }), datetime('closed_at', 'Close date', { readOnly: true }), user('closed_by', 'Closed by', { readOnly: true }), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Recall', columns: 2, fields: ['member_id', 'due_date', 'reason', 'appointment_type_id', 'staff_id', 'status', 'attempts', 'last_contact_at', 'booked_event_id', 'notes'] }],
+  sections: [{ key: 'main', label: 'Recall', columns: 2, fields: ['member_id', 'due_date', 'reason', 'appointment_type_id', 'staff_id', 'status', 'attempts', 'last_contact_at', 'booked_event_id', 'close_reason', 'closed_at', 'closed_by', 'notes'] }],
+  related: [{ object: 'schedule_contact', field: 'recall_id', label: 'Attempts' }],
   listColumns: ['due_date', 'member_id', 'reason', 'staff_id', 'status', 'attempts', 'last_contact_at'],
   defaultSort: { field: 'due_date', dir: 'asc' },
+});
+
+defineObject({
+  key: 'appointment_request', label: 'Appointment request', plural: 'Appointment requests', group: 'scheduling', icon: 'inbox', phi: true, stageField: 'status', route: '/approvals?tab=scheduling&list=booking',
+  description: 'Appointments asked for in the member app',
+  nameTemplate: '{status}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), text('reason', 'Reason for the visit', { maxLength: 500 }), text('preferred', 'Preferred days or times', { maxLength: 300 }), text('asked_by', 'Asked by', { readOnly: true, maxLength: 200 }),
+    pick('status', 'Status', 'appointment_request_status', { default: 'open', required: true, readOnly: true }), ref('event_id', 'Appointment', 'calendar_event', { readOnly: true }),
+    pick('decline_reason', 'Decline reason', 'appointment_request_decline', { readOnly: true }), text('answer_note', 'Note', { maxLength: 1000 }), user('answered_by', 'Answered by', { readOnly: true }), datetime('answered_at', 'Answer date', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Request', columns: 2, fields: ['member_id', 'status', 'reason', 'preferred', 'asked_by', 'event_id', 'decline_reason', 'answer_note', 'answered_by', 'answered_at'] }],
+  listColumns: ['member_id', 'reason', 'preferred', 'status', 'created_at', 'answered_by'],
+  defaultSort: { field: 'created_at', dir: 'asc' },
+});
+
+// Each try to reach a member about a recall or a waitlist place, written once and never changed.
+defineObject({
+  key: 'schedule_contact', label: 'Contact attempt', plural: 'Contact attempts', group: 'scheduling', icon: 'phone', phi: true, hidden: true,
+  description: 'Recall and waitlist contact attempts',
+  nameTemplate: '{outcome}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), ref('recall_id', 'Recall', 'recall'), ref('waitlist_entry_id', 'Waitlist entry', 'waitlist_entry'), datetime('contacted_at', 'Date', { required: true }), user('contacted_by', 'Staff', { default: '$me' }),
+    pick('method', 'Method', 'schedule_contact_method', { required: true }), pick('outcome', 'Outcome', 'schedule_contact_outcome', { required: true }), text('note', 'Note', { maxLength: 500 }),
+  ],
+  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'contacted_at', 'contacted_by', 'method', 'outcome', 'note'] }],
+  listColumns: ['contacted_at', 'method', 'outcome', 'contacted_by', 'note'],
+  defaultSort: { field: 'contacted_at', dir: 'desc' },
 });
