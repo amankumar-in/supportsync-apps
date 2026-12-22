@@ -16,6 +16,8 @@ interface Day { date: string; appointments: Appointment[]; tasks: DayTask[]; cou
 
 export const useMyDay = (date?: string | null) => useQuery({ queryKey: ['my-day', date ?? 'today'], queryFn: () => api<Day>(`/api/my-day${date ? `?date=${date}` : ''}`), refetchInterval: 60_000 });
 
+const words = (value: string) => { const text = value.replace(/_/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
+
 function AppointmentLine({ a }: { a: Appointment }) {
   const navigate = useNavigate();
   const join = async () => navigate(`/visits/${a.visit?.id ?? (await openVisitFor(a.id)).id}`);
@@ -29,7 +31,7 @@ function AppointmentLine({ a }: { a: Appointment }) {
       </span>
       <span className="md-tags">
         {a.visit?.waiting ? <Tag color="gold" variant="filled">{a.visit.waiting} waiting</Tag> : null}
-        {a.visit?.outcome ? <Tag variant="filled">{a.visit.outcome.replace(/_/g, ' ')}</Tag> : a.status && !['scheduled', 'confirmed'].includes(a.status) ? <Tag variant="filled">{a.status.replace(/_/g, ' ')}</Tag> : null}
+        {a.visit?.outcome ? <Tag variant="filled">{words(a.visit.outcome)}</Tag> : a.status && !['scheduled', 'confirmed'].includes(a.status) ? <Tag variant="filled">{words(a.status)}</Tag> : null}
         {a.note_id ? <Link to={`/notes/${a.note_id}`}>Note</Link> : null}
         {a.kind === 'video_visit' && !a.visit?.outcome && <Button size="small" type={a.visit?.waiting || a.visit?.status === 'open' ? 'primary' : 'default'} onClick={() => void join()}>{a.visit?.status === 'open' ? 'Join' : 'Open visit'}</Button>}
       </span>
@@ -49,7 +51,7 @@ function TaskLine({ t }: { t: DayTask }) {
 }
 
 /** The day's list. `only` narrows it to appointments (above the task list) or tasks. */
-export function MyDayAgenda({ date, only }: { date?: string | null; only?: 'appointments' | 'tasks' }) {
+export function MyDayAgenda({ date, only, max }: { date?: string | null; only?: 'appointments' | 'tasks'; /** Show this many lines, then a link to the full day. */ max?: number }) {
   const q = useMyDay(date);
   if (q.isPending) return <Skeleton active paragraph={{ rows: 3 }} title={false} />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="My day could not be loaded" action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
@@ -57,11 +59,17 @@ export function MyDayAgenda({ date, only }: { date?: string | null; only?: 'appo
   const appointments = only === 'tasks' ? [] : d.appointments;
   const tasks = only === 'appointments' ? [] : d.tasks;
   if (!appointments.length && !tasks.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={only === 'appointments' ? 'No appointments' : only === 'tasks' ? 'No tasks due' : 'Nothing scheduled'} />;
+  const total = appointments.length + tasks.length;
+  const shownAppointments = max ? appointments.slice(0, max) : appointments;
+  const shownTasks = max ? tasks.slice(0, Math.max(0, max - shownAppointments.length)) : tasks;
   return (
-    <ul className="md-list">
-      {appointments.map((a) => <AppointmentLine key={a.id} a={a} />)}
-      {tasks.map((t) => <TaskLine key={t.id} t={t} />)}
-    </ul>
+    <>
+      <ul className="md-list">
+        {shownAppointments.map((a) => <AppointmentLine key={a.id} a={a} />)}
+        {shownTasks.map((t) => <TaskLine key={t.id} t={t} />)}
+      </ul>
+      {max && total > max ? <Link to="/my-day">View all ({total})</Link> : null}
+    </>
   );
 }
 
@@ -72,7 +80,7 @@ export function MyDayCard({ only }: { only?: 'appointments' | 'tasks' }) {
   return (
     <Card size="small" className="ss-home-card md-card" title={only === 'appointments' ? 'Today’s appointments' : 'My day'}
       extra={<Space size={12}>{c && <Typography.Text type="secondary">{only === 'appointments' ? `${c.appointments}` : `${c.appointments} appointment${c.appointments === 1 ? '' : 's'} · ${c.tasks_due + c.tasks_overdue} task${c.tasks_due + c.tasks_overdue === 1 ? '' : 's'}`}</Typography.Text>}<Link to="/my-day">My day</Link></Space>}>
-      <MyDayAgenda only={only} />
+      <MyDayAgenda only={only} max={only === 'appointments' ? 4 : 8} />
     </Card>
   );
 }
