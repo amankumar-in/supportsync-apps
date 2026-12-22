@@ -2,7 +2,10 @@
 // screen or route tries it (a stage bar click, a form, an import, the case engine). Each gate names what is missing
 // in plain words, so the person knows what to do next. The research's decision points: eligible? (p2 b_eligdec),
 // agreed and consent recorded? (p4 c_eng, d_sign or d_nosign), then enrolled (p4 d_enroll). The authorization (p5) follows enrollment.
+import { todayAt } from '../../lib/agency-date.js';
+import { badRequest } from '../../lib/errors.js';
 import type { HookContext } from '../../platform/types.js';
+import { SYSTEM_USER_ID } from '../workflow/store.js';
 
 type Q = HookContext['query'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -46,3 +49,19 @@ export async function enrollmentGaps(query: Q, agencyId: string, episode: Record
 }
 
 export const enrollmentDate = (episode: Record<string, unknown>, today: string) => day(episode.enrolled_on) ?? today;
+
+/**
+ * A population of focus is ticked only by a qualified reviewer's own action (research CM-R05 to CM-R07): never by the
+ * software, and never by a trainee. The evidence they relied on is kept, with who confirmed it and when.
+ */
+export async function confirmPopulations(ctx: HookContext, next: Record<string, unknown>, existing: Record<string, unknown> | null): Promise<void> {
+  const ticked = Array.isArray(next.populations_confirmed) ? (next.populations_confirmed as string[]) : [];
+  const before = Array.isArray(existing?.populations_confirmed) ? (existing.populations_confirmed as string[]) : [];
+  if ([...ticked].sort().join() === [...before].sort().join()) return;
+  if (ctx.userId === SYSTEM_USER_ID) throw badRequest('A qualified reviewer confirms the populations of focus.');
+  const [who] = await ctx.query<{ key: string }>(`select r.key from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agencyId, ctx.userId]);
+  if (who?.key === 'trainee') throw badRequest('A trainee cannot confirm populations of focus. Ask the lead care manager, a clinician, or a supervisor.');
+  if (ticked.length && !String(next.populations_evidence ?? existing?.populations_evidence ?? '').trim()) throw badRequest('Enter the evidence for the populations of focus.');
+  next.populations_confirmed_by = ticked.length ? ctx.userId : null;
+  next.populations_confirmed_on = ticked.length ? await todayAt(ctx.query, ctx.agencyId) : null;
+}

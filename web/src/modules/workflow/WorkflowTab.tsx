@@ -1,7 +1,7 @@
 // The "Workflow" tab on a record (an episode or a referral): where the case is, what is due, who owns it and where each rule comes from.
 import { DownOutlined, PlayCircleOutlined, ReloadOutlined, SearchOutlined, StopOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Dropdown, Empty, Form, Grid, Input, Modal, Progress, Result, Segmented, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Dropdown, Empty, Form, Grid, Input, Modal, Result, Segmented, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -121,7 +121,7 @@ function PhaseStrip({ phases, selected, onSelect }: { phases: PhaseView[]; selec
   // Bring the phase the case is in into view; the strip scrolls sideways when there are many phases.
   useEffect(() => {
     const list = strip.current;
-    const current = list?.querySelector<HTMLElement>('[aria-current="step"]')?.parentElement;
+    const current = [...(list?.querySelectorAll<HTMLElement>('[aria-current="step"]') ?? [])].at(-1)?.parentElement;
     if (list && current) list.scrollLeft = Math.max(0, current.offsetLeft - list.offsetLeft - (list.clientWidth - current.clientWidth) / 2);
   }, []);
   return (
@@ -131,18 +131,13 @@ function PhaseStrip({ phases, selected, onSelect }: { phases: PhaseView[]; selec
         return (
           <li key={phase.key}>
             <button
-              type="button" className={`wf-phase wf-phase-${state}${selected === phase.key ? ' wf-phase-selected' : ''}`} aria-pressed={selected === phase.key} aria-current={phase.status === 'active' ? 'step' : undefined}
+              type="button" className={`wf-phase wf-phase-${state}${selected === phase.key ? ' wf-phase-selected' : ''}`} aria-pressed={selected === phase.key} aria-current={phase.status === 'active' && phase.mode !== 'ongoing' ? 'step' : undefined}
               onClick={() => onSelect(selected === phase.key ? null : phase.key)}
             >
               <span className="wf-phase-n">{phase.n}</span>
               <span className="wf-phase-title">{phase.title}</span>
               <span className="wf-phase-foot">
-                {phase.mode === 'ongoing' ? <span className="wf-phase-note">Ongoing</span> : (
-                  <>
-                    <Progress percent={phase.percent ?? 0} size="small" showInfo={false} status={phase.counts.overdue ? 'exception' : phase.status === 'done' ? 'success' : 'normal'} aria-label={`${phase.percent ?? 0} percent complete`} />
-                    <span className="wf-phase-note">{phase.status === 'done' ? 'Done' : phase.status === 'active' ? `${phase.percent ?? 0}% · Current` : phase.mode === 'repeatable' ? 'On demand' : 'Not started'}</span>
-                  </>
-                )}
+                <span className="wf-phase-note">{phase.mode === 'ongoing' ? 'Ongoing' : phase.counts.open > 0 && phase.status === 'active' ? `${phase.counts.open} open` : phase.status === 'done' ? 'Done' : phase.mode === 'repeatable' ? 'On demand' : 'Not started'}</span>
               </span>
             </button>
           </li>
@@ -177,8 +172,6 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
   const titles = useMemo(() => new Map(allSteps.map((s) => [s.key, s.title])), [allSteps]);
   const phaseOf = useMemo(() => new Map(timeline.phases.map((p) => [p.key, p])), [timeline]);
   const phase = phaseKey ? phaseOf.get(phaseKey) : undefined;
-  const currentPhase = timeline.phases.find((p) => p.status === 'active' && p.mode !== 'ongoing');
-  const doneCount = allSteps.filter((s) => s.status === 'done' || s.status === 'skipped').length;
 
   const history = useQuery({ queryKey: ['workflow', 'events', inst.id, historyLimit], queryFn: () => api<{ events: WorkflowEvent[] }>(`/api/workflow/instances/${inst.id}/events?limit=${historyLimit}`), enabled: view === 'history' });
 
@@ -240,7 +233,6 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
   return (
     <div className="wf-tab">
       <header className="wf-head">
-        <Progress type="circle" size={64} percent={inst.percent} status={inst.status === 'cancelled' ? 'exception' : inst.status === 'completed' ? 'success' : 'normal'} aria-label={`${inst.percent} percent complete`} />
         <div className="wf-head-main">
           <div className="wf-head-title">
             {picker ?? <Typography.Title level={5} className="wf-title">{inst.definitionName}</Typography.Title>}
@@ -249,7 +241,7 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
             {inst.status === 'cancelled' && <Tag color="error">Stopped</Tag>}
           </div>
           <Typography.Text type="secondary">
-            {currentPhase ? `Phase ${currentPhase.n} of ${timeline.phases.length}: ${currentPhase.title} · ` : ''}{doneCount} of {allSteps.length} {allSteps.length === 1 ? 'step' : 'steps'} done · Started {formatDate(inst.startedAt)}
+            {timeline.current.length} open {timeline.current.length === 1 ? 'step' : 'steps'} · Started {formatDate(inst.startedAt)}
             {inst.memberId && object !== 'member' && <> <Link to={`/o/member/${inst.memberId}`}>Open member</Link></>}
           </Typography.Text>
         </div>

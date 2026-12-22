@@ -185,11 +185,13 @@ export async function applyVersion(agencyId: string, definitionId: string, actor
   );
   const results = [];
   for (const instance of instances) {
+    let before = new Map<string, StepDef>();
     const outcome = await withInstance(instance.id, actor, async (run) => {
+      before = run.def.steps;
       const changes = await run.migrate(loaded, actor, Boolean(input.dryRun));
       return changes;
     });
-    if (!input.dryRun) await withInstance(instance.id, actor, (run) => run.reevaluate(null));
+    if (!input.dryRun) await withInstance(instance.id, actor, async (run) => { await run.reopenUnproven(before); await run.reevaluate(null); });
     results.push({ instanceId: instance.id, subjectId: instance.subject_id, fromVersion: instance.version, toVersion: target.version, openStepsClosed: outcome.removedOpen, stepsAdded: outcome.added.length, stepsRenamed: outcome.retitled.length });
   }
   await idle();

@@ -17,7 +17,7 @@ import { addCalendarDays, calendarDaysBetween, dateInZone } from './calendar.js'
 import { chooseBranches, evaluate, explain, readPath, type EvalOptions, type Scope } from './conditions.js';
 import { computeDeadline, resolveClock, startOfDayInZone } from './deadlines.js';
 import { agencyPeople, agencySetup, isSystem, notify, SYSTEM_USER_ID, SYSTEM_USER_NAME, systemCtx, type AgencySetup, type Person } from './store.js';
-import type { Action, Anchor, Branch, EventMatch, PhaseDef, StepDef, StepStatus, WorkflowBody } from './types.js';
+import type { Action, Anchor, Branch, ConditionGroup, EventMatch, PhaseDef, StepDef, StepStatus, WorkflowBody } from './types.js';
 
 // ---------- Rows ----------
 
@@ -371,7 +371,18 @@ export class Run {
     if (phase.mode === 'ongoing') { await this.activatePhase(phase); return; }
     if (isOpen(row)) return;
     let iteration = Math.max(1, from.iteration);
-    if (row.status === 'done' || row.status === 'skipped') {
+    if (row.status === 'skipped' && row.completed_via === 'override' && !row.available_at && from.edge !== 'loop_back') {
+      // A supervisor skipped this step before the case reached it: the case goes on to what follows. A decision still needs its answer.
+      const { scope, options } = await this.context();
+      const choice = chooseBranches(def, scope, null, options);
+      if (!choice.waiting) {
+        row.iteration = iteration; row.available_at = now();
+        await this.save(row);
+        for (const branch of choice.followed) await this.activate(branch.to, { key: def.key, iteration, edge: branch.kind });
+        await this.closePhaseIfIdle(def.phase, def.ends === 'phase');
+        return;
+      }
+    } else if (row.status === 'done' || row.status === 'skipped') {
       // A loop-back runs the step again. A normal arrow reopens a finished step only when it arrives from a later pass round a loop.
       if (from.edge === 'loop_back') iteration = Math.max(row.iteration, from.iteration) + 1;
       else if (from.edge === 'start') iteration = Math.max(row.iteration + 1, from.iteration);
@@ -500,12 +511,129 @@ export class Run {
       const choice = chooseBranches(def, scope, null, options);
       if (choice.waiting) return false;
       if (completion.mode !== 'auto' && completion.mode !== 'manual' && !met) return false;
-      await this.complete(row, def, { via: 'record', outcome: choice.followed[0]?.label ?? null, actor: event?.actor ?? systemActor });
+      const answer = def.next.find((b) => b.when?.conditions.length && choice.followed.includes(b))?.when;
+      await this.complete(row, def, { via: 'record', outcome: choice.followed[0]?.label ?? null, actor: this.actorOfField(answer, event) });
       return true;
     }
     if (!met) return false;
-    await this.complete(row, def, { via: completion.mode === 'auto' ? 'auto' : completion.mode === 'timer' ? 'timer' : 'record', actor: completion.mode === 'auto' || completion.mode === 'timer' ? systemActor : event?.actor ?? systemActor });
+    await this.complete(row, def, { via: completion.mode === 'auto' ? 'auto' : completion.mode === 'timer' ? 'timer' : 'record', actor: completion.mode === 'auto' || completion.mode === 'timer' ? systemActor : completion.mode === 'field_value' ? this.actorOfField(completion.field, event) : event?.actor ?? systemActor });
     return true;
+  }
+
+  /** The person credited with a step a field completes: whoever just changed that field. When the change was made at
+   *  another time, nobody is named; saving something else never puts a person's name on the step. */
+  private actorOfField(group: ConditionGroup | undefined, event: WorkflowEvent | null): Actor {
+    if (!event || !group) return systemActor;
+    const fields = (g: ConditionGroup): string[] => g.conditions.flatMap((c) => ('conditions' in c ? fields(c) : [c.field]));
+    const aliasOf = (alias: string) => (alias === 'subject' || alias === 'record' ? this.inst.subject_object : this.body.context.find((c) => c.alias === alias)?.object ?? alias);
+    const touched = fields(group).some((path) => {
+      const [alias, field] = path.split('.');
+      return aliasOf(alias!) === event.object && (event.type === 'created' || Boolean(field && field in event.changes));
+    });
+    return touched ? event.actor : systemActor;
+  }
+
+  /** Whether the records already show a step's work, for a step the case has not reached. Only facts someone recorded
+   *  count (a field with a value, a record that exists). A question is answered when the case reaches it. */
+  private async provenBy(def: StepDef, event: WorkflowEvent | null): Promise<{ actor: Actor; at: Date | null } | null> {
+    if (def.informational || def.routine || def.kind === 'decision' || def.exclusive) return null;
+    const { scope, options } = await this.context();
+    if (def.entryConditions && !evaluate(def.entryConditions, scope, options)) return null;
+    const c = def.completion;
+    if (c.mode === 'field_value') return c.field?.conditions.length && evaluate(c.field, scope, options) ? { actor: this.actorOfField(c.field, event), at: null } : null;
+    if (c.mode === 'record_event' && c.event) {
+      const earlier = await this.earlierRecord(c.event, null);
+      const made = earlier?.record.created_at;
+      return earlier ? { actor: earlier.actor, at: made ? new Date(made instanceof Date ? made : String(made)) : null } : null;
+    }
+    return null;
+  }
+
+  /** Where the arrows lead from a step without going back, inside phases that run once or are under way. */
+  private ahead(def: StepDef): StepDef[] {
+    return def.next.filter((b) => b.kind === 'flow').map((b) => this.def.steps.get(b.to)).filter((s): s is StepDef => {
+      const phase = s && this.def.phases.get(s.phase);
+      return Boolean(phase && (phase.mode === 'once' || (phase.mode === 'repeatable' && this.phaseState(phase.key).status === 'active')));
+    });
+  }
+
+  /**
+   * Lets the workflow follow the records in whatever order the work was done. Two things happen, over and over, until
+   * nothing changes:
+   *  - a step ahead of the case whose work is already on record is finished from that record;
+   *  - an open step marked `passable` (planning a contact, asking whether more documents are needed) is passed when
+   *    something after it is already on record, and says so. Nobody is named as having done it.
+   * Every other open step stays open until its own record exists or a person answers it, even when later work is done.
+   */
+  private async followRecords(event: WorkflowEvent | null): Promise<void> {
+    for (let turn = 0; turn < 300 && this.inst.status === 'active'; turn += 1) {
+      if (await this.finishRecordedStep(event)) continue;
+      if (await this.passOvertakenStep()) continue;
+      return;
+    }
+  }
+
+  private async finishRecordedStep(event: WorkflowEvent | null): Promise<boolean> {
+    const queue: Array<{ def: StepDef; iteration: number }> = [];
+    const seen = new Set<string>();
+    for (const row of this.rows.values()) { const def = isOpen(row) ? this.def.steps.get(row.step_key) : undefined; if (def && !def.routine) queue.push({ def, iteration: row.iteration }); }
+    while (queue.length) {
+      const from = queue.shift()!;
+      for (const def of this.ahead(from.def)) {
+        if (seen.has(def.key)) continue;
+        seen.add(def.key);
+        const row = this.rows.get(def.key);
+        const proof = row?.status === 'not_started' ? await this.provenBy(def, event) : null;
+        if (row && proof) {
+          row.iteration = Math.max(1, from.iteration); row.available_at = now();
+          await this.activatePhase(this.def.phases.get(def.phase)!);
+          await this.complete(row, def, { via: 'record', actor: proof.actor, at: proof.at });
+          return true;
+        }
+        queue.push({ def, iteration: from.iteration });
+      }
+    }
+    return false;
+  }
+
+  private async passOvertakenStep(): Promise<boolean> {
+    for (const row of this.rows.values()) {
+      const def = this.def.steps.get(row.step_key);
+      if (!def?.passable || !isOpen(row) || row.status === 'blocked') continue;
+      const toward = await this.recordedAfter(row, def);
+      if (!toward) continue;
+      await this.complete(row, def, { via: 'record', actor: systemActor, skip: 'Passed: later work is already recorded', follow: [toward] });
+      return true;
+    }
+    return false;
+  }
+
+  /** The branch out of an open step that leads to work already done in this round, crossing nothing that still has to be done. */
+  private async recordedAfter(row: StepRow, def: StepDef): Promise<Branch | null> {
+    const { scope, options } = await this.context();
+    for (const first of def.next) {
+      if (first.kind !== 'flow') continue;
+      const queue = [first.to];
+      const seen = new Set<string>([def.key]);
+      while (queue.length) {
+        const key = queue.shift()!;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const step = this.def.steps.get(key);
+        const at = this.rows.get(key);
+        if (!step || !at || step.routine || step.informational) continue;
+        const itself = ['auto', 'timer'].includes(step.completion.mode);
+        // Work of an earlier round does not answer this one, except a fact that still holds (the member has agreed).
+        const holds = step.completion.mode === 'field_value' && Boolean(step.completion.field?.conditions.length) && evaluate(step.completion.field, scope, options);
+        if (at.status === 'done' && !itself && (at.iteration >= row.iteration || holds)) return first;
+        const choice = step.kind === 'decision' || step.exclusive ? chooseBranches(step, scope, null, options) : null;
+        const answered = Boolean(choice && !choice.waiting);
+        if (!itself && !step.passable && !answered && at.status !== 'done' && at.status !== 'skipped') continue;
+        const onward = answered ? choice!.followed : step.next;
+        for (const b of onward) if (b.kind === 'flow') queue.push(b.to);
+      }
+    }
+    return null;
   }
 
   /** The newest existing record that would have completed a record-event step, as the event it was. */
@@ -558,12 +686,12 @@ export class Run {
     });
   }
 
-  async complete(row: StepRow, def: StepDef, input: { via: string; outcome?: string | null; evidence?: Record<string, unknown> | null; note?: string | null; actor: Actor; skip?: string }): Promise<void> {
+  async complete(row: StepRow, def: StepDef, input: { via: string; outcome?: string | null; evidence?: Record<string, unknown> | null; note?: string | null; actor: Actor; skip?: string; follow?: Branch[]; at?: Date | null }): Promise<void> {
     const { scope, options } = await this.context();
     const choosing = def.kind === 'decision' || def.exclusive;
-    let followed: Branch[] | null = null;
+    let followed: Branch[] | null = input.follow ?? null;
     let outcome: string | null = null;
-    if (choosing) {
+    if (choosing && !followed) {
       const choice = chooseBranches(def, scope, input.outcome ?? null, options);
       if (choice.waiting) throw badRequest(input.outcome ? choice.reason ?? 'Choose one of the outcomes.' : `Choose an outcome: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(', ')}.`);
       followed = choice.followed;
@@ -571,7 +699,7 @@ export class Run {
     }
     row.status = input.skip ? 'skipped' : 'done';
     row.skip_reason = input.skip ?? null;
-    row.outcome = outcome; row.completed_at = now(); row.completed_by = input.actor.id; row.completed_via = input.via;
+    row.outcome = outcome; row.completed_at = input.at ?? now(); row.completed_by = input.actor.id; row.completed_via = input.via;
     row.evidence = input.evidence ?? null; row.note = input.note ?? null; row.blocked_reason = null;
     if (!row.started_at) row.started_at = row.completed_at;
     await this.save(row);
@@ -626,6 +754,7 @@ export class Run {
     await this.saveInstance();
     await this.log('workflow_started', null, { at: entry, version: this.inst.version, note: options.note });
     await this.activate(entry, { key: null, iteration: 1, edge: 'start' });
+    await this.followRecords(null);
     return { started: true };
   }
 
@@ -658,6 +787,7 @@ export class Run {
       if (dirty) await this.save(row);
       await this.tryComplete(row, def, event);
     }
+    await this.followRecords(event);
   }
 
   private async checkPhaseTriggers(event: WorkflowEvent): Promise<void> {
@@ -736,7 +866,7 @@ export class Run {
         if (!evaluate(branch.when, scope, options)) throw badRequest(`The records do not show “${input.outcome}” yet.${typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : ''} Record it first, and this step answers itself.`);
       }
     }
-    const blank = (e: { type: string }, value: unknown) => value === undefined || value === null || value === '' || (e.type !== 'yes_no' && value === false);
+    const blank = (e: { type: string }, value: unknown) => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length) || (e.type !== 'yes_no' && value === false);
     const missing = (def.evidence ?? []).filter((e) => e.required && blank(e, input.evidence?.[e.key]));
     if (missing.length && !override) throw badRequest(`Add what is needed to finish: ${missing.map((e) => e.label).join('; ')}.`);
     for (const e of def.evidence ?? []) if (e.type === 'yes_no' && !blank(e, input.evidence?.[e.key]) && typeof input.evidence?.[e.key] !== 'boolean') throw badRequest(`Answer Yes or No: ${e.label}`);
@@ -809,6 +939,31 @@ export class Run {
     await this.save(row);
     await this.syncTask(row, { due_date: dueDate });
     await this.log('due_date_changed', stepKey, { from: previous, to: dueDate, reason }, actorOf(ctx));
+  }
+
+  /**
+   * A new version can ask for a stricter fact than the one a step was finished from ("a reviewer confirmed it" in place
+   * of "the plan listed it"). Steps the software finished by itself under the old rule open again when the records do
+   * not show what the new rule asks for. What a person completed stays as they left it.
+   */
+  async reopenUnproven(before: Map<string, StepDef>): Promise<string[]> {
+    if (this.inst.status !== 'active') return [];
+    const { scope, options } = await this.context();
+    const opened: string[] = [];
+    for (const row of [...this.rows.values()]) {
+      const def = this.def.steps.get(row.step_key); const old = before.get(row.step_key);
+      if (!def || !old || row.status !== 'done' || row.completed_via !== 'record' || def.completion.mode !== 'field_value' || def.kind === 'decision') continue;
+      if (JSON.stringify(old.completion.field) === JSON.stringify(def.completion.field) || !def.completion.field || evaluate(def.completion.field, scope, options)) continue;
+      const phase = this.def.phases.get(def.phase)!;
+      if (phase.mode !== 'once') continue;
+      this.phaseState(phase.key).status = 'active'; delete this.phaseState(phase.key).completedAt;
+      await this.saveInstance();
+      Object.assign(row, { outcome: null, completed_at: null, completed_by: null, completed_via: null, evidence: null, note: null, task_id: null, reminders_sent: [], escalated_at: null } satisfies Partial<StepRow>);
+      await this.log('step_reopened', def.key, { title: def.title, reason: 'The records do not show what this version of the workflow asks for' });
+      await this.open(row, def, null);
+      opened.push(def.key);
+    }
+    return opened;
   }
 
   /** Moves a running instance onto another version of its definition. Open steps that no longer exist are closed; the rest carry on. */
@@ -1089,13 +1244,10 @@ export async function progress(run: Run, definition: { name: string; published_v
   const phases = run.body.phases.map((phase) => {
     const steps = run.body.steps.filter((s) => s.phase === phase.key).map((s) => views.get(s.key)).filter((v): v is NonNullable<typeof v> => Boolean(v));
     const counted = steps.filter((s) => !s.informational);
-    const finished = counted.filter((s) => s.status === 'done' || s.status === 'skipped').length;
     const state = run.phaseState(phase.key);
     const open = counted.filter((s) => OPEN.includes(s.status));
     return {
       key: phase.key, n: phase.n, title: phase.title, summary: phase.summary ?? null, mode: phase.mode, status: state.status, run: state.run, startedAt: state.startedAt ?? null, completedAt: state.completedAt ?? null,
-      // A standing routine has no "percent done".
-      percent: phase.mode === 'ongoing' ? null : state.status === 'done' ? 100 : counted.length ? Math.round((finished / counted.length) * 100) : 0,
       counts: { total: counted.length, done: counted.filter((s) => s.status === 'done').length, skipped: counted.filter((s) => s.status === 'skipped').length, open: open.length, overdue: open.filter((s) => s.overdue).length },
       canStart: run.inst.status === 'active' && phase.mode === 'repeatable' && !(state.status === 'active' && open.length > 0), leadsTo: phase.leadsTo ?? [], steps,
     };
@@ -1104,13 +1256,11 @@ export async function progress(run: Run, definition: { name: string; published_v
   const current = all.filter((s) => OPEN.includes(s.status) && !s.routine);
   const dated = current.filter((s) => s.deadline?.date).map((s) => ({ stepId: s.id, stepKey: s.key, title: s.title, date: s.deadline!.date!, confirmed: s.deadline!.confirmed, label: s.deadline!.label, text: s.deadline!.text, party: s.deadline!.party, overdue: s.overdue, daysLeft: calendarDaysBetween(today, s.deadline!.date!), owner: s.owner })).sort((a, b) => a.date.localeCompare(b.date));
   const clockDates = (scope.vars?.clock ?? {}) as Record<string, string>;
-  const done = all.filter((s) => !s.informational && !s.routine && (s.status === 'done' || s.status === 'skipped')).length;
-  const countable = all.filter((s) => !s.informational && !s.routine).length;
   return {
     instance: {
       id: run.inst.id, status: run.inst.status, definitionId: run.inst.definition_id, definitionName: definition.name, version: run.inst.version, latestVersion: definition.published_version,
       newerVersionAvailable: Boolean(definition.published_version && definition.published_version > run.inst.version), subject: { object: run.inst.subject_object, id: run.inst.subject_id }, memberId: run.inst.member_id,
-      startedAt: run.inst.started_at, completedAt: run.inst.completed_at, cancelledReason: run.inst.cancelled_reason, startedAtStep: run.inst.data.startedAtStep ?? null, percent: countable ? Math.round((done / countable) * 100) : 0,
+      startedAt: run.inst.started_at, completedAt: run.inst.completed_at, cancelledReason: run.inst.cancelled_reason, startedAtStep: run.inst.data.startedAtStep ?? null,
     },
     phases, current, overdue: current.filter((s) => s.overdue), upcoming: dated.filter((d) => d.confirmed), notConfirmed: dated.filter((d) => !d.confirmed),
     clocks: run.body.clocks.map((c) => ({ key: c.key, name: c.name, label: c.label, text: c.text, confirmed: c.confirmed, amount: c.amount, unit: c.unit, direction: c.direction, party: c.party ?? 'agency', step: c.step ?? null, date: c.confirmed ? clockDates[c.key] ?? null : null, display: c.confirmed ? 'rule' : 'not_confirmed' })),

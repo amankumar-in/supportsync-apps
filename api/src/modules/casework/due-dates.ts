@@ -73,3 +73,30 @@ export async function undatedCases(ctx: Ctx, which: ClockKey, mine: boolean) {
     return { episode_id: e.episode_id, episode_number: e.episode_number, member_id: String(e.member_id), first_name: e.first_name, last_name: e.last_name, care_manager_id: (e.care_manager_id as string | null) ?? null, why: why ?? 'Not calculated yet', authorization_id: authorization?.id ?? null };
   }));
 }
+
+/**
+ * Fills dates that can be worked out but were never written: the assessment and care plan due dates of an enrolled case
+ * whose plan decision has a date (a workflow published after the decision, a case brought in from another system), and
+ * the benefit start of an enrolled case whose first ECM service is signed. Dates already on the case are left as they are.
+ */
+export async function fillMissingDates(agencyId?: string): Promise<number> {
+  const rows = await query<{ id: string; agency_id: string }>(
+    `select e.id, e.agency_id from o_episode e join o_program p on p.id = e.program_id
+      where e.deleted_at is null and e.stage = 'enrolled' and p.type = 'ecm' ${agencyId ? 'and e.agency_id = $1' : ''}
+        and ((e.assessment_due is null and e.assessment_done is null) or (e.care_plan_due is null and e.care_plan_done is null) or e.benefit_start is null)`, agencyId ? [agencyId] : []);
+  if (!rows.length) return 0;
+  const [{ systemCtx }, { getRecord, updateRecord }, { firstEcmService }] = await Promise.all([import('../workflow/store.js'), import('../../platform/engine.js'), import('./gates.js')]);
+  let filled = 0;
+  for (const row of rows) {
+    try {
+      const ctx = await systemCtx(row.agency_id);
+      const episode = await getRecord(ctx, 'episode', row.id, { system: true });
+      const patch = await dueDatePatch(ctx, episode);
+      if (!episode.benefit_start) { const first = await firstEcmService(query, row.agency_id, row.id); if (first) patch.benefit_start = first.service_date; }
+      if (!Object.keys(patch).length) continue;
+      await updateRecord(ctx, 'episode', row.id, patch, { system: true, reason: 'Dates worked out from the plan’s decision and the first signed service' });
+      filled += 1;
+    } catch (error) { console.error('Case dates could not be filled', row.id, error); }
+  }
+  return filled;
+}

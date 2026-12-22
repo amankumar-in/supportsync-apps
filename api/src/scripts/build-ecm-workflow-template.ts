@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 19;
+const TEMPLATE_REVISION = 20;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -186,9 +186,11 @@ const auto: Completion = { mode: 'auto' };
 const confirmation: EvidenceDef[] = [{ key: 'confirmation', label: 'Confirmation reference, or a note of how it was sent', type: 'text', required: true }];
 const signedCopy: EvidenceDef[] = [{ key: 'signed_copy', label: 'Where the signed copy is kept', type: 'text', required: true }];
 
+const PASSABLE = new Set(['b_duprev', 'b_hold', 'c_plan', 'c_attempt', 'c_member', 'c_log', 'c_d1', 'c_d3', 'c_utr', 'c_sup', 'd_crit', 'd_signer', 'e_d1', 'e_reply', 'e_d2', 'f_form', 'f_hold']);
+
 interface Override {
   role?: string; completion?: Completion; evidence?: EvidenceDef[]; deadline?: DeadlineRule; onEnter?: Action[]; onComplete?: Action[]; exclusive?: boolean; clock?: string;
-  branchWhen?: Record<string, ConditionGroup>; defaultBranch?: string; task?: StepDef['task']; note?: string; ends?: StepDef['ends'];
+  passable?: boolean; branchWhen?: Record<string, ConditionGroup>; defaultBranch?: string; task?: StepDef['task']; note?: string; ends?: StepDef['ends'];
 }
 
 // Revision 9 (independent review, 21 Dec 2026): a step that says something happened completes only when a record shows
@@ -275,7 +277,7 @@ const overrides: Record<string, Override> = {
   },
   c_d2: { branchWhen: { Yes: all({ field: 'subject.engagement_status', op: 'eq', value: 'accepted' }), No: all({ field: 'subject.engagement_status', op: 'eq', value: 'declined' }) }, note: 'Answered from the episode’s engagement status (Accepted or Declined).' },
   b_hold: { role: 'intake', completion: manual, exclusive: true, note: 'Made a step a person answers (resolved or unresolved). The dataset draws only the unresolved path; the "resolved" path back to the eligibility check was added by SupportSync.' },
-  b_assign: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.care_manager_id', op: 'is_not_empty' }) }, onComplete: [{ type: 'update_fields', values: { assigned_on: '{{today}}' }, onlyIf: all({ field: 'subject.assigned_on', op: 'is_empty' }) }], note: 'Completes when the episode has a Lead Care Manager. The assignment date is filled in if it is empty.' },
+  b_assign: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.care_manager_id', op: 'is_not_empty' }, { field: 'subject.backup_care_manager_id', op: 'is_not_empty' }) }, onComplete: [{ type: 'update_fields', values: { assigned_on: '{{today}}' }, onlyIf: all({ field: 'subject.assigned_on', op: 'is_empty' }) }], note: 'Completes when the episode has a Lead Care Manager and a backup. The assignment date is filled in if it is empty.' },
   b_src: {
     role: 'intake',
     branchWhen: { Yes: all({ field: 'referral.origin', op: 'eq', value: 'plan_assignment_file' }), No: all({ field: 'referral.origin', op: 'in', value: ['hospital', 'provider', 'community_partner', 'county', 'self_or_family', 'staff_identified'] }) },
@@ -285,7 +287,7 @@ const overrides: Record<string, Override> = {
   c_plan: { completion: manual, onEnter: [{ type: 'change_stage', stage: 'outreach', onlyIf: all({ field: 'subject.stage', op: 'eq', value: 'referral' }) }], note: 'Moves the episode to the Outreach stage (scope stage model: a case leaves Referral when eligibility is recorded and a Lead Care Manager is assigned).' },
   c_attempt: { deadline: { clock: 'outreach_period' }, completion: { mode: 'record_event', allowManual: false, event: { object: 'outreach_attempt', on: 'created' } }, note: 'Completes when an outreach attempt is logged for the episode.' },
   c_clock: { clock: 'outreach_period' },
-  c_d1: { branchWhen: { Yes: all({ field: 'last_outreach.outcome', op: 'in', value: ['reached', 'reached_helper', 'booked'] }), No: all({ field: 'last_outreach.outcome', op: 'not_in', value: ['reached', 'reached_helper', 'booked'] }, { field: 'last_outreach.outcome', op: 'is_not_empty' }) }, note: 'Answered from the outcome of the latest outreach attempt.' },
+  c_d1: { branchWhen: { Yes: { match: 'any', conditions: [{ field: 'last_outreach.outcome', op: 'in', value: ['reached', 'reached_helper', 'booked'] }, { field: 'subject.engagement_status', op: 'in', value: ['accepted', 'declined'] }] }, No: all({ field: 'last_outreach.outcome', op: 'not_in', value: ['reached', 'reached_helper', 'booked'] }, { field: 'last_outreach.outcome', op: 'is_not_empty' }) }, note: 'Answered from the outcome of the latest outreach attempt.' },
   c_decl: { role: 'lead_care_manager', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.engagement_status', op: 'eq', value: 'declined' }) }, note: 'Completes when the episode’s engagement is Declined, which a "Declined services" outreach outcome sets.' },
   // The consent can be recorded three ways (the consent screen, the state's PDF form, an electronic signature). Each makes the
   // same consent record, and the case carries its result, so these steps read the case and accept any of the three.
@@ -338,7 +340,15 @@ const overrides: Record<string, Override> = {
   i_close: { completion: { mode: 'record_event', allowManual: true, event: { object: 'referral_out', on: 'any', conditions: all({ field: 'loop_status', op: 'eq', value: 'loop_closed' }) } }, note: 'Completes when the outgoing referral’s loop is closed.' },
   m_rec: { completion: { mode: 'record_event', allowManual: true, event: { object: 'transition_event', on: 'created' } }, note: 'Completes when a hospital stay or other transition is recorded for the member.' },
   b_elem: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'referral.person_first_name', op: 'is_not_empty' }, { field: 'referral.person_last_name', op: 'is_not_empty' }, { field: 'referral.person_dob', op: 'is_not_empty' }, { field: 'referral.program_id', op: 'is_not_empty' }, { field: 'referral.received_at', op: 'is_not_empty' }) }, note: 'Completes when the referral has the person’s name and date of birth, the program and the date received.' },
-  b_pof: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.populations', op: 'is_not_empty' }) }, note: 'Completes when the episode lists at least one ECM population of focus.' },
+  // The plan's file and the referral only suggest populations. A qualified reviewer ticks what they have ascertained; software never does (CM-R05).
+  b_pof: {
+    completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.populations_confirmed', op: 'is_not_empty' }) },
+    evidence: [
+      { key: 'populations', label: 'Populations of focus you have ascertained', type: 'choices', picklist: 'ecm_population', required: true, saveTo: 'populations_confirmed', help: 'Leave out any you have not ascertained.' },
+      { key: 'basis', label: 'Evidence', type: 'text', required: true, saveTo: 'populations_evidence' },
+    ],
+    note: 'Completes when a qualified reviewer records the populations of focus they have ascertained.',
+  },
   c_d3: { branchWhen: { Yes: all({ field: 'subject.outreach_minimum_met', op: 'eq', value: true }), 'No: try again': all({ field: 'subject.outreach_minimum_met', op: 'ne', value: true }) }, note: 'Answered from the episode: CenCal asks for at least three attempts with one in person, and at least four for homeless or other hard-to-reach members (CenCal Health ECM FAQ, page 7).' },
   c_utr: { completion: ev('review_item', 'any', undefined, all({ field: 'type', op: 'eq', value: 'unable_to_reach' }, { field: 'status', op: 'in', value: ['pending', 'approved'] })), note: 'Completes when “unable to reach” is proposed to the supervisor from the member’s contact log, with the attempts as evidence.' },
   c_sup: { branchWhen: { Yes: all({ field: 'utr_review.status', op: 'eq', value: 'approved' }), No: all({ field: 'utr_review.status', op: 'in', value: ['returned', 'cancelled'] }) }, note: 'Answered when the supervisor decides the unable-to-reach proposal in the review queue.' },
@@ -413,6 +423,9 @@ for (const step of raw.steps) {
   };
   steps.push(def);
 }
+
+// Moot once later work is on record. Everything else stays open until its own record exists or a person answers it.
+for (const def of steps) if (PASSABLE.has(def.key)) def.passable = true;
 
 const phases: PhaseDef[] = raw.phases.map((p) => ({
   key: p.id, n: p.n, title: agencyWords(p.title), summary: agencyWords(p.summary), mode: phaseSetup[p.id]!.mode, entry: phaseSetup[p.id]!.entry,

@@ -103,7 +103,7 @@ async function extrasFor(b: BuildContext, kind: OutboundKind, e: Record<string, 
 }
 
 const EPISODE_SQL = (programType: string) => `
-  select e.id, e.number, e.stage, e.engagement_status, e.engagement_status_date, e.populations, e.enrolled_on, e.benefit_start, e.benefit_end, e.closing_started_on, e.closed_on, e.closure_reason,
+  select e.id, e.number, e.stage, e.engagement_status, e.engagement_status_date, e.populations_confirmed, e.enrolled_on, e.benefit_start, e.benefit_end, e.closing_started_on, e.closed_on, e.closure_reason,
          e.care_manager_id, e.referral_id, e.program_id, e.custom as e_custom, p.name as program_name,
          m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, m.phone, m.street, m.unit, m.city, m.zip, m.no_fixed_address, m.housing_status, m.household_size, m.custom as m_custom,
          r.loop_status, r.loop_status_date, r.custom as r_custom, u.name as cm_name, u.email as cm_email,
@@ -129,7 +129,7 @@ const ASSIGNED_SQL = `
       from exchange_file_row r join roster f on f.id = r.file_id
      where r.member_id is not null and r.applied_at is not null
      order by r.member_id, f.created_at desc, r.row_index)
-  select null::uuid as id, null::text as number, 'referral' as stage, null::text as engagement_status, null::date as engagement_status_date, coalesce(rf.populations, '{}'::text[]) as populations,
+  select null::uuid as id, null::text as number, 'referral' as stage, null::text as engagement_status, null::date as engagement_status_date, null::text[] as populations_confirmed,
          null::date as enrolled_on, null::date as benefit_start, null::date as benefit_end, null::date as closing_started_on, null::date as closed_on, null::text as closure_reason,
          m.care_manager_id, rf.id as referral_id, null::uuid as program_id, '{}'::jsonb as e_custom, null::text as program_name,
          m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, m.phone, m.street, m.unit, m.city, m.zip, m.no_fixed_address, m.housing_status, m.household_size, m.custom as m_custom,
@@ -203,7 +203,7 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     const assessed = ['enrolled', 'closing', 'closed'].includes(String(e.stage)) && Boolean(e.enrolled_on);
     const age = ageOn(String(e.dob ?? ''), b.periodEnd);
     const map = (age !== null && age < 21 ? x.populationToRtf.child : x.populationToRtf.adult) as Record<string, string>;
-    const ours = new Set(list(e.populations).map((p) => map[p]).filter(Boolean));
+    const ours = new Set(list(e.populations_confirmed).map((p) => map[p]).filter(Boolean));
     for (const [rtfColumn, mifColumn] of Object.entries(x.rtfPopulationFromMif as Record<string, string>)) {
       values[rtfColumn] = !assessed ? 'NA' : ours.has(rtfColumn) && plan?.[mifColumn] !== '1' ? '1' : '0';
     }

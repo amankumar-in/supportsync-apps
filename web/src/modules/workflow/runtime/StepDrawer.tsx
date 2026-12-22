@@ -50,6 +50,7 @@ export function EventList({ events, showStep }: { events: WorkflowEvent[]; showS
 }
 
 export function StepDrawer({ stepId, onClose, actions, canEdit, definitions, recordLink }: { stepId: string | null; onClose: () => void; actions: StepActionsApi; canEdit: boolean; definitions?: LabelDefinitions; recordLink?: { to: string; label: string } }) {
+  const { option } = useMeta();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['workflow', 'step', stepId], queryFn: () => api<StepDetail>(`/api/workflow/steps/${stepId}`), enabled: Boolean(stepId) });
   const step = data?.step;
   const guidance = step?.guidance;
@@ -94,7 +95,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, definitions, rec
               <ul className="wf-plain-list">
                 {step.evidence.map((e) => {
                   const given = step.evidenceGiven?.[e.key];
-                  return <li key={e.key}><Typography.Text strong>{e.label}</Typography.Text>{e.required && <Tag className="wf-inline-tag">Required</Tag>}: {given === undefined || given === null || given === '' || (given === false && e.type !== 'yes_no') ? <span className="ss-empty">Not provided</span> : e.type === 'yes_no' ? (given === true ? 'Yes' : given === false ? 'No' : String(given)) : given === true ? 'Confirmed' : e.type === 'date' ? formatDate(given) : String(given)}</li>;
+                  return <li key={e.key}><Typography.Text strong>{e.label}</Typography.Text>{e.required && <Tag className="wf-inline-tag">Required</Tag>}: {given === undefined || given === null || given === '' || (given === false && e.type !== 'yes_no') ? <span className="ss-empty">Not provided</span> : e.type === 'yes_no' ? (given === true ? 'Yes' : given === false ? 'No' : String(given)) : given === true ? 'Confirmed' : e.type === 'date' ? formatDate(given) : Array.isArray(given) ? given.map((v) => option(e.picklist, String(v))?.label ?? String(v)).join(', ') : String(given)}</li>;
                 })}
               </ul>
             </Section>

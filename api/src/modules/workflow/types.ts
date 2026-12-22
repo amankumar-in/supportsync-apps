@@ -221,7 +221,7 @@ export interface Completion {
 
 /** Something a person gives to finish a step. A yes_no is a question answered Yes or No (No is an answer, not a blank).
  *  saveTo names a field on the workflow's record that the answer is written to, so later steps and screens use it. */
-export interface EvidenceDef { key: string; label: string; type: 'text' | 'date' | 'attachment' | 'record' | 'checkbox' | 'yes_no'; required: boolean; saveTo?: string; help?: string }
+export interface EvidenceDef { key: string; label: string; type: 'text' | 'date' | 'attachment' | 'record' | 'checkbox' | 'yes_no' | 'choices'; required: boolean; saveTo?: string; help?: string; picklist?: string }
 
 export interface Branch {
   to: string;
@@ -277,6 +277,9 @@ export interface StepDef {
   task?: { create: boolean; subject?: string; taskType?: string; priority?: string };
   /** Outcomes exclude each other even though the step is not drawn as a decision (a hold that is resolved or not). */
   exclusive?: boolean;
+  /** Moot once later work is recorded (planning a first contact, asking whether more documents are needed). Without this,
+   *  an open step waits for its own record or a person, whatever has been done after it. */
+  passable?: boolean;
   /** Completing this step ends the whole workflow or just its phase. */
   ends?: 'instance' | 'phase';
   /** Clock this step shows (timer steps). */
@@ -349,12 +352,12 @@ export const stepSchema = z.object({
   key: keySchema, phase: z.string(), title: text(300), description: z.string().max(5000).default(''), kind: z.enum(stepKinds), lane: z.string(),
   role: z.string().optional(), alsoInvolves: z.array(z.string()).optional(), roleLabel: z.string().max(200).optional(), informational: z.boolean().optional(), routine: z.boolean().optional(),
   entryConditions: conditionGroupSchema.optional(), completion: completionSchema,
-  evidence: z.array(z.object({ key: keySchema, label: text(200), type: z.enum(['text', 'date', 'attachment', 'record', 'checkbox', 'yes_no']), required: z.boolean(), saveTo: z.string().max(60).regex(/^[a-z][a-z0-9_]*$/).optional(), help: text(500).optional() })).max(20).optional(),
+  evidence: z.array(z.object({ key: keySchema, label: text(200), type: z.enum(['text', 'date', 'attachment', 'record', 'checkbox', 'yes_no', 'choices']), picklist: z.string().max(60).optional(), required: z.boolean(), saveTo: z.string().max(60).regex(/^[a-z][a-z0-9_]*$/).optional(), help: text(500).optional() })).max(20).optional(),
   deadline: deadlineSchema.optional(), reminders: z.array(z.number().int().min(0).max(365)).max(10).optional(), escalation: z.object({ afterDays: z.number().min(0).max(365), to: z.string() }).optional(),
   source: z.object({ labels: z.array(sourceLabelSchema), confirmed: z.boolean(), citations: z.array(z.object({ label: sourceLabelSchema, by: z.string().optional(), text: z.string() })), sources: z.array(z.string()), bestPractice: z.string().optional(), humanSignature: z.boolean().optional(), openItems: z.array(z.string()).optional() }),
   next: z.array(branchSchema).max(20), onEnter: z.array(actionSchema).max(20).optional(), onComplete: z.array(actionSchema).max(20).optional(),
   task: z.object({ create: z.boolean(), subject: z.string().max(255).optional(), taskType: z.string().max(40).optional(), priority: z.string().max(40).optional() }).optional(),
-  exclusive: z.boolean().optional(), ends: z.enum(['instance', 'phase']).optional(), clock: z.string().optional(), guidance: z.record(z.string(), z.unknown()).optional(), layout: z.object({ col: z.number().optional(), row: z.number().optional() }).optional(),
+  exclusive: z.boolean().optional(), passable: z.boolean().optional(), ends: z.enum(['instance', 'phase']).optional(), clock: z.string().optional(), guidance: z.record(z.string(), z.unknown()).optional(), layout: z.object({ col: z.number().optional(), row: z.number().optional() }).optional(),
 });
 
 export const workflowBodySchema = z.object({

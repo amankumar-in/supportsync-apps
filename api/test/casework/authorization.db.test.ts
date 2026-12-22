@@ -46,7 +46,7 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     n += 1;
     const member = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: `Auth${n}`, date_of_birth: '1980-02-02' }, { system: true });
     const referral = await engine.createRecord(admin, 'referral', { member_id: member.id, program_id: program.id, payer_id: payer.id, status: 'in_review', direction: 'in', origin, received_at: '2027-02-20T17:00:00Z', person_first_name: 'Zztest', person_last_name: `Auth${n}` }, { system: true });
-    const episode = await engine.createRecord(admin, 'episode', { member_id: member.id, program_id: program.id, payer_id: payer.id, referral_id: referral.id, stage: 'outreach', care_manager_id: admin.user.id, engagement_status: 'accepted', engagement_status_date: '2027-02-22', populations: ['avoidable_utilization'], ...extra }, { system: true });
+    const episode = await engine.createRecord(admin, 'episode', { member_id: member.id, program_id: program.id, payer_id: payer.id, referral_id: referral.id, stage: 'outreach', care_manager_id: admin.user.id, engagement_status: 'accepted', engagement_status_date: '2027-02-22', populations: ['avoidable_utilization'], populations_confirmed: ['avoidable_utilization'], populations_evidence: 'Test evidence', ...extra }, { system: true });
     await engine.createRecord(admin, 'eligibility_check', { member_id: member.id, payer_id: payer.id, service_date: '2027-03-01', active: true, run_at: '2027-03-01T17:00:00Z' }, { system: true });
     return { memberId: member.id as string, episodeId: episode.id as string };
   };
@@ -61,10 +61,10 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     // Engaged 22 Feb: 30 days of services without an authorization end 24 Mar; the request is due five working days before.
     expect(panel.presumptive).toMatchObject({ engaged_on: '2027-02-22', ends_on: '2027-03-24', request_by: '2027-03-17', late: false });
     // A member the agency found needs the plan's referral form sent first.
-    const found = await newCase({ populations: [] }, 'hospital');
+    const found = await newCase({ populations: [], populations_confirmed: [], populations_evidence: 'Test evidence' }, 'hospital');
     panel = await auth.authorizationPanel(admin, found.memberId);
     expect(panel.checklist!.items.filter((i) => !i.done && !i.optional).map((i) => i.key)).toEqual(['pof', 'referral_form']);
-    await expect(auth.submitRequest(admin, found.memberId, { route: 'portal' })).rejects.toThrow(/Not ready to send: at least one population of focus is recorded; the plan’s ecm referral form was sent/);
+    await expect(auth.submitRequest(admin, found.memberId, { route: 'portal' })).rejects.toThrow(/Not ready to send: a qualified reviewer confirmed at least one population of focus; the plan’s ecm referral form was sent/);
     // A person may still send it, saying why, and that is kept on the authorization.
     const sent = await auth.submitRequest(admin, found.memberId, { route: 'portal', overrideReason: 'The plan’s nurse asked us by phone to send it today.' });
     const saved = await engine.getRecord(admin, 'authorization', String(sent.authorizationId), { system: true });

@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 19",
+ "version": "1.0 (16 December 2026), revision 20",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -1548,7 +1548,8 @@
     "layout": {
      "col": 3,
      "row": 1
-    }
+    },
+    "passable": true
    },
    {
     "key": "b_elem",
@@ -1666,13 +1667,31 @@
       "match": "all",
       "conditions": [
        {
-        "field": "subject.populations",
+        "field": "subject.populations_confirmed",
         "op": "is_not_empty"
        }
       ]
      },
-     "note": "Completes when the episode lists at least one ECM population of focus."
+     "note": "Completes when a qualified reviewer records the populations of focus they have ascertained."
     },
+    "evidence": [
+     {
+      "key": "populations",
+      "label": "Populations of focus you have ascertained",
+      "type": "choices",
+      "picklist": "ecm_population",
+      "required": true,
+      "saveTo": "populations_confirmed",
+      "help": "Leave out any you have not ascertained."
+     },
+     {
+      "key": "basis",
+      "label": "Evidence",
+      "type": "text",
+      "required": true,
+      "saveTo": "populations_evidence"
+     }
+    ],
     "source": {
      "labels": [
       "LAW",
@@ -1724,7 +1743,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the episode lists at least one ECM population of focus.",
+     "conversionNote": "Completes when a qualified reviewer records the populations of focus they have ascertained.",
      "open": {
       "label": "Open the case",
       "path": "/o/episode/{episode}?edit=1"
@@ -2054,7 +2073,8 @@
     "layout": {
      "col": 7,
      "row": 0
-    }
+    },
+    "passable": true
    },
    {
     "key": "b_endx",
@@ -2262,10 +2282,14 @@
        {
         "field": "subject.care_manager_id",
         "op": "is_not_empty"
+       },
+       {
+        "field": "subject.backup_care_manager_id",
+        "op": "is_not_empty"
        }
       ]
      },
-     "note": "Completes when the episode has a Lead Care Manager."
+     "note": "Completes when the episode has a Lead Care Manager and a backup."
     },
     "source": {
      "labels": [
@@ -2335,7 +2359,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the episode has a Lead Care Manager. The assignment date is filled in if it is empty.",
+     "conversionNote": "Completes when the episode has a Lead Care Manager and a backup. The assignment date is filled in if it is empty.",
      "open": {
       "label": "Assign on the case",
       "path": "/o/episode/{episode}?edit=1"
@@ -2789,7 +2813,8 @@
     "layout": {
      "col": 1,
      "row": 0
-    }
+    },
+    "passable": true
    },
    {
     "key": "c_attempt",
@@ -2869,7 +2894,8 @@
     "layout": {
      "col": 2,
      "row": 0
-    }
+    },
+    "passable": true
    },
    {
     "key": "c_member",
@@ -2934,7 +2960,8 @@
     "layout": {
      "col": 2,
      "row": 0
-    }
+    },
+    "passable": true
    },
    {
     "key": "c_log",
@@ -3012,7 +3039,8 @@
     "layout": {
      "col": 3,
      "row": 0
-    }
+    },
+    "passable": true
    },
    {
     "key": "c_sugg",
@@ -3202,7 +3230,7 @@
       "label": "Yes",
       "kind": "flow",
       "when": {
-       "match": "all",
+       "match": "any",
        "conditions": [
         {
          "field": "last_outreach.outcome",
@@ -3211,6 +3239,14 @@
           "reached",
           "reached_helper",
           "booked"
+         ]
+        },
+        {
+         "field": "subject.engagement_status",
+         "op": "in",
+         "value": [
+          "accepted",
+          "declined"
          ]
         }
        ]
@@ -3265,7 +3301,8 @@
     "layout": {
      "col": 4,
      "row": 0
-    }
+    },
+    "passable": true
    },
    {
     "key": "c_d2",
@@ -3617,7 +3654,8 @@
     "layout": {
      "col": 4,
      "row": 1
-    }
+    },
+    "passable": true
    },
    {
     "key": "c_utr",
@@ -3707,7 +3745,8 @@
     "layout": {
      "col": 6,
      "row": 1
-    }
+    },
+    "passable": true
    },
    {
     "key": "c_sup",
@@ -3788,7 +3827,8 @@
     "layout": {
      "col": 7,
      "row": 1
-    }
+    },
+    "passable": true
    },
    {
     "key": "d_panel",
@@ -3962,7 +4002,8 @@
     "layout": {
      "col": 2,
      "row": 0
-    }
+    },
+    "passable": true
    },
    {
     "key": "d_std",
@@ -4174,7 +4215,8 @@
     "layout": {
      "col": 4,
      "row": 0
-    }
+    },
+    "passable": true
    },
    {
     "key": "d_explain",
@@ -5258,7 +5300,8 @@
     "layout": {
      "col": 5,
      "row": 0
-    }
+    },
+    "passable": true
    },
    {
     "key": "e_reply",
@@ -5325,7 +5368,8 @@
     "layout": {
      "col": 6,
      "row": 1
-    }
+    },
+    "passable": true
    },
    {
     "key": "e_d2",
@@ -5438,7 +5482,8 @@
     "layout": {
      "col": 6,
      "row": 0
-    }
+    },
+    "passable": true
    },
    {
     "key": "e_den",
@@ -6030,7 +6075,8 @@
     "layout": {
      "col": 2,
      "row": 0
-    }
+    },
+    "passable": true
    },
    {
     "key": "f_hold",
@@ -6089,7 +6135,8 @@
     "layout": {
      "col": 3,
      "row": 0
-    }
+    },
+    "passable": true
    },
    {
     "key": "f_mem",

@@ -11,6 +11,7 @@ import { ensureWorkflowTables } from './store.js';
 
 const LOCK_KEY = 7_340_021;
 let running = false;
+let lastFill = 0;
 let timer: NodeJS.Timeout | null = null;
 
 export interface TickResult { ran: boolean; workflows?: Awaited<ReturnType<typeof tickWorkflows>>; automation?: Awaited<ReturnType<typeof tickAutomation>>; error?: string }
@@ -28,6 +29,10 @@ export async function runJobsOnce(agencyId?: string): Promise<TickResult> {
       await installApprovalLocks();
       const workflows = await tickWorkflows(agencyId);
       const automation = await tickAutomation(agencyId);
+      if (agencyId || Date.now() - lastFill > 3600_000) {
+        lastFill = Date.now();
+        await (await import('../casework/due-dates.js')).fillMissingDates(agencyId);
+      }
       return { ran: true, workflows, automation };
     } finally {
       await client.query('select pg_advisory_unlock($1)', [LOCK_KEY]);

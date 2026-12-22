@@ -183,10 +183,14 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     // No task text shows a missing value as "undefined" (review 21 Dec).
     const texts = await db.query<{ description: string | null }>(`select description from o_task where agency_id = $1 and description like '%undefined%'`, [admin.agency.id]);
     expect(texts).toEqual([]);
-    // Population of Focus cannot be ticked either: it is recorded on the episode.
-    await expect(done('b_pof')).rejects.toThrow(/completes by itself/);
+    // The populations the plan or the referral lists do not attest anything. A reviewer ticks what they have ascertained, with evidence.
     await engine.updateRecord(supervisor, 'episode', episode.id, { populations: ['avoidable_utilization'] }, { system: true });
     await settle();
+    expect((await steps(instance.id)).get('b_pof')!.status).toBe('available');
+    await expect(done('b_pof')).rejects.toThrow(/Add what is needed/);
+    await expect(done('b_pof', { evidence: { populations: [], basis: 'x' } })).rejects.toThrow(/Add what is needed/);
+    await done('b_pof', { evidence: { populations: ['avoidable_utilization'], basis: 'Fictional: hospital discharge papers' } });
+    expect(await engine.getRecord(admin, 'episode', episode.id, { system: true })).toMatchObject({ populations_confirmed: ['avoidable_utilization'], populations_confirmed_by: supervisor.user.id });
     // The eligibility step cannot be ticked off by hand: it completes when an eligibility check is on the episode.
     await expect(done('b_elig')).rejects.toThrow(/completes by itself/);
     await engine.updateRecord(admin, 'episode', episode.id, { eligibility_verified_on: '2026-11-15' }, { system: true });
@@ -195,7 +199,12 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     // With the check and the date of birth on record, "Eligible?" answers itself.
     expect((await steps(instance.id)).get('b_eligdec')).toMatchObject({ status: 'done', outcome: 'Yes' }); await done('b_excl', { evidence: { duplicative: false } });
     rows = await steps(instance.id);
-    // The episode already has a Lead Care Manager, so "assign" completes from the record; the referral came from a hospital, so the plan did not assign it.
+    // A Lead Care Manager alone is not enough: the step asks for a backup too.
+    expect(rows.get('b_assign')!.status).toBe('available');
+    await engine.updateRecord(supervisor, 'episode', episode.id, { backup_care_manager_id: supervisor.user.id }, { system: true });
+    await settle();
+    rows = await steps(instance.id);
+    // Both are on the episode, so "assign" completes from the record; the referral came from a hospital, so the plan did not assign it.
     expect(rows.get('b_assign')!.status).toBe('done');
     expect(rows.get('b_src')).toMatchObject({ status: 'done', outcome: 'No' });
     expect((await engine.getRecord(admin, 'episode', episode.id, { system: true })).assigned_on).toBeTruthy();
@@ -259,13 +268,57 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(fresh.data.phases?.p2?.status).toBe('done');
 
     const view = await runtime.withInstance(instance.id, runtime.actorOf(supervisor), (run) => runtime.progress(run, { name: 'CenCal Health ECM', published_version: 1 }));
-    expect(view.phases.find((p) => p.key === 'p5')!.percent).toBe(100);
-    expect(view.phases.find((p) => p.key === 'p8')!.percent).toBeNull();
+    expect(view.phases.find((p) => p.key === 'p5')!.status).toBe('done');
     expect(view.current.map((s) => s.key)).toEqual(expect.arrayContaining(['f_up', 'g_draft']));
     expect(view.upcoming.find((d) => d.stepKey === 'f_up')).toMatchObject({ date: '2026-12-31', confirmed: true });
     // Unconfirmed clocks are listed as "not confirmed" with no date; confirmed ones carry their date.
     expect(view.clocks.find((c) => c.key === 'reauthorization_alert')).toMatchObject({ display: 'not_confirmed', date: null });
     expect(view.clocks.find((c) => c.key === 'assessment_due')).toMatchObject({ display: 'rule', date: '2026-12-31' });
+  });
+
+  it('follows the records in whatever order the work was done, and never answers for a person', async () => {
+    // Everything below is recorded before anyone opens the workflow: the review's Delia case.
+    const { episode, member, instance } = await newCase('outreach', { exclusion_screened_on: '2026-11-01' });
+    expect((await steps(instance.id)).get('c_plan')!.status).toBe('available');
+    await make('authorization', { member_id: member.id, episode_id: episode.id, payer_id: payer.id, program_id: program.id, status: 'approved', decision_on: '2026-12-01', start_date: '2026-12-01', end_date: '2027-11-30', plan_reference: 'W0000002' }, supervisor);
+    await settle();
+    let rows = await steps(instance.id);
+    // The plan's decision is on record, so its steps are done, but nobody has contacted the member yet.
+    expect(rows.get('e_req')!.status).toBe('done');
+    expect(rows.get('e_rec')!.status).toBe('done');
+    expect(rows.get('e_d1')).toMatchObject({ status: 'skipped', outcome: null });
+    expect(rows.get('c_plan')!.status).toBe('available');
+    expect(rows.get('d_choice')!.status).toBe('not_started');
+    expect(rows.get('f_assess')!.status).toBe('available');
+    // A later attempt that did not reach the member does not undo the agreement already recorded.
+    await engine.updateRecord(careManager, 'episode', episode.id, { engagement_status: 'accepted' }, { system: true });
+    await make('outreach_attempt', { member_id: member.id, episode_id: episode.id, method: 'phone', outcome: 'left_message', staff_id: careManager.user.id }, careManager);
+    await settle();
+    rows = await steps(instance.id);
+    expect(rows.get('c_plan')).toMatchObject({ status: 'skipped' });
+    expect(rows.get('c_eng')!.status).toBe('done');
+    expect(['done', 'skipped']).toContain(rows.get('c_attempt')!.status);
+    expect((await instanceOf(episode.id))!.data.phases?.p3?.status).toBe('done');
+    // The consent choice was never recorded, so consent stays open however far the rest has gone.
+    expect(rows.get('d_crit')!.status).toBe('available');
+    const view = await runtime.withInstance(instance.id, runtime.actorOf(supervisor), (run) => runtime.progress(run, { name: 'CenCal Health ECM', published_version: 1 }));
+    expect(view.current.map((s) => s.key)).toEqual(expect.arrayContaining(['d_crit', 'f_assess']));
+    expect(view.current.map((s) => s.key)).not.toContain('c_plan');
+    // Nobody is named for a step the software passed, and saving something else names nobody either.
+    const [passed] = await db.query<{ completed_by: string }>(`select completed_by from wf_step where instance_id = $1 and step_key = 'c_plan'`, [instance.id]);
+    expect(passed!.completed_by).toBe(store.SYSTEM_USER_ID);
+    // Every step on record is finished once: looking again changes nothing.
+    const before = JSON.stringify([...(await steps(instance.id)).entries()].map(([k, r]) => [k, r.status, r.iteration]));
+    await runtime.withInstance(instance.id, runtime.actorOf(supervisor), (run) => run.reevaluate(null)); await settle();
+    expect(JSON.stringify([...(await steps(instance.id)).entries()].map(([k, r]) => [k, r.status, r.iteration]))).toBe(before);
+  });
+
+  it('keeps attestation from software and trainees, and goes on past a step skipped ahead of time', async () => {
+    const { episode, instance } = await newCase('referral');
+    await expect(engine.updateRecord(await store.systemCtx(agencyId), 'episode', episode.id, { populations_confirmed: ['homeless_adult'], populations_evidence: 'x' }, { system: true })).rejects.toThrow(/qualified reviewer/);
+    await expect(engine.updateRecord(supervisor, 'episode', episode.id, { populations_confirmed: ['homeless_adult'] })).rejects.toThrow(/evidence/);
+    await act(instance.id, supervisor, (run) => run.skipByPerson(supervisor, 'b_dup', 'Test: identity settled by phone', 'Yes'));
+    expect((await steps(instance.id)).get('b_elem')!.status).not.toBe('not_started');
   });
 
   it('starts part-way for a case already under way, and loops back for another outreach attempt', async () => {
@@ -373,6 +426,15 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect((await instanceOf(episode.id))!.version).toBe(2);
     const rows = await steps(instance.id);
     expect(rows.get('c_plan')).toMatchObject({ status: 'available', title: 'Plan outreach with the member’s safe contact details' });
+    // A stricter rule opens again what the software finished by itself under the old one, and leaves a person's own work alone.
+    const early = await newCase('referral', { exclusion_screened_on: '2026-11-01' });
+    expect((await steps(early.instance.id)).get('b_excl')!.status).toBe('done');
+    await definitions.patchDraft(agencyId, definitionId, actor, (body) => {
+      body.steps.find((s) => s.key === 'b_excl')!.completion.field!.conditions.push({ field: 'subject.duplicative_program_name', op: 'is_not_empty' });
+    });
+    await definitions.publishDraft(agencyId, definitionId, actor, 'Exclusion screening names the program');
+    await definitions.applyVersion(agencyId, definitionId, actor, { instanceIds: [early.instance.id] });
+    expect((await steps(early.instance.id)).get('b_excl')!.status).toBe('available');
   });
 
   it('shares new website leads out in turn and sets the call task for the next business day', async () => {

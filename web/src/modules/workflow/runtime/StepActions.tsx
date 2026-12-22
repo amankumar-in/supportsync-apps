@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
-import { DateInput, UserInput } from '../../../platform/FieldInput';
+import { DateInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
 import type { StepView, Timeline } from '../types';
 import { useWorkflowRefresh } from './common';
 
@@ -80,6 +80,10 @@ function ActionModal({ open, canOverride, onClose }: { open: Open; canOverride: 
               e.type === 'yes_no' ? (
                 <Form.Item key={e.key} name={`ev_${e.key}`} label={e.label} extra={e.help} required={Boolean(e.required) && !needsOverride} rules={[{ validator: (_, value) => (typeof value === 'boolean' || !e.required || needsOverride ? Promise.resolve() : Promise.reject(new Error(`${e.label} is required.`))) }]}>
                   <Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} />
+                </Form.Item>
+              ) : e.type === 'choices' ? (
+                <Form.Item key={e.key} name={`ev_${e.key}`} label={e.label} extra={e.help} rules={[{ required: e.required && !needsOverride, message: `${e.label} is required.` }]}>
+                  <PicklistInput picklist={e.picklist ?? ''} multiple />
                 </Form.Item>
               ) : e.type === 'checkbox' ? (
                 <Form.Item key={e.key} name={`ev_${e.key}`} valuePropName="checked" rules={e.required && !needsOverride ? [{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error(`${e.label} is required.`))) }] : undefined}>
