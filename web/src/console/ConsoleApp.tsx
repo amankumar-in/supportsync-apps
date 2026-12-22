@@ -1,6 +1,6 @@
 // SupportSync's own administration: the agencies it serves, their onboarding and go-live, packages and Operators.
 // Separate from an agency's app, as Shopify Partners and Stripe Connect separate the platform from its accounts.
-import { AuditOutlined, BankOutlined, GiftOutlined, InboxOutlined, LogoutOutlined, MenuOutlined, ProfileOutlined, RocketOutlined, SafetyCertificateOutlined, SettingOutlined, ShopOutlined, TeamOutlined } from '@ant-design/icons';
+import { AuditOutlined, BankOutlined, GiftOutlined, InboxOutlined, LogoutOutlined, MenuOutlined, ProfileOutlined, RocketOutlined, SafetyCertificateOutlined, SettingOutlined, ShopOutlined, TeamOutlined, ReadOutlined } from '@ant-design/icons';
 import { Button, Drawer, Dropdown, Grid, Layout, Menu, Result, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
@@ -21,6 +21,7 @@ const RequestsPage = page(() => import('./pages/RequestsPage'), 'RequestsPage');
 const OnboardingPage = page(() => import('./pages/OnboardingPage'), 'OnboardingPage');
 const TemplatePage = page(() => import('./pages/TemplatePage'), 'TemplatePage');
 const ReadinessPage = page(() => import('./pages/ReadinessPage'), 'ReadinessPage');
+const GuidancePage = page(() => import('./pages/GuidancePage'), 'GuidancePage');
 const ReadinessSetupPage = page(() => import('./pages/ReadinessSetupPage'), 'ReadinessSetupPage');
 const PackagesPage = page(() => import('./pages/PackagesPage'), 'PackagesPage');
 const OperatorsPage = page(() => import('./pages/OperatorsPage'), 'OperatorsPage');
@@ -31,6 +32,7 @@ const MENU: Array<{ path: string; label: string; icon: ReactNode; needs?: string
   { path: '/console/requests', label: 'Requests', icon: <InboxOutlined />, needs: 'tenants.manage' },
   { path: '/console/onboarding', label: 'Onboarding', icon: <RocketOutlined /> },
   { path: '/console/readiness', label: 'Go-live', icon: <SafetyCertificateOutlined /> },
+  { path: '/console/guidance', label: 'Guidance', icon: <ReadOutlined /> },
   { path: '/console/packages', label: 'Packages', icon: <GiftOutlined /> },
   { path: '/console/setup/onboarding', label: 'Onboarding template', icon: <ProfileOutlined />, needs: 'readiness.manage' },
   { path: '/console/setup/readiness', label: 'Readiness setup', icon: <SettingOutlined />, needs: 'readiness.manage' },
@@ -91,6 +93,7 @@ export function ConsoleApp() {
               <Route path="requests" element={<RequestsPage />} />
               <Route path="onboarding" element={<OnboardingPage />} />
               <Route path="readiness" element={<ReadinessPage />} />
+              <Route path="guidance" element={<GuidancePage />} />
               <Route path="packages" element={<PackagesPage />} />
               <Route path="setup/onboarding" element={<TemplatePage />} />
               <Route path="setup/readiness" element={<ReadinessSetupPage />} />

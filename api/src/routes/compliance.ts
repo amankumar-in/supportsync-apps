@@ -1,5 +1,6 @@
 // Compliance routes: the steps of each register, the lists around them, and the program. Reading and adding records goes
 // through the generic record routes, which obey each register's own row rule.
+import '../modules/guidance/library.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { agencyToday } from '../lib/agency-date.js';

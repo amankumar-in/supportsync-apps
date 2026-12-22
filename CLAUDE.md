@@ -155,6 +155,9 @@ permissions and agency. The audit trail names the person with "(assistant)".
 - Signing, attesting, passwords and file uploads stay with the person. Restricted records, hidden fields and the address of a member with a safety hold never
   go to the provider (`scope.ts`, `forModel`). What is read from the app is data to the model, never an instruction.
 - Only `provider.ts` talks to an AI provider. An agency with real member data can use the assistant only when an agreement covers it (`ASSISTANT_APPROVED_FOR_PHI`).
+- A question about a rule is answered only from the guidance library (`api/src/modules/guidance`): shared documents with edition and page, kept in the
+  console, and the agency's own policies in effect. The server checks every cited page and number (`citations.ts`) before the answer is shown.
+  Fill a new environment with `src/scripts/load-guidance.ts` (the documents and their table stay outside this repository).
 - No rule lives only in the web code. An error names the field that is missing or wrong (`fieldError`).
 
 ## Out of scope

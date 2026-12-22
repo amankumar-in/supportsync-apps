@@ -110,6 +110,7 @@ export const TOOLS: ToolSpec[] = [
   tool('find_staff', 'Finds staff by name or role and gives the user id that fields such as assignee_id take.', { search: text('Part of a name, a role or a title. Empty: everyone.') }),
   tool('open_page', 'Opens a page of the app for the person, beside this chat. Do it when you made or found what they asked for.', { path: text('A path from the page list, or empty when a record is given.'), record_type: text('To open a record: its type.'), id: text('To open a record: its id.'), title: text('What is opened, in a few words.') }, ['title']),
   tool('ask_user', 'Asks the person for what the app does not hold. Ends your turn. Ask everything you need at once, at most 5 questions. Give options when the answer is one of a few.', { questions: { type: 'array', maxItems: 5, items: { type: 'object', properties: { question: { type: 'string' }, options: { type: 'array', maxItems: 6, items: { type: 'string' } } }, required: ['question'] } } }, ['questions']),
+  tool('search_guidance', 'What law, state policy, a health plan’s documents and the agency’s own policies say, with document, edition, page and the link to cite. Use it for every question about a rule, deadline, eligibility condition or billing requirement.', { question: text('What to look for, in the words of the rule.'), plan: text('Only this health plan, with the statewide documents. For example CenCal Health.'), program: { type: 'string', enum: ['ecm', 'cs', 'foster', 'billing', 'behavioral_health', 'privacy'] } }, ['question']),
   tool('get_help', 'The app’s help manual: how a person does something on the screens.', { search: text('What they want to know.') }, ['search']),
 ];
 
@@ -152,6 +153,7 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       const like = `%${String(args.search ?? '').trim().replace(/[%_\\]/g, '\\$&')}%`; const staff = await query(`select u.id as user_id, u.name, r.name as role, s.title from staff_account s join "user" u on u.id = s.user_id join role r on r.id = s.role_id where s.agency_id = $1 and s.status = 'active' and (u.name ilike $2 or r.name ilike $2 or coalesce(s.title, '') ilike $2) order by u.name limit 60`, [c.ctx.agency.id, like]);
       return { model: wrap({ staff }, zone), ok: true, title: `Found ${staff.length} staff` };
     }
+    case 'search_guidance': return runTool(c, 'run_action', JSON.stringify({ name: 'search_guidance', input: args }), all);
     case 'open_page': {
       const title = String(args.title ?? 'Page').slice(0, 80); if (type && args.id) { if (!isUuid(args.id)) return failed('Opened a page', 'id must be the id of the record.'); return { model: JSON.stringify({ ok: true }), ok: true, title: `Opened ${title}`, open: { path: `record:${type}:${args.id}`, title } }; }
       const path = safePath(String(args.path ?? '')); return path ? { model: JSON.stringify({ ok: true }), ok: true, title: `Opened ${title}`, open: { path, title } } : failed('Opened a page', 'That is not a page of the app. Use a path from the page list, or a record type and id.');
