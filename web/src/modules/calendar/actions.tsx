@@ -3,7 +3,7 @@
 // words; a person with the permission can give a reason and schedule anyway.
 import { ExclamationCircleFilled } from '@ant-design/icons';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Form, Input, List, Modal, Radio, Select, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Form, Input, List, Modal, Radio, Segmented, Select, Space, Tag, Typography } from 'antd';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useMeta } from '../../lib/meta';
@@ -50,7 +50,9 @@ export const isLocked = (event: CalEvent) => event.kind === 'appointment' && (ev
 export const canDrag = (event: CalEvent) => event.can_edit && event.access === 'details' && !isLocked(event) && !event.external_source && !event._pending && event.kind !== 'task' && event.kind !== 'holiday';
 export const isRepeating = (event: CalEvent) => Boolean(event.occurrence || (event.rrule && event.is_recurring));
 
-interface ConflictState { warnings: Warning[]; canOverride: boolean; canSkip: boolean; resolve: (answer: { reason: string } | { skip: string[] } | null) => void }
+/** Dates to leave out of a new series, and the reason for keeping the others. */
+interface ConflictAnswer { reason?: string; skip?: string[] }
+interface ConflictState { warnings: Warning[]; canOverride: boolean; canSkip: boolean; resolve: (answer: ConflictAnswer | null) => void }
 interface ConfirmState { event: CalEvent; what: 'change' | 'delete'; title: string; needsScope: boolean; needsNotify: boolean; summary?: string; resolve: (answer: { scope?: Scope; notify: boolean } | null) => void }
 interface ReasonState { event: CalEvent; mode: 'cancel' | 'no_show'; resolve: () => void }
 
@@ -114,10 +116,10 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         rollback(snapshot);
         if (error instanceof ConflictError) {
-          const answer = await new Promise<{ reason: string } | { skip: string[] } | null>((resolve) => setConflict({ warnings: error.warnings, canOverride: error.canOverride && boot?.me.can_override_conflicts !== false, canSkip: Boolean(spec.canSkip) && error.warnings.some((w) => w.occurrence), resolve }));
+          const answer = await new Promise<ConflictAnswer | null>((resolve) => setConflict({ warnings: error.warnings, canOverride: error.canOverride && boot?.me.can_override_conflicts !== false, canSkip: Boolean(spec.canSkip) && error.warnings.some((w) => w.occurrence), resolve }));
           setConflict(null);
           if (!answer) { announce('Not saved.'); return null; }
-          extra = 'reason' in answer ? { ...extra, override_reason: answer.reason } : { ...extra, skip_occurrences: [...(extra.skip_occurrences ?? []), ...answer.skip] };
+          extra = { ...extra, ...(answer.reason ? { override_reason: answer.reason } : {}), ...(answer.skip?.length ? { skip_occurrences: [...new Set([...(extra.skip_occurrences ?? []), ...answer.skip])] } : {}) };
           continue;
         }
         void message.error(errorText(error));
@@ -218,27 +220,50 @@ function ConflictDialog({ state, tz }: { state: ConflictState; tz: string }) {
   const [reason, setReason] = useState<string>();
   const [other, setOther] = useState('');
   const [tried, setTried] = useState(false);
-  const text = reason === 'Other' || !reasons.length ? other.trim() : reason ? (other.trim() ? `${reason}: ${other.trim()}` : reason) : '';
-  const dated = state.warnings.filter((w) => w.occurrence);
-  const refused = state.warnings.some((w) => w.blocking);
+  const text = reason && reason !== 'Other' ? (other.trim() ? `${reason}: ${other.trim()}` : reason) : other.trim();
+  const unique = state.warnings.filter((w, i, all) => all.findIndex((x) => x.message === w.message && x.occurrence === w.occurrence) === i);
   const dayFromKey = (key: string) => `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
+  // A new series: each date with a conflict is skipped unless the person keeps it. A date the rules refuse is always skipped.
+  const dates = state.canSkip ? [...new Set(unique.filter((w) => w.occurrence).map((w) => w.occurrence!))].sort() : [];
+  const [kept, setKept] = useState<string[]>([]);
+  const rest = unique.filter((w) => !state.canSkip || !w.occurrence);
+  const refusedDate = (key: string) => unique.some((w) => w.occurrence === key && w.blocking);
+  const refused = rest.some((w) => w.blocking);
+  const needsReason = rest.length > 0 || kept.length > 0;
+  const canSave = !refused && (!needsReason || state.canOverride);
+  const save = () => { setTried(true); if (needsReason && !text) return; state.resolve({ ...(needsReason ? { reason: text } : {}), ...(dates.length ? { skip: dates.filter((d) => !kept.includes(d)) } : {}) }); };
+  const notAllowed = <Tag color="red" variant="filled" className="cal-inline-tag">Not allowed</Tag>;
   return (
     <Modal
-      open centered title={<span><ExclamationCircleFilled className="cal-warn-icon" /> {new Set(state.warnings.map((w) => `${w.occurrence ?? ''}|${w.message}`)).size === 1 ? 'Scheduling conflict' : `${new Set(state.warnings.map((w) => `${w.occurrence ?? ''}|${w.message}`)).size} scheduling conflicts`}</span>}
-      onCancel={() => state.resolve(null)} destroyOnHidden width={560}
+      open centered title={<span><ExclamationCircleFilled className="cal-warn-icon" /> {dates.length ? `Conflicts on ${dates.length} ${dates.length === 1 ? 'date' : 'dates'}` : unique.length === 1 ? 'Scheduling conflict' : `${unique.length} scheduling conflicts`}</span>}
+      onCancel={() => state.resolve(null)} destroyOnHidden width={620}
       footer={[
         <Button key="back" onClick={() => state.resolve(null)}>Back</Button>,
-        state.canSkip ? <Button key="skip" onClick={() => state.resolve({ skip: [...new Set(dated.map((w) => w.occurrence!))] })}>Skip {new Set(dated.map((w) => w.occurrence)).size === 1 ? 'date' : 'dates'}</Button> : null,
-        state.canOverride && !refused ? <Button key="ok" type="primary" danger onClick={() => { setTried(true); if (text) state.resolve({ reason: text }); }}>Schedule anyway</Button> : null,
+        canSave ? <Button key="ok" type="primary" danger={needsReason} onClick={save}>{needsReason ? 'Schedule anyway' : `Skip ${dates.length} ${dates.length === 1 ? 'date' : 'dates'}`}</Button> : null,
       ]}
     >
-      <List
-        size="small" className="cal-conflict-list" dataSource={state.warnings.filter((w, i, all) => all.findIndex((x) => x.message === w.message && x.occurrence === w.occurrence) === i)}
-        renderItem={(w) => <List.Item><span>{w.occurrence ? <strong>{shortDate(dayFromKey(w.occurrence))}: </strong> : null}{w.message}{w.blocking ? <Tag color="red" variant="filled" className="cal-inline-tag">Not allowed</Tag> : null}</span></List.Item>}
-      />
+      {rest.length > 0 && <List size="small" className="cal-conflict-list" dataSource={rest} renderItem={(w) => <List.Item><span>{w.occurrence ? <strong>{shortDate(dayFromKey(w.occurrence))}: </strong> : null}{w.message}{w.blocking ? notAllowed : null}</span></List.Item>} />}
+      {dates.length > 0 && (
+        <>
+          {dates.length > 1 && state.canOverride && dates.some((d) => !refusedDate(d)) && <Space className="cal-conflict-all"><Button size="small" onClick={() => setKept([])}>Skip all</Button><Button size="small" onClick={() => setKept(dates.filter((d) => !refusedDate(d)))}>Keep all</Button></Space>}
+          <List
+            size="small" className="cal-conflict-list" dataSource={dates}
+            renderItem={(key) => (
+              <List.Item actions={[refusedDate(key) || !state.canOverride ? <Tag key="skip" variant="filled">Skipped</Tag> : (
+                <Segmented key="choice" size="small" aria-label={shortDate(dayFromKey(key))} value={kept.includes(key) ? 'keep' : 'skip'} onChange={(v) => setKept((k) => (v === 'keep' ? [...k, key] : k.filter((x) => x !== key)))} options={[{ value: 'skip', label: 'Skip' }, { value: 'keep', label: 'Keep' }]} />
+              )]}
+              >
+                <span><strong>{shortDate(dayFromKey(key))}</strong>{unique.filter((w) => w.occurrence === key).map((w) => <span key={w.message} className="cal-conflict-why">{w.message}{w.blocking ? notAllowed : null}</span>)}</span>
+              </List.Item>
+            )}
+          />
+        </>
+      )}
       {refused ? (
         <Alert className="ss-gap-top" type="error" showIcon title="Not allowed by agency rules" description="Select another time, room, or person." />
-      ) : state.canOverride ? (
+      ) : needsReason && !state.canOverride ? (
+        <Alert className="ss-gap-top" type="info" showIcon title="You can’t schedule over these warnings" description="Select another time or ask a supervisor." />
+      ) : needsReason ? (
         <Form layout="vertical" className="ss-gap-top">
           <Form.Item label="Override reason" required validateStatus={tried && !text ? 'error' : undefined} help={tried && !text ? 'Override reason is required.' : 'Kept with the entry and in the audit trail.'}>
             <Space orientation="vertical" className="ss-full">
@@ -247,9 +272,7 @@ function ConflictDialog({ state, tz }: { state: ConflictState; tz: string }) {
             </Space>
           </Form.Item>
         </Form>
-      ) : (
-        <Alert className="ss-gap-top" type="info" showIcon title="You can’t schedule over these warnings" description="Select another time or ask a supervisor." />
-      )}
+      ) : null}
       <Typography.Text type="secondary" className="ss-sr-only">Times are shown in {tz}.</Typography.Text>
     </Modal>
   );

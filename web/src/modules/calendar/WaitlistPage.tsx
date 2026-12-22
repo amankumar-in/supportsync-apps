@@ -16,6 +16,7 @@ import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
 import { CalHost } from './host';
 import { CalPage, StaffAvatar } from './shared';
 import { clock, diffDays, type Day } from './time';
+import { notSentText } from './not-sent';
 import { SlotPicker, type Slot } from '../../platform/SlotPicker';
 import { DataTable } from '../../platform/DataTable';
 
@@ -116,14 +117,7 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
       const first = r.results[0];
       if (first?.offered) { void message.success(`Offer sent by ${first.channel === 'sms' ? 'text' : 'email'}`); refresh(); onDone(); }
       else {
-        const why: Record<string, string> = {
-          no_permission: `${entry._labels?.member_id ?? 'This member'} has not agreed to ${channel === 'email' ? 'email' : channel === 'sms' ? 'text messages' : 'texts or email'}. Call them, or book the time for them with "Book".`,
-          no_contact_details: 'There is no phone number or email on the member record. Add one, or call and book the time with "Book".',
-          safety_hold: 'This member is on a safety hold, so no messages are sent. Book the time with "Book" after speaking with them.',
-          quiet_hours: 'It is the member\'s quiet hours and the time would pass before they end. Call them, or book with "Book".',
-          member_not_found: 'The member record was not found.',
-        };
-        modal.info({ title: 'Offer not sent', content: why[first?.reason ?? ''] ?? 'The offer could not be sent. Call the member, or book the time for them with "Book".' });
+        modal.info({ title: 'Offer not sent', content: notSentText(first?.reason) });
       }
     } catch (e) { void message.error(errorText(e)); }
   };

@@ -7,6 +7,7 @@ import type { Ctx } from '../../lib/context.js';
 import { calendarLevel, eventAccess, loadCalendars, personalCalendarIds, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { detectConflicts, merge, workingBlocks, type BusyEvent, type ConflictWarning, type DayOverrides, type HoursBlock, type Interval, type Schedule, type WorkingBlock } from './availability.js';
 import type { Attendee, Reminder, RosterEntry } from './event-rules.js';
+import { readableDay } from '../workforce/logic.js';
 import { expand } from './rrule.js';
 import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, toLocal, weekdayOf } from './tz.js';
 
@@ -475,7 +476,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     if (auth && c.kind === 'appointment') {
       const day = localDate(c.start, tz);
       if (!['approved', 'partial'].includes(auth.status ?? '')) found.push({ code: 'authorization', message: 'The authorization linked to this appointment is not approved.' });
-      else if ((auth.start_date && day < auth.start_date) || (auth.end_date && day > auth.end_date)) found.push({ code: 'authorization', message: `This date is outside the authorization (${auth.start_date ?? 'no start'} to ${auth.end_date ?? 'no end'}).` });
+      else if ((auth.start_date && day < auth.start_date) || (auth.end_date && day > auth.end_date)) found.push({ code: 'authorization', message: `This date is outside the authorization (${auth.start_date ? readableDay(auth.start_date) : 'no start'} to ${auth.end_date ? readableDay(auth.end_date) : 'no end'}).` });
       else if (unitBudget && auth.units_authorized !== null) {
         const these = computeUnits(unitBudget.rule, Math.round((c.end.getTime() - c.start.getTime()) / 60000)).units;
         if (unitBudget.committed + these > Number(auth.units_authorized)) {
@@ -532,7 +533,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
         if (!mine.length && !wanted.length) continue;
         const current = mine.filter((h) => h.ok);
         const ok = wanted.length ? current.some((h) => wanted.some((w) => String(h.type ?? '').toLowerCase() === w || String(h.name ?? '').toLowerCase().includes(w))) : current.length > 0;
-        if (!ok) out.push({ code: 'credential', message: wanted.length ? `${names[staff] ?? 'This person'} has no current, verified ${type!.required_credentials!.join(' or ')} on ${day}, which "${type!.name}" needs.` : `${names[staff] ?? 'This person'} has no current, verified license or certification on ${day}.`, subject_id: staff, subject_name: names[staff], ...(rules.credential_rule === 'block' ? { blocking: true } : {}) });
+        if (!ok) out.push({ code: 'credential', message: wanted.length ? `${names[staff] ?? 'This person'} has no current, verified ${type!.required_credentials!.join(' or ')} on ${readableDay(day)}, which "${type!.name}" needs.` : `${names[staff] ?? 'This person'} has no current, verified license or certification on ${readableDay(day)}.`, subject_id: staff, subject_name: names[staff], ...(rules.credential_rule === 'block' ? { blocking: true } : {}) });
       }
     }
   }
@@ -540,7 +541,6 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   // stops the booking or only warns.
   if (first.kind === 'appointment' && first.member_ids.length && staffIds.length) {
     const { credentialGate } = await import('../workforce/checks.js');
-    const { readableDay } = await import('../workforce/logic.js');
     const day = localDate(first.start, tz);
     for (const staff of first.staff_ids) {
       const gate = await credentialGate(agencyId, staff, 'schedule', day).catch(() => null);

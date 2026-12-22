@@ -1,0 +1,147 @@
+// Reminder runs, the wording for the most sensitive members, the day route, search and open times. Every person is fictional.
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Ctx } from '../../src/lib/context.js';
+
+const url = process.env.TEST_DATABASE_URL;
+const LA = 'America/Los_Angeles';
+
+describe.skipIf(!url)('reminder runs, day route and search', () => {
+  let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let clock: typeof import('../../src/lib/clock.js'); let tz: typeof import('../../src/modules/scheduling/tz.js');
+  let actions: typeof import('../../src/modules/scheduling/actions.js'); let named: typeof import('../../src/platform/actions.js'); let route: typeof import('../../src/modules/scheduling/day-route.js'); let drive: typeof import('../../src/modules/scheduling/drive-time.js');
+  let admin: Ctx; let ana: Ctx; let ben: Ctx; let typeId: string;
+  const at = (day: number, h: number, mi = 0) => tz.fromLocal({ y: 2027, m: 5, d: day, h, mi, s: 0 }, LA).toISOString();
+  const setNow = (iso: string) => clock.setClockOffset(new Date(iso).getTime() - Date.now());
+  const make = (object: string, data: Record<string, unknown>) => engine.createRecord(admin, object, data, { system: true });
+  const run = <T = any>(ctx: Ctx, name: string, input: Record<string, unknown> = {}) => named.runAction(ctx, name, input) as Promise<T>;
+  const member = async (last: string, more: Record<string, unknown> = {}) => (await make('member', { first_name: 'ZZTEST', last_name: last, date_of_birth: '1980-01-01', phone: `805555${String(Math.floor(Math.random() * 9000) + 1000)}`, email: `${last.toLowerCase()}@example.test`, ok_text: true, ok_email: true, owner_id: ana.user.id, care_manager_id: ana.user.id, ...more })).id;
+  const visit = async (day: number, h: number, memberId: string, extra: Record<string, unknown> = {}, who: Ctx = ana) => String((await actions.createEvent(who, { kind: 'appointment', title: 'Visit', appointment_type_id: typeId, member_id: memberId, start_at: at(day, h), end_at: at(day, h + 1), staff_id: who.user.id, ...extra }, { override_reason: 'Test' })).event!.id);
+  const outbox = (memberId: string) => db.query<any>(`select * from outbox_message where agency_id = $1 and member_id = $2 order by created_at`, [admin.agency.id, memberId]);
+
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', PUBLIC_WEB_URL: 'https://app.example.test' });
+    await import('../../src/objects/index.js');
+    db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); clock = await import('../../src/lib/clock.js'); tz = await import('../../src/modules/scheduling/tz.js');
+    await import('../../src/modules/scheduling/named-actions.js');
+    await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables(); await (await import('../../src/modules/scheduling/tables.js')).ensureSchedulingTables();
+    actions = await import('../../src/modules/scheduling/actions.js'); named = await import('../../src/platform/actions.js'); route = await import('../../src/modules/scheduling/day-route.js'); drive = await import('../../src/modules/scheduling/drive-time.js');
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    const slug = `zztest-runs-${Date.now()}`;
+    const agency = await createAgency({ name: 'ZZTEST Run Agency', slug, timezone: LA });
+    const [a] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
+    const person = async (name: string, key: string, recordAccess: 'team' | 'all'): Promise<Ctx> => {
+      const email = `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`;
+      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[key]!, name, email, password: 'zztest-Password-1!' });
+      const [role] = await db.query<{ permissions: string[] }>(`select permissions from role where id = $1`, [agency.roles[key]]); const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
+      const permissions = new Set(role!.permissions);
+      return { user: { id, name, email }, agency: a!, membership: { id: m!.id, role_id: agency.roles[key]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[key]!, key, name: key, record_access: recordAccess }, permissions, can: (p: string) => permissions.has(p), ip: '127.0.0.1', userAgent: 'test' } as unknown as Ctx;
+    };
+    admin = await person('Avery Admin', 'agency_admin', 'all'); ana = await person('Ana Ortiz', 'care_manager', 'team'); ben = await person('Ben Cho', 'care_manager', 'team');
+    setNow('2027-05-03T17:00:00Z');
+    typeId = (await make('appointment_type', { name: 'Home visit', default_duration: 60 })).id;
+  }, 120_000);
+  beforeEach(() => setNow('2027-05-03T17:00:00Z'));
+  afterAll(async () => { clock?.setClockOffset(0); await db?.pool.end().catch(() => undefined); });
+
+  it('lists a day with what each member would get, sends once, and follows the answer', async () => {
+    const yes = await member('Alder'); const no = await member('Birch', { ok_text: false, ok_email: false });
+    const a = await visit(10, 9, yes); const b = await visit(10, 11, no); await visit(11, 9, yes);
+    const first = await run(ana, 'list_reminder_run', { date: '2027-05-10' });
+    expect(first.lines.map((l: any) => [l.instance_id, l.state])).toEqual([[a, 'ready'], [b, 'no_permission']]);
+    expect(first.lines[0].text).toContain('9:00'); expect(first.lines[0].to).toMatch(/^…\d{4}$/);
+    expect(await outbox(yes)).toHaveLength(0);
+    const sent = await run(ana, 'send_reminder_run', { date: '2027-05-10', instance_ids: [a, b] });
+    expect(sent).toMatchObject({ sent: 1, not_sent: 1 }); expect(await outbox(yes)).toHaveLength(1);
+    const after = await run(ana, 'list_reminder_run', { date: '2027-05-10' });
+    expect(after.lines[0]).toMatchObject({ state: 'already_reminded', answer: 'waiting', last_channel: 'sms' });
+    // Twice only when the person asks for it.
+    expect((await run(ana, 'send_reminder_run', { date: '2027-05-10', instance_ids: [a] })).sent).toBe(0);
+    expect((await run(ana, 'send_reminder_run', { date: '2027-05-10', instance_ids: [a], include_reminded: true })).sent).toBe(1);
+    await actions.changeStatus(ana, a, 'confirm');
+    expect((await run(ana, 'list_reminder_run', { date: '2027-05-10' })).lines[0].answer).toBe('confirmed');
+    await actions.cancelEvent(ana, a, { reason: 'member_request', cancelled_by: 'member' });
+    expect((await run(ana, 'list_reminder_run', { date: '2027-05-10' })).lines[0].answer).toBe('cancelled');
+  });
+
+  it('reminds one date of a series with a link for that date only', async () => {
+    const who = await member('Cedar'); const id = await visit(12, 9, who, { rrule: 'FREQ=WEEKLY;COUNT=3' });
+    const [line] = (await run(ana, 'list_reminder_run', { date: '2027-05-19' })).lines;
+    expect(line.instance_id).toBe(`${id}_20270519T090000`);
+    expect((await run(ana, 'send_reminder_run', { date: '2027-05-19', instance_ids: [line.instance_id] })).sent).toBe(1);
+    const [own] = await db.query<any>(`select confirm_token, rrule from o_calendar_event where series_id = $1`, [id]);
+    expect(own.rrule).toBeNull(); expect((await outbox(who))[0].body).toContain(own.confirm_token);
+    const [later] = (await run(ana, 'list_reminder_run', { date: '2027-05-19' })).lines;
+    expect(later.state).toBe('already_reminded');
+    expect((await run(ana, 'list_reminder_run', { date: '2027-05-26' })).lines[0].state).toBe('ready');
+  });
+
+  it('tells the most sensitive members only to call, by text and by email', async () => {
+    const dv = await member('Dogwood', { safety_flags: ['domestic_violence_concern'] }); const minor = await member('Elm', { is_minor_consent: true, ok_text: false, written_language: 'spanish' });
+    const a = await visit(13, 9, dv); const b = await visit(13, 10, minor, { start_at: at(13, 14), end_at: at(13, 15) });
+    expect((await run(ana, 'send_reminder_run', { date: '2027-05-13', instance_ids: [a, b] })).sent).toBe(2);
+    expect((await outbox(dv))[0].body).toBe('ZZTEST Run Agency: Please call us. Reply STOP to opt out.');
+    const [mail] = await outbox(minor);
+    for (const words of [mail.subject, mail.body]) { expect(words).not.toMatch(/\d/); expect(words).not.toMatch(/http|cita|appointment/); }
+    const { messageMember } = await import('../../src/modules/scheduling/notify.js');
+    const [row] = await db.query<any>(`select * from o_calendar_event where id = $1`, [a]);
+    expect(await messageMember(ana.agency, row, dv, 'slot_offer', { link: 'https://app.example.test/offer/x' })).toEqual({ queued: false, reason: 'call_only' });
+  });
+
+  it('uses an approved template and refuses one that is not', async () => {
+    const who = await member('Fir'); const a = await visit(14, 9, who);
+    const draft = await make('message_template', { name: 'Bring papers', channel: 'any', purpose: 'operational', language: 'english', body: 'Hi {{person.first_name}}, see you {{appointment.date}} at {{appointment.time}}. Bring your papers.' });
+    await expect(run(ana, 'list_reminder_run', { date: '2027-05-14', template_id: draft.id })).rejects.toMatchObject({ fields: [{ path: 'template_id' }] });
+    await db.query(`update o_message_template set approved = true where id = $1`, [draft.id]);
+    const [line] = (await run(ana, 'list_reminder_run', { date: '2027-05-14', template_id: draft.id })).lines;
+    expect(line.text).toMatch(/^ZZTEST Run Agency: Hi ZZTEST, see you .*9:00.*Bring your papers\. Reply STOP to opt out\.$/);
+    expect(line.instance_id).toBe(a);
+  });
+
+  it('orders the field visits, hides a confidential address and says when the drive is too long', async () => {
+    const open = await member('Ginkgo', { street: '1 Test Lane', city: 'Santa Maria', state: 'CA', zip: '93454' });
+    const hidden = await member('Hazel', { street: '2 Quiet Way', city: 'Santa Maria', state: 'CA', zip: '93454', confidential_address: true, care_manager_id: ana.user.id });
+    await visit(17, 9, open, { location_type: 'member_home' }); await visit(17, 15, open, { location_type: 'phone' }); await visit(17, 13, hidden, { location_type: 'member_home', travel_minutes_before: 45, start_at: at(17, 10, 30), end_at: at(17, 11, 30), staff_id: ana.user.id }, admin);
+    const mine = await route.dayRoute(ana, { date: '2027-05-17' });
+    expect(mine.stops.map((s) => s.address)).toEqual(['1 Test Lane, Santa Maria, CA 93454', '2 Quiet Way, Santa Maria, CA 93454']);
+    expect(mine.stops[1]).toMatchObject({ gap_minutes: 30, drive_minutes: 45, drive_source: 'entered', short_by: 15 }); expect(mine.map_connected).toBe(false);
+    // A front desk person with the calendar but no sensitive access sees the stop, not where it is.
+    const desk = { ...admin, can: (p: string) => p !== 'phi.sensitive' && admin.can(p) } as Ctx;
+    const seen = await route.dayRoute(desk, { date: '2027-05-17', staff_id: ana.user.id });
+    expect(seen.stops.map((s) => [s.address, s.address_note])).toEqual([['1 Test Lane, Santa Maria, CA 93454', null], [null, 'confidential']]);
+  });
+
+  it('asks the map service for an address once, and refuses a match on the town alone', async () => {
+    vi.stubEnv('GEOCODE_URL', 'https://maps.example.test'); vi.stubEnv('ROUTE_SERVICE_URL', 'https://routes.example.test');
+    const asked: string[] = [];
+    const fake = (async (input: unknown) => {
+      const u = new URL(String(input)); asked.push(u.host);
+      if (u.host.startsWith('maps')) { const q = u.searchParams.get('q')!; return new Response(JSON.stringify(q.includes('Nowhere') ? [{ lat: '34.9', lon: '-120.4', place_rank: 16 }] : [{ lat: q.startsWith('1') ? '34.95' : '34.90', lon: '-120.43', place_rank: 30 }])); }
+      expect(u.pathname).toBe('/route/v1/driving/-120.43,34.95;-120.43,34.9');
+      return new Response(JSON.stringify({ code: 'Ok', routes: [{ duration: 750, distance: 8046.72 }] }));
+    }) as typeof fetch;
+    try {
+      expect(await drive.driveLegs(admin.agency.id, ['1 Test Lane', '2 Quiet Way', 'Nowhere', null], fake)).toEqual([{ minutes: 13, miles: 5 }, null, null]);
+      asked.length = 0; await drive.driveLegs(admin.agency.id, ['1 test  lane', '2 Quiet Way'], fake);
+      expect(asked).toEqual(['routes.example.test']);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('searches by filters without words, and never matches what is only shown as busy', async () => {
+    const program = (await make('program', { name: 'ZZTEST Program', type: 'ecm', code: `Z${Date.now() % 100000}` })).id;
+    const who = await member('Ivy'); const id = await visit(20, 9, who, { program_id: program }); await visit(21, 9, who);
+    expect((await run(ana, 'search_calendar', { program_id: program })).events.map((e: any) => e.id)).toEqual([id]);
+    expect((await run(ana, 'search_calendar', { member_id: who, from: '2027-05-21', to: '2027-05-21' })).total).toBe(1);
+    expect((await run(ana, 'search_calendar', { member_id: who, statuses: ['completed'] })).total).toBe(0);
+    setNow('2027-05-20T20:00:00Z');
+    expect((await run(ana, 'search_calendar', { member_id: who, upcoming_only: true })).total).toBe(1);
+    await expect(run(ana, 'search_calendar', { from: '2027-05-21', to: '2027-05-20' })).rejects.toMatchObject({ fields: [{ path: 'to' }] });
+    await db.query(`update o_calendar_event set visibility = 'private' where id = $1`, [id]);
+    expect((await run(ben, 'search_calendar', { program_id: program })).total).toBe(0);
+  });
+
+  it('finds open times inside the chosen hours and days', async () => {
+    await make('staff_availability', { name: 'Hours', staff_id: ben.user.id, time_zone: LA, hours: { mon: [{ start: '09:00', end: '17:00' }], tue: [{ start: '09:00', end: '17:00' }] } });
+    const found = await run(ben, 'find_open_times', { from: '2027-05-24', days: 7, staff_ids: [ben.user.id], appointment_type_id: typeId, weekdays: ['tue'], time_from: '13:00', time_to: '15:00', every: true });
+    expect(found.staff[0].slots.map((s: any) => s.start_at)).toEqual([at(25, 13), at(25, 13, 30), at(25, 14)]);
+    await expect(run(ben, 'find_open_times', { from: '2027-05-24', time_from: '15:00', time_to: '13:00' })).rejects.toMatchObject({ fields: [{ path: 'time_to' }] });
+  });
+});

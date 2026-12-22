@@ -74,7 +74,7 @@ export interface CalSettings {
   selected_calendars: string[] | null; site_filter: string[]; keyboard_shortcuts: boolean; daily_agenda_email: boolean; daily_agenda_time: string; saved_filters: SavedFilters;
 }
 export interface AgencySchedulingSettings {
-  late_cancel_hours: number; time_off_needs_approval: boolean; follow_up_task_on_no_show: boolean; follow_up_task_on_late_cancel: boolean; missing_note_days: number; locked_statuses?: string[]; room_double_booking?: 'block' | 'warn'; credential_rule?: 'off' | 'warn' | 'block'; note_without_appointment?: boolean;
+  map_links?: boolean; late_cancel_hours: number; time_off_needs_approval: boolean; follow_up_task_on_no_show: boolean; follow_up_task_on_late_cancel: boolean; missing_note_days: number; locked_statuses?: string[]; room_double_booking?: 'block' | 'warn'; credential_rule?: 'off' | 'warn' | 'block'; note_without_appointment?: boolean;
   notify_member: { created: boolean; changed: boolean; cancelled: boolean }; member_reminders: Reminder[];
   reminder_templates: Record<string, { sms?: string; email_subject?: string; email_body?: string; confirm_sms?: string }>; not_confirmed: string[];
   outside_detail?: { allowed: boolean; agreement: string | null; by: string | null; at: string | null };

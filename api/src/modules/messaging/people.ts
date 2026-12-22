@@ -125,4 +125,6 @@ export const MERGE_FIELDS = [
   { key: 'person.first_name', label: 'Their first name' }, { key: 'person.preferred_name', label: 'The name they go by' }, { key: 'person.last_name', label: 'Their last name' },
   { key: 'member.first_name', label: 'Member’s first name' }, { key: 'agency.name', label: 'Your agency’s name' }, { key: 'agency.phone', label: 'Your agency’s phone' },
   { key: 'me.first_name', label: 'Your first name' }, { key: 'me.name', label: 'Your full name' }, { key: 'me.title', label: 'Your job title' }, { key: 'link.secure', label: 'Link to the secure inbox' },
+  // Filled in only when the template is used for an appointment reminder.
+  { key: 'appointment.date', label: 'Appointment date (reminders)' }, { key: 'appointment.time', label: 'Appointment time (reminders)' }, { key: 'link.appointment', label: 'Link to confirm or cancel (reminders)' },
 ];

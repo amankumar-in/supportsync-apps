@@ -1,7 +1,7 @@
 // The calendar. Views: Day, Week, Work week, Custom, Month, Year, Schedule, By staff and By room.
 // The address holds the view and date (/calendar/week/2027-03-15) and never any member data.
 // Everything the person chooses (view, calendars, colors, filters, zoom) is saved to their settings.
-import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined, ScheduleOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, FieldTimeOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined, ScheduleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MenuProps } from 'antd';
 import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Result, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
@@ -10,9 +10,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { useCalActions } from './actions';
-import { BOOT_KEY, cal, errorText, fetchEvent, searchEvents, useBootstrap, useCalContext, useEvents, useRefreshCalendar, useSaveFilters, useSaveSettings, type EventsParams } from './api';
+import { hasFilters, runCalendarSearch, SearchFilterBar, SearchResults, type SearchFilters } from './CalendarSearch';
+import { FindOpenTime } from './FindOpenTime';
+import { BOOT_KEY, cal, errorText, fetchEvent, useBootstrap, useCalContext, useEvents, useRefreshCalendar, useSaveFilters, useSaveSettings, type EventsParams } from './api';
 import { cv, cx } from './dyncss';
-import { entryProps, eventClasses, eventLabel, type LookContext } from './grid/appearance';
+import type { LookContext } from './grid/appearance';
 import { useEventActions, useReschedule } from './frontdesk/common';
 import { MonthView } from './grid/MonthView';
 import { ScheduleView } from './grid/ScheduleView';
@@ -21,9 +23,9 @@ import { YearView } from './grid/YearView';
 import { CalHost, useCalHost } from './host';
 import { QuickCreate, type QuickDraft, type QuickKind } from './QuickCreate';
 import { Rail, useListedCalendars } from './Rail';
-import { ColorDot, StaffAvatar, StatusTag } from './shared';
+import { ColorDot, StaffAvatar } from './shared';
 import { zoneLongName } from './time';
-import { addDays, dayOf, instantAt, isDay, isView, longDate, minuteOf, monthName, parseTypedDate, rangeTitle, shortDate, stepDate, timeRange, today as todayIn, viewRange, VIEW_LABELS, whenText } from './time';
+import { addDays, dayOf, instantAt, isDay, isView, longDate, minuteOf, monthName, parseTypedDate, rangeTitle, shortDate, stepDate, today as todayIn, viewRange, VIEW_LABELS, whenText } from './time';
 import { usePrintRecord } from './print';
 import { SignInBanner } from './OutsideCalendars';
 import type { CalEvent, Holiday, ViewKey } from './types';
@@ -221,9 +223,11 @@ function Calendar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
-  const searchResults = useQuery({ queryKey: ['cal', 'search', searchTerm], queryFn: () => searchEvents({ q: searchTerm, limit: 200 }), enabled: searchTerm.length >= 2 });
+  const [searchFilters, setSearchFilters] = useState<SearchFilters>({});
+  const searching = searchOpen && (searchTerm.length >= 2 || hasFilters(searchFilters));
+  const searchResults = useQuery({ queryKey: ['cal', 'search', searchTerm, searchFilters], queryFn: () => runCalendarSearch(searchTerm.length >= 2 ? searchTerm : '', searchFilters), enabled: searching });
   const runSearch = (text: string) => setSearchTerm(text.trim());
-  const closeSearch = () => { setSearchOpen(false); setSearchText(''); setSearchTerm(''); };
+  const closeSearch = () => { setSearchOpen(false); setSearchText(''); setSearchTerm(''); setSearchFilters({}); };
 
   // ----- Go to date -----
   const [goOpen, setGoOpen] = useState(false);
@@ -238,6 +242,7 @@ function Calendar() {
   // ----- Dialogs -----
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [finding, setFinding] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
 
   // ----- Keyboard shortcuts -----
@@ -319,7 +324,7 @@ function Calendar() {
   const dayIsEmpty = (view === 'day' || view === 'staff' || view === 'rooms') && events.data && shownEvents.length === 0 && tasks.length === 0 && !loading;
 
   const grid = (() => {
-    if (searchTerm.length >= 2) return <SearchResults results={searchResults.data?.events ?? []} total={searchResults.data?.total ?? 0} loading={searchResults.isFetching} error={searchResults.error} look={look} term={searchTerm} onOpen={(e) => { go('day', e.all_day ? e.start_date ?? dayOf(e.start_at, tz) : dayOf(e.start_at, tz)); openEvent(e); }} />;
+    if (searching) return <SearchResults results={searchResults.data?.events ?? []} total={searchResults.data?.total ?? 0} loading={searchResults.isFetching} error={searchResults.error} look={look} term={searchTerm} onOpen={(e) => { go('day', e.all_day ? e.start_date ?? dayOf(e.start_at, tz) : dayOf(e.start_at, tz)); openEvent(e); }} />;
     if (mode === 'days' && visibleIds.length === 0) return <Empty className="cal-empty" description="No calendars selected" />;
     if (mode === 'staff' && columns.length === 0) return <Empty className="cal-empty" description="No staff selected"><Button type="primary" onClick={() => setColumnsOpen(true)}>Select staff</Button></Empty>;
     if (mode === 'rooms' && columns.length === 0) return <Empty className="cal-empty" description="No rooms"><Button onClick={() => navigate('/o/schedule_resource')}>Manage rooms</Button></Empty>;
@@ -395,13 +400,14 @@ function Calendar() {
         </Popover>
         <span className="ss-toolbar-spacer" />
         {(events.isFetching || hours.isFetching) && events.data && <span className="cal-syncing" aria-live="polite">Updating…</span>}
-        {searchOpen ? (
+        {searchOpen ? !phone && (
           <Input.Search
             autoFocus allowClear className="cal-search" placeholder="Search calendar" aria-label="Search calendar" value={searchText}
-            onChange={(e) => setSearchText(e.target.value)} onSearch={runSearch} onKeyDown={(e) => { if (e.key === 'Escape') closeSearch(); }} onBlur={() => { if (!searchText && !searchTerm) setSearchOpen(false); }}
+            onChange={(e) => setSearchText(e.target.value)} onSearch={runSearch} onKeyDown={(e) => { if (e.key === 'Escape') closeSearch(); }}
           />
         ) : <Tooltip title="Search (/)"><Button type="text" icon={<SearchOutlined />} aria-label="Search" onClick={() => setSearchOpen(true)} /></Tooltip>}
-        {searchTerm && <Button onClick={closeSearch}>Close search</Button>}
+        {searchOpen && <Button onClick={closeSearch}>{phone ? 'Close' : 'Close search'}</Button>}
+        {canCreate && !searchOpen && <Tooltip title="Find open time"><Button type="text" icon={<FieldTimeOutlined />} aria-label="Find open time" onClick={() => setFinding(true)} /></Tooltip>}
         {!phone && (
           <Popover trigger="click" placement="bottomRight" content={<Legend />} title="Legend">
             <Tooltip title="Legend"><Button type="text" icon={<BgColorsOutlined />} aria-label="Legend" /></Tooltip>
@@ -453,6 +459,11 @@ function Calendar() {
 
       {!online && <Alert type="warning" showIcon icon={<DisconnectOutlined />} className="cal-banner-alert" title="You are offline. Changes can’t be saved until you reconnect." />}
       {events.isError && <Alert type="error" showIcon className="cal-banner-alert" title="Could not update the calendar" description={errorText(events.error)} action={<Button size="small" onClick={() => void events.refetch()}>Retry</Button>} />}
+      {searchOpen && (
+        <SearchFilterBar value={searchFilters} onChange={setSearchFilters}>
+          {phone && <Input.Search autoFocus allowClear className="cal-search-phone" placeholder="Search calendar" aria-label="Search calendar" value={searchText} onChange={(e) => setSearchText(e.target.value)} onSearch={runSearch} />}
+        </SearchFilterBar>
+      )}
       <SignInBanner />
       {settings.time_zone === null && !filters.tz_prompt_dismissed && boot!.time_zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
         <Alert
@@ -489,36 +500,9 @@ function Calendar() {
       </Modal>
       {reschedule.dialog}
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} enabled={settings.keyboard_shortcuts} onToggle={(on) => void saveSettings({ keyboard_shortcuts: on })} />
+      {finding && <FindOpenTime onClose={() => setFinding(false)} />}
       {trashOpen && <TrashDialog onClose={() => setTrashOpen(false)} look={look} />}
       {columnsOpen && <ColumnsDialog mode={mode === 'rooms' ? 'rooms' : 'staff'} value={mode === 'rooms' ? roomColumns : staffColumns} onClose={() => setColumnsOpen(false)} onSave={(ids) => { void saveFilters(mode === 'rooms' ? { room_columns: ids } : { staff_columns: ids }); setColumnsOpen(false); }} />}
-    </div>
-  );
-}
-
-// ----- Search results -----
-function SearchResults({ results, total, loading, error, look, term, onOpen }: { results: CalEvent[]; total: number; loading: boolean; error: unknown; look: LookContext; term: string; onOpen: (event: CalEvent) => void }) {
-  if (error) return <Alert type="error" showIcon className="cal-search-results" title="Could not search" description={errorText(error)} />;
-  if (loading && !results.length) return <div className="cal-search-results"><Skeleton active /></div>;
-  if (!results.length) return <Empty className="cal-empty" description={`No entries match “${term}”`} />;
-  const dayFor = (e: CalEvent) => (e.all_day ? e.start_date ?? dayOf(e.start_at, look.tz) : dayOf(e.start_at, look.tz));
-  return (
-    <div className="cal-search-results" role="list" aria-label={`Search results for ${term}`}>
-      <Typography.Text type="secondary" className="cal-search-count">{total === results.length ? `${total} ${total === 1 ? 'entry' : 'entries'}` : `Showing ${results.length} of ${total}`} · Upcoming first</Typography.Text>
-      {results.map((e, i) => {
-        const day = dayFor(e);
-        const head = i === 0 || dayFor(results[i - 1]!) !== day ? <div className="cal-search-day" key={`d-${day}`}>{longDate(day)}</div> : null;
-        return (
-          <div key={e.instance_id} role="listitem">
-            {head}
-            <button type="button" className={cx('cal-sv-row', eventClasses(e, look))} onClick={() => onOpen(e)} aria-label={eventLabel(e, look)} {...entryProps(e, look)}>
-              <span className="cal-mv-dot" aria-hidden />
-              <span className="cal-sv-time">{e.all_day ? 'All day' : timeRange(e.start_at, e.end_at, look.tz, look.format)}</span>
-              <span className="cal-sv-title">{e.title || '(No title)'}{e._labels?.member_id && <Typography.Text type="secondary"> · {e._labels.member_id}</Typography.Text>}{e._labels?.staff_id && <Typography.Text type="secondary"> · {e._labels.staff_id}</Typography.Text>}</span>
-              {e.kind === 'appointment' && <StatusTag status={e.status} />}
-            </button>
-          </div>
-        );
-      })}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { Alert, App, Button, Checkbox, Empty, List, Modal, Radio, Skeleton, Spac
 import { useState } from 'react';
 import { useMeta } from '../../lib/meta';
 import { cal, ConflictError, errorText, useBootstrap, useRefreshCalendar } from './api';
+import { notSentText } from './not-sent';
 import { whenText } from './time';
 import type { ActionResult, WaitlistMatch } from './types';
 
@@ -25,7 +26,6 @@ export function SlotOfferModal({ slot, matches, onClose }: { slot: OpenSlot; mat
     queryFn: () => cal<{ matches: WaitlistMatch[] }>(`/api/calendar/waitlist/matches?${new URLSearchParams({ start: slot.start_at, end: slot.end_at, ...(slot.staff_id ? { staff_id: slot.staff_id } : {}), ...(slot.appointment_type_id ? { appointment_type_id: slot.appointment_type_id } : {}), ...(slot.site_id ? { site_id: slot.site_id } : {}) })}`),
   });
   const list = matches ?? query.data?.matches ?? [];
-  const reasonText: Record<string, string> = { no_permission: 'has not agreed to be contacted this way', no_contact_details: 'has no phone number or email on file', safety_hold: 'is on a safety hold', quiet_hours: 'is in their quiet hours', member_not_found: 'could not be found' };
 
   const offer = async () => {
     setBusy(true);
@@ -61,7 +61,7 @@ export function SlotOfferModal({ slot, matches, onClose }: { slot: OpenSlot; mat
           size="small" dataSource={outcome}
           renderItem={(r) => {
             const entry = list.find((m) => m.id === r.waitlist_entry_id)?.entry;
-            return <List.Item><span>{entry?.member_name ?? 'Member'}: {r.offered ? `Offer sent by ${r.channel === 'sms' ? 'text' : 'email'}` : `not sent, because the member ${reasonText[r.reason ?? ''] ?? 'could not be contacted'}`}</span></List.Item>;
+            return <List.Item><span>{entry?.member_name ?? 'Member'}: {r.offered ? `Offer sent by ${r.channel === 'sms' ? 'text' : 'email'}` : `Not sent. ${notSentText(r.reason)}`}</span></List.Item>;
           }}
         />
       ) : query.isLoading ? <Skeleton active /> : query.error ? <Alert type="error" showIcon title={errorText(query.error)} /> : !list.length ? (

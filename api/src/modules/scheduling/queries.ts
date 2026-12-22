@@ -160,7 +160,7 @@ export function daySheetCsv(days: Array<{ date: string; events: unknown[] }>, tz
   return lines.join('\r\n') + '\r\n';
 }
 
-export interface SearchInput { q?: string; member_id?: string; staff_id?: string; appointment_type_id?: string; status?: string[]; kind?: string[]; site_id?: string; from?: string; to?: string; limit?: number }
+export interface SearchInput { q?: string; member_id?: string; staff_id?: string; appointment_type_id?: string; status?: string[]; kind?: string[]; site_id?: string; program_id?: string; calendar_ids?: string[]; from?: string; to?: string; limit?: number }
 
 export async function searchEvents(ctx: Ctx, input: SearchInput) {
   const at = now();
@@ -168,7 +168,7 @@ export async function searchEvents(ctx: Ctx, input: SearchInput) {
   const to = input.to ? new Date(input.to) : new Date(at.getTime() + 365 * 86_400_000);
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) throw badRequest('Choose a valid date range.');
   if (to.getTime() - from.getTime() > 3 * 366 * 86_400_000) throw badRequest('Search three years or less at a time.');
-  const calendars = await calendarsWithLevels(ctx);
+  const calendars = (await calendarsWithLevels(ctx)).filter((c) => !input.calendar_ids?.length || input.calendar_ids.includes(c.id));
   const filters: string[] = []; const params: unknown[] = [];
   const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
   const text = input.q?.trim();
@@ -182,13 +182,15 @@ export async function searchEvents(ctx: Ctx, input: SearchInput) {
   }
   if (input.appointment_type_id) filters.push(`t.appointment_type_id = ${p(input.appointment_type_id)}::uuid`);
   if (input.site_id) filters.push(`t.site_id = ${p(input.site_id)}::uuid`);
+  if (input.program_id) filters.push(`t.program_id = ${p(input.program_id)}::uuid`);
   if (input.status?.length) filters.push(`t.status = any(${p(input.status)}::text[])`);
   if (input.kind?.length) filters.push(`t.kind = any(${p(input.kind)}::text[])`);
   const rows = await loadRows(ctx.agency.id, from, to, { calendarIds: calendars.map((c) => c.id), staffIds: input.staff_id ? [input.staff_id] : undefined, memberIds: input.member_id ? [input.member_id] : undefined, where: filters.length ? filters.join(' and ') : undefined, params });
   const limit = Math.min(Math.max(1, input.limit ?? 100), 500);
   const { instances } = await expandRows(ctx.agency.id, rows, from, to, ctx.agency.timezone, { perSeriesLimit: 200 });
-  // Private events the viewer only sees as "Busy" never match a text search.
-  const presented = (await presentAll(ctx, instances)).filter((e) => !text || e.access === 'details');
+  // Events the viewer only sees as "Busy" never match a search: a match would tell what they are.
+  const narrowed = Boolean(text || input.member_id || input.appointment_type_id || input.site_id || input.program_id || input.status?.length || input.kind?.length);
+  const presented = (await presentAll(ctx, instances)).filter((e) => !narrowed || e.access === 'details');
   // Closest to today first: upcoming in order, then the past going backwards.
   const upcoming = presented.filter((e) => new Date(String(e.end_at)) >= at);
   const past = presented.filter((e) => new Date(String(e.end_at)) < at).reverse();

@@ -15,7 +15,7 @@ import { readRow, sessionRow } from './actions.js';
 import type { InviteStatus, RosterEntry } from './event-rules.js';
 import { TABLE, type EventRow } from './events.js';
 import { formatWhen, messageLanguage } from './message-language.js';
-import { loadMemberContact, quietUntil } from './notify.js';
+import { callUsWords, loadMemberContact, mostSensitive, quietUntil } from './notify.js';
 import { queueOutbox } from './tables.js';
 
 const where = (row: EventRow, lang: 'en' | 'es', site: string | null): string => (row.location_type === 'telehealth' ? (lang === 'es' ? 'por video' : 'by video') : row.location_type === 'phone' ? (lang === 'es' ? 'por teléfono' : 'by phone') : site ?? (row.address as string | null) ?? '');
@@ -160,7 +160,9 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
       : (lang === 'es' ? `Hola ${name}:\n\nLe recordamos su clase "${row.title}" con ${ctx.agency.name} el ${when.date} a las ${when.time}${place ? `, ${place}` : ''}.${topic}\n\nPara decirnos si asistirá, abra este enlace: ${link}\n\nGracias.` : `Hello ${name},\n\nThis is a reminder of your class "${row.title}" with ${ctx.agency.name} on ${when.date} at ${when.time}${place ? `, ${place}` : ''}.${topic}\n\nTo tell us whether you will come, open this link: ${link}\n\nThank you.`);
     const sendAfter = quietUntil(member, now(), tz);
     const rawTo = channel === 'sms' ? member.phone! : member.email!;
-    out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: channel === 'email' ? (lang === 'es' ? `Recordatorio de su clase: ${row.title}` : `Reminder of your class: ${row.title}`) : null, text, send_after: sendAfter ? sendAfter.toISOString() : null, sendAfter, reason: sendAfter ? 'Held until the member’s quiet hours end.' : null });
+    const held = { send_after: sendAfter ? sendAfter.toISOString() : null, sendAfter, reason: sendAfter ? 'Held until the member’s quiet hours end.' : null };
+    if (mostSensitive(member)) { const w = callUsWords(ctx.agency.name, lang, channel); out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: w.subject, text: w.body, ...held }); continue; }
+    out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: channel === 'email' ? (lang === 'es' ? `Recordatorio de su clase: ${row.title}` : `Reminder of your class: ${row.title}`) : null, text, ...held });
   }
   return out;
 }

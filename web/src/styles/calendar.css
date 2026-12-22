@@ -588,3 +588,24 @@
 .calf-pair p { margin: 2px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
 .calf-pair .ant-tag { margin-top: 6px; }
 @media (max-width: 600px) { .calf-pair { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
+
+.cal-search-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.cal-search-filter, .cal-search-filter.ant-select { width: 170px; }
+.cal-search-dates.ant-picker { width: 240px; }
+.cal-search-row { display: flex; align-items: center; gap: 4px; }
+.cal-search-row > .cal-sv-row { flex: 1; min-width: 0; }
+@media (max-width: 767px) { .cal-search-filter, .cal-search-filter.ant-select { width: calc(50% - 4px); } .cal-search-dates.ant-picker { width: 100%; } }
+.cal-find-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); column-gap: 16px; }
+@media (max-width: 767px) { .cal-find-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; } .cal-find-form > :first-child { grid-column: 1 / -1; } }
+.cal-find-form .ant-form-item { margin-bottom: 12px; min-width: 0; }
+.cal-search-phone.ant-input-search { width: 100%; }
+.cal-run-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+@media (max-width: 767px) { .cal-run-filters > .ant-select { width: calc(50% - 4px); min-width: 0; } }
+.cal-run-peek { display: block; max-width: 134px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-run-text { max-width: 360px; white-space: pre-line; overflow-wrap: anywhere; }
+.cal-route { max-width: 860px; margin-top: 16px; }
+.cal-route-leg { color: var(--ant-color-text-secondary); font-size: 13px; margin-bottom: 6px; }
+.cal-route-stop { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.cal-conflict-why { display: block; }
+.cal-conflict-all { margin-bottom: 8px; }
+.cal-find-who.ant-select { width: 200px; }

@@ -96,6 +96,11 @@ The research already specifies the most important screens, and the live app does
 | Settings: Outside calendars; Admin: allowed calendars | New | Calendly calendar connections; Google Workspace admin app access | A list of accounts with state and last sync; one dialog for the main calendar, direction and calendars to read; a switch and roles per provider for the agency | `web/src/modules/calendar/OutsideCalendars.tsx` |
 | Reminder and arrival pop-ups | New | Outlook reminder window | Open, Snooze for a chosen time, close | `web/src/shell/CalendarAlerts.tsx` |
 | Approvals: Changed outside | New | The other scheduling request tabs | One row per change with Accept and Decline | `web/src/modules/calendar/RequestsPage.tsx` |
+| Calendar: search | Changed | Google Calendar search options | A row of filters under the toolbar; results by day, upcoming first | `web/src/modules/calendar/CalendarSearch.tsx` |
+| Calendar: Find open time | New | athenaOne find next available; Google Calendar "Find a time" | What the visit needs, then the shared time picker, then Book | `web/src/modules/calendar/FindOpenTime.tsx` |
+| Calendar: Reminders | New | athenaOne appointment reminder list | One day's appointments with channel, message, last reminder and answer; Send for the chosen rows | `web/src/modules/calendar/ReminderRunPage.tsx` |
+| Calendar: Day route | New | Salesforce Field Service stop list | Visits in order with the drive between them | `web/src/modules/calendar/DayRoutePage.tsx` |
+| Conflicts in a new series | Changed | Outlook series conflicts | One row per date with Skip or Keep | `web/src/modules/calendar/actions.tsx` |
 | Member app: records and grievances | New | MyChart record request, health plan member site grievance form | Same | `web/src/portal/rights.tsx` |
 
 ## Limits

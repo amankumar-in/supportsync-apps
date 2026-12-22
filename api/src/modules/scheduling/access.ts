@@ -201,6 +201,8 @@ export interface SchedulingSettings {
   class_capacity: number;
   /** Hours after an invitation with no answer before it reads "No reply". */
   class_no_reply_hours: number;
+  /** Offer "Directions" on the day route: opens the visit's address, without a name, in the phone's own map app. */
+  map_links: boolean;
   /** Settings still on SupportSync's proposed default (shown as "not confirmed" in Setup). */
   not_confirmed: string[];
 }
@@ -225,7 +227,7 @@ export const LOCKABLE = ['confirmed', 'checked_in', 'in_session', 'completed', '
 
 export function schedulingSettings(agency: { settings: Record<string, unknown> }): SchedulingSettings {
   const saved = ((agency.settings ?? {}).scheduling ?? {}) as Partial<SchedulingSettings>;
-  const defaults = { late_cancel_hours: 24, time_off_needs_approval: false, follow_up_task_on_no_show: true, follow_up_task_on_late_cancel: false, missing_note_days: 3, room_double_booking: 'block' as const, credential_rule: 'warn' as const, note_without_appointment: true, class_capacity: 15, class_no_reply_hours: 48 };
+  const defaults = { late_cancel_hours: 24, time_off_needs_approval: false, follow_up_task_on_no_show: true, follow_up_task_on_late_cancel: false, missing_note_days: 3, room_double_booking: 'block' as const, credential_rule: 'warn' as const, note_without_appointment: true, class_capacity: 15, class_no_reply_hours: 48, map_links: false };
   const notify = (saved.notify_member ?? {}) as Partial<SchedulingSettings['notify_member']>;
   return {
     ...defaults,

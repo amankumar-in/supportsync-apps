@@ -40,7 +40,7 @@
 .sp-foot.has-time { position: sticky; bottom: 0; z-index: 2; }
 .sp-chosen { flex: 1 0 auto; display: grid; max-width: 100%; color: var(--ant-color-text-secondary); }
 .sp-chosen strong { font-size: 16px; font-weight: 600; color: var(--ant-color-text); }
-.sp-action { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.sp-action { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .sp-none { display: grid; justify-items: start; gap: 16px; }
 
 @container slot-picker (min-width: 600px) {

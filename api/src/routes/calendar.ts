@@ -160,7 +160,7 @@ export async function calendarRoutes(app: FastifyInstance) {
       late_cancel_hours: z.number().min(0).max(720), time_off_needs_approval: z.boolean(), follow_up_task_on_no_show: z.boolean(), follow_up_task_on_late_cancel: z.boolean(), missing_note_days: z.number().int().min(0).max(365),
       notify_member: z.object({ created: z.boolean(), changed: z.boolean(), cancelled: z.boolean() }).partial(), member_reminders: z.array(reminder).max(10), reminder_templates: z.record(z.string().max(40), template),
       outside_detail: z.object({ allowed: z.boolean(), agreement: z.string().max(500).nullable().optional() }),
-      locked_statuses: z.array(z.enum(['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'])).max(5), room_double_booking: z.enum(['block', 'warn']), credential_rule: z.enum(['off', 'warn', 'block']), note_without_appointment: z.boolean(),
+      locked_statuses: z.array(z.enum(['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'])).max(5), room_double_booking: z.enum(['block', 'warn']), credential_rule: z.enum(['off', 'warn', 'block']), note_without_appointment: z.boolean(), map_links: z.boolean(),
     }).partial().parse(request.body);
     // More than the neutral default may leave the product only with the agreement that covers it on record, with who recorded it and when.
     let outside: Record<string, unknown> | undefined;

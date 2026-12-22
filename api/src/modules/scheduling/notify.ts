@@ -6,6 +6,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
+import { composeOutside, pickVariant, renderTemplate as fillTemplate, sensitiveSms } from '../messaging/rules.js';
 import { DEFAULT_TEMPLATES, DEFAULT_TEMPLATES_ES, neutralTitle, outsideDetailAllowed, publicBaseUrl, schedulingSettings } from './access.js';
 import type { EventRow } from './events.js';
 import { buildIcs, type IcsEvent } from './ics.js';
@@ -90,10 +91,10 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
   return sent;
 }
 
-export interface MemberContact { id: string; first_name: string; preferred_name: string | null; phone: string | null; email: string | null; ok_text: boolean | null; ok_email: boolean | null; written_language: string | null; reminder_channel?: string | null; reminders_exempt?: boolean | null; quiet_start: string | null; quiet_end: string | null; safety_hold: boolean | null }
+export interface MemberContact { id: string; first_name: string; preferred_name: string | null; phone: string | null; email: string | null; ok_text: boolean | null; ok_email: boolean | null; written_language: string | null; reminder_channel?: string | null; reminders_exempt?: boolean | null; quiet_start: string | null; quiet_end: string | null; safety_hold: boolean | null; safety_flags?: string[] | null; confidential_address?: boolean | null; is_minor_consent?: boolean | null }
 
 export async function loadMemberContact(agencyId: string, memberId: string): Promise<MemberContact | null> {
-  const rows = await query<MemberContact>(`select id, first_name, preferred_name, phone, email, ok_text, ok_email, written_language, reminder_channel, reminders_exempt, quiet_start, quiet_end, safety_hold from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, memberId]);
+  const rows = await query<MemberContact>(`select id, first_name, preferred_name, phone, email, ok_text, ok_email, written_language, reminder_channel, reminders_exempt, quiet_start, quiet_end, safety_hold, safety_flags, confidential_address, is_minor_consent from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, memberId]);
   return rows[0] ?? null;
 }
 
@@ -109,39 +110,75 @@ export function quietUntil(member: Pick<MemberContact, 'quiet_start' | 'quiet_en
   return fromLocal({ ...endDay, h: e.h, mi: e.mi, s: 0 }, tz);
 }
 
-export type MemberMessageResult = { queued: true; channel: 'sms' | 'email'; send_after: Date | null } | { queued: false; reason: 'exempt' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' };
+/** The most sensitive members: a confidential address, a domestic violence concern, or a minor who consents to their own care.
+ *  What leaves the agency for them says only "Please call us": no date, no time, no link. */
+export const mostSensitive = (m: Pick<MemberContact, 'safety_flags' | 'confidential_address' | 'is_minor_consent'>) =>
+  m.is_minor_consent === true || m.confidential_address === true || (m.safety_flags ?? []).some((f) => f === 'domestic_violence_concern' || f === 'confidential_address');
+
+/** All that leaves the agency for the most sensitive members. */
+export const callUsWords = (agencyName: string, lang: 'en' | 'es', channel: 'sms' | 'email'): { subject: string | null; body: string } => (channel === 'sms'
+  ? { subject: null, body: lang === 'es' ? `${agencyName}: Por favor llámenos. Responda STOP para no recibir más mensajes.` : sensitiveSms(agencyName) }
+  : { subject: lang === 'es' ? 'Nueva notificación' : 'New notification', body: lang === 'es' ? `Por favor llame a ${agencyName}.` : `Please call ${agencyName}.` });
+
+type NotSent = 'exempt' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' | 'call_only' | 'template_incomplete';
+export type MemberMessageResult = { queued: true; channel: 'sms' | 'email'; send_after: Date | null } | { queued: false; reason: NotSent };
+export type MemberMessagePurpose = 'reminder' | 'confirm' | 'created' | 'changed' | 'cancelled' | 'slot_offer' | 'slot_filled';
+export interface MemberMessageOptions {
+  channel?: 'sms' | 'email'; /** Only these channels may be used; the member's preferred one comes first. */ channels?: Array<'sms' | 'email'>;
+  start?: Date; link?: string; notAfter?: Date; staffName?: string | null; /** An approved message template to use instead of the standard wording. */ templateId?: string;
+}
+export type ComposedMessage = { ok: true; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; language: 'en' | 'es'; send_after: Date | null } | { ok: false; reason: NotSent };
 
 /**
- * Queues one message to a member about an appointment, if they allow it.
+ * Writes one message to a member about an appointment, if they allow it. Nothing is sent.
  * `channel` limits it to text or email; without it, text is tried first, then email.
- * `notAfter`: do not queue if quiet hours would push the message past this instant (for reminders).
+ * `notAfter`: refused if quiet hours would push the message past this instant (for reminders).
  */
-export async function messageMember(agency: AgencyRow, row: EventRow, memberId: string, purpose: 'reminder' | 'confirm' | 'created' | 'changed' | 'cancelled' | 'slot_offer' | 'slot_filled', options: { channel?: 'sms' | 'email'; start?: Date; link?: string; notAfter?: Date; staffName?: string | null } = {}): Promise<MemberMessageResult> {
+export async function composeMemberMessage(agency: AgencyRow, row: EventRow, memberId: string, purpose: MemberMessagePurpose, options: MemberMessageOptions = {}): Promise<ComposedMessage> {
   const member = await loadMemberContact(agency.id, memberId);
-  if (!member) return { queued: false, reason: 'member_not_found' };
-  if (member.safety_hold) return { queued: false, reason: 'safety_hold' };
+  if (!member) return { ok: false, reason: 'member_not_found' };
+  if (member.safety_hold) return { ok: false, reason: 'safety_hold' };
   // A member who asked for no reminders gets none, from the automatic run or a staff-run one.
-  if ((purpose === 'reminder' || purpose === 'confirm') && member.reminders_exempt === true) return { queued: false, reason: 'exempt' };
+  if ((purpose === 'reminder' || purpose === 'confirm') && member.reminders_exempt === true) return { ok: false, reason: 'exempt' };
   const canText = member.ok_text === true && Boolean(member.phone);
   const canEmail = member.ok_email === true && Boolean(member.email);
   // The member's own choice of channel wins where they allow that kind of contact; otherwise the reminder's own channel is used.
   const preferred = member.reminder_channel === 'text_message' ? 'sms' : member.reminder_channel === 'email' ? 'email' : null;
-  const channel = (purpose === 'reminder' || purpose === 'confirm') && preferred && (preferred === 'sms' ? canText : canEmail) ? preferred : options.channel ?? (canText ? 'sms' : 'email');
+  const allowed = options.channels?.length ? options.channels : null; const can = (c: 'sms' | 'email') => (c === 'sms' ? canText : canEmail);
+  const channel = (purpose === 'reminder' || purpose === 'confirm') && preferred && can(preferred) && (!allowed || allowed.includes(preferred)) ? preferred
+    : allowed ? allowed.find(can) ?? allowed[0]! : options.channel ?? (canText ? 'sms' : 'email');
   if (channel === 'sms' ? !canText : !canEmail) {
-    const allowed = channel === 'sms' ? member.ok_text === true : member.ok_email === true;
-    return { queued: false, reason: allowed ? 'no_contact_details' : 'no_permission' };
+    const agreed = channel === 'sms' ? member.ok_text === true : member.ok_email === true;
+    return { ok: false, reason: agreed ? 'no_contact_details' : 'no_permission' };
   }
   const at = now();
   const sendAfter = quietUntil(member, at, agency.timezone);
-  if (sendAfter && options.notAfter && sendAfter >= options.notAfter) return { queued: false, reason: 'quiet_hours' };
+  if (sendAfter && options.notAfter && sendAfter >= options.notAfter) return { ok: false, reason: 'quiet_hours' };
   const tz = agency.timezone;
   const start = options.start ?? row.start_at;
   const lang = messageLanguage(member.written_language);
   const when = formatWhen(start, tz, row.all_day === true, lang);
+  const to = channel === 'sms' ? member.phone! : member.email!;
+  if (mostSensitive(member)) {
+    // An offer or a "taken" notice makes no sense without its time: staff call instead.
+    if (purpose === 'slot_offer' || purpose === 'slot_filled') return { ok: false, reason: 'call_only' };
+    return { ok: true, channel, to, language: lang, send_after: sendAfter, ...callUsWords(agency.name, lang, channel) };
+  }
   const settings = schedulingSettings(agency);
   const templates = { ...(lang === 'es' ? DEFAULT_TEMPLATES_ES : DEFAULT_TEMPLATES), ...settings.reminder_templates[lang] };
   const link = options.link ?? `${publicBaseUrl()}/appointment/${row.confirm_token}`;
   const fields = { first_name: member.preferred_name || member.first_name, date: when.date, time: when.time, agency: agency.name, link, staff: options.staffName ?? '', location: locationText(row) ?? '' };
+  if (options.templateId) {
+    const all = await query<MessageTemplateRow>(`select id, language, variant_of_id, active, approved, subject, body from o_message_template where agency_id = $1 and deleted_at is null and approved = true`, [agency.id]);
+    const { template } = pickVariant(all, options.templateId, member.written_language);
+    if (!template) return { ok: false, reason: 'template_incomplete' };
+    const person = { first_name: member.first_name, preferred_name: member.preferred_name || member.first_name };
+    const data = { person, member: person, agency: { name: agency.name, phone: agency.phone ?? '' }, me: {}, link: { appointment: link }, appointment: { date: when.date, time: when.time, staff: options.staffName ?? '' } };
+    const text = fillTemplate(template.body, data); const subject = fillTemplate(template.subject ?? '', data);
+    if (text.missing.length || subject.missing.length) return { ok: false, reason: 'template_incomplete' };
+    const made = composeOutside(channel, 'operational', text.text, { agencyName: agency.name, subject: subject.text || null });
+    return { ok: true, channel, to, language: messageLanguage(template.language), send_after: sendAfter, ...made };
+  }
   const w = lang === 'es' ? {
     created: 'Nueva cita', changed: 'Su cita cambió', cancelled: 'Su cita fue cancelada', slot_offer: 'Se abrió un horario para una cita', slot_filled: 'El horario ya fue tomado',
     smsCancelled: `${agency.name}: su cita del ${when.date} a las ${when.time} fue cancelada. Llámenos para programar otra.`,
@@ -176,6 +213,14 @@ export async function messageMember(agency: AgencyRow, row: EventRow, memberId: 
     body = purpose === 'reminder' || purpose === 'confirm' ? renderTemplate(templates.email_body, fields)
       : `${w.hello}\n\n${purpose === 'cancelled' ? w.mailCancelled : purpose === 'slot_filled' ? w.mailFilled : purpose === 'slot_offer' ? w.mailOffer : w.mailOther(lead ?? '')}\n\n${w.thanks}`;
   }
-  await queueOutbox({ agencyId: agency.id, channel, to: channel === 'sms' ? member.phone! : member.email!, subject, body, eventId: row.id, memberId, kind: `member_${purpose}`, sendAfter, at });
-  return { queued: true, channel, send_after: sendAfter };
+  return { ok: true, channel, to, subject, body, language: lang, send_after: sendAfter };
+}
+interface MessageTemplateRow { id: string; language: string | null; variant_of_id: string | null; active: boolean | null; approved: boolean; subject: string | null; body: string }
+
+/** Writes and queues one message to a member about an appointment, if they allow it. */
+export async function messageMember(agency: AgencyRow, row: EventRow, memberId: string, purpose: MemberMessagePurpose, options: MemberMessageOptions = {}): Promise<MemberMessageResult> {
+  const made = await composeMemberMessage(agency, row, memberId, purpose, options);
+  if (!made.ok) return { queued: false, reason: made.reason };
+  await queueOutbox({ agencyId: agency.id, channel: made.channel, to: made.to, subject: made.subject, body: made.body, eventId: row.id, memberId, kind: `member_${purpose}`, sendAfter: made.send_after, at: now() });
+  return { queued: true, channel: made.channel, send_after: made.send_after };
 }

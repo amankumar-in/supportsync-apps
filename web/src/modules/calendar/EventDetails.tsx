@@ -21,6 +21,7 @@ import { useReschedule } from './frontdesk/common';
 import { eventColor, memberName } from './grid/appearance';
 import { GroupRosterDrawer } from './GroupRoster';
 import { openVisitFor } from '../visits/api';
+import { notSentText } from './not-sent';
 import { useCalHost } from './host';
 import { reminderText, StaffAvatar, StatusTag } from './shared';
 import { clock, dayOf, minuteOf, shortDate, timeRange, today as todayIn, whenText, zoneLabel } from './time';
@@ -138,9 +139,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     else if (key === 'confirm-request') {
       try {
         const r = await calendarApi.requestConfirmation(event.instance_id);
-        const why: Record<string, string> = { no_permission: 'The member has not agreed to this kind of contact.', no_contact_details: 'The member has no phone number or email on file.', safety_hold: 'The member is on a safety hold, so no messages are sent.', quiet_hours: 'It is the member\'s quiet hours. The message will go out after they end.', member_not_found: 'The member record was not found.' };
         if (r.queued) void message.success(`A confirmation request will be sent by ${r.channel === 'sms' ? 'text' : 'email'}.`);
-        else void message.warning(why[r.reason ?? ''] ?? 'Request not sent.');
+        else void message.warning(`Request not sent. ${notSentText(r.reason)}`);
       } catch (e) { void message.error(errorText(e)); }
     }
     else if (key === 'email') window.location.assign(`mailto:${guestEmails.join(',')}?subject=${encodeURIComponent(event.title)}`);
@@ -169,7 +169,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     }
     if (event.location_type === 'phone') bits.push(<Row key="phone" icon={<PhoneOutlined />}>Phone call</Row>);
     if (labels.site_id || labels.room_id) bits.push(<Row key="site" icon={<EnvironmentOutlined />}>{[labels.site_id, labels.room_id].filter(Boolean).join(' · ')}</Row>);
-    if (event.address) bits.push(<Row key="addr" icon={<EnvironmentOutlined />}><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.address)}`} target="_blank" rel="noopener noreferrer">{event.address}</a>{event.location_type === 'member_home' && <Typography.Text type="secondary"> · Home visit</Typography.Text>}</Row>);
+    if (event.address) bits.push(<Row key="addr" icon={<EnvironmentOutlined />}>{boot?.agency_settings.map_links ? <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.address)}`} target="_blank" rel="noopener noreferrer">{event.address}</a> : event.address}{event.location_type === 'member_home' && <Typography.Text type="secondary"> · Home visit</Typography.Text>}</Row>);
     else if (event.location_type === 'member_home') bits.push(<Row key="home" icon={<EnvironmentOutlined />}>Home visit</Row>);
     if (event.location_notes) bits.push(<Row key="notes" icon={<span />}><Typography.Text type="secondary">{event.location_notes}</Typography.Text></Row>);
     if (event.travel_minutes_before || event.travel_minutes_after) bits.push(<Row key="travel" icon={<span />}><Typography.Text type="secondary">Travel: {event.travel_minutes_before ?? 0} min before · {event.travel_minutes_after ?? 0} min after</Typography.Text></Row>);

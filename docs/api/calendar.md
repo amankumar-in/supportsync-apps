@@ -513,6 +513,21 @@ Behaviour to explain in the UI:
 - An edit made outside never moves an appointment here. Other entries sync both ways.
 - `available: false` means the server has no credentials for that provider yet: hide or disable the button.
 
+### Other named actions
+
+| Action | |
+|---|---|
+| `search_calendar` | Words, member, staff, type, status, program, calendar, site, dates, upcoming only. An entry the person sees only as "Busy" never matches. |
+| `find_open_times` | Open times by staff member. `every: true` lists all of them. Screen: Calendar › Find open time (`FindOpenTime.tsx`). |
+| `book_appointment` | Books a visit or a series. Conflicts answer 409 `schedule_conflict`; send `override_reason`, or `skip_dates` with the occurrence keys from the warnings, or both. |
+| `list_reminder_run`, `send_reminder_run` | One day's appointments with the reminder each member would get, why someone gets none, the last reminder and the answer. Screen: Calendar › Reminders. |
+| `show_day_route` | One person's in-person visits in order, with the drive between them. Screen: Calendar › Day route. |
+
+- Drive times need `GEOCODE_URL` (Nominatim search API) and `ROUTE_SERVICE_URL` (OSRM). Without them the screen says "Not connected" and uses the travel minutes entered on the appointments. Addresses are looked up once and kept for 180 days.
+- Links to Google Maps show only when the agency turns on `map_links` (Admin › Scheduling rules), because a link sends the address to Google.
+- A confidential address shows only to the member's care managers, the person making the visit and people with `phi.sensitive`.
+- A member with a minor's own consent, a confidential address or a domestic violence flag gets only "Please call us" by text and email, and no offer of a time.
+
 ## 15. Record types (standard record API)
 
 | Object | Use |
@@ -534,5 +549,5 @@ Dropdown lists (in `/api/meta`): `appointment_status`, `event_kind`, `event_loca
 - **Google and Microsoft sync have not been run against live accounts.** No credentials exist in this environment. The Google adapter follows the published Calendar API (events.list with syncToken, insert, patch, delete) and is tested against a fake HTTP layer; the sync engine is tested against a fake adapter with a real database. Microsoft reads repeating events as separate occurrences and does not send changed single occurrences out.
 - Sending texts and emails is the messaging module's job; scheduling only queues them.
 - The generic record API (`/api/o/calendar_event`) does not apply calendar sharing or the private flag. Screens must use `/api/calendar/*`.
-- No drive-time or route ordering, no no-show fees, no credential-expiry or eligibility checks at booking, no kiosk check-in, no copay collection. The data to hang them on is there (addresses, travel minutes, status flow).
+- The map services for drive times are not connected. No no-show fees, no credential-expiry or eligibility checks at booking, no kiosk check-in, no copay collection. The data to hang them on is there (addresses, travel minutes, status flow).
 - Server settings read from the environment: `CALENDAR_TOKEN_KEY` (32+ characters, encrypts outside-calendar tokens), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT`, `PUBLIC_WEB_URL` (links in messages), `PUBLIC_API_URL` (feed addresses), `DISABLE_JOBS`.

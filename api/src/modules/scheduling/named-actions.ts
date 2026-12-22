@@ -6,7 +6,11 @@ import { now } from '../../lib/clock.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { invalidateAgencySetup } from '../../platform/engine.js';
-import { getEvent } from './queries.js';
+import './day-route.js';
+import './reminder-run.js';
+import { createEvent } from './actions.js';
+import { getEvent, nextAvailable, searchEvents } from './queries.js';
+import { startOfDay, WEEKDAYS } from './tz.js';
 import { answerOutsideChange, outsideChanges } from './outside-changes.js';
 import { OUTSIDE_PROVIDERS, outsideRules } from './outside-rules.js';
 import { purgeEntry } from './trash.js';
@@ -120,4 +124,60 @@ defineAction({
     });
     return { recorded: true };
   },
+});
+
+const day = z.iso.date();
+const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+defineAction({
+  name: 'search_calendar', title: 'Search the calendar', effect: 'read', permission: ['calendar_event.view'],
+  description: 'Finds calendar entries by words, member, staff, type, status, program, calendar, site and dates. Only entries the person may see are returned, upcoming ones first.',
+  input: z.object({
+    q: z.string().trim().max(200).optional().describe('Words in the title, notes, place, staff name, member name or record number.'),
+    member_id: z.uuid().optional().describe('Only this member.'), staff_id: z.string().max(80).optional().describe('Only this staff member.'),
+    appointment_type_id: z.uuid().optional().describe('Only this appointment type.'), program_id: z.uuid().optional().describe('Only this program.'), site_id: z.uuid().optional().describe('Only this site.'),
+    calendar_ids: z.array(z.uuid()).max(100).optional().describe('Only these calendars.'), statuses: z.array(z.string().max(40)).max(20).optional().describe('Appointment statuses, for example scheduled, completed or no_show.'),
+    from: day.optional().describe('First day, YYYY-MM-DD. Left out: one year back.'), to: day.optional().describe('Last day, YYYY-MM-DD. Left out: one year ahead.'),
+    upcoming_only: z.boolean().default(false).describe('Leave out entries that have started.'), limit: z.number().int().min(1).max(500).default(200).describe('The most entries to return.'),
+  }),
+  run: (ctx, { statuses, upcoming_only, from, to, ...i }) => {
+    if (from && to && to < from) throw fieldError('to', 'To must be the same day as From or later.');
+    const tz = ctx.agency.timezone; const at = now();
+    let start = from ? startOfDay(from, tz) : null;
+    if (upcoming_only && (!start || start < at)) start = at;
+    const end = to ? startOfDay(nextDay(to), tz) : start ? new Date(start.getTime() + 366 * 86_400_000) : null;
+    if (end && end <= at && upcoming_only) return Promise.resolve({ total: 0, events: [] });
+    if (end && !start) start = new Date(end.getTime() - 2 * 366 * 86_400_000);
+    return searchEvents(ctx, { ...i, status: statuses, kind: statuses?.length ? ['appointment'] : undefined, from: start?.toISOString(), to: end?.toISOString() });
+  },
+});
+defineAction({
+  name: 'find_open_times', title: 'Find open times', effect: 'read', permission: ['calendar_event.view'],
+  description: 'Lists open appointment times by staff member, from their working hours, existing entries, buffers and holidays. Use it before booking.',
+  input: z.object({
+    from: day.describe('First day to look at, YYYY-MM-DD.'), days: z.number().int().min(1).max(62).default(14).describe('How many days to look at.'),
+    appointment_type_id: z.uuid().optional().describe('The appointment type. It sets the length, the buffers and which staff may take it.'), duration_minutes: z.number().int().min(5).max(480).optional().describe('Length in minutes, when it differs from the type.'),
+    staff_ids: z.array(z.string().max(80)).max(40).optional().describe('Only these staff.'), site_id: z.uuid().optional().describe('Only working hours at this site, or at any site.'),
+    modality: z.string().max(40).optional().describe('How the visit happens, a value from the modality list.'), language: z.string().max(40).optional().describe('The language staff should speak, a value from the language list.'),
+    weekdays: z.array(z.enum(WEEKDAYS as unknown as [string, ...string[]])).max(7).optional().describe('Only these days of the week.'),
+    time_from: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM.').optional().describe('Not before this time of day, HH:MM.'), time_to: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM.').optional().describe('Not after this time of day, HH:MM.'),
+    every: z.boolean().default(false).describe('True lists every open time. False gives a few for each staff member.'),
+  }),
+  run: (ctx, { from, ...i }) => {
+    if (i.time_from && i.time_to && i.time_to <= i.time_from) throw fieldError('time_to', 'Not after must be later than Not before.');
+    return nextAvailable(ctx, { ...i, from: new Date(Math.max(startOfDay(from, ctx.agency.timezone).getTime(), now().getTime())).toISOString() });
+  },
+});
+defineAction({
+  name: 'book_appointment', title: 'Book appointment', effect: 'change', permission: ['calendar_event.create'],
+  description: 'Books a visit with a member, or a series of them. The program, plan, authorization and interpreter need come from the member’s record. A conflict is answered with the list of warnings; send override_reason to book anyway, or skip_dates to leave dates out of a series.',
+  input: z.object({
+    member_id: z.uuid('Member is required.').describe('The member.'), start_at: z.iso.datetime({ offset: true, error: 'Start time is required.' }).describe('Start, as an ISO date and time with its offset.'),
+    end_at: z.iso.datetime({ offset: true }).optional().describe('End. Left out: the length of the appointment type.'), staff_id: z.string().max(80).optional().describe('Who sees the member. Left out: the person booking.'),
+    appointment_type_id: z.uuid().optional().describe('The appointment type.'), location_type: z.enum(['site', 'telehealth', 'phone', 'member_home', 'community', 'address']).optional().describe('Where it happens. Left out: the appointment type’s own.'),
+    site_id: z.uuid().optional().describe('The site.'), room_id: z.uuid().optional().describe('The room.'), title: z.string().trim().max(200).optional().describe('A title, when it should differ from the appointment type.'),
+    description: z.string().max(5000).optional().describe('Notes for staff.'), rrule: z.string().max(500).optional().describe('How it repeats, as an RFC 5545 rule such as FREQ=WEEKLY;COUNT=6.'),
+    skip_dates: z.array(z.string().max(20)).max(400).optional().describe('Dates to leave out of the series, by the occurrence key given in the warnings.'),
+    notify_member: z.boolean().default(false).describe('Text or email the member about the booking, when they agreed to it.'), override_reason: z.string().trim().max(500).optional().describe('Why it is booked in spite of the warnings.'),
+  }),
+  run: (ctx, { skip_dates, notify_member, override_reason, ...event }) => createEvent(ctx, { ...event, kind: 'appointment' }, { notify: notify_member, override_reason: override_reason ?? null, skip_occurrences: skip_dates }),
 });

@@ -403,6 +403,9 @@ function AgencyRules() {
         <Row label="Agreement on record" help="Required before you can turn on the switch below." htmlFor="ag-outside" top stack><SaveOnBlurInput id="ag-outside" placeholder="Business associate agreement and date" maxLength={500} value={outside.agreement} onSave={(text) => void save({ outside_detail: { allowed: outside.allowed && Boolean(text.trim()), agreement: text.trim() || null } } as never)} /></Row>
         <SwitchRow label="Allow titles and details outside" help={outside.allowed && outside.by ? `Turned on · ${outside.by}${outside.at ? ` · ${new Date(outside.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}` : 'Changes are written to the audit log.'} checked={outside.allowed} disabled={!outside.agreement} onChange={(on) => void save({ outside_detail: { allowed: on, agreement: outside.agreement } } as never)} />
       </Section>
+      <Section title="Maps">
+        <SwitchRow label="Allow links to Google Maps" help="A link sends the address to Google when someone opens it." checked={d.map_links === true} onChange={(on) => void save({ map_links: on })} />
+      </Section>
       <AgencyOutsideCalendars />
       <Section title="Messages to members" description="Messages go only to members who agreed to that kind of contact, and wait during quiet hours.">
         <SwitchRow label="When an appointment is booked" checked={d.notify_member.created} onChange={(on) => void save({ notify_member: { ...d.notify_member, created: on } })} />
