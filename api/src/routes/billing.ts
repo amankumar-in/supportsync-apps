@@ -1,6 +1,7 @@
 // Billing and revenue cycle: charges, checks and holds, claims, files to and from payers,
 // remittances and posting, corrections, write-offs and reports. The contract for these routes is
 // written up in docs/api/billing.md.
+import { listCodeSets, loadEdition, searchCodes } from '../modules/billing/code-sets.js';
 import { addRoute, approveRoute, billingReadiness, listRoutes, saveRoute, setOnboardingStep, setRouteStatus, TRANSACTIONS } from '../modules/billing/route-register.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -59,6 +60,18 @@ export async function billingRoutes(app: FastifyInstance) {
          from billing_fix f join o_service_line l on l.id = f.line_id left join o_note n on n.service_line_id = l.id and n.deleted_at is null
         where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by l.service_date, f.created_at`, [ctx.agency.id, ctx.user.id]);
     return { fixes: rows };
+  });
+
+  // ----- National code tables, kept by edition -----
+  app.get('/api/billing/code-sets', async (request) => listCodeSets(await requireMember(request)));
+  app.get<{ Params: { set: string } }>('/api/billing/code-sets/:set/codes', async (request) => {
+    const q = z.object({ q: z.string().max(80).optional(), on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(request.query);
+    return searchCodes(await requireMember(request), z.string().max(40).parse(request.params.set), q.q, q.on ?? null);
+  });
+  app.post('/api/billing/code-sets', async (request, reply) => {
+    const body = z.object({ set: z.string().max(40), edition: z.string().max(120), effective_from: z.string(), source: z.string().max(300).nullish(), license_reference: z.string().max(300).nullish(), text: z.string().max(8_000_000), preview: z.boolean().optional() }).parse(request.body);
+    const result = await loadEdition(await requireMember(request), { set: body.set, edition: body.edition, effectiveFrom: body.effective_from, source: body.source, licenseReference: body.license_reference, text: body.text }, { preview: body.preview });
+    reply.code(result.loaded ? 201 : 200); return result;
   });
 
   // ----- The route register and the readiness check -----

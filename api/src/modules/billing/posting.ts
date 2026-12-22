@@ -1,5 +1,6 @@
 // Remittances: recording what a payer paid and decided, matching it to claims and charges, posting
 // it to the ledger, and opening follow-up for denials, underpayments and money taken back.
+import { codeMeaning, primeCodeSets } from './code-sets.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -92,10 +93,14 @@ async function postLine(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): P
   const line = await get(ctx, 'service_line', lineRow.service_line_id);
   const claim = await get(ctx, 'claim', lineRow.claim_id);
   const adjustments = (lineRow.adjustments ?? []) as Adjustment[];
+  // Reason codes read with the wording of the code table in force on the day the payer paid.
+  await primeCodeSets(ctx.agency.id);
+  const paidOn = String(remit.payment_date ?? postedOn).slice(0, 10);
+  const meaning = (reason: string) => codeMeaning(ctx.agency.id, 'carc', reason, paidOn)?.description ?? carcText(reason);
   const plan = planLine(
     { claimStatus: lineRow.is_reversal ? '22' : String(lineRow.claim_status_code ?? '1'), billed: n(lineRow.billed), paid: n(lineRow.paid), adjustments, remarks: String(lineRow.remark_codes ?? '').split(/[\s,]+/).filter(Boolean) },
     { charge: n(line.charge), expected: claim.primary_claim_id ? null : line.expected === null ? null : n(line.expected), encounterOnly: Boolean(line.encounter_only) },
-    settings,
+    { ...settings, meaning },
   );
   for (const e of plan.entries) {
     await postEntry(ctx, { type: e.type, amount: e.amount, posted_on: postedOn, claim_id: claim.id, service_line_id: line.id, member_id: claim.member_id, payer_id: remit.payer_id, remittance_id: remit.id, remittance_line_id: lineRow.id, group_code: e.group, reason_code: e.reason, reason_text: e.text?.slice(0, 250) ?? null, reference: remit.payment_reference ?? null });

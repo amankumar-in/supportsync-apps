@@ -1091,6 +1091,41 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(ready.missing.map((m) => m.item)).not.toContain('Route');
   });
 
+  it('code tables by edition: a new release takes effect on its date, earlier editions never change, and a licensed set needs its license', async () => {
+    const sets = await import('../../src/modules/billing/code-sets.js');
+    const builtIn = (await sets.searchCodes(ctx, 'carc', '45', '2026-12-01')).codes.find((c) => c.code === '45')!;
+    expect(builtIn.description).toMatch(/exceeds fee schedule/i);
+    // A preview loads nothing and says what would change; a bad line stops the load.
+    const table = 'Code,Description,Start,End\n45,ZZTEST new wording for forty-five,,\nZZ9,not a reason code\n';
+    const preview = await sets.loadEdition(ctx, { set: 'carc', edition: 'ZZTEST 2027 update', effectiveFrom: '2027-01-01', text: table }, { preview: true });
+    expect(preview).toMatchObject({ loaded: false, rows: 1, reworded: 1 });
+    expect(preview.problems.join(' ')).toMatch(/Line 3/);
+    expect((await sets.loadEdition(ctx, { set: 'carc', edition: 'ZZTEST 2027 update', effectiveFrom: '2027-01-01', text: table })).loaded).toBe(false);
+    const good = '45,ZZTEST new wording for forty-five\n97,"ZZTEST bundled, with a comma",1/1/2027,12/31/2027\n';
+    expect(await sets.loadEdition(ctx, { set: 'carc', edition: 'ZZTEST 2027 update', effectiveFrom: '2027-01-01', source: 'ZZTEST release notes', text: good })).toMatchObject({ loaded: true, rows: 2 });
+    await expect(sets.loadEdition(ctx, { set: 'carc', edition: 'zztest 2027 UPDATE', effectiveFrom: '2027-06-01', text: good })).rejects.toThrow(/never overwritten/);
+    // The day before it takes effect the old wording stands; from that day the new one does.
+    expect(sets.codeMeaning(ctx.agency.id, 'carc', '45', '2026-12-31')).toMatchObject({ edition: 'Built into SupportSync' });
+    expect(sets.codeMeaning(ctx.agency.id, 'carc', '45', '2027-01-01')).toMatchObject({ description: 'ZZTEST new wording for forty-five', edition: 'ZZTEST 2027 update' });
+    expect(sets.codeMeaning(ctx.agency.id, 'carc', '97', '2028-02-01')).toMatchObject({ ended: true });
+    // A later edition leaves the earlier one as it was.
+    await sets.loadEdition(ctx, { set: 'carc', edition: 'ZZTEST 2028 update', effectiveFrom: '2028-01-01', text: '45,ZZTEST wording of 2028\n' });
+    expect(sets.codeMeaning(ctx.agency.id, 'carc', '45', '2027-06-01')!.description).toBe('ZZTEST new wording for forty-five');
+    expect(sets.codeMeaning(ctx.agency.id, 'carc', '45', '2028-06-01')!.description).toBe('ZZTEST wording of 2028');
+    // A code missing from the edition in force falls back to the built-in list, so nothing reads as blank.
+    expect(sets.codeMeaning(ctx.agency.id, 'carc', '16', '2028-06-01')!.edition).toBe('Built into SupportSync');
+    // For checking a claim the rule is stricter: a code the edition in force does not list is not accepted, and one that has ended is not either.
+    expect(sets.codeInForce(ctx.agency.id, 'carc', '16', '2026-06-01')).toBe(true);
+    expect(sets.codeInForce(ctx.agency.id, 'carc', '16', '2027-06-01')).toBe(false);
+    expect(sets.codeInForce(ctx.agency.id, 'carc', '97', '2027-06-01')).toBe(true);
+    expect(sets.codeInForce(ctx.agency.id, 'carc', '97', '2028-02-01')).toBe(false);
+    // CPT is licensed: no license reference, no load.
+    await expect(sets.loadEdition(ctx, { set: 'cpt', edition: 'ZZTEST CPT', effectiveFrom: '2027-01-01', text: '99213,ZZTEST office visit\n' })).rejects.toThrow(/licensed by the American Medical Association/);
+    expect((await sets.loadEdition(ctx, { set: 'cpt', edition: 'ZZTEST CPT', effectiveFrom: '2027-01-01', licenseReference: 'ZZTEST licence 1', text: '99213,ZZTEST office visit\n' })).loaded).toBe(true);
+    const list = await sets.listCodeSets(ctx);
+    expect(list.sets.find((x) => x.key === 'carc')!.editions.map((e) => e.edition)).toEqual(['ZZTEST 2028 update', 'ZZTEST 2027 update']);
+  });
+
   it('answers every report from the records above', async () => {
     const aging = await reports.arAging(ctx, { asOf: '2026-12-20' });
     expect(aging.rows[0]).toMatchObject({ name: 'ZZTEST Health Plan' });

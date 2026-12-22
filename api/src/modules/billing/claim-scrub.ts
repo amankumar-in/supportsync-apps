@@ -9,6 +9,8 @@ export interface ScrubResult { passed: boolean; errors: ScrubIssue[]; warnings: 
 export interface ScrubFacts {
   route: 'edi_837p' | 'portal' | 'invoice' | 'paper';
   maxLines: number;
+  /** Is this a place of service code in the table in force on the service date? Without it, the built-in list. */
+  knownPlace?: (code: string) => boolean;
   authorizationRequired: boolean;
   termsConfirmed: boolean;
   /** Charges on the claim that are still held, by charge number. */
@@ -70,7 +72,7 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
   for (const d of doc.diagnoses) if (!icd10.test(d)) err('diagnosis_format', `${d} is not a valid ICD-10 code.`, 'diagnosis_codes');
   if (new Set(doc.diagnoses.map((d) => d.replace('.', ''))).size !== doc.diagnoses.length) err('diagnosis_repeated', 'A diagnosis code appears twice on the claim.', 'diagnosis_codes');
   if (!doc.placeOfService) err('place_of_service', 'The place of service is missing.', 'place_of_service');
-  else if (!PLACE_OF_SERVICE[doc.placeOfService]) err('place_of_service', `${doc.placeOfService} is not a place of service code.`, 'place_of_service');
+  else if (!(f.knownPlace ? f.knownPlace(doc.placeOfService) : PLACE_OF_SERVICE[doc.placeOfService])) err('place_of_service', `${doc.placeOfService} is not a place of service code.`, 'place_of_service');
 
   if (f.authorizationRequired && !doc.authorizationNumber && doc.lines.some((l) => !l.authorizationNumber)) err('authorization_number', 'The contract requires an authorization number and one or more charges have none.', 'authorization_number');
   if (doc.frequency !== '1' && !doc.originalPayerClaimNumber) err('original_claim_number', 'A replacement or void needs the payer’s claim number of the original claim. Record it on the original claim first.', 'payer_claim_number');

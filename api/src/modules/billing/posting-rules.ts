@@ -23,7 +23,9 @@ export interface PayerDecision {
 
 export interface LineMoney { charge: number; expected: number | null; encounterOnly: boolean }
 
-export interface PostingRules { contractualCarcs: string[]; caseRateCarcs: string[]; underpaymentTolerance: number; denialCategoryMap?: Record<string, string> }
+export interface PostingRules { contractualCarcs: string[]; caseRateCarcs: string[]; underpaymentTolerance: number; denialCategoryMap?: Record<string, string>;
+  /** What a reason code means, from the code table in force on the payment's date. Without it, the list built into the product. */
+  meaning?: (reason: string) => string }
 
 export interface LedgerEntry { type: 'payment' | 'adjustment' | 'other_adjustment' | 'patient_responsibility' | 'denial'; amount: number; group: string | null; reason: string | null; text: string | null }
 
@@ -42,12 +44,13 @@ const codeOf = (a: Adjustment) => `${a.group}-${a.reason}`;
 export function planLine(decision: PayerDecision, line: LineMoney, rules: PostingRules): PostingPlan {
   const { paid, adjustments } = decision;
   const entries: LedgerEntry[] = [];
-  const entry = (type: LedgerEntry['type'], a: Adjustment) => entries.push({ type, amount: round2(a.amount), group: a.group, reason: a.reason, text: carcText(a.reason) });
+  const meaning = rules.meaning ?? carcText;
+  const entry = (type: LedgerEntry['type'], a: Adjustment) => entries.push({ type, amount: round2(a.amount), group: a.group, reason: a.reason, text: meaning(a.reason) });
   const pr = adjustments.filter((a) => a.group === 'PR');
   const others = adjustments.filter((a) => a.group !== 'PR');
   const patientResponsibility = round2(pr.reduce((s, a) => s + a.amount, 0));
   const codes = adjustments.map(codeOf).join(', ');
-  const text = adjustments.map((a) => `${codeOf(a)} ${carcText(a.reason)}`).join(' ').slice(0, 250);
+  const text = adjustments.map((a) => `${codeOf(a)} ${meaning(a.reason)}`).join(' ').slice(0, 250);
 
   // A reversal takes back an earlier decision: every amount arrives negative and is posted as it is.
   if (decision.claimStatus === '22' || (paid < 0 && adjustments.every((a) => a.amount <= 0))) {

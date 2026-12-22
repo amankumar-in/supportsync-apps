@@ -1,0 +1,16 @@
+#!/bin/bash
+# Runs every check, then commits (message in $1, files already staged), pushes and deploys both apps. Stops at the first failure.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+(cd api && npx tsc --noEmit -p .)
+(cd web && npx tsc --noEmit -p tsconfig.app.json && npx eslint src --quiet)
+out=$(cd api && TEST_REPORTS_DATABASE_URL=postgres://localhost:5432/supportsync_test_reports TEST_DATABASE_URL=postgres://localhost:5432/supportsync_test_main npx vitest run --no-file-parallelism 2>&1 || true)
+echo "$out" | grep -E "Test Files|Tests " | head -3
+if echo "$out" | grep -qE "FAIL| failed"; then echo "$out" | grep -E "FAIL|×" | head -10; echo "STOPPED: tests failed, nothing was committed or deployed"; exit 1; fi
+git commit -q -m "$1
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>"
+git push -q origin HEAD
+set -a; . ./.env; . ~/.config/secrets.env; set +a
+for u in $COOLIFY_API_APP_UUID $COOLIFY_WEB_APP_UUID; do curl -s -X POST -H "Authorization: Bearer $COOLIFY_API_TOKEN" "$COOLIFY_URL/api/v1/deploy?uuid=$u" >/dev/null; done
+for i in $(seq 1 45); do sleep 20; s=""; for u in $COOLIFY_API_APP_UUID $COOLIFY_WEB_APP_UUID; do s="$s $(curl -s -H "Authorization: Bearer $COOLIFY_API_TOKEN" "$COOLIFY_URL/api/v1/deployments/applications/$u?take=1" | python3 -c "import sys,json; d=json.load(sys.stdin); d=d.get('deployments',d) if isinstance(d,dict) else d; x=d[0]; print(x.get('status'), (x.get('commit') or '')[:7])")"; done; case "$s" in *in_progress*|*queued*) ;; *) echo "deployed:$s"; break;; esac; done

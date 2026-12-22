@@ -1,5 +1,6 @@
 // Claims: built from ready charges, checked, approved by a person, batched into a file and sent.
 // What was approved is frozen; a correction is always a new linked claim, never an edit of a sent one.
+import { codeInForce, primeCodeSets } from './code-sets.js';
 import { markRouteUsed, requireRoute } from './route-register.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -233,7 +234,9 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
         and exists (select 1 from o_service_line l where l.claim_id = c.id and l.deleted_at is null and l.member_id = $3 and (l.service_date, l.service_code) in (select service_date, service_code from o_service_line where claim_id = $2 and deleted_at is null)
                       and coalesce(l.modifier_1, '') || coalesce(l.modifier_2, '') in (select coalesce(modifier_1, '') || coalesce(modifier_2, '') from o_service_line x where x.claim_id = $2 and x.deleted_at is null and x.service_date = l.service_date and x.service_code = l.service_code)) limit 1`,
     [ctx.agency.id, claimId, claim.member_id]) : [];
+  await primeCodeSets(ctx.agency.id);
   const result = scrubClaim(doc, {
+    knownPlace: (code) => codeInForce(ctx.agency.id, 'place_of_service', code, doc.serviceFrom ?? null),
     route: await routeOf(ctx, claim), maxLines: 50, authorizationRequired: Boolean(contract?.auth_required) && !(Boolean(contract?.auth_exempt_outreach) && lines.every((l) => l.is_outreach)), termsConfirmed: contract ? Boolean(contract.terms_confirmed) : true,
     heldLines, lineWarnings, filing, today: today(ctx), duplicateOf: other[0]?.number ?? null, payerActive: payer?.status !== 'inactive',
   });

@@ -418,3 +418,9 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-onboard { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .bl-onboard-proof { display: block; margin-left: 24px; font-size: 12px; }
 @media (max-width: 600px) { .bl-two { grid-template-columns: minmax(0, 1fr); } }
+
+/* Code tables by edition. */
+.bl-code-find { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.bl-code-find .ant-input-search { flex: 1 1 240px; }
+.bl-code-on { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.bl-code-paste.ant-input { margin-top: 8px; font-family: var(--ant-font-family-code); font-size: 12px; }
