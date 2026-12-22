@@ -707,7 +707,9 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await db.query<{ watcher_ids: string[] }>(`select watcher_ids from o_task where agency_id = $1 and source_key like $2 limit 1`, [manager.agency.id, `transition:${release.id}:%`]))[0]!.watcher_ids).toContain(supervisor.user.id);
       expect((await health.transitionWorklist(manager)).events.find((e) => e.id === release.id)!.follow_up).toMatchObject({ status: 'due', days_left: 6 });
       // Not acknowledged in time: the backup and the supervisors are told once, and that is recorded.
-      expect(await transitions.escalateUnacknowledged()).toBe(0);
+      // (The job looks at every agency, and this database keeps transitions from earlier runs, so the check is on this one.)
+      await transitions.escalateUnacknowledged();
+      expect((await engine.getRecord(manager, 'transition_event', release.id, { system: true })).escalated_at ?? null).toBeNull();
       await db.query(`update o_transition_event set ack_due_at = now() - interval '1 hour' where id = $1`, [release.id]);
       expect(await transitions.escalateUnacknowledged()).toBeGreaterThanOrEqual(1);
       expect((await engine.getRecord(manager, 'transition_event', release.id, { system: true })).escalated_at).toBeTruthy();
