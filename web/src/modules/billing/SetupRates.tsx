@@ -1,6 +1,6 @@
 // Rates of one payer contract: a grid edited in place, dated rows, copying to a new period, and CSV in and out.
 import { CheckOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, DatePicker, Form, Input, InputNumber, Modal, Segmented, Switch, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, DatePicker, Form, Input, InputNumber, Modal, Segmented, Switch, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -12,6 +12,7 @@ import { useAll, useBillingRefresh } from './data';
 import { count, errorText, LoadError, Money, NotConfirmedTag, NothingHere, saveCsv, usePhone, usePickLabel } from './shared';
 import { createRecord, hasAmount, patchRecord, pendingOf, periodOf, PERIOD_LABEL, type Contract, type Period, type Rate } from './setupData';
 import { RATE_CSV_HEADER, rateCsvRow, SetupRatesImport } from './SetupRatesImport';
+import { DataTable } from '../../platform/DataTable';
 
 const NEW = '__new';
 const mods = (r: Rate) => [r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4].filter(Boolean).join(' ');
@@ -193,7 +194,7 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
   if (query.error) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load rates" />;
   return (
     <div>
-      {noRate > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${count(noRate, 'rate')} in force ${noRate === 1 ? 'has' : 'have'} no amount`} description="Charges that need these rates are held and excluded from totals." />}
+      {noRate > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${count(noRate, 'rate')} in force ${noRate === 1 ? 'has' : 'have'} no amount`} description={`Charges that need ${noRate === 1 ? 'this rate' : 'these rates'} are held and excluded from totals.`} />}
       <div className="bl-toolbar">
         <Segmented
           value={show} onChange={(v) => setShow(v as Period | 'all')}
@@ -221,7 +222,7 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
       ) : (
         <Form form={form} component={false}>
           <div onKeyDown={editing ? onKey : undefined}>
-            <Table<Rate>
+            <DataTable<Rate> opens={null}
               className="bl-table bl-set-rates" size="small" rowKey="id" loading={query.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }}
               pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} rowClassName={(r) => (isEditing(r) ? 'bl-set-row-editing' : periodOf(r) === 'ended' ? 'bl-set-row-ended' : '')}
               locale={{ emptyText: <NothingHere text={all.length ? 'No matching rates' : 'No rates'}>{canAdd && !all.length && <Button type="primary" icon={<PlusOutlined />} onClick={() => start(null)}>Add rate</Button>}</NothingHere> }}

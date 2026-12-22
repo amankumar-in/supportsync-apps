@@ -1,3 +1,4 @@
+import { count } from '../../lib/words.js';
 // How minutes become billable units. The rule comes from the payer contract (never from a guess);
 // the rule that was applied is stored on the charge so anyone can see how the number was reached.
 
@@ -34,20 +35,20 @@ export function computeUnits(rule: UnitRule, minutes: number | null | undefined)
     case 'per_15_any': {
       // Any started 15 minutes counts: 1 to 15 minutes = 1 unit, 16 to 30 = 2.
       const units = Math.ceil(whole / 15);
-      return { ...base, units, notReportable: units === 0, explanation: `${whole} minutes at 15 minutes per unit, any part counts: ${units} ${units === 1 ? 'unit' : 'units'}.` };
+      return { ...base, units, notReportable: units === 0, explanation: `${count(whole, 'minute')} at 15 minutes per unit, any part counts: ${units} ${units === 1 ? 'unit' : 'units'}.` };
     }
     case 'per_15_rule_of_8': {
       // Rule of Eights: under 8 minutes is not reportable; 8 to 22 = 1; 23 to 37 = 2; 38 to 52 = 3.
       const units = Math.floor((whole + 7) / 15);
       return {
         ...base, units, notReportable: units === 0,
-        explanation: units === 0 ? `${whole} minutes is under 8 minutes, which is not reportable under the 8-minute rule.` : `${whole} minutes at 15 minutes per unit, 8-minute rule: ${units} ${units === 1 ? 'unit' : 'units'}.`,
+        explanation: units === 0 ? `${count(whole, 'minute')} is under 8 minutes, which is not reportable under the 8-minute rule.` : `${count(whole, 'minute')} at 15 minutes per unit, 8-minute rule: ${units} ${units === 1 ? 'unit' : 'units'}.`,
       };
     }
     default: {
       // Hourly: whole hours, and a remainder of 30 minutes or more counts as one more hour.
       const units = Math.floor((whole + 30) / 60);
-      return { ...base, units, notReportable: units === 0, explanation: `${whole} minutes at one unit per hour (30 minutes or more rounds up): ${units} ${units === 1 ? 'unit' : 'units'}.` };
+      return { ...base, units, notReportable: units === 0, explanation: `${count(whole, 'minute')} at one unit per hour (30 minutes or more rounds up): ${units} ${units === 1 ? 'unit' : 'units'}.` };
     }
   }
 }

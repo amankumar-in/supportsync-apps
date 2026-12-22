@@ -2,7 +2,7 @@
 // and archive, and their choices of how to hear about each kind of event.
 import { BellOutlined, CheckOutlined, ClockCircleOutlined, InboxOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Empty, List, Pagination, Result, Segmented, Select, Space, Switch, Table, Tag, TimePicker, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Empty, List, Pagination, Result, Segmented, Select, Space, Switch, Tag, TimePicker, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
@@ -10,6 +10,7 @@ import { api } from '../../lib/api';
 import { fromNow } from '../../lib/format';
 import { SnoozeDialog } from './Dialogs';
 import { errorText, fullWhen } from './data';
+import { DataTable } from '../../platform/DataTable';
 import '../../styles/messaging.css';
 
 interface Notice { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: string | null; snoozed_until: string | null; archived_at: string | null; created_at: string }
@@ -103,7 +104,7 @@ export function NotificationPreferences() {
     <Space orientation="vertical" size="middle" className="ss-full">
       {data && !data.email.connected && <Alert type="warning" showIcon title="Email is not connected" description="No emails are sent until an administrator connects email in Setup." />}
       <Card title="Delivery" loading={isLoading}>
-        <Table size="small" rowKey="key" pagination={false} dataSource={data?.events ?? []} scroll={{ x: 'max-content' }} columns={[
+        <DataTable opens={null} size="small" rowKey="key" pagination={false} dataSource={data?.events ?? []} scroll={{ x: 'max-content' }} columns={[
           { title: 'Event', dataIndex: 'label', render: (v: string, row) => <Space orientation="vertical" size={0}><span>{v}</span><span className="msg-quiet">{row.group}</span></Space> },
           { title: 'In app', dataIndex: 'in_app', align: 'center', render: (v: boolean, row) => <Switch size="small" checked={v} onChange={(next) => void save({ events: { [row.key]: { in_app: next } } })} aria-label={`${row.label}: in app`} /> },
           { title: 'Email', dataIndex: 'email', render: (v: string, row) => <Select size="small" value={v} options={EMAIL_CHOICES} className="notice-email-select" onChange={(next) => void save({ events: { [row.key]: { email: next } } })} aria-label={`${row.label}: email`} /> },

@@ -1,6 +1,6 @@
 // Batches and payer files: approved claims grouped per payer into one 837P file, what happened to each file, and acknowledgments coming back.
 import { CloudUploadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, DatePicker, Input, Modal, Select, Space, Table, Tabs, Typography } from 'antd';
+import { Alert, App, Badge, Button, DatePicker, Input, Modal, Select, Space, Tabs, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -14,6 +14,7 @@ import { ScrubTag } from './claimShared';
 import { billingPost, useAll, useBillingRefresh, useSettings } from './data';
 import { AgeTag, BillingPage, count, errorText, label, LoadError, Money, NoAccess, FilterFold, NothingHere, paths, PickTag, TestModeTag, usePhone } from './shared';
 import type { Batch, Claim } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 type Show = 'prepared' | 'waiting' | 'acknowledged' | 'problems' | 'all';
 const SHOWS: Show[] = ['prepared', 'waiting', 'acknowledged', 'problems', 'all'];
@@ -34,7 +35,6 @@ const EMPTY: Record<Show, string> = {
 
 export function BatchesPage() {
   const { can } = useMeta();
-  const navigate = useNavigate();
   const phone = usePhone();
   const settings = useSettings();
   const [params, setParams] = useSearchParams();
@@ -119,9 +119,8 @@ export function BatchesPage() {
           {(list.data?.total ?? 0) > 25 && <Space><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button disabled={page * 25 >= (list.data?.total ?? 0)} onClick={() => setPage(page + 1)}>Next</Button></Space>}
         </div>
       ) : (
-        <Table
+        <DataTable opens={{ to: (b) => paths.batch(b.id) }}
           className="bl-table" size="middle" rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }}
-          onRow={(b) => ({ onDoubleClick: () => navigate(paths.batch(b.id)) })}
           locale={{ emptyText: <NothingHere text={filtered ? 'No matching batches' : EMPTY[show]} /> }}
           pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'batch', 'batches') }}
         />
@@ -170,8 +169,8 @@ function PrepareBatchModal({ open, onClose, max }: { open: boolean; onClose: () 
               <Select className="bl-filter-wide" aria-label="Payer" value={payer} onChange={(v) => { setPayerId(v); setChosen([]); }} options={[...byPayer.entries()].map(([id, g]) => ({ value: id, label: `${g.name} (${g.claims.length})` }))} />
               <Select className="bl-filter-wide" aria-label="Submission method" value={use} onChange={setTransport} options={transports.map((t) => ({ value: t.key, label: `${t.label}${t.ok ? '' : ' (not set up)'}`, disabled: !t.ok }))} />
             </Space>
-            {group.length > max && <Alert type="info" showIcon title={`Maximum ${max} claims per batch. The oldest ${max} are selected.`} />}
-            <Table
+            {group.length > max && <Alert type="info" showIcon title={`Maximum ${count(max, 'claim')} per batch. ${max === 1 ? 'The oldest is' : `The oldest ${max} are`} selected.`} />}
+            <DataTable opens={null}
               className="bl-table" size="small" rowKey="id" pagination={false} dataSource={group} scroll={{ y: 320, x: 'max-content' }}
               rowSelection={{ selectedRowKeys: picked.map((c) => c.id), onChange: (keys) => setChosen((keys as string[]).slice(0, max)) }}
               columns={[

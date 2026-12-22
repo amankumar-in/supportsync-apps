@@ -1,6 +1,6 @@
 // Loading rates from a CSV file. Every row must say where in the contract its amount comes from, or nothing is loaded.
 import { DownloadOutlined, InboxOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Input, Modal, Table, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Input, Modal, Tag, Typography, Upload } from 'antd';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 import { useMemo, useState } from 'react';
@@ -10,6 +10,7 @@ import { parseCsv } from '../../platform/ImportWizard';
 import { useBillingRefresh } from './data';
 import { count, errorText, readFileText, saveCsv } from './shared';
 import { createRecord, pendingOf, type Contract, type Rate } from './setupData';
+import { DataTable } from '../../platform/DataTable';
 
 dayjs.extend(customParseFormat);
 
@@ -153,7 +154,7 @@ export function SetupRatesImport({ open, onClose, contract }: { open: boolean; o
           ? <Alert type="error" showIcon title={`${count(bad, 'row')} of ${parsed.rows.length} ${bad === 1 ? 'has' : 'have'} errors. Nothing will be loaded.`} />
           : !finished && <Alert type="success" showIcon title={`${count(parsed.rows.length, 'rate')} ready to load`} description="Loading adds rates. It doesn’t change or end existing rates." />)}
         {parsed.rows.length > 0 && (
-          <Table<Parsed>
+          <DataTable<Parsed> opens={null}
             size="small" rowKey="row" dataSource={parsed.rows} pagination={{ pageSize: 8, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Row', dataIndex: 'row', width: 60 },

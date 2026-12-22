@@ -1,10 +1,11 @@
 // The same claim drawn as each output: the CMS-1500 boxes, the 837P file, the payer-website worksheet and the DHCS invoice.
 import { CopyOutlined, DownloadOutlined, PrinterOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Segmented, Skeleton, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Segmented, Skeleton, Space, Tag, Typography } from 'antd';
 import { Fragment, useState } from 'react';
 import { useBilling } from './data';
-import { copyText, LoadError, saveText, usePhone } from './shared';
+import { copyText, count, LoadError, saveText, usePhone } from './shared';
 import type { Claim } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 interface FormBox { box: string; label: string; value: string | null; note?: string }
 interface Line24 { line: number; '24A_from': string; '24A_to': string; '24B_place_of_service': string; '24D_procedure': string; '24D_modifiers': string[]; '24E_diagnosis_pointer': string; '24F_charges': string; '24G_units': string; '24J_rendering_npi': string }
@@ -63,7 +64,7 @@ function Cms1500View({ claim }: { claim: Claim }) {
         </Space>
       </div>
       <Alert type="info" showIcon className="bl-no-print" title="Signature boxes are blank" />
-      <Table
+      <DataTable opens={null}
         className="bl-table" size="small" rowKey="box" pagination={false} dataSource={boxes}
         columns={[
           { title: 'Box', dataIndex: 'box', width: 64 },
@@ -72,7 +73,7 @@ function Cms1500View({ claim }: { claim: Claim }) {
         ]}
       />
       <Typography.Text strong>Box 24 service lines</Typography.Text>
-      <Table className="bl-table" size="small" rowKey="line" pagination={false} dataSource={form.lines} columns={lineColumns} scroll={{ x: 'max-content' }} />
+      <DataTable opens={null} className="bl-table" size="small" rowKey="line" pagination={false} dataSource={form.lines} columns={lineColumns} scroll={{ x: 'max-content' }} />
     </div>
   );
 }
@@ -108,8 +109,8 @@ function WorksheetView({ claim }: { claim: Claim }) {
   const copy = async (item: string, value: string | null) => { if (value && await copyText(value)) { setCopied((c) => [...new Set([...c, item])]); message.success(`Copied item ${item}`); } };
   return (
     <div className="bl-stack">
-      <Alert type="info" showIcon title={w.notice} description={`Copied ${copied.length} of ${w.fields.length} items`} />
-      <Table
+      <Alert type="info" showIcon title={w.notice} description={`Copied ${copied.length} of ${count(w.fields.length, 'item')}`} />
+      <DataTable opens={null}
         className="bl-table" size="small" rowKey="item" pagination={false} dataSource={w.fields}
         columns={[
           { title: 'Item', dataIndex: 'item', width: 64 },
@@ -118,7 +119,7 @@ function WorksheetView({ claim }: { claim: Claim }) {
           { title: '', key: 'copy', width: 120, render: (_, f) => <Button size="small" icon={<CopyOutlined />} type={copied.includes(f.item) ? 'default' : 'primary'} ghost={!copied.includes(f.item)} onClick={() => void copy(f.item, f.value)}>{copied.includes(f.item) ? 'Copied' : 'Copy'}</Button> },
         ]}
       />
-      <Table className="bl-table" size="small" rowKey="line" pagination={false} dataSource={w.lines} columns={lineColumns} scroll={{ x: 'max-content' }} />
+      <DataTable opens={null} className="bl-table" size="small" rowKey="line" pagination={false} dataSource={w.lines} columns={lineColumns} scroll={{ x: 'max-content' }} />
       <Typography.Text strong>Total charge: ${w.total}</Typography.Text>
     </div>
   );
@@ -161,7 +162,7 @@ function KeyValueSections({ tables }: { tables: Record<string, unknown> }) {
         ? (
           <div key={name} className="bl-stack-tight">
             <Typography.Text strong className="bl-cap">{name}</Typography.Text>
-            <Table className="bl-table" size="small" pagination={false} rowKey={(_, i) => String(i)} scroll={{ x: 'max-content' }} dataSource={value as Array<Record<string, unknown>>}
+            <DataTable opens={null} className="bl-table" size="small" pagination={false} rowKey={(_, i) => String(i)} scroll={{ x: 'max-content' }} dataSource={value as Array<Record<string, unknown>>}
               columns={Object.keys((value as Array<Record<string, unknown>>)[0] ?? {}).map((k) => ({ title: k, key: k, render: (_: unknown, row: Record<string, unknown>) => cell(row[k]) }))} />
           </div>
         ) : (

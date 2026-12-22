@@ -1,10 +1,11 @@
 // Staff › Overview. Follows the BambooHR home for HR managers and the Medallion dashboard: counts that need action,
 // each a link to the list behind it, then requests to decide and who is out.
-import { Alert, Skeleton, Table, Typography } from 'antd';
+import { Alert, Skeleton, Typography } from 'antd';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { usePick } from './helpers';
 import { StaffPageFrame, useWorkforce } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 interface Home {
   today: string; canManage: boolean; staff: { active: number; onboarding: number; leaving: number; no_supervisor: number };
@@ -51,7 +52,7 @@ export function StaffHomePage() {
           {h.canManage && h.notConfirmed.length > 0 && <Alert type="warning" showIcon title="Settings not confirmed" description={<>{h.notConfirmed.join(', ')}. <Link to="/workforce/settings">Open settings</Link></>} />}
           <section aria-label="Upcoming time off">
             <Typography.Title level={5}>Upcoming time off</Typography.Title>
-            <Table size="small" rowKey="id" pagination={false} dataSource={h.timeOff.upcoming} locale={{ emptyText: 'No upcoming time off' }}
+            <DataTable opens={null} size="small" rowKey="id" pagination={false} dataSource={h.timeOff.upcoming} locale={{ emptyText: 'No upcoming time off' }}
               columns={[
                 { title: 'Staff member', key: 'who', render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`}>{r.person ?? r.name ?? ''}</Link> },
                 { title: 'Type', key: 't', render: (_, r) => pick('time_off_type', r.type) },

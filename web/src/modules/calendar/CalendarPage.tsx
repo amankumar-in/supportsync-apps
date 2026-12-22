@@ -4,7 +4,7 @@
 import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined, ScheduleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MenuProps } from 'antd';
-import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Result, Segmented, Select, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Result, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
@@ -25,6 +25,7 @@ import { ColorDot, StaffAvatar, StatusTag } from './shared';
 import { zoneLongName } from './time';
 import { addDays, dayOf, instantAt, isDay, isView, longDate, minuteOf, monthName, parseTypedDate, rangeTitle, shortDate, stepDate, timeRange, today as todayIn, viewRange, VIEW_LABELS, whenText } from './time';
 import type { CalEvent, Holiday, ViewKey } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 const ZOOMS = [28, 36, 48, 64, 88, 120];
 const VIEW_KEYS: Array<{ view: ViewKey; key: string }> = [
@@ -112,7 +113,7 @@ function Calendar() {
   const mode: ColumnMode = view === 'staff' ? 'staff' : view === 'rooms' ? 'rooms' : sideBySide.length ? 'calendars' : 'days';
   const columns: GridColumn[] = useMemo(() => {
     if (mode === 'staff') return staffColumns.map((id) => { const s = staffById.get(id)!; return { key: `s-${id}`, day: date, title: s.name, sub: s.title ?? s.credentials ?? undefined, staffId: id, person: s }; });
-    if (mode === 'rooms') return roomColumns.map((id) => { const r = resourceById.get(id)!; return { key: `r-${id}`, day: date, title: r.name, sub: [r.type, r.capacity ? `${r.capacity} people` : null].filter(Boolean).join(' · ') || undefined, roomId: id, resource: r }; });
+    if (mode === 'rooms') return roomColumns.map((id) => { const r = resourceById.get(id)!; return { key: `r-${id}`, day: date, title: r.name, sub: [r.type, r.capacity ? `${r.capacity} ${r.capacity === 1 ? 'person' : 'people'}` : null].filter(Boolean).join(' · ') || undefined, roomId: id, resource: r }; });
     if (mode === 'calendars') return sideBySide.map((c) => ({ key: `c-${c.id}`, day: date, title: c.name, sub: c.type === 'personal' ? (c.is_mine ? 'Mine' : undefined) : c.type === 'team' ? 'Shared' : c.type === 'external' ? 'Read only' : undefined, calendarId: c.id, calendar: c, readOnly: !['edit', 'manage'].includes(c.level) }));
     return range.days.map((d) => ({ key: d, day: d, title: d }));
   }, [mode, staffColumns, roomColumns, staffById, resourceById, date, range.days, sideBySide]);
@@ -308,7 +309,7 @@ function Calendar() {
   const toggleRail = () => { if (phone) { setRailDrawer(true); return; } setRailOpen(!railOpen); void saveFilters({ rail_open: !railOpen }); };
 
   const viewMenu = VIEW_KEYS.filter((v) => !phone || ['day', 'custom', 'week', 'month', 'schedule'].includes(v.view)).filter((v) => (v.view === 'rooms' ? (boot!.resources ?? []).length > 0 : true)).map((v) => ({
-    key: v.view, label: <span className="cal-view-item"><span>{v.view === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} weeks` : `${settings.custom_view.count} days`) : VIEW_LABELS[v.view]}</span>{v.key && !phone && <kbd className="ss-kbd">{v.key}</kbd>}</span>,
+    key: v.view, label: <span className="cal-view-item"><span>{v.view === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'week' : 'weeks'}` : `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'day' : 'days'}`) : VIEW_LABELS[v.view]}</span>{v.key && !phone && <kbd className="ss-kbd">{v.key}</kbd>}</span>,
   }));
 
   const loading = events.isFetching && !events.data;
@@ -413,7 +414,7 @@ function Calendar() {
           )
         ) : null}
         <Dropdown trigger={['click']} menu={{ items: viewMenu, selectable: true, selectedKeys: [view], onClick: ({ key }) => go(key as ViewKey, date) }}>
-          <Button className="cal-view-button">{shown === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} weeks` : `${settings.custom_view.count} days`) : VIEW_LABELS[view]} ▾</Button>
+          <Button className="cal-view-button">{shown === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'week' : 'weeks'}` : `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'day' : 'days'}`) : VIEW_LABELS[view]} ▾</Button>
         </Dropdown>
         <Dropdown
           trigger={['click']}
@@ -558,7 +559,7 @@ function ShortcutsDialog({ open, onClose, enabled, onToggle }: { open: boolean; 
   return (
     <Modal open={open} onCancel={onClose} title="Keyboard shortcuts" footer={<Space><Button onClick={() => onToggle(!enabled)}>{enabled ? 'Turn off shortcuts' : 'Turn on shortcuts'}</Button><Button type="primary" onClick={onClose}>Done</Button></Space>} width={520} destroyOnHidden>
       {!enabled && <Alert type="info" showIcon className="ss-gap-bottom" title="Single-key shortcuts are off." />}
-      <Table size="small" pagination={false} rowKey={(r) => r[0]} dataSource={SHORTCUTS} showHeader={false} columns={[{ dataIndex: 0, render: (k: string) => <kbd className="ss-kbd">{k}</kbd>, width: 170 }, { dataIndex: 1 }]} />
+      <DataTable opens={null} size="small" pagination={false} rowKey={(r) => r[0]} dataSource={SHORTCUTS} showHeader={false} columns={[{ dataIndex: 0, render: (k: string) => <kbd className="ss-kbd">{k}</kbd>, width: 170 }, { dataIndex: 1 }]} />
     </Modal>
   );
 }

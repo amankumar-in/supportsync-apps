@@ -160,7 +160,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         <Space size={4} wrap>
           {(channel === 'secure' || channel === 'note' || channel === 'email') && <Upload showUploadList={false} multiple beforeUpload={(file) => { void attach(file); return false; }}><Button size="small" type="text" icon={<PaperClipOutlined />} aria-label="Attach file">Attach</Button></Upload>}
           {outside && <Button size="small" type="text" icon={<EyeOutlined />} onClick={() => void runPreview()} loading={busy && !preview}>Preview</Button>}
-          {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} characters{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
+          {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} {count.length === 1 ? 'character' : 'characters'}{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
         </Space>
         <Space.Compact>
           <Button type="primary" icon={<SendOutlined />} loading={busy} onClick={() => void send()} disabled={channel !== 'note' && option?.available === false}>{channel === 'note' ? 'Add note' : option?.holdUntil && !urgent && outside ? 'Send when allowed' : 'Send'}</Button>

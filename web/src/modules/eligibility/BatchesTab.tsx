@@ -1,7 +1,7 @@
 // Check many members in one run: start a batch, watch it work, stop it, try the failures again, save the results.
 import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, StopOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Drawer, Empty, Form, Input, InputNumber, Modal, Progress, Radio, Segmented, Select, Skeleton, Statistic, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Drawer, Empty, Form, Input, InputNumber, Modal, Progress, Radio, Segmented, Select, Skeleton, Statistic, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -12,8 +12,9 @@ import type { Filter, RecordRow } from '../../lib/types';
 import { DateInput, PicklistInput } from '../../platform/FieldInput';
 import { recordPath } from '../../platform/FieldValue';
 import { useBatch, useEligibilityOptions, useEligibilityRefresh } from './data';
-import { batchKindLabel, BatchStatusTag, errorText, saveCsv, StatusTag } from './shared';
+import { batchKindLabel, BatchStatusTag, count, errorText, saveCsv, StatusTag } from './shared';
 import type { Batch, BatchItem } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 export type BatchKind = 'members' | 'unverified' | 'monthly' | 'appointments';
 
@@ -37,10 +38,10 @@ function MemberPicker({ value, onChange }: { value: string[]; onChange: (ids: st
         {value.length > 0 && <Button size="small" type="link" onClick={() => onChange([])}>Clear</Button>}
       </div>
       {list.error && <Alert type="error" showIcon title={errorText(list.error, 'Could not load members')} />}
-      <Table<RecordRow>
+      <DataTable<RecordRow> opens={null}
         size="small" rowKey="id" loading={list.isFetching} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }}
         rowSelection={{ selectedRowKeys: value, preserveSelectedRowKeys: true, onChange: (keys) => onChange(keys as string[]) }}
-        pagination={{ current: page, pageSize: 10, total: list.data?.total ?? 0, showSizeChanger: false, size: 'small', onChange: setPage, showTotal: (total) => `${total} members` }}
+        pagination={{ current: page, pageSize: 10, total: list.data?.total ?? 0, showSizeChanger: false, size: 'small', onChange: setPage, showTotal: (total) => count(total, 'member') }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No matching members" /> }}
         columns={[
           { title: 'Member', render: (_, row) => row._name ?? '' },
@@ -92,7 +93,7 @@ function StartBatch({ open, kind: initialKind, onClose, onStarted }: { open: boo
             <Radio value="monthly">Monthly recheck (all active coverage)</Radio>
           </Radio.Group>
         </Form.Item>
-        {kind === 'unverified' && <Form.Item name="days" label="Not checked within (days)" extra={`Agency verification window: ${recheckDays} days`} rules={[{ required: true, message: 'Days is required.' }]}><InputNumber min={1} max={365} precision={0} suffix="days" /></Form.Item>}
+        {kind === 'unverified' && <Form.Item name="days" label="Not checked within (days)" extra={`Agency verification window: ${count(recheckDays, 'day')}`} rules={[{ required: true, message: 'Days is required.' }]}><InputNumber min={1} max={365} precision={0} suffix="days" /></Form.Item>}
         {kind === 'appointments' && <Form.Item name="days" label="Appointments within (days)" rules={[{ required: true, message: 'Days is required.' }]}><InputNumber min={1} max={60} precision={0} suffix="days" /></Form.Item>}
         {kind === 'monthly' && <Alert type="info" showIcon className="ss-gap-bottom" title="Monthly recheck" description={options.data?.settings.monthlyRecheck ? 'Starts automatically in the first days of each month. Start it here only when needed.' : 'The automatic monthly run is off. Start it here each month.'} />}
         {kind === 'members' && <Form.Item label="Members"><MemberPicker value={memberIds} onChange={setMemberIds} /></Form.Item>}
@@ -185,7 +186,7 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
               { value: 'failed', label: `Failed (${counts.failed})` }, { value: 'skipped', label: `Skipped (${counts.skipped})` }, ...(counts.queued ? [{ value: 'queued', label: `Queued (${counts.queued})` }] : []),
             ]}
           />
-          <Table<BatchItem>
+          <DataTable<BatchItem> opens={{ run: (item) => onOpenCheck(item.check_id!), when: (item) => Boolean(item.check_id) }}
             size="small" rowKey="member_id" dataSource={shown} scroll={{ x: 'max-content' }} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }}
             locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No results" /> }}
             columns={[
@@ -222,13 +223,12 @@ export function BatchesTab({ startKind, onStartHandled, batchId, onOpenBatch, on
         {can('eligibility.run') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setStarting('unverified')}>Start batch</Button>}
       </div>
       {list.error && <Alert type="error" showIcon className="ss-gap-bottom" title="Could not load batches" description={errorText(list.error, 'Try again.')} action={<Button size="small" onClick={() => void list.refetch()}>Retry</Button>} />}
-      <Table<Batch>
+      <DataTable<Batch> opens={{ run: (row) => onOpenBatch(row.id), to: (row) => `/eligibility?tab=batches&batch=${row.id}` }}
         rowKey="id" size="middle" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }}
-        onRow={(row) => ({ onClick: () => onOpenBatch(row.id), className: 'elig-row' })}
         pagination={{ current: page, pageSize: 20, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No batches">{can('eligibility.run') && <Button type="primary" onClick={() => setStarting('unverified')}>Start batch</Button>}</Empty> }}
         columns={[
-          { title: 'Batch', dataIndex: 'number', fixed: 'left', render: (v: string, row) => <Button type="link" className="elig-link-button" onClick={(e) => { e.stopPropagation(); onOpenBatch(row.id); }}>{v}</Button> },
+          { title: 'Batch', dataIndex: 'number', fixed: 'left', render: (v: string, row) => <Link to={`/eligibility?tab=batches&batch=${row.id}`} className="ss-row-link" onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpenBatch(row.id); } }}>{v}</Link> },
           { title: 'Name', render: (_, row) => row.title || batchKindLabel(row.kind) },
           { title: 'Status', dataIndex: 'status', render: (v: string) => <BatchStatusTag status={v} /> },
           { title: 'Progress', render: (_, row) => <Progress className="elig-batch-progress" size="small" percent={row.total ? Math.round(((row.done ?? 0) / row.total) * 100) : row.status === 'queued' || row.status === 'running' ? 0 : 100} format={() => `${row.done ?? 0}/${row.total ?? 0}`} /> },

@@ -1,7 +1,7 @@
 // Staff › Time off. Follows BambooHR time off: a person's requests and what they have taken this year, the requests
 // waiting for a manager to decide, a calendar of who is out in the coming weeks, and every request for managers.
 import { PlusOutlined } from '@ant-design/icons';
-import { Badge, Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { Badge, Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space, Tabs, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -10,7 +10,8 @@ import { api } from '../../../lib/api';
 import { agencyToday, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Loading, addDays, useActions, usePick } from './helpers';
-import { StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { count, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 interface Request { id: string; number: string | null; user_id: string; person: string; type: string; start_date: string; end_date: string; hours: number | null; reason: string | null; status: string; decided_by: string | null; decision_note: string | null; days: number; can_decide: boolean }
 interface Overview { today: string; needsApproval: boolean; mine: Request[]; toDecide: Request[]; upcoming: Request[]; all: Request[]; takenThisYear: Record<string, number> }
@@ -56,7 +57,7 @@ function Mine({ overview }: { overview: Overview }) {
     { title: 'Request', dataIndex: 'number', responsive: ['lg'] },
     { title: 'Type', key: 't', render: (_, r) => pick('time_off_type', r.type) },
     { title: 'Dates', key: 'd', defaultSortOrder: 'descend', sorter: (a, b) => a.start_date.localeCompare(b.start_date), render: (_, r) => range(r) },
-    { title: 'Days', dataIndex: 'days', align: 'right', render: (v, r) => (r.hours != null ? `${r.hours} hours` : v) },
+    { title: 'Days', dataIndex: 'days', align: 'right', render: (v, r) => (r.hours != null ? count(Number(r.hours), 'hour') : v) },
     { title: 'Status', key: 's', render: (_, r) => <StatusTag status={r.status} /> },
     { title: 'Decision', key: 'n', responsive: ['md'], render: (_, r) => [r.decided_by, r.decision_note].filter(Boolean).join(' · ') },
     { title: '', key: 'a', align: 'right', render: (_, r) => ((r.status === 'pending' || r.status === 'approved') && r.end_date >= today ? (
@@ -68,7 +69,7 @@ function Mine({ overview }: { overview: Overview }) {
       <section className="wf-figures" aria-label="Days taken this year">
         {taken.length === 0 ? <div className="wf-figure"><span className="wf-figure-value">0</span><span className="wf-figure-label">Days taken this year</span></div> : taken.map(([type, n]) => <div key={type} className="wf-figure"><span className="wf-figure-value">{n}</span><span className="wf-figure-label">{pick('time_off_type', type)} days this year</span></div>)}
       </section>
-      <Table<Request> rowKey="id" size="middle" columns={columns} dataSource={overview.mine} pagination={false} locale={{ emptyText: 'No time off requests' }} scroll={{ x: 'max-content' }} />
+      <DataTable<Request> opens={null} rowKey="id" size="middle" columns={columns} dataSource={overview.mine} pagination={false} locale={{ emptyText: 'No time off requests' }} scroll={{ x: 'max-content' }} />
     </div>
   );
 }
@@ -108,7 +109,7 @@ function Decide({ rows }: { rows: Request[] }) {
   const decide = (row: Request, approve: boolean, note?: string) => act.save(() => api(`/api/workforce/time-off/${row.id}/decide`, { json: { approve, note } }), approve ? 'Request approved' : 'Request denied').then((ok) => { if (ok) refresh(); return ok; });
   return (
     <>
-      <Table<Request> rowKey="id" size="middle" dataSource={rows} pagination={false} locale={{ emptyText: 'No pending requests' }} scroll={{ x: 'max-content' }}
+      <DataTable<Request> opens={null} rowKey="id" size="middle" dataSource={rows} pagination={false} locale={{ emptyText: 'No pending requests' }} scroll={{ x: 'max-content' }}
         columns={[
           { title: 'Staff member', dataIndex: 'person', sorter: (a, b) => a.person.localeCompare(b.person) },
           { title: 'Type', key: 't', render: (_, r) => pick('time_off_type', r.type) },
@@ -148,12 +149,12 @@ function TeamCalendar({ overview }: { overview: Overview }) {
   return (
     <div className="wf-stack">
       <Segmented value={weeks} onChange={(v) => setWeeks(Number(v))} options={[{ value: 2, label: '2 weeks' }, { value: 6, label: '6 weeks' }, { value: 12, label: '12 weeks' }]} />
-      {days.length === 0 ? <Typography.Text type="secondary">No time off in the next {weeks} weeks</Typography.Text> : (
+      {days.length === 0 ? <Typography.Text type="secondary">No time off in the next {count(weeks, 'week')}</Typography.Text> : (
         <ul className="wf-agenda">
           {days.map((d) => (
             <li key={d.day} className={`wf-agenda-day${d.day === overview.today ? ' wf-agenda-today' : ''}`}>
               <span className="wf-agenda-date">{dayjs(d.day).format('ddd, MMM D')}</span>
-              <span className="wf-agenda-people">{d.people.map((p) => <Tag key={p.id} variant="filled">{p.person} · {pick('time_off_type', p.type)}{p.hours != null ? ` · ${p.hours} hours` : ''}</Tag>)}</span>
+              <span className="wf-agenda-people">{d.people.map((p) => <Tag key={p.id} variant="filled">{p.person} · {pick('time_off_type', p.type)}{p.hours != null ? ` · ${count(Number(p.hours), 'hour')}` : ''}</Tag>)}</span>
             </li>
           ))}
         </ul>
@@ -176,7 +177,7 @@ function AllRequests({ rows }: { rows: Request[] }) {
         <Select allowClear placeholder="Status" aria-label="Status" value={status} onChange={setStatus} options={(picklist('wf_time_off_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         <Select allowClear placeholder="Type" aria-label="Type" value={type} onChange={setType} options={(picklist('time_off_type')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
       </div>
-      <Table<Request> rowKey="id" size="middle" dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No time off requests' }} scroll={{ x: 'max-content' }}
+      <DataTable<Request> opens={null} rowKey="id" size="middle" dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No time off requests' }} scroll={{ x: 'max-content' }}
         columns={[
           { title: 'Staff member', dataIndex: 'person', sorter: (a, b) => a.person.localeCompare(b.person) },
           { title: 'Type', key: 't', render: (_, r) => pick('time_off_type', r.type) },

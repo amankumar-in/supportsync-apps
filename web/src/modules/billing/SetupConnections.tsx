@@ -1,7 +1,7 @@
 // Connections: says plainly what is connected, what is simulated and what is not built, and holds the identifiers written on electronic files.
 import { CheckCircleFilled, CloseCircleFilled, EditOutlined, ExperimentOutlined, MinusCircleFilled } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Form, Input, Segmented, Select, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Form, Input, Segmented, Select, Tag, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -12,6 +12,7 @@ import { RecordForm } from '../../platform/RecordForm';
 import { saveSettings, useBillingRefresh, useSettings } from './data';
 import { errorText, Loaded, LoadError, PickTag, TestModeTag, usePhone } from './shared';
 import type { BillingSettings, SettingsResponse } from './types';
+import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
 type State = 'works' | 'off' | 'simulated' | 'none';
 const STATE: Record<State, { label: string; color: string | undefined; icon: ReactNode }> = {
@@ -95,6 +96,9 @@ function Identifiers({ data, canEdit }: { data: SettingsResponse; canEdit: boole
 }
 
 function Payers({ canEditPayer }: { canEditPayer: boolean }) {
+  const opens: RowOpens<RecordRow> = { to: (r) => `/o/payer/${r.id}` };
+  const rowOpens = useRowOpens<RecordRow>();
+  const card = (r: RecordRow, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
   const phone = usePhone();
   const query = useRecords('payer', { pageSize: 100, sort: [{ field: 'name', dir: 'asc' }] });
   const [editing, setEditing] = useState<RecordRow | null>(null);
@@ -114,18 +118,18 @@ function Payers({ canEditPayer }: { canEditPayer: boolean }) {
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load payers" /> : phone ? (
         <div className="bl-card-list">
           {rows.map((r) => (
-            <div className="bl-card-item" key={r.id}>
-              <div className="bl-card-item-head"><Link to={`/o/payer/${r.id}`}>{text(r.name)}</Link><PickTag list="claim_route" value={r.claim_route} fallback="No route" /></div>
+            <div key={r.id} {...card(r, 'bl-card-item')}>
+              <div className="bl-card-item-head"><Link to={`/o/payer/${r.id}`} className="ss-row-link">{text(r.name)}</Link><PickTag list="claim_route" value={r.claim_route} fallback="No route" /></div>
               <dl className="bl-kv"><dt>Payer ID</dt><dd className="bl-mono">{text(r.payer_id) || '—'}</dd><dt>Receiver ID</dt><dd className="bl-mono">{text(r.edi_receiver_id) || '—'}</dd></dl>
               {gapTag(r)}
             </div>
           ))}
         </div>
       ) : (
-        <Table<RecordRow>
+        <DataTable<RecordRow> opens={opens}
           size="small" rowKey="id" loading={query.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Payer', render: (_, r) => <Link to={`/o/payer/${r.id}`}>{text(r.name)}</Link> },
+            { title: 'Payer', render: (_, r) => <Link to={`/o/payer/${r.id}`} className="ss-row-link">{text(r.name)}</Link> },
             { title: 'Type', render: (_, r) => <PickTag list="payer_type" value={r.type} /> },
             { title: 'Submission method', render: (_, r) => <PickTag list="claim_route" value={r.claim_route} fallback="None" /> },
             { title: 'Payer ID', render: (_, r) => <span className="bl-mono">{text(r.payer_id) || '—'}</span> },

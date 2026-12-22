@@ -1,6 +1,7 @@
 // Free/busy arithmetic, working hours, find-a-time, booking slots, conflict checks and waitlist
 // matching. No database access here: callers load the facts and these functions do the reasoning,
 // so every rule can be unit tested.
+import { count } from '../../lib/words.js';
 import { addDays, dateOf, datesInRange, fromLocal, localDate, parseDate, parseTime, toLocal, weekdayOf, WEEKDAYS, type Weekday } from './tz.js';
 
 export interface Interval { start: number; end: number }
@@ -353,8 +354,8 @@ export function detectConflicts(input: ConflictInput): ConflictWarning[] {
   for (const staff of c.staff_ids) {
     const limit = input.limits?.[staff];
     if (!limit) continue;
-    if (limit.perDay && limit.dayCount >= limit.perDay) out.push({ code: 'daily_limit', message: `${name(staff)} already has ${limit.dayCount} appointments that day (the limit is ${limit.perDay}).`, subject_id: staff, subject_name: input.names?.[staff] });
-    if (limit.perWeek && limit.weekCount >= limit.perWeek) out.push({ code: 'weekly_limit', message: `${name(staff)} already has ${limit.weekCount} appointments that week (the limit is ${limit.perWeek}).`, subject_id: staff, subject_name: input.names?.[staff] });
+    if (limit.perDay && limit.dayCount >= limit.perDay) out.push({ code: 'daily_limit', message: `${name(staff)} already has ${count(limit.dayCount, 'appointment')} that day (the limit is ${limit.perDay}).`, subject_id: staff, subject_name: input.names?.[staff] });
+    if (limit.perWeek && limit.weekCount >= limit.perWeek) out.push({ code: 'weekly_limit', message: `${name(staff)} already has ${count(limit.weekCount, 'appointment')} that week (the limit is ${limit.perWeek}).`, subject_id: staff, subject_name: input.names?.[staff] });
   }
   return out;
 }
@@ -413,7 +414,7 @@ export function matchWaitlist(entries: WaitlistPrefs[], slot: OpenSlot): Waitlis
     if (e.preferred_days?.length) { score += 10; reasons.push('On a preferred day'); }
     if (e.time_from || e.time_to) { score += 10; reasons.push('Within preferred hours'); }
     const waited = Math.max(0, Math.floor((slot.start - e.added_at) / 86_400_000));
-    reasons.push(waited === 1 ? 'Waiting 1 day' : `Waiting ${waited} days`);
+    reasons.push(waited === 1 ? 'Waiting 1 day' : `Waiting ${count(waited, 'day')}`);
     out.push({ id: e.id, score: score + Math.min(waited, 60) * 0.5, reasons, added: e.added_at });
   }
   return out.sort((a, b) => b.score - a.score || a.added - b.added).map(({ added: _added, ...rest }) => rest);

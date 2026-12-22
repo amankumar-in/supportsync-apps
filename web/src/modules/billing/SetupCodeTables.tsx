@@ -2,12 +2,13 @@
 // earlier edition is never changed, so an old payment still reads with the wording in force when it was paid.
 import { UploadOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Drawer, Form, Input, List, Modal, Table, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Card, Drawer, Form, Input, List, Modal, Tag, Typography, Upload } from 'antd';
 import { useEffect, useState } from 'react';
 import { formatDate } from '../../lib/format';
 import { DateInput } from '../../platform/FieldInput';
 import { billingPost, useBilling } from './data';
-import { Loaded, NothingHere, errorText } from './shared';
+import { count, Loaded, NothingHere, errorText } from './shared';
+import { DataTable } from '../../platform/DataTable';
 
 interface EditionRow { id: string; edition: string; effective_from: string; source: string | null; license_reference: string | null; row_count: number; loaded_by_name: string | null; loaded_at: string; starts_later: boolean }
 interface SetRow { key: string; label: string; about: string; license: string | null; built_in: number; in_force: { edition: string; effective_from: string | null; rows: number } | null; editions: EditionRow[] }
@@ -27,8 +28,8 @@ export function SetupCodeTables({ readOnly }: { readOnly: boolean }) {
         return (
           <div className="bl-stack">
             <Card size="small" title="Code tables">
-              <Table<SetRow>
-                size="small" rowKey="key" dataSource={data.sets} pagination={false} scroll={{ x: 'max-content' }} onRow={(r) => ({ onClick: () => setOpenKey(r.key) })} rowClassName={() => 'bl-row-click'}
+              <DataTable<SetRow> opens={{ run: (r) => setOpenKey(r.key) }}
+                size="small" rowKey="key" dataSource={data.sets} pagination={false} scroll={{ x: 'max-content' }}
                 columns={[
                   { title: 'Table', render: (_, r) => <div><div>{r.label}</div><Typography.Text type="secondary" className="bl-hint">{r.about}</Typography.Text></div> },
                   { title: 'Current edition', render: (_, r) => (r.in_force ? r.in_force.edition : <Typography.Text type="secondary">Not loaded</Typography.Text>) },
@@ -64,7 +65,7 @@ function SetDetail({ set }: { set: SetRow }) {
       <section aria-label="Editions">
         <Typography.Title level={5}>Editions</Typography.Title>
         {set.editions.length ? (
-          <Table<EditionRow> size="small" rowKey="id" dataSource={set.editions} pagination={false} scroll={{ x: 'max-content' }}
+          <DataTable<EditionRow> opens={null} size="small" rowKey="id" dataSource={set.editions} pagination={false} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Edition', render: (_, e) => <>{e.edition} {e.starts_later && <Tag variant="filled" color="blue">Future edition</Tag>}</> },
               { title: 'Effective from', render: (_, e) => formatDate(e.effective_from) },
@@ -72,7 +73,7 @@ function SetDetail({ set }: { set: SetRow }) {
               { title: 'Source', render: (_, e) => [e.source, e.license_reference ? `License: ${e.license_reference}` : ''].filter(Boolean).join(' · ') },
               { title: 'Loaded', render: (_, e) => `${formatDate(e.loaded_at)}${e.loaded_by_name ? ` · ${e.loaded_by_name}` : ''}` },
             ]} />
-        ) : <Typography.Text type="secondary">{set.built_in ? `No editions loaded · Built-in list in use (${set.built_in.toLocaleString()} codes)` : 'No editions loaded'}</Typography.Text>}
+        ) : <Typography.Text type="secondary">{set.built_in ? `No editions loaded · Built-in list in use (${count(set.built_in, 'code')})` : 'No editions loaded'}</Typography.Text>}
       </section>
       <section aria-label="Code lookup">
         <Typography.Title level={5}>Code lookup</Typography.Title>
@@ -83,7 +84,7 @@ function SetDetail({ set }: { set: SetRow }) {
         <Loaded query={found} rows={5}>
           {(f) => (f.codes.length ? (
             <>
-              <Typography.Text type="secondary" className="bl-hint">{f.edition ? `${f.edition} · As of ${formatDate(f.as_of)} · ` : ''}{f.count > f.codes.length ? `Showing ${f.codes.length} of ${f.count.toLocaleString()}` : `${f.count.toLocaleString()} code${f.count === 1 ? '' : 's'}`}</Typography.Text>
+              <Typography.Text type="secondary" className="bl-hint">{f.edition ? `${f.edition} · As of ${formatDate(f.as_of)} · ` : ''}{f.count > f.codes.length ? `Showing ${f.codes.length} of ${f.count.toLocaleString()}` : count(f.count, 'code')}</Typography.Text>
               <List size="small" dataSource={f.codes} renderItem={(item) => <List.Item><div className="bl-set-code-row"><Tag className="bl-code">{item.code}</Tag><span>{item.description}{item.ended && <Typography.Text type="secondary"> (ended)</Typography.Text>}</span></div></List.Item>} />
             </>
           ) : <NothingHere text={q ? `No codes matching “${q}”` : 'No codes for this date'} />)}
@@ -105,7 +106,7 @@ function LoadEdition({ set, onClose }: { set: SetRow; onClose: () => void }) {
     setBusy(true);
     try {
       const result = await billingPost<LoadResult>('/code-sets', { set: set.key, edition: v.edition, effective_from: v.effective_from, source: v.source || null, license_reference: v.license_reference || null, text: v.text, preview });
-      if (result.loaded) { void message.success(`${result.rows.toLocaleString()} codes loaded`); await client.invalidateQueries({ queryKey: ['billing'] }); onClose(); } else setCheck(result);
+      if (result.loaded) { void message.success(`${count(result.rows, 'code')} loaded`); await client.invalidateQueries({ queryKey: ['billing'] }); onClose(); } else setCheck(result);
     } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); }
   };
   const ready = check && !check.problems.length && check.rows > 0;

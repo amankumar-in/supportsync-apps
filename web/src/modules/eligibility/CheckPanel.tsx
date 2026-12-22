@@ -1,6 +1,6 @@
 // Ask a payer about one member's coverage and read the answer.
 import { ExperimentOutlined, FormOutlined, PlusOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Col, Collapse, Empty, Form, Row, Select, Skeleton, Table, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, Collapse, Empty, Form, Row, Select, Skeleton, Typography } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
@@ -14,6 +14,7 @@ import { MemberTimeline } from './MemberTimeline';
 import { ResultCard } from './ResultCard';
 import { coverageIsCurrent, errorText, rankLabel, ResultTextTag } from './shared';
 import type { CheckResult } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?: string | null; onOpenCheck: (id: string) => void }) {
   const { can } = useMeta();
@@ -170,7 +171,7 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
                   items={[{
                     key: 'guide', label: 'Test member scenarios',
                     children: (
-                      <Table
+                      <DataTable opens={null}
                         size="small" pagination={false} rowKey="scenario" dataSource={options.data.simulator.guide} scroll={{ x: 'max-content' }}
                         columns={[{ title: 'Result', dataIndex: 'label' }, { title: 'Member ID suffix', dataIndex: 'memberIdEnding' }, { title: 'Last name contains', dataIndex: 'lastNameContains' }]}
                       />

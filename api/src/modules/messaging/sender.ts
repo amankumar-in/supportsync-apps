@@ -2,6 +2,7 @@
 // the sending rules at the moment each message leaves, wakes snoozed conversations, warns about
 // replies that are nearly due, advances broadcasts and sends notification summaries.
 // Turned off with DISABLE_JOBS (tests and one-off scripts).
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { adapterFor } from './adapters.js';
@@ -161,7 +162,7 @@ export async function housekeeping(): Promise<void> {
     const days = Number(messagingSettings(a).autoCloseDays);
     if (!days || days < 1) continue;
     const closed = await query<{ id: string }>(`update o_conversation set status = 'closed', closed_at = $2, waiting_since = null where agency_id = $1 and status = 'pending' and deleted_at is null and coalesce(last_message_at, created_at) < $3 returning id`, [a.id, at, new Date(at.getTime() - days * 86400_000)]);
-    for (const c of closed) await addEvent(a.id, c.id, `Closed automatically after ${days} days with no reply.`, null);
+    for (const c of closed) await addEvent(a.id, c.id, `Closed automatically after ${count(days, 'day')} with no reply.`, null);
   }
   await query(`delete from msg_presence where at < $1`, [new Date(at.getTime() - 10 * 60_000)]);
 }

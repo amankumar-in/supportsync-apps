@@ -7,6 +7,7 @@ import {
 import { Button, Checkbox, Dropdown, Form, Grid, Modal, Select, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
+import { useRowOpens, type RowOpens } from '../../../platform/DataTable';
 import { Link } from 'react-router';
 import { useMeta } from '../../../lib/meta';
 import { useCalActions } from '../actions';
@@ -209,12 +210,14 @@ export function useReschedule(): { open: (event: CalEvent) => void; dialog: Reac
 }
 
 /** A list of appointments as cards (phones) with the same actions as the tables. */
-export function EventCard({ event, tz, format, get, withDate, extra, staffName, onOpen }: { event: CalEvent; tz: string; format: TimeFormat; get: ReturnType<typeof useEventActions>; withDate?: boolean; extra?: ReactNode; staffName?: string | null; onOpen?: (event: CalEvent) => void }) {
+export function EventCard({ event, tz, format, get, withDate, extra, staffName, onOpen, opens }: { opens?: RowOpens<CalEvent>; event: CalEvent; tz: string; format: TimeFormat; get: ReturnType<typeof useEventActions>; withDate?: boolean; extra?: ReactNode; staffName?: string | null; onOpen?: (event: CalEvent) => void }) {
   const where = useWhere();
+  const rowOpens = useRowOpens<CalEvent>();
+  const row = rowOpens(event, opens);
   const quiet = event.kind !== 'appointment' || event.access === 'busy';
   const place = where(event);
   return (
-    <div className={quiet ? 'calf-card calf-quiet' : 'calf-card'}>
+    <div {...row} className={[quiet ? 'calf-card calf-quiet' : 'calf-card', row.className].filter(Boolean).join(' ')}>
       <div className="calf-card-top">
         <EventTime event={event} tz={tz} format={format} withDate={withDate} />
         {extra}

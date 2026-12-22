@@ -3,7 +3,7 @@
 // text or email; the first to accept gets it.
 import { CalendarOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Drawer, Empty, Input, Select, Skeleton, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Drawer, Empty, Input, Select, Skeleton, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useMeta } from '../../lib/meta';
@@ -16,6 +16,7 @@ import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
 import { CalHost } from './host';
 import { CalPage, StaffAvatar } from './shared';
 import { clock, dayOf, shortDate, timeRange } from './time';
+import { DataTable } from '../../platform/DataTable';
 
 interface Entry { id: string; member_id: string; appointment_type_id: string | null; _labels?: Record<string, string | null>; preferred_staff?: string[] | null; preferred_days?: string[] | null; time_from?: string | null; time_to?: string | null; earliest_date?: string | null; latest_date?: string | null; modality?: string | null; site_id?: string | null; urgency?: string | null; status: string; created_at: string; last_contact_at?: string | null; notes?: string | null }
 
@@ -50,14 +51,14 @@ function Waitlist() {
         <Select mode="multiple" allowClear placeholder="Any status" value={status} onChange={setStatus} options={statusOptions} className="calf-status-select" aria-label="Status" maxTagCount="responsive" />
       </Space>
       {list.error ? <Alert type="error" showIcon title={errorText(list.error)} /> : list.isPending ? <Skeleton active /> : rows.length === 0 ? <Empty description="No waitlist entries" /> : (
-        <div className="ss-list ss-list-embedded"><Table
+        <div className="ss-list ss-list-embedded"><DataTable opens={{ to: (r) => `/o/waitlist_entry/${r.id}` }}
           rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 980 }}
           columns={phoneCells<Entry>([
             { title: 'Member', key: 'm', render: (_, r: Entry) => <Link to={`/o/member/${r.member_id}`}>{r._labels?.member_id ?? 'Member'}</Link> },
             { title: 'Appointment type', key: 't', render: (_, r: Entry) => r._labels?.appointment_type_id ?? (r.appointment_type_id ? boot?.appointment_types.find((t) => t.id === r.appointment_type_id)?.name : 'Any') },
             { title: 'Preferences', key: 'p', render: (_, r: Entry) => <Typography.Text type="secondary">{[r.preferred_days?.length ? r.preferred_days.map((d) => d.slice(0, 1).toUpperCase() + d.slice(1, 3)).join(', ') : null, r.time_from || r.time_to ? `${r.time_from ? hhmm(r.time_from) : 'any time'} – ${r.time_to ? hhmm(r.time_to) : 'any time'}` : null, r.modality ? option('appointment_modality', r.modality)?.label : null, r.preferred_staff?.length ? r.preferred_staff.map((s) => boot?.staff.find((x) => x.id === s)?.name).filter(Boolean).join(', ') : null].filter(Boolean).join(' · ') || 'Any time'}</Typography.Text> },
             { title: 'Urgency', key: 'u', render: (_, r: Entry) => { const o = option('priority', r.urgency); return r.urgency ? <Tag color={o?.color && o.color !== 'default' ? o.color : undefined}>{o?.label ?? r.urgency}</Tag> : null; } },
-            { title: 'Wait', key: 'w', render: (_, r: Entry) => `${days(r.created_at)} days`, sorter: (a: Entry, b: Entry) => a.created_at.localeCompare(b.created_at) },
+            { title: 'Wait', key: 'w', render: (_, r: Entry) => `${days(r.created_at)} ${days(r.created_at) === 1 ? 'day' : 'days'}`, sorter: (a: Entry, b: Entry) => a.created_at.localeCompare(b.created_at) },
             { title: 'Status', key: 's', render: (_, r: Entry) => <Tag>{option('waitlist_status', r.status)?.label ?? r.status}</Tag> },
             { title: '', key: 'a', width: 220, render: (_, r: Entry) => (
               <Space>

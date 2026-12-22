@@ -1,13 +1,14 @@
 // Funding settings and funding sources. Follows the Setup pages of Salesforce Nonprofit Cloud (alert thresholds and the
 // funding source list that costs and charges are coded to). Defaults are research values until the agency confirms them.
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Form, InputNumber, Select, Space, Table, Tag } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Form, InputNumber, Select, Space, Tag } from 'antd';
 import { useEffect, useState } from 'react';
 import { useDeleteRecord, useRecords } from '../../../lib/records';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { fundingPut, useFunding, useFundingRefresh, type FundingSettings } from './data';
 import { errorText, FundingFrame, Loaded, NoAccess, NothingHere, PickTag, RecordModal } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 const SOURCE_FIELDS = ['name', 'type', 'payer_id', 'cost_code', 'active', 'notes'];
 
@@ -80,7 +81,7 @@ function SourcesCard({ canEdit }: { canEdit: boolean }) {
     <Card size="small" title="Funding sources" extra={canEdit && can('funding_source.create') ? <Button size="small" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add funding source</Button> : undefined}>
       <Loaded query={query} rows={3}>
         {(data) => (
-          <Table<RecordRow>
+          <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => canEdit }}
             size="small" rowKey="id" dataSource={data.records} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No funding sources" /> }}
             columns={[
               { title: 'Name', dataIndex: 'name', sorter: (a, b) => String(a.name).localeCompare(String(b.name)) },

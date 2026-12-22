@@ -1,6 +1,6 @@
 import { MergeCellsOutlined, UndoOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Modal, Radio, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Modal, Radio, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -9,6 +9,7 @@ import { useMeta } from '../../lib/meta';
 import { useInvalidateRecords, useRecord } from '../../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../../lib/types';
 import { FieldValue, recordPath } from '../../platform/FieldValue';
+import { DataTable } from '../../platform/DataTable';
 
 interface Candidate { id: string; name: string; reasons: string[]; score: number }
 interface MergeEntry { id: string; duplicate_id: string; merged_at: string; merged_by: string | null }
@@ -40,7 +41,7 @@ function MergeModal({ def, master, duplicateId, onClose }: { def: ObjectDef; mas
       <Typography.Paragraph>
         <strong>{master._name}</strong> is kept. History, notes, tasks, and documents linked to the other record move to it, and the other record is deleted. You can undo the merge.
       </Typography.Paragraph>
-      <Table<FieldDef>
+      <DataTable<FieldDef> opens={null}
         rowKey="key" size="small" loading={isLoading} pagination={false} dataSource={rows} scroll={{ y: 380 }}
         locale={{ emptyText: 'No differing fields' }}
         columns={[

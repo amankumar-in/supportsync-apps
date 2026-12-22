@@ -1,13 +1,14 @@
 // Measures tab. Follows the outcomes and indicators of Blackbaud Grantmaking and Fluxx: each measure the funder requires,
 // its target and current value, typed by a person or read from a saved report.
 import { DeleteOutlined, EditOutlined, LinkOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Progress, Space, Table, Typography } from 'antd';
+import { App, Button, Progress, Space, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { formatDate, formatNumber } from '../../../lib/format';
 import { useDeleteRecord, useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { fundingPost, useFunding, useFundingRefresh } from './data';
 import { ActionModal, errorText, Loaded, NothingHere, PickTag, RecordModal, type ActionRequest } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 const FIELDS = ['name', 'definition', 'source_clause', 'unit', 'target_value', 'current_value', 'value_as_of', 'notes'];
 
@@ -39,7 +40,7 @@ export function MeasuresTab({ grantId, closed, canManage }: { grantId: string; c
       </div>
       <Loaded query={records} rows={3}>
         {(data) => (
-          <Table<RecordRow>
+          <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => canEdit }}
             size="small" rowKey="id" dataSource={data.records} pagination={false} scroll={{ x: 'max-content' }}
             locale={{ emptyText: <NothingHere text="No measures">{canEdit && <Button type="primary" onClick={() => setAdding(true)}>Add measure</Button>}</NothingHere> }}
             columns={[

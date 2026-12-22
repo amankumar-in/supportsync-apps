@@ -6,6 +6,7 @@
 //   sent       recorded once, with how it was sent; a second send of the same version is refused
 //   acknowledged  the plan's confirmation is recorded; a form with none after the plan's window is flagged
 // A mistake found after finalizing is fixed by a correction: a new version, leaving the final copy untouched.
+import { count } from '../../lib/words.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -292,7 +293,7 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
     if (!entry.has(name) || entry.get(name)!.type !== 'text') continue;
     const value = String(raw ?? '').replace(/\r\n?/g, '\n').trim();
     const limit = max[name]?.maxLength;
-    if (limit !== undefined && value.length > limit) throw badRequest(`“${cleanLabel(entry.get(name)!.label) || name}” allows ${limit} characters on the form; this has ${value.length}.`);
+    if (limit !== undefined && value.length > limit) throw badRequest(`“${cleanLabel(entry.get(name)!.label) || name}” allows ${count(limit, 'character')} on the form; this has ${value.length}.`);
     const bad = await printable(value);
     if (bad.length) throw badRequest(`“${cleanLabel(entry.get(name)!.label) || name}”: the form cannot print ${bad.map((ch) => `“${ch}”`).join(', ')}. Use plain letters, or write it by hand on the printed copy.`);
     if (value) next.text[name] = value; else delete next.text[name];
@@ -463,7 +464,7 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
   // On a signed copy a person may have completed a blank by hand, so missing facts are theirs to accept; on a copy
   // made here they are simply missing.
   if (missing.length && !(hasSignature && input.acceptMissing)) {
-    throw conflict(`${missing.length === 1 ? 'One item is' : `${missing.length} items are`} still missing: ${missing.slice(0, 6).map((t) => t.label).join(', ')}${missing.length > 6 ? ' and more' : ''}.${hasSignature ? ' If they were completed by hand on the signed copy, say so when finalizing.' : ''}`);
+    throw conflict(`${missing.length === 1 ? 'One item is' : `${count(missing.length, 'item')} are`} still missing: ${missing.slice(0, 6).map((t) => t.label).join(', ')}${missing.length > 6 ? ' and more' : ''}.${hasSignature ? ' If they were completed by hand on the signed copy, say so when finalizing.' : ''}`);
   }
   const made = await fill(await blank(set, form), form, state.values);
   if (made.problems.length) throw conflict(`The form could not be completed: ${made.problems.map((p) => `${p.control}: ${p.message}`).join(' ')}`);

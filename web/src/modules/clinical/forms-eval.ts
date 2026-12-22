@@ -673,7 +673,7 @@ function checkValue(field: FormField, value: unknown, scope: Scope, lang: Lang, 
     }
     case 'file': {
       if (!Array.isArray(value)) return `${label}: attach a file.`;
-      if (v.maxFiles && value.length > v.maxFiles) return `${label}: attach up to ${v.maxFiles} files.`;
+      if (v.maxFiles && value.length > v.maxFiles) return `${label}: attach up to ${v.maxFiles} ${v.maxFiles === 1 ? 'file' : 'files'}.`;
       return null;
     }
     case 'lookup': {

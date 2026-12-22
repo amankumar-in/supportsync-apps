@@ -1,6 +1,6 @@
 // Taking a member's payment, and a receipt once it exists: give it to the member, change it or void it.
 import { MailOutlined, MessageOutlined, PrinterOutlined, StopOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Descriptions, Drawer, Form, Input, InputNumber, Modal, Select, Space, Table, Typography } from 'antd';
+import { Alert, App, Button, Descriptions, Drawer, Form, Input, InputNumber, Modal, Select, Space, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { agencyToday, formatDate, formatDateTime, formatMoney } from '../../lib/format';
@@ -9,6 +9,7 @@ import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform
 import { billingGet, useBilling, useBillingRefresh } from './data';
 import { changeReceipt, giveReceipt, takePayment, voidReceipt, type Account, type Receipt } from './memberData';
 import { errorText, Money, PickTag, ReasonModal, type ReasonRequest } from './shared';
+import { DataTable } from '../../platform/DataTable';
 
 const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
@@ -71,7 +72,7 @@ export function PaymentModal({ open, onClose, memberId, memberName, receipt, onD
       {member && account.data && (lines.length ? (
         <section aria-label="Payment allocation">
           <div className="bl-split-head"><Typography.Text strong>Payment allocation</Typography.Text>{byHand ? <Button type="link" size="small" onClick={() => setByHand(false)}>Oldest charge first</Button> : <Button type="link" size="small" onClick={() => { setSplit(auto); setByHand(true); }}>Allocate manually</Button>}</div>
-          <Table size="small" rowKey="id" pagination={false} dataSource={lines} scroll={{ x: 'max-content' }}
+          <DataTable opens={null} size="small" rowKey="id" pagination={false} dataSource={lines} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Charge', render: (_, l) => <><span className="bl-code">{l.number}</span> {l.code ?? ''}</> },
               { title: 'Date of service', render: (_, l) => formatDate(l.service_date) },

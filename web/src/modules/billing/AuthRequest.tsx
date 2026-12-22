@@ -1,6 +1,6 @@
 // Sending an authorization request to the plan (X12 278) from an authorization record, and the history of requests.
 import { AuditOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Col, Form, Input, InputNumber, Modal, Row, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Col, Form, Input, InputNumber, Modal, Row, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { formatDate, formatDateTime, agencyDay } from '../../lib/format';
@@ -10,6 +10,7 @@ import type { RecordRow } from '../../lib/types';
 import { DateInput } from '../../platform/FieldInput';
 import { billingPost, useBillingRefresh } from './data';
 import { errorText, LoadError } from './shared';
+import { DataTable } from '../../platform/DataTable';
 
 interface Values { units: number; startDate: string; endDate: string; serviceCode?: string; diagnosis?: string; note?: string }
 const DECISION: Record<string, { label: string; color: string }> = { approved: { label: 'Approved', color: 'green' }, partial: { label: 'Partly approved', color: 'orange' }, pended: { label: 'Pended', color: 'gold' }, denied: { label: 'Denied', color: 'red' } };
@@ -75,7 +76,7 @@ export function AuthRequestHistory({ authorization }: { authorization: RecordRow
   return (
     <section className="bl-stack-tight">
       <Typography.Title level={5} className="bl-section-title">Authorization requests (278)</Typography.Title>
-      <Table
+      <DataTable opens={{ run: (r) => setOpen(r) }}
         className="bl-table" size="small" rowKey="id" loading={list.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }}
         columns={[
           { title: 'Date sent', key: 'at', render: (_, r) => formatDateTime(r.sent_at) },

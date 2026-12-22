@@ -1,13 +1,14 @@
 // The agency's library of goal and action templates for care plans (/care-plans/library).
 import { DeleteOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, AutoComplete, Button, Drawer, Dropdown, Empty, Form, Input, InputNumber, Radio, Segmented, Select, Table, Tag, Typography } from 'antd';
+import { App, AutoComplete, Button, Drawer, Dropdown, Empty, Form, Input, InputNumber, Radio, Segmented, Select, Tag, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useMeta } from '../../../lib/meta';
 import { PicklistInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useRefreshClinical } from '../api';
 import { LoadError, PageHead, PickTag, usePickLabel } from '../shared';
 import { FREQUENCIES, queryRows, removeRow, saveRow, type TemplateRow } from './data';
+import { DataTable } from '../../../platform/DataTable';
 
 function TemplateDrawer({ open, template, kind, onClose, onSaved }: { open: boolean; template: TemplateRow | null; kind: 'goal' | 'intervention'; onClose: () => void; onSaved: () => void }) {
   const [form] = Form.useForm();
@@ -131,7 +132,7 @@ export function GoalLibraryPage() {
       </div>
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : (
         <div className="cl-table">
-          <Table<TemplateRow>
+          <DataTable<TemplateRow> opens={{ run: (t) => setEditing({ template: t, kind: t.kind }), when: () => canEdit }}
             rowKey="id" loading={query.isLoading} dataSource={shown} size="middle" scroll={{ x: 720 }} pagination={shown.length > 25 ? { pageSize: 25, showSizeChanger: false } : false}
             locale={{ emptyText: all.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No templates" /> : (
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No templates">
@@ -142,7 +143,7 @@ export function GoalLibraryPage() {
               { title: 'Template', key: 'title', render: (_, t) => <div><Button type="link" className="clp-link" disabled={!canEdit} onClick={() => setEditing({ template: t, kind: t.kind })}>{t.title}</Button><div className="cl-muted cl-small cl-pre">{t.text}</div></div> },
               { title: 'Type', dataIndex: 'kind', width: 100, render: (v: string) => <Tag variant="filled">{v === 'goal' ? 'Goal' : 'Intervention'}</Tag> },
               { title: 'Care domain', dataIndex: 'domain', width: 200, responsive: ['md'], render: (v: string | null) => label('care_domain', v) || <span className="ss-empty">—</span> },
-              { title: 'Details', key: 'with', width: 150, responsive: ['lg'], render: (_, t) => (t.kind === 'goal' ? `${(t.interventions ?? []).length} interventions${t.target_days ? ` · ${t.target_days} days` : ''}` : t.frequency ?? '') },
+              { title: 'Details', key: 'with', width: 150, responsive: ['lg'], render: (_, t) => (t.kind === 'goal' ? `${(t.interventions ?? []).length === 1 ? '1 intervention' : `${(t.interventions ?? []).length} interventions`}${t.target_days ? ` · ${t.target_days === 1 ? '1 day' : `${t.target_days} days`}` : ''}` : t.frequency ?? '') },
               { title: 'Status', dataIndex: 'status', width: 110, render: (v: string) => <PickTag list="active_status" value={v === 'inactive' ? 'inactive' : 'active'} /> },
               ...(canEdit ? [{
                 title: <span className="ss-sr-only">Actions</span>, key: 'actions', width: 170,

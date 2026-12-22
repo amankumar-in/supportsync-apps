@@ -196,7 +196,7 @@ export function DefinitionEditor() {
       const parsed = await readWorkflowFile(file);
       modal.confirm({
         title: 'Replace draft?', okText: 'Replace draft',
-        content: `The file has ${parsed.body.steps.length} steps in ${parsed.body.phases.length} phases. The current draft is replaced. The published version and active cases are unchanged.`,
+        content: `The file has ${parsed.body.steps.length} ${parsed.body.steps.length === 1 ? 'step' : 'steps'} in ${parsed.body.phases.length} ${parsed.body.phases.length === 1 ? 'phase' : 'phases'}. The current draft is replaced. The published version and active cases are unchanged.`,
         onOk: async () => {
           if (!detail.draft) await api(`/api/workflow/definitions/${id}/draft`, { json: {} });
           setSaving((n) => n + 1);

@@ -1,13 +1,14 @@
 // Statements: the run (who is due, who is not and why), the register, and one statement with the ways it can go out.
 import { FileDoneOutlined, MailOutlined, PrinterOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Drawer, Input, InputNumber, Modal, Radio, Select, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Drawer, Input, InputNumber, Modal, Radio, Select, Space, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { formatDate, formatDateTime, formatMoney } from '../../lib/format';
 import { DateInput } from '../../platform/FieldInput';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { HOW_LABEL, type RunResult, type StatementRow, type Statements, type StatementView } from './memberData';
 import { StatementDoc } from './MemberPrintPage';
-import { errorText, Loaded, Money, NothingHere, PickTag, ReasonModal, saveText, type ReasonRequest } from './shared';
+import { count, errorText, Loaded, Money, NothingHere, PickTag, ReasonModal, saveText, type ReasonRequest } from './shared';
+import { DataTable } from '../../platform/DataTable';
 
 export const printUrl = (query: Record<string, string>) => `/billing/member-accounts/print?${new URLSearchParams(query)}`;
 
@@ -48,7 +49,7 @@ export function StatementsTab() {
         {(list) => (list.statements.length ? (
           <>
             {list.can_send && selected.length > 0 && <Space className="ss-gap-bottom"><Typography.Text>{selected.length} selected</Typography.Text><Button icon={<MailOutlined />} loading={busy} onClick={() => void mail()}>Create mail file</Button></Space>}
-            <Table<StatementRow> size="small" rowKey="id" dataSource={list.statements} pagination={list.statements.length > 50 ? { pageSize: 50 } : false} scroll={{ x: 'max-content' }}
+            <DataTable<StatementRow> opens={{ run: (s) => setOpen(s.id) }} size="small" rowKey="id" dataSource={list.statements} pagination={list.statements.length > 50 ? { pageSize: 50 } : false} scroll={{ x: 'max-content' }}
               rowSelection={list.can_send ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), getCheckboxProps: (s) => ({ disabled: s.status === 'cancelled' }) } : undefined}
               columns={[
                 { title: 'Statement', render: (_, s) => <Button type="link" className="bl-link-cell" onClick={() => setOpen(s.id)}><span className="bl-code">{s.number}</span></Button> },
@@ -97,11 +98,11 @@ function RunModal({ open, onClose }: { open: boolean; onClose: () => void }) {
         <Checkbox checked={reasons} onChange={(e) => setReasons(e.target.checked)}>Print the payer’s reason under each service</Checkbox>
         {result && (
           <>
-            <Typography.Text>{result.due.length ? <>Due: <strong>{result.due.length}</strong> member{result.due.length === 1 ? '' : 's'} · {formatMoney(result.total)}</> : 'No statements due'} · Cycle: {result.cycle_days} days · Minimum balance: {formatMoney(result.minimum_balance)}</Typography.Text>
+            <Typography.Text>{result.due.length ? <>Due: <strong>{result.due.length}</strong> member{result.due.length === 1 ? '' : 's'} · {formatMoney(result.total)}</> : 'No statements due'} · Cycle: {count(result.cycle_days, 'day')} · Minimum balance: {formatMoney(result.minimum_balance)}</Typography.Text>
             {result.due.length > 0 && (
-              <Table size="small" rowKey="member_id" dataSource={result.due} pagination={false} scroll={{ x: 'max-content', y: 220 }}
+              <DataTable opens={null} size="small" rowKey="member_id" dataSource={result.due} pagination={false} scroll={{ x: 'max-content', y: 220 }}
                 columns={[
-                  { title: 'Member', dataIndex: 'name' }, { title: 'Balance', align: 'right', render: (_, d) => formatMoney(d.balance) }, { title: 'Oldest charge', render: (_, d) => `${d.oldest_days} days` },
+                  { title: 'Member', dataIndex: 'name' }, { title: 'Balance', align: 'right', render: (_, d) => formatMoney(d.balance) }, { title: 'Oldest charge', render: (_, d) => count(d.oldest_days, 'day') },
                   { title: 'Last statement', render: (_, d) => (d.last_sent ? formatDate(d.last_sent) : 'None') }, { title: 'Mailable', render: (_, d) => (d.mailable ? 'Yes' : <Tag color="orange" variant="filled">No mailing address</Tag>) },
                   { title: '', render: (_, d) => <a href={printUrl({ preview: d.member_id, ...(body.message ? { message: body.message } : {}), ...(reasons ? { reasons: '1' } : {}) })} target="_blank" rel="noreferrer">Preview</a> },
                 ]} />

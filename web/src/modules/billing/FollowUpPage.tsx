@@ -2,9 +2,9 @@
 // the write-offs waiting for a second person, and overpayment cases.
 import { DeleteOutlined, DownloadOutlined, DownOutlined, ReloadOutlined, SaveOutlined, SearchOutlined, StopOutlined, UserSwitchOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Badge, Button, Checkbox, Dropdown, Form, Input, Modal, Segmented, Select, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Badge, Button, Checkbox, Dropdown, Form, Input, Modal, Segmented, Select, Tabs, Tag, Typography } from 'antd';
 import { useCallback, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -15,9 +15,10 @@ import { billingPost, listAll, useAll, useBilling, useBillingRefresh } from './d
 import { ACTIONS, AGE_BANDS, DEADLINES, hasFilters, isOpen, logAction, patchItem, tabOf, TABS, toFilters, type WorklistFilters } from './followUpData';
 import { FollowUpDrawer } from './FollowUpDetail';
 import { OverpaymentsQueue, WriteOffsQueue } from './FollowUpQueues';
-import { AgeTag, BillingPage, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, NothingHere, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
+import { AgeTag, BillingPage, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, NothingHere, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
 import type { Claim, WorkItem } from './types';
 import { RebillModal } from './Rebill';
+import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
 const SORTS: Array<{ value: string; label: string; sort: Sort[] }> = [
   { value: 'deadline', label: 'Deadline (soonest)', sort: [{ field: 'deadline', dir: 'asc' }, { field: 'received_on', dir: 'asc' }] },
@@ -28,6 +29,9 @@ const SORTS: Array<{ value: string; label: string; sort: Sort[] }> = [
 interface ViewState { tab: string; filters: WorklistFilters; sort: string }
 
 function Worklist({ tabKey, onTab, onOpen }: { tabKey: string; onTab: (key: string) => void; onOpen: (id: string) => void }) {
+  const opens: RowOpens<WorkItem> = { run: (row) => onOpen(row.id), to: (row) => paths.followUpItem(row.id) };
+  const rowOpens = useRowOpens<WorkItem>();
+  const card = (r: WorkItem, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
   const { can, meta, picklist } = useMeta();
   const { message, modal } = App.useApp();
   const client = useQueryClient();
@@ -162,7 +166,7 @@ function Worklist({ tabKey, onTab, onOpen }: { tabKey: string; onTab: (key: stri
         <div className="bl-card-list" aria-busy={query.isLoading}>
           {!query.isLoading && !rows.length && <NothingHere text={hasFilters(filters) ? 'No matching items' : 'No items'} />}
           {rows.map((row) => (
-            <div key={row.id} className="bl-card-item">
+            <div key={row.id} {...card(row, 'bl-card-item')}>
               <div className="bl-card-item-head">
                 <span className="bl-row">
                   {(canEdit || can('billing.post')) && <Checkbox aria-label={`Select ${row.number}`} checked={selected.includes(row.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, row.id] : s.filter((id) => id !== row.id)))} />}
@@ -186,14 +190,13 @@ function Worklist({ tabKey, onTab, onOpen }: { tabKey: string; onTab: (key: stri
           )}
         </div>
       ) : (
-        <Table<WorkItem>
+        <DataTable<WorkItem> opens={opens}
           className="bl-table" size="middle" rowKey="id" loading={query.isFetching} dataSource={rows} scroll={{ x: 'max-content' }}
           locale={{ emptyText: <NothingHere text={hasFilters(filters) ? 'No matching items' : 'No items'} /> }}
           rowSelection={canEdit || can('billing.post') ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]) } : undefined}
           pagination={{ current: page, pageSize: 25, total: query.data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true, showTotal: (total) => count(total, 'item') }}
-          onRow={(row) => ({ onDoubleClick: () => onOpen(row.id) })}
           columns={[
-            { title: 'Item', fixed: 'left', render: (_, row) => <Button type="link" className="bl-fu-link" onClick={() => onOpen(row.id)}>{row.number}</Button> },
+            { title: 'Item', fixed: 'left', render: (_, row) => <Link to={paths.followUpItem(row.id)} className="ss-row-link" onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); onOpen(row.id); } }}>{row.number}</Link> },
             { title: 'Type', render: (_, row) => <PickTag list="work_item_type" value={row.type} /> },
             { title: 'Claim and member', render: (_, row) => <div><div>{label(row, 'member_id', 'No member')}</div><span className="bl-hint">{label(row, 'claim_id', '')} · {label(row, 'payer_id', '')}</span></div> },
             { title: 'Payer reason', width: 260, render: (_, row) => reasonCell(row) },

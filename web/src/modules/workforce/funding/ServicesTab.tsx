@@ -2,7 +2,7 @@
 // with a duplicate-funding check on every link: a service paid by a health plan and also counted or charged to a grant is
 // shown for a person to review. The check never changes a claim or a figure.
 import { CheckCircleOutlined, LinkOutlined, ReloadOutlined, WarningFilled } from '@ant-design/icons';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Select, Space, Switch, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../../lib/api';
@@ -11,6 +11,7 @@ import { useMeta } from '../../../lib/meta';
 import { LookupInput, PicklistInput } from '../../../platform/FieldInput';
 import { fundingPaths, fundingPost, useFunding, useFundingRefresh, type GrantService, type GrantSummary } from './data';
 import { ActionModal, errorText, Loaded, Money, NothingHere, PickTag, type ActionRequest } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 interface Linked { allocation: { id: string }; flag: { id: string; level?: string; message?: string; detail?: string } | null }
 
@@ -60,11 +61,11 @@ export function ServicesTab({ grantId, summary, closed }: { grantId: string; sum
         {(data) => {
           const rows = data.services.filter((s) => showRemoved || !s.removed_at);
           return (
-            <Table<GrantService>
+            <DataTable<GrantService> opens={{ to: (s) => (can('service_line.view') ? `/o/service_line/${s.service_line_id}` : null) }}
               size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} rowClassName={(s) => (s.removed_at ? 'wf-fund-removed' : '')}
               locale={{ emptyText: <NothingHere text="No services" /> }}
               columns={[
-                { title: 'Charge', key: 'charge', sorter: (a, b) => String(a.service_number ?? '').localeCompare(String(b.service_number ?? '')), render: (_, s) => (can('service_line.view') ? <Link to={`/o/service_line/${s.service_line_id}`}>{s.service_number ?? 'Charge'}</Link> : (s.service_number ?? '—')) },
+                { title: 'Charge', key: 'charge', sorter: (a, b) => String(a.service_number ?? '').localeCompare(String(b.service_number ?? '')), render: (_, s) => (can('service_line.view') ? <Link to={`/o/service_line/${s.service_line_id}`} className="ss-row-link">{s.service_number ?? 'Charge'}</Link> : (s.service_number ?? '—')) },
                 { title: 'Date of service', dataIndex: 'service_date', sorter: (a, b) => String(a.service_date ?? '').localeCompare(String(b.service_date ?? '')), defaultSortOrder: 'descend', render: (v: string | null) => formatDate(v) || '—' },
                 { title: 'Service code', dataIndex: 'service_code', render: (v: string | null) => v ?? '—' },
                 { title: 'Units', dataIndex: 'units', align: 'right', render: (v: number | null) => v ?? '—' },

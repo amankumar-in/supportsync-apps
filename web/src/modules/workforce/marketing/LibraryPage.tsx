@@ -1,7 +1,7 @@
 // Library: images, text snippets and templates with their rights, consent link and review state.
 // Follows Sprout Social's asset library (approved assets, usage rights, expiry, filter by type and status).
 import { MoreOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, Dropdown, Form, Input, Select, Table, Tag, Upload } from 'antd';
+import { Alert, App, Button, Checkbox, Dropdown, Form, Input, Select, Tag, Upload } from 'antd';
 import type { TableProps } from 'antd';
 import { useMemo, useState } from 'react';
 import { agencyToday, formatDate } from '../../../lib/format';
@@ -11,6 +11,7 @@ import { useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { assetProblems, readBase64, setItemStatus, uploadAssetFile, useMarketingAccess, useMarketingRefresh } from './data';
 import { AssetImage, count, errorText, ExpiryTag, FieldsModal, FilterFold, Loaded, MarketingFrame, NoAccess, NothingHere, PickTag, usePhone } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 const ASSET_FIELDS = ['name', 'kind', 'content_type', 'audience', 'language', 'body', 'alt_text', 'right_to_use_confirmed', 'is_stock_photo', 'license_note', 'shows_real_person', 'consent_id', 'ai_generated', 'machine_translated', 'last_reviewed_on', 'compliance_notes'];
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -138,7 +139,7 @@ export function LibraryPage() {
       </div>
       <Loaded query={query} rows={6}>
         {() => (
-          <Table<RecordRow> className="wf-mkt-table" size="middle" rowKey="id" dataSource={rows} columns={phone ? phoneColumns : columns} showHeader={!phone} scroll={phone ? undefined : { x: 1100 }}
+          <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => access.editAsset }} className="wf-mkt-table" size="middle" rowKey="id" dataSource={rows} columns={phone ? phoneColumns : columns} showHeader={!phone} scroll={phone ? undefined : { x: 1100 }}
             pagination={{ pageSize: 20, hideOnSinglePage: true, showSizeChanger: false, showTotal: (t) => count(t, 'item') }}
             locale={{ emptyText: <NothingHere text={filters.q || filters.kind || filters.status || filters.audience || filters.usable ? 'No items' : 'No items'} /> }} />
         )}

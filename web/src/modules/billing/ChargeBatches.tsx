@@ -2,7 +2,7 @@
 // count and total from the day's work (encounter forms, the day's log) and the batch shows any difference.
 // Follows AdvancedMD's charge batches: a batch per user and date with control totals reconciled before it is closed.
 import { CheckOutlined, ReloadOutlined, UndoOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Segmented, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Segmented, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
@@ -11,6 +11,7 @@ import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { billingPost, useBillingRefresh } from './data';
 import { count, errorText, label, LoadError, Money, NothingHere, paths, PickTag, ReasonModal, usePhone, type ReasonRequest } from './shared';
+import { DataTable } from '../../platform/DataTable';
 
 type Who = 'mine' | 'everyone';
 type State = 'open' | 'closed' | 'all';
@@ -46,7 +47,7 @@ export function ChargeBatches() {
         <Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => void list.refetch()} />
       </div>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} /> : (
-        <Table
+        <DataTable opens={{ to: (b) => `${paths.charges}?show=all&batch=${b.id}` }}
           className="bl-table" size="middle" rowKey="id" loading={list.isLoading} dataSource={rows} scroll={{ x: 'max-content' }}
           locale={{ emptyText: <NothingHere text={state === 'open' ? 'No open charge batches' : 'No charge batches'} /> }}
           pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'batch', 'batches') }}
@@ -59,7 +60,7 @@ export function ChargeBatches() {
             { title: 'Total', key: 't', align: 'right', render: (_, b) => <Money value={b.charge_total} /> },
             ...(phone ? [] : [
               { title: 'Control total', key: 'ctl', align: 'right' as const, render: (_: unknown, b: RecordRow) => (b.control_count === null || b.control_count === undefined ? <span className="ss-empty">—</span> : <span>{Number(b.control_count)} · <Money value={b.control_total} /></span>) },
-              { title: 'Difference', key: 'diff', render: (_: unknown, b: RecordRow) => { const d = difference(b); if (!d) return <span className="ss-empty">—</span>; return d.count === 0 && Math.abs(d.total) < 0.005 ? <Tag color="green" variant="filled">Matches</Tag> : <Tag color="orange" variant="filled">{d.count ? `${d.count > 0 ? '+' : ''}${d.count} charges ` : ''}{Math.abs(d.total) >= 0.005 ? `${d.total > 0 ? '+' : '−'}$${Math.abs(d.total).toFixed(2)}` : ''}</Tag>; } },
+              { title: 'Difference', key: 'diff', render: (_: unknown, b: RecordRow) => { const d = difference(b); if (!d) return <span className="ss-empty">—</span>; return d.count === 0 && Math.abs(d.total) < 0.005 ? <Tag color="green" variant="filled">Matches</Tag> : <Tag color="orange" variant="filled">{d.count ? `${d.count > 0 ? '+' : ''}${d.count} ${Math.abs(d.count) === 1 ? 'charge' : 'charges'} ` : ''}{Math.abs(d.total) >= 0.005 ? `${d.total > 0 ? '+' : '−'}$${Math.abs(d.total).toFixed(2)}` : ''}</Tag>; } },
               { title: 'Closed', key: 'cl', render: (_: unknown, b: RecordRow) => (b.closed_at ? <span className="bl-hint">{formatDateTime(b.closed_at)} · {label(b, 'closed_by', '')}</span> : <span className="ss-empty">—</span>) },
             ]),
             ...(canEnter ? [{ title: '', key: 'a', render: (_: unknown, b: RecordRow) => (b.status === 'open'
@@ -102,7 +103,7 @@ function CloseModal({ batch, onClose }: { batch: RecordRow | null; onClose: () =
             <Form.Item name="controlCount" label="Control count" rules={[{ required: true, message: 'Control count is required.' }]}><InputNumber min={0} max={10000} /></Form.Item>
             <Form.Item name="controlTotal" label="Control total" rules={[{ required: true, message: 'Control total is required.' }]}><InputNumber min={0} step={0.01} prefix="$" /></Form.Item>
           </Space>
-          {known && (matches ? <Alert type="success" showIcon title="Matches entered charges" /> : <Alert type="warning" showIcon title={`Difference: ${entered.count - Number(c)} charges and $${(entered.total - Number(t)).toFixed(2)}`} description="Enter a reason to close with a difference." />)}
+          {known && (matches ? <Alert type="success" showIcon title="Matches entered charges" /> : <Alert type="warning" showIcon title={`Difference: ${count(entered.count - Number(c), 'charge')} and $${(entered.total - Number(t)).toFixed(2)}`} description="Enter a reason to close with a difference." />)}
           {known && !matches && <Form.Item name="note" label="Reason for difference" rules={[{ required: true, whitespace: true, message: 'Reason for difference is required.' }]}><Input.TextArea rows={2} maxLength={2000} /></Form.Item>}
         </Form>
       </div>

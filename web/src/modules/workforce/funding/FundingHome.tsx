@@ -2,7 +2,7 @@
 // and the Blackbaud Grantmaking grantee dashboard (award, payments, reports due): one table of grants with burn rate
 // against the time elapsed, the next deliverable and open duplicate-funding flags, and the deliverables due next.
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { Button, Input, Progress, Select, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Button, Input, Progress, Select, Space, Statistic, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -10,6 +10,7 @@ import { useMeta } from '../../../lib/meta';
 import { RecordForm } from '../../../platform/RecordForm';
 import { fundingPaths, useFunding, type Overview, type OverviewGrant } from './data';
 import { DeadlineTag, elapsedPercent, FundingFrame, Loaded, Money, NoAccess, NothingHere, pct, PickTag, usePhone } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 /** Spent as a share of the award (the budget when no award amount is typed), against the share of the period that has passed. */
 export function pace(g: Pick<OverviewGrant, 'award_amount' | 'actual' | 'percent_used' | 'period_start' | 'period_end' | 'status'>, today: string) {
@@ -59,11 +60,11 @@ export function FundingHome() {
                 <Select allowClear className="wf-fund-filter" placeholder="Funder" aria-label="Funder" value={funder} onChange={setFunder} showSearch={{ optionFilterProp: 'label' }} options={funders.map(([value, label]) => ({ value, label }))} />
                 {(status || funder || search) && <Button type="link" onClick={() => { setStatus(undefined); setFunder(undefined); setSearch(''); }}>Clear filters</Button>}
               </div>
-              <Table<OverviewGrant>
+              <DataTable<OverviewGrant> opens={{ to: (g) => fundingPaths.grant(g.id) }}
                 size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} rowClassName="wf-fund-row"
                 locale={{ emptyText: <NothingHere text={data.grants.length ? 'No grants' : 'No grants'}>{data.can.create && !data.grants.length && <Button type="primary" onClick={() => setAdding(true)}>New grant</Button>}</NothingHere> }}
                 columns={[
-                  { title: 'Grant', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, g) => <div className="wf-fund-grant"><Link to={fundingPaths.grant(g.id)}>{g.name}</Link>{g.number && <Typography.Text type="secondary"> {g.number}</Typography.Text>}</div>, fixed: phone ? undefined : 'left' },
+                  { title: 'Grant', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, g) => <div className="wf-fund-grant"><Link to={fundingPaths.grant(g.id)} className="ss-row-link">{g.name}</Link>{g.number && <Typography.Text type="secondary"> {g.number}</Typography.Text>}</div>, fixed: phone ? undefined : 'left' },
                   { title: 'Funder', key: 'funder', sorter: (a, b) => (a.funder_name ?? '').localeCompare(b.funder_name ?? ''), render: (_, g) => g.funder_name ?? '—' },
                   { title: 'Status', key: 'status', render: (_, g) => <PickTag list="grant_status" value={g.status} />, sorter: (a, b) => a.status.localeCompare(b.status) },
                   { title: 'Period', key: 'period', sorter: (a, b) => String(a.period_end ?? '').localeCompare(String(b.period_end ?? '')), render: (_, g) => <span className="ss-nowrap">{formatDate(g.period_start)} – {formatDate(g.period_end)}</span> },
@@ -94,14 +95,13 @@ export function FundingHome() {
                       : <span className="ss-empty">None</span>),
                   },
                 ]}
-                onRow={(g) => ({ onDoubleClick: () => navigate(fundingPaths.grant(g.id)) })}
               />
               <Typography.Title level={5} className="wf-fund-section-title">Upcoming deliverables</Typography.Title>
-              <Table
+              <DataTable opens={{ to: (d) => fundingPaths.grantTab(d.grant_id, 'deliverables') }}
                 size="small" rowKey="id" dataSource={data.upcoming} pagination={false} scroll={{ x: 'max-content' }}
                 locale={{ emptyText: <NothingHere text="No open deliverables" /> }}
                 columns={[
-                  { title: 'Deliverable', key: 'title', render: (_, d) => <Link to={fundingPaths.grantTab(d.grant_id, 'deliverables')}>{d.title}</Link> },
+                  { title: 'Deliverable', key: 'title', render: (_, d) => <Link to={fundingPaths.grantTab(d.grant_id, 'deliverables')} className="ss-row-link">{d.title}</Link> },
                   { title: 'Grant', key: 'grant', render: (_, d) => <Link to={fundingPaths.grant(d.grant_id)}>{d.grant_name}</Link> },
                   { title: 'Type', key: 'type', render: (_, d) => <PickTag list="grant_duty_type" value={d.type} /> },
                   { title: 'Owner', key: 'owner', render: (_, d) => d.assignee_name ?? <Tag variant="filled">Unassigned</Tag> },

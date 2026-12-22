@@ -32,7 +32,7 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
   const ctxFor = async (agencyId: string, userId: string): Promise<Ctx> => {
     const [row] = await db.query<Record<string, unknown>>(
       `select m.id as m_id, m.role_id, m.team_id, m.credentials, m.preferences, r.key, r.name as r_name, r.record_access, r.permissions, u.name, u.email, row_to_json(a) as agency
-         from membership m join role r on r.id = m.role_id join agency a on a.id = m.agency_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [agencyId, userId]);
+         from staff_account m join role r on r.id = m.role_id join agency a on a.id = m.agency_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [agencyId, userId]);
     const permissions = new Set(row!.permissions as string[]);
     return {
       user: { id: userId, name: String(row!.name), email: String(row!.email) }, agency: row!.agency as Ctx['agency'],

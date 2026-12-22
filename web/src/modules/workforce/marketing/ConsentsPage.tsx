@@ -1,7 +1,7 @@
 // Story and photo consents: each authorization with its status, permitted use and expiry.
 // Follows a consent register in Hootsuite and Sprout Social's asset rights tracking: status, expiry, and what the consent covers.
 import { MoreOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Dropdown, Input, Select, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Dropdown, Input, Select, Tag, Typography } from 'antd';
 import type { TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -12,6 +12,7 @@ import { useRecords } from '../../../lib/records';
 import type { Filter, RecordRow } from '../../../lib/types';
 import { getConsentUses, mkt, revokeConsent, useMarketingAccess, useMarketingRefresh, type ConsentUses } from './data';
 import { ActionDialog, ChannelTags, count, dateState, errorText, ExpiryTag, FieldsModal, FilterFold, Loaded, MarketingFrame, NoAccess, NothingHere, PickTag, usePhone, usePickLabel, type ActionRequest } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 const CONSENT_FIELDS = ['kind', 'request_reference', 'staff_user_id', 'scope', 'signed_on', 'expires_on', 'authorization_document', 'name_may_be_used', 'photo_may_be_used', 'notes'];
 const PAGE_SIZE = 25;
@@ -109,7 +110,7 @@ export function ConsentsPage() {
       </div>
       <Loaded query={query} rows={6}>
         {(data) => (
-          <Table<RecordRow> className="wf-mkt-table" size="middle" rowKey="id" dataSource={data.records} columns={columns} showHeader={!phone} scroll={phone ? undefined : { x: 960 }}
+          <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: (r) => access.editConsent && r.status !== 'revoked' }} className="wf-mkt-table" size="middle" rowKey="id" dataSource={data.records} columns={columns} showHeader={!phone} scroll={phone ? undefined : { x: 960 }}
             onChange={(p, _f, s) => { const one = Array.isArray(s) ? s[0] : s; if (one?.order && one.field) setSort({ field: String(one.field), dir: one.order === 'ascend' ? 'asc' : 'desc' }); else setSort({ field: 'expires_on', dir: 'asc' }); setPage(p.current ?? 1); }}
             pagination={{ current: page, pageSize: PAGE_SIZE, total: data.total, showSizeChanger: false, hideOnSinglePage: true, showTotal: (t) => count(t, 'consent') }}
             locale={{ emptyText: <NothingHere text={q || status || kind || expiry ? 'No consents' : 'No consents'} /> }} />

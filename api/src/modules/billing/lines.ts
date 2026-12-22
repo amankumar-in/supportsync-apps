@@ -1,6 +1,7 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { now } from '../../lib/clock.js';
@@ -569,7 +570,7 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   }
   const checked = await recheckLine(ctx, line.id);
   if (unitResult && !unitResult.needsMinutes && note.units !== null && note.units !== undefined && Number(note.units) !== unitResult.units) {
-    await logBilling(ctx, `Note ${note.number} says ${note.units} units; the contract’s unit rule gives ${unitResult.units}. The charge uses ${unitResult.units}.`, 'service_line', line.id);
+    await logBilling(ctx, `Note ${note.number} says ${count(note.units, 'unit')}; the contract’s unit rule gives ${unitResult.units}. The charge uses ${unitResult.units}.`, 'service_line', line.id);
   }
   return { created: true, line: checked };
 }
@@ -672,7 +673,7 @@ export async function closeChargeBatch(ctx: Ctx, batchId: string, input: { contr
   const batch = await recountChargeBatch(ctx, batchId);
   if (batch.status !== 'open') throw badRequest('This batch is already closed.');
   const matches = n(batch.charge_count) === input.controlCount && Math.abs(n(batch.charge_total) - input.controlTotal) < 0.005;
-  if (!matches && !(input.note ?? '').trim()) throw badRequest(`The batch has ${batch.charge_count} charges for $${n(batch.charge_total).toFixed(2)}, which does not match ${input.controlCount} for $${input.controlTotal.toFixed(2)}. Find the difference, or say why in a note to close it anyway.`);
+  if (!matches && !(input.note ?? '').trim()) throw badRequest(`The batch has ${count(batch.charge_count, 'charge')} for $${n(batch.charge_total).toFixed(2)}, which does not match ${input.controlCount} for $${input.controlTotal.toFixed(2)}. Find the difference, or say why in a note to close it anyway.`);
   const saved = await update(ctx, 'charge_batch', batchId, { status: 'closed', control_count: input.controlCount, control_total: round2(input.controlTotal), closed_by: ctx.user.id, closed_at: now().toISOString(), ...(input.note ? { note: input.note.slice(0, 2000) } : {}) }, matches ? 'Closed: matches the day’s work' : `Closed with a difference: ${input.note}`);
   return { batch: saved, matches };
 }

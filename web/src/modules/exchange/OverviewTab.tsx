@@ -1,12 +1,13 @@
 // Where things stand: work queues with their counts, expected files as one status table (screen-precedents.md,
 // Health plan files: a clearinghouse-style file log with overdue as a row status), and the last files.
-import { Alert, Button, Empty, Segmented, Skeleton, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Empty, Segmented, Skeleton, Tag, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useOverview } from './data';
 import { DIRECTION, errorText, period, plural, ProfileTag, StatusTag } from './shared';
 import type { CalendarItem, FileRow } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 type Go = (params: Record<string, string | null>) => void;
 const STATE: Record<CalendarItem['state'], { label: string; color: string }> = {
@@ -58,7 +59,7 @@ function Calendar({ items, today, go }: { items: CalendarItem[]; today: string; 
         <Typography.Title level={5}>Expected files</Typography.Title>
         <Segmented value={show} onChange={(v) => setShow(v as typeof show)} options={[{ value: 'open', label: `Open ${items.filter(isOpen).length}` }, { value: 'overdue', label: `Overdue ${overdue}` }, { value: 'all', label: 'All (90 days)' }]} aria-label="Show" />
       </div>
-      <Table<CalendarItem>
+      <DataTable<CalendarItem> opens={{ run: act, when: (i) => Boolean(i.file) }}
         rowKey="key" size="small" pagination={false} dataSource={shown} scroll={{ x: 820 }}
         rowClassName={(item) => (item.state === 'overdue' ? 'exch-row-late' : '')}
         locale={{ emptyText: !items.length ? 'No expected files' : show === 'overdue' ? 'No overdue files' : 'No open files' }}
@@ -93,12 +94,11 @@ export function OverviewTab({ go }: { go: Go }) {
       <Calendar items={o.calendar} today={o.today} go={go} />
       <section aria-label="Last files">
         <div className="exch-card-head"><Typography.Title level={5}>Recent files</Typography.Title><Button type="link" onClick={() => go({ tab: 'log', file: null })}>View file log</Button></div>
-        <Table<FileRow>
+        <DataTable<FileRow> opens={{ run: (r) => go({ tab: r.kind === 'CUSTOM' ? 'log' : r.direction === 'inbound' ? 'receive' : 'send', file: r.id }), to: (r) => `/exchange?tab=${r.kind === 'CUSTOM' ? 'log' : r.direction === 'inbound' ? 'receive' : 'send'}&file=${r.id}` }}
           rowKey="id" size="small" pagination={false} dataSource={o.recent} scroll={{ x: 760 }}
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No files" /> }}
-          onRow={(record) => ({ onClick: () => go({ tab: record.kind === 'CUSTOM' ? 'log' : record.direction === 'inbound' ? 'receive' : 'send', file: record.id }), className: 'ss-clickable-row' })}
           columns={[
-            { title: 'File', dataIndex: 'number', width: 110, render: (v: string, r) => <Button type="link" size="small" onClick={(e) => { e.stopPropagation(); go({ tab: r.kind === 'CUSTOM' ? 'log' : r.direction === 'inbound' ? 'receive' : 'send', file: r.id }); }}>{v}</Button> },
+            { title: 'File', dataIndex: 'number', width: 110, render: (v: string, r) => <Button type="link" size="small" onClick={() => { go({ tab: r.kind === 'CUSTOM' ? 'log' : r.direction === 'inbound' ? 'receive' : 'send', file: r.id }); }}>{v}</Button> },
             { title: 'Kind', dataIndex: 'kind', render: (v: string, r) => <>{v === 'CUSTOM' ? 'Other file' : v} <span className="exch-muted">{DIRECTION[r.direction]}</span></> },
             { title: 'Plan', dataIndex: 'payer_name', render: (v: string | null, r) => <>{v ?? ''} {r.profile_status === 'not_confirmed' && <ProfileTag status="not_confirmed" />}</> },
             { title: 'Status', dataIndex: 'status', render: (v: string) => <StatusTag status={v} /> },

@@ -1,5 +1,6 @@
 // What the calendar screens ask for: a range of events for many calendars at once, the day agenda,
 // search, a member's appointments, free/busy, find-a-time, next available, trash and work lists.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -15,7 +16,7 @@ const MAX_RANGE_DAYS = 400;
 export function parseRange(from: unknown, to: unknown, maxDays = MAX_RANGE_DAYS): { from: Date; to: Date } {
   const a = new Date(String(from)); const b = new Date(String(to));
   if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || b <= a) throw badRequest('Choose a start and an end for the date range.');
-  if (b.getTime() - a.getTime() > maxDays * 86_400_000) throw badRequest(`Choose a range of ${maxDays} days or less.`);
+  if (b.getTime() - a.getTime() > maxDays * 86_400_000) throw badRequest(`Choose a range of ${count(maxDays, 'day')} or less.`);
   return { from: a, to: b };
 }
 

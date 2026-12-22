@@ -1,6 +1,6 @@
 // Supervision session notes: write, sign (supervisor), acknowledge (staff member), and each person's log with hours counted.
 import { CheckOutlined, DeleteOutlined, EditOutlined, PlusOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, DatePicker, Drawer, Form, Input, InputNumber, Select, Switch, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, DatePicker, Drawer, Form, Input, InputNumber, Select, Switch, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -12,6 +12,7 @@ import type { RecordRow } from '../../../lib/types';
 import { DateInput, LookupInput, PicklistInput, TimeInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useClinical, useRefreshClinical } from '../api';
 import { Blank, Facts, Loadable, LoadError, MemberLink, PickTag, StatLine } from '../shared';
+import { DataTable } from '../../../platform/DataTable';
 
 interface CaseDiscussed { member_id?: string | null; member_name?: string | null; discussed?: string; decided?: string }
 interface ActionItem { what?: string; who?: string | null; due?: string | null; done?: boolean }
@@ -221,7 +222,7 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
         {(data) => (
           <>
             <StatLine items={[{ label: data.sessions.length === 1 ? 'session' : 'sessions', value: data.sessions.length }, { label: 'signed', value: data.signedSessions }, { label: 'hours counted', value: data.hoursCounted }]} />
-            <div className="cl-table"><Table rowKey="id" size="small" columns={columns} dataSource={data.sessions} pagination={data.sessions.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No supervision sessions</Blank> }} /></div>
+            <div className="cl-table"><DataTable opens={onOpen ? { run: (s) => onOpen(s.id) } : null} rowKey="id" size="small" columns={columns} dataSource={data.sessions} pagination={data.sessions.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No supervision sessions</Blank> }} /></div>
           </>
         )}
       </Loadable>
@@ -269,7 +270,7 @@ export function Sessions() {
       {person && (supervisor || person === meta.user.id) && <Card size="small" title={`Supervision log: ${personName(person)}`} className="cl-card"><PersonLog userId={person} onOpen={setOpenId} /></Card>}
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} /> : (
         <div className="cl-table">
-          <Table<RecordRow>
+          <DataTable<RecordRow> opens={{ run: (r) => setOpenId(r.id) }}
             rowKey="id" size="middle" loading={list.isLoading} columns={columns} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }}
             pagination={(list.data?.total ?? 0) > 25 ? { current: page, pageSize: 25, total: list.data?.total, onChange: setPage, showSizeChanger: false } : false}
             locale={{ emptyText: <Blank>No supervision sessions</Blank> }}

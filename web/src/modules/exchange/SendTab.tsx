@@ -1,7 +1,7 @@
 // Preparing a file for a plan: choose the file and period, fix what would fail, review the rows,
 // get approval, make the file, send it once, and record the plan's confirmation.
 import { CheckCircleFilled, DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, DatePicker, Empty, Form, Input, Modal, Radio, Result, Select, Skeleton, Statistic, Steps, Table, Tag, Timeline, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, DatePicker, Empty, Form, Input, Modal, Radio, Result, Select, Skeleton, Statistic, Steps, Tag, Timeline, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -12,6 +12,7 @@ import { RowsTable } from './ReceiveTab';
 import { bytes, errorText, fixLink, NotConfirmed, period, plural, ProblemIcon, Sha, StatusTag } from './shared';
 import type { ColumnInfo, DataRow, FileRow, FileView, Options, Schemas } from './types';
 import { BillingCompare } from './BillingCompare';
+import { DataTable } from '../../platform/DataTable';
 
 type Go = (params: Record<string, string | null>) => void;
 const STEP_OF: Record<string, number> = { draft: 1, awaiting_approval: 2, approved: 3, generated: 4, sent: 5, acknowledged: 5, replaced: 5, cancelled: 1 };
@@ -63,7 +64,7 @@ function InProgress({ go }: { go: Go }) {
   return (
     <section aria-label="Files in progress">
       <Typography.Title level={5} className="exch-section-title">In progress</Typography.Title>
-      <Table<FileRow>
+      <DataTable<FileRow> opens={{ run: (r) => go({ file: r.id }), to: (r) => `/exchange?tab=send&file=${r.id}` }}
         rowKey="id" size="small" pagination={false} dataSource={open} scroll={{ x: 640 }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No files in progress" /> }}
         columns={[
@@ -185,7 +186,7 @@ function ReviewRows({ fileId, editable, schemas, onChanged }: { fileId: string; 
   const columns = rows.data?.columns ?? [];
   return (
     <div>
-      <Table<DataRow>
+      <DataTable<DataRow> opens={null}
         rowKey="id" size="small" loading={rows.isFetching} dataSource={rows.data?.rows ?? []} scroll={{ x: 560 }}
         pagination={{ current: page, pageSize: 10, total: rows.data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true, showTotal: (t) => plural(t, 'row') }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No records for this period" /> }}

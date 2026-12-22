@@ -1,3 +1,4 @@
+import { count } from '../lib/words.js';
 import { now } from '../lib/clock.js';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
@@ -67,7 +68,7 @@ export const auth = betterAuth({
       if (!userId) return;
       const rows = await query<{ settings: Record<string, unknown> | null }>(`select a.settings from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active'`, [userId]);
       const min = Math.max(12, ...rows.map((r) => policyOf({ settings: r.settings }).minPasswordLength));
-      if (body.newPassword.length < min) throw new APIError('BAD_REQUEST', { message: `Your agency requires passwords of at least ${min} characters.` });
+      if (body.newPassword.length < min) throw new APIError('BAD_REQUEST', { message: `Your agency requires passwords of at least ${count(min, 'character')}.` });
     }),
     after: createAuthMiddleware(async (ctx) => {
       if (!['/sign-in/email', '/two-factor/verify-totp', '/two-factor/verify-backup-code'].includes(ctx.path)) return;

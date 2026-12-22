@@ -1,9 +1,10 @@
 // The checks a whole claim must pass before a person can approve it. Errors block approval;
 // warnings must be read and accepted. Each message says what is wrong and where to fix it.
+import { count } from '../../lib/words.js';
 import type { ClaimDoc } from './edi837.js';
 import { PLACE_OF_SERVICE } from './data/pos.js';
 
-export interface ScrubIssue { code: string; message: string; field?: string; line?: number }
+export interface ScrubIssue { code: string; message: string; field?: string; line?: number; /** The staff member a warning is about, so the screen can open their credentials. */ staff_user_id?: string }
 export interface ScrubResult { passed: boolean; errors: ScrubIssue[]; warnings: ScrubIssue[]; checked_at?: string }
 
 export interface ScrubFacts {
@@ -16,7 +17,7 @@ export interface ScrubFacts {
   /** Charges on the claim that are still held, by charge number. */
   heldLines: string[];
   /** Warnings carried up from the charges. */
-  lineWarnings: Array<{ line: string; message: string }>;
+  lineWarnings: Array<{ line: string; message: string; staff_user_id?: string }>;
   filing: { state: string; message: string };
   today: string;
   /** Another claim that is not voided or replaced already bills one of these charges. */
@@ -66,7 +67,7 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
   if (!f.payerActive) warn('payer_inactive', 'The payer is marked inactive.', 'payer');
 
   if (!doc.lines.length) err('no_lines', 'The claim has no charges.');
-  if (doc.lines.length > f.maxLines) err('too_many_lines', `The claim has ${doc.lines.length} charges; the most allowed is ${f.maxLines}. Split it into more than one claim.`);
+  if (doc.lines.length > f.maxLines) err('too_many_lines', `The claim has ${count(doc.lines.length, 'charge')}; the most allowed is ${f.maxLines}. Split it into more than one claim.`);
   if (!doc.diagnoses.length) err('no_diagnosis', 'The claim needs at least one diagnosis code.', 'diagnosis_codes');
   if (doc.diagnoses.length > 12) err('too_many_diagnoses', 'A claim holds at most 12 diagnosis codes.', 'diagnosis_codes');
   for (const d of doc.diagnoses) if (!icd10.test(d)) err('diagnosis_format', `${d} is not a valid ICD-10 code.`, 'diagnosis_codes');
@@ -107,7 +108,7 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
   }
 
   for (const number of f.heldLines) err('line_held', `Charge ${number} is on hold. Resolve the hold or take it off the claim.`);
-  for (const w of f.lineWarnings) warn('line_warning', `Charge ${w.line}: ${w.message}`);
+  for (const w of f.lineWarnings) warnings.push({ code: 'line_warning', message: `Charge ${w.line}: ${w.message}`, ...(w.staff_user_id ? { staff_user_id: w.staff_user_id } : {}) });
   if (f.duplicateOf) err('duplicate_claim', `Claim ${f.duplicateOf} already bills one of these charges.`);
   if (!f.termsConfirmed) err('terms_not_confirmed', 'The contract terms have not been confirmed against the signed contract. Confirm them in Billing setup before this claim can be approved.', 'contract');
   if (f.filing.state === 'past' && !doc.delayReason) err('past_timely_filing', `${f.filing.message} Add a delay reason code if the payer accepts one.`, 'delay_reason');

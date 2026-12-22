@@ -1,6 +1,7 @@
 // Billing and revenue cycle: charges, checks and holds, claims, files to and from payers,
 // remittances and posting, corrections, write-offs and reports. The contract for these routes is
 // written up in docs/api/billing.md.
+import { count } from '../lib/words.js';
 import * as pay from '../modules/billing/processor.js';
 import * as stm from '../modules/billing/statements.js';
 import * as mb from '../modules/billing/member-billing.js';
@@ -650,7 +651,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'billing.submit');
     const batch = await get(ctx, 'billing_batch', params(request));
     if (!batch.file_content) throw badRequest('This batch has no file.');
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'billing_batch', recordId: batch.id, recordLabel: String(batch.number), summary: `Downloaded claim file ${batch.file_name} (${batch.claim_count} claims; contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'billing_batch', recordId: batch.id, recordLabel: String(batch.number), summary: `Downloaded claim file ${batch.file_name} (${count(batch.claim_count, 'claim')}; contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', `attachment; filename="${batch.file_name}"`).header('X-File-SHA256', String(batch.file_sha256)).send(batch.file_content);
   });
 

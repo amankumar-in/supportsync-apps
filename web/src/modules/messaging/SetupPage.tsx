@@ -2,7 +2,7 @@
 // agency's sending rules, team inboxes with their reply targets, who gets new conversations, and opt-outs.
 import { CheckCircleFilled, CopyOutlined, DeleteOutlined, ExclamationCircleFilled, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Descriptions, Drawer, Empty, Form, Input, InputNumber, List, Popconfirm, Result, Select, Space, Switch, Table, Tabs, Tag, TimePicker, Typography } from 'antd';
+import { Alert, App, Button, Card, Descriptions, Drawer, Empty, Form, Input, InputNumber, List, Popconfirm, Result, Select, Space, Switch, Tabs, Tag, TimePicker, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -12,6 +12,7 @@ import { useMeta } from '../../lib/meta';
 import { useDeleteRecord, useSaveRecord } from '../../lib/records';
 import { PicklistInput, UserInput } from '../../platform/FieldInput';
 import { type Connection, errorText, type Queue, type Settings, useBootstrap, useRefreshMessaging } from './data';
+import { DataTable } from '../../platform/DataTable';
 import '../../styles/messaging.css';
 
 interface SettingsData {
@@ -135,7 +136,7 @@ function Queues() {
   };
   return (
     <Card title="Team inboxes" extra={can('message_queue.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>New team inbox</Button>}>
-      <Table<Queue> rowKey="id" size="small" pagination={false} dataSource={boot?.queues ?? []} loading={!boot} scroll={{ x: 'max-content' }} columns={[
+      <DataTable<Queue> opens={{ run: (row) => open(row), when: () => canEdit }} rowKey="id" size="small" pagination={false} dataSource={boot?.queues ?? []} loading={!boot} scroll={{ x: 'max-content' }} columns={[
         { title: 'Name', dataIndex: 'name', render: (v: string, row) => <Space>{canEdit ? <Button type="link" className="msg-cell-link" onClick={() => open(row)}>{v}</Button> : v}{row.is_default ? <Tag>Default</Tag> : null}{row.active === false ? <Tag>Not in use</Tag> : null}</Space> },
         { title: 'Members', dataIndex: 'member_ids', render: (v: string[] | null) => (v?.length ? v.map((u) => personName(u)).join(', ') : <span className="msg-quiet">None</span>) },
         { title: 'Assignment', dataIndex: 'assignment_method', render: (v: string | null) => (v === 'round_robin' ? 'Round robin' : v === 'least_busy' ? 'Least busy' : 'Manual') },
@@ -222,7 +223,7 @@ function OptOuts({ data }: { data: SettingsData }) {
   return (
     <Card title="Opt-outs">
       <Typography.Paragraph type="secondary">A STOP reply ends texts to that number, and to anyone who shares it, until a START reply.</Typography.Paragraph>
-      <Table size="small" rowKey={(r) => `${r.channel}:${r.address}`} dataSource={data.optOuts} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No opt-outs" /> }} columns={[
+      <DataTable opens={null} size="small" rowKey={(r) => `${r.channel}:${r.address}`} dataSource={data.optOuts} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No opt-outs" /> }} columns={[
         { title: 'Contact used', dataIndex: 'address', render: (v: string, row) => (row.channel === 'sms' ? formatPhone(v) : v) },
         { title: 'Channel', dataIndex: 'channel', render: (v: string) => (v === 'sms' ? 'Texts' : 'Email') },
         { title: 'Date and time', dataIndex: 'opted_out_at', render: (v: string) => formatDateTime(v) },

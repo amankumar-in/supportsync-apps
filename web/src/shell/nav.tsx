@@ -15,7 +15,7 @@ export const GROUPS: Array<{ key: string; label: string; icon: ReactNode }> = [
   { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined /> },
   { key: 'exchange', label: 'Plan data files', icon: <Icons.SwapOutlined /> },
   { key: 'compliance', label: 'Compliance', icon: <Icons.SafetyOutlined /> },
-  { key: 'workforce', label: 'Workforce', icon: <Icons.IdcardOutlined /> },
+  { key: 'workforce', label: 'Staff', icon: <Icons.IdcardOutlined /> },
   { key: 'reports', label: 'Reports', icon: <Icons.BarChartOutlined /> },
   { key: 'setup', label: 'Setup', icon: <Icons.SettingOutlined /> },
 ];

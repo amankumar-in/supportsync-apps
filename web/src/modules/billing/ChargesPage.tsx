@@ -1,6 +1,6 @@
 // Charges: the charge review queue. Ready, held, reported-only and the rest, with filters, bulk actions and claim building.
 import { DownloadOutlined, FileAddOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, StopOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, Checkbox, DatePicker, Input, Modal, Select, Space, Table, Tabs, Tooltip, Typography } from 'antd';
+import { Alert, App, Badge, Button, Checkbox, DatePicker, Input, Modal, Select, Space, Tabs, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -16,6 +16,7 @@ import { billingPost, listAll, useAll, useBillingRefresh, useQueue, useSettings 
 import { BillingPage, codeText, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, FilterFold, NothingHere, paths, PickTag, ReasonModal, saveCsv, usePhone, usePickLabel, type ReasonRequest } from './shared';
 import type { RecordRow } from '../../lib/types';
 import type { Charge } from './types';
+import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
 type Show = 'ready' | 'held' | 'encounter_only' | 'deadline' | 'on_claim' | 'non_billable' | 'billed' | 'all' | 'batches';
 const SHOWS: Show[] = ['ready', 'held', 'encounter_only', 'deadline', 'on_claim', 'non_billable', 'billed', 'all', 'batches'];
@@ -61,6 +62,9 @@ function HoldNeeds({ messages, fallback }: { messages: string[]; fallback: strin
 }
 
 export function ChargesPage() {
+  const opens: RowOpens<Charge> = { run: (r) => openCharge(r.id), to: (r) => `${paths.charges}?charge=${r.id}` };
+  const rowOpens = useRowOpens<Charge>();
+  const card = (r: Charge, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
   const { can, picklist, meta } = useMeta();
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
@@ -284,7 +288,7 @@ export function ChargesPage() {
         <div className="bl-card-list">
           {!list.isLoading && !rows.length && <NothingHere text={filtered ? 'No matching charges' : EMPTY[show]} />}
           {rows.map((r) => (
-            <div key={r.id} className={`bl-card-item${selected.includes(r.id) ? ' bl-card-chosen' : ''}`}>
+            <div key={r.id} {...card(r, `bl-card-item${selected.includes(r.id) ? ' bl-card-chosen' : ''}`)}>
               <div className="bl-card-item-head">
                 <Checkbox checked={selected.includes(r.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, r.id] : s.filter((x) => x !== r.id)))} aria-label={`Select charge ${r.number}`} />
                 <a className="ss-row-link bl-grow" onClick={() => openCharge(r.id)}>{r.number} · <span className="bl-code">{codeText(r)}</span></a>
@@ -301,10 +305,9 @@ export function ChargesPage() {
           )}
         </div>
       ) : (
-        <Table
+        <DataTable opens={opens}
           className="bl-table" size="middle" rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }}
           rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: false }}
-          onRow={(r) => ({ onDoubleClick: () => openCharge(r.id) })}
           expandable={show === 'held' || show === 'all' ? { rowExpandable: (r) => r.status === 'held' || r.check_status === 'warn', expandedRowRender: (r) => <ChargeFindings charge={r} /> } : undefined}
           locale={{ emptyText: <NothingHere text={filtered ? 'No matching charges' : EMPTY[show]} /> }}
           pagination={{ current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], onChange: (p, size) => { setPage(p); setPageSize(size); }, showTotal: (total) => count(total, 'charge') }}

@@ -1,3 +1,4 @@
+import { count } from '../../lib/words.js';
 // The sending rules. Everything here is pure (no database, no clock of its own) so it can be tested
 // with fictional data. The rules run when a message is about to leave, not when it is drafted.
 //
@@ -123,7 +124,7 @@ export function frequencyCheck(sentLastDay: number, sentLastWeek: number, caps: 
     return { allowed: false, reason: `This person has already been sent ${sentLastDay} ${sentLastDay === 1 ? 'message' : 'messages'} in the last 24 hours. Your agency’s limit is ${caps.perDay} a day.` };
   }
   if (caps.perWeek !== null && caps.perWeek >= 0 && sentLastWeek >= caps.perWeek) {
-    return { allowed: false, reason: `This person has already been sent ${sentLastWeek} messages in the last 7 days. Your agency’s limit is ${caps.perWeek} a week.` };
+    return { allowed: false, reason: `This person has already been sent ${count(sentLastWeek, 'message')} in the last 7 days. Your agency’s limit is ${caps.perWeek} a week.` };
   }
   return { allowed: true, reason: null };
 }
@@ -337,7 +338,7 @@ export function evaluateSend(input: SendInput): SendDecision {
       } else if (!/unsubscribe|stop getting email/i.test(text)) fail('agency_name', 'The email does not tell the person how to stop getting email.');
       // 11. Length.
       if (!text.trim()) fail('length', 'The message is empty.');
-      else if (channel === 'sms' && agency.maxSmsLength !== null && text.length > agency.maxSmsLength) fail('length', `The text is ${text.length} characters. Your agency’s limit is ${agency.maxSmsLength}.`);
+      else if (channel === 'sms' && agency.maxSmsLength !== null && text.length > agency.maxSmsLength) fail('length', `The text is ${count(text.length, 'character')}. Your agency’s limit is ${agency.maxSmsLength}.`);
       // 12. Frequency cap, counted per phone number or address.
       if (channel === 'sms') {
         const frequency = frequencyCheck(input.sentLastDay, input.sentLastWeek, agency.caps);

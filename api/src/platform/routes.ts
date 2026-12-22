@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { count } from '../lib/words.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -142,7 +143,7 @@ export async function platformRoutes(app: FastifyInstance) {
         results.push({ row: index + 1, status: 'error', message: (error as Error).message });
       }
     }
-    if (!body.dryRun) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: object.key, summary: `Imported ${results.filter((r) => r.status !== 'error').length} of ${results.length} rows`, ip: ctx.ip, userAgent: ctx.userAgent });
+    if (!body.dryRun) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: object.key, summary: `Imported ${results.filter((r) => r.status !== 'error').length} of ${count(results.length, 'row')}`, ip: ctx.ip, userAgent: ctx.userAgent });
     return { results };
   });
 

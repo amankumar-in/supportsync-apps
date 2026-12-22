@@ -1,5 +1,6 @@
 // Everything that makes or changes a PDF: letters from text, filling a publisher's form from a
 // mapping, and sealing a signed document with its completion certificate. Uses pdf-lib only.
+import { count } from '../../lib/words.js';
 import {
   PDFButton, PDFCheckBox, PDFDocument, PDFDropdown, PDFOptionList, PDFRadioGroup, PDFSignature, PDFTextField, StandardFonts, rgb,
   type PDFFont, type PDFPage,
@@ -325,7 +326,7 @@ export async function fillForm(input: FillInput): Promise<{ bytes: Uint8Array; f
     if (field instanceof PDFTextField) {
       const text = String(value);
       const max = field.getMaxLength();
-      if (max !== undefined && text.length > max) { blank(`The value is longer than the ${max} characters this box holds.`); continue; }
+      if (max !== undefined && text.length > max) { blank(`The value is longer than the ${count(max, 'character')} this box holds.`); continue; }
       field.setText(text);
       intended.set(row.control, text);
       fields.push({ ...base, status: 'filled', value: text });

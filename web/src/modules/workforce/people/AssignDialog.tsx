@@ -2,7 +2,7 @@
 // picker: each person with their caseload against capacity, time off and anything that stops the assignment, so the
 // person assigning sees it before choosing. The server refuses what the rules refuse.
 import { UserSwitchOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Modal, Skeleton, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Modal, Skeleton, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
@@ -11,6 +11,7 @@ import { useMeta } from '../../../lib/meta';
 import { useInvalidateRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { caseloadText, useWorkforce } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 interface Assignable { user_id: string; name: string; title: string | null; role: string; languages: string[]; in_program: boolean | null; caseload: number; capacity: number | null; open_slots: number | null; over_capacity: boolean; away_until: string | null; blocked: string | null; warning: string | null }
 
@@ -47,7 +48,7 @@ function AssignModal({ episode, onClose }: { episode: RecordRow; onClose: () => 
     <Modal open title="Assign care manager" footer={null} onCancel={onClose} width={860} destroyOnHidden>
       {problem && <Alert className="ss-gap-bottom" type="error" showIcon title={problem} />}
       {list.error ? <Alert type="error" showIcon title="Could not load staff" description={(list.error as Error).message} /> : !list.data ? <Skeleton active /> : (
-        <Table<Assignable> size="small" rowKey="user_id" dataSource={list.data.people} pagination={list.data.people.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }}
+        <DataTable<Assignable> opens={null} size="small" rowKey="user_id" dataSource={list.data.people} pagination={list.data.people.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Staff member', key: 'n', render: (_, p) => <><Link to={`/workforce/staff/${p.user_id}`} target="_blank">{p.name}</Link>{p.user_id === episode.care_manager_id ? <Tag variant="filled" className="wf-tag-gap">Current</Tag> : null}<br /><Typography.Text type="secondary">{p.title ?? p.role}</Typography.Text></> },
             { title: 'Caseload', key: 'c', align: 'right', sorter: (a, b) => a.caseload - b.caseload, render: (_, p) => <span className={p.over_capacity ? 'wf-late' : undefined}>{caseloadText(p.caseload, p.capacity)}</span> },

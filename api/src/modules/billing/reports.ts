@@ -1,4 +1,5 @@
 // Billing reports. Every number is counted from the agency's own records at the moment it is asked for.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -165,7 +166,7 @@ export async function periodChecklist(ctx: Ctx, period: string) {
     { key: 'draft_claims', label: 'Draft claims', count: await one(`select count(*)::int as count from o_claim where agency_id = $1 and deleted_at is null and status = 'draft' and service_from between $2 and $3`) },
     { key: 'approved_not_sent', label: 'Approved claims not sent', count: await one(`select count(*)::int as count from o_claim where agency_id = $1 and deleted_at is null and status = 'approved' and service_from between $2 and $3`) },
     { key: 'rejected_claims', label: 'Rejected claims not corrected', count: await one(`select count(*)::int as count from o_claim where agency_id = $1 and deleted_at is null and status = 'rejected' and service_from between $2 and $3`) },
-    { key: 'no_response', label: `Sent claims with no answer after ${settings.noResponseDays} days`, count: await one(`select count(*)::int as count from o_claim where agency_id = $1 and deleted_at is null and status in ('submitted', 'accepted') and submitted_at < $2::timestamptz`, [new Date(now().getTime() - settings.noResponseDays * 86400000).toISOString()]) },
+    { key: 'no_response', label: `Sent claims with no answer after ${count(settings.noResponseDays, 'day')}`, count: await one(`select count(*)::int as count from o_claim where agency_id = $1 and deleted_at is null and status in ('submitted', 'accepted') and submitted_at < $2::timestamptz`, [new Date(now().getTime() - settings.noResponseDays * 86400000).toISOString()]) },
     { key: 'unposted_remittance_lines', label: 'Remittance lines not posted or not matched', count: await one(`select count(*)::int as count from o_remittance_line rl join o_remittance r on r.id = rl.remittance_id where rl.agency_id = $1 and rl.deleted_at is null and not coalesce(rl.posted, false) and r.payment_date between $2 and $3`) },
     { key: 'unreconciled_remittances', label: 'Remittances not matched to a bank deposit', count: await one(`select count(*)::int as count from o_remittance where agency_id = $1 and deleted_at is null and coalesce(status, 'new') <> 'reconciled' and payment_date between $2 and $3`) },
     { key: 'open_follow_up', label: 'Open rejections, denials and underpayments', count: await one(`select count(*)::int as count from o_work_item where agency_id = $1 and deleted_at is null and status not in ('resolved', 'written_off') and received_on <= $2`, [to]) },
@@ -263,7 +264,7 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; queues: Work
     asOf: day,
     queues: [
       row('held', 'charges', 'Charges on hold', 'Stopped by a check. Most clear by themselves once the owner saves the fix.', 'Billing specialist and the hold’s owner', held, { children: holdKids.map((k) => ({ key: k.key, label: k.key, count: k.count, amount: round2(k.amount), oldest: k.oldest })) }),
-      row('deadline', 'charges', 'Near the filing deadline', `Unbilled charges due within ${s.filingWarnDays} days. Oldest shows the earliest deadline.`, 'Billing specialist', deadline),
+      row('deadline', 'charges', 'Near the filing deadline', `Unbilled charges due within ${count(s.filingWarnDays, 'day')}. Oldest shows the earliest deadline.`, 'Billing specialist', deadline),
       row('eligibility', 'charges', 'Eligibility checks with no answer', 'Members in a billing eligibility batch whose check got no answer. Their charges stay on hold until coverage is confirmed.', 'Intake coordinator', { count: noElig.count, amount: 0, oldest: noElig.oldest }),
       row('ready', 'charges', 'Ready to bill', 'Passed every check; waiting to be put on a claim.', 'Billing specialist', ready),
       row('draft', 'claims', 'Draft claims to approve', 'Need a person to read the checks and confirm the release statement.', 'Billing approver', draft),
@@ -271,7 +272,7 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; queues: Work
       row('batches', 'claims', 'Batches not sent', 'Prepared files waiting to be sent or uploaded, and files that failed to send.', 'Billing specialist', toSend),
       row('waiting999', 'payer', 'Waiting for the file acknowledgment (999)', 'Sent files the payer has not acknowledged.', 'Billing specialist', waiting999),
       row('rejected', 'payer', 'Rejected claims', 'Turned back before processing. Correct and send again as the same claim.', 'Billing specialist', rejected),
-      row('no_answer', 'payer', `No answer after ${s.noResponseDays} days`, 'Sent claims with no decision. Check status with the payer.', 'Billing specialist', noAnswer),
+      row('no_answer', 'payer', `No answer after ${count(s.noResponseDays, 'day')}`, 'Sent claims with no decision. Check status with the payer.', 'Billing specialist', noAnswer),
       row('to_post', 'payments', 'Remittances to post', 'Payer payments not fully posted to the ledger.', 'Payment poster', toPost),
       row('unmatched', 'payments', 'Remittance lines with no match', 'Lines the payer sent that did not match a claim and charge.', 'Payment poster', unmatched),
       row('deposits', 'payments', 'Not matched to a bank deposit', 'Posted remittances still waiting for their deposit.', 'Payment poster', deposits),

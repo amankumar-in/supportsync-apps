@@ -557,7 +557,7 @@ export function TimeGrid(props: Props) {
                         ))}
                       </div>
                     )}>
-                      <button type="button" className={cx('cal-ev-more', cv.top(o.start), cv.dur(Math.max(o.end - o.start, 30)), cv.left(Math.round(((maxLanes - 1) / maxLanes) * 1000)), cv.width(Math.round(1000 / maxLanes)))} aria-label={`${o.items.length} more entries at this time`}>+{o.items.length}</button>
+                      <button type="button" className={cx('cal-ev-more', cv.top(o.start), cv.dur(Math.max(o.end - o.start, 30)), cv.left(Math.round(((maxLanes - 1) / maxLanes) * 1000)), cv.width(Math.round(1000 / maxLanes)))} aria-label={`${o.items.length} more ${o.items.length === 1 ? 'entry' : 'entries'} at this time`}>+{o.items.length}</button>
                     </Popover>
                   ))}
                   {isToday && (

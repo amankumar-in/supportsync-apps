@@ -1,10 +1,11 @@
 // A completed form laid out for paper or a PDF: the questions that were shown, the answers, scores,
 // alerts, signatures, amendments and the source and licence lines.
-import { Table, Typography } from 'antd';
+import { Typography } from 'antd';
 import { useParams } from 'react-router';
 import { formatDateTime } from '../../../lib/format';
 import { useClinical, type ResponsePrint } from '../api';
 import { LoadError, PrintPage, SeverityTag } from '../shared';
+import { DataTable } from '../../../platform/DataTable';
 
 export function ResponsePrintPage() {
   const { id } = useParams();
@@ -37,7 +38,7 @@ export function ResponsePrintPage() {
       {p.scores.length > 0 && (
         <section className="cl-print-section">
           <Typography.Title level={4}>Scores</Typography.Title>
-          <Table size="small" pagination={false} rowKey="key" dataSource={p.scores} columns={[{ title: 'Score', dataIndex: 'label' }, { title: 'Result', key: 'v', render: (_, s) => `${s.value ?? '—'}${s.max !== null ? ` of ${s.max}` : ''}` }, { title: 'Band', dataIndex: 'band' }, { title: 'Guidance', dataIndex: 'guidance' }]} />
+          <DataTable opens={null} size="small" pagination={false} rowKey="key" dataSource={p.scores} columns={[{ title: 'Score', dataIndex: 'label' }, { title: 'Result', key: 'v', render: (_, s) => `${s.value ?? '—'}${s.max !== null ? ` of ${s.max}` : ''}` }, { title: 'Band', dataIndex: 'band' }, { title: 'Guidance', dataIndex: 'guidance' }]} />
         </section>
       )}
       {p.alerts.length > 0 && <section className="cl-print-section"><Typography.Title level={4}>Alerts</Typography.Title><ul>{p.alerts.map((a, i) => <li key={i}><SeverityTag severity={a.severity} /> {a.message}</li>)}</ul></section>}

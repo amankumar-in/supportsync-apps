@@ -6,6 +6,7 @@
 // The software never signs for a person: nothing here makes a signature, typed name or tick on a
 // signer's behalf. A signature is accepted only from the signer's own session, and verbal consent
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
+import { count } from '../../lib/words.js';
 import { query, transaction } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
@@ -543,7 +544,7 @@ export async function verifyRequest(ctx: Ctx, id: string) {
   const chain = await verifyAgencyChain(query, ctx.agency.id);
   const events = await requestEvents(query, ctx.agency.id, id);
   const checks: Array<{ label: string; ok: boolean; detail: string }> = [
-    { label: 'The trail of events is unbroken', ok: chain.ok, detail: chain.ok ? `${chain.checked} events checked across the agency’s whole trail.` : chain.reason ?? 'The trail does not verify.' },
+    { label: 'The trail of events is unbroken', ok: chain.ok, detail: chain.ok ? `${count(chain.checked, 'event')} checked across the agency’s whole trail.` : chain.reason ?? 'The trail does not verify.' },
   ];
   const source = await readBlob(ctx.agency.id, String(request.source_sha256)).then(() => true, () => false);
   checks.push({ label: 'The document that was sent is unchanged', ok: source, detail: source ? `Fingerprint ${String(request.source_sha256).slice(0, 12)} matches the stored file.` : 'The stored file does not match its fingerprint.' });

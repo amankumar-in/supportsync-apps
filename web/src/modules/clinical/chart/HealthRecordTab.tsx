@@ -2,7 +2,7 @@
 // reconciliation, allergies, vital signs with trends, immunizations, lab results and hospital stays.
 import { CheckOutlined, PlusOutlined, SwapOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, AutoComplete, Button, Card, Checkbox, Empty, Form, Input, Modal, Radio, Segmented, Select, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, AutoComplete, Button, Card, Checkbox, Empty, Form, Input, Modal, Radio, Segmented, Select, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../../lib/api';
@@ -12,6 +12,7 @@ import type { RecordRow } from '../../../lib/types';
 import { RecordForm } from '../../../platform/RecordForm';
 import { cGet, cPost, errorText, useChart, useRefreshClinical, type ChartView } from '../api';
 import { LoadError, PickTag } from '../shared';
+import { DataTable } from '../../../platform/DataTable';
 
 type Section = 'problems' | 'medications' | 'allergies' | 'vitals' | 'immunizations' | 'labs' | 'stays';
 
@@ -63,10 +64,10 @@ function Problems({ chart, memberId, onEdit, onChanged }: { chart: ChartView; me
     <>
       <SectionHead title="Problem list" note={chart.icd10.fullSetLoaded ? `ICD-10 ${chart.icd10.release ?? ''}` : chart.icd10.message}
         extra={<Space><Segmented size="small" value={show} onChange={(v) => setShow(v as 'active' | 'resolved')} options={[{ value: 'active', label: `Active (${chart.problems.active.length})` }, { value: 'resolved', label: `Resolved (${chart.problems.resolved.length})` }]} />{can('diagnosis.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add</Button>}</Space>} />
-      <Table size="small" rowKey="id" dataSource={rows} pagination={false} locale={{ emptyText: show === 'active' ? 'No active problems' : 'No resolved problems' }} scroll={{ x: 720 }}
+      <DataTable opens={{ run: onEdit }} size="small" rowKey="id" dataSource={rows} pagination={false} locale={{ emptyText: show === 'active' ? 'No active problems' : 'No resolved problems' }} scroll={{ x: 720 }}
         columns={[
           { title: 'Diagnosis code', key: 'c', width: 100, render: (_, r: RecordRow) => <strong className="ss-num">{String(r.code ?? '')}</strong> },
-          { title: 'Problem', key: 'd', render: (_, r: RecordRow) => <Space size={4} wrap><a onClick={() => onEdit(r)}>{String(r.description ?? '')}</a>{Boolean(r.is_primary) && <Tag color="blue">Primary</Tag>}{Boolean(r.sensitive) && <Tag>Restricted</Tag>}</Space> },
+          { title: 'Problem', key: 'd', render: (_, r: RecordRow) => <Space size={4} wrap><Button type="link" className="cl-link-button" onClick={() => onEdit(r)}>{String(r.description ?? '')}</Button>{Boolean(r.is_primary) && <Tag color="blue">Primary</Tag>}{Boolean(r.sensitive) && <Tag>Restricted</Tag>}</Space> },
           { title: 'Type', key: 'k', render: (_, r: RecordRow) => <PickTag list="diagnosis_kind" value={r.kind} /> },
           { title: 'Onset', key: 'o', render: (_, r: RecordRow) => formatDate(r.onset_date ?? r.diagnosed_on) },
           { title: 'Source', key: 's', render: (_, r: RecordRow) => <PickTag list="med_source" value={r.source} /> },
@@ -128,9 +129,9 @@ function Medications({ chart, memberId, onAdd, onEdit, onChanged }: { chart: Cha
     <>
       <SectionHead title="Medications"
         extra={<Space><Segmented size="small" value={show} onChange={(v) => setShow(v as 'active' | 'stopped')} options={[{ value: 'active', label: `Active (${chart.medications.active.length})` }, { value: 'stopped', label: `Stopped (${chart.medications.stopped.length})` }]} />{can('medication_reconciliation.create') && <Button icon={<SwapOutlined />} onClick={() => void startRecon()}>Reconcile medications</Button>}{can('medication.create') && <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>Add</Button>}</Space>} />
-      <Table size="small" rowKey="id" dataSource={rows} pagination={false} scroll={{ x: 820 }} locale={{ emptyText: show === 'active' ? 'No active medications' : 'No stopped medications' }}
+      <DataTable opens={{ run: onEdit }} size="small" rowKey="id" dataSource={rows} pagination={false} scroll={{ x: 820 }} locale={{ emptyText: show === 'active' ? 'No active medications' : 'No stopped medications' }}
         columns={[
-          { title: 'Medication', key: 'n', render: (_, r: RecordRow) => <Space size={4} wrap><a onClick={() => onEdit(r)}>{String(r.name ?? '')}</a>{Boolean(r.controlled) && <Tag color="orange">Controlled</Tag>}{Boolean(r.as_needed) && <Tag>As needed</Tag>}</Space> },
+          { title: 'Medication', key: 'n', render: (_, r: RecordRow) => <Space size={4} wrap><Button type="link" className="cl-link-button" onClick={() => onEdit(r)}>{String(r.name ?? '')}</Button>{Boolean(r.controlled) && <Tag color="orange">Controlled</Tag>}{Boolean(r.as_needed) && <Tag>As needed</Tag>}</Space> },
           { title: 'Dose and frequency', key: 'd', render: (_, r: RecordRow) => [r.dose, r.frequency].filter(Boolean).join(', ') },
           { title: 'Indication', dataIndex: 'indication' },
           { title: 'Prescriber', dataIndex: 'prescriber' },
@@ -161,7 +162,7 @@ function ReconcileModal({ reconciliation, meds, onClose, onDone }: { reconciliat
   };
   return (
     <Modal open title="Medication reconciliation" width={820} okText="Save reconciliation" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} destroyOnHidden>
-      <Table size="small" rowKey={(_, i) => String(i)} dataSource={items} pagination={false} scroll={{ x: 720 }}
+      <DataTable opens={null} size="small" rowKey={(_, i) => String(i)} dataSource={items} pagination={false} scroll={{ x: 720 }}
         columns={[
           { title: 'Medication', key: 'n', render: (_, it: Item, i) => (it.medication_id ? <strong>{it.name}</strong> : <Input size="small" value={it.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Medication" aria-label="New medication" />) },
           { title: 'Action', key: 'a', render: (_, it: Item, i) => <Select size="small" value={it.action} onChange={(action) => set(i, { action })} className="cl-filter" options={[{ value: 'continue', label: 'Continue' }, { value: 'change', label: 'Change' }, { value: 'stop', label: 'Stop' }, { value: 'new', label: 'New' }, { value: 'clarify', label: 'Needs clarification' }]} aria-label="Action" /> },
@@ -187,9 +188,9 @@ function Allergies({ chart, memberId, onAdd, onEdit, onChanged }: { chart: Chart
     <>
       <SectionHead title="Allergies" extra={can('allergy.create') ? <Space>{!chart.allergies.list.length && !chart.allergies.noKnownAllergies && <Button onClick={() => void nka()}>Record no known allergies</Button>}<Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>Add</Button></Space> : null} />
       {chart.allergies.noKnownAllergies && !chart.allergies.list.length ? <Alert type="success" showIcon title="No known allergies" /> : !chart.allergies.recorded ? <Alert type="warning" showIcon title="Allergies not recorded" /> : (
-        <Table size="small" rowKey="id" dataSource={chart.allergies.list} pagination={false}
+        <DataTable opens={{ run: onEdit }} size="small" rowKey="id" dataSource={chart.allergies.list} pagination={false}
           columns={[
-            { title: 'Allergen', key: 'a', render: (_, r: RecordRow) => <a onClick={() => onEdit(r)}>{String(r.allergen ?? '')}</a> },
+            { title: 'Allergen', key: 'a', render: (_, r: RecordRow) => <Button type="link" className="cl-link-button" onClick={() => onEdit(r)}>{String(r.allergen ?? '')}</Button> },
             { title: 'Type', key: 't', render: (_, r: RecordRow) => <PickTag list="allergy_type" value={r.type} /> },
             { title: 'Reaction', dataIndex: 'reaction' },
             { title: 'Severity', key: 's', render: (_, r: RecordRow) => <PickTag list="allergy_severity" value={r.severity} /> },
@@ -226,8 +227,8 @@ function Vitals({ chart, onAdd, onEdit }: { chart: ChartView; memberId: string; 
               {series.map((v) => <Tooltip key={String(v.id)} title={`${formatDate(v.taken_at)}: ${value(v, metric)}`}><div className="cl-trend-bar"><span className={`cl-trend-fill cl-h-${Math.round((Number(v[metric]) / max) * 10)}`} /><span className="cl-trend-value">{String(value(v, metric))}</span></div></Tooltip>)}
             </div>
           )}
-          <Table size="small" rowKey="id" className="ss-gap-top" dataSource={chart.vitals.recent} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 760 }} onRow={(r) => ({ onDoubleClick: () => onEdit(r) })}
-            columns={[{ title: 'Taken', key: 't', render: (_, r: RecordRow) => <a onClick={() => onEdit(r)}>{formatDateTime(r.taken_at)}</a> }, ...VITALS.map(([key, label]) => ({ title: label, key, render: (_: unknown, r: RecordRow) => { const v = value(r, key); return v === null ? '' : String(v); } }))]} />
+          <DataTable opens={{ run: onEdit }} size="small" rowKey="id" className="ss-gap-top" dataSource={chart.vitals.recent} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 760 }}
+            columns={[{ title: 'Taken', key: 't', render: (_, r: RecordRow) => <Button type="link" className="cl-link-button" onClick={() => onEdit(r)}>{formatDateTime(r.taken_at)}</Button> }, ...VITALS.map(([key, label]) => ({ title: label, key, render: (_: unknown, r: RecordRow) => { const v = value(r, key); return v === null ? '' : String(v); } }))]} />
         </>
       )}
     </>
@@ -245,9 +246,9 @@ function Stays({ chart, onAdd, onEdit, onChanged }: { chart: ChartView; onAdd: (
   return (
     <>
       <SectionHead title="Hospital, ED, and facility stays" extra={<Space><Button onClick={() => navigate('/clinical/hospital-follow-ups')}>All follow-ups</Button>{can('transition_event.create') && <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>Add stay</Button>}</Space>} />
-      <Table size="small" rowKey="id" dataSource={chart.transitions} pagination={false} scroll={{ x: 820 }} locale={{ emptyText: 'No stays' }}
+      <DataTable opens={{ run: onEdit }} size="small" rowKey="id" dataSource={chart.transitions} pagination={false} scroll={{ x: 820 }} locale={{ emptyText: 'No stays' }}
         columns={[
-          { title: 'Type', key: 't', render: (_, r: RecordRow) => <Space size={4} wrap><a onClick={() => onEdit(r)}><PickTag list="transition_type" value={r.type} /></a>{Boolean(r.readmission) && <Tag color="red">Readmission</Tag>}</Space> },
+          { title: 'Type', key: 't', render: (_, r: RecordRow) => <Space size={4} wrap><Button type="link" className="cl-link-button" onClick={() => onEdit(r)}><PickTag list="transition_type" value={r.type} /></Button>{Boolean(r.readmission) && <Tag color="red">Readmission</Tag>}</Space> },
           { title: 'Facility', dataIndex: 'facility' },
           { title: 'Admit date', key: 'a', render: (_, r: RecordRow) => formatDate(r.admit_date) },
           { title: 'Discharge date', key: 'd', render: (_, r: RecordRow) => formatDate(r.discharge_date) },
@@ -268,8 +269,8 @@ function SimpleList({ rows, columns, empty, onAdd, onEdit }: { rows: RecordRow[]
   return (
     <>
       <SectionHead title="" extra={<Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>Add</Button>} />
-      <Table size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} locale={{ emptyText: empty }} scroll={{ x: 720 }} onRow={(r) => ({ onDoubleClick: () => onEdit(r) })}
-        columns={columns.map(([key, title, kind], i) => ({ title, key, render: (_: unknown, r: RecordRow) => { const v = r[key]; const shown = kind === 'date' ? formatDate(v) : kind ? <PickTag list={kind} value={v} /> : String(v ?? ''); return i === 0 ? <a onClick={() => onEdit(r)}>{shown}</a> : shown; } }))} />
+      <DataTable opens={{ run: onEdit }} size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} locale={{ emptyText: empty }} scroll={{ x: 720 }}
+        columns={columns.map(([key, title, kind], i) => ({ title, key, render: (_: unknown, r: RecordRow) => { const v = r[key]; const shown = kind === 'date' ? formatDate(v) : kind ? <PickTag list={kind} value={v} /> : String(v ?? ''); return i === 0 ? <Button type="link" className="cl-link-button" onClick={() => onEdit(r)}>{shown}</Button> : shown; } }))} />
     </>
   );
 }

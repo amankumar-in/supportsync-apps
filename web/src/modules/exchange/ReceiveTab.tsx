@@ -1,6 +1,6 @@
 // Receiving a file from a plan: upload (or collect by SFTP), check, look at the matches, apply, summary.
 import { CloudDownloadOutlined, InboxOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, Collapse, Empty, Form, Result, Segmented, Select, Skeleton, Statistic, Steps, Table, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, Empty, Form, Result, Segmented, Select, Skeleton, Statistic, Steps, Tag, Typography, Upload } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -8,6 +8,7 @@ import { formatDateTime } from '../../lib/format';
 import { step, uploadFile, useExchangeRefresh, useFile, useRows } from './data';
 import { bytes, errorText, NotConfirmed, plural, ProblemList, Sha, StatusTag } from './shared';
 import type { DataRow, FileView, Options } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 type Go = (params: Record<string, string | null>) => void;
 const MATCH: Record<string, { label: string; color: string }> = {
@@ -60,7 +61,7 @@ export function RowsTable({ fileId, inbound }: { fileId: string; inbound: boolea
     <div>
       <div className="exch-scroll ss-tight"><Segmented value={show} onChange={(v) => { setShow(String(v)); setPage(1); }} options={filters} /></div>
       {rows.error && <Alert type="error" showIcon title="Could not load rows" description={errorText(rows.error)} />}
-      <Table<DataRow>
+      <DataTable<DataRow> opens={null}
         rowKey="id" size="small" loading={rows.isFetching} dataSource={rows.data?.rows ?? []} scroll={{ x: 640 }}
         pagination={{ current: page, pageSize: 25, total: rows.data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true, showTotal: (t) => plural(t, 'row') }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No rows" /> }}

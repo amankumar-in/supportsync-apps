@@ -1,7 +1,7 @@
 // Scheduled delivery: the dialog that sets a schedule up, the list of schedules with their run
 // history, and the page a delivery notice links to.
 import { ClockCircleOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PauseCircleOutlined, PlayCircleOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Descriptions, Empty, Form, Grid, Input, InputNumber, List, Modal, Result, Segmented, Select, Skeleton, Space, Switch, Table, Tag, TimePicker, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Descriptions, Empty, Form, Grid, Input, InputNumber, List, Modal, Result, Segmented, Select, Skeleton, Space, Switch, Tag, TimePicker, Tooltip, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -10,6 +10,7 @@ import { api, download } from '../../lib/api';
 import { formatDateTime, fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { PERIODS, useSavedReport, type RunRow, type Schedule, type ScheduleSpec } from './api';
+import { DataTable } from '../../platform/DataTable';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -123,12 +124,12 @@ function RunHistory({ scheduleId }: { scheduleId?: string }) {
   if (runs.isLoading) return <Skeleton active />;
   if (runs.error) return <Alert type="error" showIcon title={(runs.error as Error).message} />;
   return (
-    <Table
+    <DataTable opens={{ to: (row) => `/reports/runs/${row.id}` }}
       size="small" rowKey="id" dataSource={runs.data?.runs ?? []} scroll={{ x: 'max-content' }} pagination={{ pageSize: 20, hideOnSinglePage: true }}
       locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No runs" /> }}
       columns={[
         { title: 'Date and time', dataIndex: 'started_at', render: (value: string) => <Tooltip title={formatDateTime(value)}>{fromNow(value)}</Tooltip> },
-        { title: 'Report', dataIndex: 'target_name', render: (value: string | null, row) => <Link to={`/reports/runs/${row.id}`}>{value ?? 'Report'}</Link> },
+        { title: 'Report', dataIndex: 'target_name', render: (value: string | null, row) => <Link to={`/reports/runs/${row.id}`} className="ss-row-link">{value ?? 'Report'}</Link> },
         { title: 'Status', dataIndex: 'status', render: (value: string) => <Tag color={STATUS[value]?.color}>{STATUS[value]?.label ?? value}</Tag> },
         { title: 'Details', dataIndex: 'message', render: (value: string | null, row) => value ?? (row.delivered.length ? `Delivered to ${row.delivered.length} ${row.delivered.length === 1 ? 'recipient' : 'recipients'}` : '') },
         { title: 'Run by', dataIndex: 'triggered_by_name' },

@@ -3,6 +3,7 @@
 // recorded (episodes, outreach attempts, notes, referral status, closure reasons), checked against
 // DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
+import { count } from '../../lib/words.js';
 import { SAME_CONTACT } from '../billing/lines.js';
 import { query } from '../../db/client.js';
 import { enrollmentGaps } from '../casework/gates.js';
@@ -509,7 +510,7 @@ export async function submitOutbound(ctx: Ctx, fileId: string, input: { acknowle
   const s = await outboundSummary(fileId);
   if (!s.included) throw badRequest('There are no rows to send for this period.');
   if (s.errors) throw badRequest(`${s.rowsWithErrors} row${s.rowsWithErrors === 1 ? ' has' : 's have'} problems that must be fixed first. Fix the record, set the value here, or leave the row out with a reason.`);
-  if (s.warnings && input.acknowledgeWarnings !== true) throw badRequest(`There ${s.warnings === 1 ? 'is 1 warning' : `are ${s.warnings} warnings`}. Read them and tick the box to say you have.`);
+  if (s.warnings && input.acknowledgeWarnings !== true) throw badRequest(`There ${s.warnings === 1 ? 'is 1 warning' : `are ${count(s.warnings, 'warning')}`}. Read them and tick the box to say you have.`);
   const saved = await saveCounts(ctx, fileId, { status: 'awaiting_approval', prepared_by: ctx.user.id, submitted_at: now().toISOString() });
   await logEvent(ctx, fileId, 'sent_for_approval', `Sent for approval: ${s.included} row${s.included === 1 ? '' : 's'}${s.warnings ? `, ${s.warnings} warning${s.warnings === 1 ? '' : 's'} acknowledged` : ''}.`, { summary: s });
   return saved;

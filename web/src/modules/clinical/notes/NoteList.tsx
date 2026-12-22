@@ -1,5 +1,5 @@
 // A list of notes: a table on wide screens, cards on a phone. Used by the notes page and the chart's Notes tab.
-import { Grid, Select, Table, type TablePaginationConfig } from 'antd';
+import { Grid, Select, type TablePaginationConfig } from 'antd';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -7,6 +7,7 @@ import { useMeta } from '../../../lib/meta';
 import { Blank, PickTag } from '../shared';
 import { agingText, formatMinutes, type NoteAging, type NoteRow, type UnsignedNote } from './data';
 import { NoteTags } from './NoteParts';
+import { DataTable } from '../../../platform/DataTable';
 
 export interface NoteListRow {
   id: string; number: string; memberId: string; memberName: string; service_date: string; type: string; status: NoteRow['status']; authorName: string; late_entry?: boolean | null; sensitive?: boolean | null;
@@ -51,7 +52,7 @@ export function NoteList({ rows, loading, showMember = true, showAuthor = true, 
   }
   return (
     <div className="cl-table">
-      <Table<NoteListRow>
+      <DataTable<NoteListRow> opens={{ to: (row) => `/notes/${row.id}` }}
         rowKey="id" size="middle" loading={loading} dataSource={rows} pagination={pagination ?? false} locale={{ emptyText: blank }} scroll={{ x: 'max-content' }} onChange={(p) => onChange?.(p)}
         columns={[
           { title: 'Note', key: 'note', render: (_, row) => <Link to={`/notes/${row.id}`} className="ss-row-link">{showMember ? row.memberName : row.number}</Link> },

@@ -1,5 +1,6 @@
 // What a plan form may be prefilled with. A control is prefilled only from a record a person has verified; a fact that
 // is missing, unverified or in conflict stays blank and is listed with where to fix it. Nothing is inferred.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -85,7 +86,7 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
   let identity: Subject['identity'];
   if (check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= recheck * 86_400_000) identity = { ok: true, why: `Verified by the eligibility check of ${day(check.run_at)}.` };
   else if (referral?.identity_confirmed_at) identity = { ok: true, why: `Confirmed on the referral on ${day(referral.identity_confirmed_at)}${referral.identity_confirmed_how ? ` (${String(referral.identity_confirmed_how)})` : ''}.` };
-  else if (check?.active === true) identity = { ok: false, why: `Coverage was last checked on ${day(check.run_at)}, more than ${recheck} days ago.`, fix: eligFix };
+  else if (check?.active === true) identity = { ok: false, why: `Coverage was last checked on ${day(check.run_at)}, more than ${count(recheck, 'day')} ago.`, fix: eligFix };
   else if (check) identity = { ok: false, why: `The latest eligibility check (${day(check.run_at)}) did not show active coverage with ${String(payer?.name ?? 'this payer')}.`, fix: eligFix };
   else identity = { ok: false, why: 'The member’s identity has not been verified: no eligibility answer is on file and nobody has confirmed the match on the referral.', fix: eligFix };
 

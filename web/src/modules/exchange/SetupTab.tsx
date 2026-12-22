@@ -2,7 +2,7 @@
 // statewide layout and adjusting it. Also the statewide layout itself, to read column by column.
 import { ConnectionsPanel } from './ConnectionsPanel';
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, DownloadOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, Collapse, DatePicker, Empty, Form, Input, InputNumber, Modal, Segmented, Select, Skeleton, Switch, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, DatePicker, Empty, Form, Input, InputNumber, Modal, Segmented, Select, Skeleton, Switch, Tag, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { api, download } from '../../lib/api';
@@ -10,6 +10,7 @@ import { formatDate, agencyDay } from '../../lib/format';
 import { useExchangeRefresh, useProfile, useSchemas } from './data';
 import { errorText, plural, ProfileTag } from './shared';
 import type { Cadence, ExtraColumn, FileKind, FilePackaging, Options, ProfileDetail, SchemaColumn, Schemas } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 type Go = (params: Record<string, string | null>) => void;
 const KINDS: FileKind[] = ['MIF', 'ECM_RTF', 'OUTREACH', 'CS_AUTH', 'CS_RTF'];
@@ -118,7 +119,7 @@ function Columns({ kind, spec, schemas, onChange, disabled }: { kind: FileKind; 
   };
   return (
     <>
-      <Table<{ id: string; index: number }>
+      <DataTable<{ id: string; index: number }> opens={null}
         rowKey="id" size="small" dataSource={order.map((id, index) => ({ id, index }))} scroll={{ x: 820 }} pagination={{ pageSize: 25, showSizeChanger: false, hideOnSinglePage: true, showTotal: (t) => plural(t, 'column') }}
         columns={[
           { title: '#', dataIndex: 'index', width: 48, render: (v: number) => v + 1 },
@@ -254,7 +255,7 @@ function SchemaBrowser() {
         <Typography.Title level={5} className="exch-panel-title">{file.title}</Typography.Title>
         <Typography.Paragraph type="secondary">Source: {file.sourceTitle} · {plural(file.columns.length, 'column')} · Timing: {file.cadenceAsPrinted}</Typography.Paragraph>
         <Input.Search className="ss-gap-bottom" allowClear placeholder="Search columns" aria-label="Search columns" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Table<SchemaColumn>
+        <DataTable<SchemaColumn> opens={null}
           rowKey="id" size="small" dataSource={columns} scroll={{ x: 900 }} pagination={{ pageSize: 25, showSizeChanger: false, hideOnSinglePage: true, showTotal: (t) => plural(t, 'column') }}
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No matching columns" /> }}
           columns={[

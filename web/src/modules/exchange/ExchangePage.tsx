@@ -1,8 +1,8 @@
 // Health plan data files: member files from the plan (for example CenCal's monthly member file), return files
 // to the plan, uncertain matches to decide, the full log and each plan's file setup.
-import { Alert, Input, Result, Select, Skeleton, Table, Tabs, Typography } from 'antd';
+import { Alert, Input, Result, Select, Skeleton, Tabs, Typography } from 'antd';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { formatDateTime } from '../../lib/format';
 import { useLog, useOptions } from './data';
 import { OverviewTab } from './OverviewTab';
@@ -11,6 +11,7 @@ import { ReviewTab } from './ReviewTab';
 import { SendTab } from './SendTab';
 import { SetupTab } from './SetupTab';
 import { DIRECTION, errorText, period, StatusTag, statusOptions } from './shared';
+import { DataTable } from '../../platform/DataTable';
 import '../../styles/exchange.css';
 
 type Tab = 'overview' | 'receive' | 'review' | 'send' | 'log' | 'setup';
@@ -66,10 +67,9 @@ function LogTab({ go, payers, initialStatus }: { go: (p: Record<string, string |
       </div>
       {log.error ? <Alert type="error" showIcon title={errorText(log.error)} /> : (
         <div className="ss-list ss-list-embedded">
-          <Table rowKey="id" loading={log.isFetching} dataSource={log.data?.files ?? []} pagination={{ current: page, pageSize: 25, total: log.data?.total ?? 0, onChange: setPage, showSizeChanger: false }}
-            onRow={(r) => ({ onClick: () => go({ tab: r.kind === 'CUSTOM' ? 'log' : r.direction === 'inbound' ? 'receive' : 'send', file: r.id }), className: 'ss-clickable-row' })}
+          <DataTable opens={{ run: (r) => go({ tab: r.kind === 'CUSTOM' ? 'log' : r.direction === 'inbound' ? 'receive' : 'send', file: r.id }), to: (r) => `/exchange?tab=${r.kind === 'CUSTOM' ? 'log' : r.direction === 'inbound' ? 'receive' : 'send'}&file=${r.id}` }} rowKey="id" loading={log.isFetching} dataSource={log.data?.files ?? []} pagination={{ current: page, pageSize: 25, total: log.data?.total ?? 0, onChange: setPage, showSizeChanger: false }}
             columns={[
-              { title: 'File', dataIndex: 'number', onCell: () => ({ className: 'ss-cell-primary' }) },
+              { title: 'File', dataIndex: 'number', onCell: () => ({ className: 'ss-cell-primary' }), render: (v: string, r) => { const tab = r.kind === 'CUSTOM' ? 'log' : r.direction === 'inbound' ? 'receive' : 'send'; return <Link className="ss-row-link" to={`/exchange?tab=${tab}&file=${r.id}`} onClick={(e) => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); go({ tab, file: r.id }); } }}>{v}</Link>; } },
               { title: 'Direction', dataIndex: 'direction', render: (v: string) => DIRECTION[v] ?? v, onCell: () => ({ 'data-label': 'Direction' }) as never },
               { title: 'Plan', dataIndex: 'payer_name', onCell: () => ({ 'data-label': 'Plan' }) as never },
               { title: 'File type', dataIndex: 'kind', onCell: () => ({ 'data-label': 'File type' }) as never },

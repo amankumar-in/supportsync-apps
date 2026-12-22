@@ -1,7 +1,7 @@
 // Setup → Approval processes: which records need a second person to agree, when, who is asked and what is locked meanwhile.
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Collapse, Drawer, Empty, Form, Input, Result, Select, Skeleton, Space, Switch, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Collapse, Drawer, Empty, Form, Input, Result, Select, Skeleton, Space, Switch, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
@@ -14,6 +14,7 @@ import { ConditionEditor, describeConditions } from '../shared/ConditionEditor';
 import { useBuilderOptions } from '../shared/options';
 import type { Action, ApprovalProcess, Approver, ConditionGroup, ProcessBody } from '../types';
 import { SIGNATURE_NOTE } from './common';
+import { DataTable } from '../../../platform/DataTable';
 
 type StepDraft = ProcessBody['steps'][number];
 interface Draft { id?: string; name: string; description: string; object: string; enabled: boolean; entry?: ConditionGroup; steps: StepDraft[]; lockAll: boolean; lockFields: string[]; gateField?: string; gateValues: string[]; noSelfApproval: boolean; onSubmit: Action[]; onApprove: Action[]; onReject: Action[] }
@@ -215,7 +216,7 @@ export function ApprovalProcesses() {
         </Empty>
       ) : (
         <div className="ss-list">
-          <Table<ApprovalProcess>
+          <DataTable<ApprovalProcess> opens={{ run: (p) => setDraft(toDraft(p)) }}
             rowKey="id" dataSource={data} pagination={false} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Name', key: 'name', width: 280, render: (_, p) => <><button type="button" className="wf-link-button" onClick={() => setDraft(toDraft(p))}>{p.name}</button>{p.description && <div><Typography.Text type="secondary" className="wf-wrap">{p.description}</Typography.Text></div>}</> },
@@ -223,7 +224,6 @@ export function ApprovalProcesses() {
               { title: 'Steps', key: 'summary', width: 420, render: (_, p) => summary(p) },
               { title: 'Active', key: 'enabled', width: 80, render: (_, p) => <Switch checked={p.enabled} loading={busy === p.id} onChange={(checked) => void toggle(p, checked)} aria-label={`Turn ${p.name} ${p.enabled ? 'off' : 'on'}`} /> },
               { title: 'Last modified', key: 'updated', width: 180, render: (_, p) => (p.updated_at ? formatDateTime(p.updated_at) : '') },
-              { title: <span className="ss-sr-only">Actions</span>, key: 'actions', render: (_, p) => <Button size="small" onClick={() => setDraft(toDraft(p))}>Edit</Button> },
             ]}
           />
         </div>

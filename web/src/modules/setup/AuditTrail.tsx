@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { Card, DatePicker, Input, Select, Space, Table, Tag, Typography } from 'antd';
+import { Card, DatePicker, Input, Select, Space, Tag, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { DataTable } from '../../platform/DataTable';
 
 interface Entry { id: number; at: string; user_name: string | null; action: string; object: string | null; record_id: string | null; record_label: string | null; summary: string | null; reason: string | null; ip: string | null; changes: Record<string, unknown> | null }
 const ACTIONS: Record<string, string> = { view: 'Viewed', create: 'Created', update: 'Changed', delete: 'Deleted', restore: 'Restored', export: 'Exported', import: 'Imported', setup: 'Setup change', activity: 'Timeline entry', sign: 'Signed', submit: 'Submitted', eligibility: 'Eligibility check' };
@@ -28,8 +29,8 @@ export function AuditTrail() {
           <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Record type" className="ss-filter-field" onChange={(object) => set({ object })} options={meta.objects.map((o) => ({ value: o.key, label: o.label }))} />
           <DatePicker.RangePicker format="MM/DD/YYYY" onChange={(range) => set({ range: range as [Dayjs, Dayjs] | null })} />
         </Space>
-        <Table<Entry> rowKey="id" size="small" loading={isFetching} dataSource={data?.entries ?? []} scroll={{ x: 'max-content' }}
-          pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, showTotal: (t) => `${t.toLocaleString('en-US')} entries` }}
+        <DataTable<Entry> opens={null} rowKey="id" size="small" loading={isFetching} dataSource={data?.entries ?? []} scroll={{ x: 'max-content' }}
+          pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, showTotal: (t) => `${t.toLocaleString('en-US')} ${t === 1 ? 'entry' : 'entries'}` }}
           expandable={{ rowExpandable: (row) => Boolean(row.changes && Object.keys(row.changes).length), expandedRowRender: (row) => <pre className="ss-json">{JSON.stringify(row.changes, null, 2)}</pre> }}
           columns={[
             { title: 'Date and time', dataIndex: 'at', width: 190, render: (v: string) => formatDateTime(v) },
@@ -37,7 +38,7 @@ export function AuditTrail() {
             { title: 'Action', dataIndex: 'action', render: (v: string) => <Tag>{ACTIONS[v] ?? v}</Tag> },
             { title: 'Record type', dataIndex: 'object', render: (v: string | null) => (v ? getObject(v)?.label ?? v : '') },
             { title: 'Record', render: (_, row) => (row.object && row.record_id && getObject(row.object) ? <Link to={`/o/${row.object}/${row.record_id}`}>{row.record_label || 'Open'}</Link> : row.record_label) },
-            { title: 'Details', dataIndex: 'summary', render: (v: string | null, row) => v ?? (row.changes ? `${Object.keys(row.changes).length} field(s) changed` : '') },
+            { title: 'Details', dataIndex: 'summary', render: (v: string | null, row) => v ?? (row.changes ? `${Object.keys(row.changes).length} ${Object.keys(row.changes).length === 1 ? 'field' : 'fields'} changed` : '') },
             { title: 'Reason', dataIndex: 'reason' },
             { title: 'IP address', dataIndex: 'ip' },
           ]}

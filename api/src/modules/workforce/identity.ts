@@ -24,7 +24,7 @@ export async function ensureProfiles(agencyId: string): Promise<void> {
 registerDdl(`create unique index if not exists staff_profile_one_per_person on o_staff_profile (agency_id, user_id) where deleted_at is null`);
 
 // The account used to hold its own copy of these facts. This moves what is there to the profile, never over a value
-// the profile already has, and clears the old place, so it has nothing left to do the next time the server starts.
+// the profile already has, then removes the old columns, so it has nothing left to do the next time the server starts.
 registerDdl(`do $$ begin
   if exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'membership' and column_name = 'npi') then
     insert into o_staff_profile (agency_id, user_id, display_name, status, created_at, updated_at)
@@ -43,6 +43,10 @@ registerDdl(`do $$ begin
     update membership m set npi = null, credentials = null, title = null, phone = null, supervisor_user_id = null, languages = '{}', preferences = m.preferences - 'profile' - 'staff_classification' - 'taxonomy'
      where (m.npi is not null or m.credentials is not null or m.title is not null or m.phone is not null or m.supervisor_user_id is not null or cardinality(m.languages) > 0 or m.preferences ?| array['profile', 'staff_classification', 'taxonomy'])
        and exists (select 1 from o_staff_profile p where p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null);
+    -- The old places are empty now, so they go: nothing can write a second copy there again.
+    if not exists (select 1 from membership where npi is not null or credentials is not null or title is not null or phone is not null or supervisor_user_id is not null or cardinality(languages) > 0) then
+      alter table membership drop column npi, drop column credentials, drop column title, drop column phone, drop column supervisor_user_id, drop column languages;
+    end if;
   end if;
 end $$`);
 

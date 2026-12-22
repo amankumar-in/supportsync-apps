@@ -10,7 +10,7 @@ import { CheckPanel } from './CheckPanel';
 import { useEligibilityOptions, useOverview } from './data';
 import { HistoryTab, type HistoryPreset } from './HistoryTab';
 import { ParseTool } from './ParseTool';
-import { errorText } from './shared';
+import { count, errorText } from './shared';
 import { StatLine } from '../clinical/shared';
 
 interface Tile { key: string; title: string; value: number; hint: string; tone?: 'good' | 'warn' | 'bad'; go?: Record<string, string> }
@@ -23,8 +23,8 @@ function OverviewTiles({ onGo }: { onGo: (params: Record<string, string>) => voi
   if (overview.error || !overview.data) return <Alert type="warning" showIcon className="ss-gap-bottom" title="Could not load overview" description={errorText(overview.error, 'Try again.')} />;
   const o = overview.data;
   const tiles: Tile[] = [
-    { key: 'verified', title: 'Verified', value: o.verified, hint: `of ${o.coverages} active coverages · checked within ${o.recheckDays} days`, tone: 'good' },
-    { key: 'not_verified', title: 'Not verified', value: o.not_verified, hint: `not checked within ${o.recheckDays} days`, tone: o.not_verified ? 'warn' : undefined, go: { tab: 'batches', start: 'unverified' } },
+    { key: 'verified', title: 'Verified', value: o.verified, hint: `of ${o.coverages} active coverages · checked within ${count(o.recheckDays, 'day')}`, tone: 'good' },
+    { key: 'not_verified', title: 'Not verified', value: o.not_verified, hint: `not checked within ${count(o.recheckDays, 'day')}`, tone: o.not_verified ? 'warn' : undefined, go: { tab: 'batches', start: 'unverified' } },
     { key: 'never', title: 'Never verified', value: o.never_checked, hint: 'no eligibility check on file', tone: o.never_checked ? 'warn' : undefined, go: { tab: 'batches', start: 'unverified' } },
     { key: 'problems', title: 'Inactive at last check', value: o.problems, hint: 'payer did not confirm coverage', tone: o.problems ? 'bad' : undefined, go: { tab: 'history', show: 'problems' } },
     { key: 'changes', title: 'Changes found', value: o.changes_30_days, hint: 'checks with changes, last 30 days', go: { tab: 'history', show: 'changes' } },

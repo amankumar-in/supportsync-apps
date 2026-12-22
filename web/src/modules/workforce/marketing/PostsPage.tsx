@@ -1,7 +1,7 @@
 // Posts: the list and the month calendar of marketing posts, with status, channel and author filters.
 // Follows the Hootsuite Planner and Buffer publishing calendar (month grid by planned date, status colors, approval states).
 import { LeftOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
-import { Badge, Button, Card, Input, Radio, Segmented, Select, Table, Typography } from 'antd';
+import { Badge, Button, Card, Input, Radio, Segmented, Select, Typography } from 'antd';
 import type { TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -12,6 +12,7 @@ import { useRecords } from '../../../lib/records';
 import type { Filter, RecordRow, Sort } from '../../../lib/types';
 import { dayOf, mkt, useCalendarEvents, useMarketingAccess, useOverview } from './data';
 import { ChannelTags, count, FieldsModal, FilterFold, Loaded, MarketingFrame, NoAccess, NothingHere, PickTag, usePhone, usePickLabel } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 const PAGE_SIZE = 25;
 const SORT_FIELDS: Record<string, string> = { title: 'title', status: 'status', scheduled_at: 'scheduled_at', number: 'number', audience: 'audience' };
@@ -110,7 +111,7 @@ function PostList() {
       title: 'Post', key: 'post',
       render: (_: unknown, r: RecordRow) => (
         <div className="wf-mkt-cell-stack">
-          <Link to={mkt.post(r.id)} className="wf-mkt-title-link">{String(r.title ?? '')}</Link>
+          <Link to={mkt.post(r.id)} className="ss-row-link">{String(r.title ?? '')}</Link>
           <span className="wf-mkt-cell-meta"><PickTag list="marketing_post_status" value={r.status} />{r.scheduled_at ? formatDateTime(r.scheduled_at) : 'Not scheduled'}</span>
           <ChannelTags channels={r.channels} />
         </div>
@@ -118,7 +119,7 @@ function PostList() {
     }]
     : [
       { title: 'Number', dataIndex: 'number', key: 'number', width: 110, sorter: true, sortOrder: order('number') },
-      { title: 'Title', dataIndex: 'title', key: 'title', sorter: true, sortOrder: order('title'), render: (_: unknown, r: RecordRow) => <Link to={mkt.post(r.id)} className="wf-mkt-title-link">{String(r.title ?? '')}</Link> },
+      { title: 'Title', dataIndex: 'title', key: 'title', sorter: true, sortOrder: order('title'), render: (_: unknown, r: RecordRow) => <Link to={mkt.post(r.id)} className="ss-row-link">{String(r.title ?? '')}</Link> },
       { title: 'Status', dataIndex: 'status', key: 'status', width: 170, sorter: true, sortOrder: order('status'), render: (v: unknown) => <PickTag list="marketing_post_status" value={v} /> },
       { title: 'Audience', dataIndex: 'audience', key: 'audience', width: 170, sorter: true, sortOrder: order('audience'), render: (v: unknown) => label('marketing_audience', v) || '—' },
       { title: 'Channels', dataIndex: 'channels', key: 'channels', render: (v: unknown) => <ChannelTags channels={v} /> },
@@ -129,7 +130,7 @@ function PostList() {
   return (
     <Loaded query={query} rows={6}>
       {(data) => (
-        <Table<RecordRow> className="wf-mkt-table" size="middle" rowKey="id" dataSource={data.records} columns={columns} onChange={onChange} showHeader={!phone}
+        <DataTable<RecordRow> opens={{ to: (r) => mkt.post(r.id) }} className="wf-mkt-table" size="middle" rowKey="id" dataSource={data.records} columns={columns} onChange={onChange} showHeader={!phone}
           pagination={{ current: page, pageSize: PAGE_SIZE, total: data.total, showSizeChanger: false, hideOnSinglePage: true, showTotal: (t) => count(t, 'post') }}
           locale={{ emptyText: <NothingHere text={filters.q || toRecordFilters().length ? 'No posts' : 'No posts'} /> }} />
       )}

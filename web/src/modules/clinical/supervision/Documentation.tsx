@@ -1,5 +1,5 @@
 // Documentation that is due: unsigned and aging notes, assessments due and care plan reviews due.
-import { Card, Segmented, Skeleton, Table, Tag } from 'antd';
+import { Card, Segmented, Skeleton, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router';
@@ -7,6 +7,7 @@ import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useClinical } from '../api';
 import { Blank, Loadable, MemberLink, PickTag } from '../shared';
+import { DataTable } from '../../../platform/DataTable';
 
 const MissingNotes = lazy(() => import('../../calendar/RequestsPage').then((m) => ({ default: m.MissingNotes })));
 
@@ -25,7 +26,7 @@ const BUCKETS: Array<{ key: string; label: string; tone?: 'good' | 'warn' | 'bad
 const KIND: Record<string, string> = { initial: 'Initial assessment', reassessment: 'Reassessment', in_progress: 'In progress' };
 
 function agingTag(note: UnsignedNote) {
-  if (note.status === 'pending_cosign') return <Tag color={note.days_waiting_for_cosign !== null && note.days_waiting_for_cosign >= 3 ? 'gold' : undefined} variant="outlined">Pending co-signature: {note.cosigner_name ?? 'unassigned'}{note.days_waiting_for_cosign ? ` · ${note.days_waiting_for_cosign} days` : ''}</Tag>;
+  if (note.status === 'pending_cosign') return <Tag color={note.days_waiting_for_cosign !== null && note.days_waiting_for_cosign >= 3 ? 'gold' : undefined} variant="outlined">Pending co-signature: {note.cosigner_name ?? 'unassigned'}{note.days_waiting_for_cosign ? ` · ${note.days_waiting_for_cosign} ${note.days_waiting_for_cosign === 1 ? 'day' : 'days'}` : ''}</Tag>;
   const a = note.aging;
   if (!a) return null;
   if (a.bucket === 'not_due') return <Tag variant="outlined">Due in {Math.round(a.hoursLeft)} hours</Tag>;
@@ -68,9 +69,9 @@ export function Documentation() {
               />
               {data.byAuthor.length > 1 && (
                 <Card size="small" title="By author" className="cl-card cl-card-flush">
-                  <Table
+                  <DataTable opens={{ run: (row) => setAuthor(author === row.author_id ? null : row.author_id) }}
                     rowKey="author_id" size="small" pagination={false} dataSource={data.byAuthor} scroll={{ x: 'max-content' }}
-                    onRow={(row) => ({ onClick: () => setAuthor(author === row.author_id ? null : row.author_id), className: author === row.author_id ? 'cls-row-on cls-row-click' : 'cls-row-click' })}
+                    rowClassName={(row) => (author === row.author_id ? 'cls-row-on' : '')}
                     columns={[
                       { title: 'Author', dataIndex: 'author_name' },
                       { title: 'Unsigned drafts', dataIndex: 'drafts', align: 'right', sorter: (a, b) => a.drafts - b.drafts },
@@ -81,7 +82,7 @@ export function Documentation() {
                 </Card>
               )}
               <Card size="small" title={`Unsigned notes (${notes.length})`} className="cl-card cl-card-flush">
-                <Table<UnsignedNote> rowKey="id" size="small" columns={noteColumns} dataSource={notes} pagination={notes.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} showSorterTooltip={false} locale={{ emptyText: <Blank>No unsigned notes</Blank> }} />
+                <DataTable<UnsignedNote> opens={{ to: (n) => `/notes/${n.id}` }} rowKey="id" size="small" columns={noteColumns} dataSource={notes} pagination={notes.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} showSorterTooltip={false} locale={{ emptyText: <Blank>No unsigned notes</Blank> }} />
               </Card>
             </div>
           );
@@ -91,12 +92,12 @@ export function Documentation() {
         <Card size="small" title="Assessments due (30 days)" className="cl-card cl-card-flush">
           <Loadable query={assessments} rows={2}>
             {(data) => (
-              <Table<DueItem>
+              <DataTable<DueItem> opens={{ to: (r) => (r.response_id ? `/forms/responses/${r.response_id}` : null) }}
                 rowKey={(r) => `${r.episode_id}-${r.kind}-${r.response_id ?? ''}`} size="small" pagination={false} dataSource={data.items} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No assessments due</Blank> }}
                 columns={[
                   { title: 'Member', key: 'member', render: (_, r) => <MemberLink id={r.member_id} name={name(r)} /> },
                   { title: 'Episode', dataIndex: 'episode_number' },
-                  { title: 'Assessment', dataIndex: 'kind', render: (v: string, r) => (r.response_id ? <Link to={`/forms/responses/${r.response_id}`}>{KIND[v] ?? v}</Link> : KIND[v] ?? v) },
+                  { title: 'Assessment', dataIndex: 'kind', render: (v: string, r) => (r.response_id ? <Link className="ss-row-link" to={`/forms/responses/${r.response_id}`}>{KIND[v] ?? v}</Link> : KIND[v] ?? v) },
                   { title: 'Due', dataIndex: 'due_date', render: (v: string | null, r) => <span>{formatDate(v)} {r.overdue || (v && v.slice(0, 10) < data.today) ? <Tag color="red" variant="outlined">Overdue</Tag> : null}</span> },
                 ]}
               />
@@ -109,11 +110,11 @@ export function Documentation() {
           <Loadable query={reviews} rows={2}>
             {(data) => {
               const rows = [
-                ...data.reviews.map((r) => ({ key: `r-${r.id}`, member_id: r.member_id, member: name(r), what: <Link to={`/care-plans/${r.id}`}>Review: {r.number} v{r.version}</Link>, due: r.review_due, overdue: r.overdue })),
-                ...data.plansDue.map((r) => ({ key: `p-${r.episode_id}`, member_id: r.member_id, member: name(r), what: <span>Initial care plan: {r.episode_number}</span>, due: r.care_plan_due, overdue: r.overdue })),
+                ...data.reviews.map((r) => ({ key: `r-${r.id}`, member_id: r.member_id, member: name(r), what: <Link className="ss-row-link" to={`/care-plans/${r.id}`}>Review: {r.number} v{r.version}</Link>, to: `/care-plans/${r.id}`, due: r.review_due, overdue: r.overdue })),
+                ...data.plansDue.map((r) => ({ key: `p-${r.episode_id}`, member_id: r.member_id, member: name(r), what: <span>Initial care plan: {r.episode_number}</span>, to: null as string | null, due: r.care_plan_due, overdue: r.overdue })),
               ].sort((a, b) => a.due.localeCompare(b.due));
               return (
-                <Table
+                <DataTable opens={{ to: (r) => r.to }}
                   rowKey="key" size="small" pagination={false} dataSource={rows} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No care plans due</Blank> }}
                   columns={[
                     { title: 'Member', key: 'member', render: (_, r) => <MemberLink id={r.member_id} name={r.member} /> },

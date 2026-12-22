@@ -3,13 +3,14 @@
 // preview of exactly who would be sent which reminder before anything goes out.
 import { CheckCircleFilled, SendOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Form, Input, Modal, Skeleton, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Dropdown, Form, Input, Modal, Skeleton, Space, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { cal, errorText } from './api';
 import { RecordSelect } from './shared';
 import type { CalEvent } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 type Invite = 'invited' | 'delivered' | 'accepted' | 'declined' | 'undeliverable' | 'no_reply';
 interface ClassView {
@@ -103,10 +104,10 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
           </Space.Compact>
         )}
         {refusal && <Alert className="ss-gap-bottom" type="warning" showIcon closable onClose={() => setRefusal(null)} title={`Class full (${refusal.capacity})`} description={<>A review task was created for the facilitator. {refusal.task && <Link to={`/o/task/${refusal.task}`}>Open task</Link>}</>} />}
-        <Table
+        <DataTable opens={{ to: (r) => `/o/member/${r.member_id}` }}
           size="small" rowKey="member_id" pagination={false} dataSource={enrolled} locale={{ emptyText: 'No registrations yet' }} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Member', render: (_, r) => <Link to={`/o/member/${r.member_id}`}>{r.name}</Link> },
+            { title: 'Member', render: (_, r) => <Link className="ss-row-link" to={`/o/member/${r.member_id}`}>{r.name}</Link> },
             { title: 'Authorized', render: (_, r) => (r.authorized === null ? <Typography.Text type="secondary">Not checked</Typography.Text> : r.authorized ? 'Yes' : <Typography.Text type="warning">Not authorized for this day</Typography.Text>) },
             { title: 'Invitation', render: (_, r) => (r.invite ? <Space size={4}><Tag color={INVITE[r.invite].color} variant="filled">{INVITE[r.invite].label}</Tag>{r.answered_how === 'staff' && <Typography.Text type="secondary">Recorded by staff</Typography.Text>}</Space> : <Typography.Text type="secondary">Not invited</Typography.Text>) },
             ...(v.can_edit ? [{ title: '', key: 'answer', render: (_: unknown, r: ClassView['roster'][number]) => (
@@ -127,7 +128,7 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
           <>
             <Typography.Paragraph>{preview.title} · {preview.when}</Typography.Paragraph>
             {preview.will_not > 0 && <Alert className="ss-gap-bottom" type="warning" showIcon title={`${preview.will_not} ${preview.will_not === 1 ? 'person' : 'people'} will not get a message`} description="Contact them another way." />}
-            <Table
+            <DataTable opens={null}
               size="small" rowKey="member_id" pagination={false} dataSource={preview.recipients} scroll={{ x: 'max-content' }}
               expandable={{ rowExpandable: (r) => Boolean(r.text), expandedRowRender: (r) => <div className="calc-wording">{r.subject && <Typography.Paragraph strong>{r.subject}</Typography.Paragraph>}<pre>{r.text}</pre></div> }}
               columns={[

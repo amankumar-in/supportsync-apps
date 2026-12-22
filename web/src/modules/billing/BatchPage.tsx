@@ -1,6 +1,6 @@
 // One batch: the exact 837P file, sending it (or marking it uploaded by hand), and claim by claim what came back.
 import { CloudUploadOutlined, CopyOutlined, DownloadOutlined, EyeOutlined, SendOutlined } from '@ant-design/icons';
-import { Alert, App, Breadcrumb, Button, Descriptions, Input, Modal, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Breadcrumb, Button, Descriptions, Input, Modal, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { formatDateTime } from '../../lib/format';
@@ -11,6 +11,7 @@ import { AckImportDrawer } from './AckImport';
 import { billingPost, fetchText, useBilling, useBillingRefresh, useSettings } from './data';
 import { BillingPage, copyText, count, errorText, label, Loaded, Money, NoAccess, paths, PickTag, saveText, TestModeTag, usePhone } from './shared';
 import type { Batch, Claim, Submission } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 interface BatchDetail { batch: Batch; submissions: Submission[] }
 interface SendResult { batch: Batch; results: Array<{ file: string; ok: boolean; message: string }> }
@@ -137,10 +138,10 @@ function BatchView({ detail }: { detail: BatchDetail }) {
           ))}
         </div>
       ) : (
-        <Table
+        <DataTable opens={{ to: (s) => paths.claim(s.claim_id) }}
           className="bl-table" size="small" rowKey="id" pagination={false} dataSource={submissions} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Claim', key: 'c', render: (_, s) => <Link to={paths.claim(s.claim_id)}>{claimOf.get(s.claim_id)?.number ?? 'Open'}</Link> },
+            { title: 'Claim', key: 'c', render: (_, s) => <Link to={paths.claim(s.claim_id)} className="ss-row-link">{claimOf.get(s.claim_id)?.number ?? 'Open'}</Link> },
             { title: 'Member', key: 'm', render: (_, s) => (claimOf.get(s.claim_id) ? label(claimOf.get(s.claim_id)!, 'member_id') : '—') },
             { title: 'Claim status', key: 'cs', render: (_, s) => (claimOf.get(s.claim_id) ? <PickTag list="claim_status" value={claimOf.get(s.claim_id)!.status} /> : '—') },
             { title: 'Charge', key: 'amt', align: 'right', render: (_, s) => <Money value={claimOf.get(s.claim_id)?.total_charge} /> },

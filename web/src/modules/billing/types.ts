@@ -15,7 +15,7 @@ export interface Charge extends RecordRow {
   is_outreach: boolean | null; telehealth: boolean | null; encounter_only: boolean | null; result: string | null; non_billable_reason: string | null; voided_at: string | null; void_reason?: string | null; episode_id?: string | null; overrides?: Array<{ code: string; by?: string; by_name?: string; at?: string; reason?: string }> | null;
 }
 
-export interface ScrubIssue { code: string; message: string; field?: string | null; line?: number | string | null }
+export interface ScrubIssue { code: string; message: string; field?: string | null; line?: number | string | null; staff_user_id?: string | null }
 export interface ScrubResult { passed: boolean; errors: ScrubIssue[]; warnings: ScrubIssue[]; checked_at?: string }
 export interface Claim extends RecordRow {
   number: string; member_id: string; payer_id: string; coverage_id: string | null; billing_provider_id: string | null; contract_id: string | null; form: string | null; frequency: string | null;

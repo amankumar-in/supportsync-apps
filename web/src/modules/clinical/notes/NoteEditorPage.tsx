@@ -205,7 +205,7 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
         {warnings.map((w) => (
           <Alert key={w.noteId} type="warning" showIcon title={w.message} action={<Link to={`/notes/${w.noteId}`} target="_blank"><Button size="small">Open {w.number}</Button></Link>} />
         ))}
-        {note.late_entry && <Alert type="info" showIcon title="Late entry" description={`Date of service ${formatDate(note.service_date)} · Started ${formatDateTime(note.entered_at)} · Agency limit ${settings.data?.settings.noteLateEntryHours ?? 24} hours. Enter a late-entry reason when you sign.`} />}
+        {note.late_entry && <Alert type="info" showIcon title="Late entry" description={`Date of service ${formatDate(note.service_date)} · Started ${formatDateTime(note.entered_at)} · Agency limit ${settings.data?.settings.noteLateEntryHours ?? 24} ${(settings.data?.settings.noteLateEntryHours ?? 24) === 1 ? 'hour' : 'hours'}. Enter a late-entry reason when you sign.`} />}
         {copied.length > 0 && <Alert type="info" showIcon title={`Copied from note ${note.copied_fields?.from_number ?? ''}`} description={`Copied fields: ${copied.map((f) => HEADER_LABELS[f] ?? f).join(', ')}`} />}
         {note.group_session_id && <Alert type="info" showIcon icon={<TeamOutlined />} title="Group session note" action={<Link to={`/notes/groups/${note.group_session_id}`}><Button size="small">Open group session</Button></Link>} />}
 
@@ -216,7 +216,7 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
             <Field label="Encounter status" id="cln-outcome"><PicklistInput id="cln-outcome" picklist="encounter_status" value={note.encounter_status ?? 'completed'} onChange={(v) => v && set({ encounter_status: v as string, ...(v !== 'completed' ? { billable: false } : {}) })} /></Field>
             <Field label="Start time" id="cln-start"><TimeInput id="cln-start" value={note.start_time?.slice(0, 5)} onChange={(v) => setTimes({ start_time: v })} /></Field>
             <Field label="End time" id="cln-end" hint={timesWrong ? <span className="cln-aging-bad">The end time is before the start time.</span> : undefined}><TimeInput id="cln-end" value={note.end_time?.slice(0, 5)} onChange={(v) => setTimes({ end_time: v })} /></Field>
-            <Field label="Duration (minutes)" id="cln-minutes" hint={expected !== null && note.duration_minutes !== null && note.duration_minutes !== expected ? `Start and end times give ${expected} minutes.` : undefined}>
+            <Field label="Duration (minutes)" id="cln-minutes" hint={expected !== null && note.duration_minutes !== null && note.duration_minutes !== expected ? `Start and end times give ${expected} ${expected === 1 ? 'minute' : 'minutes'}.` : undefined}>
               <InputNumber id="cln-minutes" className="ss-full" min={0} max={1440} inputMode="numeric" value={note.duration_minutes} onChange={(v) => set({ duration_minutes: v })} />
             </Field>
             <Field label="Contact method" id="cln-method" required mark={marks.contact_method}><PicklistInput id="cln-method" picklist="outreach_method" value={note.contact_method ?? undefined} onChange={(v) => set({ contact_method: (v as string) ?? null })} /></Field>

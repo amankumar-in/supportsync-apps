@@ -1,6 +1,6 @@
 // A card listing one record type with Add and Edit, for small setup tables (Medicare enrollments, payer coding rules, ABNs).
 import { PlusOutlined } from '@ant-design/icons';
-import { Button, Card, Table } from 'antd';
+import { Button, Card } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
@@ -9,6 +9,7 @@ import { FieldValue } from '../../platform/FieldValue';
 import { RecordForm } from '../../platform/RecordForm';
 import { useBillingRefresh } from './data';
 import { Loaded, NothingHere } from './shared';
+import { DataTable } from '../../platform/DataTable';
 
 export function RecordsCard({ object, title, columns, filters, defaults, readOnly, empty, addText, extra }: { object: string; title: string; columns: string[]; filters?: Filter[]; defaults?: Record<string, unknown>; readOnly?: boolean; empty: string; addText: string; extra?: ReactNode }) {
   const { can, meta } = useMeta();
@@ -24,7 +25,7 @@ export function RecordsCard({ object, title, columns, filters, defaults, readOnl
     <Card size="small" title={title} extra={<>{extra}{canAdd && <Button size="small" icon={<PlusOutlined />} onClick={() => setAdding(true)}>{addText}</Button>}</>}>
       <Loaded query={query} rows={3}>
         {(data) => (data.records.length ? (
-          <Table<RecordRow> size="small" rowKey="id" dataSource={data.records} pagination={false} scroll={{ x: 'max-content' }} onRow={(r) => ({ onClick: () => canEdit && setEditing(r) })} rowClassName={() => (canEdit ? 'bl-row-click' : '')}
+          <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), to: (r) => `/o/${object}/${r.id}`, when: () => canEdit }} size="small" rowKey="id" dataSource={data.records} pagination={false} scroll={{ x: 'max-content' }}
             columns={fields.map((f) => ({ title: f.label, render: (_: unknown, r: RecordRow) => <FieldValue field={f} record={r} compact /> }))} />
         ) : <NothingHere text={empty} />)}
       </Loaded>

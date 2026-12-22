@@ -2,7 +2,7 @@
 // record on the right. The first tab is their work in the product (cases, tasks, appointments, visits, notes), as the
 // Salesforce user record shows a person's open work, so a profile is the way in to everything assigned to them.
 import { EditOutlined } from '@ant-design/icons';
-import { Alert, Avatar, Button, Skeleton, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, Avatar, Button, Skeleton, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, formatPhone, initials } from '../../../lib/format';
@@ -13,6 +13,7 @@ import { RecordsCard } from '../../billing/RecordsCard';
 import { usePick } from './helpers';
 import { AccessTab } from './access';
 import { CredentialTag, StaffPageFrame, StatusTag, statusOf, caseloadText, useWorkforce, useWorkforceRefresh, type Person } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 interface Gate { allowed: boolean; message: string | null; enforced?: boolean }
 interface Credential { id: string; name: string; type: string | null; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; verification_status: string | null; verified_on: string | null; state: string; expiry_label: string; rule: string }
@@ -71,9 +72,9 @@ export function StaffPage() {
       </section>
       <section aria-label="Caseload">
         <Typography.Title level={5}>Caseload</Typography.Title>
-        <Table size="small" rowKey="id" dataSource={w.cases} pagination={w.cases.length > 15 ? { pageSize: 15, showSizeChanger: false } : false} locale={{ emptyText: 'No open cases' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/o/episode/${r.id}` }} size="small" rowKey="id" dataSource={w.cases} pagination={w.cases.length > 15 ? { pageSize: 15, showSizeChanger: false } : false} locale={{ emptyText: 'No open cases' }} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Case', key: 'n', render: (_, r) => <Link to={`/o/episode/${r.id}`}>{r.number}</Link> },
+            { title: 'Case', key: 'n', render: (_, r) => <Link to={`/o/episode/${r.id}`} className="ss-row-link">{r.number}</Link> },
             { title: 'Member', key: 'm', render: (_, r) => <Link to={`/o/member/${r.member_id}`}>{r.member}</Link> },
             { title: 'Program', dataIndex: 'program' },
             { title: 'Stage', key: 's', render: (_, r) => pick('episode_stage', r.stage) },
@@ -83,9 +84,9 @@ export function StaffPage() {
       </section>
       <section aria-label="Open tasks">
         <Typography.Title level={5}>Open tasks</Typography.Title>
-        <Table size="small" rowKey="id" dataSource={w.tasks} pagination={w.tasks.length > 10 ? { pageSize: 10, showSizeChanger: false } : false} locale={{ emptyText: 'No open tasks' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/o/task/${r.id}` }} size="small" rowKey="id" dataSource={w.tasks} pagination={w.tasks.length > 10 ? { pageSize: 10, showSizeChanger: false } : false} locale={{ emptyText: 'No open tasks' }} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Subject', key: 's', render: (_, r) => <Link to={`/o/task/${r.id}`}>{r.subject}</Link> },
+            { title: 'Subject', key: 's', render: (_, r) => <Link to={`/o/task/${r.id}`} className="ss-row-link">{r.subject}</Link> },
             { title: 'Member', key: 'm', render: (_, r) => (r.member_id ? <Link to={`/o/member/${r.member_id}`}>{r.member}</Link> : '') },
             { title: 'Priority', key: 'p', render: (_, r) => pick('priority', r.priority) },
             { title: 'Due date', key: 'd', render: (_, r) => (r.due_date ? <span className={r.due_date < p.today ? 'wf-late' : undefined}>{formatDate(r.due_date)}</span> : '') },
@@ -94,9 +95,9 @@ export function StaffPage() {
       </section>
       <section aria-label="Upcoming appointments">
         <Typography.Title level={5}>Upcoming appointments</Typography.Title>
-        <Table size="small" rowKey="id" dataSource={w.appointments} pagination={false} locale={{ emptyText: 'No upcoming appointments' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/o/calendar_event/${r.id}` }} size="small" rowKey="id" dataSource={w.appointments} pagination={false} locale={{ emptyText: 'No upcoming appointments' }} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Date and time', key: 't', render: (_, r) => <Link to={`/o/calendar_event/${r.id}`}>{formatDateTime(r.start_at)}</Link> },
+            { title: 'Date and time', key: 't', render: (_, r) => <Link to={`/o/calendar_event/${r.id}`} className="ss-row-link">{formatDateTime(r.start_at)}</Link> },
             { title: 'Appointment', dataIndex: 'title' },
             { title: 'Member', key: 'm', render: (_, r) => (r.member_id ? <Link to={`/o/member/${r.member_id}`}>{r.member}</Link> : '') },
             { title: 'Status', key: 's', render: (_, r) => pick('appointment_status', r.status) },
@@ -104,9 +105,9 @@ export function StaffPage() {
       </section>
       <section aria-label="Recent video visits">
         <Typography.Title level={5}>Recent video visits</Typography.Title>
-        <Table size="small" rowKey="id" dataSource={w.visits} pagination={false} locale={{ emptyText: 'No video visits' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/visits/${r.id}` }} size="small" rowKey="id" dataSource={w.visits} pagination={false} locale={{ emptyText: 'No video visits' }} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Date and time', key: 't', render: (_, r) => <Link to={`/visits/${r.id}`}>{formatDateTime(r.started_at ?? r.start_at)}</Link> },
+            { title: 'Date and time', key: 't', render: (_, r) => <Link to={`/visits/${r.id}`} className="ss-row-link">{formatDateTime(r.started_at ?? r.start_at)}</Link> },
             { title: 'Visit', dataIndex: 'title' },
             { title: 'Member', dataIndex: 'member' },
             { title: 'Outcome', key: 'o', render: (_, r) => title(r.outcome ?? r.status) },
@@ -114,9 +115,9 @@ export function StaffPage() {
       </section>
       <section aria-label="Recent notes">
         <Typography.Title level={5}>Recent notes</Typography.Title>
-        <Table size="small" rowKey="id" dataSource={w.notes} pagination={false} locale={{ emptyText: 'No notes' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/notes/${r.id}` }} size="small" rowKey="id" dataSource={w.notes} pagination={false} locale={{ emptyText: 'No notes' }} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Note', key: 'n', render: (_, r) => <Link to={`/notes/${r.id}`}>{r.number}</Link> },
+            { title: 'Note', key: 'n', render: (_, r) => <Link to={`/notes/${r.id}`} className="ss-row-link">{r.number}</Link> },
             { title: 'Date of service', key: 'd', render: (_, r) => formatDate(r.service_date) },
             { title: 'Type', key: 't', render: (_, r) => pick('note_type', r.type) },
             { title: 'Member', dataIndex: 'member' },
@@ -135,9 +136,9 @@ export function StaffPage() {
       </section>
       <section aria-label="Payer enrollment">
         <Typography.Title level={5}>Payer enrollment</Typography.Title>
-        <Table size="small" rowKey="id" dataSource={p.enrollments} pagination={false} locale={{ emptyText: 'No payer enrollments' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/o/payer_enrollment/${r.id}` }} size="small" rowKey="id" dataSource={p.enrollments} pagination={false} locale={{ emptyText: 'No payer enrollments' }} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Payer', key: 'p', render: (_, r) => <Link to={`/o/payer_enrollment/${r.id}`}>{r.payer ?? r.number}</Link> },
+            { title: 'Payer', key: 'p', render: (_, r) => <Link to={`/o/payer_enrollment/${r.id}`} className="ss-row-link">{r.payer ?? r.number}</Link> },
             { title: 'Status', key: 's', render: (_, r) => pick('wf_enrollment_status', r.status) },
             { title: 'Provider number', dataIndex: 'provider_number' },
             { title: 'Effective date', key: 'e', render: (_, r) => formatDate(r.effective_date) },
@@ -147,7 +148,7 @@ export function StaffPage() {
       </section>
       <section aria-label="Exclusion checks">
         <Typography.Title level={5}>Exclusion checks</Typography.Title>
-        <Table size="small" rowKey="list" dataSource={p.screenings} pagination={false} scroll={{ x: 'max-content' }}
+        <DataTable opens={null} size="small" rowKey="list" dataSource={p.screenings} pagination={false} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'List', key: 'l', render: (_, r) => LISTS[r.list] ?? r.list },
             { title: 'Last checked', key: 'c', render: (_, r) => (r.last_checked ? formatDate(r.last_checked) : 'Never') },
@@ -162,7 +163,7 @@ export function StaffPage() {
     <div className="wf-stack">
       <section aria-label="Supervisors of record">
         <Typography.Title level={5}>Supervisors of record</Typography.Title>
-        <Table size="small" rowKey="id" dataSource={p.supervision} pagination={false} locale={{ emptyText: 'No supervisors of record' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={null} size="small" rowKey="id" dataSource={p.supervision} pagination={false} locale={{ emptyText: 'No supervisors of record' }} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Supervisor', key: 'a', render: (_, r) => <Link to={`/workforce/staff/${r.supervisor_id}`}>{r.supervisor}</Link> },
             { title: 'Supervisee', key: 'b', render: (_, r) => <Link to={`/workforce/staff/${r.supervisee_id}`}>{r.supervisee}</Link> },
@@ -265,7 +266,7 @@ function StaffTraining({ userId }: { userId: string }) {
     <div className="wf-stack">
       <section aria-label="Assigned training">
         <Typography.Title level={5}>Assigned training</Typography.Title>
-        <Table size="small" rowKey="assignment_id" dataSource={t.items} pagination={false} locale={{ emptyText: 'No assigned training' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={null} size="small" rowKey="assignment_id" dataSource={t.items} pagination={false} locale={{ emptyText: 'No assigned training' }} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Course', key: 'c', render: (_, r) => r.course.title },
             { title: 'Due date', key: 'd', render: (_, r) => formatDate(r.due_date) },
@@ -275,7 +276,7 @@ function StaffTraining({ userId }: { userId: string }) {
       </section>
       <section aria-label="Transcript">
         <Typography.Title level={5}>Transcript</Typography.Title>
-        <Table size="small" rowKey="id" dataSource={t.transcript} pagination={t.transcript.length > 15 ? { pageSize: 15, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={null} size="small" rowKey="id" dataSource={t.transcript} pagination={t.transcript.length > 15 ? { pageSize: 15, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Course', dataIndex: 'title' },
             { title: 'Completion date', key: 'd', render: (_, r) => formatDate(r.completed_on) },

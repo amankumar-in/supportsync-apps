@@ -2,6 +2,7 @@
 // that sends 834s gives the same facts (who is enrolled with which coverage, from when to when, and where to reach
 // them). Each member is matched on the Medi-Cal ID (or subscriber ID); a new member is created, a known one updated,
 // and the coverage opened, changed or ended. Nothing is merged on a name alone.
+import { count } from '../../lib/words.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -82,6 +83,6 @@ export async function import834(ctx: Ctx, payerId: string, text: string, fileNam
     if (m.maintenance === '024') ended++;
   }
   await query(`insert into edi_transfer (agency_id, payer_id, transaction, direction, route, file_name, sha256, ok, message, at) values ($1,$2,'834','in','import',$3,$4,true,$5,now())`,
-    [ctx.agency.id, payerId, fileName, sha, `${members.length} members: ${created} new, ${updated} updated, ${ended} ended, ${review.length} for a person`]).catch(() => undefined);
-  return { summary: `${members.length} members: ${created} new, ${updated} updated, ${ended} ended, ${review.length} for a person.`, created, updated, ended, review };
+    [ctx.agency.id, payerId, fileName, sha, `${count(members.length, 'member')}: ${created} new, ${updated} updated, ${ended} ended, ${review.length} for a person`]).catch(() => undefined);
+  return { summary: `${count(members.length, 'member')}: ${created} new, ${updated} updated, ${ended} ended, ${review.length} for a person.`, created, updated, ended, review };
 }

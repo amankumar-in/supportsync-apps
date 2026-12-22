@@ -2,7 +2,7 @@
 // The same list, for one member, is shown on the member record. Follows Doxy.me's meeting history and Epic's
 // telehealth encounter list.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Empty, Input, Select, Skeleton, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Empty, Input, Select, Skeleton, Space, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiError } from '../../lib/api';
@@ -10,6 +10,7 @@ import { formatDateTime } from '../../lib/format';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import '../../styles/visits.css';
 import { getSessions, noteStatusLabel, type Session } from './api';
+import { DataTable } from '../../platform/DataTable';
 
 export function SessionList({ memberId, compact }: { memberId?: string; compact?: boolean }) {
   const [text, setText] = useState('');
@@ -45,11 +46,11 @@ export function SessionList({ memberId, compact }: { memberId?: string; compact?
       )}
       {query.error && <Alert type="error" showIcon title="Could not load sessions" description={query.error instanceof ApiError ? query.error.message : undefined} />}
       {query.isPending ? <Skeleton active /> : (
-        <Table<Session>
+        <DataTable<Session> opens={{ to: (s) => `/visits/${s.id}` }}
           size={compact ? 'small' : 'middle'} rowKey="id" dataSource={query.data?.sessions ?? []} pagination={(query.data?.sessions.length ?? 0) > 50 ? { pageSize: 50 } : false} scroll={{ x: 'max-content' }}
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filtered ? 'No sessions' : 'No sessions yet'} /> }}
           columns={[
-            { title: 'Date and time', render: (_, s) => <Link to={`/visits/${s.id}`}>{formatDateTime(s.started_at ?? s.scheduled)}</Link> },
+            { title: 'Date and time', render: (_, s) => <Link className="ss-row-link" to={`/visits/${s.id}`}>{formatDateTime(s.started_at ?? s.scheduled)}</Link> },
             ...(memberId ? [] : [{ title: 'Member', render: (_: unknown, s: Session) => (s.member ? <Link to={`/o/member/${s.member.id}`}>{s.member.name}</Link> : s.title) }]),
             { title: 'Staff', render: (_, s) => s.staff ?? '' },
             { title: 'Type', render: (_, s) => (s.modality === 'audio_only' ? 'Audio only' : 'Video') },

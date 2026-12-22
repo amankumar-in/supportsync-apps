@@ -3,12 +3,13 @@
 // shown on every task row; some can require a member), Templates, Subjects, and team Queues.
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Form, Input, Modal, Result, Select, Skeleton, Switch, Table, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Form, Input, Modal, Result, Select, Skeleton, Switch, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { ObjectListPage } from '../../platform/ObjectListPage';
+import { DataTable } from '../../platform/DataTable';
 import '../../styles/tasks.css';
 
 interface Status { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
@@ -59,7 +60,7 @@ function StatusesTab() {
   };
   return (
     <Card>
-      <Table rowKey={(_, i) => String(i)} dataSource={rows} pagination={false} size="small" locale={{ emptyText: 'No statuses' }}
+      <DataTable opens={null} rowKey={(_, i) => String(i)} dataSource={rows} pagination={false} size="small" locale={{ emptyText: 'No statuses' }}
         columns={[
           { title: 'Status', key: 'label', render: (_, r, i) => <Input value={r.label} maxLength={60} onChange={(e) => change(i, { label: e.target.value })} disabled={!data.canEdit} aria-label="Status name" /> },
           { title: 'Status category', key: 'category', width: 180, render: (_, r, i) => <Select value={r.category} options={CATEGORIES} onChange={(v) => change(i, { category: v })} disabled={!data.canEdit} aria-label="Status category" className="tk-status-select" /> },
@@ -94,7 +95,7 @@ function CategoriesTab() {
   };
   return (
     <Card extra={<Link to="/setup/lists?list=task_type">Edit picklist</Link>}>
-      <Table rowKey="value" dataSource={options} pagination={false} size="small"
+      <DataTable opens={null} rowKey="value" dataSource={options} pagination={false} size="small"
         columns={[
           { title: 'Category', key: 'l', render: (_, o) => <Tag color={o.color && o.color !== 'default' ? o.color : undefined}>{o.label}</Tag> },
           { title: 'Color', key: 'c', width: 160, render: (_, o) => <Select size="small" value={o.color ?? 'default'} disabled={!data.canEdit} onChange={(v) => void recolor(o.value, v)} aria-label={`Color for ${o.label}`} className="tk-status-select"
@@ -138,14 +139,13 @@ function QueuesTab() {
   if (queues.isPending) return <Skeleton active />;
   return (
     <Card extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ member_ids: [], active: true })}>New queue</Button>}>
-      <Table rowKey="id" dataSource={queues.data?.records ?? []} pagination={false} size="small" locale={{ emptyText: 'No queues' }}
-        onRow={(r) => ({ onClick: () => setEditing({ ...r }), className: 'tk-clickable' })}
+      <DataTable opens={{ run: (r) => setEditing({ ...r }) }} rowKey="id" dataSource={queues.data?.records ?? []} pagination={false} size="small" locale={{ emptyText: 'No queues' }}
         columns={[
           { title: 'Queue', key: 'n', render: (_, r) => <span>{r.name}{r.description ? <Typography.Text type="secondary"> · {r.description}</Typography.Text> : null}</span> },
           { title: 'Members', key: 'm', render: (_, r) => ((r.member_ids ?? []).length ? (r.member_ids ?? []).map((id) => personName(id)).join(', ') : <Typography.Text type="warning">No members</Typography.Text>) },
           { title: 'Open tasks', key: 'w', width: 90, render: (_, r) => counts.data?.queues.find((q) => q.id === r.id)?.open ?? 0 },
           { title: 'Active', key: 'a', width: 80, render: (_, r) => (r.active === false ? 'No' : 'Yes') },
-          { title: '', key: 'e', width: 70, render: (_, r) => <Button size="small" onClick={(e) => { e.stopPropagation(); setEditing({ ...r }); }}>Edit</Button> },
+          { title: '', key: 'e', width: 70, render: (_, r) => <Button size="small" onClick={() => setEditing({ ...r })}>Edit</Button> },
         ]} />
       <Modal open={Boolean(editing)} title={editing?.id ? 'Edit queue' : 'New queue'} okText="Save" confirmLoading={saving} onOk={() => void save()} onCancel={() => setEditing(null)} destroyOnHidden>
         <Form layout="vertical">

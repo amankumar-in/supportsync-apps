@@ -2,9 +2,9 @@
 // latest result for each screening tool, and starting a new one.
 import { FileAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Segmented, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Segmented, Space, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
@@ -15,9 +15,10 @@ import { LoadError, SeverityTag } from '../shared';
 import { getAssessmentSource } from '../../planforms/api';
 import { PlanFormsCard } from '../../planforms/PlanFormsCard';
 import { StartFormModal } from './StartForm';
+import { DataTable, useRowOpens } from '../../../platform/DataTable';
 
 export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
-  const navigate = useNavigate();
+  const rowOpens = useRowOpens<ResponseRow>();
   const { can } = useMeta();
   const [start, setStart] = useState(false);
   const [category, setCategory] = useState('all');
@@ -45,7 +46,7 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
       {latestByTool.length > 0 && (
         <div className="cl-latest-tools">
           {latestByTool.map((r) => (
-            <Card key={r.form_key} size="small" hoverable className="cl-latest-tool" onClick={() => navigate(`/forms/responses/${r.id}`)}>
+            <Card key={r.form_key} size="small" hoverable {...rowOpens(r, { to: (x) => `/forms/responses/${x.id}` })} className="cl-latest-tool ss-opens">
               <Typography.Text type="secondary">{r.form_name}</Typography.Text>
               <div className="cl-latest-score"><strong className="ss-num">{r.total_score ?? r.outcome ?? '—'}</strong>{r.score_band && <span>{r.score_band}</span>}</div>
               <Typography.Text type="secondary" className="cl-muted">{formatDate(r.administered_on)}</Typography.Text>
@@ -58,11 +59,10 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
         <span className="ss-toolbar-spacer" />
         {can('form_response.create') && <Button type="primary" icon={<FileAddOutlined />} onClick={() => setStart(true)}>Start form</Button>}
       </Space>
-      <Table
+      <DataTable opens={{ to: (r) => `/forms/responses/${r.id}` }}
         size="small" rowKey="id" loading={q.isLoading} dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 760 }} locale={{ emptyText: 'No forms' }}
-        onRow={(r) => ({ onDoubleClick: () => navigate(`/forms/responses/${r.id}`) })}
         columns={[
-          { title: 'Form', key: 'f', render: (_, r: ResponseRow) => <a onClick={() => navigate(`/forms/responses/${r.id}`)}>{r.form_name}</a> },
+          { title: 'Form', key: 'f', render: (_, r: ResponseRow) => <Link className="ss-row-link" to={`/forms/responses/${r.id}`}>{r.form_name}</Link> },
           { title: 'Date administered', key: 'd', render: (_, r: ResponseRow) => formatDate(r.administered_on) },
           { title: 'Result', key: 's', render: (_, r: ResponseRow) => (r.total_score !== null && r.total_score !== undefined ? <span><strong className="ss-num">{r.total_score}</strong> {r.score_band}</span> : r.outcome ?? '') },
           { title: 'Alerts', key: 'a', render: (_, r: ResponseRow) => (r.alerts?.length ? <Space size={4} wrap>{r.alerts.slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity} />)}</Space> : null) },

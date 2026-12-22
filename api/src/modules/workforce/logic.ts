@@ -1,3 +1,4 @@
+import { count } from '../../lib/words.js';
 // Workforce rules that need no database: credential expiry, the credential gate, training requirement
 // and matrix status, the training gate, supervision hour totals and exclusion-list matching.
 // Dates are "YYYY-MM-DD" strings so results never shift with time zones.
@@ -235,7 +236,7 @@ export function supervisionWeeks(entries: HoursEntry[], rule: SupervisionRule): 
   }
   const out = [...weeks.values()].sort((a, b) => (a.week < b.week ? 1 : -1));
   for (const w of out) {
-    if (rule.minSupervisionHoursPerWeek != null && w.supervision < rule.minSupervisionHoursPerWeek) w.notes.push(`Supervision recorded: ${w.supervision} of ${rule.minSupervisionHoursPerWeek} hours`);
+    if (rule.minSupervisionHoursPerWeek != null && w.supervision < rule.minSupervisionHoursPerWeek) w.notes.push(`Supervision recorded: ${w.supervision} of ${count(rule.minSupervisionHoursPerWeek, 'hour')}`);
     if (rule.maxWorkHoursPerWeek != null && w.total > rule.maxWorkHoursPerWeek) w.notes.push(`Total hours ${w.total} are above ${rule.maxWorkHoursPerWeek}`);
   }
   return out;

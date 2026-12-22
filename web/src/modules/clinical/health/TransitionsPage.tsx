@@ -1,7 +1,7 @@
 // Transitions of care: hospital stays, releases from custody, housing and plan changes and other transitions, with the
 // follow-up after each. A work queue: the counts sit on the filter, not in a row of tiles.
 import { CheckOutlined, PlusOutlined, SettingOutlined } from '@ant-design/icons';
-import { App, Button, Form, Modal, Segmented, Select, Table, Tag, Typography } from 'antd';
+import { App, Button, Form, Modal, Segmented, Select, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import { formatDate } from '../../../lib/format';
@@ -12,6 +12,7 @@ import { cPost, errorText, useClinical, useRefreshClinical, useToday } from '../
 import { Blank, Loadable, MemberLink, PageHead, PickTag } from '../shared';
 import { TransitionDrawer } from './TransitionDrawer';
 import { TransitionSettings } from './TransitionSettings';
+import { DataTable } from '../../../platform/DataTable';
 
 interface FollowUp { due_on: string | null; status: 'not_discharged' | 'due' | 'overdue' | 'done_in_time' | 'done_late'; days_left: number | null }
 interface EventRow {
@@ -112,7 +113,7 @@ export function TransitionsPage() {
                 ]}
               />
               <div className="cl-table">
-                <Table<EventRow>
+                <DataTable<EventRow> opens={{ run: (e) => setOpenId(e.id) }}
                   rowKey="id" size="middle" columns={columns} dataSource={events} scroll={{ x: 'max-content' }} showSorterTooltip={false}
                   pagination={events.length > 25 ? { pageSize: 25, showSizeChanger: false } : false}
                   locale={{ emptyText: <Blank>No transitions</Blank> }}

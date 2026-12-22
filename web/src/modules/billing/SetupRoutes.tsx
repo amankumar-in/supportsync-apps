@@ -3,7 +3,7 @@
 // each payer and program still needs before billing. No password is asked for anywhere on this screen.
 import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, Select, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, Select, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
@@ -11,6 +11,7 @@ import { useMeta } from '../../lib/meta';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { useBilling } from './data';
 import { Loaded, errorText } from './shared';
+import { DataTable } from '../../platform/DataTable';
 
 interface Step { key: string; label: string; help: string; required: boolean }
 interface Route {
@@ -70,8 +71,8 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
           <div className="bl-stack">
             <Alert type="info" showIcon title="Approved route required" description="A claim file can be submitted only when the payer has an approved route for it. Test files need none. SupportSync stores no payer portal passwords." />
             <Card size="small" title="Route register" extra={<Select allowClear className="bl-route-payer" placeholder="Payer" aria-label="Payer" value={payer} onChange={setPayer} options={data.payers.map((p) => ({ value: p.id, label: p.name }))} />}>
-              <Table<Route>
-                size="small" rowKey="id" dataSource={routes} pagination={false} scroll={{ x: 'max-content' }} onRow={(r) => ({ onClick: () => openRoute(r) })} rowClassName={() => 'bl-row-click'}
+              <DataTable<Route> opens={{ run: (r) => openRoute(r) }}
+                size="small" rowKey="id" dataSource={routes} pagination={false} scroll={{ x: 'max-content' }}
                 columns={[
                   { title: 'Payer', render: (_, r) => payerName(r.payer_id) },
                   { title: 'Transaction', render: (_, r) => name('route_transaction', r.transaction) },

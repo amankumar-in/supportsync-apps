@@ -2,7 +2,7 @@
 // Salesforce Nonprofit Cloud award: due dates, who owns each, complete with evidence, change the date with the funder's
 // approval, waive or reopen with a reason. Each open deliverable of a live grant has a task for its owner.
 import { CheckOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Descriptions, Dropdown, Segmented, Space, Table, Tag, Typography } from 'antd';
+import { App, Button, Descriptions, Dropdown, Segmented, Space, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -11,6 +11,7 @@ import { useDeleteRecord, useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { fundingPost, useFundingRefresh, type GrantSummary } from './data';
 import { ActionModal, DeadlineTag, errorText, Loaded, NothingHere, PickTag, RecordModal, type ActionRequest } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 const FIELDS = ['title', 'type', 'due_date', 'assignee_id', 'recurrence', 'source_clause', 'details', 'target_value', 'current_value', 'measure_definition', 'value_as_of'];
 
@@ -71,7 +72,7 @@ export function DeliverablesTab({ grantId, summary, closed }: { grantId: string;
         {(data) => {
           const rows = data.records.filter((r) => show === 'all' || (show === 'open' ? r.status === 'open' : r.status !== 'open'));
           return (
-            <Table<RecordRow>
+            <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: (r) => canEdit && r.status === 'open' }}
               size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
               locale={{ emptyText: <NothingHere text={data.records.length ? 'No deliverables' : 'No deliverables'} /> }}
               expandable={{

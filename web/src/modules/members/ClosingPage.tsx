@@ -230,10 +230,10 @@ export function ClosingPage() {
                   <dt>Notice</dt>
                   <dd className={d.notice.state === 'late' || d.notice.state === 'sent_short' ? 'cs-late' : ''}>
                     {d.notice.state === 'no_end_date' && 'Enter the services end date in step 4.'}
-                    {d.notice.state === 'waiting' && `Send by ${formatDate(d.notice.send_by)} for ${d.notice.days} days’ notice.`}
-                    {d.notice.state === 'late' && `${d.notice.days} days’ notice is no longer possible. Sending today gives ${Math.max(0, d.notice.lead ?? 0)}.`}
-                    {d.notice.state === 'sent_in_time' && `Sent ${formatDate(d.form.sentOn)}, ${d.notice.lead} days before services end.`}
-                    {d.notice.state === 'sent_short' && `Sent ${formatDate(d.form.sentOn)}, ${Math.max(0, d.notice.lead ?? 0)} days before services end.`}
+                    {d.notice.state === 'waiting' && `Send by ${formatDate(d.notice.send_by)} for ${d.notice.days === 1 ? '1 day’s' : `${d.notice.days} days’`} notice.`}
+                    {d.notice.state === 'late' && `${d.notice.days === 1 ? '1 day’s' : `${d.notice.days} days’`} notice is no longer possible. Sending today gives ${Math.max(0, d.notice.lead ?? 0)}.`}
+                    {d.notice.state === 'sent_in_time' && `Sent ${formatDate(d.form.sentOn)}, ${d.notice.lead === 1 ? '1 day' : `${d.notice.lead} days`} before services end.`}
+                    {d.notice.state === 'sent_short' && `Sent ${formatDate(d.form.sentOn)}, ${Math.max(0, d.notice.lead ?? 0) === 1 ? '1 day' : `${Math.max(0, d.notice.lead ?? 0)} days`} before services end.`}
                   </dd>
                 </dl>
                 {d.notice.short && (d.notice.state === 'late' || d.notice.state === 'sent_short') && (

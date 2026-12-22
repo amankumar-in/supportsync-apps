@@ -3,7 +3,7 @@
 import { SessionList } from '../visits/HistoryPage';
 import { CalendarOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Empty, Segmented, Skeleton, Space, Table, Typography } from 'antd';
+import { Alert, Button, Empty, Segmented, Skeleton, Space, Typography } from 'antd';
 import { StatLine } from '../clinical/shared';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -15,6 +15,7 @@ import { CalHost, useCalHost } from './host';
 import { StatusTag } from './shared';
 import { dayOf, shortDate, timeRange, whenText } from './time';
 import type { CalEvent } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 interface Result { next: CalEvent | null; previous: CalEvent | null; upcoming: CalEvent[]; past: CalEvent[]; counts: { completed: number; no_show: number; cancelled: number; late_cancel: number } }
 const useAppointments = (memberId: string | undefined) => useQuery({ queryKey: ['cal', 'member-appointments', memberId], queryFn: () => cal<Result>(`/api/calendar/members/${memberId}/appointments`), enabled: Boolean(memberId), staleTime: 30_000 });
@@ -51,12 +52,11 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
         <Segmented value={which} onChange={(w) => setWhich(w as 'upcoming' | 'past')} options={[{ value: 'upcoming', label: `Upcoming (${data!.upcoming.length})` }, { value: 'past', label: `Past (${data!.past.length})` }]} />
         {boot?.permissions.calendar_event.create && <Button type="primary" icon={<PlusOutlined />} onClick={() => host.newEntry({ kind: 'appointment', member_id: memberId, episode_id: episode?.id as string | undefined, _memberName: member?._name ?? (episode?._labels as Record<string, string> | undefined)?.member_id } as never)}>Book appointment</Button>}
       </Space>
-      <Table
+      <DataTable opens={{ run: (e) => host.showEvent(e) }}
         size="small" rowKey="instance_id" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 720 }}
         locale={{ emptyText: which === 'upcoming' ? 'No upcoming appointments' : 'No past appointments' }}
-        onRow={(e) => ({ onDoubleClick: () => host.showEvent(e) })}
         columns={[
-          { title: 'Date and time', key: 'when', render: (_, e: CalEvent) => <a onClick={() => host.showEvent(e)}>{shortDate(dayOf(e.start_at, tz), true)}, {timeRange(e.start_at, e.end_at, tz, format)}</a> },
+          { title: 'Date and time', key: 'when', render: (_, e: CalEvent) => <button type="button" className="calf-linklike" onClick={() => host.showEvent(e)}>{shortDate(dayOf(e.start_at, tz), true)}, {timeRange(e.start_at, e.end_at, tz, format)}</button> },
           { title: 'Type', key: 'type', render: (_, e: CalEvent) => e._labels?.appointment_type_id ?? e.title },
           { title: 'Staff', key: 'staff', render: (_, e: CalEvent) => e._labels?.staff_id ?? '' },
           { title: 'Location', key: 'where', render: (_, e: CalEvent) => e._labels?.room_id ?? e._labels?.site_id ?? (e.location_type === 'telehealth' ? 'Video' : e.location_type === 'phone' ? 'Phone' : e.address ?? '') },

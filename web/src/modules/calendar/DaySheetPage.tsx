@@ -3,7 +3,7 @@
 // check-in, start, complete, no-show, reschedule and cancel. Prints and downloads as a file.
 import { DownloadOutlined, LeftOutlined, PrinterOutlined, ReloadOutlined, RightOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Empty, Input, Segmented, Select, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Empty, Input, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { API_URL } from '../../config';
@@ -15,6 +15,7 @@ import { CalPage, DayPicker, StaffAvatar, StatusTag } from './shared';
 import { StatLine } from '../clinical/shared';
 import { addDays, isDay, longDate, today as todayIn, type Day } from './time';
 import type { CalEvent, Holiday } from './types';
+import { DataTable, type RowOpens } from '../../platform/DataTable';
 
 interface Agenda { time_zone: string; days: Array<{ date: Day; events: CalEvent[]; tasks: CalEvent[]; holidays: Holiday[] }> }
 
@@ -36,6 +37,7 @@ function DaySheet() {
   const phone = usePhone();
   const now = useNow();
   const host = useCalHost();
+  const opens: RowOpens<CalEvent> = { run: (e) => host.showEvent(e) };
   const refresh = useRefreshCalendar();
   const reschedule = useReschedule();
   const get = useEventActions({ onReschedule: reschedule.open });
@@ -161,17 +163,17 @@ function DaySheet() {
       {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? (
         <Empty description={all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}><Button type="primary" onClick={() => host.newEntry({ kind: 'appointment', start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600_000).toISOString() })}>Book appointment</Button></Empty>
       ) : phone ? (
-        <div className="calf-cards">{shown.map((e) => <EventCard key={e.instance_id} event={e} tz={tz} format={format} get={get} staffName={who !== 'me' ? e._labels?.staff_id : null} onOpen={host.showEvent} extra={<StatusTag status={e.status} />} />)}</div>
+        <div className="calf-cards">{shown.map((e) => <EventCard key={e.instance_id} event={e} tz={tz} format={format} get={get} staffName={who !== 'me' ? e._labels?.staff_id : null} onOpen={host.showEvent} opens={opens} extra={<StatusTag status={e.status} />} />)}</div>
       ) : group === 'staff' && who !== 'me' ? (
         <div className="calf-groups">
           {byStaff.map(([staffId, list]) => (
             <Card key={staffId} size="small" title={<Space><StaffAvatar person={staffById.get(staffId)} size={22} />{staffById.get(staffId)?.name ?? 'Unassigned'}<Typography.Text type="secondary">{list.length}</Typography.Text></Space>} className="calf-group">
-              <Table size="small" rowKey="instance_id" dataSource={list} pagination={false} columns={columns} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : '')} />
+              <DataTable opens={opens} size="small" rowKey="instance_id" dataSource={list} pagination={false} columns={columns} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : '')} />
             </Card>
           ))}
         </div>
       ) : (
-        <Table size="middle" rowKey="instance_id" dataSource={shown} pagination={false} columns={columns} scroll={{ x: 900 }} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : late(e) ? 'calf-row-late' : '')} />
+        <DataTable opens={opens} size="middle" rowKey="instance_id" dataSource={shown} pagination={false} columns={columns} scroll={{ x: 900 }} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : late(e) ? 'calf-row-late' : '')} />
       )}
       {reschedule.dialog}
     </CalPage>

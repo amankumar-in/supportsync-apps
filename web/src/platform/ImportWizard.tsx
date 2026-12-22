@@ -1,5 +1,6 @@
 import { InboxOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Modal, Select, Steps, Table, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Modal, Select, Steps, Tag, Typography, Upload } from 'antd';
+import { DataTable } from './DataTable';
 import { useMemo, useState } from 'react';
 import { api, download } from '../lib/api';
 import { useMeta } from '../lib/meta';
@@ -111,7 +112,7 @@ export function ImportWizard({ object, open, onClose }: { object: string; open: 
         <>
           <Typography.Paragraph>{body.length.toLocaleString('en-US')} rows</Typography.Paragraph>
           {missingRequired.length > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`Required fields not mapped: ${missingRequired.map((f) => f.label).join(', ')}`} />}
-          <Table
+          <DataTable opens={null}
             size="small" pagination={false} rowKey="index" scroll={{ y: 320 }}
             dataSource={header.map((name, index) => ({ index, name, sample: body.slice(0, 3).map((r) => r[index]).filter(Boolean).join(' · ') }))}
             columns={[
@@ -137,7 +138,7 @@ export function ImportWizard({ object, open, onClose }: { object: string; open: 
             title={`${results.filter((r) => r.status === 'created').length} added, ${results.filter((r) => r.status === 'updated').length} updated, ${errors.length} failed`}
           />
           {errors.length > 0 && (
-            <Table size="small" rowKey="row" pagination={{ pageSize: 8, hideOnSinglePage: true }} dataSource={errors}
+            <DataTable opens={null} size="small" rowKey="row" pagination={{ pageSize: 8, hideOnSinglePage: true }} dataSource={errors}
               columns={[{ title: 'Row', dataIndex: 'row', width: 110, render: (row: number) => row + 1 }, { title: 'Error', dataIndex: 'message' }, { title: '', width: 90, render: () => <Tag color="red">Failed</Tag> }]} />
           )}
           <div className="ss-modal-actions"><Button onClick={reset}>Import another</Button><Button type="primary" onClick={close}>Done</Button></div>

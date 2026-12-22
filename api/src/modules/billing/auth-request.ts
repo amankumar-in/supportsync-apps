@@ -3,6 +3,7 @@
 // For ECM, CenCal sends authorizations for the members it assigns in its member file, so most agencies will not send a 278;
 // the request is for services the plan expects the provider to ask for. Until a clearinghouse or plan connection is set up,
 // the answer comes from a simulator (simulate278). The request and the answer are always stored as they are.
+import { count } from '../../lib/words.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
@@ -144,7 +145,7 @@ export async function applyAnswer278(ctx: Ctx, response: string, options: { note
   const [found] = await rows(ctx, 'authorization_request', `t.request_x12 like $2`, [`%BHT*0007*13*${answer.trace}*%`], 'order by t.sent_at desc limit 1');
   if (!found) throw badRequest(`No request with trace ${answer.trace} was sent from here.`);
   const auth = await get(ctx, 'authorization', String(found.authorization_id));
-  const summary = `${answer.words}${answer.planReference ? `: authorization ${answer.planReference}` : ''}${answer.units ? `, ${answer.units} units` : ''}${answer.startDate ? ` from ${answer.startDate} to ${answer.endDate}` : ''}.${answer.message ? ` ${answer.message}` : ''}`;
+  const summary = `${answer.words}${answer.planReference ? `: authorization ${answer.planReference}` : ''}${answer.units ? `, ${count(answer.units, 'unit')}` : ''}${answer.startDate ? ` from ${answer.startDate} to ${answer.endDate}` : ''}.${answer.message ? ` ${answer.message}` : ''}`;
   const record = await update(ctx, 'authorization_request', String(found.id), {
     decision: answer.decision, action_code: answer.action, plan_reference: answer.planReference, units_approved: answer.units, start_date: answer.startDate ?? found.start_date, end_date: answer.endDate ?? found.end_date,
     summary: summary.slice(0, 1000), response_x12: response,

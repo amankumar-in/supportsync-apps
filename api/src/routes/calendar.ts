@@ -1,6 +1,7 @@
 // Calendar and scheduling API. The contract for the web app is in docs/api/calendar.md.
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
+import { count } from '../lib/words.js';
 import { approveClassPlan, classReminderPreview, classView, publicClassAnswer, publicClassInvite, registerForClass, saveClassPlan, sendClassReminders, setInviteAnswer } from '../modules/scheduling/classes.js';
 import { clearMember, placeMember, roomBoard } from '../modules/scheduling/board.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -244,7 +245,7 @@ export async function calendarRoutes(app: FastifyInstance) {
       const minimal = eventAccess(ctx, level, r).see !== 'details';
       return { ...toIcsEvent(r, ctx.agency.timezone, { minimal, recurrenceId: master ? r.original_start : null }), ...(master ? { uid: master.ics_uid ?? `${master.id}@supportsync` } : {}) };
     });
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported calendar "${calendar.name}" (${events.length} entries)`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported calendar "${calendar.name}" (${count(events.length, 'entry', 'entries')})`, ip: ctx.ip });
     return reply.header('Content-Type', 'text/calendar; charset=utf-8').header('Content-Disposition', `attachment; filename="${calendar.name.replace(/[^\w -]+/g, '').trim() || 'calendar'}.ics"`).send(buildIcs(events, { name: calendar.name, timeZone: calendar.time_zone ?? ctx.agency.timezone, now: now() }));
   });
 

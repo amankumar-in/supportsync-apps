@@ -1,11 +1,12 @@
 // Budget tab. Follows the budget related list of a Salesforce Nonprofit Cloud award: lines with budgeted, spent and remaining.
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Space, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useDeleteRecord, useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { useFundingRefresh, type BudgetLine, type GrantSummary } from './data';
 import { errorText, Loaded, Money, NothingHere, pct, RecordModal } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 const FIELDS = ['code', 'name', 'budgeted', 'source_clause', 'position', 'notes'];
 
@@ -33,7 +34,7 @@ export function BudgetTab({ grantId, summary, closed }: { grantId: string; summa
       {figures.alert && summary.settings.budgetAlertPercent !== null && <Alert type="warning" showIcon className="ss-gap-bottom" title={`The grant has used ${pct(figures.percent)} of its budget, at or over the ${summary.settings.budgetAlertPercent}% alert.`} />}
       <Loaded query={records} rows={4}>
         {() => (
-          <Table<BudgetLine>
+          <DataTable<BudgetLine> opens={{ run: (l) => setEditing(byId.get(l.id) ?? null), when: (l) => canEdit && byId.has(l.id) }}
             size="small" rowKey="id" dataSource={figures.lines} pagination={false} scroll={{ x: 'max-content' }}
             locale={{ emptyText: <NothingHere text="No budget lines">{canEdit && <Button type="primary" onClick={() => setAdding(true)}>Add budget line</Button>}</NothingHere> }}
             columns={[
@@ -58,16 +59,16 @@ export function BudgetTab({ grantId, summary, closed }: { grantId: string; summa
               }] : []),
             ]}
             summary={() => (figures.lines.length ? (
-              <Table.Summary fixed>
-                {figures.unassigned !== 0 && <Table.Summary.Row><Table.Summary.Cell index={0} colSpan={4}>Spending without a budget line</Table.Summary.Cell><Table.Summary.Cell index={4} align="right"><Money value={figures.unassigned} /></Table.Summary.Cell><Table.Summary.Cell index={5} colSpan={canEdit ? 3 : 2} /></Table.Summary.Row>}
-                <Table.Summary.Row className="wf-fund-total">
-                  <Table.Summary.Cell index={0} colSpan={3}><strong>Total</strong></Table.Summary.Cell>
-                  <Table.Summary.Cell index={3} align="right"><Money value={figures.budgeted} strong /></Table.Summary.Cell>
-                  <Table.Summary.Cell index={4} align="right"><Money value={figures.actual} strong /></Table.Summary.Cell>
-                  <Table.Summary.Cell index={5} align="right"><Money value={figures.remaining} strong /></Table.Summary.Cell>
-                  <Table.Summary.Cell index={6} colSpan={canEdit ? 2 : 1}>{pct(figures.percent)}</Table.Summary.Cell>
-                </Table.Summary.Row>
-              </Table.Summary>
+              <DataTable.Summary fixed>
+                {figures.unassigned !== 0 && <DataTable.Summary.Row><DataTable.Summary.Cell index={0} colSpan={4}>Spending without a budget line</DataTable.Summary.Cell><DataTable.Summary.Cell index={4} align="right"><Money value={figures.unassigned} /></DataTable.Summary.Cell><DataTable.Summary.Cell index={5} colSpan={canEdit ? 3 : 2} /></DataTable.Summary.Row>}
+                <DataTable.Summary.Row className="wf-fund-total">
+                  <DataTable.Summary.Cell index={0} colSpan={3}><strong>Total</strong></DataTable.Summary.Cell>
+                  <DataTable.Summary.Cell index={3} align="right"><Money value={figures.budgeted} strong /></DataTable.Summary.Cell>
+                  <DataTable.Summary.Cell index={4} align="right"><Money value={figures.actual} strong /></DataTable.Summary.Cell>
+                  <DataTable.Summary.Cell index={5} align="right"><Money value={figures.remaining} strong /></DataTable.Summary.Cell>
+                  <DataTable.Summary.Cell index={6} colSpan={canEdit ? 2 : 1}>{pct(figures.percent)}</DataTable.Summary.Cell>
+                </DataTable.Summary.Row>
+              </DataTable.Summary>
             ) : null)}
           />
         )}

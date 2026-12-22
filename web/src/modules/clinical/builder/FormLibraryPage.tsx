@@ -1,14 +1,15 @@
 // Setup > Forms and note templates: every form the agency uses, with its status, version, licence
 // position and where it is used. Build a new one, copy a standard one, retire, confirm licences.
-import { CopyOutlined, EditOutlined, PlusOutlined, SafetyCertificateOutlined, StopOutlined } from '@ant-design/icons';
-import { App, Button, Dropdown, Input, Segmented, Space, Table, Tag, Tooltip } from 'antd';
+import { CopyOutlined, PlusOutlined, SafetyCertificateOutlined, StopOutlined } from '@ant-design/icons';
+import { App, Button, Dropdown, Input, Segmented, Space, Tag } from 'antd';
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { cPost, errorText, useClinical, useRefreshClinical, type FormDetail, type FormRow } from '../api';
 import { Loadable, PageHead } from '../shared';
 import { CATEGORY_LABELS } from './defs';
 import { LicenseModal, LoadWordingModal, NewFormModal } from './FormDialogs';
+import { DataTable } from '../../../platform/DataTable';
 
 export function FormLibraryPage() {
   const navigate = useNavigate();
@@ -31,7 +32,7 @@ export function FormLibraryPage() {
     okText: retireIt ? 'Retire' : 'Reactivate', okButtonProps: { danger: retireIt },
     onOk: async () => { try { await cPost(`/forms/${f.id}/retire`, { retire: retireIt }); refresh(); } catch (e) { void message.error(errorText(e)); } },
   });
-  const seed = async () => { try { const r = await cPost<{ created: string[] }>('/forms/seed-standard'); void message.success(r.created.length ? `${r.created.length} standard forms added` : 'Standard forms already added'); refresh(); } catch (e) { void message.error(errorText(e)); } };
+  const seed = async () => { try { const r = await cPost<{ created: string[] }>('/forms/seed-standard'); void message.success(r.created.length ? `${r.created.length} standard ${r.created.length === 1 ? 'form' : 'forms'} added` : 'Standard forms already added'); refresh(); } catch (e) { void message.error(errorText(e)); } };
   const counts = (query.data?.forms ?? []).reduce<Record<string, number>>((acc, f) => { acc[f.category] = (acc[f.category] ?? 0) + 1; return acc; }, {});
   return (
     <div className="ss-page">
@@ -49,11 +50,10 @@ export function FormLibraryPage() {
       </Space>
       <Loadable query={query}>
         {() => (
-          <Table
+          <DataTable opens={{ to: (f) => `/setup/forms/${f.id}` }}
             rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 960 }}
-            onRow={(f) => ({ onDoubleClick: () => navigate(`/setup/forms/${f.id}`) })}
             columns={[
-              { title: 'Form', key: 'name', render: (_, f: FormRow) => <div><a onClick={() => navigate(`/setup/forms/${f.id}`)}>{f.name}</a><div className="cl-muted">{f.description ?? f.key}</div></div>, sorter: (a: FormRow, b: FormRow) => a.name.localeCompare(b.name) },
+              { title: 'Form', key: 'name', render: (_, f: FormRow) => <div><Link className="ss-row-link" to={`/setup/forms/${f.id}`}>{f.name}</Link><div className="cl-muted">{f.description ?? f.key}</div></div>, sorter: (a: FormRow, b: FormRow) => a.name.localeCompare(b.name) },
               { title: 'Category', key: 'cat', render: (_, f: FormRow) => CATEGORY_LABELS[f.category] ?? f.category },
               { title: 'Status', key: 'status', render: (_, f: FormRow) => <Space size={4} wrap>
                 <Tag color={f.status === 'published' ? 'green' : f.status === 'retired' ? undefined : 'gold'}>{f.status === 'published' ? `v${f.published_version}` : f.status === 'retired' ? 'Retired' : 'Draft'}</Tag>
@@ -64,7 +64,6 @@ export function FormLibraryPage() {
               { title: 'Date published', key: 'pub', render: (_, f: FormRow) => formatDate(f.published_at) },
               { title: '', key: 'act', width: 120, render: (_, f: FormRow) => (
                 <Space>
-                  <Tooltip title={f.locked_content ? 'Open' : 'Edit'}><Button size="small" icon={<EditOutlined />} aria-label="Open" onClick={() => navigate(`/setup/forms/${f.id}`)} /></Tooltip>
                   <Dropdown trigger={['click']} menu={{ items: [
                     { key: 'copy', icon: <CopyOutlined />, label: 'Clone' },
                     ...(f.license_confirm_needed && !f.license_confirmed_at ? [{ key: 'license', icon: <SafetyCertificateOutlined />, label: 'Confirm license' }] : []),

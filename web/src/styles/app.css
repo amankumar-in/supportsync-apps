@@ -612,3 +612,12 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 .md-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 600px) { .md-line { grid-template-columns: 20px minmax(0, 1fr); } .md-time { grid-column: 2; } .md-icon { grid-row: 1 / span 2; } .md-what { grid-column: 2; white-space: normal; } .md-tags { grid-column: 2; justify-content: flex-start; } }
 .clp-notes { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+
+/* Rows that open their record (platform/DataTable.tsx). Only these get a pointer and a hover state. */
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row:not(.ss-opens):not(.ant-table-row-selected) > td.ant-table-cell-row-hover { background: var(--ant-color-bg-container); }
+.ss-opens { cursor: pointer; }
+.ant-table-wrapper .ant-table-tbody > tr.ss-opens:hover > td.ant-table-cell { background: var(--ant-color-fill-quaternary, var(--ss-surface-sunken)); }
+.ss-opens:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
+/* The row's own record is the bold name. A link to anything else reads as a link: colored, underlined. */
+.ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link):not(.ant-btn) { color: var(--ant-color-link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
+.ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link):not(.ant-btn):hover { text-decoration-color: currentColor; }

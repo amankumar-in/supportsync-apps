@@ -2,7 +2,7 @@
 // and completed appointments that still have no signed note, shown under Supervision, Documentation due.
 import { CheckOutlined, CloseOutlined, FileTextOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Badge, Button, Empty, Input, List, Modal, Select, Skeleton, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Badge, Button, Empty, Input, List, Modal, Select, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { phoneCells } from '../../lib/phoneTable';
@@ -14,6 +14,7 @@ import { CalHost, useCalHost } from './host';
 import { StaffAvatar } from './shared';
 import { dayOf, shortDate, whenText } from './time';
 import type { CalEvent } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 /** The old Scheduling, Requests address: everything on it now lives in Approvals. */
 export function RequestsPage() {
@@ -50,7 +51,7 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
   };
 
   const bookingTab = requests.isPending ? <Skeleton active /> : requests.error ? <Alert type="error" showIcon title={errorText(requests.error)} /> : requests.data!.booking_requests.length === 0 ? <Empty description="No booking requests" /> : (
-    <div className="ss-list ss-list-embedded"><Table
+    <div className="ss-list ss-list-embedded"><DataTable opens={{ run: (e) => host.showEvent(e) }}
       rowKey="instance_id" dataSource={requests.data!.booking_requests} pagination={false} scroll={{ x: 760 }}
       columns={phoneCells<CalEvent>([
         { title: 'Requested time', key: 't', render: (_, e: CalEvent) => <EventTime event={e} tz={tz} format={format} withDate /> },
@@ -87,7 +88,7 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
         {notes.data && <Typography.Text type="secondary">Completed more than {notes.data.after_days} {notes.data.after_days === 1 ? 'day' : 'days'} ago · No signed note{notes.data.not_confirmed ? ' · Proposed default, not confirmed' : ''}</Typography.Text>}
       </Space>
       {notes.isPending ? <Skeleton active /> : notes.error ? <Alert type="error" showIcon title={errorText(notes.error)} /> : notes.data!.events.length === 0 ? <Empty description="No appointments without notes" /> : (
-        <div className="ss-list ss-list-embedded"><Table
+        <div className="ss-list ss-list-embedded"><DataTable opens={{ run: (e) => host.showEvent(e) }}
           rowKey="instance_id" dataSource={notes.data!.events} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 720 }}
           columns={phoneCells<CalEvent>([
             { title: 'Visit', key: 't', render: (_, e: CalEvent) => <EventTime event={e} tz={tz} format={format} withDate /> },

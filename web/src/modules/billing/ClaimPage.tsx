@@ -1,6 +1,6 @@
 // One claim: what it bills, whether it passes its checks, where it is on its way to the payer, what the payer decided, and every action on it.
 import { CheckOutlined, DollarOutlined, DownloadOutlined, EditOutlined, ExclamationCircleOutlined, FileSearchOutlined, MoreOutlined, PrinterOutlined, ReloadOutlined, RollbackOutlined, SafetyCertificateOutlined, SendOutlined, StopOutlined, SwapOutlined } from '@ant-design/icons';
-import { Alert, App, Breadcrumb, Button, Card, Checkbox, Descriptions, Dropdown, Form, Input, Modal, Result, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Breadcrumb, Button, Card, Checkbox, Descriptions, Dropdown, Form, Input, Modal, Result, Select, Space, Tabs, Tag, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -18,6 +18,7 @@ import { AdjustmentLine, BillingPage, codeText, count, DeadlineTag, errorText, l
 import type { RecordRow } from '../../lib/types';
 import type { Charge, Claim, ClaimDetail, LedgerEntry, RemitLine, Submission, WorkItem } from './types';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
+import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
 type Tab = 'lines' | 'checks' | 'forms' | 'submissions' | 'status' | 'payments' | 'follow-up' | 'related' | 'history';
 const TABS: Tab[] = ['lines', 'checks', 'forms', 'submissions', 'status', 'payments', 'follow-up', 'related', 'history'];
@@ -180,7 +181,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
       {difference && (
         <Card size="small" className="ss-gap-bottom" title={<span>Changes from <Link to={paths.claim(difference.against.id)}>{difference.against.number}</Link></span>}>
           {difference.changes.length ? (
-            <Table
+            <DataTable opens={null}
               className="bl-table" size="small" rowKey={(r) => `${r.line ?? 'claim'}-${r.field}`} pagination={false} dataSource={difference.changes}
               columns={[
                 { title: 'Location', key: 'w', render: (_, r) => (r.line === null ? 'Claim' : `Line ${r.line}`) },
@@ -268,6 +269,9 @@ function ClaimTagEditor({ claim }: { claim: Claim }) {
 
 // ----- Tabs -----
 function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove, onSplit, onCombine }: { claim: Claim; lines: Charge[]; remits: RemitLine[]; canEdit: boolean; onCorrect: (c: Charge) => void; onRemove?: (c: Charge) => void; onSplit?: (input: { lineIds?: string[]; by?: 'date' | 'staff' }) => void; onCombine?: (lineIds?: string[]) => void }) {
+  const opens: RowOpens<Charge> = { to: (l) => `${paths.charges}?charge=${l.id}` };
+  const rowOpens = useRowOpens<Charge>();
+  const card = (r: Charge, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
   const phone = usePhone();
   const [chosen, setChosen] = useState<string[]>([]);
   // The claim's own lines come without display names; the record list adds the names of staff, authorizations and notes.
@@ -289,11 +293,11 @@ function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove, onS
     return (
       <>{tools}<div className="bl-card-list">
         {lines.map((l, i) => (
-          <div className="bl-card-item" key={l.id}>
+          <div key={l.id} {...card(l, 'bl-card-item')}>
             <div className="bl-card-item-head"><span><strong>{i + 1}.</strong> <span className="bl-code">{codeText(l)}</span></span><Money value={l.charge} strong /></div>
             <span>{formatDate(l.service_date)} · {count(Number(l.units ?? 0), 'unit')} · Dx pointer {pointer(l) || '—'}</span>
             <span className="bl-row"><PickTag list="line_status" value={l.status} />{l.result && <Tag variant="filled">{l.result}</Tag>}<span className="bl-hint">Balance <Money value={l.balance} /></span></span>
-            <span className="bl-row"><Link to={`${paths.charges}?charge=${l.id}`}>Open charge</Link>{canEdit && <Button size="small" onClick={() => onCorrect(l)}>Correct</Button>}{onRemove && <Button size="small" onClick={() => onRemove(l)}>Remove</Button>}</span>
+            <span className="bl-row"><Link to={`${paths.charges}?charge=${l.id}`} className="ss-row-link">Open charge</Link>{canEdit && <Button size="small" onClick={() => onCorrect(l)}>Correct</Button>}{onRemove && <Button size="small" onClick={() => onRemove(l)}>Remove</Button>}</span>
           </div>
         ))}
       </div></>
@@ -302,13 +306,13 @@ function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove, onS
   return (
     <>
     {tools}
-    <Table
+    <DataTable opens={opens}
       className="bl-table" size="small" rowKey="id" pagination={false} dataSource={lines} scroll={{ x: 'max-content' }}
       rowSelection={tools ? { selectedRowKeys: chosen, onChange: (keys) => setChosen(keys as string[]) } : undefined}
       expandable={{ rowExpandable: (l) => remitFor(l).length > 0, expandedRowRender: (l) => <div className="bl-stack-tight">{remitFor(l).flatMap((r) => (r.adjustments ?? []).map((a, i) => <AdjustmentLine key={`${r.id}-${i}`} adjustment={a} />))}</div> }}
       columns={[
         { title: '#', key: 'n', render: (_, __, i) => i + 1, width: 40 },
-        { title: 'Charge', key: 'charge', render: (_, l) => <span className="bl-stack-tight"><Link to={`${paths.charges}?charge=${l.id}`}>{l.number}</Link>{l.note_id ? <Link to={paths.record('note', l.note_id)} className="bl-hint">Signed note</Link> : <span className="bl-hint">Manual entry</span>}</span> },
+        { title: 'Charge', key: 'charge', render: (_, l) => <span className="bl-stack-tight"><Link to={`${paths.charges}?charge=${l.id}`} className="ss-row-link">{l.number}</Link>{l.note_id ? <Link to={paths.record('note', l.note_id)} className="bl-hint">Signed note</Link> : <span className="bl-hint">Manual entry</span>}</span> },
         { title: 'Date of service', key: 'date', render: (_, l) => <span className="bl-nowrap">{formatDate(l.service_date)}</span> },
         { title: 'Code and modifiers', key: 'code', render: (_, l) => <span className="bl-code bl-nowrap">{codeText(l)}</span> },
         { title: 'Units', key: 'units', align: 'right', render: (_, l) => l.units },
@@ -324,14 +328,14 @@ function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove, onS
         ...(canEdit || onRemove ? [{ title: '', key: 'act', render: (_: unknown, l: Charge) => <Space size={4}>{canEdit && <Button size="small" onClick={() => onCorrect(l)}>Correct</Button>}{onRemove && <Button size="small" onClick={() => onRemove(l)}>Remove</Button>}</Space> }] : []),
       ]}
       summary={() => (
-        <Table.Summary.Row>
-          <Table.Summary.Cell index={0} colSpan={10 + (tools ? 1 : 0)}><strong>Total</strong></Table.Summary.Cell>
-          <Table.Summary.Cell index={1} align="right"><Money value={claim.total_charge} strong /></Table.Summary.Cell>
-          <Table.Summary.Cell index={2} align="right"><Money value={claim.total_expected} /></Table.Summary.Cell>
-          <Table.Summary.Cell index={3} align="right"><Money value={Math.round(lines.reduce((sum, l) => sum + Number(l.paid ?? 0), 0) * 100) / 100} /></Table.Summary.Cell>
-          <Table.Summary.Cell index={4} align="right"><Money value={claim.balance} strong /></Table.Summary.Cell>
-          <Table.Summary.Cell index={5} colSpan={3} />
-        </Table.Summary.Row>
+        <DataTable.Summary.Row>
+          <DataTable.Summary.Cell index={0} colSpan={10 + (tools ? 1 : 0)}><strong>Total</strong></DataTable.Summary.Cell>
+          <DataTable.Summary.Cell index={1} align="right"><Money value={claim.total_charge} strong /></DataTable.Summary.Cell>
+          <DataTable.Summary.Cell index={2} align="right"><Money value={claim.total_expected} /></DataTable.Summary.Cell>
+          <DataTable.Summary.Cell index={3} align="right"><Money value={Math.round(lines.reduce((sum, l) => sum + Number(l.paid ?? 0), 0) * 100) / 100} /></DataTable.Summary.Cell>
+          <DataTable.Summary.Cell index={4} align="right"><Money value={claim.balance} strong /></DataTable.Summary.Cell>
+          <DataTable.Summary.Cell index={5} colSpan={3} />
+        </DataTable.Summary.Row>
       )}
     />
     </>
@@ -363,7 +367,7 @@ function SubmissionsTab({ submissions, canDownload }: { submissions: Submission[
   };
   if (!submissions.length) return <Typography.Text type="secondary">No submissions</Typography.Text>;
   return (
-    <Table
+    <DataTable opens={null}
       className="bl-table" size="small" rowKey="id" pagination={false} dataSource={submissions} scroll={{ x: 'max-content' }}
       columns={[
         { title: 'Submission', dataIndex: 'number' },
@@ -391,7 +395,7 @@ function StatusChecksTab({ claim }: { claim: Claim }) {
   const rows = (list.data?.records ?? []) as RecordRow[];
   return (
     <div className="bl-stack">
-      <Table
+      <DataTable opens={{ run: (r) => setOpen(r) }}
         className="bl-table" size="small" rowKey="id" loading={list.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }}
         locale={{ emptyText: 'No claim status checks' }}
         columns={[
@@ -429,7 +433,7 @@ function PaymentsTab({ remits, ledger, charge }: { remits: RemitLine[]; ledger: 
     <div className="bl-stack">
       {!remits.length && !ledger.length && <Typography.Text type="secondary">No payments posted</Typography.Text>}
       {remits.length > 0 && (
-        <Table
+        <DataTable opens={null}
           className="bl-table" size="small" rowKey="id" pagination={false} dataSource={remits} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Remittance', key: 'r', render: (_, r) => <Link to={paths.remittance(r.remittance_id)}>{label(r, 'remittance_id', 'Open')}</Link> },
@@ -445,7 +449,7 @@ function PaymentsTab({ remits, ledger, charge }: { remits: RemitLine[]; ledger: 
       {ledger.length > 0 && (
         <>
           <Typography.Text strong>Ledger</Typography.Text>
-          <Table
+          <DataTable opens={null}
             className="bl-table" size="small" rowKey="id" pagination={false} dataSource={withRunning} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Entry', dataIndex: 'number' },
@@ -467,10 +471,10 @@ function PaymentsTab({ remits, ledger, charge }: { remits: RemitLine[]; ledger: 
 function FollowUpTab({ items }: { items: WorkItem[] }) {
   if (!items.length) return <Typography.Text type="secondary">No follow-up items</Typography.Text>;
   return (
-    <Table
+    <DataTable opens={{ to: (w) => paths.followUpItem(w.id) }}
       className="bl-table" size="small" rowKey="id" pagination={false} dataSource={items} scroll={{ x: 'max-content' }}
       columns={[
-        { title: 'Item', key: 'n', render: (_, w) => <Link to={paths.followUpItem(w.id)}>{w.number}</Link> },
+        { title: 'Item', key: 'n', render: (_, w) => <Link to={paths.followUpItem(w.id)} className="ss-row-link">{w.number}</Link> },
         { title: 'Type', key: 't', render: (_, w) => <PickTag list="work_item_type" value={w.type} /> },
         { title: 'Status', key: 's', render: (_, w) => <PickTag list="work_item_status" value={w.status} /> },
         { title: 'Payer reason', key: 'r', render: (_, w) => <span>{w.payer_reason_codes ? <Tag className="bl-code">{w.payer_reason_codes}</Tag> : null}{w.payer_reason_text}</span> },

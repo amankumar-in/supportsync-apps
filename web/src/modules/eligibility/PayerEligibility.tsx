@@ -8,7 +8,7 @@ import type { RecordRow } from '../../lib/types';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { recheck, runCheck, useEligibilityOptions, useEligibilityRefresh } from './data';
 import { ResultCard } from './ResultCard';
-import { errorText, transportLabel } from './shared';
+import { count, errorText, transportLabel } from './shared';
 import type { CheckResult } from './types';
 
 const text = (value: unknown) => (value === null || value === undefined || value === '' ? '' : String(value));
@@ -110,7 +110,7 @@ export function PayerEligibilityTab({ payer }: { payer: RecordRow }) {
             { key: 'endpoint', label: 'Endpoint', children: text(payer.eligibility_endpoint) || 'Set on server' },
             { key: 'cred', label: 'Credential key', children: text(payer.eligibility_credential_key) || 'None' },
           ] : []),
-          { key: 'days', label: 'Verification window', children: `${days || options.data.settings.recheckDays} days${days ? '' : ' (agency default)'}` },
+          { key: 'days', label: 'Verification window', children: `${count(Number(days || options.data.settings.recheckDays), 'day')}${days ? '' : ' (agency default)'}` },
           { key: 'portal', label: 'Provider portal', children: portal ? (/^https?:\/\//.test(portal) ? <a href={portal} target="_blank" rel="noreferrer noopener">{portal.replace(/^https?:\/\//, '')} <ExportOutlined /></a> : portal) : 'None' },
         ]}
       />

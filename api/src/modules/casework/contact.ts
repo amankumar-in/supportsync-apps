@@ -2,6 +2,7 @@
 // record, whichever screen it is logged from: quick capture, the Activity box on the member, or a text or email that
 // really went out from the Inbox. The record drives the outreach count, the clocks, the workflow and billing, so a
 // call is never written in one place and missing from another.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -54,7 +55,7 @@ export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: str
     `select attempted_at, method, outcome, contact_used from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and method <> 'mass' order by attempted_at`, [ctx.agency.id, episode.id]);
   const review = await openReview(ctx, {
     object: 'episode', record_id: String(episode.id), type: 'unable_to_reach', member_id: memberId, episode_id: String(episode.id),
-    summary: `Unable to reach after ${attempts.length} attempts: ${note.trim()}`.slice(0, 480),
+    summary: `Unable to reach after ${count(attempts.length, 'attempt')}: ${note.trim()}`.slice(0, 480),
     checklist: attempts.map((a) => ({ label: `${day(a.attempted_at)} ${a.method.replace(/_/g, ' ')}: ${a.outcome.replace(/_/g, ' ')}${a.contact_used ? ` (${a.contact_used})` : ''}`, done: true })),
   });
   return { reviewId: review.id };

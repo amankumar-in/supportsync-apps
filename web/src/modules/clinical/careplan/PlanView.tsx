@@ -62,7 +62,7 @@ function AboutCard({ view, run }: { view: PlanView; run: Run }) {
               <div><div className="clp-cap">Barriers</div><div className="cl-pre">{plan.barriers || <span className="ss-empty">None</span>}</div></div>
             </div>
           )}
-          <Facts columns={4} items={[{ label: 'Plan start', value: formatDate(plan.start_date) }, { label: 'Review cycle', value: plan.review_cycle_months ? `${plan.review_cycle_months} months` : '' }, { label: 'Next review', value: formatDate(plan.review_due) }, { label: 'Last reviewed', value: formatDate(plan.last_reviewed_on) }]} />
+          <Facts columns={4} items={[{ label: 'Plan start', value: formatDate(plan.start_date) }, { label: 'Review cycle', value: plan.review_cycle_months ? `${plan.review_cycle_months} ${plan.review_cycle_months === 1 ? 'month' : 'months'}` : '' }, { label: 'Next review', value: formatDate(plan.review_due) }, { label: 'Last reviewed', value: formatDate(plan.last_reviewed_on) }]} />
         </div>
       )}
     </Card>

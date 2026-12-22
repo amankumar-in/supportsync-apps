@@ -4,6 +4,7 @@
 // the backup and the supervisors when it is not, a prompt to review the care plan, and, where the change may end ECM
 // with this agency, the rule shown as information and a person's decision. A recorded death stops every message to
 // the member at once. Nothing here creates an authorization, switches a payer or tells a plan anything.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -99,7 +100,7 @@ onRecordEvent(async (event) => {
   if (!owner && assignee) patch.owner_user_id = assignee;
   if (!STAY_TYPES.includes(type) && !record.follow_up_due) patch.follow_up_due = addDays(happened, settingsOf(ctx).transitionFollowUpDays);
   await sysUpdate(ctx, 'transition_event', String(record.id), patch);
-  if (assignee && assignee !== ctx.user.id) await notify(ctx.agency.id, assignee, { title: `A transition was recorded for a member on your caseload (${String(record.number)})`, body: `Acknowledge it within ${ackHours(ctx)} hours. Follow-up tasks are in your list.`, link: '/clinical/hospital-follow-ups', kind: 'action' });
+  if (assignee && assignee !== ctx.user.id) await notify(ctx.agency.id, assignee, { title: `A transition was recorded for a member on your caseload (${String(record.number)})`, body: `Acknowledge it within ${count(ackHours(ctx), 'hour')}. Follow-up tasks are in your list.`, link: '/clinical/hospital-follow-ups', kind: 'action' });
   if (type === 'death') await stopMessagesFor(ctx, String(record.member_id), toDay(record.admit_date));
 });
 

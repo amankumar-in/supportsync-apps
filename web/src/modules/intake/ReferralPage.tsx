@@ -5,7 +5,7 @@
 import { RecordsCard } from '../billing/RecordsCard';
 import { ArrowLeftOutlined, CheckOutlined, CopyOutlined, ExclamationCircleOutlined, FileTextOutlined, HistoryOutlined, LinkOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Badge, Button, Checkbox, Collapse, Descriptions, Form, Input, Modal, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Badge, Button, Checkbox, Collapse, Descriptions, Form, Input, Modal, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -18,6 +18,7 @@ import { RecordHistory } from '../../platform/RecordPage';
 import { FieldValue } from '../../platform/FieldValue';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
+import { DataTable } from '../../platform/DataTable';
 import '../../styles/intake.css';
 
 interface Match { id: string; number: string; name: string; date_of_birth: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null; score: number; reasons: string[]; strong: boolean; same: { name: boolean; dob: boolean; cin: boolean; phone: boolean } }
@@ -244,8 +245,8 @@ export function ReferralPage() {
           ]} />
           <Typography.Title level={5}>{d.matches.length ? `Possible matches (${d.matches.length})` : 'No matches'}</Typography.Title>
           {d.matches.length === 0 ? <Typography.Text type="secondary">No members match this Medi-Cal ID, name, date of birth, or phone number.</Typography.Text> : (
-            <Table<Match> size="small" rowKey="id" pagination={false} dataSource={d.matches} scroll={{ x: 720 }} columns={[
-              { title: 'Member', key: 'name', render: (_, m) => <><a href={`/o/member/${m.id}`} target="_blank" rel="noreferrer">{m.name}</a><br /><Typography.Text type="secondary" className="ri-small">{m.number}{m.status ? ` · ${option('member_status', m.status)?.label ?? m.status}` : ''}{m.city ? ` · ${m.city}` : ''}</Typography.Text></> },
+            <DataTable<Match> opens={{ to: (m) => `/o/member/${m.id}` }} size="small" rowKey="id" pagination={false} dataSource={d.matches} scroll={{ x: 720 }} columns={[
+              { title: 'Member', key: 'name', render: (_, m) => <><Link className="ss-row-link" to={`/o/member/${m.id}`}>{m.name}</Link><br /><Typography.Text type="secondary" className="ri-small">{m.number}{m.status ? ` · ${option('member_status', m.status)?.label ?? m.status}` : ''}{m.city ? ` · ${m.city}` : ''}</Typography.Text></> },
               { title: 'Date of birth', key: 'dob', render: (_, m) => <span className={`ri-nowrap${m.same.dob ? ' ri-same' : ''}`}>{m.date_of_birth ? formatDate(m.date_of_birth) : ''}</span> },
               { title: 'Medi-Cal ID', key: 'cin', render: (_, m) => <span className={`ri-nowrap${m.same.cin ? ' ri-same' : ''}`}>{m.cin ?? ''}</span> },
               { title: 'Phone', key: 'phone', render: (_, m) => <span className={`ri-nowrap${m.same.phone ? ' ri-same' : ''}`}>{m.phone ? formatPhone(m.phone) : ''}</span> },

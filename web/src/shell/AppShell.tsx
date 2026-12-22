@@ -12,6 +12,7 @@ import { useMeta } from '../lib/meta';
 import '../modules';
 import { moduleRoutes } from '../modules/registry';
 import { RecordForm } from '../platform/RecordForm';
+import { useRowOpens } from '../platform/DataTable';
 import { BrandLogo, BrandMark } from './Brand';
 import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
 import '../styles/nav.css';
@@ -58,6 +59,7 @@ function GlobalSearch({ short }: { short: boolean }) {
 function Notifications() {
   const client = useQueryClient();
   const navigate = useNavigate();
+  const rowOpens = useRowOpens<Notice>();
   const [open, setOpen] = useState(false);
   const { data } = useQuery({ queryKey: ['notifications'], queryFn: () => api<{ items: Notice[]; unread: number }>('/api/notifications'), refetchInterval: 60_000 });
   const markAll = async () => { await api('/api/notifications/read', { json: {} }); void client.invalidateQueries({ queryKey: ['notifications'] }); };
@@ -71,7 +73,7 @@ function Notifications() {
         <List
           size="small" dataSource={data.items}
           renderItem={(item) => (
-            <List.Item className={item.read_at ? 'ss-notice' : 'ss-notice ss-notice-unread'} onClick={() => void openItem(item)}>
+            <List.Item {...rowOpens(item, { run: (i) => void openItem(i), to: (i) => i.link })} className={item.read_at ? 'ss-opens' : 'ss-opens ss-notice-unread'}>
               <List.Item.Meta title={item.title} description={<>{item.body && <div>{item.body}</div>}<Typography.Text type="secondary">{fromNow(item.created_at)}</Typography.Text></>} />
             </List.Item>
           )}

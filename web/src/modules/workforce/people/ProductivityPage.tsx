@@ -1,12 +1,13 @@
 // Staff › Productivity. Follows the Epic and Salesforce manager productivity views: one row per person and measure
 // with the actual figure against the target for the week or month, and the targets managers set below it.
-import { Input, Select, Table, Tag, Typography } from 'antd';
+import { Input, Select, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import { formatDate } from '../../../lib/format';
 import { RecordsCard } from '../../billing/RecordsCard';
 import { Loading, usePick, useRefreshOnSave } from './helpers';
 import { PersonCell, StaffPageFrame, useWorkforce } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 interface Row { target_id: string; user_id: string; name: string; role: string; metric: string; period: string; target: number; actual: number | null; percent: number | null; from: string; personal: boolean }
 interface Data { today: string; monthStart: string; weekStart: string; rows: Row[]; targets: number; canManage: boolean }
@@ -42,7 +43,7 @@ export function ProductivityPage() {
                 <Select allowClear placeholder="Measure" aria-label="Measure" value={metric} onChange={setMetric} options={metrics.map((m) => ({ value: m, label: pick('wf_target_metric', m) }))} />
                 <Select allowClear placeholder="Period" aria-label="Period" value={period} onChange={setPeriod} options={[{ value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
               </div>
-              <Table<Row> rowKey={(r) => `${r.target_id}${r.user_id}`} size="middle" columns={columns} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: d.targets ? 'No productivity rows' : 'No productivity targets' }} scroll={{ x: 'max-content' }} />
+              <DataTable<Row> opens={null} rowKey={(r) => `${r.target_id}${r.user_id}`} size="middle" columns={columns} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: d.targets ? 'No productivity rows' : 'No productivity targets' }} scroll={{ x: 'max-content' }} />
               {d.canManage && <RecordsCard object="productivity_target" title="Targets" columns={['metric', 'period', 'target', 'role', 'user_id', 'effective_from', 'effective_to']} empty="No targets" addText="Add target" />}
             </div>
           );

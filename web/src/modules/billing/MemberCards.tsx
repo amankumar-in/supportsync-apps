@@ -1,13 +1,14 @@
 // Card and bank payments: the online payment log, and for one member the ways to pay by card, the cards on file and
 // the automatic payment plan. No card number is ever typed into SupportSync: a payment happens on the processor's page.
 import { CopyOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { agencyToday, formatDate, formatDateTime, formatMoney } from '../../lib/format';
 import { DateInput } from '../../platform/FieldInput';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import type { Account, PayLog, PayRow, PaySetup } from './memberData';
 import { copyText, errorText, Loaded, Money, NothingHere, PickTag, ReasonModal, type ReasonRequest } from './shared';
+import { DataTable } from '../../platform/DataTable';
 
 const FREQUENCY: Record<string, string> = { weekly: 'every week', biweekly: 'every two weeks', monthly: 'every month' };
 
@@ -38,7 +39,7 @@ export function PaymentLogTab() {
             </div>
             <Typography.Paragraph type="secondary">All: {log.totals.all.count.toLocaleString()} ({formatMoney(log.totals.all.amount)}) · Paid: {log.totals.succeeded.count.toLocaleString()} ({formatMoney(log.totals.succeeded.amount)}) · Failed: {log.totals.failed.count.toLocaleString()} ({formatMoney(log.totals.failed.amount)})</Typography.Paragraph>
             {log.transactions.length ? (
-              <Table<PayRow> size="small" rowKey="id" dataSource={log.transactions} pagination={log.transactions.length > 50 ? { pageSize: 50 } : false} scroll={{ x: 'max-content' }}
+              <DataTable<PayRow> opens={null} size="small" rowKey="id" dataSource={log.transactions} pagination={log.transactions.length > 50 ? { pageSize: 50 } : false} scroll={{ x: 'max-content' }}
                 expandable={{ rowExpandable: (t) => Boolean(t.failure_reason || t.post_problem || t.refund_status), expandedRowRender: (t) => (
                   <ul className="bl-ready-list">
                     {t.failure_reason && <li>{t.failure_reason}</li>}
@@ -230,7 +231,7 @@ function PlanModal({ open, onClose, memberId, methods, owes, retryDays }: { open
           <Form.Item name="frequency" label="Frequency" rules={[{ required: true }]}><Select options={Object.entries(FREQUENCY).map(([value, label]) => ({ value, label: label.charAt(0).toUpperCase() + label.slice(1) }))} /></Form.Item>
           <Form.Item name="start_date" label="First payment date" rules={[{ required: true, message: 'First payment date is required.' }]}><DateInput /></Form.Item>
         </div>
-        {count > 0 && <Typography.Paragraph type="secondary">{count} payment{count === 1 ? '' : 's'}. A failed payment is retried after {retryDays.join(' and ')} days, then the plan pauses.</Typography.Paragraph>}
+        {count > 0 && <Typography.Paragraph type="secondary">{count} payment{count === 1 ? '' : 's'}. A failed payment is retried after {retryDays.join(' and ')} {retryDays.length === 1 && retryDays[0] === 1 ? 'day' : 'days'}, then the plan pauses.</Typography.Paragraph>}
         {words && <><Typography.Paragraph>Consent statement</Typography.Paragraph><blockquote className="bl-quote">{words}</blockquote></>}
         <Form.Item name="consented" valuePropName="checked" rules={[{ validator: async (_, v) => { if (!v) throw new Error('Member consent is required.'); } }]}><Checkbox>Member consented to this schedule</Checkbox></Form.Item>
       </Form>

@@ -2,7 +2,7 @@
 // Follows Tebra's practice fee schedule: the billed charge comes from here when the agency's charge policy says so,
 // while what each payer is expected to pay stays on the payer contract. Every change waits for a second person.
 import { EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Segmented, Table, Typography } from 'antd';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Segmented, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { formatDate, agencyToday } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -11,6 +11,7 @@ import { DateInput } from '../../platform/FieldInput';
 import { useAll, useBillingRefresh, useSettings } from './data';
 import { errorText, LoadError, Money, NothingHere } from './shared';
 import { createRecord, patchRecord, pendingOf } from './setupData';
+import { DataTable } from '../../platform/DataTable';
 
 interface FeeRow extends RecordRow { id: string; service_code: string; modifier_1: string | null; modifier_2: string | null; modifier_3: string | null; modifier_4: string | null; description: string | null; amount: number; effective_from: string; effective_to: string | null }
 const mods = (r: Pick<FeeRow, 'modifier_1' | 'modifier_2' | 'modifier_3' | 'modifier_4'>) => [r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4].filter(Boolean).join(' ');
@@ -64,7 +65,7 @@ export function SetupFeeSchedule({ readOnly }: { readOnly: boolean }) {
         {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => open(null)}>Add fee</Button>}
       </div>
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : (
-        <Table<FeeRow>
+        <DataTable<FeeRow> opens={{ run: (r) => open(r), when: () => canEdit }}
           className="bl-table" size="middle" rowKey="id" loading={query.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
           locale={{ emptyText: <NothingHere text="No fee schedule items" /> }}
           columns={[

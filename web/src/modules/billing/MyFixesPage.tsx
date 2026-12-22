@@ -2,10 +2,11 @@
 // something on their own record, usually a note. Each row says the fix in words and opens the record where it is made,
 // so people who cannot see charges can still clear them. The charge is checked again by itself after the fix.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Table, Typography } from 'antd';
+import { Alert, Button, Typography } from 'antd';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
+import { DataTable } from '../../platform/DataTable';
 
 interface Fix { line_id: string; code: string; message: string; line_number: string; service_date: string; note_id: string | null; note_number: string | null; attempt_id: string | null; member_id: string | null; member_name: string | null }
 
@@ -20,7 +21,7 @@ export function MyFixesPage() {
         <Button onClick={() => void q.refetch()}>Refresh</Button>
       </header>
       {q.error && <Alert type="error" showIcon title="Could not load billing fixes" />}
-      <Table<Fix>
+      <DataTable<Fix> opens={{ to: (f) => (f.note_id ? `/notes/${f.note_id}` : f.attempt_id ? `/o/outreach_attempt/${f.attempt_id}` : null) }}
         rowKey={(f) => `${f.line_id}:${f.code}`} loading={q.isLoading} dataSource={q.data?.fixes ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 760 }}
         locale={{ emptyText: 'No billing fixes' }}
         columns={[

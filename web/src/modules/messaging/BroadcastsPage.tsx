@@ -1,7 +1,7 @@
 // Broadcasts: pick who, pick a template, read the report of who will be skipped and why, then send.
 import { PlusOutlined, StopOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, DatePicker, Drawer, Empty, Form, Input, InputNumber, Popconfirm, Progress, Radio, Result, Segmented, Select, Space, Statistic, Steps, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, DatePicker, Drawer, Empty, Form, Input, InputNumber, Popconfirm, Progress, Radio, Result, Segmented, Select, Space, Statistic, Steps, Tag, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -12,6 +12,7 @@ import type { Filter } from '../../lib/types';
 import { FilterBuilder, filterIsComplete } from '../../platform/FilterBuilder';
 import { ChannelTag } from './Bits';
 import { errorText, useBootstrap } from './data';
+import { DataTable } from '../../platform/DataTable';
 import '../../styles/messaging.css';
 
 interface Broadcast { id: string; name: string; status: string; audience: string; channel: string; template_name: string | null; throttle_per_minute: number | null; scheduled_at: string | null; started_at: string | null; finished_at: string | null; total_count: number | null; sent_count: number | null; skipped_count: number | null; failed_count: number | null; created_at: string; created_by_name: string | null }
@@ -104,7 +105,7 @@ function Wizard({ open, onClose, onStarted }: { open: boolean; onClose: () => vo
             </Card>
           )}
           <Card size="small" title="Message preview">
-            <Table size="small" rowKey="personId" pagination={{ pageSize: 8, hideOnSinglePage: true }} dataSource={report.sample} scroll={{ x: 'max-content' }} columns={[
+            <DataTable opens={null} size="small" rowKey="personId" pagination={{ pageSize: 8, hideOnSinglePage: true }} dataSource={report.sample} scroll={{ x: 'max-content' }} columns={[
               { title: 'Recipient', dataIndex: 'name', render: (v: string, row) => <Space orientation="vertical" size={0}><span>{v}</span><span className="msg-quiet">{row.address ?? 'No address'}</span></Space> },
               { title: 'Result', dataIndex: 'outcome', render: (v: string) => <Tag color={v === 'send' ? 'success' : v === 'hold' ? 'gold' : 'warning'} variant="filled">{v === 'send' ? 'Will send' : v === 'hold' ? 'Held' : 'Skipped'}</Tag> },
               { title: 'Message or reason', render: (_, row) => (row.outcome === 'skip' ? <ul className="msg-reasons msg-reasons-cell">{row.reasons.map((r) => <li key={r}>{r}</li>)}</ul> : <span className="msg-cell-body msg-cell-body-wide">{row.subject ? <strong>{row.subject}: </strong> : null}{row.body}</span>) },
@@ -135,7 +136,7 @@ function Results({ id, onClose }: { id: string | null; onClose: () => void }) {
           <div className="msg-stats"><Statistic title="Recipients" value={total} /><Statistic title="Sent" value={Number(b.sent_count ?? 0)} /><Statistic title="Skipped" value={Number(b.skipped_count ?? 0)} /><Statistic title="Not delivered" value={Number(b.failed_count ?? 0)} /></div>
           {(data?.reasons.length ?? 0) > 0 && <Card size="small" title="Skipped"><ul className="msg-reason-counts">{data!.reasons.map((r) => <li key={r.reason}><strong>{r.count}</strong><span>{r.reason}</span></li>)}</ul></Card>}
           <Segmented value={status} onChange={(v) => setStatus(String(v))} options={[{ value: 'all', label: 'All' }, { value: 'sent', label: 'Sent' }, { value: 'skipped', label: 'Skipped' }, { value: 'failed', label: 'Not delivered' }, { value: 'pending', label: 'Pending' }]} />
-          <Table<Recipient> size="small" rowKey="id" loading={isLoading} dataSource={data?.recipients ?? []} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No recipients" /> }} columns={[
+          <DataTable<Recipient> opens={null} size="small" rowKey="id" loading={isLoading} dataSource={data?.recipients ?? []} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No recipients" /> }} columns={[
             { title: 'Recipient', dataIndex: 'name', render: (v: string | null, row) => <Space orientation="vertical" size={0}><span>{v ?? 'No name'}</span><span className="msg-quiet">{row.address ?? ''}</span></Space> },
             { title: 'Result', dataIndex: 'status', render: (v: string, row) => <Space orientation="vertical" size={0}><Tag color={RECIPIENT[v]?.color} variant="filled">{RECIPIENT[v]?.label ?? v}</Tag>{row.sent_at ? <span className="msg-quiet">{formatDateTime(row.sent_at)}</span> : row.send_at ? <span className="msg-quiet">Held until {formatDateTime(row.send_at)}</span> : null}</Space> },
             { title: 'Message or reason', render: (_, row) => (row.status === 'skipped' || row.status === 'failed' ? <ul className="msg-reasons msg-reasons-cell">{row.reasons.map((r) => <li key={r}>{r}</li>)}</ul> : <span className="msg-cell-body msg-cell-body-wide">{row.body}</span>) },
@@ -161,7 +162,7 @@ export function BroadcastsPage() {
         {can('broadcast.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New broadcast</Button>}
       </header>
       <Card>
-        <Table<Broadcast> rowKey="id" loading={list.isLoading} dataSource={list.data?.broadcasts ?? []} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+        <DataTable<Broadcast> opens={{ run: (row) => open(row.id), to: (row) => `/messages/broadcasts?b=${row.id}` }} rowKey="id" loading={list.isLoading} dataSource={list.data?.broadcasts ?? []} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
           locale={{ emptyText: list.error ? <Result status="warning" title="Could not load broadcasts" subTitle={errorText(list.error)} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No broadcasts yet">{can('broadcast.create') && <Button type="primary" onClick={() => setCreating(true)}>New broadcast</Button>}</Empty> }}
           columns={[
             { title: 'Broadcast', dataIndex: 'name', render: (v: string, row) => <Button type="link" className="msg-cell-link" onClick={() => open(row.id)}>{v}</Button> },

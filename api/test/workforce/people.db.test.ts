@@ -224,20 +224,23 @@ describe.skipIf(!url)('workforce: people', () => {
     const { staffFacts } = await import('../../src/modules/billing/store.js');
     const { supervisorOf } = await import('../../src/modules/clinical/common.js');
     const seen = async () => (await db.query<Record<string, unknown>>(`select npi, credentials, title, phone, languages, staff_classification, taxonomy, supervisor_user_id from staff_account where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]))[0]!;
-    const stored = async () => (await db.query<Record<string, unknown>>(`select npi, credentials, title, phone, languages, supervisor_user_id, preferences from membership where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]))[0]!;
     const profileId = (await people.directory(admin)).people.find((p) => p.user_id === cara.user.id)!.profile_id!;
     await engine.updateRecord(admin, 'staff_profile', profileId, { npi: '1245319599', credential_suffix: 'LCSW', work_phone: '+18055550142', languages: ['spanish'], taxonomy_code: '1041C0700X', staff_classification: 'clinical' });
     expect(await seen()).toMatchObject({ npi: '1245319599', credentials: 'LCSW', phone: '+18055550142', languages: ['spanish'], taxonomy: '1041C0700X', staff_classification: 'clinical', supervisor_user_id: sam.user.id });
     expect(await staffFacts(admin, cara.user.id)).toMatchObject({ npi: '1245319599', credentials: 'LCSW', taxonomy: '1041C0700X' });
     expect(await supervisorOf(admin, cara.user.id)).toBe(sam.user.id);
-    expect(await stored()).toMatchObject({ npi: null, credentials: null, title: null, phone: null, languages: [], supervisor_user_id: null });
-    // An account from before this change: its facts move to the profile where the profile has none, and are not left behind.
+    // An account from before this change still has its own columns: its facts move to the profile where the profile has
+    // none, and the columns go. (Put back here for the test, as such a database would have them.)
+    const columns = async () => (await db.query<{ column_name: string }>(`select column_name from information_schema.columns where table_name = 'membership' and column_name in ('npi', 'title', 'credentials', 'phone', 'languages', 'supervisor_user_id')`)).length;
+    expect(await columns()).toBe(0);
+    await db.query(`alter table membership add column npi text, add column title text, add column credentials text, add column phone text, add column supervisor_user_id text, add column languages text[] not null default '{}'`);
     await db.query(`update o_staff_profile set npi = null, pronouns = null where id = $1`, [profileId]);
     await db.query(`update membership set npi = '1679576722', title = 'Older title', preferences = '{"profile": {"pronouns": "she/her"}, "staff_classification": "non_clinical", "homeDashboard": "x"}' where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]);
     await (await import('../../src/platform/ddl.js')).syncObjectTables();
+    expect(await columns()).toBe(0);
     expect(await seen()).toMatchObject({ npi: '1679576722', title: 'Lead Care Manager', staff_classification: 'clinical' });
     expect((await people.staffProfile(admin, cara.user.id)).person.pronouns).toBe('she/her');
-    expect(await stored()).toMatchObject({ npi: null, title: null, preferences: { homeDashboard: 'x' } });
+    expect((await db.query<{ preferences: unknown }>(`select preferences from membership where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]))[0]!.preferences).toEqual({ homeDashboard: 'x' });
     // Clearing a fact stays cleared after a restart.
     await engine.updateRecord(admin, 'staff_profile', profileId, { npi: null });
     await (await import('../../src/platform/ddl.js')).syncObjectTables();

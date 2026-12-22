@@ -1,18 +1,19 @@
 // Payer contracts: the list, and one contract with its rates and its terms.
 import { ArrowLeftOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Result, Skeleton, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, Button, Result, Skeleton, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
 import { RecordForm } from '../../platform/RecordForm';
-import { label, LoadError, NotConfirmedTag, NothingHere, PickTag, usePhone, usePickLabel } from './shared';
+import { count, label, LoadError, NotConfirmedTag, NothingHere, paths, PickTag, usePhone, usePickLabel } from './shared';
 import { filingSentence, periodOf, PERIOD_LABEL, type Contract } from './setupData';
 import { SetupContractTerms } from './SetupContractTerms';
 import { SetupRates } from './SetupRates';
+import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
-const filingShort = (c: Contract) => (c.filing_rule === 'months_after_service_month' && Number(c.filing_months) > 0 ? `End of month ${c.filing_months} after the service month` : Number(c.timely_filing_days) > 0 ? `${c.timely_filing_days} days after service` : null);
+const filingShort = (c: Contract) => (c.filing_rule === 'months_after_service_month' && Number(c.filing_months) > 0 ? `End of month ${c.filing_months} after the service month` : Number(c.timely_filing_days) > 0 ? `${count(Number(c.timely_filing_days), 'day')} after service` : null);
 
 function ContractDetail({ id, onBack, readOnly }: { id: string; onBack: () => void; readOnly: boolean }) {
   const { can } = useMeta();
@@ -58,6 +59,9 @@ function ContractDetail({ id, onBack, readOnly }: { id: string; onBack: () => vo
 }
 
 export function SetupContracts({ contractId, onOpen, readOnly }: { contractId: string | null; onOpen: (id: string | null) => void; readOnly: boolean }) {
+  const opens: RowOpens<Contract> = { run: (c) => onOpen(c.id), to: (c) => `${paths.setup}?tab=contracts&contract=${c.id}` };
+  const rowOpens = useRowOpens<Contract>();
+  const card = (r: Contract, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
   const { can } = useMeta();
   const phone = usePhone();
   const pick = usePickLabel();
@@ -82,7 +86,7 @@ export function SetupContracts({ contractId, onOpen, readOnly }: { contractId: s
       ) : phone ? (
         <div className="bl-card-list">
           {rows.map((c) => (
-            <div className="bl-card-item" key={c.id}>
+            <div key={c.id} {...card(c, 'bl-card-item')}>
               <div className="bl-card-item-head">{open(c)}{confirmedTag(c)}</div>
               <dl className="bl-kv">
                 <dt>Payer</dt><dd>{label(c, 'payer_id')}</dd><dt>Program</dt><dd>{label(c, 'program_id', 'All programs')}</dd>
@@ -93,9 +97,8 @@ export function SetupContracts({ contractId, onOpen, readOnly }: { contractId: s
           ))}
         </div>
       ) : (
-        <Table<Contract>
+        <DataTable<Contract> opens={opens}
           className="bl-table" size="middle" rowKey="id" loading={query.isLoading} dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-          onRow={(c) => ({ onDoubleClick: () => onOpen(c.id) })}
           columns={[
             { title: 'Contract', render: (_, c) => open(c) },
             { title: 'Payer', render: (_, c) => label(c, 'payer_id') },

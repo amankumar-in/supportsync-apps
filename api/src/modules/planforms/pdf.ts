@@ -3,6 +3,7 @@
 // The plan publishes its forms protected: opening needs no password, and the protection says what a reader may do
 // (fill the form and print it, but not change or reassemble it). Filling is what the plan allows, so the filled copy
 // keeps exactly the same protection settings as the blank. Signature controls are never written: software does not sign.
+import { count } from '../../lib/words.js';
 import { randomBytes } from 'node:crypto';
 import { PDFCheckBox, PDFDict, PDFDocument, PDFName, PDFRadioGroup, PDFRawStream, PDFTextField, StandardFonts, type PDFField } from '@cantoo/pdf-lib';
 import type { FormDef } from './maps.js';
@@ -78,7 +79,7 @@ export async function fill(blankBytes: Uint8Array, form: FormDef, values: Values
     const bad = [...value].filter((ch) => ch !== '\n' && !drawable.has(ch.codePointAt(0)!));
     if (bad.length) { problems.push({ control: name, message: `The form cannot print ${[...new Set(bad)].map((ch) => `“${ch}”`).join(', ')}. Write it by hand on the printed copy.` }); continue; }
     const max = field.getMaxLength();
-    if (max !== undefined && value.length > max) { problems.push({ control: name, message: `The form allows ${max} characters here; this has ${value.length}.` }); continue; }
+    if (max !== undefined && value.length > max) { problems.push({ control: name, message: `The form allows ${count(max, 'character')} here; this has ${value.length}.` }); continue; }
     field.setText(value);
     // Only the controls written here are redrawn; every other control keeps the plan's own drawing.
     field.updateAppearances(font);

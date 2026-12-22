@@ -19,7 +19,7 @@ export function MemberBanner({ member }: { member: RecordRow }) {
   const recentStay = chart.data?.transitions.find((t) => !t.follow_up_done_on && t.discharge_date);
   const safety = (m.safety_flags as string[] | null | undefined) ?? [];
   const facts = [
-    m.date_of_birth ? `${age !== null ? `${age} years` : ''}` : null,
+    m.date_of_birth ? `${age !== null ? `${age} ${age === 1 ? 'year' : 'years'}` : ''}` : null,
     label('sex_at_birth', m.sex_at_birth),
     label('pronouns', m.pronouns),
     m.cin ? `CIN ${String(m.cin)}` : null,

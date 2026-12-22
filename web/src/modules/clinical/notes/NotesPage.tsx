@@ -1,7 +1,7 @@
 // Notes work list: my drafts, co-signatures waiting for me, notes returned to me, unsigned notes by age, and every note with filters.
 import { agencyDay } from '../../../lib/format';
 import { PlusOutlined, SearchOutlined, TeamOutlined } from '@ant-design/icons';
-import { Alert, Button, DatePicker, Input, Segmented, Select, Table, Tabs, Typography } from 'antd';
+import { Alert, Button, DatePicker, Input, Segmented, Select, Tabs, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -13,6 +13,7 @@ import { errorText, useClinical } from '../api';
 import { Blank, LoadError, PageHead, StatLine } from '../shared';
 import type { NoteRow, UnsignedView } from './data';
 import { NoteList, PersonFilter, PickFilter, rowFromNote, rowFromUnsigned } from './NoteList';
+import { DataTable } from '../../../platform/DataTable';
 
 type TabKey = 'drafts' | 'cosign' | 'returned' | 'aging' | 'all';
 const BUCKETS: Array<{ key: string; label: string }> = [{ key: 'all', label: 'All unsigned' }, { key: 'due_soon', label: 'Due soon' }, { key: 'overdue', label: 'Overdue' }, { key: 'overdue_7_days', label: 'Over 7 days' }, { key: 'overdue_30_days', label: 'Over 30 days' }];
@@ -92,7 +93,7 @@ export function NotesPage() {
       />
       {mine.error ? <div className="ss-gap-bottom"><Alert type="error" showIcon title={errorText(mine.error)} /></div> : (
         <StatLine items={[
-          { label: 'my notes due soon', value: mine.isLoading ? '…' : counts.due_soon ?? 0, tone: counts.due_soon ? 'warn' : undefined, hint: mine.data ? `Sign within ${mine.data.signDueHours} hours of service` : undefined, onClick: () => { setScope('mine'); setBucket('due_soon'); setTab('aging'); } },
+          { label: 'my notes due soon', value: mine.isLoading ? '…' : counts.due_soon ?? 0, tone: counts.due_soon ? 'warn' : undefined, hint: mine.data ? `Sign within ${mine.data.signDueHours} ${mine.data.signDueHours === 1 ? 'hour' : 'hours'} of service` : undefined, onClick: () => { setScope('mine'); setBucket('due_soon'); setTab('aging'); } },
           { label: 'overdue', value: mine.isLoading ? '…' : overdue, tone: overdue ? 'bad' : undefined, onClick: () => { setScope('mine'); setBucket('overdue'); setTab('aging'); } },
           mySent.length ? { label: 'my notes pending co-signature', value: mySent.length } : null,
         ]} />
@@ -125,7 +126,7 @@ export function NotesPage() {
                 </div>
                 {scope !== 'mine' && agingData && agingData.byAuthor.length > 0 && (
                   <div className="cl-table">
-                    <Table
+                    <DataTable opens={{ run: (row) => setAuthor(row.author_id) }}
                       size="small" rowKey="author_id" pagination={false} dataSource={agingData.byAuthor} scroll={{ x: 'max-content' }}
                       columns={[
                         { title: 'Author', key: 'name', render: (_, row) => <Button type="link" className="cln-link-button" onClick={() => setAuthor(row.author_id)}>{row.author_name}</Button> },

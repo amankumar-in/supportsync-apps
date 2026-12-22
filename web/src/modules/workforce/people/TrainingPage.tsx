@@ -2,7 +2,7 @@
 // their transcript, a people-by-courses matrix for managers, the course catalog with each requirement's source,
 // and the completions waiting for someone to verify the proof.
 import { DownloadOutlined, PlusOutlined, SyncOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, Badge, Button, Card, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Table, Tabs, Tag, Tooltip, Typography, Upload } from 'antd';
+import { Alert, Badge, Button, Card, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Tabs, Tag, Tooltip, Typography, Upload } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -16,7 +16,8 @@ import { RecordForm } from '../../../platform/RecordForm';
 import { RecordsCard } from '../../billing/RecordsCard';
 import { downloadDocument, uploadFile } from '../../documents/api';
 import { Loading, errorText, useActions, usePick, useRefreshOnSave } from './helpers';
-import { PersonCell, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { count, PersonCell, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 interface Course { id: string; title: string; issuer: string | null; link: string | null; hours: number | null; version: string | null; format: string | null; category: string | null; recurrence_months: number | null; note: string | null; pass_mark: number | null; attestation_text: string | null; has_quiz: boolean }
 interface Cell { status: string; label: string; dueDate: string | null; completedOn: string | null; expiresOn: string | null; blocking: boolean }
@@ -92,13 +93,13 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
             {!self && <Alert type="info" showIcon title={<span>Training for <strong>{d.person.name}</strong> · {d.person.role}. <Link to="/workforce/training">Back to my training</Link></span>} />}
             {d.gate.enforced && !d.gate.allowed && d.gate.message ? <Alert type="warning" showIcon title={d.gate.message} /> : null}
             <div className="wf-filters">
-              <Typography.Text>{d.items.length} assigned · {d.hours_total.toLocaleString('en-US', { maximumFractionDigits: 2 })} hours completed</Typography.Text>
+              <Typography.Text>{d.items.length} assigned · {d.hours_total.toLocaleString('en-US', { maximumFractionDigits: 2 })} {d.hours_total === 1 ? 'hour' : 'hours'} completed</Typography.Text>
               <Button icon={<PlusOutlined />} onClick={() => setRecording({ external: true })}>Record external training</Button>
             </div>
             {grouped.length === 0 ? <Typography.Text type="secondary">No assigned training</Typography.Text> : grouped.map((g) => (
               <section key={g.key} aria-label={g.title}>
                 <Typography.Title level={5}>{g.title} ({g.rows.length})</Typography.Title>
-                <Table<Item> rowKey="assignment_id" size="small" columns={itemColumns} dataSource={g.rows} pagination={false} scroll={{ x: 'max-content' }} />
+                <DataTable<Item> opens={null} rowKey="assignment_id" size="small" columns={itemColumns} dataSource={g.rows} pagination={false} scroll={{ x: 'max-content' }} />
               </section>
             ))}
             <section aria-label="Transcript">
@@ -106,7 +107,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
                 <Typography.Title level={5}>Transcript</Typography.Title>
                 <Button icon={<DownloadOutlined />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=csv`)}>Export CSV</Button>
               </div>
-              <Table<TranscriptRow> rowKey="id" size="small" columns={transcriptColumns} dataSource={d.transcript} pagination={d.transcript.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} scroll={{ x: 'max-content' }} />
+              <DataTable<TranscriptRow> opens={null} rowKey="id" size="small" columns={transcriptColumns} dataSource={d.transcript} pagination={d.transcript.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} scroll={{ x: 'max-content' }} />
             </section>
             {recording && <CompletionDialog userId={userId} self={self} manage={manage} items={d.items} initial={recording} onClose={() => setRecording(null)} onDone={refresh} />}
             {correcting && <CorrectDialog row={correcting} onClose={() => setCorrecting(null)} onDone={refresh} />}
@@ -229,7 +230,7 @@ function TeamTab({ manage }: { manage: boolean }) {
         for (const r of d.rows) for (const c of Object.values(r.cells)) labelOf.set(c.status, c.label);
         const totals = Object.entries(d.totals).filter(([status]) => status !== 'not_required');
         const columns: ColumnsType<Matrix['rows'][number]> = [
-          { title: 'Staff member', key: 'n', fixed: 'left', width: 220, sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <PersonCell person={{ user_id: r.user_id, name: r.name }} sub={r.role} /> },
+          { title: 'Staff member', key: 'n', fixed: 'left', width: 220, sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <PersonCell own person={{ user_id: r.user_id, name: r.name }} sub={r.role} /> },
           { title: 'Complete', key: 'p', width: 110, sorter: (a, b) => (a.percent ?? -1) - (b.percent ?? -1), render: (_, r) => (r.required ? `${r.done} of ${r.required}` : '') },
           ...d.courses.map((c) => ({
             title: <Tooltip title={[c.issuer, c.version ? `Version ${c.version}` : null].filter(Boolean).join(' · ')}>{c.title}</Tooltip>, key: c.id, width: 150,
@@ -255,7 +256,7 @@ function TeamTab({ manage }: { manage: boolean }) {
                 {totals.map(([status, n]) => <div key={status} className={`wf-figure${status === 'overdue' ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{n}</span><span className="wf-figure-label">{labelOf.get(status) ?? status}</span></div>)}
               </section>
             )}
-            <Table rowKey="user_id" size="small" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }} />
+            <DataTable opens={{ to: (r) => `/workforce/training?person=${r.user_id}` }} rowKey="user_id" size="small" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }} />
             {d.courses.length === 0 && <Typography.Text type="secondary">No courses</Typography.Text>}
           </div>
         );
@@ -305,7 +306,7 @@ function CoursesTab() {
       <RecordsCard object="training_course" title="Courses" columns={['title', 'issuer', 'category', 'format', 'hours', 'recurrence_months', 'version', 'status']} empty="No courses" addText="Add course" />
       <Card size="small" title="Requirements" extra={can('training_requirement.create') && <Button size="small" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add requirement</Button>}>
         <Loading query={requirements} rows={3}>
-          {(d) => <Table<RecordRow> rowKey="id" size="small" columns={columns} dataSource={d.records} pagination={d.records.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No requirements' }} scroll={{ x: 'max-content' }} />}
+          {(d) => <DataTable<RecordRow> opens={{ run: (r) => setEditing(r) }} rowKey="id" size="small" columns={columns} dataSource={d.records} pagination={d.records.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No requirements' }} scroll={{ x: 'max-content' }} />}
         </Loading>
       </Card>
       <Card size="small" title="Starter packs">
@@ -314,7 +315,7 @@ function CoursesTab() {
             <div className="wf-stack">
               {d.packs.map((p) => (
                 <div key={p.key} className="wf-filters wf-between">
-                  <span><strong>{p.name}</strong><Typography.Text type="secondary"> · {p.items} courses</Typography.Text><br /><Typography.Text type="secondary">{p.description}</Typography.Text></span>
+                  <span><strong>{p.name}</strong><Typography.Text type="secondary"> · {count(p.items, 'course')}</Typography.Text><br /><Typography.Text type="secondary">{p.description}</Typography.Text></span>
                   <Button onClick={() => void act.save(() => api<{ created: number; skipped: number }>(`/api/workforce/training/packs/${p.key}`, { json: {} }), (r: { created: number; skipped: number }) => `Pack installed: ${r.created} added, ${r.skipped} skipped`).then((ok) => ok && done())}>Install pack</Button>
                 </div>
               ))}
@@ -355,7 +356,7 @@ function VerifyTab({ rows, manage }: { rows: RecordRow[]; manage: boolean }) {
   ];
   return (
     <div className="wf-stack">
-      <Table<RecordRow> rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={false} locale={{ emptyText: 'No pending completions' }} scroll={{ x: 'max-content' }} />
+      <DataTable<RecordRow> opens={null} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={false} locale={{ emptyText: 'No pending completions' }} scroll={{ x: 'max-content' }} />
       <Modal open={Boolean(rejecting)} title="Reject completion" okText="Reject" okButtonProps={{ danger: true }} onCancel={() => setRejecting(null)} destroyOnHidden
         onOk={() => void form.validateFields().then(async (v) => { if (await decide(rejecting!, false, v.note)) setRejecting(null); }).catch(() => null)}>
         <Typography.Paragraph>{rejecting?._labels?.user_id} · {String(rejecting?.course_title ?? '')}</Typography.Paragraph>

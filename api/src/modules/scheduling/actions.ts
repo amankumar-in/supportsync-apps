@@ -1,6 +1,7 @@
 // Everything that changes the calendar: create, move, edit one / following / all of a repeating
 // entry, duplicate, cancel, reschedule, check-in to completion, notes, RSVP, bulk reassignment, undo.
 // Saves go through the record engine so validation, the audit trail and record events all apply.
+import { count } from '../../lib/words.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -312,7 +313,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   enforceWarnings(ctx, warnings, options);
   if (warnings.length) Object.assign(data, { conflict_override_reason: options.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
 
-  const saved = await createRecord(ctx, 'calendar_event', data, { system: true, reason: warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${warnings.length} warnings`}: ${options.override_reason!.trim()}` : undefined });
+  const saved = await createRecord(ctx, 'calendar_event', data, { system: true, reason: warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${count(warnings.length, 'warning')}`}: ${options.override_reason!.trim()}` : undefined });
   const undo = new UndoLog(ctx);
   undo.created(saved.id);
   const row = (await loadEventRow(ctx.agency.id, saved.id))!;
@@ -376,7 +377,7 @@ async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknow
     else if (row.conflict_override_reason) Object.assign(data, { conflict_override_reason: null, conflict_override_by: null });
   }
   await undo.touch(row.id);
-  await save(ctx, row.id, data, warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${warnings.length} warnings`}: ${options.override_reason!.trim()}` : undefined, options.version);
+  await save(ctx, row.id, data, warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${count(warnings.length, 'warning')}`}: ${options.override_reason!.trim()}` : undefined, options.version);
   return { row: (await loadEventRow(ctx.agency.id, row.id))!, warnings };
 }
 

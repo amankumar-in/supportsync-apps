@@ -1,13 +1,14 @@
 // Staff › Directory. Follows the BambooHR employee directory: one row per person with photo, title and contact,
 // search and filters, and an org chart view built from who reports to whom.
 import { ApartmentOutlined, UnorderedListOutlined, UserAddOutlined } from '@ant-design/icons';
-import { Alert, Button, Input, Segmented, Select, Skeleton, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Input, Segmented, Select, Skeleton, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import { formatDate, formatPhone, fromNow } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { AddStaffDialog } from './AddStaffDialog';
 import { PersonCell, StaffPageFrame, StatusTag, caseloadText, statusOf, useWorkforce, type Person } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 interface OrgNode { person: { userId: string; name: string; title: string | null; role: string; image: string | null }; reports: OrgNode[] }
 
@@ -32,7 +33,7 @@ export function DirectoryPage() {
     return !text || [p.name, p.preferred_name, p.job_title, p.department, p.email, p.team_name, p.npi, p.external_organization].some((v) => String(v ?? '').toLowerCase().includes(text));
   });
   const columns: ColumnsType<Person> = [
-    { title: 'Name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), defaultSortOrder: 'ascend', render: (_, p) => <><PersonCell person={p} sub={[p.job_title ?? p.role_name, p.is_external ? p.external_organization : null].filter(Boolean).join(' · ')} />{p.is_external && <Tag variant="filled" className="wf-tag-gap">External</Tag>}</> },
+    { title: 'Name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), defaultSortOrder: 'ascend', render: (_, p) => <><PersonCell own person={p} sub={[p.job_title ?? p.role_name, p.is_external ? p.external_organization : null].filter(Boolean).join(' · ')} />{p.is_external && <Tag variant="filled" className="wf-tag-gap">External</Tag>}</> },
     { title: 'Role', dataIndex: 'role_name', sorter: (a, b) => a.role_name.localeCompare(b.role_name), responsive: ['md'] },
     { title: 'Team', dataIndex: 'team_name', responsive: ['lg'], render: (v: string | null) => v ?? '' },
     { title: 'Supervisor', key: 'supervisor', responsive: ['lg'], render: (_, p) => p.supervisor_name ?? '' },
@@ -54,7 +55,7 @@ export function DirectoryPage() {
             <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'current', label: 'Current' }, { value: 'invited', label: 'Invited' }, { value: 'external', label: 'External' }, { value: 'onboarding', label: 'Onboarding' }, { value: 'offboarding', label: 'Offboarding' }, { value: 'former', label: 'Inactive' }, { value: 'all', label: 'All' }]} />
             <Typography.Text type="secondary">{shown.length} {shown.length === 1 ? 'person' : 'people'}</Typography.Text>
           </div>
-          <Table<Person> rowKey="user_id" size="middle" columns={columns} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }} />
+          <DataTable<Person> opens={{ to: (p) => `/workforce/staff/${p.user_id}` }} rowKey="user_id" size="middle" columns={columns} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }} />
         </>
       )}
       {adding && <AddStaffDialog onClose={() => setAdding(false)} />}

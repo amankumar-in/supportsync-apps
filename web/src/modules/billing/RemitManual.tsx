@@ -118,7 +118,7 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
     return (
       <Result
         status="success" title={`Remittance ${saved.remittance.number} saved`}
-        subTitle={saved.posting ? `${count(saved.posting.posted, 'line')} posted${saved.posting.denials ? ` · ${count(saved.posting.denials, 'denial')} sent to follow-up` : ''}${saved.posting.underpayments ? ` · ${count(saved.posting.underpayments, 'underpayment')} sent to follow-up` : ''}` : 'None posted'}
+        subTitle={saved.posting ? `${count(saved.posting.posted, 'line')} posted${saved.posting.denials ? ` · ${count(saved.posting.denials, 'denial')} sent to Denials and follow-up` : ''}${saved.posting.underpayments ? ` · ${count(saved.posting.underpayments, 'underpayment')} sent to Denials and follow-up` : ''}` : 'None posted'}
         extra={[<Link key="open" to={paths.remittance(saved.remittance.id)} onClick={onDone}><Button type="primary">Open remittance</Button></Link>, <Button key="again" onClick={() => { setSaved(null); setClaims([]); form.resetFields(); }}>Enter another</Button>]}
       >
         {saved.problems.length > 0 && <Alert type="warning" showIcon title="Out-of-balance lines" description={<ul className="bl-rem-list">{saved.problems.map((p) => <li key={p}>{p}</li>)}</ul>} />}

@@ -15,7 +15,7 @@ import {
   assetProblems, CHANNEL_LIMITS, checkDraft, consentWhy, decideFinding, mkt, postAction, useDebounced, useMarketingAccess, useMarketingRefresh, usePostDetail,
   type CheckInput, type Finding, type HistoryEntry, type PostDetail,
 } from './data';
-import { ActionDialog, AssetImage, errorText, LoadError, Loaded, MarketingFrame, NoAccess, PickTag, usePickLabel, type ActionRequest } from './shared';
+import { ActionDialog, AssetImage, count, errorText, LoadError, Loaded, MarketingFrame, NoAccess, PickTag, usePickLabel, type ActionRequest } from './shared';
 
 const FINAL = ['published', 'withdrawn'];
 const EDITABLE_KEYS = ['title', 'audience', 'channels', 'language', 'content_type', 'scheduled_at', 'body', 'asset_id', 'image_name', 'image_alt', 'is_client_story', 'shows_real_person', 'consent_id', 'uses_partner_logo', 'logo_permission_on_file', 'machine_translated', 'internal_notes'] as const;
@@ -188,7 +188,7 @@ function Editor({ detail }: { detail: PostDetail }) {
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} closable onClose={() => setError(null)} />}
       {status === 'needs_changes' && Boolean(post.changes_requested) && <Alert type="warning" showIcon className="ss-gap-bottom" title="Changes requested" description={String(post.changes_requested)} />}
       {status === 'approved' && <Alert type={detail.approval.is_stale ? 'warning' : 'success'} showIcon className="ss-gap-bottom" title={`Approved by ${personName(post.approved_by) || 'a reviewer'} · ${formatDateTime(post.approved_at)}`}
-        description={detail.approval.is_stale ? `This approval is more than ${detail.approval.max_age_days} days old. The approver confirms it again before the post goes out.` : undefined} />}
+        description={detail.approval.is_stale ? `This approval is more than ${count(Number(detail.approval.max_age_days), 'day')} old. The approver confirms it again before the post goes out.` : undefined} />}
       {status === 'published' && <Alert type="success" showIcon className="ss-gap-bottom" title={`Published · ${formatDateTime(post.published_at)}`} description={post.published_link ? <a href={String(post.published_link)} target="_blank" rel="noreferrer noopener">{String(post.published_link)}</a> : undefined} />}
       {status === 'withdrawn' && <Alert type="info" showIcon className="ss-gap-bottom" title={`Withdrawn · ${formatDateTime(post.withdrawn_at)}`} description={post.withdrawn_reason ? String(post.withdrawn_reason) : undefined} />}
       {!locked && ['approved', 'pending_approval', 'counsel_review'].includes(status) && <Alert type="info" showIcon className="ss-gap-bottom" title="Changing the text, image, channels, or scheduled date returns this post to draft." />}

@@ -107,3 +107,6 @@ export const errorText = (error: unknown, fallback: string) => (error instanceof
 export const coverageIsCurrent = (coverage: CoverageRow, date: string) =>
   (coverage.status ?? 'active') === 'active' && (!coverage.end_date || !date || coverage.end_date.slice(0, 10) >= date) && (!coverage.effective_date || !date || coverage.effective_date.slice(0, 10) <= date);
 export const resultIsActive = (text: string | null | undefined) => /^active/i.test(text ?? '');
+
+/** A number with its noun, right for 1: "1 day", "3 days". */
+export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;

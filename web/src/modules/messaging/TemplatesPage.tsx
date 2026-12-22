@@ -2,7 +2,7 @@
 // that leaves the secure inbox by text or email.
 import { CheckCircleOutlined, GlobalOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Drawer, Empty, Form, Input, Popconfirm, Result, Segmented, Select, Space, Switch, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Drawer, Empty, Form, Input, Popconfirm, Result, Segmented, Select, Space, Switch, Tag, Typography } from 'antd';
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -12,6 +12,7 @@ import type { RecordRow } from '../../lib/types';
 import { PicklistInput } from '../../platform/FieldInput';
 import { ChannelTag, PersonPicker, type PersonChoice } from './Bits';
 import { errorText, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, smsCount, useBootstrap, useRefreshMessaging } from './data';
+import { DataTable } from '../../platform/DataTable';
 import '../../styles/messaging.css';
 
 interface VariantDraft { variantOf: Row }
@@ -91,10 +92,10 @@ export function TemplatesPage() {
           <Segmented value={channel} onChange={(v) => setChannel(String(v))} options={[{ value: 'all', label: 'All' }, { value: 'sms', label: 'Texts' }, { value: 'email', label: 'Email' }, { value: 'secure', label: 'Secure messages' }]} />
           <Input.Search allowClear placeholder="Search templates" onChange={(e) => setQ(e.target.value)} className="ss-list-search" aria-label="Search templates" />
         </div>
-        <Table<Row> rowKey="id" loading={list.isLoading} dataSource={roots} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+        <DataTable<Row> opens={{ run: (row) => open(row) }} rowKey="id" loading={list.isLoading} dataSource={roots} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={q ? 'No templates' : 'No templates yet'} /> }}
           expandable={{ rowExpandable: (row) => variantsOf(row.id).length > 0, expandedRowRender: (row) => (
-            <Table<Row> rowKey="id" size="small" pagination={false} dataSource={variantsOf(row.id)} showHeader={false} columns={[
+            <DataTable<Row> opens={{ run: (v) => open(v) }} rowKey="id" size="small" pagination={false} dataSource={variantsOf(row.id)} showHeader={false} columns={[
               { render: (_, v) => <Space><GlobalOutlined /><Button type="link" onClick={() => open(v)}>{languageLabel(v.language)}</Button></Space> },
               { dataIndex: 'body', render: (v: string) => <span className="msg-cell-body">{v}</span> },
               { render: (_, v) => (v.approved ? <Tag color="success" icon={<CheckCircleOutlined />}>Approved</Tag> : <Space><Tag color="warning">Not approved</Tag>{canApprove && <Button size="small" onClick={() => void approve(v, true)}>Approve</Button>}</Space>) },
@@ -125,7 +126,7 @@ export function TemplatesPage() {
           </Space>
           <Form.Item name="purpose" label="Purpose" extra={formPurpose ? PURPOSE_HELP[formPurpose] : undefined} rules={[{ required: true }]}><PicklistInput picklist="message_purpose" /></Form.Item>
           {formChannel === 'email' || formChannel === 'any' ? <Form.Item name="subject" label="Email subject" extra="Keep it neutral. Subjects can show on a locked screen."><Input maxLength={200} /></Form.Item> : null}
-          <Form.Item label="Message" required extra={formChannel === 'sms' ? `${count.length} characters${count.segments > 1 ? ` · ${count.segments} parts` : ''} · Agency name and opt-out line are added` : 'Agency name and opt-out line are added.'}>
+          <Form.Item label="Message" required extra={formChannel === 'sms' ? `${count.length} ${count.length === 1 ? 'character' : 'characters'}${count.segments > 1 ? ` · ${count.segments} parts` : ''} · Agency name and opt-out line are added` : 'Agency name and opt-out line are added.'}>
             <Form.Item name="body" noStyle rules={[{ required: true, message: 'Message is required.' }]}><Input.TextArea ref={bodyRef as never} autoSize={{ minRows: 4, maxRows: 14 }} /></Form.Item>
             <div className="msg-merge-fields"><span className="msg-quiet">Insert:</span>{(boot?.mergeFields ?? []).map((f) => <Button key={f.key} size="small" onClick={() => insert(f.key)}>{f.label}</Button>)}</div>
             <Typography.Text type="secondary">Fallback format: {'{{person.preferred_name|there}}'}</Typography.Text>

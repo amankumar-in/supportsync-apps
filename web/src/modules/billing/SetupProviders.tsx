@@ -1,6 +1,6 @@
 // Billing providers: the legal entity, NPI and addresses written on claims.
 import { EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -9,6 +9,8 @@ import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
 import { LoadError, NothingHere, usePhone } from './shared';
 import { maskTaxId, periodOf, PERIOD_LABEL } from './setupData';
+import { Link } from 'react-router';
+import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
 const text = (value: unknown) => (value === null || value === undefined || value === '' ? '' : String(value));
 const address = (r: RecordRow, prefix = '') => [r[`${prefix}street`], r[`${prefix}unit`], r[`${prefix}city`], [r[`${prefix}state`], r[`${prefix}zip`]].filter(Boolean).join(' ')].filter(Boolean).map(String).join(', ');
@@ -24,6 +26,9 @@ function missing(r: RecordRow): string[] {
 }
 
 export function SetupProviders({ readOnly }: { readOnly: boolean }) {
+  const opens: RowOpens<RecordRow> = { run: (r) => setEditing(r), to: (r) => `/o/billing_provider/${r.id}`, when: () => canEdit };
+  const rowOpens = useRowOpens<RecordRow>();
+  const card = (r: RecordRow, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
   const { can } = useMeta();
   const phone = usePhone();
   const query = useRecords('billing_provider', { pageSize: 100, sort: [{ field: 'legal_name', dir: 'asc' }] });
@@ -59,8 +64,8 @@ export function SetupProviders({ readOnly }: { readOnly: boolean }) {
       {!query.error && (query.isLoading || rows.length > 0) && (phone ? (
         <div className="bl-card-list">
           {rows.map((r) => (
-            <div className="bl-card-item" key={r.id}>
-              <div className="bl-card-item-head"><Typography.Text strong>{text(r.legal_name)}</Typography.Text>{tags(r)}</div>
+            <div key={r.id} {...card(r, 'bl-card-item')}>
+              <div className="bl-card-item-head"><Link to={`/o/billing_provider/${r.id}`} className="ss-row-link">{text(r.legal_name)}</Link>{tags(r)}</div>
               <dl className="bl-kv">
                 {r.display_name ? <><dt>Display name</dt><dd>{text(r.display_name)}</dd></> : null}
                 <dt>NPI</dt><dd className="bl-mono">{text(r.npi)}</dd>
@@ -72,10 +77,10 @@ export function SetupProviders({ readOnly }: { readOnly: boolean }) {
           ))}
         </div>
       ) : (
-        <Table<RecordRow>
+        <DataTable<RecordRow> opens={opens}
           className="bl-table" size="middle" rowKey="id" loading={query.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Legal name', render: (_, r) => <div><Typography.Text strong>{text(r.legal_name)}</Typography.Text>{r.display_name ? <div className="bl-hint">Display name: {text(r.display_name)}</div> : null}</div> },
+            { title: 'Legal name', render: (_, r) => <div><Link to={`/o/billing_provider/${r.id}`} className="ss-row-link">{text(r.legal_name)}</Link>{r.display_name ? <div className="bl-hint">Display name: {text(r.display_name)}</div> : null}</div> },
             { title: 'NPI', render: (_, r) => <span className="bl-mono">{text(r.npi)}</span> },
             { title: 'Tax ID', render: (_, r) => <span className="bl-mono">{taxId(r)}</span> },
             { title: 'Taxonomy', render: (_, r) => <span className="bl-mono">{text(r.taxonomy) || '—'}</span> },

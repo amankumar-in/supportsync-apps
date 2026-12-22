@@ -2,13 +2,14 @@
 // from here opens the same visit as starting it from the appointment or the chart.
 import { VideoCameraOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Segmented, Skeleton, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Empty, Segmented, Skeleton, Space, Tag, Typography } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatClock } from '../../lib/format';
 import '../../styles/visits.css';
 import { getQueue, openVisitFor, type QueueVisit } from './api';
+import { DataTable } from '../../platform/DataTable';
 
 const since = (iso: string, now: number) => { const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000)); return m < 1 ? 'just now' : `${m} min`; };
 
@@ -53,7 +54,7 @@ export function VisitQueuePage() {
       </header>
       {q.error && <Alert type="error" showIcon title="Could not load video visits" description={q.error instanceof ApiError ? q.error.message : undefined} className="vv-gap" />}
       {q.isPending ? <Skeleton active /> : (
-        <Table<QueueVisit>
+        <DataTable<QueueVisit> opens={{ run: (v) => void open(v), to: (v) => (v.visitId ? `/visits/${v.visitId}` : null) }}
           rowKey="eventRef" dataSource={rows} pagination={false} scroll={{ x: 760 }}
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={scope === 'mine' ? 'No video visits today' : 'No video visits today'} /> }}
           rowClassName={(v) => (v.waiting.length ? 'vv-row-waiting' : '')}

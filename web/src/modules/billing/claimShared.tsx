@@ -3,6 +3,7 @@ import { CheckCircleFilled, CheckOutlined, CloseCircleFilled, ClockCircleOutline
 import { useMeta } from '../../lib/meta';
 import { Alert, App, Checkbox, Input, Modal, Steps, Tag, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { formatDateTime } from '../../lib/format';
 import { billingPost, useBillingRefresh, useSettings } from './data';
 import { count, errorText, PickTag } from './shared';
@@ -41,7 +42,7 @@ export function ScrubTag({ claim }: { claim: Pick<Claim, 'scrub_passed' | 'scrub
   return <Tag color="green" variant="filled">Passed</Tag>;
 }
 
-export const RELEASE_STATEMENT = 'I reviewed these claims; they reflect documented services.';
+export const releaseStatement = (claims: number) => (claims === 1 ? 'I reviewed this claim; it reflects documented services.' : 'I reviewed these claims; they reflect documented services.');
 
 /** Approving runs the checks once more, shows the warnings to accept, and asks for the release statement. One claim or many. */
 export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<Claim, 'id' | 'number' | 'scrub_results' | 'prepared_by'>> | null; onClose: () => void; onDone?: () => void }) {
@@ -83,13 +84,13 @@ export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<C
         {ownClaims.length > 0 && <Alert type="warning" showIcon title={ownClaims.length === (claims?.length ?? 0) ? 'You prepared this, so someone else must approve it' : `You prepared ${count(ownClaims.length, 'of these claims', 'of these claims')}; someone else must approve ${ownClaims.length === 1 ? 'it' : 'them'}`} description={ownClaims.length < (claims?.length ?? 0) ? `Approving here approves the other ${count((claims?.length ?? 0) - ownClaims.length, 'claim')} only.` : 'A second person must approve claims you prepared.'} />}
         <Typography.Paragraph type="secondary">Approval is logged with your name and time. It is not an electronic signature.</Typography.Paragraph>
         {warnings.length > 0 && (
-          <Alert type="warning" showIcon title={`${count(kinds.length, 'warning')} need an override reason`} description={(
+          <Alert type="warning" showIcon title={`${count(kinds.length, 'warning')} ${kinds.length === 1 ? 'needs' : 'need'} an override reason`} description={(
             <div className="bl-stack-tight">
               {kinds.map((k) => {
                 const on = (claims ?? []).filter((c) => (c.scrub_results?.warnings ?? []).some((x: ScrubIssue) => x.code === k.code)).map((c) => c.number);
                 return (
                   <div key={k.code} className="bl-stack-tight">
-                    {[...new Set((claims ?? []).flatMap((c) => (c.scrub_results?.warnings ?? []).filter((x: ScrubIssue) => x.code === k.code).map((x: ScrubIssue) => x.message)))].map((text) => <span key={text}>{text}</span>)}
+                    {[...new Map((claims ?? []).flatMap((c) => (c.scrub_results?.warnings ?? []).filter((x: ScrubIssue) => x.code === k.code).map((x: ScrubIssue) => [x.message, x] as const))).values()].map((x) => <span key={x.message}>{x.message}{x.staff_user_id && <> <Link to={`/workforce/staff/${x.staff_user_id}?tab=credentials`} target="_blank">Open credentials</Link></>}</span>)}
                     {claims && claims.length > 1 && <span className="bl-hint">On {on.join(', ')}</span>}
                     <Input value={reasons[k.code] ?? ''} onChange={(e) => setReasons((r) => ({ ...r, [k.code]: e.target.value }))} maxLength={1000} placeholder="Override reason" aria-label={`Override reason: ${k.message}`} />
                   </div>
@@ -98,7 +99,7 @@ export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<C
             </div>
           )} />
         )}
-        <Checkbox checked={agreed} onChange={(e) => setAgreed(e.target.checked)}><strong>{RELEASE_STATEMENT}</strong></Checkbox>
+        <Checkbox checked={agreed} onChange={(e) => setAgreed(e.target.checked)}><strong>{releaseStatement(claims?.length ?? 0)}</strong></Checkbox>
         {failures.length > 0 && <Alert type="error" showIcon title={`${count(failures.length, 'claim')} not approved`} description={<ul className="bl-plain-list">{failures.map((f) => <li key={f.number}><strong>{f.number}:</strong> {f.message}</li>)}</ul>} />}
       </div>
     </Modal>

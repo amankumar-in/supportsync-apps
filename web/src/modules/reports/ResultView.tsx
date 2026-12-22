@@ -1,7 +1,7 @@
 // Shows a report result: the chart, the grouped table (also the pivot and heat map) and the records.
 import { NoData } from './NoData';
 import { ArrowDownOutlined, ArrowUpOutlined, EyeInvisibleOutlined } from '@ant-design/icons';
-import { Alert, Drawer, Empty, Progress, Result, Skeleton, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Drawer, Empty, Progress, Result, Skeleton, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -10,6 +10,7 @@ import { recordPath } from '../../platform/FieldValue';
 import { runDefinition, runSaved, type ChartType, type DashboardFilters, type GridCell, type GridRow, type Highlight, type ReportDefinition, type ReportFilter, type ReportResult } from './api';
 import type { DrillTarget } from './ReportChart';
 import { formatMeasure, formatValue, hiddenText, highlightClass } from './format';
+import { DataTable } from '../../platform/DataTable';
 
 const ReportChart = lazy(() => import('./ReportChart'));
 export type { DrillTarget };
@@ -189,7 +190,7 @@ export function DetailTable({ result, highlights, onPage, loading, size }: { res
     },
   }));
   return (
-    <Table
+    <DataTable opens={{ to: (row) => recordPath(result.object, row.id) }}
       className="ss-report-records"
       size={size ?? 'small'}
       rowKey="id"

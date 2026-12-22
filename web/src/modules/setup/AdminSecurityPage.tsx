@@ -3,11 +3,13 @@
 // their two-step verification.
 import { LogoutOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Form, InputNumber, Radio, Result, Select, Skeleton, Space, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Form, InputNumber, Radio, Result, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Link } from 'react-router';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { phoneCells } from '../../lib/phoneTable';
 import { useMeta } from '../../lib/meta';
+import { DataTable } from '../../platform/DataTable';
 import '../../styles/security.css';
 
 interface Policy { minPasswordLength: number; idleMinutes: number; maxHours: number; requireTwoStep: 'off' | 'admins' | 'everyone' }
@@ -54,7 +56,7 @@ function PolicyTab() {
   return (
     <Card className="sec-policy">
       <Form layout="vertical" initialValues={data.policy} onFinish={(v) => void save(v)} disabled={!data.canEdit}>
-        <Form.Item name="requireTwoStep" label="Require two-step verification" extra={`${on} of ${data.people.length} active users have it on. Users who haven't set it up can only open the setup screen.`}>
+        <Form.Item name="requireTwoStep" label="Require two-step verification" extra={`${on} of ${data.people.length} active ${data.people.length === 1 ? 'user has' : 'users have'} it on. Users who haven't set it up can only open the setup screen.`}>
           <Radio.Group optionType="button" buttonStyle="solid" options={[{ value: 'off', label: 'Optional' }, { value: 'admins', label: 'Administrators' }, { value: 'everyone', label: 'Everyone' }]} />
         </Form.Item>
         <Form.Item name="minPasswordLength" label="Minimum password length">
@@ -86,8 +88,8 @@ function PeopleTab() {
     onOk: async () => { await api(`/api/admin/users/${p.id}/reset-two-step`, { json: {} }); void message.success('Two-step verification reset'); void refetch(); } });
   return (
     <div className="ss-list ss-list-embedded">
-      <Table rowKey="id" dataSource={rows} pagination={false} columns={phoneCells<typeof rows[number]>([
-        { title: 'User', key: 'n', render: (_, p) => <span>{p.name}<Typography.Text type="secondary"> · {p.email}</Typography.Text></span> },
+      <DataTable opens={{ to: (p) => `/workforce/staff/${p.id}?tab=access` }} rowKey="id" dataSource={rows} pagination={false} columns={phoneCells<typeof rows[number]>([
+        { title: 'User', key: 'n', render: (_, p) => <span><Link className="ss-row-link" to={`/workforce/staff/${p.id}?tab=access`}>{p.name}</Link><Typography.Text type="secondary"> · {p.email}</Typography.Text></span> },
         { title: 'Two-step verification', key: 't', render: (_, p) => (p.two_factor_enabled ? <Tag color="green" icon={<SafetyCertificateOutlined />}>On</Tag> : <Tag>Off</Tag>) },
         { title: 'Active sessions', dataIndex: 'sessions' },
         { title: 'Last sign-in', key: 'l', render: (_, p) => when(p.last_sign_in) },
@@ -117,7 +119,7 @@ function HistoryTab() {
       </Space>
       {error ? <Alert type="error" showIcon title="Could not load sign-in history." /> : (
         <div className="ss-list ss-list-embedded">
-          <Table rowKey="id" loading={isPending} dataSource={data?.events ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={phoneCells<SignIn>([
+          <DataTable opens={null} rowKey="id" loading={isPending} dataSource={data?.events ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={phoneCells<SignIn>([
             { title: 'Date and time', key: 'w', render: (_, e) => when(e.at) },
             { title: 'User', key: 'u', render: (_, e) => e.user_name ?? e.email ?? '—' },
             { title: 'Outcome', key: 'o', render: (_, e) => (e.outcome === 'success' ? <Tag color="green">Success</Tag> : e.outcome === 'failed' ? <Tag color="red">Failed</Tag> : <Tag color="gold">Pending code</Tag>) },

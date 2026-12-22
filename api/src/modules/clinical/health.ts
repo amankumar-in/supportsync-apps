@@ -1,5 +1,6 @@
 // Health record basics: chart summary, ICD-10 lookup and import, medication reconciliation,
 // hospital stays and the follow-up after them, and the e-prescribing connection (not connected).
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -26,7 +27,7 @@ export async function icd10Status(ctx: Ctx) {
   const imported = rows[0]?.count ?? 0;
   return {
     fullSetLoaded: imported > 0, importedCodes: imported, release: imported ? rows[0]!.release : icd10Release, importedAt: rows[0]?.imported_at ?? null, starterCodes: icd10Seed.length,
-    message: imported ? `The agency’s ICD-10-CM code set is loaded (${imported.toLocaleString('en-US')} codes).` : 'Only a small starter list of ICD-10 codes is loaded. Import the current CMS ICD-10-CM order file to check every code.',
+    message: imported ? `The agency’s ICD-10-CM code set is loaded (${count(imported.toLocaleString('en-US'), 'code')}).` : 'Only a small starter list of ICD-10 codes is loaded. Import the current CMS ICD-10-CM order file to check every code.',
   };
 }
 
@@ -63,7 +64,7 @@ export async function importIcd10(ctx: Ctx, text: string, release: string) {
   assertCan(ctx, 'setup.customize');
   await ensureIcdTable();
   const { rows, skipped } = parseIcd10OrderFile(text);
-  if (rows.length < 1000) throw badRequest(`This does not look like the CMS ICD-10-CM order file (${rows.length} codes were read). Use the file named icd10cm_order_<year>.txt from the CMS code-set download.`);
+  if (rows.length < 1000) throw badRequest(`This does not look like the CMS ICD-10-CM order file (${count(rows.length, 'code')} were read). Use the file named icd10cm_order_<year>.txt from the CMS code-set download.`);
   const at = now();
   await query(`delete from ref_icd10 where agency_id = $1`, [ctx.agency.id]);
   for (let i = 0; i < rows.length; i += 5000) {
@@ -74,7 +75,7 @@ export async function importIcd10(ctx: Ctx, text: string, release: string) {
       [ctx.agency.id, batch.map((r) => r.code), batch.map((r) => r.description), batch.map((r) => r.short_description), batch.map((r) => r.billable), release.slice(0, 40), at],
     );
   }
-  await logEvent(ctx, 'diagnosis', { id: ctx.agency.id }, 'import', `Imported ICD-10-CM ${release}: ${rows.length} codes`);
+  await logEvent(ctx, 'diagnosis', { id: ctx.agency.id }, 'import', `Imported ICD-10-CM ${release}: ${count(rows.length, 'code')}`);
   return { imported: rows.length, billable: rows.filter((r) => r.billable).length, skipped, release };
 }
 

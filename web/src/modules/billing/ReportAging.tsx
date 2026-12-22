@@ -1,5 +1,5 @@
 // Money owed by payers, by how long it has been owed. Every number opens the claims or charges behind it.
-import { Button, Drawer, Segmented, Table, Typography } from 'antd';
+import { Button, Drawer, Segmented, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -10,6 +10,7 @@ import { useReport } from './data';
 import { csvName, Legend, ReportCard, StackBar, useReportParams } from './reportShared';
 import { codeText, count, label, Loaded, LoadError, Money, money, NothingHere, paths, PickTag, saveCsv } from './shared';
 import type { AgingKey, Charge, Claim } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 interface AgingRow extends Record<AgingKey | 'total', number> { id: string | null; name: string; claims: number; charges: number }
 interface AgingReport { asOf: string; by: 'payer' | 'program'; basis: 'submission' | 'service'; buckets: Array<{ key: AgingKey; label: string }>; rows: AgingRow[]; totals: Record<AgingKey | 'total', number> }
@@ -51,11 +52,11 @@ function DrillDrawer({ drill, report, onClose }: { drill: Drill | null; report: 
       {drill && (
         <div className="bl-stack">
           {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : byCharges ? (
-            <Table<Charge>
+            <DataTable<Charge> opens={{ to: (r) => (r.claim_id ? paths.claim(r.claim_id) : null) }}
               size="small" rowKey="id" loading={charges.isLoading} dataSource={(charges.data?.records ?? []) as Charge[]} pagination={false} scroll={{ x: 'max-content' }}
               locale={{ emptyText: <NothingHere text="No open charges" /> }}
               columns={[
-                { title: 'Charge', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{r.number}</Link> : r.number) },
+                { title: 'Charge', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)} className="ss-row-link">{r.number}</Link> : r.number) },
                 { title: 'Date of service', render: (_, r) => formatDate(r.service_date) },
                 { title: 'Member', render: (_, r) => label(r, 'member_id') },
                 { title: 'Code', render: (_, r) => <span className="bl-code">{codeText(r)}</span> },
@@ -64,11 +65,11 @@ function DrillDrawer({ drill, report, onClose }: { drill: Drill | null; report: 
               ]}
             />
           ) : (
-            <Table<Claim>
+            <DataTable<Claim> opens={{ to: (r) => paths.claim(r.id) }}
               size="small" rowKey="id" loading={claims.isLoading} dataSource={(claims.data?.records ?? []) as Claim[]} pagination={false} scroll={{ x: 'max-content' }}
               locale={{ emptyText: <NothingHere text="No open claims" /> }}
               columns={[
-                { title: 'Claim', render: (_, r) => <Link to={paths.claim(r.id)}>{r.number}</Link> },
+                { title: 'Claim', render: (_, r) => <Link to={paths.claim(r.id)} className="ss-row-link">{r.number}</Link> },
                 { title: 'Member', render: (_, r) => label(r, 'member_id') },
                 { title: 'Submitted', render: (_, r) => formatDate(r.submitted_at) },
                 { title: 'Status', render: (_, r) => <PickTag list="claim_status" value={r.status} /> },
@@ -111,7 +112,7 @@ export function AgingReportTab() {
           {(r) => (!r.rows.length ? <NothingHere text="No open A/R" /> : (
             <>
               <Legend items={r.buckets.map((b) => ({ tone: TONES[b.key], label: b.label }))} />
-              <Table<AgingRow>
+              <DataTable<AgingRow> opens={{ run: (row) => setDrill({ row, bucket: null }) }}
                 className="bl-rep-table" size="small" rowKey={(row) => row.id ?? 'none'} dataSource={r.rows} pagination={false} scroll={{ x: 'max-content' }}
                 columns={[
                   { title: r.by === 'program' ? 'Program' : 'Payer', fixed: 'left', render: (_, row) => <Button type="link" className="bl-rep-linkbutton" onClick={() => setDrill({ row, bucket: null })}>{row.name}</Button> },
@@ -125,14 +126,14 @@ export function AgingReportTab() {
                   { title: 'Charges', align: 'right', dataIndex: 'charges' },
                 ]}
                 summary={() => (
-                  <Table.Summary.Row>
-                    <Table.Summary.Cell index={0}><Typography.Text strong>Total</Typography.Text></Table.Summary.Cell>
-                    <Table.Summary.Cell index={1}><StackBar name="All by age" total={r.totals.total} parts={r.buckets.map((b) => ({ key: b.key, label: b.label, value: r.totals[b.key], tone: TONES[b.key] }))} /></Table.Summary.Cell>
-                    {r.buckets.map((b, i) => <Table.Summary.Cell key={b.key} index={i + 2} align="right"><Money value={r.totals[b.key]} strong /></Table.Summary.Cell>)}
-                    <Table.Summary.Cell index={r.buckets.length + 2} align="right"><Money value={r.totals.total} strong /></Table.Summary.Cell>
-                    <Table.Summary.Cell index={r.buckets.length + 3} align="right">{r.rows.reduce((s, row) => s + row.claims, 0)}</Table.Summary.Cell>
-                    <Table.Summary.Cell index={r.buckets.length + 4} align="right">{r.rows.reduce((s, row) => s + row.charges, 0)}</Table.Summary.Cell>
-                  </Table.Summary.Row>
+                  <DataTable.Summary.Row>
+                    <DataTable.Summary.Cell index={0}><Typography.Text strong>Total</Typography.Text></DataTable.Summary.Cell>
+                    <DataTable.Summary.Cell index={1}><StackBar name="All by age" total={r.totals.total} parts={r.buckets.map((b) => ({ key: b.key, label: b.label, value: r.totals[b.key], tone: TONES[b.key] }))} /></DataTable.Summary.Cell>
+                    {r.buckets.map((b, i) => <DataTable.Summary.Cell key={b.key} index={i + 2} align="right"><Money value={r.totals[b.key]} strong /></DataTable.Summary.Cell>)}
+                    <DataTable.Summary.Cell index={r.buckets.length + 2} align="right"><Money value={r.totals.total} strong /></DataTable.Summary.Cell>
+                    <DataTable.Summary.Cell index={r.buckets.length + 3} align="right">{r.rows.reduce((s, row) => s + row.claims, 0)}</DataTable.Summary.Cell>
+                    <DataTable.Summary.Cell index={r.buckets.length + 4} align="right">{r.rows.reduce((s, row) => s + row.charges, 0)}</DataTable.Summary.Cell>
+                  </DataTable.Summary.Row>
                 )}
               />
               <DrillDrawer drill={drill} report={r} onClose={() => setDrill(null)} />

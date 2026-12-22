@@ -1,11 +1,12 @@
 // Denial analysis (what payers refused and why) and charges on hold by reason.
-import { Alert, Table, Typography } from 'antd';
+import { Alert, Typography } from 'antd';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useReport } from './data';
 import { csvName, ReportCard, StackBar, Stats, useReportParams } from './reportShared';
 import { count, Loaded, Money, NothingHere, paths, percent, saveCsv, usePickLabel } from './shared';
 import type { HoldRow } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 interface DenialReport {
   from: string; to: string; linesAdjudicated: number; linesDenied: number; denialRate: number | null; amountAdjudicated: number; amountDenied: number; denialRateByAmount: number | null;
@@ -44,7 +45,7 @@ export function DenialsReportTab() {
 
               <div>
                 <Typography.Title level={5} className="bl-rep-subtitle">Top denial reasons</Typography.Title>
-                <Table
+                <DataTable opens={null}
                   size="small" rowKey="code" dataSource={r.topReasons} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No denials in this period" /> }}
                   columns={[
                     { title: 'Code', render: (_, row) => <span className="bl-code">{row.code}</span> },
@@ -60,7 +61,7 @@ export function DenialsReportTab() {
               <div className="bl-rep-two">
                 <div>
                   <Typography.Title level={5} className="bl-rep-subtitle">By payer</Typography.Title>
-                  <Table
+                  <DataTable opens={null}
                     size="small" rowKey="id" dataSource={r.byPayer} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No adjudicated lines in this period" /> }}
                     columns={[
                       { title: 'Payer', render: (_, row) => <Link to={paths.record('payer', row.id)}>{row.name}</Link> },
@@ -72,7 +73,7 @@ export function DenialsReportTab() {
                 </div>
                 <div>
                   <Typography.Title level={5} className="bl-rep-subtitle">Root causes</Typography.Title>
-                  <Table
+                  <DataTable opens={null}
                     size="small" rowKey={(row) => row.root_cause ?? 'none'} dataSource={r.rootCauses} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No denial items in this period" /> }}
                     columns={[
                       { title: 'Root cause', render: (_, row) => pick('denial_root_cause', row.root_cause) || 'None' },
@@ -107,7 +108,7 @@ export function HoldsReportTab() {
         {(r) => (!r.byFirstReason.length ? <NothingHere text="No charges on hold" /> : (
           <div className="bl-stack">
             <Stats items={[{ label: 'Charges on hold', value: r.total }, { label: 'Amount on hold', value: <Money value={r.amount} /> }]} />
-            <Table<HoldRow>
+            <DataTable<HoldRow> opens={null}
               size="small" rowKey="reason" dataSource={r.byFirstReason} pagination={false} scroll={{ x: 'max-content' }}
               columns={[
                 { title: 'Reason', render: (_, row) => <Link to={`${paths.charges}?status=held&hold=${row.reason}`}>{pick('hold_reason', row.reason)}</Link> },

@@ -1,7 +1,7 @@
 // The answer to one eligibility check, written so that anyone can read it: a big plain headline,
 // then the details, what changed, who asked, and the raw messages behind an expander.
 import { CheckSquareOutlined, CopyOutlined, ExperimentOutlined, PrinterOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Collapse, Descriptions, Empty, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Collapse, Descriptions, Empty, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
@@ -10,6 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { recordPath } from '../../platform/FieldValue';
 import { copyText, isManual, methodLabel, prettyX12, reasonLabel, statusMeta } from './shared';
 import type { Change, Check, CostShare, Summary } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 export interface ResultData { check: Check | null; summary: Summary | null; changes?: Change[] | null; taskId?: string | null; previous?: Check | null }
 
@@ -265,7 +266,7 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, actions }
       {(summary?.otherPayers.length ?? 0) > 0 && (
         <div className="elig-block">
           <Typography.Title level={5} className="elig-section-title">Other health coverage</Typography.Title>
-          <Table
+          <DataTable opens={null}
             size="small" pagination={false} rowKey="key" dataSource={summary!.otherPayers.map((p, i) => ({ ...p, key: String(i) }))} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Payer', render: (_, p) => p.name || p.insuranceType || '—' },
@@ -282,7 +283,7 @@ export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, actions }
       {allBenefits.length > 0 && (
         <div className="elig-block">
           <Typography.Title level={5} className="elig-section-title">Benefits by service type</Typography.Title>
-          {benefits.length > 0 && <Table<BenefitRow>
+          {benefits.length > 0 && <DataTable<BenefitRow> opens={null}
             size="small" pagination={false} rowKey="key" dataSource={benefits} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Service', dataIndex: 'service', fixed: 'left', render: (v: string, b) => <span className="elig-service">{v}{b.authorization && <Tag color="orange" variant="filled">Authorization required</Tag>}</span> },

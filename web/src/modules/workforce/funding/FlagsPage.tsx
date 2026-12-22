@@ -2,13 +2,14 @@
 // (an item raised by a rule, reviewed by a person, closed with a recorded decision). The product raises a flag when a
 // service linked to a grant is also billed to a payer; it never changes a claim or a figure.
 import { SearchOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Descriptions, Form, Input, Modal, Segmented, Select, Space, Table, Typography } from 'antd';
+import { Alert, App, Button, Descriptions, Form, Input, Modal, Segmented, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { fundingPaths, fundingPost, useFunding, useFundingRefresh, type FlagRow } from './data';
 import { errorText, FundingFrame, Loaded, Money, NoAccess, NothingHere, PickTag, usePickLabel } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 type Status = 'open' | 'resolved' | 'cleared' | 'all';
 
@@ -46,7 +47,7 @@ export function FlagsPage() {
           const q = search.trim().toLowerCase();
           const rows = data.flags.filter((f) => (!level || f.level === level) && (!q || `${f.number ?? ''} ${f.grant_name} ${f.service_number ?? ''} ${f.payer_name ?? ''} ${f.claim_number ?? ''} ${f.service_code ?? ''}`.toLowerCase().includes(q)));
           return (
-            <Table<FlagRow>
+            <DataTable<FlagRow> opens={null}
               size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
               locale={{ emptyText: <NothingHere text={status === 'open' ? 'No open flags' : 'No flags'} /> }}
               expandable={{

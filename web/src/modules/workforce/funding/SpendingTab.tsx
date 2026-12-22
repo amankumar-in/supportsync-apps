@@ -1,13 +1,14 @@
 // Spending tab. Follows the expenditure related list of a Salesforce Nonprofit Cloud award and the fund-use reporting of
 // Blackbaud Grantmaking: dated entries against budget lines, with a file import that checks every row before saving.
 import { DeleteOutlined, EditOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Input, Modal, Select, Space, Table, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Input, Modal, Select, Space, Tag, Typography, Upload } from 'antd';
 import { useMemo, useState } from 'react';
 import { formatDate } from '../../../lib/format';
 import { useDeleteRecord, useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { fundingPost, useFundingRefresh, type GrantSummary, type ImportResult } from './data';
 import { errorText, Loaded, Money, NothingHere, PickTag, readFileText, RecordModal } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 const FIELDS = ['budget_line_id', 'spent_on', 'amount', 'description', 'vendor', 'period', 'reference'];
 
@@ -50,7 +51,7 @@ export function SpendingTab({ grantId, summary, closed }: { grantId: string; sum
           const rows = data.records.filter((r) => (!line || r.budget_line_id === line) && (!q || `${String(r.description ?? '')} ${String(r.vendor ?? '')} ${String(r.reference ?? '')}`.toLowerCase().includes(q)));
           const total = rows.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
           return (
-            <Table<RecordRow>
+            <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => canEdit }}
               size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
               locale={{ emptyText: <NothingHere text={data.records.length ? 'No spending' : 'No spending'} /> }}
               columns={[
@@ -73,13 +74,13 @@ export function SpendingTab({ grantId, summary, closed }: { grantId: string; sum
                 }] : []),
               ]}
               summary={() => (rows.length ? (
-                <Table.Summary fixed>
-                  <Table.Summary.Row className="wf-fund-total">
-                    <Table.Summary.Cell index={0} colSpan={7}><strong>{line || search ? 'Total shown' : 'Total'}</strong></Table.Summary.Cell>
-                    <Table.Summary.Cell index={7} align="right"><Money value={total} strong /></Table.Summary.Cell>
-                    {canEdit && <Table.Summary.Cell index={8} />}
-                  </Table.Summary.Row>
-                </Table.Summary>
+                <DataTable.Summary fixed>
+                  <DataTable.Summary.Row className="wf-fund-total">
+                    <DataTable.Summary.Cell index={0} colSpan={7}><strong>{line || search ? 'Total shown' : 'Total'}</strong></DataTable.Summary.Cell>
+                    <DataTable.Summary.Cell index={7} align="right"><Money value={total} strong /></DataTable.Summary.Cell>
+                    {canEdit && <DataTable.Summary.Cell index={8} />}
+                  </DataTable.Summary.Row>
+                </DataTable.Summary>
               ) : null)}
             />
           );
@@ -142,7 +143,7 @@ function ImportModal({ grantId, open, onClose }: { grantId: string; open: boolea
             <Typography.Text>Total accepted <Money value={result.total} strong /></Typography.Text>
           </Space>
           {bad.length > 0 && (
-            <Table
+            <DataTable opens={null}
               size="small" rowKey="row" dataSource={bad} pagination={{ pageSize: 8, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
               columns={[
                 { title: 'Row', dataIndex: 'row', width: 70 },

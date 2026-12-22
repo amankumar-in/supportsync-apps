@@ -1,12 +1,13 @@
 // Rebilling many claims in one action. Each row says what to do with its claim, the payer's number for the original,
 // and how the new claim will go. Rows stand alone: one that cannot be done is shown with its reason and the others go on.
 // Nothing is sent from here: the new claims are drafts to check, approve and send.
-import { Alert, Button, Input, Modal, Select, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Input, Modal, Select, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { billingPost, useBillingRefresh } from './data';
 import { count, errorText, label, Money, paths, PickTag } from './shared';
 import type { Claim } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 type Kind = 'corrected' | 'resend' | 'void' | 'next_payer';
 type SendBy = 'usual' | 'edi_837p' | 'paper' | 'portal';
@@ -57,7 +58,7 @@ export function RebillModal({ claims, onClose, onDone }: { claims: Claim[] | nul
         : [<Button key="cancel" onClick={close}>Cancel</Button>, <Button key="run" type="primary" loading={busy} disabled={!doable.length || reason.trim().length < 3 || missingNumber.length > 0} onClick={() => void run()}>Rebill {count(doable.length, 'claim')}</Button>]}
     >
       {results ? (
-        <Table
+        <DataTable opens={null}
           size="small" rowKey="claimId" dataSource={results} pagination={false} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Claim', render: (_, r) => <Link to={paths.claim(r.claimId)}>{r.number}</Link> },
@@ -68,7 +69,7 @@ export function RebillModal({ claims, onClose, onDone }: { claims: Claim[] | nul
         />
       ) : (
         <div className="bl-rebill">
-          <Table
+          <DataTable opens={null}
             size="small" rowKey="id" dataSource={list} pagination={false} scroll={{ x: 'max-content', y: 360 }}
             columns={[
               { title: 'Claim', render: (_, c) => <div><Link to={paths.claim(c.id)}>{c.number}</Link><div className="bl-hint">{label(c, 'member_id', '')}</div></div> },

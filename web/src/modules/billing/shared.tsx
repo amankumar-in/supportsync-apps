@@ -33,7 +33,7 @@ export const label = (row: RecordRow | null | undefined, field: string, fallback
 export const paths = {
   home: '/billing', charges: '/billing/charges', claims: '/billing/claims', claim: (id: string) => `/billing/claims/${id}`, batches: '/billing/batches', batch: (id: string) => `/billing/batches/${id}`,
   remittances: '/billing/remittances', remittance: (id: string) => `/billing/remittances/${id}`, followUp: '/billing/follow-up', followUpItem: (id: string) => `/billing/follow-up?item=${id}`,
-  reports: '/billing/reports', setup: '/billing/setup', record: (object: string, id: string) => `/o/${object}/${id}`,
+  reports: '/billing/reports', setup: '/billing/setup', memberAccounts: '/billing/member-accounts', record: (object: string, id: string) => `/o/${object}/${id}`,
 };
 
 // ----- Tags -----
@@ -129,7 +129,7 @@ export function fixFor(finding: Finding, charge: Pick<Charge, 'id' | 'member_id'
       return charge.authorization_id ? { label: 'Open authorization', to: paths.record('authorization', charge.authorization_id) } : { label: 'Open member authorizations', to: paths.record('member', charge.member_id) };
     case 'rate_not_set': case 'no_contract': case 'unit_rule_missing': case 'no_filing_rule': case 'terms_not_confirmed': case 'late_filing_reduction':
       return { label: finding.code === 'rate_not_set' ? 'Enter rate' : 'Open contract', to: charge.contract_id ? `${paths.setup}?tab=contracts&contract=${charge.contract_id}` : `${paths.setup}?tab=contracts` };
-    case 'missing_staff_classification': return { label: 'Open staff directory', to: '/workforce/staff' };
+    case 'missing_staff_classification': return { label: 'Open Staff > Directory', to: '/workforce/staff' };
     case 'unknown_code': case 'unlisted_modifiers': case 'no_code': return { label: 'Open service codes', to: `${paths.setup}?tab=codes` };
     default: return null;
   }

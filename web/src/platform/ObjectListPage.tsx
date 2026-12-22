@@ -1,9 +1,10 @@
+import { DataTable } from './DataTable';
 import {
   AppstoreOutlined, ColumnHeightOutlined, DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined, FilterOutlined, PlusOutlined, ReloadOutlined,
   SaveOutlined, SearchOutlined, SettingOutlined, TableOutlined, UploadOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Badge, Button, Checkbox, Dropdown, Empty, Form, Grid, Input, Modal, Popover, Segmented, Select, Space, Table, Tabs, Tooltip, Typography } from 'antd';
+import { App, Badge, Button, Checkbox, Dropdown, Empty, Form, Grid, Input, Modal, Popover, Segmented, Select, Space, Tabs, Tooltip, Typography } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { useEffect, useMemo, useState } from 'react';
@@ -355,7 +356,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={def.stageField} />
       ) : (
-        <Table<RecordRow>
+        <DataTable<RecordRow>
           rowKey="id"
           size={embedded ? 'small' : 'middle'}
           loading={isLoading || (isFetching && !data)}
@@ -366,7 +367,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           showSorterTooltip={false}
           rowSelection={embedded || !can('data.bulk_edit') ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
           pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${total.toLocaleString('en-US')}`, hideOnSinglePage: embedded }}
-          onRow={(record) => ({ onDoubleClick: () => navigate(recordPath(object, record.id)) })}
+          opens={{ to: (record) => recordPath(object, record.id) }}
           locale={{
             emptyText: (
               <Empty

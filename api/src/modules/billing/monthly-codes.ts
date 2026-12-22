@@ -4,6 +4,7 @@
 // make no charge of their own. The month's charge is built from their total.
 // The minute thresholds are settings. The defaults (60 and 30) follow CMS's code descriptors for G0019, G0023, G0024,
 // G0140 and G0146; an agency confirms them before billing.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -102,7 +103,7 @@ export async function syncMonth(ctx: Ctx, memberId: string, family: Family, mont
   const stamp = now().toISOString();
   for (const w of want) {
     const have = existing.find((l) => l.service_code === w.code);
-    const data: Row = { service_date: serviceDate, minutes: time.total, units: w.units, rendering_user_id: rendering, staff_classification: staff?.classification ?? null, rendering_npi: staff?.npi ?? null, supervising_user_id: (setup?.practitioner_id as string) ?? null, unit_rule_used: `${time.total} minutes in ${month}: ${time.settings.baseMinutes} for ${time.codes.base}, then ${time.settings.addOnMinutes} for each ${time.codes.addOn}.` };
+    const data: Row = { service_date: serviceDate, minutes: time.total, units: w.units, rendering_user_id: rendering, staff_classification: staff?.classification ?? null, rendering_npi: staff?.npi ?? null, supervising_user_id: (setup?.practitioner_id as string) ?? null, unit_rule_used: `${count(time.total, 'minute')} in ${month}: ${time.settings.baseMinutes} for ${time.codes.base}, then ${time.settings.addOnMinutes} for each ${time.codes.addOn}.` };
     let line: Row;
     if (have) { if (have.claim_id) { if (w.code === time.codes.base) base = have; continue; } line = await update(ctx, 'service_line', have.id, data, 'Monthly time recounted'); }
     else {

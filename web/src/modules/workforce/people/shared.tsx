@@ -47,12 +47,12 @@ export const CREDENTIAL_STATE: Record<string, { label: string; color?: string }>
 };
 export const CredentialTag = ({ state }: { state: string | null | undefined }) => { const s = CREDENTIAL_STATE[state ?? ''] ?? { label: state ?? '' }; return <Tag color={s.color} variant="filled">{s.label}</Tag>; };
 
-export function PersonCell({ person, sub }: { person: { user_id: string; name: string; image?: string | null; photo_url?: string | null; credential_suffix?: string | null }; sub?: ReactNode }) {
+export function PersonCell({ person, sub, own }: { own?: boolean; person: { user_id: string; name: string; image?: string | null; photo_url?: string | null; credential_suffix?: string | null }; sub?: ReactNode }) {
   return (
     <span className="wf-person">
       <Avatar size={32} src={person.photo_url ?? person.image ?? undefined}>{initials(person.name)}</Avatar>
       <span className="wf-person-text">
-        <Link to={`/workforce/staff/${person.user_id}`}>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</Link>
+        <Link to={`/workforce/staff/${person.user_id}`} className={own ? 'ss-row-link' : undefined}>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</Link>
         {sub ? <Typography.Text type="secondary">{sub}</Typography.Text> : null}
       </span>
     </span>
@@ -60,3 +60,6 @@ export function PersonCell({ person, sub }: { person: { user_id: string; name: s
 }
 
 export const caseloadText = (caseload: number, capacity: number | null | undefined) => (capacity == null ? String(caseload) : `${caseload} of ${capacity}`);
+
+/** A number with its noun, right for 1: "1 day", "3 days". */
+export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;

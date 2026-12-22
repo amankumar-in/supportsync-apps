@@ -1,11 +1,12 @@
 // Scoring, alerts, stop rules, skip rules, checks across answers, and the overview of every rule in plain sentences.
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Checkbox, Empty, Input, InputNumber, Select, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, Empty, Input, InputNumber, Select, Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { allFields, conditionFields, itemPoints, type AlertRule, type FormDefinition, type ScoreBand, type ScoreDef, type Severity, type TaskTemplate } from '../forms-eval';
 import { hasSpanish, logicLines, text, uniqueKey, type LogicLine } from './defs';
 import { FormulaInput, type Mutate } from './FieldProperties';
 import { ConditionEditor, Row, TextField } from './pieces';
+import { DataTable } from '../../../platform/DataTable';
 
 const SEVERITIES: Array<{ value: Severity; label: string }> = [{ value: 'none', label: 'No concern (green)' }, { value: 'low', label: 'Low (blue)' }, { value: 'moderate', label: 'Moderate (yellow)' }, { value: 'high', label: 'High (orange)' }, { value: 'critical', label: 'Urgent (red)' }];
 const PRIORITIES = [{ value: 'low', label: 'Low' }, { value: 'normal', label: 'Normal' }, { value: 'high', label: 'High' }, { value: 'urgent', label: 'Urgent' }];
@@ -203,7 +204,7 @@ export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefin
           ? <Empty className="clb-gap-top" image={Empty.PRESENTED_IMAGE_SIMPLE} description="This form has no rules yet. Every question is always shown." />
           : (
             <div className="cl-table clb-gap-top">
-              <Table<LogicLine>
+              <DataTable<LogicLine> opens={{ run: (line) => { if (line.select) onSelect(line.select); }, when: (line) => Boolean(line.select) }}
                 size="small" pagination={false} rowKey={(line) => `${line.kind}-${line.sentence}`} dataSource={lines} scroll={{ x: 560 }}
                 columns={[
                   { title: 'Kind', dataIndex: 'kind', width: 150, render: (kind: string) => <Tag variant="outlined">{kind}</Tag> },

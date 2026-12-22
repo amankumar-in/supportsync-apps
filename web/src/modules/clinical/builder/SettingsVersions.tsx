@@ -1,7 +1,7 @@
 // Form settings (title, languages, who fills it in, source and licence, where it is offered) and the version history
 // with a side-by-side compare.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Empty, Input, InputNumber, Modal, Select, Skeleton, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Empty, Input, InputNumber, Modal, Select, Skeleton, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../../lib/api';
 import { formatDateTime } from '../../../lib/format';
@@ -13,6 +13,7 @@ import { Facts } from '../shared';
 import { changeWord, hasSpanish, text, typeLabel } from './defs';
 import type { Mutate } from './FieldProperties';
 import { Row, TextField } from './pieces';
+import { DataTable } from '../../../platform/DataTable';
 
 const LICENSES = [{ value: 'agency_owned', label: 'Our own form' }, { value: 'public_domain', label: 'Public domain' }, { value: 'free_with_attribution', label: 'Free with attribution' }, { value: 'government_form', label: 'Government form' }, { value: 'permission_needed', label: 'Permission required' }];
 const CATEGORIES = [['note_template', 'Note template'], ['instrument', 'Screening tool'], ['assessment', 'Assessment'], ['consent', 'Consent'], ['intake', 'Intake'], ['other', 'Other']].map(([value, label]) => ({ value: value!, label: label! }));
@@ -122,7 +123,7 @@ function CompareView({ before, after, diff, fromLabel, toLabel }: { before: Form
       {diff.other.length > 0 && <Alert type="info" showIcon title={`Also changed: ${diff.other.map(changeWord).join(', ')}.`} />}
       {rows.length > 0 && (
         <div className="cl-table">
-          <Table size="small" pagination={false} rowKey="key" dataSource={rows} scroll={{ x: 640 }}
+          <DataTable opens={null} size="small" pagination={false} rowKey="key" dataSource={rows} scroll={{ x: 640 }}
             columns={[
               { title: 'Question', dataIndex: 'key', width: 170, render: (key: string, row) => <div><Tag color={row.color} variant="outlined">{row.change}</Tag><div className="clb-mono cl-small">{key}</div>{row.what && <div className="cl-small cl-muted">{row.what}</div>}</div> },
               { title: fromLabel, dataIndex: 'before', render: (value: string) => (value ? <div className="cl-pre clb-diff-old">{value}</div> : <span className="ss-empty">Not there</span>) },
@@ -178,7 +179,7 @@ export function VersionsPanel({ detail, def, saveNow, disabled, onRestore }: { d
       </Card>
       <Card size="small" className="cl-card cl-card-flush" title="Published versions">
         {versions.length === 0 ? <Empty className="clb-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="Not published" /> : (
-          <Table<FormVersionRow> size="small" rowKey="id" pagination={false} dataSource={versions} scroll={{ x: 620 }}
+          <DataTable<FormVersionRow> opens={{ run: (row) => setViewing(row) }} size="small" rowKey="id" pagination={false} dataSource={versions} scroll={{ x: 620 }}
             columns={[
               { title: 'Version', dataIndex: 'version', width: 90, render: (v: number) => <span>Version {v} {v === detail.form.published_version && detail.form.status === 'published' ? <Tag color="green" variant="outlined">In use</Tag> : null}</span> },
               { title: 'Published', dataIndex: 'published_at', width: 190, render: (v: string, row) => <div>{formatDateTime(v)}<div className="cl-small cl-muted">{row.published_by ? personName(row.published_by) : ''}</div></div> },

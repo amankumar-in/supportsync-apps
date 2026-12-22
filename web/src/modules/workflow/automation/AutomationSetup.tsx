@@ -1,7 +1,7 @@
 // Setup → Automation: the agency's own rules ("when this happens, do that"), what they did, the message
 // templates they use, the messages they prepared, and ready-made rules to start from.
 import { CopyOutlined, DeleteOutlined, EditOutlined, HistoryOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Dropdown, Empty, Form, Grid, Input, Modal, Radio, Result, Segmented, Select, Skeleton, Switch, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Dropdown, Empty, Form, Grid, Input, Modal, Radio, Result, Segmented, Select, Skeleton, Switch, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
@@ -13,6 +13,7 @@ import { useBuilderOptions } from '../shared/options';
 import type { Rule, RuleRun } from '../types';
 import { ACTION_STATUS, CATEGORIES, RECIPES, RUN_STATUS, SERVER_STARTERS, triggerSentence, useMessages, useRefreshAutomation, useRules, useRuns, useTemplates, type Recipe, type StoredTemplate } from './data';
 import { RuleEditor, type RuleDraft } from './RuleEditor';
+import { DataTable } from '../../../platform/DataTable';
 
 const TABS = [{ key: 'rules', label: 'Rules' }, { key: 'runs', label: 'Run history' }, { key: 'templates', label: 'Message templates' }, { key: 'messages', label: 'Prepared messages' }, { key: 'starters', label: 'Starter rules' }];
 
@@ -74,7 +75,7 @@ function RulesTab({ onOpen, onNew, onCopy }: { onOpen: (id: string) => void; onN
         <Tooltip title="Refresh"><Button icon={<ReloadOutlined spin={isFetching} />} aria-label="Refresh" onClick={() => void refetch()} /></Tooltip>
         <Button type="primary" icon={<PlusOutlined />} onClick={onNew}>New rule</Button>
       </div>
-      <Table<Rule>
+      <DataTable<Rule> opens={{ run: (rule) => onOpen(rule.id) }}
         rowKey="id" loading={isLoading} dataSource={rules} pagination={{ pageSize: 25, hideOnSinglePage: true }} className="au-rules-table"
         locale={{ emptyText: (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={'No rules'}>
@@ -123,9 +124,9 @@ function RunsTab() {
         <span className="ss-toolbar-spacer" />
         <Tooltip title="Refresh"><Button icon={<ReloadOutlined spin={isFetching} />} aria-label="Refresh" onClick={() => void refetch()} /></Tooltip>
       </div>
-      <Table<RuleRun>
+      <DataTable<RuleRun> opens={null}
         rowKey="id" loading={isLoading} dataSource={data?.runs ?? []} scroll={{ x: 'max-content' }}
-        pagination={{ current: page, pageSize: 25, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true, showTotal: (total) => `${total.toLocaleString('en-US')} runs` }}
+        pagination={{ current: page, pageSize: 25, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true, showTotal: (total) => `${total.toLocaleString('en-US')} ${total === 1 ? 'run' : 'runs'}` }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={'No runs'} /> }}
         expandable={{
           rowExpandable: (run) => run.steps.length > 0 || Boolean(run.error),
@@ -209,7 +210,7 @@ function TemplatesTab() {
         <span className="ss-toolbar-spacer" />
         <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setOpen(true); }}>New template</Button>
       </div>
-      <Table<StoredTemplate>
+      <DataTable<StoredTemplate> opens={{ run: (t) => { setEditing(t); setOpen(true); } }}
         rowKey="key" loading={isLoading} dataSource={templates} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No message templates"><Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setOpen(true); }}>New template</Button></Empty> }}
         columns={[
@@ -242,7 +243,7 @@ function MessagesTab() {
         <Tooltip title="Refresh"><Button icon={<ReloadOutlined spin={isFetching} />} aria-label="Refresh" onClick={() => void refetch()} /></Tooltip>
       </div>
       <Alert type="info" showIcon className="ss-gap-bottom" title="Message text is not shown here. Held messages show the reason." />
-      <Table
+      <DataTable opens={null}
         rowKey="id" loading={isLoading} dataSource={data?.messages ?? []} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={status === 'held' ? 'No held messages' : 'No messages'} /> }}
         columns={[

@@ -3,6 +3,7 @@
 // referral with a received time, a primary owner and a backup owner. People claim, assign, ask for missing
 // information, mark duplicates, accept (which opens the case) or decline. A referral nobody opens within the
 // agency's time goes to the backup and the supervisors, with a message that names no member.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -302,7 +303,7 @@ export async function escalateUnopened(): Promise<number> {
     for (const r of late) {
       const people = new Set([r.backup_owner_id, ...supervisors.map((s) => s.user_id)].filter((x): x is string => Boolean(x)));
       for (const userId of people) {
-        await notify(agency.id, userId, { event: 'referral.not_opened', kind: 'warning', title: `A referral has not been opened in ${hours} hours`, body: 'Open the referral inbox to see it.', link: `/referrals?view=late` });
+        await notify(agency.id, userId, { event: 'referral.not_opened', kind: 'warning', title: `A referral has not been opened in ${count(hours, 'hour')}`, body: 'Open the referral inbox to see it.', link: `/referrals?view=late` });
         sent++;
       }
     }

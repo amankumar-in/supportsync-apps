@@ -75,7 +75,7 @@ const MAX_GROUP_ROWS = 20_000;
 /** Modules that add record types later; used to say which module a ready-made report is waiting for. */
 export const MODULE_OF: Record<string, string> = {
   assessment: 'Assessments', care_plan: 'Care plans', consent: 'Consents and documents', document: 'Documents', calendar_event: 'Calendar',
-  message: 'Messages', incident: 'Compliance', form_response: 'Forms', goal: 'Care plans', staff_credential: 'Workforce',
+  message: 'Messages', incident: 'Compliance', form_response: 'Forms', goal: 'Care plans', staff_credential: 'Staff',
 };
 
 function kindOf(field: FieldDef): Kind {

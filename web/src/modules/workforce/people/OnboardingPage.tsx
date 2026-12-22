@@ -2,7 +2,7 @@
 // each item with who does it and when it is due, templates for new hires and for people leaving, and a warning
 // about what depends on a person before their offboarding starts.
 import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Progress, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Progress, Select, Space, Tabs, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -15,6 +15,7 @@ import type { RecordRow } from '../../../lib/types';
 import { RecordForm } from '../../../platform/RecordForm';
 import { Loading, useActions, usePick, useRefreshOnSave } from './helpers';
 import { StaffPageFrame, useWorkforce, useWorkforceRefresh, type Person } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 interface Task { id: string; subject: string; status: string; due_date: string | null; assignee: string | null; access_removal: boolean }
 interface Run { id: string; number: string | null; user_id: string; name: string; kind: string; template: string | null; anchor_date: string; status: string; total: number; done: number; tasks: Task[] }
@@ -65,14 +66,13 @@ function RunsTable({ runs }: { runs: Run[] }) {
         <Select allowClear placeholder="Type" aria-label="Type" value={kind} onChange={setKind} options={[{ value: 'onboarding', label: 'Onboarding' }, { value: 'offboarding', label: 'Offboarding' }]} />
         <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'in_progress', label: 'In progress' }, { value: 'completed', label: 'Completed' }, { value: 'cancelled', label: 'Cancelled' }, { value: 'all', label: 'All' }]} />
       </div>
-      <Table<Run> rowKey="id" size="middle" columns={columns} dataSource={shown} pagination={shown.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No checklists' }} scroll={{ x: 'max-content' }}
+      <DataTable<Run> opens={null} rowKey="id" size="middle" columns={columns} dataSource={shown} pagination={shown.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No checklists' }} scroll={{ x: 'max-content' }}
         expandable={{ rowExpandable: (r) => r.tasks.length > 0, expandedRowRender: (r) => (
-          <Table<Task> rowKey="id" size="small" pagination={false} dataSource={r.tasks} scroll={{ x: 'max-content' }} columns={[
-            { title: 'Item', key: 'i', render: (_, t) => <span>{t.subject}{t.access_removal ? <Tag color="red" variant="filled" className="wf-tag-gap">Access removal</Tag> : null}</span> },
+          <DataTable<Task> opens={{ to: (t) => `/o/task/${t.id}` }} rowKey="id" size="small" pagination={false} dataSource={r.tasks} scroll={{ x: 'max-content' }} columns={[
+            { title: 'Item', key: 'i', render: (_, t) => <span><Link to={`/o/task/${t.id}`} className="ss-row-link">{t.subject}</Link>{t.access_removal ? <Tag color="red" variant="filled" className="wf-tag-gap">Access removal</Tag> : null}</span> },
             { title: 'Owner', dataIndex: 'assignee' },
             { title: 'Due date', key: 'd', sorter: (a, b) => String(a.due_date ?? '').localeCompare(String(b.due_date ?? '')), render: (_, t) => (t.due_date && t.due_date < agencyToday() && t.status !== 'done' && t.status !== 'cancelled' ? <span className="wf-late">{formatDate(t.due_date)}</span> : formatDate(t.due_date)) },
             { title: 'Status', key: 's', render: (_, t) => <Tag variant="filled" color={TASK_STATUS[t.status]?.color}>{TASK_STATUS[t.status]?.label ?? t.status.replace(/_/g, ' ')}</Tag> },
-            { title: '', key: 'o', render: (_, t) => <Link to={`/o/task/${t.id}`}>Open task</Link> },
           ]} />
         ) }} />
     </div>
@@ -96,7 +96,7 @@ function StartDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
     <Modal open title="Start checklist" okText="Start checklist" confirmLoading={busy} onCancel={onClose} destroyOnHidden
       onOk={() => void form.validateFields().then(async (v) => {
         setBusy(true);
-        const ok = await act.save(() => api('/api/workforce/checklists', { json: { userId: v.userId, templateId: v.templateId, anchorDate: v.anchorDate.format('YYYY-MM-DD'), hrUserId: v.hrUserId, itUserId: v.itUserId } }), (r: { tasks: number }) => `Checklist started with ${r.tasks} items`);
+        const ok = await act.save(() => api('/api/workforce/checklists', { json: { userId: v.userId, templateId: v.templateId, anchorDate: v.anchorDate.format('YYYY-MM-DD'), hrUserId: v.hrUserId, itUserId: v.itUserId } }), (r: { tasks: number }) => `Checklist started with ${r.tasks} ${r.tasks === 1 ? 'item' : 'items'}`);
         setBusy(false);
         if (ok) { onDone(); onClose(); }
       }).catch(() => null)}>
@@ -135,7 +135,7 @@ function Templates() {
     <Card size="small" title="Checklist templates" extra={can('staff_checklist_template.create') && <Button size="small" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add template</Button>}>
       <Loading query={list} rows={3}>
         {(d) => (
-          <Table<RecordRow> rowKey="id" size="small" dataSource={d.records} pagination={false} locale={{ emptyText: 'No templates' }} scroll={{ x: 'max-content' }} columns={[
+          <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => can('staff_checklist_template.edit') }} rowKey="id" size="small" dataSource={d.records} pagination={false} locale={{ emptyText: 'No templates' }} scroll={{ x: 'max-content' }} columns={[
             { title: 'Template', dataIndex: 'name', sorter: (a, b) => String(a.name).localeCompare(String(b.name)) },
             { title: 'Type', key: 'k', render: (_, r) => pick('wf_checklist_kind', r.kind) },
             { title: 'Items', key: 'i', align: 'right', render: (_, r) => (Array.isArray(r.items) ? r.items.length : 0) },

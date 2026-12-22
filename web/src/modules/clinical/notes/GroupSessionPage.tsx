@@ -265,7 +265,7 @@ function Session({ id }: { id: string | null }) {
 
       <div className="cln-bar cl-no-print">
         {locked
-          ? <span className="cln-save cln-save-saved"><CheckCircleFilled /> {noteRows.filter((n) => n.status !== 'draft').length} of {noteRows.length} notes signed</span>
+          ? <span className="cln-save cln-save-saved"><CheckCircleFilled /> {noteRows.filter((n) => n.status !== 'draft').length} of {noteRows.length} {noteRows.length === 1 ? 'note' : 'notes'} signed</span>
           : <span className={`cln-save cln-save-${dirty ? 'dirty' : 'saved'}`} role="status">{dirty ? 'Unsaved changes' : id ? 'Saved' : 'Not saved'}</span>}
         <span className="cl-grow" />
         {!locked && mayEdit && <Button icon={<SaveOutlined />} loading={busy === 'save'} disabled={!dirty && Boolean(id)} onClick={() => void save()}>Save</Button>}

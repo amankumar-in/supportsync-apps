@@ -81,7 +81,7 @@ export function OptionsEditor({ options, onChange, spanish, exclusive, disabled,
         <Typography.Paragraph type="secondary">One choice per line. To set the stored value and points, add them after a bar: <code>Several days | 1 | 1</code></Typography.Paragraph>
         <Input.TextArea autoFocus aria-label="Choices" rows={8} value={bulk ?? ''} onChange={(e) => setBulk(e.target.value)} placeholder={'Not at all | 0 | 0\nSeveral days | 1 | 1\nMore than half the days | 2 | 2\nNearly every day | 3 | 3'} />
         <Checkbox className="clb-gap-top" checked={replace} onChange={(e) => setReplace(e.target.checked)}>Replace the choices that are there now</Checkbox>
-        <div className="clb-row-help">{parseBulk(bulk ?? '', []).length} choices found.</div>
+        <div className="clb-row-help">{parseBulk(bulk ?? '', []).length} {parseBulk(bulk ?? '', []).length === 1 ? 'choice' : 'choices'} found.</div>
       </Modal>
     </div>
   );

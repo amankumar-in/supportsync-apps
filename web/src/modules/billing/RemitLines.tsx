@@ -1,6 +1,6 @@
 // The lines of one remittance, grouped by claim: what the payer decided, in plain words, and posting them.
 import { CheckOutlined, LinkOutlined, UndoOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, DatePicker, Form, Modal, Select, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, DatePicker, Form, Modal, Select, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -11,6 +11,7 @@ import { billingPost, useAll, useBillingRefresh, useClaim } from './data';
 import { DecisionTag, LineStateTag, MatchTag, isMatched, lineState, sum } from './remitShared';
 import { AdjustmentLine, Money, NothingHere, ReasonModal, codeText, count, errorText, money, paths, usePhone, type ReasonRequest } from './shared';
 import type { Charge, RemitLine, Remittance } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 interface PostResult { posted: number; unmatched: number; denials: number; underpayments: number }
 
@@ -214,7 +215,7 @@ export function RemitLines({ remittance, lines, unmatched, canPost, only }: { re
                 {canPost && claimWaiting.length > 0 && <Button loading={busy === claimId} onClick={() => void post(claimWaiting.map((l) => l.id), claimId)}>Post this claim ({count(claimWaiting.length, 'line')})</Button>}
               </div>
             ) : (
-              <Table
+              <DataTable opens={null}
                 size="small" rowKey="id" dataSource={claimLines} columns={columns} pagination={false} scroll={{ x: 'max-content' }}
                 rowSelection={canPost && claimWaiting.length ? {
                   selectedRowKeys: selected.filter((id) => claimLines.some((l) => l.id === id)),

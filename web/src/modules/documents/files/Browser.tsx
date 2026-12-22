@@ -3,7 +3,7 @@
 // shows the Documents workspace and the files of one record (a member, a referral, a case), so files behave the same
 // everywhere.
 import { DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, FolderAddOutlined, FolderOpenOutlined, InfoCircleOutlined, LinkOutlined, LockOutlined, MoreOutlined, RollbackOutlined, SafetyOutlined, StarFilled, StarOutlined, TagOutlined, UploadOutlined } from '@ant-design/icons';
-import { App, Button, Dropdown, Empty, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography, type MenuProps } from 'antd';
+import { App, Button, Dropdown, Empty, Form, Input, Modal, Select, Space, Tag, Tooltip, Typography, type MenuProps } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -21,6 +21,7 @@ import { MoveDialog } from './MoveDialog';
 import { Preview } from './Preview';
 import { useReasonPrompt } from './reason';
 import { useUploads, type UploadTarget } from './uploads';
+import { DataTable } from '../../../platform/DataTable';
 
 const TYPES = [{ value: 'pdf', label: 'PDFs' }, { value: 'image', label: 'Images' }, { value: 'office', label: 'Word, Excel, PowerPoint' }, { value: 'text', label: 'Text' }, { value: 'media', label: 'Audio and video' }];
 const EMPTY: Record<Scope['view'], string> = {
@@ -238,12 +239,11 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
         </div>
       )}
 
-      <Table<BrowserRow>
+      <DataTable<BrowserRow> opens={{ run: openRow }}
         className="dx-table" size={compact ? 'small' : 'middle'} rowKey="id" columns={columns} dataSource={rows} loading={list.isLoading || (list.isFetching && !rows.length)}
         onChange={onTable} showSorterTooltip={false}
         rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)), getCheckboxProps: (row) => ({ disabled: row.rowType === 'folder', 'aria-label': `Select ${row.name}` }) }}
-        onRow={(row) => ({ onDoubleClick: () => openRow(row) })}
-        pagination={(list.data?.total ?? 0) > pageSize || page > 1 ? { current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: !compact, pageSizeOptions: [20, 50, 100, 200], showTotal: (total) => `${total} documents · ${formatBytes(list.data?.totalSize)}` } : false}
+        pagination={(list.data?.total ?? 0) > pageSize || page > 1 ? { current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: !compact, pageSizeOptions: [20, 50, 100, 200], showTotal: (total) => `${total} ${total === 1 ? 'document' : 'documents'} · ${formatBytes(list.data?.totalSize)}` } : false}
         locale={{ emptyText: list.error ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={errorText(list.error)} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText ?? (searching ? EMPTY.all : empty)} /> }}
       />
       {over && <div className="dx-drop" aria-hidden><UploadOutlined /> Drop to upload to {target.label}</div>}

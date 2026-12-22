@@ -179,7 +179,7 @@ export function ComposeWindow({ open, onClose, onSent, boot, preset }: { open: b
               {(channel === 'secure' || channel === 'email') && <Upload showUploadList={false} multiple beforeUpload={(file) => { void attach(file); return false; }}><Tooltip title="Attach file"><Button type="text" icon={<PaperClipOutlined />} aria-label="Attach file" /></Tooltip></Upload>}
               <Tooltip title="Conversation options"><Button type="text" icon={<SettingOutlined />} aria-label="Conversation options" aria-expanded={more} onClick={() => setMore((v) => !v)} /></Tooltip>
             </Space>
-            {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} characters{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
+            {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} {count.length === 1 ? 'character' : 'characters'}{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
           </footer>
         </div>
       )}

@@ -2,6 +2,7 @@
 // appeal), counted only from rules on the signed contract: a rule that is not entered stays "not entered", never a
 // guess. Each dispute or appeal sent is a dated step with the payer's acknowledgment and decision. An item closes only
 // with an outcome the records support, and a person names the root cause. Nothing here signs or sends to a payer.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -220,7 +221,7 @@ export async function recordDecision(ctx: Ctx, stepId: string, input: DecisionIn
   const total = round2(steps.reduce((s, x) => s + n(x.amount_overturned), 0));
   const text = `Payer’s decision on the ${KIND_LABEL[step.kind].toLowerCase()} (level ${step.level}) on ${input.on}: ${DECISION_LABEL[input.decision]}${overturned ? `, ${money(amount)}` : ''}${input.note ? `. ${input.note.trim()}` : ''}`;
   const patch: Row = { status: 'working', overturned: total, action_taken: logged(ctx, item, 'Answer from the payer', text), deadline_alert_stage: 0 };
-  if (overturned) Object.assign(patch, { deadline: null, follow_up_on: expected ? addCalendarDays(input.on, expected) : null, deadline_basis: `The payer agreed to pay ${money(amount)}. Waiting for the payment${expected ? `, usually within ${expected} days` : ''}.` });
+  if (overturned) Object.assign(patch, { deadline: null, follow_up_on: expected ? addCalendarDays(input.on, expected) : null, deadline_basis: `The payer agreed to pay ${money(amount)}. Waiting for the payment${expected ? `, usually within ${count(expected, 'day')}` : ''}.` });
   else if (input.decision === 'upheld') Object.assign(patch, { deadline: next?.deadline ?? null, follow_up_on: null, deadline_basis: next?.deadline ? `Last day to appeal this decision: ${next.basis}` : `The payer upheld its decision. ${next?.basis ?? ''}`.trim() });
   else Object.assign(patch, { deadline: null, follow_up_on: null, deadline_basis: null });
   const saved = await update(ctx, 'work_item', step.work_item_id, patch, `Payer’s decision recorded: ${DECISION_LABEL[input.decision]}`);

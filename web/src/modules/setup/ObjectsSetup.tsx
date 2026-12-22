@@ -1,12 +1,13 @@
 import { ArrowDownOutlined, ArrowLeftOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Form, Input, Modal, Result, Select, Space, Switch, Table, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Form, Input, Modal, Result, Select, Space, Switch, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import type { FieldDef, ObjectDef, SectionDef } from '../../lib/types';
 import { GROUPS } from '../../shell/nav';
+import { DataTable } from '../../platform/DataTable';
 
 const TYPE_LABEL: Record<string, string> = {
   text: 'Text', textarea: 'Text area', richtext: 'Rich text', number: 'Number', currency: 'Currency', percent: 'Percent', date: 'Date', datetime: 'Date/time', time: 'Time', boolean: 'Checkbox',
@@ -20,7 +21,6 @@ interface SetupData { base: ObjectDef; override: Override; customFields: CustomF
 
 export function ObjectsSetup() {
   const { meta } = useMeta();
-  const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const rows = meta.objects.filter((o) => `${o.label} ${o.plural}`.toLowerCase().includes(search.toLowerCase()));
   return (
@@ -28,9 +28,9 @@ export function ObjectsSetup() {
       <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Object manager</Typography.Title></div></header>
       <Card>
         <Input.Search allowClear placeholder="Search record types" className="ss-list-search ss-gap-bottom" onChange={(e) => setSearch(e.target.value)} />
-        <Table<ObjectDef> rowKey="key" dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} onRow={(row) => ({ onClick: () => navigate(`/setup/objects/${row.key}`) })} rowClassName={() => 'ss-notice'}
+        <DataTable<ObjectDef> opens={{ to: (row) => `/setup/objects/${row.key}` }} rowKey="key" dataSource={rows} pagination={false} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Record type', dataIndex: 'plural', sorter: (a, b) => a.plural.localeCompare(b.plural), render: (v: string, row) => <Link to={`/setup/objects/${row.key}`}>{v}</Link> },
+            { title: 'Record type', dataIndex: 'plural', sorter: (a, b) => a.plural.localeCompare(b.plural), render: (v: string, row) => <Link className="ss-row-link" to={`/setup/objects/${row.key}`}>{v}</Link> },
             { title: 'Area', dataIndex: 'group', filters: GROUPS.map((g) => ({ text: g.label, value: g.key })), onFilter: (value, row) => row.group === value, render: (g: string) => GROUPS.find((x) => x.key === g)?.label ?? g },
             { title: 'Description', dataIndex: 'description', ellipsis: true },
             { title: 'Fields', render: (_, row) => row.fields.length, align: 'right' },
@@ -104,7 +104,7 @@ export function ObjectSetup() {
           { key: 'fields', label: 'Fields', children: (
             <>
               <div className="ss-list-toolbar"><span className="ss-toolbar-spacer" /><Button type="primary" icon={<PlusOutlined />} onClick={() => setFieldOpen(true)}>Add field</Button></div>
-              <Table<FieldDef> rowKey="key" size="small" pagination={false} dataSource={allFields.filter((f) => f.type !== 'json')} scroll={{ x: 'max-content' }}
+              <DataTable<FieldDef> opens={null} rowKey="key" size="small" pagination={false} dataSource={allFields.filter((f) => f.type !== 'json')} scroll={{ x: 'max-content' }}
                 columns={[
                   { title: 'Label', width: 280, render: (_, f) => <Input value={labelOf(f.key)} maxLength={80} aria-label={`Label for ${f.label}`} onChange={(e) => patch({ fieldLabels: { ...(override.fieldLabels ?? {}), [f.key]: e.target.value } })} /> },
                   { title: 'Type', render: (_, f) => <>{TYPE_LABEL[f.type] ?? f.type} {f.custom && <Tag color="blue">Custom</Tag>}{f.sensitive && <Tag color="red">Sensitive</Tag>}</> },

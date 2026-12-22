@@ -1,6 +1,6 @@
 // Unbilled charges, payments by period, authorization use and productivity by staff.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, InputNumber, Table, Tag, Typography } from 'antd';
+import { Alert, InputNumber, Tag, Typography } from 'antd';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
@@ -11,6 +11,7 @@ import { useReport } from './data';
 import { ColumnChart, csvName, Legend, monthLabel, ReportCard, StackBar, Stats, useReportParams } from './reportShared';
 import { count, DeadlineTag, Loaded, LoadError, Money, NothingHere, paths, PickTag, saveCsv, usePickLabel } from './shared';
 import type { ActivityRow, FilingState } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 // ----- Unbilled -----
 interface UnbilledCharge {
@@ -39,7 +40,7 @@ export function UnbilledReportTab() {
         <Loaded query={report} title="Could not load unbilled charges">
           {(r) => (
             <div className="bl-stack">
-              <Table
+              <DataTable opens={null}
                 size="small" rowKey="stage" dataSource={r.summary} pagination={false} scroll={{ x: 'max-content' }}
                 columns={[
                   { title: 'Stage', render: (_, row) => (STAGES[row.stage] && row.charges ? <Link to={STAGES[row.stage]!.to}>{stageLabel(row.stage)}</Link> : stageLabel(row.stage)) },
@@ -58,10 +59,10 @@ export function UnbilledReportTab() {
               {r.signedNotesWithoutCharge.length > 0 && (
                 <div>
                   <Typography.Title level={5} className="bl-rep-subtitle">Signed notes without a charge</Typography.Title>
-                  <Table
+                  <DataTable opens={{ to: (row) => `/notes/${row.id}` }}
                     size="small" rowKey="id" dataSource={r.signedNotesWithoutCharge} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
                     columns={[
-                      { title: 'Note', render: (_, row) => <Link to={paths.record('note', row.id)}>{row.number}</Link> },
+                      { title: 'Note', render: (_, row) => <Link to={`/notes/${row.id}`} className="ss-row-link">{row.number}</Link> },
                       { title: 'Date of service', render: (_, row) => formatDate(row.service_date) },
                       { title: 'Member', render: (_, row) => <Link to={paths.record('member', row.member_id)}>Open member</Link> },
                     ]}
@@ -71,10 +72,10 @@ export function UnbilledReportTab() {
 
               <div>
                 <Typography.Title level={5} className="bl-rep-subtitle">Charges</Typography.Title>
-                <Table<UnbilledCharge>
+                <DataTable<UnbilledCharge> opens={{ to: (row) => `${paths.charges}?charge=${row.id}` }}
                   size="small" rowKey="id" dataSource={r.charges} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No unbilled charges" /> }}
                   columns={[
-                    { title: 'Charge', render: (_, row) => <Link to={`${paths.charges}?charge=${row.id}`}>{row.number}</Link> },
+                    { title: 'Charge', render: (_, row) => <Link to={`${paths.charges}?charge=${row.id}`} className="ss-row-link">{row.number}</Link> },
                     { title: 'Date of service', render: (_, row) => formatDate(row.service_date), sorter: (a, b) => a.service_date.localeCompare(b.service_date) },
                     { title: 'Member', render: (_, row) => <Link to={paths.record('member', row.member_id)}>{row.member}</Link> },
                     { title: 'Payer', dataIndex: 'payer' },
@@ -117,7 +118,7 @@ export function PaymentsReportTab() {
               series={[{ key: 'charges', label: 'Charges', tone: 'info' }, { key: 'payments', label: 'Payer payments', tone: 'good' }, { key: 'adjustments', label: 'Adjustments', tone: 'warn' }, { key: 'writeOffs', label: 'Write-offs', tone: 'bad' }]}
               rows={r.rows.map((row) => ({ label: monthLabel(row.period), values: { charges: row.charges, payments: row.payments, adjustments: row.adjustments, writeOffs: row.writeOffs } }))}
             />
-            <Table<ActivityRow>
+            <DataTable<ActivityRow> opens={null}
               size="small" rowKey={(row) => row.period ?? 'x'} dataSource={r.rows} pagination={false} scroll={{ x: 'max-content' }}
               columns={[
                 { title: 'Month', fixed: 'left', render: (_, row) => monthLabel(row.period) },
@@ -125,11 +126,11 @@ export function PaymentsReportTab() {
                 ...columns.map((c) => ({ title: c.label, align: 'right' as const, render: (_: unknown, row: ActivityRow) => <Money value={row[c.key]} /> })),
               ]}
               summary={() => (
-                <Table.Summary.Row>
-                  <Table.Summary.Cell index={0}><Typography.Text strong>Total</Typography.Text></Table.Summary.Cell>
-                  <Table.Summary.Cell index={1} align="right">{r.totals.services}</Table.Summary.Cell>
-                  {columns.map((c, i) => <Table.Summary.Cell key={c.key} index={i + 2} align="right"><Money value={r.totals[c.key]} strong /></Table.Summary.Cell>)}
-                </Table.Summary.Row>
+                <DataTable.Summary.Row>
+                  <DataTable.Summary.Cell index={0}><Typography.Text strong>Total</Typography.Text></DataTable.Summary.Cell>
+                  <DataTable.Summary.Cell index={1} align="right">{r.totals.services}</DataTable.Summary.Cell>
+                  {columns.map((c, i) => <DataTable.Summary.Cell key={c.key} index={i + 2} align="right"><Money value={r.totals[c.key]} strong /></DataTable.Summary.Cell>)}
+                </DataTable.Summary.Row>
               )}
             />
           </div>
@@ -190,10 +191,10 @@ export function AuthorizationsReportTab() {
         {(data) => (!data.rows.length ? <NothingHere text="No active authorizations" /> : (
           <>
             <Legend items={[{ tone: 'info', label: 'Used' }, { tone: 'warn', label: 'Held' }, { tone: 'track', label: 'Remaining' }]} />
-            <Table<AuthUseRow>
+            <DataTable<AuthUseRow> opens={{ to: (row) => paths.record('authorization', row.id) }}
               size="small" rowKey="id" dataSource={data.rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
               columns={[
-                { title: 'Authorization', render: (_, row) => <><Link to={paths.record('authorization', row.id)}>{row.number}</Link>{row.plan_reference && <div className="bl-hint">Plan reference {row.plan_reference}</div>}</> },
+                { title: 'Authorization', render: (_, row) => <><Link to={paths.record('authorization', row.id)} className="ss-row-link">{row.number}</Link>{row.plan_reference && <div className="bl-hint">Plan reference {row.plan_reference}</div>}</> },
                 { title: 'Member', render: (_, row) => <Link to={paths.record('member', row.member_id)}>{row.member}</Link> },
                 { title: 'Payer', dataIndex: 'payer' },
                 { title: 'Code', render: (_, row) => <span className="bl-code">{row.service_code ?? 'Any'}</span> },
@@ -253,10 +254,10 @@ export function ProductivityReportTab() {
   if (!allowed) return <Alert type="info" showIcon title="Your role can’t see charges" description="Ask an administrator for access." />;
   return (
     <ReportCard title="Productivity" onExport={exportCsv}>
-      {query.isLoading ? <Table loading dataSource={[]} columns={[]} /> : query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : !rows.length ? <NothingHere text="No services in this period" /> : (
+      {query.isLoading ? <DataTable opens={null} loading dataSource={[]} columns={[]} /> : query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : !rows.length ? <NothingHere text="No services in this period" /> : (
         <div className="bl-stack">
           {!showMoney && <Alert type="info" showIcon title="Amounts are hidden" description="Your role can’t see rates." />}
-          <Table<StaffRow>
+          <DataTable<StaffRow> opens={null}
             size="small" rowKey="id" dataSource={rows} pagination={false} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Rendering provider', fixed: 'left', dataIndex: 'name' },
@@ -269,13 +270,13 @@ export function ProductivityReportTab() {
               { title: 'Not billable', align: 'right', dataIndex: 'notBillable' },
             ]}
             summary={() => (
-              <Table.Summary.Row>
-                <Table.Summary.Cell index={0}><Typography.Text strong>Total · {count(rows.length, 'provider')}</Typography.Text></Table.Summary.Cell>
-                <Table.Summary.Cell index={1} />
-                {metrics.map((m, i) => <Table.Summary.Cell key={m.key} index={i + 2} align="right">{'money' in m ? <Money value={total(m.key)} strong /> : <Typography.Text strong className="ss-num">{total(m.key).toLocaleString('en-US')}</Typography.Text>}</Table.Summary.Cell>)}
-                <Table.Summary.Cell index={metrics.length + 2} align="right">{total('held')}</Table.Summary.Cell>
-                <Table.Summary.Cell index={metrics.length + 3} align="right">{total('notBillable')}</Table.Summary.Cell>
-              </Table.Summary.Row>
+              <DataTable.Summary.Row>
+                <DataTable.Summary.Cell index={0}><Typography.Text strong>Total · {count(rows.length, 'provider')}</Typography.Text></DataTable.Summary.Cell>
+                <DataTable.Summary.Cell index={1} />
+                {metrics.map((m, i) => <DataTable.Summary.Cell key={m.key} index={i + 2} align="right">{'money' in m ? <Money value={total(m.key)} strong /> : <Typography.Text strong className="ss-num">{total(m.key).toLocaleString('en-US')}</Typography.Text>}</DataTable.Summary.Cell>)}
+                <DataTable.Summary.Cell index={metrics.length + 2} align="right">{total('held')}</DataTable.Summary.Cell>
+                <DataTable.Summary.Cell index={metrics.length + 3} align="right">{total('notBillable')}</DataTable.Summary.Cell>
+              </DataTable.Summary.Row>
             )}
           />
         </div>

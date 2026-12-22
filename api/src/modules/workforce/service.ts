@@ -1,6 +1,7 @@
 // Workforce work that touches the database: keeping one staff profile per person, the directory and
 // org chart, credential and screening overviews, training assignments and completions, supervision
 // hours, time off, checklists and productivity.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -190,7 +191,7 @@ export async function importLeie(ctx: Ctx, input: { csv: string; fileName?: stri
   const describe = (m: (typeof matches)[number]) => `${m.basis === 'npi' ? 'Same NPI' : 'Same first and last name'}: ${m.row.firstName} ${m.row.lastName}${m.row.state ? `, ${m.row.state}` : ''}${m.row.exclType ? `, exclusion type ${m.row.exclType}` : ''}${m.row.exclDate ? `, excluded ${m.row.exclDate}` : ''}`;
   const result = { rows: rows.length, staffChecked: staff.length, matches: matches.map((m) => ({ user_id: m.userId, name: names.get(m.userId) ?? '', basis: m.basis, detail: describe(m) })), recorded: 0 };
   if (!input.record) return result;
-  const evidence = `OIG exclusion file${input.fileName ? ` "${input.fileName.slice(0, 120)}"` : ''}, ${rows.length.toLocaleString('en-US')} rows, compared by the software on first name, last name and NPI`;
+  const evidence = `OIG exclusion file${input.fileName ? ` "${input.fileName.slice(0, 120)}"` : ''}, ${count(rows.length.toLocaleString('en-US'), 'row')}, compared by the software on first name, last name and NPI`;
   const today = todayIn(ctx.agency.timezone);
   for (const person of staff) {
     const mine = matches.filter((m) => m.userId === person.user_id);
@@ -363,7 +364,7 @@ export async function syncAssignments(ctx: Ctx, onlyUserId?: string): Promise<{ 
       const last = mine.filter((c) => c.course_id === courseId && c.expires_on).sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1))[0];
       const base = [person.start_date, dayOf(req.raw.created_at)].filter(Boolean).sort().pop() ?? data.today;
       const due = last?.expires_on ? last.expires_on : req.due_days != null ? addDays(base, req.due_days) : null;
-      const rule = last?.expires_on ? 'When the last completion ran out' : req.raw.due_before_first_contact === true ? 'Before first member contact' : req.due_days != null ? `${req.due_days} days after ${base === person.start_date ? 'the start date' : 'the requirement was added'}` : 'No due date set';
+      const rule = last?.expires_on ? 'When the last completion ran out' : req.raw.due_before_first_contact === true ? 'Before first member contact' : req.due_days != null ? `${count(req.due_days, 'day')} after ${base === person.start_date ? 'the start date' : 'the requirement was added'}` : 'No due date set';
       await createRecord(ctx, 'training_assignment', own({ user_id: person.user_id, course_id: courseId, requirement_id: req.id, label, due_date: due, due_rule: rule, assigned_on: data.today, assigned_by: ctx.user.id }), SYS);
       out.created += 1; changes.push(String(courses.get(courseId)?.title ?? 'a course'));
     }
@@ -578,7 +579,7 @@ export async function supervisionOverview(ctx: Ctx) {
     const review = pendingReview.find((r) => r.requested_by === id);
     const flags: Array<{ text: string; rule: string }> = [];
     if (!current.length) flags.push({ text: 'No active supervisor of record', rule: 'A trainee needs at least one supervisor of record whose dates cover today.' });
-    if (end && daysBetween(today, end) <= 30 && end >= today) flags.push({ text: `Placement ends in ${daysBetween(today, end)} days`, rule: 'Placement end date is within 30 days (agency reminder; not a legal rule).' });
+    if (end && daysBetween(today, end) <= 30 && end >= today) flags.push({ text: `Placement ends in ${count(daysBetween(today, end), 'day')}`, rule: 'Placement end date is within 30 days (agency reminder; not a legal rule).' });
     if (end && end < today) flags.push({ text: 'Placement end date has passed', rule: 'The end date on the supervisor of record entry is before today.' });
     if (weeks.some((w) => w.week === weekStart(addDays(today, -7)) && w.notes.length)) flags.push({ text: 'Last week was below the agency’s supervision figure', rule: `Supervision hours recorded last week were under ${minHours ?? 0}. Informational. Confirm with the licensing board or school.` });
     if (hours.some((h) => h.user_id === id && h.status === 'submitted')) flags.push({ text: 'Hours pending approval', rule: 'At least one hours entry is submitted and not yet decided.' });
@@ -794,7 +795,7 @@ export async function startChecklist(ctx: Ctx, input: { userId: string; template
   for (const item of items) {
     const task = await createRecord(ctx, 'task', {
       subject: `${word}: ${item.title} (${person.name})`, type: 'to_do', priority: item.access_removal ? 'high' : 'normal', assignee_id: owners[item.owner] ?? ctx.user.id, due_date: addDays(input.anchorDate, Number(item.due_days) || 0),
-      description: [item.details, item.access_removal ? 'Access removal step.' : null].filter(Boolean).join(' ') || null, labels: [word, ...(item.access_removal ? ['Access removal'] : [])], source: 'Workforce', source_key: `staff_checklist_run:${run.id}`,
+      description: [item.details, item.access_removal ? 'Access removal step.' : null].filter(Boolean).join(' ') || null, labels: [word, ...(item.access_removal ? ['Access removal'] : [])], source: 'Staff', source_key: `staff_checklist_run:${run.id}`,
     }, SYS);
     taskIds.push(task.id);
   }
@@ -978,7 +979,7 @@ export async function runWorkforceReminders(): Promise<number> {
       const left = daysBetween(today, expiry);
       const step = left < 0 ? 0 : [...lead].sort((a, b) => a - b).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'credential', String(c.id), `${expiry}:${step}`))) continue;
-      const title = left < 0 ? `Expired: ${String(c.name)}` : `Expires in ${left} days: ${String(c.name)}`;
+      const title = left < 0 ? `Expired: ${String(c.name)}` : `Expires in ${count(left, 'day')}: ${String(c.name)}`;
       for (const who of new Set([c.user_id, c.supervisor_id, c.item_owner_id].filter(Boolean) as string[])) { await tell(agency.id, who, title, `Expiration date ${expiry}. Upload the renewal.`, '/workforce/credentials'); sent += 1; }
     }
     const assigns = await query<Record<string, unknown>>(
@@ -989,7 +990,7 @@ export async function runWorkforceReminders(): Promise<number> {
       const left = daysBetween(today, due);
       const step = left < 0 ? 0 : [...settings.trainingReminderDays].sort((x, y) => x - y).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'training', String(a.id), `${due}:${step}`))) continue;
-      await tell(agency.id, String(a.user_id), left < 0 ? `Training overdue: ${String(a.course_title)}` : `Training due in ${left} days: ${String(a.course_title)}`, `Due ${due}.`, '/workforce/training'); sent += 1;
+      await tell(agency.id, String(a.user_id), left < 0 ? `Training overdue: ${String(a.course_title)}` : `Training due in ${count(left, 'day')}: ${String(a.course_title)}`, `Due ${due}.`, '/workforce/training'); sent += 1;
       if (left < 0) { await tell(agency.id, a.supervisor_id as string | null, `Training overdue for a staff member you supervise`, `${String(a.course_title)}, due ${due}.`, '/workforce/training?tab=matrix'); }
     }
     if (getObject('task')) {
@@ -1000,7 +1001,7 @@ export async function runWorkforceReminders(): Promise<number> {
         const owner = (e.owner_id ?? e.created_by) as string | null;
         if (!owner) continue;
         const at = now();
-        const [task] = await query<{ id: string }>(`insert into o_task (agency_id, owner_id, subject, type, status, priority, due_date, assignee_id, source, source_key, created_at, updated_at) values ($1,$2,$3,'follow_up','open','normal',$4,$2,'Workforce',$5,$6,$6) returning id`,
+        const [task] = await query<{ id: string }>(`insert into o_task (agency_id, owner_id, subject, type, status, priority, due_date, assignee_id, source, source_key, created_at, updated_at) values ($1,$2,$3,'follow_up','open','normal',$4,$2,'Staff',$5,$6,$6) returning id`,
           [agency.id, owner, `Follow up on payer enrollment ${String(e.number ?? '')}${e.payer ? ` with ${String(e.payer)}` : ''}`, due, `payer_enrollment:${String(e.id)}`, at]);
         if (task) await query(`update o_payer_enrollment set follow_up_task_id = $2 where id = $1`, [e.id, task.id]);
         sent += 1;
@@ -1029,6 +1030,6 @@ export async function changeSettings(ctx: Ctx, body: Partial<WorkforceSettings> 
     confirmations[confirm.key] = { by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), source: confirm.source.trim() };
   }
   await saveWorkforceSettings(ctx.agency.id, { ...patch, confirmations });
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.settings_changed', object: 'staff_profile', recordId: null, recordLabel: 'Workforce settings', summary: confirm ? `Confirmed ${CONFIRMABLE[confirm.key]}` : `Changed ${Object.keys(patch).join(', ')}` });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.settings_changed', object: 'staff_profile', recordId: null, recordLabel: 'Staff settings', summary: confirm ? `Confirmed ${CONFIRMABLE[confirm.key]}` : `Changed ${Object.keys(patch).join(', ')}` });
   return { ok: true };
 }

@@ -1,10 +1,10 @@
 // Remittances: what payers say they paid. List, filters, lines waiting for a match, and adding one by file, paste or hand.
 import { DownloadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { App, Badge, Button, DatePicker, Input, Select, Table, Tabs, Typography } from 'antd';
+import { App, Badge, Button, DatePicker, Input, Select, Tabs, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { formatDate, agencyToday } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
@@ -15,6 +15,7 @@ import { RemitAddDrawer } from './RemitAdd';
 import { MatchTag } from './remitShared';
 import { BillingPage, LoadError, Money, NoAccess, NothingHere, PickTag, count, errorText, label, paths, saveCsv, usePhone, usePickLabel } from './shared';
 import type { RemitLine, Remittance } from './types';
+import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
 type Show = 'all' | 'to-post' | 'unreconciled' | 'unmatched' | 'deposits';
 const SHOWS: Show[] = ['all', 'to-post', 'unreconciled', 'unmatched', 'deposits'];
@@ -33,17 +34,20 @@ const EMPTY: Record<Show, string> = {
 
 function UnmatchedLines() {
   const phone = usePhone();
+  const rowOpens = useRowOpens<RemitLine>();
   const [page, setPage] = useState(1);
   const query = useRecords('remittance_line', { filters: [{ field: 'service_line_id', op: 'is_empty' }], sort: [{ field: 'created_at', dir: 'desc' }], page, pageSize: 25 });
   if (query.error) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load unmatched lines" />;
   const rows = (query.data?.records ?? []) as RemitLine[];
   const open = (line: RemitLine) => `${paths.remittance(line.remittance_id)}?tab=unmatched`;
+  const opens: RowOpens<RemitLine> = { to: (line) => open(line) };
+  const card = (r: RemitLine, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
   if (phone) {
     if (!query.isLoading && !rows.length) return <NothingHere text={EMPTY.unmatched} />;
     return (
       <div className="bl-card-list">
         {rows.map((line) => (
-          <div className="bl-card-item" key={line.id}>
+          <div key={line.id} {...card(line, 'bl-card-item')}>
             <div className="bl-card-item-head"><Link to={open(line)} className="ss-row-link">{label(line, 'remittance_id', 'Remittance')}</Link><Money value={line.paid} strong /></div>
             <span>{line.patient_name ?? 'No name'} · {formatDate(line.service_date)} · {[line.service_code, line.modifiers].filter(Boolean).join(' ') || 'No code'}</span>
             <MatchTag line={line} />
@@ -60,10 +64,9 @@ function UnmatchedLines() {
     { title: 'Billed', align: 'right', render: (_, line) => <Money value={line.billed} /> },
     { title: 'Paid', align: 'right', render: (_, line) => <Money value={line.paid} strong /> },
     { title: 'Match status', render: (_, line) => <MatchTag line={line} /> },
-    { title: '', render: (_, line) => <Link to={open(line)}>Match</Link> },
   ];
   return (
-    <Table
+    <DataTable opens={opens}
       className="bl-table" size="middle" rowKey="id" loading={query.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }}
       locale={{ emptyText: <NothingHere text={EMPTY.unmatched} /> }}
       pagination={{ current: page, pageSize: 25, total: query.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (total) => count(total, 'line') }}
@@ -74,7 +77,6 @@ function UnmatchedLines() {
 export function RemittancesPage() {
   const { can, picklist } = useMeta();
   const { message } = App.useApp();
-  const navigate = useNavigate();
   const phone = usePhone();
   const pick = usePickLabel();
   const [params, setParams] = useSearchParams();
@@ -189,9 +191,8 @@ export function RemittancesPage() {
               {(list.data?.total ?? 0) > 25 && <Button onClick={() => setPage(page + 1)} disabled={page * 25 >= (list.data?.total ?? 0)}>Next</Button>}
             </div>
           ) : (
-            <Table
+            <DataTable opens={{ to: (r) => paths.remittance(r.id) }}
               className="bl-table" size="middle" rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }}
-              onRow={(r) => ({ onDoubleClick: () => navigate(paths.remittance(r.id)) })}
               locale={{ emptyText: <NothingHere text={filtered ? 'No matching remittances' : EMPTY[show]}>{canPost && !filtered && show === 'all' && <Button type="primary" icon={<PlusOutlined />} onClick={() => update({ add: '1' })}>Add remittance</Button>}</NothingHere> }}
               pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (total) => count(total, 'remittance') }}
             />

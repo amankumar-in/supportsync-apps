@@ -1,6 +1,7 @@
 import { ArrowLeftOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutlined, HistoryOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Badge, Breadcrumb, Button, Card, Col, Collapse, Descriptions, Dropdown, Empty, Result, Row, Skeleton, Steps, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { App, Badge, Breadcrumb, Button, Card, Col, Collapse, Descriptions, Dropdown, Empty, Result, Row, Skeleton, Steps, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../lib/api';
@@ -50,7 +51,7 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
     });
   });
   return (
-    <Table
+    <DataTable opens={null}
       size="small" rowKey="key" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
       locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No changes yet" /> }}
       columns={[

@@ -1,6 +1,7 @@
 // Eligibility checks from end to end: find the member's coverage, build the 270, send it by the
 // payer's connection, read the 271, store both with who asked and when, update the coverage, and
 // tell the care manager when something changed. Also batches and the monthly re-check.
+import { count } from '../../lib/words.js';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -497,7 +498,7 @@ async function chooseMembers(ctx: Ctx, input: BatchInput, settings: EligibilityS
     ids = rows.map((r) => r.id);
     criteria = { ...criteria, ...(days !== null ? { days } : { month: input.month ?? today.slice(0, 7) }) };
   }
-  if (ids.length > MAX_BATCH) throw badRequest(`That is ${ids.length} members. A batch can check up to ${MAX_BATCH} at a time; narrow it by payer.`);
+  if (ids.length > MAX_BATCH) throw badRequest(`That is ${count(ids.length, 'member')}. A batch can check up to ${MAX_BATCH} at a time; narrow it by payer.`);
   if (!ids.length) return { ids, criteria };
   const rows = await query<{ id: string; name: string }>(
     `select id, concat_ws(', ', last_name, first_name) as name from o_member where agency_id = $1 and deleted_at is null and id = any($2::uuid[]) order by last_name, first_name`,
@@ -527,7 +528,7 @@ export async function createBatch(ctx: Ctx, input: BatchInput, options: { system
   const items: BatchItem[] = ids.map((id) => ({ member_id: id, member_name: names[id] ?? '', state: 'queued', check_id: null, result: null, result_label: null, message: null, changed: false }));
   const titles: Record<BatchInput['kind'], string> = {
     members: `${ids.length} chosen member${ids.length === 1 ? '' : 's'}`, appointments: `Appointments in the next ${String(criteria.days)} day${criteria.days === 1 ? '' : 's'}`,
-    unverified: `Not checked in ${String(criteria.days)} days`, monthly: `Monthly re-check for ${String(criteria.month)}`,
+    unverified: `Not checked in ${count(String(criteria.days), 'day')}`, monthly: `Monthly re-check for ${String(criteria.month)}`,
   };
   const batch = await createRecord(ctx, 'eligibility_batch', {
     title: str(input.title) || titles[input.kind], kind: input.kind, status: 'queued', service_date: serviceDate, service_type: (input.serviceTypes?.length ? input.serviceTypes : settings.defaultServiceTypes).join(','),

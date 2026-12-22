@@ -2,7 +2,7 @@
 // to the record, what each channel allows, and every attempt that was stopped, with the reason.
 import { PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Drawer, Empty, Grid, List, Skeleton, Space, Table, Tabs, Tag } from 'antd';
+import { Alert, Button, Card, Drawer, Empty, Grid, List, Skeleton, Space, Tabs, Tag } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
@@ -13,11 +13,13 @@ import { Conversation } from './Conversation';
 import { ContactPermissions, useCommunicationLog } from './Details';
 import { ComposeWindow } from './ComposeWindow';
 import { MESSAGE_STATUS, shortWhen, STATUS_LABELS, type Thread, useBootstrap, useRefreshMessaging } from './data';
+import { DataTable, useRowOpens } from '../../platform/DataTable';
 import '../../styles/messaging.css';
 
 const PEOPLE = ['member', 'member_contact', 'contact', 'lead'];
 
 export function RecordMessages({ record, def }: { record: RecordRow; def: ObjectDef }) {
+  const rowOpens = useRowOpens<Thread>();
   const { can } = useMeta();
   const screens = Grid.useBreakpoint();
   const isPerson = PEOPLE.includes(def.key);
@@ -35,7 +37,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
     ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No conversations yet">{isPerson && can('conversation.create') && <Button type="primary" onClick={() => setStarting(true)}>New conversation</Button>}</Empty>
     : (
       <List dataSource={threads} className="msg-record-list" renderItem={(t) => (
-        <List.Item className="msg-record-row" onClick={() => setOpenId(t.id)} actions={[<span key="when" className="msg-quiet">{shortWhen(t.last_message_at ?? t.created_at)}</span>]}>
+        <List.Item {...rowOpens(t, { run: (x) => setOpenId(x.id) })} className="msg-record-row ss-opens" actions={[<span key="when" className="msg-quiet">{shortWhen(t.last_message_at ?? t.created_at)}</span>]}>
           <List.Item.Meta
             title={<button type="button" className="msg-link-button" onClick={() => setOpenId(t.id)}>{t.unread ? <span className="msg-dot" aria-label="Unread" /> : null}{t.subject}</button>}
             description={<Space size={4} wrap><ChannelTag channel={t.channel} /><Tag variant="filled" color={t.status === 'open' ? 'blue' : t.status === 'pending' ? 'gold' : 'default'}>{STATUS_LABELS[t.status]}</Tag><SlaTag sla={t.sla} /><span className="msg-quiet">{t.assignee_name ?? t.queue_name ?? 'Unassigned'}</span><span className="msg-record-preview">{t.sensitive ? 'Sensitive' : t.last_preview}</span></Space>} />
@@ -54,7 +56,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
         ...(isPerson ? [
           { key: 'permissions', label: 'Permissions', children: <Card size="small"><ContactPermissions object={def.key} id={record.id} canEdit={can('conversation.edit')} onChanged={() => void refresh()} /></Card> },
           { key: 'stopped', label: `Blocked attempts${log.data?.blocked.length ? ` (${log.data.blocked.length})` : ''}`, children: (
-            <Table size="small" rowKey="id" loading={log.isLoading} dataSource={log.data?.blocked ?? []} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+            <DataTable opens={null} size="small" rowKey="id" loading={log.isLoading} dataSource={log.data?.blocked ?? []} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
               locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No blocked attempts" /> }}
               columns={[
                 { title: 'Date and time', dataIndex: 'created_at', render: (v: string) => formatDateTime(v) },
@@ -65,7 +67,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
               ]} />
           ) },
           ...(def.key === 'member' ? [{ key: 'other', label: 'Notices', children: (
-            <Table size="small" rowKey="id" loading={log.isLoading} dataSource={log.data?.other ?? []} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+            <DataTable opens={null} size="small" rowKey="id" loading={log.isLoading} dataSource={log.data?.other ?? []} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
               locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No notices" /> }}
               columns={[
                 { title: 'Date and time', dataIndex: 'created_at', render: (v: string) => formatDateTime(v) },
@@ -75,7 +77,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
               ]} />
           ) }] : []),
           { key: 'consent', label: 'Opt-outs', children: (
-            <Table size="small" rowKey="id" loading={log.isLoading} dataSource={log.data?.consent ?? []} pagination={false} scroll={{ x: 'max-content' }}
+            <DataTable opens={null} size="small" rowKey="id" loading={log.isLoading} dataSource={log.data?.consent ?? []} pagination={false} scroll={{ x: 'max-content' }}
               locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No opt-outs" /> }}
               columns={[
                 { title: 'Date and time', dataIndex: 'created_at', render: (v: string) => formatDateTime(v) },

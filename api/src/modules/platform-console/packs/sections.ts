@@ -1,6 +1,7 @@
 // One handler per kind of configuration a pack can carry. Each handler knows how to read that configuration out of
 // an agency (through an allow-list of keys), check an item against a target agency, apply it and put back what was there.
 // Wherever the owning module has functions for a change, those are used instead of writing to its tables.
+import { count } from '../../../lib/words.js';
 import { query } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
@@ -99,7 +100,7 @@ export function resolveRef(ref: PackRef, env: Pick<Env, 'programs' | 'payers'>):
   const byType = ref.type ? env.programs.filter((p) => p.type === ref.type) : [];
   const hit = byCode.length === 1 ? byCode[0]! : byName.length === 1 ? byName[0]! : byType.length === 1 ? byType[0]! : null;
   if (hit) return { id: hit.id, line: `Program “${ref.name}” is matched to this agency’s program “${hit.name}”${byCode.length === 1 ? ' by its short code' : byName.length === 1 ? ' by name' : ' (the only program of that type)'}.` };
-  return { id: null, line: byType.length > 1 ? `This agency has ${byType.length} programs of that type and none is called “${ref.name}”. Rename one or add the program first.` : `This agency has no program called “${ref.name}”. Add the program first.` };
+  return { id: null, line: byType.length > 1 ? `This agency has ${count(byType.length, 'program')} of that type and none is called “${ref.name}”. Rename one or add the program first.` : `This agency has no program called “${ref.name}”. Add the program first.` };
 }
 
 function checkRefs(item: PackItem, env: Env, out: ItemCheck): void {

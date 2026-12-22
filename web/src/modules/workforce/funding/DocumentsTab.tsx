@@ -2,7 +2,7 @@
 // whether it is required, who prepares it, its status and when it was sent. The starter list is names only; a person
 // edits it to match the funder's own list.
 import { CheckOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Space, Table, Tag, Typography } from 'antd';
+import { App, Button, Space, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -11,6 +11,7 @@ import { useDeleteRecord, useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { fundingPost, useFundingRefresh } from './data';
 import { DeadlineTag, errorText, Loaded, NothingHere, PickTag, RecordModal } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 const FIELDS = ['name', 'required', 'status', 'due_date', 'assignee_id', 'document_id', 'funder_reference', 'notes'];
 
@@ -48,7 +49,7 @@ export function DocumentsTab({ grantId, closed, canManage }: { grantId: string; 
       </div>
       <Loaded query={records} rows={3}>
         {(data) => (
-          <Table<RecordRow>
+          <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => canEdit }}
             size="small" rowKey="id" dataSource={data.records} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
             locale={{ emptyText: <NothingHere text="No documents" /> }}
             columns={[

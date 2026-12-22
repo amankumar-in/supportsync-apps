@@ -1,13 +1,14 @@
 // Staff › Staff settings. Follows the Workday and BambooHR company settings pages: one list of settings per topic, each
 // saved when changed. A value that came from research shows "Not confirmed" until a named person confirms it with the
 // source they checked, as the credentialing and training rules are the agency's own choice.
-import { App, Button, Card, Form, Input, InputNumber, Modal, Select, Switch, Table, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Card, Form, Input, InputNumber, Modal, Select, Switch, Tag, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Loading, errorText } from './helpers';
 import { StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 type Rule = 'warn' | 'block_schedule' | 'block_sign' | 'block_both';
 interface Settings {
@@ -69,7 +70,7 @@ function Body({ data }: { data: Data }) {
         {row('Exclusion lists', <Select mode="multiple" aria-label="Exclusion lists" disabled={!canEdit} value={s.screeningLists} options={options('wf_screening_list')} onChange={(v) => void patch({ screeningLists: v })} />)}
       </Card>
       <Card size="small" title="Expired credential rule" extra={status('credentialRules')}>
-        <Table size="small" rowKey="value" pagination={false} dataSource={types} scroll={{ x: 'max-content' }} columns={[
+        <DataTable opens={null} size="small" rowKey="value" pagination={false} dataSource={types} scroll={{ x: 'max-content' }} columns={[
           { title: 'Credential type', dataIndex: 'label' },
           { title: 'When expired', key: 'r', render: (_, t) => <Select aria-label={`${t.label} rule`} className="wf-rule-select" disabled={!canEdit} value={s.credentialRules[t.value] ?? 'warn'} options={RULES} onChange={(v: Rule) => { const next = { ...s.credentialRules }; if (v === 'warn') delete next[t.value]; else next[t.value] = v; void patch({ credentialRules: next }); }} /> },
         ]} />

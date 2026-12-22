@@ -2,7 +2,7 @@
 // units and charges on an authorization, and contracts and rates on a payer.
 import { RecordsCard } from './RecordsCard';
 import { CheckCircleFilled, DollarOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Skeleton, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Skeleton, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
@@ -14,6 +14,7 @@ import { AuthFlags, UnitsBar, type AuthUseReport, type AuthUseRow } from './Repo
 import { Stats } from './reportShared';
 import { codeText, count, DeadlineTag, errorText, fixFor, label, levelMeta, LoadError, Money, NotConfirmedTag, NothingHere, paths, PickTag, usePickLabel } from './shared';
 import type { Charge, Claim, Finding } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 const NoRole = ({ what }: { what: string }) => <Alert type="info" showIcon title={`Your role can’t see ${what}`} description="Ask an administrator for access." />;
 const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
@@ -98,7 +99,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
             <Link to={`/eligibility?member=${member.id}`}>Check eligibility</Link>
           </div>
           {coverage.error ? <LoadError error={coverage.error} onRetry={() => void coverage.refetch()} /> : (
-            <Table<RecordRow>
+            <DataTable<RecordRow> opens={{ to: (r) => paths.record('coverage', r.id) }}
               size="small" rowKey="id" loading={coverage.isLoading} dataSource={coverage.data?.records ?? []} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No coverage on file" /> }}
               columns={[
                 { title: 'Payer', render: (_, r) => (r.payer_id ? <Link to={paths.record('payer', text(r.payer_id))}>{label(r, 'payer_id')}</Link> : '—') },
@@ -119,10 +120,10 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
             <Link to={`${paths.charges}?member=${member.id}`}>Open charges</Link>
           </div>
           {charges.error ? <LoadError error={charges.error} onRetry={() => void charges.refetch()} /> : (
-            <Table<Charge>
+            <DataTable<Charge> opens={{ to: (r) => `${paths.charges}?charge=${r.id}` }}
               size="small" rowKey="id" loading={charges.isLoading} dataSource={chargeRows} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No charges" /> }}
               columns={[
-                { title: 'Charge', render: (_, r) => <Link to={`${paths.charges}?charge=${r.id}`}>{r.number}</Link> },
+                { title: 'Charge', render: (_, r) => <Link to={`${paths.charges}?charge=${r.id}`} className="ss-row-link">{r.number}</Link> },
                 { title: 'Date of service', render: (_, r) => formatDate(r.service_date) },
                 { title: 'Code', render: (_, r) => <span className="bl-code">{codeText(r)}</span> },
                 { title: 'Units', align: 'right', dataIndex: 'units' },
@@ -145,10 +146,10 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
             <Link to={`${paths.claims}?member=${member.id}`}>Open claims</Link>
           </div>
           {claims.error ? <LoadError error={claims.error} onRetry={() => void claims.refetch()} /> : (
-            <Table<Claim>
+            <DataTable<Claim> opens={{ to: (r) => paths.claim(r.id) }}
               size="small" rowKey="id" loading={claims.isLoading} dataSource={claimRows} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No claims" /> }}
               columns={[
-                { title: 'Claim', render: (_, r) => <Link to={paths.claim(r.id)}>{r.number}</Link> },
+                { title: 'Claim', render: (_, r) => <Link to={paths.claim(r.id)} className="ss-row-link">{r.number}</Link> },
                 { title: 'Payer', render: (_, r) => label(r, 'payer_id') },
                 { title: 'Dates of service', render: (_, r) => `${formatDate(r.service_from)}${r.service_to && r.service_to !== r.service_from ? ` – ${formatDate(r.service_to)}` : ''}` },
                 { title: 'Status', render: (_, r) => <PickTag list="claim_status" value={r.status} /> },
@@ -170,7 +171,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
             {ledger.data && <span className="bl-hint">Balance: <Money value={ledger.data.balance} strong /></span>}
           </div>
           {ledger.error ? <LoadError error={ledger.error} onRetry={() => void ledger.refetch()} /> : (
-            <Table<LedgerLine>
+            <DataTable<LedgerLine> opens={null}
               size="small" rowKey="id" loading={ledger.isLoading} dataSource={ledger.data?.lines ?? []} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No ledger entries" /> }}
               columns={[
                 { title: 'Date', render: (_, r) => formatDate(r.date) },
@@ -293,10 +294,10 @@ export function AuthorizationUseTab({ authorization }: { authorization: RecordRo
           <Typography.Title level={5} className="bl-section-title">Charges</Typography.Title>
         </div>
         {!seeCharges ? <NoRole what="charges" /> : charges.error ? <LoadError error={charges.error} onRetry={() => void charges.refetch()} /> : (
-          <Table<Charge>
+          <DataTable<Charge> opens={{ to: (r) => `${paths.charges}?charge=${r.id}` }}
             size="small" rowKey="id" loading={charges.isLoading} dataSource={chargeRows} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No charges" /> }}
             columns={[
-              { title: 'Charge', render: (_, r) => <Link to={`${paths.charges}?charge=${r.id}`}>{r.number}</Link> },
+              { title: 'Charge', render: (_, r) => <Link to={`${paths.charges}?charge=${r.id}`} className="ss-row-link">{r.number}</Link> },
               { title: 'Date of service', render: (_, r) => formatDate(r.service_date) },
               { title: 'Code', render: (_, r) => <span className="bl-code">{codeText(r)}</span> },
               { title: 'Units', align: 'right', dataIndex: 'units' },
@@ -305,11 +306,11 @@ export function AuthorizationUseTab({ authorization }: { authorization: RecordRo
               { title: 'Claim', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Open')}</Link> : <span className="ss-empty">—</span>) },
             ]}
             summary={() => (chargeRows.length ? (
-              <Table.Summary.Row>
-                <Table.Summary.Cell index={0} colSpan={3}><Typography.Text strong>Total</Typography.Text></Table.Summary.Cell>
-                <Table.Summary.Cell index={3} align="right"><Typography.Text strong>{chargeRows.reduce((s, c) => s + Number(c.units ?? 0), 0)}</Typography.Text></Table.Summary.Cell>
-                <Table.Summary.Cell index={4} colSpan={3} />
-              </Table.Summary.Row>
+              <DataTable.Summary.Row>
+                <DataTable.Summary.Cell index={0} colSpan={3}><Typography.Text strong>Total</Typography.Text></DataTable.Summary.Cell>
+                <DataTable.Summary.Cell index={3} align="right"><Typography.Text strong>{chargeRows.reduce((s, c) => s + Number(c.units ?? 0), 0)}</Typography.Text></DataTable.Summary.Cell>
+                <DataTable.Summary.Cell index={4} colSpan={3} />
+              </DataTable.Summary.Row>
             ) : null)}
           />
         )}
@@ -347,7 +348,7 @@ export function PayerContractsTab({ payer }: { payer: RecordRow }) {
         const current = mine.filter((r) => text(r.effective_from).slice(0, 10) <= day && (!r.effective_to || text(r.effective_to).slice(0, 10) >= day));
         const filing = contract.filing_rule === 'months_after_service_month' && contract.filing_months
           ? `End of month ${text(contract.filing_months)} after month of service`
-          : contract.timely_filing_days ? `${text(contract.timely_filing_days)} days after date of service` : null;
+          : contract.timely_filing_days ? `${count(Number(contract.timely_filing_days), 'day')} after date of service` : null;
         return (
           <Card
             key={contract.id} size="small"
@@ -364,7 +365,7 @@ export function PayerContractsTab({ payer }: { payer: RecordRow }) {
             </dl>
             <Typography.Title level={5} className="bl-rep-subtitle">Current rates</Typography.Title>
             {!seeRates ? <NoRole what="rates" /> : rates.error ? <LoadError error={rates.error} onRetry={() => void rates.refetch()} /> : (
-              <Table<RecordRow>
+              <DataTable<RecordRow> opens={null}
                 size="small" rowKey="id" loading={rates.isLoading} dataSource={current} pagination={false} scroll={{ x: 'max-content' }}
                 locale={{ emptyText: <NothingHere text={mine.length ? 'No current rates' : 'No rates'} /> }}
                 columns={[

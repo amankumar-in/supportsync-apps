@@ -1,6 +1,6 @@
 // Two queues beside the worklist: write-offs waiting for a second person, and overpayment cases with a return-by date.
 import { CheckOutlined, CloseOutlined, FlagOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Input, Modal, Segmented, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Input, Modal, Segmented, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
@@ -12,6 +12,7 @@ import { billingPost, useBilling, useBillingRefresh } from './data';
 import { OverpaymentCaseDrawer } from './OverpaymentCase';
 import { count, DeadlineTag, errorText, label, Loaded, Money, money, NothingHere, paths, PickTag, ReasonModal, usePhone, type ReasonRequest } from './shared';
 import type { LedgerEntry } from './types';
+import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
 function ClaimLink({ id }: { id: string | null }) {
   const { can } = useMeta();
@@ -79,7 +80,7 @@ export function WriteOffsQueue() {
             );
           }
           return (
-            <Table
+            <DataTable opens={null}
               className="bl-table" size="middle" rowKey="id" dataSource={data.requests} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
               columns={[
                 { title: 'Request', dataIndex: 'number' },
@@ -108,6 +109,9 @@ export function WriteOffsQueue() {
 const OPEN_CASES = ['open', 'confirmed', 'notice_sent'];
 
 export function OverpaymentsQueue() {
+  const opens: RowOpens<RecordRow> = { run: (row) => setEditing(row), to: (row) => paths.record('overpayment_case', row.id) };
+  const rowOpens = useRowOpens<RecordRow>();
+  const card = (r: RecordRow, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
   const { can, object } = useMeta();
   const { message } = App.useApp();
   const refresh = useBillingRefresh();
@@ -149,8 +153,8 @@ export function OverpaymentsQueue() {
             return (
               <div className="bl-card-list">
                 {data.records.map((row) => (
-                  <div key={row.id} className="bl-card-item">
-                    <div className="bl-card-item-head"><Link to={paths.record('overpayment_case', row.id)}>{String(row.number)}</Link><Money value={row.amount} strong /></div>
+                  <div key={row.id} {...card(row, 'bl-card-item')}>
+                    <div className="bl-card-item-head"><Link to={paths.record('overpayment_case', row.id)} className="ss-row-link">{String(row.number)}</Link><Money value={row.amount} strong /></div>
                     <span className="bl-row"><PickTag list="overpayment_status" value={row.status} /><PickTag list="overpayment_cause" value={row.cause} /></span>
                     <span>{label(row, 'payer_id', 'No payer')}{row.claim_id ? <> · <Link to={paths.claim(String(row.claim_id))}>{label(row, 'claim_id')}</Link></> : null}</span>
                     <span>Return by: {show === 'open' ? <DeadlineTag date={row.return_by as string | null} warnDays={14} /> : formatDate(row.return_by) || '—'}</span>
@@ -162,11 +166,11 @@ export function OverpaymentsQueue() {
             );
           }
           return (
-            <Table
+            <DataTable opens={opens}
               className="bl-table" size="middle" rowKey="id" dataSource={data.records} scroll={{ x: 'max-content' }}
               pagination={{ current: page, pageSize: 25, total: data.total, onChange: setPage, hideOnSinglePage: true, showTotal: (total) => count(total, 'case') }}
               columns={[
-                { title: 'Case', render: (_, row) => <Link to={paths.record('overpayment_case', row.id)}>{String(row.number)}</Link> },
+                { title: 'Case', render: (_, row) => <Link to={paths.record('overpayment_case', row.id)} className="ss-row-link">{String(row.number)}</Link> },
                 { title: 'Status', render: (_, row) => <PickTag list="overpayment_status" value={row.status} /> },
                 { title: 'Cause', render: (_, row) => <PickTag list="overpayment_cause" value={row.cause} /> },
                 { title: 'Amount', align: 'right', render: (_, row) => <Money value={Math.abs(Number(row.amount ?? 0))} strong /> },
@@ -177,7 +181,6 @@ export function OverpaymentsQueue() {
                 { title: 'Return by', render: (_, row) => (show === 'open' ? <DeadlineTag date={row.return_by as string | null} warnDays={14} /> : formatDate(row.return_by)) },
                 { title: 'Assigned to', render: (_, row) => (row.assignee_id ? label(row, 'assignee_id') : <Tag variant="filled">Unassigned</Tag>) },
                 ...(show === 'open' ? [{ title: 'Second approver', render: (_: unknown, row: RecordRow) => approval(row) }] : []),
-                { title: '', render: (_, row) => open(row) },
               ]}
             />
           );

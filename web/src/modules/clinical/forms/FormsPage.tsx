@@ -1,6 +1,6 @@
 // Forms and screening tools: what is due across my members, and the library of forms to start.
 import { FileAddOutlined, WarningOutlined } from '@ant-design/icons';
-import { Button, Card, Input, Segmented, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Button, Card, Input, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -9,6 +9,7 @@ import { useClinical, type FormRow } from '../api';
 import { CATEGORY_LABELS } from '../builder/defs';
 import { Loadable, MemberLink, PageHead, StatLine } from '../shared';
 import { StartFormModal } from './StartForm';
+import { DataTable } from '../../../platform/DataTable';
 
 interface DueItem { episode_id: string; member_id: string; member_name?: string; due_date: string; kind: string; overdue: boolean }
 
@@ -32,7 +33,7 @@ export function FormsPage() {
       <Card size="small" title="Assessments due" className="ss-gap-bottom" extra={<Segmented size="small" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'mine', label: 'My members' }, { value: 'all', label: 'All' }]} />}>
         <Loadable query={due} isEmpty={(d) => d.items.length === 0} empty={<Typography.Text type="secondary">No assessments due</Typography.Text>}>
           {(d) => (
-            <Table size="small" rowKey={(r) => `${r.episode_id}-${r.kind}`} dataSource={d.items} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+            <DataTable opens={null} size="small" rowKey={(r) => `${r.episode_id}-${r.kind}`} dataSource={d.items} pagination={{ pageSize: 10, hideOnSinglePage: true }}
               columns={[
                 { title: 'Member', key: 'm', render: (_, r: DueItem) => <MemberLink id={r.member_id} name={r.member_name} /> },
                 { title: 'Assessment', key: 'k', render: (_, r: DueItem) => r.kind.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()) },

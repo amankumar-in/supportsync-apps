@@ -1,3 +1,4 @@
+import { count } from '../../lib/words.js';
 // Form engine: the shape of a form definition and the pure functions that evaluate one
 // (show/hide, skip logic, validation, calculated fields, scoring, interpretation bands,
 // alerts, early stops, prefill, write-back, print payload, version compare).
@@ -601,9 +602,9 @@ function checkValue(field: FormField, value: unknown, scope: Scope, lang: Lang, 
   switch (field.type) {
     case 'short_text': case 'long_text': {
       if (typeof value !== 'string') return `${label}: enter text.`;
-      if (v.minLength && value.trim().length < v.minLength) return `${label}: enter at least ${v.minLength} characters.`;
+      if (v.minLength && value.trim().length < v.minLength) return `${label}: enter at least ${count(v.minLength, 'character')}.`;
       const maxLength = v.maxLength ?? (field.type === 'short_text' ? 500 : 50_000);
-      if (value.length > maxLength) return `${label}: use ${maxLength} characters or fewer.`;
+      if (value.length > maxLength) return `${label}: use ${count(maxLength, 'character')} or fewer.`;
       if (v.pattern) {
         let re: RegExp | null = null;
         try { re = new RegExp(v.pattern); } catch { re = null; }
@@ -673,7 +674,7 @@ function checkValue(field: FormField, value: unknown, scope: Scope, lang: Lang, 
     }
     case 'file': {
       if (!Array.isArray(value)) return `${label}: attach a file.`;
-      if (v.maxFiles && value.length > v.maxFiles) return `${label}: attach up to ${v.maxFiles} files.`;
+      if (v.maxFiles && value.length > v.maxFiles) return `${label}: attach up to ${count(v.maxFiles, 'file')}.`;
       return null;
     }
     case 'lookup': {

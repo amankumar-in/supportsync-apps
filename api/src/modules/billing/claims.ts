@@ -1,5 +1,6 @@
 // Claims: built from ready charges, checked, approved by a person, batched into a file and sent.
 // What was approved is frozen; a correction is always a new linked claim, never an edit of a sent one.
+import { count } from '../../lib/words.js';
 import { isMedicareB, practitionerEnrollment } from './medicare.js';
 import { codeInForce, primeCodeSets } from './code-sets.js';
 import { markRouteUsed, requireRoute } from './route-register.js';
@@ -233,13 +234,13 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
   const [contract, payer, lines] = await Promise.all([raw(ctx, 'payer_contract', claim.contract_id), raw(ctx, 'payer', claim.payer_id), loadClaimLines(ctx, claim)]);
   const settings = billingSettings(ctx);
   const isVoid = claim.frequency === '8';
-  const lineWarnings: Array<{ line: string; message: string }> = [];
+  const lineWarnings: Array<{ line: string; message: string; staff_user_id?: string }> = [];
   const heldLines: string[] = [];
   if (!isVoid && !claim.primary_claim_id) {
     for (const l of lines) {
       const findings = ((l.check_results?.findings ?? []) as Row[]);
       if (findings.some((x) => x.level === 'hold' || x.level === 'refuse')) heldLines.push(String(l.number));
-      for (const x of findings) if (x.level === 'warning' && !['terms_not_confirmed', 'filing_due_soon', 'late_filing_reduction', 'no_filing_rule'].includes(x.code)) lineWarnings.push({ line: String(l.number), message: String(x.message) });
+      for (const x of findings) if (x.level === 'warning' && !['terms_not_confirmed', 'filing_due_soon', 'late_filing_reduction', 'no_filing_rule'].includes(x.code)) lineWarnings.push({ line: String(l.number), message: String(x.message), ...(l.rendering_user_id && /^(staff_|provider_)/.test(String(x.code)) ? { staff_user_id: String(l.rendering_user_id) } : {}) });
     }
   }
   const sent = SENT.includes(String(claim.status)) || isVoid || claim.frequency === '7';
@@ -388,7 +389,7 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   const settings = billingSettings(ctx);
   const ids = [...new Set(input.claimIds)];
   if (!ids.length) throw badRequest('Choose at least one claim.');
-  if (ids.length > settings.claimsPerBatch) throw badRequest(`A batch holds at most ${settings.claimsPerBatch} claims.`);
+  if (ids.length > settings.claimsPerBatch) throw badRequest(`A batch holds at most ${count(settings.claimsPerBatch, 'claim')}.`);
   const claims: RecordRow[] = [];
   for (const id of ids) claims.push(await get(ctx, 'claim', id));
   // Production only when the agency sends production files and this payer's route is not in test mode (BILL-121).
@@ -516,7 +517,7 @@ export async function transmitBatch(ctx: Ctx, batchId: string, input: { referenc
     status: failed ? (anySent ? (usage === 'T' ? 'test_sent' : 'transmitted') : 'failed') : usage === 'T' ? 'test_sent' : 'transmitted', error: failed ? failed.slice(0, 5000) : null, transport_reference: lastReference,
     ...(anySent ? { sent_at: now().toISOString(), sent_by: ctx.user.id } : {}),
   });
-  await logBilling(ctx, `Batch ${batch.number}: ${results.filter((r) => r.ok).length} of ${results.length} files sent by ${transport.label}`, 'billing_batch', batchId);
+  await logBilling(ctx, `Batch ${batch.number}: ${results.filter((r) => r.ok).length} of ${count(results.length, 'file')} sent by ${transport.label}`, 'billing_batch', batchId);
   return { batch: saved, results };
 }
 

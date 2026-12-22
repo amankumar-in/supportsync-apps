@@ -1,6 +1,6 @@
 // Setup → Workflows. The library of ready-made workflows, the agency's own workflows, and the editor for each one.
 import { CopyOutlined, DownOutlined, ExportOutlined, ImportOutlined, InboxOutlined, PlusOutlined, RocketOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Col, Dropdown, Empty, Form, Input, Modal, Result, Row, Select, Skeleton, Space, Statistic, Switch, Table, Tabs, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Col, Dropdown, Empty, Form, Input, Modal, Result, Row, Select, Skeleton, Space, Statistic, Switch, Tabs, Tag, Typography, Upload } from 'antd';
 import { lazy, Suspense, useState } from 'react';
 import { Link, Route, Routes, useNavigate } from 'react-router';
 import { api } from '../../../lib/api';
@@ -9,6 +9,7 @@ import { useMeta } from '../../../lib/meta';
 import { LookupInput } from '../../../platform/FieldInput';
 import type { DefinitionRow, TemplateSummary, WorkflowBody } from '../types';
 import { downloadJson, errorText, useDefinitions, useRefreshWorkflows, useTemplates, type Detail } from './model';
+import { DataTable } from '../../../platform/DataTable';
 
 const DefinitionEditor = lazy(() => import('./DefinitionEditor').then((m) => ({ default: m.DefinitionEditor })));
 
@@ -54,7 +55,7 @@ function InstallDialog({ template, onClose }: { template: TemplateSummary | null
   return (
     <Modal open title={`Install “${template.name}”`} okText="Install" onOk={() => void install()} confirmLoading={busy} onCancel={() => onClose()} destroyOnHidden>
       {template.unconfirmedSteps + template.unconfirmedClocks > 0 && (
-        <Alert type="warning" showIcon className="ss-gap-bottom" title={`${template.unconfirmedSteps} steps and ${template.unconfirmedClocks} deadlines are not confirmed with the plan`} description="Unconfirmed deadlines never become due dates." />
+        <Alert type="warning" showIcon className="ss-gap-bottom" title={`${template.unconfirmedSteps} ${template.unconfirmedSteps === 1 ? 'step' : 'steps'} and ${template.unconfirmedClocks} ${template.unconfirmedClocks === 1 ? 'deadline is' : 'deadlines are'} not confirmed with the plan`} description="Unconfirmed deadlines never become due dates." />
       )}
       <Form form={form} layout="vertical" initialValues={{ name: template.name, publish: template.status === 'full', autoStart: true, startExisting: false }}>
         <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }, { min: 2, max: 120 }]}><Input /></Form.Item>
@@ -165,7 +166,7 @@ function NewDefinitionDialog({ state, onClose }: { state: NewDialogState | null;
   return (
     <Modal open title={title} okText={mode === 'clone' ? 'Clone' : mode === 'import' ? 'Import' : 'Create'} onOk={() => void create()} confirmLoading={busy} onCancel={() => onClose()} destroyOnHidden>
       {mode === 'clone' && <Alert type="info" showIcon className="ss-gap-bottom" title="Cloned deadlines start as Not confirmed. Confirm each against the new plan’s documents." />}
-      {mode === 'import' && file && <Alert type="info" showIcon className="ss-gap-bottom" title={`${file.body.steps.length} steps in ${file.body.phases.length} phases`} />}
+      {mode === 'import' && file && <Alert type="info" showIcon className="ss-gap-bottom" title={`${file.body.steps.length} ${file.body.steps.length === 1 ? 'step' : 'steps'} in ${file.body.phases.length} ${file.body.phases.length === 1 ? 'phase' : 'phases'}`} />}
       <Form form={form} layout="vertical" initialValues={{ name: mode === 'clone' ? `${source?.name} (clone)` : file?.name ?? '', subjectObject: source?.subject_object ?? file?.subjectObject ?? 'episode', description: source?.description ?? file?.description ?? '', autoStart: mode === 'blank', keepConfirmed: false }}>
         <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }, { min: 2, max: 120 }]}><Input autoFocus /></Form.Item>
         <Form.Item name="subjectObject" label="Record type" rules={[{ required: true, message: 'Record type is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={objects} disabled={mode === 'clone'} /></Form.Item>
@@ -227,7 +228,7 @@ function DefinitionsList() {
         <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => pickFile(file)}><Button icon={<ImportOutlined />}>Import</Button></Upload>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog({ mode: 'blank' })}>New workflow</Button>
       </div>
-      <Table<DefinitionRow>
+      <DataTable<DefinitionRow> opens={{ to: (row) => `/setup/workflows/${row.id}` }}
         rowKey="id" dataSource={rows} pagination={false} scroll={{ x: 1000 }} className="wfb-table"
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No workflows"><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog({ mode: 'blank' })}>New workflow</Button></Empty> }}
         columns={[

@@ -2,7 +2,7 @@
 // (online booking requests and time off) and report release requests.
 import { ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Badge, Button, Drawer, Empty, Grid, Result, Skeleton, Space, Table, Tabs, Tooltip, Typography } from 'antd';
+import { Alert, App, Badge, Button, Drawer, Empty, Grid, Result, Skeleton, Space, Tabs, Tooltip, Typography } from 'antd';
 import { lazy, Suspense, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
@@ -12,6 +12,10 @@ import { recordPath } from '../../../platform/FieldValue';
 import { Facts } from '../runtime/common';
 import type { ApprovalRequest } from '../types';
 import { ApprovalChain, currentStep, DecisionModal, iCanDecide, RequestStatusTag, SIGNATURE_NOTE, useApprovalsRefresh } from './common';
+import { DataTable, useRowOpens, type RowOpens } from '../../../platform/DataTable';
+
+/** A request opens in the details panel, as a table row and as a phone card. */
+const requestOpens = (set: (p: Record<string, string | undefined>) => void): RowOpens<ApprovalRequest> => ({ run: (r) => set({ request: r.id }) });
 
 type Scope = 'to_me' | 'mine' | 'all';
 type Tab = 'to_me' | 'mine' | 'history' | 'scheduling' | 'releases';
@@ -59,6 +63,7 @@ export function ApprovalsInbox() {
   const { message, modal } = App.useApp();
   const refresh = useApprovalsRefresh();
   const screens = Grid.useBreakpoint();
+  const cardOpens = useRowOpens<ApprovalRequest>();
   const [urlParams, setUrlParams] = useSearchParams();
   const admin = can('setup.customize');
   const allowed: Tab[] = ['to_me', 'mine', 'history', ...(can('calendar_event.view') ? ['scheduling' as const] : []), ...(can('reports.view') ? ['releases' as const] : [])];
@@ -98,7 +103,7 @@ export function ApprovalsInbox() {
   const body = query.isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : query.error ? (
     <Empty description={query.error instanceof Error ? query.error.message : 'Could not load approvals.'}><Button onClick={() => void query.refetch()}>Retry</Button></Empty>
   ) : rows.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} /> : screens.md ? (
-    <Table<ApprovalRequest>
+    <DataTable<ApprovalRequest> opens={requestOpens(set)}
       rowKey="id" dataSource={rows} scroll={{ x: 'max-content' }} pagination={{ pageSize: 25, hideOnSinglePage: true }}
       columns={[
         { title: 'Record', key: 'record', width: 200, render: (_, r) => <><Link to={recordPath(r.object, r.record_id)}>{r.record_label ?? 'Open record'}</Link><div><Typography.Text type="secondary">{getObject(r.object)?.label ?? r.object}</Typography.Text></div></> },
@@ -111,7 +116,7 @@ export function ApprovalsInbox() {
   ) : (
     <div className="wf-step-cards">
       {rows.map((r) => (
-        <article key={r.id} className="wf-step-card">
+        <article key={r.id} {...cardOpens(r, requestOpens(set))} className="wf-step-card ss-opens">
           <div className="wf-step-card-meta"><RequestStatusTag status={r.status} /><Typography.Text type="secondary">{fromNow(r.submitted_at)}</Typography.Text></div>
           <Typography.Text strong>{r.process_name}</Typography.Text>
           <dl className="wf-step-facts">

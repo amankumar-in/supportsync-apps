@@ -1,6 +1,6 @@
 // Claims: every claim by where it is in its life, with search, filters, bulk check, approve and batch, and export.
 import { CheckOutlined, CheckSquareOutlined, DownloadOutlined, PrinterOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined, SendOutlined, TagsOutlined, RedoOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Select, Space, Switch, Table, Tabs, Typography } from 'antd';
+import { Alert, App, Badge, Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Select, Space, Switch, Tabs, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -14,6 +14,7 @@ import { billingPost, listAll, useAll, useBillingRefresh, useQueue, useSettings 
 import { AgeTag, BillingPage, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, FilterFold, NothingHere, paths, saveCsv, usePhone, usePickLabel } from './shared';
 import type { Batch, Claim } from './types';
 import { RebillModal } from './Rebill';
+import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
 type Show = 'draft' | 'approved' | 'submitted' | 'rejected' | 'no_response' | 'adjudicated' | 'balance' | 'closed' | 'all';
 const SHOWS: Show[] = ['draft', 'approved', 'submitted', 'rejected', 'no_response', 'adjudicated', 'balance', 'closed', 'all'];
@@ -41,6 +42,9 @@ function presetFilters(show: Show, noResponseDays: number): Filter[] {
 }
 
 export function ClaimsPage() {
+  const opens: RowOpens<Claim> = { to: (r) => paths.claim(r.id) };
+  const rowOpens = useRowOpens<Claim>();
+  const card = (r: Claim, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
   const { can, meta, picklist } = useMeta();
   const { message } = App.useApp();
   const navigate = useNavigate();
@@ -117,7 +121,7 @@ export function ClaimsPage() {
     try {
       let clean = 0;
       for (const c of claims) { const r = await billingPost<{ result: { passed: boolean } }>(`/claims/${c.id}/scrub`); if (r.result.passed) clean += 1; }
-      message.success(`${count(claims.length, 'claim')} scrubbed · ${clean} passed · ${claims.length - clean} need fixes`);
+      message.success(`${count(claims.length, 'claim')} scrubbed · ${clean} passed · ${claims.length - clean} ${claims.length - clean === 1 ? 'needs' : 'need'} fixes`);
       refresh();
     } catch (e) { message.error(errorText(e)); }
     finally { setBusy(null); }
@@ -219,7 +223,7 @@ export function ClaimsPage() {
           tab('approved', 'Approved', countOf('approved')),
           tab('submitted', 'Submitted', (countOf('submitted') ?? 0) + (countOf('accepted') ?? 0) || undefined),
           tab('rejected', 'Rejected', countOf('rejected'), 'var(--ant-color-error)'),
-          tab('no_response', `No response (${noResponseDays} days)`, noResponse.data?.total, 'var(--ant-color-warning)'),
+          tab('no_response', `No response (${count(noResponseDays, 'day')})`, noResponse.data?.total, 'var(--ant-color-warning)'),
           tab('balance', 'Open balance', withBalance.data?.total),
           tab('all', 'All'),
         ]}
@@ -272,7 +276,7 @@ export function ClaimsPage() {
         <div className="bl-card-list">
           {!list.isLoading && !rows.length && <NothingHere text={filtered ? 'No matching claims' : EMPTY[show]} />}
           {rows.map((r) => (
-            <div key={r.id} className={`bl-card-item${selected.includes(r.id) ? ' bl-card-chosen' : ''}`}>
+            <div key={r.id} {...card(r, `bl-card-item${selected.includes(r.id) ? ' bl-card-chosen' : ''}`)}>
               <div className="bl-card-item-head">
                 <Checkbox checked={selected.includes(r.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, r.id] : s.filter((x) => x !== r.id)))} aria-label={`Select claim ${r.number}`} />
                 <Link to={paths.claim(r.id)} className="ss-row-link bl-grow">{r.number}</Link>
@@ -287,10 +291,9 @@ export function ClaimsPage() {
           {(list.data?.total ?? 0) > pageSize && <Space><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button disabled={page * pageSize >= (list.data?.total ?? 0)} onClick={() => setPage(page + 1)}>Next</Button></Space>}
         </div>
       ) : (
-        <Table
+        <DataTable opens={opens}
           className="bl-table" size="middle" rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }}
           rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]) }}
-          onRow={(r) => ({ onDoubleClick: () => navigate(paths.claim(r.id)) })}
           locale={{ emptyText: <NothingHere text={filtered ? 'No matching claims' : EMPTY[show]}>{show === 'draft' && !filtered && <Link to={`${paths.charges}?show=ready`}><Button type="primary">View ready charges</Button></Link>}</NothingHere> }}
           pagination={{ current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], onChange: (p, size) => { setPage(p); setPageSize(size); }, showTotal: (total) => count(total, 'claim') }}
         />

@@ -119,7 +119,7 @@ function FollowUpDialog({ referral, onClose }: { referral: RecordRow | null; onC
     <Modal title="Log follow-up" open onCancel={onClose} okText="Save follow-up" okButtonProps={{ loading: saving }} onOk={() => void save()} destroyOnHidden>
       <Form layout="vertical">
         <Form.Item label="Comments" required htmlFor="clc-fu-note"><Input.TextArea id="clc-fu-note" autoFocus rows={3} maxLength={4000} value={note} onChange={(e) => { setNote(e.target.value); setError(null); }} /></Form.Item>
-        <Form.Item label="Next follow-up" htmlFor="clc-fu-next" extra={days ? `Default: ${days} days from today` : undefined}><span className="clc-date"><DateInput id="clc-fu-next" value={nextDate ?? undefined} onChange={setNextDate} /></span></Form.Item>
+        <Form.Item label="Next follow-up" htmlFor="clc-fu-next" extra={days ? `Default: ${days} ${days === 1 ? 'day' : 'days'} from today` : undefined}><span className="clc-date"><DateInput id="clc-fu-next" value={nextDate ?? undefined} onChange={setNextDate} /></span></Form.Item>
       </Form>
       {error && <Alert type="error" showIcon title={error} />}
     </Modal>

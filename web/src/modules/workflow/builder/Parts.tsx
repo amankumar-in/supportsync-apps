@@ -1,12 +1,13 @@
 // Tabs of the workflow editor that are lists: every step, the named deadlines, who does what (responsibilities
 // and lanes), where a case starts, and the problems to fix.
 import { ArrowDownOutlined, ArrowUpOutlined, CheckCircleFilled, DeleteOutlined, EditOutlined, PlusOutlined, SearchOutlined, WarningFilled } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Col, Empty, Form, Input, List, Modal, Row, Select, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Col, Empty, Form, Input, List, Modal, Row, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { ConditionEditor, describeConditions } from '../shared/ConditionEditor';
 import { SOURCE_LABELS, type ClockDef, type Lane, type Resolver, type Responsibility, type StepDef } from '../types';
 import { KIND_WORDS, LABELS, LANE_TYPE_WORDS, makeKey, ruleWords, useEditor } from './model';
 import { NotConfirmedTag, RuleFields, SourceTag } from './StepPanel';
+import { DataTable } from '../../../platform/DataTable';
 
 // ---------- Steps ----------
 
@@ -40,9 +41,8 @@ export function StepsTable() {
         <Typography.Text type="secondary">{rows.length} of {body.steps.length}</Typography.Text>
         {!readOnly && <Button type="primary" icon={<PlusOutlined />} onClick={() => editor.newStep({ phase: phase ?? body.phases[0]?.key ?? '' })}>Add step</Button>}
       </div>
-      <Table<StepDef>
+      <DataTable<StepDef> opens={{ run: (row) => editor.openStep(row.key) }}
         rowKey="key" size="middle" dataSource={rows} scroll={{ x: 'max-content' }} className="wfb-table" pagination={{ pageSize: 25, showSizeChanger: true, hideOnSinglePage: true, showTotal: (total, range) => `${range[0]}–${range[1]} of ${total}` }}
-        onRow={(row) => ({ onDoubleClick: () => editor.openStep(row.key) })}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No steps" /> }}
         columns={[
           { title: 'Step', dataIndex: 'title', width: 340, render: (title: string, row) => <Button type="link" className="wfb-link-cell" onClick={() => editor.openStep(row.key)}>{title}</Button> },
@@ -128,13 +128,13 @@ export function ClocksEditor() {
   };
   return (
     <>
-      {unconfirmed > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${unconfirmed} of ${body.clocks.length} deadlines are not confirmed`} description="Unconfirmed deadlines show as “Not confirmed” and never become due dates." />}
+      {unconfirmed > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${unconfirmed} of ${body.clocks.length} ${body.clocks.length === 1 ? 'deadline is' : 'deadlines are'} not confirmed`} description="Unconfirmed deadlines show as “Not confirmed” and never become due dates." />}
       <div className="wfb-bar">
         <Input allowClear prefix={<SearchOutlined />} className="ss-list-search" placeholder="Search deadlines" aria-label="Search deadlines" value={search} onChange={(e) => setSearch(e.target.value)} />
         <span className="ss-toolbar-spacer" />
         {!readOnly && <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ creating: true, clock: { key: '', name: '', amount: 30, unit: 'calendar_days', direction: 'after', anchor: { type: 'workflow_started' }, label: 'AGENCY', text: '', confirmed: true, party: 'agency' } })}>New deadline</Button>}
       </div>
-      <Table<ClockDef>
+      <DataTable<ClockDef> opens={{ run: (row) => setEditing({ clock: row, creating: false }) }}
         rowKey="key" size="middle" dataSource={rows} scroll={{ x: 'max-content' }} className="wfb-table" pagination={{ pageSize: 25, hideOnSinglePage: true }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No deadlines" /> }}
         columns={[

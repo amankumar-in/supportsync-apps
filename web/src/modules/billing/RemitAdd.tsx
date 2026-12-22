@@ -1,6 +1,6 @@
 // Add a remittance three ways: upload the payer's file, paste its text, or type in a paper remittance.
 import { CheckCircleFilled, FileTextOutlined, InboxOutlined } from '@ant-design/icons';
-import { Alert, Button, Descriptions, Drawer, Input, Radio, Result, Segmented, Table, Tag, Typography, Upload } from 'antd';
+import { Alert, Button, Descriptions, Drawer, Input, Radio, Result, Segmented, Tag, Typography, Upload } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
@@ -10,6 +10,7 @@ import { RemitManual } from './RemitManual';
 import { KIND_WORDS, METHODS, sum, type ParsedRemit } from './remitShared';
 import { Money, count, errorText, paths, readFileText, usePhone } from './shared';
 import type { EdiImportResult } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 type Mode = 'file' | 'paste' | 'hand';
 
@@ -30,7 +31,7 @@ function Preview({ remit }: { remit: ParsedRemit }) {
       />
       {!remit.balanced && <Alert type="warning" showIcon className="ss-gap-top" title="Out of balance" description="Nothing is posted until a person reviews it." />}
       {remit.issues.map((issue) => <Alert key={issue} type="warning" showIcon className="ss-gap-top" title={issue} />)}
-      <Table
+      <DataTable opens={null}
         className="ss-gap-top" size="small" rowKey={(c) => `${c.patientControlNumber}-${c.payerClaimNumber}`} pagination={false} scroll={{ x: 'max-content' }} dataSource={remit.claims}
         columns={[
           { title: 'Claim', render: (_, c) => <span className="bl-code">{c.patientControlNumber || '—'}</span> },
@@ -101,7 +102,7 @@ function FromFile({ mode, onDone }: { mode: 'file' | 'paste'; onDone: () => void
               <div className="bl-card-item-head"><Link to={paths.remittance(r.remittanceId)} className="ss-row-link" onClick={onDone}>{r.number}</Link><Money value={r.payment.amount} strong /></div>
               <span>{r.message}</span>
               <span className="bl-hint">
-                {[r.posted ? `${count(r.posted, 'line')} posted` : 'None posted', r.unmatched ? `${count(r.unmatched, 'line')} unmatched` : '', r.denials ? `${count(r.denials, 'denial')} sent to follow-up` : '', r.underpayments ? `${count(r.underpayments, 'underpayment')} sent to follow-up` : '', !r.balanced ? 'Out of balance' : ''].filter(Boolean).join(' · ')}
+                {[r.posted ? `${count(r.posted, 'line')} posted` : 'None posted', r.unmatched ? `${count(r.unmatched, 'line')} unmatched` : '', r.denials ? `${count(r.denials, 'denial')} sent to Denials and follow-up` : '', r.underpayments ? `${count(r.underpayments, 'underpayment')} sent to Denials and follow-up` : '', !r.balanced ? 'Out of balance' : ''].filter(Boolean).join(' · ')}
               </span>
               <Link to={paths.remittance(r.remittanceId)} onClick={onDone}>{r.posted && !r.unmatched ? 'Open' : 'Review and post'}</Link>
             </div>

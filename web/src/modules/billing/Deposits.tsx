@@ -2,7 +2,7 @@
 // Import the bank's file (CSV); matches by trace number are made at once, then a unique amount within five days;
 // the rest wait here for a person to choose the remittance, or to mark them as not a payer payment.
 import { CloudUploadOutlined, PlusOutlined, UndoOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Segmented, Select, Space, Table, Typography, Upload } from 'antd';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Segmented, Select, Space, Typography, Upload } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
@@ -13,6 +13,7 @@ import { DateInput } from '../../platform/FieldInput';
 import { billingPost, useAll, useBillingRefresh } from './data';
 import { count, errorText, label, LoadError, Money, NothingHere, paths, PickTag, readFileText, today, usePhone } from './shared';
 import type { Remittance } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 type Show = 'unmatched' | 'matched' | 'all';
 
@@ -40,12 +41,12 @@ export function DepositsTab() {
         {canPost && <Space wrap><Button icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add deposit</Button><Button type="primary" icon={<CloudUploadOutlined />} onClick={() => setImporting(true)}>Import bank file</Button></Space>}
       </div>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} /> : (
-        <Table
+        <DataTable opens={{ to: (r) => paths.record('bank_deposit', r.id) }}
           className="bl-table" size="middle" rowKey="id" loading={list.isLoading} dataSource={rows} scroll={{ x: 'max-content' }}
           locale={{ emptyText: <NothingHere text={show === 'unmatched' ? 'No unmatched deposits' : 'No bank deposits'} /> }}
           pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'deposit') }}
           columns={[
-            { title: 'Deposit date', key: 'd', render: (_, r) => <span className="bl-nowrap">{formatDate(r.deposit_date)}</span> },
+            { title: 'Deposit date', key: 'd', render: (_, r) => <Link to={paths.record('bank_deposit', r.id)} className="ss-row-link bl-nowrap">{formatDate(r.deposit_date)}</Link> },
             { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
             ...(phone ? [] : [{ title: 'Description', key: 'desc', render: (_: unknown, r: RecordRow) => <span className="bl-wrap">{String(r.description ?? '')}</span> }, { title: 'Reference', key: 'ref', render: (_: unknown, r: RecordRow) => (r.reference ? <span className="bl-code">{String(r.reference)}</span> : '—') }]),
             { title: 'Status', key: 's', render: (_, r) => <PickTag list="bank_deposit_status" value={r.status} /> },

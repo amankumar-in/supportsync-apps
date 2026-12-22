@@ -4,6 +4,7 @@
 // Better Auth keeps extending a session while requests arrive, and the web app polls in the
 // background, so its own expiry is not enough. "Use" is the person's last keystroke, click or touch,
 // which the web app sends in the x-activity-at header; requests without it (other clients) count as use.
+import { count } from '../lib/words.js';
 import { query } from '../db/client.js';
 import { clockStatus, now } from '../lib/clock.js';
 import { registerDdl } from '../platform/ddl.js';
@@ -25,13 +26,13 @@ export async function checkSession(session: { id: string; createdAt: Date | stri
   const created = fromServerClock(session.createdAt);
   if (at.getTime() - created.getTime() > limits.maxHours * 3_600_000) {
     await endSession(session.id);
-    return { ok: false, code: 'session_expired', message: `For privacy you were signed out ${limits.maxHours} hours after signing in. Please sign in again.` };
+    return { ok: false, code: 'session_expired', message: `For privacy you were signed out ${count(limits.maxHours, 'hour')} after signing in. Please sign in again.` };
   }
   const [row] = await query<{ last_active_at: Date }>(`select last_active_at from session_activity where session_id = $1`, [session.id]);
   const last = row ? new Date(row.last_active_at) : created;
   if (at.getTime() - last.getTime() > limits.idleMinutes * 60_000) {
     await endSession(session.id);
-    return { ok: false, code: 'session_idle', message: `For privacy you were signed out after ${limits.idleMinutes} minutes without activity. Please sign in again.` };
+    return { ok: false, code: 'session_idle', message: `For privacy you were signed out after ${count(limits.idleMinutes, 'minute')} without activity. Please sign in again.` };
   }
   const raw = Array.isArray(activityHeader) ? activityHeader[0] : activityHeader;
   const reported = raw ? new Date(raw) : at;

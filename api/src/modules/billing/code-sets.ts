@@ -3,6 +3,7 @@
 // with the date it takes effect; loading a new one never changes an earlier one, so a payment posted last year still
 // reads with the wording in force then. The lists built into the product are the starting edition. A code set that
 // needs a license (CPT) is loaded only after the license is recorded.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -162,7 +163,7 @@ export async function loadEdition(ctx: Ctx, input: EditionInput, options: { prev
   }
   await primeCodeSets(ctx.agency.id, true);
   const { audit } = await import('../../platform/audit.js');
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'create', object: 'code_set_edition', recordId: made!.id, recordLabel: `${set.label}: ${edition}`, summary: `Loaded ${rows.length} codes, in effect from ${input.effectiveFrom}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'create', object: 'code_set_edition', recordId: made!.id, recordLabel: `${set.label}: ${edition}`, summary: `Loaded ${count(rows.length, 'code')}, in effect from ${input.effectiveFrom}`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { loaded: true, id: made!.id, ...summary };
 }
 

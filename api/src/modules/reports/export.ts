@@ -1,5 +1,6 @@
 // Turns a report result into files: CSV, Excel (xlsx) and PDF. A "report pack" is several reports
 // in one PDF behind a cover page.
+import { count } from '../../lib/words.js';
 import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import type { ResolvedObject } from '../../platform/engine.js';
@@ -251,8 +252,8 @@ function drawTable(doc: PDFKit.PDFDocument, table: FlatTable, maxRows = 2000): v
   drawRow(table.header, 'head');
   for (const row of table.rows.slice(0, maxRows)) drawRow(row.cells, row.kind);
   doc.font('Helvetica');
-  if (table.rows.length > maxRows) doc.moveDown(0.5).fontSize(8).fillColor(COLORS.muted).text(`Showing the first ${maxRows.toLocaleString('en-US')} of ${table.rows.length.toLocaleString('en-US')} rows. Export to Excel for all rows.`);
-  if (table.header.length > columns) doc.moveDown(0.5).fontSize(8).fillColor(COLORS.muted).text(`This table has ${table.header.length} columns; the first ${columns} fit on the page. Export to Excel for all columns.`);
+  if (table.rows.length > maxRows) doc.moveDown(0.5).fontSize(8).fillColor(COLORS.muted).text(`Showing the first ${maxRows.toLocaleString('en-US')} of ${count(table.rows.length.toLocaleString('en-US'), 'row')}. Export to Excel for all rows.`);
+  if (table.header.length > columns) doc.moveDown(0.5).fontSize(8).fillColor(COLORS.muted).text(`This table has ${count(table.header.length, 'column')}; the first ${columns} fit on the page. Export to Excel for all columns.`);
 }
 
 function drawSection(doc: PDFKit.PDFDocument, section: PdfSection): void {

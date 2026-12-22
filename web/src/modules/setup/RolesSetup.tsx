@@ -1,16 +1,18 @@
 import { CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Col, Collapse, Empty, Form, Input, List, Radio, Row, Space, Table, Tag, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Col, Collapse, Empty, Form, Input, List, Radio, Row, Space, Tag, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { GROUPS } from '../../shell/nav';
+import { DataTable, useRowOpens } from '../../platform/DataTable';
 
 interface Role { id: string; key: string; name: string; description: string | null; permissions: string[]; record_access: 'own' | 'team' | 'all'; system: boolean; people: number }
 interface Catalog { actions: string[]; objects: Array<{ key: string; label: string; group: string }>; special: Array<{ key: string; group: string; label: string }>; recordAccess: Array<{ key: string; label: string; description: string }> }
 const ACTION_LABEL: Record<string, string> = { view: 'View', create: 'Create', edit: 'Edit', delete: 'Delete' };
 
 export function RolesSetup() {
+  const rowOpens = useRowOpens<Role>();
   const { message, modal } = App.useApp();
   const { refresh } = useMeta();
   const client = useQueryClient();
@@ -66,7 +68,7 @@ export function RolesSetup() {
           <List
             size="small" dataSource={roles.data?.roles ?? []}
             renderItem={(role) => (
-              <List.Item className={role.id === selectedId ? 'ss-notice ss-notice-unread' : 'ss-notice'} onClick={() => { setCreating(false); setSelectedId(role.id); }}>
+              <List.Item {...rowOpens(role, { run: (r) => { setCreating(false); setSelectedId(r.id); } })} className={role.id === selectedId ? 'ss-opens ss-notice-unread' : 'ss-opens'}>
                 <List.Item.Meta title={role.name} description={`${role.people} ${role.people === 1 ? 'person' : 'people'}${role.system ? '' : ' · custom'}`} />
               </List.Item>
             )}
@@ -98,7 +100,7 @@ export function RolesSetup() {
                     label: <Space>{group.label}<Tag>{on === 0 ? 'No access' : on === all.length ? 'Full access' : 'Partial access'}</Tag></Space>,
                     extra: <Space onClick={(e) => e.stopPropagation()}><Button size="small" type="link" onClick={() => toggle(all, true)}>All</Button><Button size="small" type="link" onClick={() => toggle(all, false)}>None</Button></Space>,
                     children: (
-                      <Table size="small" className="ss-perm-grid" pagination={false} rowKey="key" dataSource={group.objects} scroll={{ x: 'max-content' }}
+                      <DataTable opens={null} size="small" className="ss-perm-grid" pagination={false} rowKey="key" dataSource={group.objects} scroll={{ x: 'max-content' }}
                         columns={[
                           { title: 'Record type', dataIndex: 'label' },
                           ...catalog.data!.actions.map((action) => ({ title: ACTION_LABEL[action] ?? action, key: action, width: 90, align: 'center' as const, render: (_: unknown, row: { key: string; label: string }) => <Checkbox aria-label={`${ACTION_LABEL[action]} ${row.label}`} checked={draft.permissions.has(`${row.key}.${action}`)} onChange={(e) => toggle([`${row.key}.${action}`], e.target.checked)} /> })),

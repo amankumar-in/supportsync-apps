@@ -49,7 +49,7 @@ export function TransitionDrawer({ id, onClose, onFollowUp }: { id: string | nul
             <Alert
               type={g.acknowledgment.late ? 'error' : 'info'} showIcon
               title={g.acknowledgment.late ? 'Acknowledgment overdue' : 'Pending acknowledgment'}
-              description={`${g.acknowledgment.due_at ? `Due ${formatDateTime(g.acknowledgment.due_at)}` : ''}${g.acknowledgment.escalated_at ? ` · Escalated ${formatDateTime(g.acknowledgment.escalated_at)}` : ` · Escalates after ${g.acknowledgment.hours} hours`}`}
+              description={`${g.acknowledgment.due_at ? `Due ${formatDateTime(g.acknowledgment.due_at)}` : ''}${g.acknowledgment.escalated_at ? ` · Escalated ${formatDateTime(g.acknowledgment.escalated_at)}` : ` · Escalates after ${g.acknowledgment.hours} ${g.acknowledgment.hours === 1 ? 'hour' : 'hours'}`}`}
               action={canEdit ? <Button size="small" loading={busy === 'ack'} onClick={() => void run('ack', () => cPost(`/transitions/${t.id}/acknowledge`), 'Acknowledged')}>Acknowledge</Button> : undefined}
             />
           )}

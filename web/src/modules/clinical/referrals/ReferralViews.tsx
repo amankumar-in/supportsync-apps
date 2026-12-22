@@ -1,19 +1,20 @@
 // The table and the board used by the referrals page and the member's referrals tab.
 import { DndContext, KeyboardSensor, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { ClockCircleOutlined, DownOutlined } from '@ant-design/icons';
-import { Badge, Button, Dropdown, Table, Tag, Tooltip } from 'antd';
+import { Badge, Button, Dropdown, Tag, Tooltip } from 'antd';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Blank, memberPath, PickTag, usePickLabel } from '../shared';
 import { LOOP_STATUSES, type LoopStatus, type RefRow } from './data';
+import { DataTable } from '../../../platform/DataTable';
 
 function AgeText({ row, staleDays }: { row: RefRow; staleDays?: number }) {
   if (!row.aging) return <span className="ss-empty">—</span>;
   return (
     <span className="ss-num">
       {row.aging.ageDays} {row.aging.ageDays === 1 ? 'day' : 'days'}
-      {row.aging.stale && <Tooltip title={`No update for ${row.aging.daysSinceUpdate} days${staleDays ? ` (limit ${staleDays})` : ''}`}><Tag color="orange" variant="outlined" className="clc-tag-gap">Stale</Tag></Tooltip>}
+      {row.aging.stale && <Tooltip title={`No update for ${row.aging.daysSinceUpdate} ${row.aging.daysSinceUpdate === 1 ? 'day' : 'days'}${staleDays ? ` (limit ${staleDays})` : ''}`}><Tag color="orange" variant="outlined" className="clc-tag-gap">Stale</Tag></Tooltip>}
     </span>
   );
 }
@@ -27,13 +28,12 @@ export function ReferralTable({ rows, loading, onOpen, showMember = true, staleD
   const label = usePickLabel();
   return (
     <div className="cl-table">
-      <Table<RefRow>
+      <DataTable<RefRow> opens={{ run: (row) => onOpen(row.id), to: (row) => `/o/referral_out/${row.id}` }}
         rowKey="id" size="middle" loading={loading} dataSource={rows} scroll={{ x: showMember ? 1080 : 900 }} pagination={rows.length > 25 ? { pageSize: 25, showSizeChanger: false } : false}
         locale={{ emptyText: <Blank>{empty}</Blank> }}
-        onRow={(row) => ({ onClick: () => onOpen(row.id), onKeyDown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(row.id); }, tabIndex: 0, className: 'clc-click-row' })}
         columns={[
-          { title: 'Service', key: 'number', width: 190, render: (_, r) => <span><strong>{label('referral_out_service', r.service)}</strong><div className="cl-muted cl-small">{r.number}{r.service_detail ? ` · ${r.service_detail}` : ''}</div></span> },
-          ...(showMember ? [{ title: 'Member', key: 'member', render: (_: unknown, r: RefRow) => <Link to={memberPath(r.member_id)} onClick={(e) => e.stopPropagation()}>{r.member_name || 'Open member'}</Link> }] : []),
+          { title: 'Service', key: 'number', width: 190, render: (_, r) => <span><Link className="ss-row-link" to={`/o/referral_out/${r.id}`} onClick={(e) => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); onOpen(r.id); } }}>{label('referral_out_service', r.service)}</Link><div className="cl-muted cl-small">{r.number}{r.service_detail ? ` · ${r.service_detail}` : ''}</div></span> },
+          ...(showMember ? [{ title: 'Member', key: 'member', render: (_: unknown, r: RefRow) => <Link to={memberPath(r.member_id)}>{r.member_name || 'Open member'}</Link> }] : []),
           { title: 'Organization', dataIndex: 'organization_name' },
           { title: 'Date sent', dataIndex: 'sent_on', width: 120, render: (v: string | null) => <span className="ss-num">{formatDate(v)}</span>, sorter: (a, b) => String(a.sent_on).localeCompare(String(b.sent_on)) },
           { title: 'Status', key: 'status', width: 190, render: (_, r) => <span><PickTag list="referral_loop_status" value={r.loop_status} />{r.outcome ? <PickTag list="referral_out_outcome" value={r.outcome} /> : null}{r.waiting_for_plan_decision && r.open ? <div className="cl-muted cl-small">Pending plan decision</div> : null}</span> },
@@ -58,7 +58,7 @@ function BoardCard({ row, canEdit, onOpen, onMove }: { row: RefRow; canEdit: boo
       <div>{row.member_name}</div>
       <div className="clc-ref-card-meta"><span>{row.organization_name}</span><span>{row.number}</span></div>
       <div className="clc-ref-card-meta">
-        {row.open ? <span>{row.aging ? `${row.aging.ageDays} days` : `Sent ${formatDate(row.sent_on)}`}</span> : <span>Closed {formatDate(row.closed_on)}</span>}
+        {row.open ? <span>{row.aging ? `${row.aging.ageDays} ${row.aging.ageDays === 1 ? 'day' : 'days'}` : `Sent ${formatDate(row.sent_on)}`}</span> : <span>Closed {formatDate(row.closed_on)}</span>}
         {row.open && row.follow_up_date && <span className={row.follow_up_overdue ? 'clc-late' : undefined}>Follow-up {formatDate(row.follow_up_date)}</span>}
       </div>
       {row.open && (row.aging?.stale || row.waiting_for_plan_decision) && <div>{row.aging?.stale && <Tag color="orange" variant="outlined">Stale</Tag>}{row.waiting_for_plan_decision && <Tag variant="outlined">Pending plan decision</Tag>}</div>}

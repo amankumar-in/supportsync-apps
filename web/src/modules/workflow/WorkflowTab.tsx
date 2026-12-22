@@ -1,7 +1,7 @@
 // The "Workflow" tab on a record (an episode or a referral): where the case is, what is due, who owns it and where each rule comes from.
 import { DownOutlined, PlayCircleOutlined, ReloadOutlined, SearchOutlined, StopOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Dropdown, Empty, Form, Grid, Input, Modal, Progress, Result, Segmented, Select, Skeleton, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Dropdown, Empty, Form, Grid, Input, Modal, Progress, Result, Segmented, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -11,6 +11,10 @@ import { amountText, DueCell, KIND_LABEL, NotConfirmedTag, PARTY_TEXT, SourceChi
 import { StepButtons, useStepActions, type StepActionsApi } from './runtime/StepActions';
 import { EventList, StepDrawer } from './runtime/StepDrawer';
 import type { DatedItem, DefinitionDetail, PhaseView, StepStatus, StepView, Timeline, WorkflowEvent } from './types';
+import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
+
+/** A step opens in the step drawer, as a table row and as a phone card. */
+const stepOpens = (open: (id: string) => void): RowOpens<StepView> => ({ run: (s) => open(s.id) });
 
 interface RecordWorkflows { workflows: Timeline[]; available: Array<{ definitionId: string; name: string }> }
 type View = 'now' | 'steps' | 'deadlines' | 'history' | 'about';
@@ -52,10 +56,12 @@ function StartWorkflow({ open, available, recordId, onClose }: { open: boolean; 
 }
 
 function StepCard({ step, timeline, actions, canEdit, onOpen, phaseTitle }: { step: StepView; timeline: Timeline; actions: StepActionsApi; canEdit: boolean; onOpen: (id: string) => void; phaseTitle?: string }) {
+  const rowOpens = useRowOpens<StepView>();
+  const row = rowOpens(step, stepOpens(onOpen));
   const notConfirmed = !step.confirmed || step.deadline?.display === 'not_confirmed';
   const decision = step.kind === 'decision';
   return (
-    <article className={`wf-step-card${step.overdue ? ' wf-step-card-overdue' : ''}${decision ? ' wf-step-card-decision' : ''}`}>
+    <article {...row} className={`wf-step-card${step.overdue ? ' wf-step-card-overdue' : ''}${decision ? ' wf-step-card-decision' : ''}${row.className ? ` ${row.className}` : ''}`}>
       <div className="wf-step-card-top">
         {decision && <span className="wf-question-mark" aria-hidden>?</span>}
         <div className="wf-step-card-main">
@@ -203,9 +209,9 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
   ];
 
   const stepTable = (
-    <Table<StepView>
+    <DataTable<StepView> opens={stepOpens(setOpenStep)}
       rowKey="id" size="small" dataSource={filtered} scroll={{ x: 'max-content' }}
-      pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false, showTotal: (total) => `${total} steps` }}
+      pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false, showTotal: (total) => `${total} ${total === 1 ? 'step' : 'steps'}` }}
       locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No steps" /> }}
       rowClassName={(s) => (s.status === 'not_started' ? 'wf-row-muted' : s.overdue ? 'wf-row-overdue' : '')}
       columns={[
@@ -243,7 +249,7 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
             {inst.status === 'cancelled' && <Tag color="error">Stopped</Tag>}
           </div>
           <Typography.Text type="secondary">
-            {currentPhase ? `Phase ${currentPhase.n} of ${timeline.phases.length}: ${currentPhase.title} · ` : ''}{doneCount} of {allSteps.length} steps done · Started {formatDate(inst.startedAt)}
+            {currentPhase ? `Phase ${currentPhase.n} of ${timeline.phases.length}: ${currentPhase.title} · ` : ''}{doneCount} of {allSteps.length} {allSteps.length === 1 ? 'step' : 'steps'} done · Started {formatDate(inst.startedAt)}
             {inst.memberId && object !== 'member' && <> <Link to={`/o/member/${inst.memberId}`}>Open member</Link></>}
           </Typography.Text>
         </div>
@@ -274,7 +280,7 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
             <Button size="small" type="link" onClick={() => setPhaseKey(null)}>All phases</Button>
           </div>
           {phase.summary && <Typography.Paragraph type="secondary" className="wf-phase-summary" ellipsis={{ rows: 2, expandable: 'collapsible' }}>{phase.summary}</Typography.Paragraph>}
-          <Typography.Text type="secondary">{phase.mode === 'ongoing' ? `${phase.counts.total} routine steps` : `${phase.counts.done} done · ${phase.counts.skipped} skipped · ${phase.counts.open} open${phase.counts.overdue ? ` · ${phase.counts.overdue} overdue` : ''} · ${phase.counts.total} total`}</Typography.Text>
+          <Typography.Text type="secondary">{phase.mode === 'ongoing' ? `${phase.counts.total} routine ${phase.counts.total === 1 ? 'step' : 'steps'}` : `${phase.counts.done} done · ${phase.counts.skipped} skipped · ${phase.counts.open} open${phase.counts.overdue ? ` · ${phase.counts.overdue} overdue` : ''} · ${phase.counts.total} total`}</Typography.Text>
         </div>
       )}
 
@@ -332,7 +338,7 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
       {view === 'deadlines' && (
         <div>
           {!timeline.holidayListSetUp && <Alert type="info" showIcon className="ss-gap-bottom" title="No holiday calendar" description="Business-day deadlines skip weekends only until holidays are added." />}
-          <Table
+          <DataTable opens={{ run: (c) => { const s = c.step ? allSteps.find((x) => x.key === c.step) : undefined; if (s) setOpenStep(s.id); }, when: (c) => Boolean(c.step && allSteps.some((x) => x.key === c.step)) }}
             rowKey="key" size="small" dataSource={timeline.clocks} pagination={false} scroll={{ x: 'max-content' }}
             locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No deadlines" /> }}
             columns={[

@@ -1,7 +1,7 @@
 // The rule builder: when (trigger), only if (conditions), then (actions), with a test against a real record,
 // versions and restore. Nothing takes effect until the rule is saved and turned on.
 import { CheckCircleFilled, CloseCircleFilled, CopyOutlined, DeleteOutlined, ExperimentOutlined, HistoryOutlined, MinusCircleOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Collapse, Drawer, Empty, Form, Grid, Input, InputNumber, Result, Segmented, Select, Skeleton, Space, Switch, Table, Tag, Timeline, Typography } from 'antd';
+import { Alert, App, Button, Collapse, Drawer, Empty, Form, Grid, Input, InputNumber, Result, Segmented, Select, Skeleton, Space, Switch, Tag, Timeline, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../../lib/api';
 import { formatDateTime } from '../../../lib/format';
@@ -13,6 +13,7 @@ import { cleanConditions, ConditionEditor, describeConditions } from '../shared/
 import { useBuilderOptions } from '../shared/options';
 import type { Rule, RuleBody, TestResult, Trigger } from '../types';
 import { ACTION_STATUS, CATEGORIES, triggerProblem, triggerSentence, useRefreshAutomation, useRule, weekdayOptions, type RuleVersion } from './data';
+import { DataTable } from '../../../platform/DataTable';
 
 export interface RuleDraft { name: string; description: string; object: string; category: Rule['category']; enabled: boolean; body: RuleBody }
 export const emptyDraft = (object = ''): RuleDraft => ({ name: '', description: '', object, category: 'automation', enabled: false, body: { trigger: { type: 'record_created' }, actions: [] } });
@@ -124,7 +125,7 @@ function TestPanel({ object, def, body, problem }: { object: string; def: Object
             description={<>{result.triggerNote ? <span>{result.triggerNote}. </span> : null}Test run. Nothing was changed.</>}
           />
           {result.conditions.length > 0 && (
-            <Table
+            <DataTable opens={null}
               size="small" className="ss-gap-top" rowKey={(_, index) => String(index)} pagination={false} dataSource={result.conditions} scroll={{ x: 'max-content' }}
               columns={[
                 { title: 'Condition', render: (_, c) => describeConditions(object, { match: 'all', conditions: [{ field: c.field, op: c.op as never, value: c.expected }] }) },
@@ -159,7 +160,7 @@ function Versions({ versions, current, onRestore, busy }: { versions: RuleVersio
   const { personName } = useMeta();
   if (!versions.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No versions" />;
   return (
-    <Table
+    <DataTable opens={null}
       size="small" rowKey="version" pagination={false} dataSource={versions}
       columns={[
         { title: 'Version', width: 120, render: (_, v) => <span>{v.version} {v.version === current && <Tag color="green" variant="filled">Current</Tag>}</span> },

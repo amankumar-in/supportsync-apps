@@ -19,7 +19,10 @@ export default tseslint.config(
       'react/forbid-component-props': ['error', { forbid: ['style'] }],
       // Loading a saved view or closing a drawer on navigation sets state from an effect on purpose.
       'react-hooks/set-state-in-effect': 'off',
+      // One table for the product, so every row opens its record the same way (src/platform/DataTable.tsx).
+      'no-restricted-imports': ['error', { paths: [{ name: 'antd', importNames: ['Table'], message: 'Use DataTable from src/platform/DataTable and say what a row opens (or null).' }] }],
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
   },
+  { files: ['src/platform/DataTable.tsx'], rules: { 'no-restricted-imports': 'off' } },
 );

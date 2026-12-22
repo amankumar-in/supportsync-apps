@@ -1,7 +1,7 @@
 // Consents and disclosures on the member chart: the ASCMI panel, the agency's checklist, the consent ledger,
 // recording, revoking and ending a consent, the "Can we share this?" check and the disclosure log.
 import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, Modal, Radio, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, Modal, Radio, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { formatDate, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -13,6 +13,7 @@ import { ConsentWizard } from './ConsentWizard';
 import { AB133_QUESTIONS, day, daysUntil, isAscmiType, PERMISSION_LABEL, useConsentPanel, type ConsentPanel, type ConsentRow } from './data';
 import { DisclosureLog, NewDisclosureDrawer, type DisclosurePreset } from './DisclosureLog';
 import { ShareCheckTool } from './ShareCheck';
+import { DataTable } from '../../../platform/DataTable';
 
 const later = (a: string | null, b: string | null) => (a && b ? (a > b ? a : b) : null);
 
@@ -263,10 +264,9 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
 
             <Card className="cl-card cl-card-flush cl-no-print" title={`Consent ledger (${panel.consents.length})`}>
               <div className="cl-table cl-table-plain">
-                <Table<ConsentRow>
+                <DataTable<ConsentRow> opens={{ run: (row) => setOpenId(row.id) }}
                   rowKey="id" size="small" dataSource={panel.consents} pagination={panel.consents.length > 15 ? { pageSize: 15 } : false} scroll={{ x: 980 }}
                   locale={{ emptyText: <Blank action={canCreate ? <Button type="primary" onClick={() => setWizard({ type: null })}>Record consent</Button> : undefined}>No consents</Blank> }}
-                  onRow={(row) => ({ onClick: () => setOpenId(row.id), onKeyDown: (e) => { if (e.key === 'Enter') setOpenId(row.id); }, tabIndex: 0, className: 'clc-click-row' })}
                   columns={[
                     { title: 'Consent', key: 'type', render: (_, c) => <span><strong>{label('consent_type', c.type)}</strong>{c.title ? <div className="cl-muted cl-small">{c.title}</div> : null}</span> },
                     { title: 'Form', key: 'form', render: (_, c) => (c.form_number ? <span>{c.form_number}<div className="cl-muted cl-small">{c.form_edition}</div></span> : <span className="ss-empty">—</span>) },

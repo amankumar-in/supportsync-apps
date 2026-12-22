@@ -2,7 +2,7 @@
 // and the unbilled charges it would affect. The person who asked cannot approve; they can withdraw.
 // Follows Waystar's and athenaOne's staged fee schedule and rule changes with approval (BILL-018, BILL-275, BILL-278).
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
-import { App, Button, Segmented, Space, Table } from 'antd';
+import { App, Button, Segmented, Space } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
@@ -11,7 +11,8 @@ import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { FieldValue, recordPath } from '../../platform/FieldValue';
 import { billingPost, useBillingRefresh } from './data';
-import { count, errorText, label, LoadError, NothingHere, PickTag, ReasonModal, type ReasonRequest } from './shared';
+import { count, errorText, label, LoadError, NothingHere, paths, PickTag, ReasonModal, type ReasonRequest } from './shared';
+import { DataTable } from '../../platform/DataTable';
 
 const dayBefore = (day: string) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const SKIP = new Set(['contract_id', 'change_source']);
@@ -57,13 +58,13 @@ export function SetupChanges() {
         <Segmented value={state} onChange={(v) => setState(v as 'pending' | 'all')} options={[{ value: 'pending', label: 'Pending approval' }, { value: 'all', label: 'All changes' }]} aria-label="Status" />
       </div>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} /> : (
-        <Table
+        <DataTable opens={{ to: (c) => paths.record('billing_change', String(c.id)) }}
           className="bl-table" size="middle" rowKey="id" loading={list.isLoading} dataSource={rows} pagination={false} scroll={{ x: 1080 }}
           locale={{ emptyText: <NothingHere text={state === 'pending' ? 'No pending changes' : 'No changes'} /> }}
           columns={[
             { title: 'Request', key: 'n', width: 280, render: (_, c) => (
               <span className="bl-stack-tight">
-                <strong>{String(c.summary ?? '')}</strong>
+                <Link to={paths.record('billing_change', String(c.id))} className="ss-row-link">{String(c.summary ?? '')}</Link>
                 <span>Effective {formatDate(c.effective_date)}</span>
                 <span className="bl-hint">{String(c.number)} · Requested by {label(c, 'requested_by')} · {formatDateTime(c.created_at)}</span>
               </span>

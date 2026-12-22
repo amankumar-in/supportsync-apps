@@ -1,11 +1,12 @@
 // Admin › Teams. Follows Google Admin groups and Salesforce public groups: each team with its lead and its people.
 // Who is on a team is set on the person's staff record, under Access.
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Card, Form, Input, Modal, Select, Space, Table, Typography } from 'antd';
+import { App, Button, Card, Form, Input, Modal, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
+import { DataTable } from '../../platform/DataTable';
 
 interface Team { id: string; name: string; lead_user_id: string | null }
 
@@ -38,7 +39,7 @@ export function TeamsSetup() {
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>Add team</Button>
       </header>
       <Card>
-        <Table<Team> rowKey="id" dataSource={meta.teams as Team[]} pagination={false} locale={{ emptyText: 'No teams' }} scroll={{ x: 'max-content' }}
+        <DataTable<Team> opens={{ run: (t) => setEditing(t) }} rowKey="id" dataSource={meta.teams as Team[]} pagination={false} locale={{ emptyText: 'No teams' }} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Team', dataIndex: 'name', sorter: (a, b) => a.name.localeCompare(b.name) },
             { title: 'Team lead', key: 'lead', render: (_, t) => (t.lead_user_id ? <Link to={`/workforce/staff/${t.lead_user_id}`}>{meta.people.find((p) => p.id === t.lead_user_id)?.name}</Link> : '') },

@@ -2,6 +2,7 @@
 // Supported: FREQ daily / weekly / monthly / yearly, INTERVAL, COUNT, UNTIL, BYDAY (with "2TU",
 // "-1FR"), BYMONTHDAY (negative counts from the end), BYMONTH, BYSETPOS, WKST.
 // Occurrences are worked out in local wall-clock time and then turned into instants.
+import { count } from '../../lib/words.js';
 import { addDays, dateOf, daysBetween, daysInMonth, fromLocal, localKey, parseLocalKey, toLocal, weekdayOf, type Local } from './tz.js';
 
 export type Freq = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
@@ -296,7 +297,7 @@ export function describeRRule(rrule: string, dtstart: Local): string {
     const month = rule.freq === 'YEARLY' ? ` of ${listOf((rule.bymonth ?? [dtstart.m]).map((m) => MONTH_NAMES[m - 1]!))}` : '';
     if (days.length && rule.bysetpos?.length) text += ` on the ${listOf(rule.bysetpos.map(ordinal))} ${weekdaysOnly ? 'weekday' : listOf(days.map((d) => DAY_NAMES[d.wd]!))}${month}`;
     else if (days.length) text += ` on the ${listOf(days.map((d) => `${d.ord !== undefined ? `${ordinal(d.ord)} ` : ''}${DAY_NAMES[d.wd]}`))}${month}`;
-    else if (rule.bymonthday?.length) text += ` on ${listOf(rule.bymonthday.map((n) => (n < 0 ? (n === -1 ? 'the last day' : `${-n} days before the end`) : `day ${n}`)))}${month}`;
+    else if (rule.bymonthday?.length) text += ` on ${listOf(rule.bymonthday.map((n) => (n < 0 ? (n === -1 ? 'the last day' : `${count(-n, 'day')} before the end`) : `day ${n}`)))}${month}`;
     else text += rule.freq === 'YEARLY' ? ` on ${MONTH_NAMES[dtstart.m - 1]} ${dtstart.d}` : ` on day ${dtstart.d}`;
   }
   if (rule.count !== undefined) text += `, ${rule.count} ${rule.count === 1 ? 'time' : 'times'}`;

@@ -5,6 +5,7 @@
 // DHCS's layout, and matched to members. Nothing touches a member record until a person applies it.
 // A row that might be an existing member under another ID waits for a person to decide: records are
 // never merged automatically. Receiving the same file twice changes nothing.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -112,7 +113,7 @@ async function scopeOf(ctx: Ctx, input: ReceiveInput, periodStart: string | null
   const periodCell = (rows[0]?.[M('Member Information File Reporting Period')] ?? '').split('.');
   const pStart = statewideToIso(periodCell[0]); const pEnd = statewideToIso(periodCell[1]);
   const days = pStart && pEnd ? Math.round((Date.parse(`${pEnd}T00:00:00Z`) - Date.parse(`${pStart}T00:00:00Z`)) / 86_400_000) + 1 : null;
-  if (days !== null && days > 0 && days <= 14) return { scope: 'additions', why: `The file reports ${days} days (${periodCell[0]} to ${periodCell[1]}), not a month, so it lists only additions.` };
+  if (days !== null && days > 0 && days <= 14) return { scope: 'additions', why: `The file reports ${count(days, 'day')} (${periodCell[0]} to ${periodCell[1]}), not a month, so it lists only additions.` };
   if (anyFull) {
     // Far fewer members than the plan's current list: a partial file, not the whole list.
     const [roster] = await query<{ n: number }>(
@@ -122,7 +123,7 @@ async function scopeOf(ctx: Ctx, input: ReceiveInput, periodStart: string | null
           and f.created_at >= (select max(created_at) from o_exchange_file where agency_id = $1 and payer_id = $2 and kind = 'MIF' and direction = 'inbound' and status = 'applied' and deleted_at is null and coalesce(scope, 'full') = 'full')`,
       [ctx.agency.id, payerId]);
     const current = roster?.n ?? 0;
-    if (current >= 4 && rows.length < current / 2) return { scope: 'additions', why: `It lists ${rows.length} members against ${current} on the plan's current list, so it lists only additions.` };
+    if (current >= 4 && rows.length < current / 2) return { scope: 'additions', why: `It lists ${count(rows.length, 'member')} against ${current} on the plan's current list, so it lists only additions.` };
     if (rows.length && continuing === 0) return { scope: 'additions', why: 'No member in the file is marked Continuing, so it lists only additions.' };
   }
   if (/_W_/i.test(input.fileName)) return { scope: 'additions', why: 'The file name marks it as a weekly file (_W_).' };
@@ -300,7 +301,7 @@ export async function receiveInbound(ctx: Ctx, input: ReceiveInput): Promise<{ f
     );
   }
   await logEvent(ctx, file.id, 'received', `Received ${input.fileName}${scope === 'additions' ? ' (additions only, so nobody is treated as having left)' : ''}: ${mapped.rows.length} row${mapped.rows.length === 1 ? '' : 's'}, ${totals.errors} error${totals.errors === 1 ? '' : 's'}, ${totals.warnings} warning${totals.warnings === 1 ? '' : 's'}.`, { source: input.source, sha256: kept.sha256, profileStatus: profile.status });
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: 'exchange_file', recordId: file.id, recordLabel: String(file.number), summary: `Received plan file ${input.fileName} (${input.kind}, ${mapped.rows.length} rows)`, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: 'exchange_file', recordId: file.id, recordLabel: String(file.number), summary: `Received plan file ${input.fileName} (${input.kind}, ${count(mapped.rows.length, 'row')})`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { file, duplicate: false };
 }
 
@@ -571,7 +572,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   await task(a, `MIF-assign:${referral.id}`, {
     subject: `${recordType === 'Returned' ? 'Returned' : 'New'} plan assignment: ${name}. Acknowledge and start outreach`, type: 'follow_up', priority: 'high', member_id: member.id, referral_id: referral.id, due_date: acknowledgeBy,
     description: acknowledgeBy
-      ? `${String(a.payer.name)} assigned this member for Enhanced Care Management. Acknowledge the assignment by ${acknowledgeBy} (${windowDays} days, as set on the payer).`
+      ? `${String(a.payer.name)} assigned this member for Enhanced Care Management. Acknowledge the assignment by ${acknowledgeBy} (${count(windowDays, 'day')}, as set on the payer).`
       : `${String(a.payer.name)} assigned this member for Enhanced Care Management. No acknowledgment deadline is set for this payer, so this task has no due date. Set “Days allowed to acknowledge a referral” on the payer once the plan confirms it.`,
   }, result, member);
   return result;
@@ -697,7 +698,7 @@ export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowle
       }, result);
     }
     await logEvent(ctx, fileId, 'applied', `Applied ${appliedNow} row${appliedNow === 1 ? '' : 's'}: ${summary.membersCreated} new member${summary.membersCreated === 1 ? '' : 's'}, ${summary.referralsCreated} referral${summary.referralsCreated === 1 ? '' : 's'}, ${summary.authorizationsCreated} authorization${summary.authorizationsCreated === 1 ? '' : 's'}, ${summary.tasksCreated} task${summary.tasksCreated === 1 ? '' : 's'}. ${summary.waitingForReview} waiting for a person to match.`, { summary, acknowledgedNotConfirmed: file.practice === true });
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: 'exchange_file', recordId: fileId, recordLabel: String(file.number), summary: `Applied plan file ${String(file.file_name)}: ${appliedNow} rows`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: 'exchange_file', recordId: fileId, recordLabel: String(file.number), summary: `Applied plan file ${String(file.file_name)}: ${count(appliedNow, 'row')}`, ip: ctx.ip, userAgent: ctx.userAgent });
   }
   return { file: saved, summary, appliedNow, nothingToDo: !first && appliedNow === 0 };
 }

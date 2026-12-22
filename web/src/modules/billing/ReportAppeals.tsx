@@ -1,5 +1,5 @@
 // Disputes and appeals (what was sent, how payers decided, what was overturned) and write-offs by reason.
-import { App, Button, Table, Tag, Typography } from 'antd';
+import { App, Button, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
@@ -7,6 +7,7 @@ import { useMeta } from '../../lib/meta';
 import { billingPost, useBillingRefresh, useReport } from './data';
 import { csvName, ReportCard, Stats, useReportParams } from './reportShared';
 import { count, errorText, Loaded, Money, NothingHere, paths, percent, ReasonModal, saveCsv, usePickLabel, type ReasonRequest } from './shared';
+import { DataTable } from '../../platform/DataTable';
 
 interface AppealRow { payer_id: string | null; payer: string | null; kind: string; level: number; sent: number; decided: number; overturned: number; upheld: number; waiting: number; amount: number; days: number | null }
 interface AppealReport {
@@ -39,7 +40,7 @@ export function AppealsReportTab() {
                 { label: 'Upheld', value: r.total.upheld },
                 { label: 'Amount overturned', value: <Money value={r.total.amount} strong /> },
               ]} />
-              <Table
+              <DataTable opens={null}
                 size="small" rowKey={(row) => `${row.payer_id}-${row.kind}-${row.level}`} dataSource={r.rows} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No appeals or disputes in this period" /> }}
                 columns={[
                   { title: 'Payer', render: (_, row) => (row.payer_id ? <Link to={paths.record('payer', row.payer_id)}>{row.payer}</Link> : '—') },
@@ -54,7 +55,7 @@ export function AppealsReportTab() {
               />
               <div>
                 <Typography.Title level={5} className="bl-rep-subtitle">Root cause at close</Typography.Title>
-                <Table
+                <DataTable opens={null}
                   size="small" rowKey={(row) => row.cause ?? 'none'} dataSource={r.causes} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No items closed in this period" /> }}
                   columns={[
                     { title: 'Root cause', render: (_, row) => pick('denial_close_cause', row.cause) || 'None' },
@@ -88,7 +89,7 @@ function WriteOffs() {
       <Loaded query={report} title="Could not load write-off report">
         {(r) => (
           <div className="bl-stack">
-            <Table
+            <DataTable opens={null}
               size="small" rowKey={(row) => row.reason ?? 'none'} dataSource={r.byReason} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No write-offs in this period" /> }}
               columns={[
                 { title: 'Reason', render: (_, row) => pick('write_off_reason', row.reason) || 'Not set' },
@@ -97,10 +98,10 @@ function WriteOffs() {
                 { title: 'Reversed', align: 'right', render: (_, row) => <Money value={row.reversed} /> },
                 { title: 'Net', align: 'right', render: (_, row) => <Money value={row.net} strong /> },
               ]}
-              summary={() => (r.byReason.length ? <Table.Summary.Row><Table.Summary.Cell index={0} colSpan={4}><Typography.Text strong>Total</Typography.Text></Table.Summary.Cell><Table.Summary.Cell index={4} align="right"><Money value={r.total} strong /></Table.Summary.Cell></Table.Summary.Row> : null)}
+              summary={() => (r.byReason.length ? <DataTable.Summary.Row><DataTable.Summary.Cell index={0} colSpan={4}><Typography.Text strong>Total</Typography.Text></DataTable.Summary.Cell><DataTable.Summary.Cell index={4} align="right"><Money value={r.total} strong /></DataTable.Summary.Cell></DataTable.Summary.Row> : null)}
             />
             {r.entries.length > 0 && (
-              <Table
+              <DataTable opens={null}
                 size="small" rowKey="id" dataSource={r.entries} pagination={r.entries.length > 20 ? { pageSize: 20, showSizeChanger: false } : false} scroll={{ x: 'max-content' }}
                 columns={[
                   { title: 'Entry', render: (_, row) => <span className="bl-mono">{row.number}</span> },

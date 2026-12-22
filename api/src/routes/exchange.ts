@@ -1,5 +1,6 @@
 // Plan data files: the standard files a plan and an ECM or Community Supports provider trade.
 // The contract for screens is in docs/api/exchange.md.
+import { count } from '../lib/words.js';
 import { now } from '../lib/clock.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -519,7 +520,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
       row_count: out.rows, error_count: 0, warning_count: 0, counts: { rows: out.rows, object: mapping.object }, prepared_by: ctx.user.id, generated_at: now().toISOString(), version: 1,
     }, { system: true });
     await logEvent(ctx, file.id, 'made', `Made ${fileName} with the column map “${String(record.name)}”: ${out.rows} row${out.rows === 1 ? '' : 's'}.`, { sha256: kept.sha256 });
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: mapping.object, summary: `Exported ${out.rows} records with the column map ${String(record.name)}`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: mapping.object, summary: `Exported ${count(out.rows, 'record')} with the column map ${String(record.name)}`, ip: ctx.ip, userAgent: ctx.userAgent });
     reply.code(201);
     return { fileId: file.id, number: file.number, fileName, rows: out.rows };
   });

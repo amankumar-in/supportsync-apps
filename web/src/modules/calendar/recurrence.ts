@@ -65,7 +65,7 @@ export function describe(text: string | null | undefined, day: Day): string {
   const unit = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' }[rule.freq];
   let base = rule.interval > 1 ? `Every ${rule.interval} ${unit}s` : `Every ${unit}`;
   if (rule.byday.length && rule.freq === 'WEEKLY') base += ` on ${rule.byday.map((d) => dayName(`2027-01-${String(3 + BYDAY.indexOf(d as never)).padStart(2, '0')}`)).join(', ')}`;
-  if (rule.ends === 'count') base += `, ${rule.count} times`;
+  if (rule.ends === 'count') base += `, ${rule.count === 1 ? 'once' : `${rule.count} times`}`;
   if (rule.ends === 'until' && rule.until) base += `, until ${monthName(rule.until, true)} ${dayNumber(rule.until)}, ${rule.until.slice(0, 4)}`;
   return base;
 }

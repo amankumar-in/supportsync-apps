@@ -1,6 +1,7 @@
 // What the marketing screens do beyond plain records: the brand profile and its versions, checking a post,
 // counsel decisions, approval by a named person, marking a post published by hand, and what happens when a
 // consent is revoked. Nothing here reads member records and nothing here publishes anything.
+import { count } from '../../../lib/words.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
@@ -194,7 +195,7 @@ export async function markPublished(ctx: Ctx, postId: string, input: { link: str
   if (post.status !== 'approved') throw badRequest('Only an approved post can be marked published.');
   if (post.approval_hash !== hashOf(post)) throw badRequest('The post changed after it was approved. It needs approval again.');
   const settings = settingsOf(ctx);
-  if (approvalIsStale(post.approved_at as string | null, settings.approvalMaxAgeDays, now())) throw badRequest(`This approval is more than ${settings.approvalMaxAgeDays} days old. The approver must reconfirm it before posting.`);
+  if (approvalIsStale(post.approved_at as string | null, settings.approvalMaxAgeDays, now())) throw badRequest(`This approval is more than ${count(settings.approvalMaxAgeDays, 'day')} old. The approver must reconfirm it before posting.`);
   if (post.is_client_story === true || post.shows_real_person === true) {
     const problem = consentProblem(await consentOf(ctx, post.consent_id), (post.channels as string[] | null) ?? [], today(ctx));
     if (problem) throw badRequest(`This post cannot be published. ${problem}`);

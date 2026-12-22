@@ -1,7 +1,7 @@
 // Approved public facts: the statements a post may quote, each with its source and review date.
 // Follows a brand fact sheet in Sprout Social's asset library and Hootsuite's approved content: an approver signs each item, and an expired item stops being usable.
 import { MoreOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Dropdown, Input, Select, Table, Tag } from 'antd';
+import { App, Button, Dropdown, Input, Select, Tag } from 'antd';
 import type { TableProps } from 'antd';
 import { useState } from 'react';
 import dayjs from 'dayjs';
@@ -11,6 +11,7 @@ import { useRecords } from '../../../lib/records';
 import type { Filter, RecordRow } from '../../../lib/types';
 import { setItemStatus, useMarketingAccess, useMarketingRefresh } from './data';
 import { count, dateState, errorText, ExpiryTag, FieldsModal, FilterFold, Loaded, MarketingFrame, NoAccess, NothingHere, PickTag, usePhone } from './shared';
+import { DataTable } from '../../../platform/DataTable';
 
 const FACT_FIELDS = ['statement', 'source', 'source_url', 'expires_on', 'names_plan_or_county', 'permission_on_file', 'permission_document', 'notes'];
 const PAGE_SIZE = 25;
@@ -85,7 +86,7 @@ export function FactsPage() {
       </div>
       <Loaded query={query} rows={6}>
         {(data) => (
-          <Table<RecordRow> className="wf-mkt-table" size="middle" rowKey="id" dataSource={data.records} columns={columns} showHeader={!phone} scroll={phone ? undefined : { x: 900 }}
+          <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => access.editFact }} className="wf-mkt-table" size="middle" rowKey="id" dataSource={data.records} columns={columns} showHeader={!phone} scroll={phone ? undefined : { x: 900 }}
             onChange={(p, _f, s) => { const one = Array.isArray(s) ? s[0] : s; if (one?.order && one.field) setSort({ field: String(one.field), dir: one.order === 'ascend' ? 'asc' : 'desc' }); else setSort({ field: 'expires_on', dir: 'asc' }); setPage(p.current ?? 1); }}
             pagination={{ current: page, pageSize: PAGE_SIZE, total: data.total, showSizeChanger: false, hideOnSinglePage: true, showTotal: (t) => count(t, 'fact') }}
             locale={{ emptyText: <NothingHere text={q || status || expiry ? 'No facts' : 'No facts'} /> }} />

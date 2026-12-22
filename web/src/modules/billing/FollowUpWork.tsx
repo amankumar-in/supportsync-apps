@@ -7,7 +7,7 @@ import { Link } from 'react-router';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { billingPost, useBilling, useBillingRefresh } from './data';
-import { errorText, money, paths } from './shared';
+import { count, errorText, money, paths } from './shared';
 import type { WorkItem } from './types';
 
 export interface Way { key: 'correct' | 'dispute' | 'appeal'; label: string; deadline: string | null; daysLeft: number | null; state: 'no_rule' | 'open' | 'due_soon' | 'past'; basis: string }
@@ -58,7 +58,7 @@ export function WaysForward({ work, canSetup }: { work: FollowUpWork; canSetup: 
             <div className="bl-ways-date">
               {w.deadline ? <span>{formatDate(w.deadline)}</span> : null}
               {w.state === 'no_rule' && <Tag variant="filled">No rule</Tag>}
-              {w.state === 'open' && <Tag variant="filled">{w.daysLeft} days left</Tag>}
+              {w.state === 'open' && <Tag variant="filled">{count(Number(w.daysLeft), 'day')} left</Tag>}
               {w.state === 'due_soon' && <Tag color="orange" variant="filled">{w.daysLeft === 0 ? 'Due today' : `${w.daysLeft} ${w.daysLeft === 1 ? 'day' : 'days'} left`}</Tag>}
               {w.state === 'past' && <Tag color="red" variant="filled">Overdue</Tag>}
             </div>

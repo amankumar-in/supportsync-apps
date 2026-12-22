@@ -4,13 +4,14 @@
 // Laid out like a clearinghouse's payer enrollment list: one row per transaction, the gaps beside it.
 import { PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Empty, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { RecordForm } from '../../platform/RecordForm';
 import type { RecordRow } from '../../lib/types';
+import { DataTable } from '../../platform/DataTable';
 
 interface Row { transaction: string; route: string | null; connectionId: string | null; usage: 'T' | 'P' | null; certified: boolean; missing: string[] }
 interface Data { payers: Array<{ payerId: string; payer: string; transactions: Row[] }>; recent: Array<{ transaction: string; direction: string; route: string; file_name: string | null; ok: boolean; message: string | null; at: string }> }
@@ -46,7 +47,7 @@ export function ConnectionsPanel() {
                 {edit && <Button size="small" icon={<PlusOutlined />} onClick={() => setEditing({ payerId: p.payerId })}>Add connection</Button>}
               </Space>
             </div>
-            <Table<Row>
+            <DataTable<Row> opens={null}
               rowKey="transaction" size="small" pagination={false} dataSource={p.transactions} scroll={{ x: 720 }}
               columns={[
                 { title: 'Transaction', dataIndex: 'transaction', width: 230, render: (v: string) => option('edi_transaction', v)?.label ?? v },
@@ -61,7 +62,7 @@ export function ConnectionsPanel() {
       {q.data && !q.data.payers.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No active payers" />}
       <section className="exch-card" aria-label="Recent transfers">
         <Typography.Title level={5}>Recent transfers</Typography.Title>
-        <Table
+        <DataTable opens={null}
           rowKey={(r) => `${r.at}-${r.file_name}`} size="small" pagination={{ pageSize: 20, hideOnSinglePage: true }} dataSource={q.data?.recent ?? []} scroll={{ x: 760 }} locale={{ emptyText: 'No transfers' }}
           columns={[
             { title: 'Date and time', dataIndex: 'at', width: 170, render: (v: string) => formatDateTime(v) },

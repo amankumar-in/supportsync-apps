@@ -150,7 +150,7 @@ describe('supervision hours', () => {
     expect(weeks.map((w) => w.week)).toEqual(['2026-12-21', '2026-12-14']);
     expect(weeks[1]).toMatchObject({ total: 7, supervision: 1, approved: true, notes: [] });
     expect(weeks[0]).toMatchObject({ total: 5, supervision: 0.5, approved: false });
-    expect(weeks[0]!.notes[0]).toContain('0.5 of 1 hours');
+    expect(weeks[0]!.notes[0]).toContain('0.5 of 1 hour');
   });
   it('makes no judgment when the agency has set no rule', () => {
     expect(supervisionWeeks([{ date: '2026-12-14', category: 'direct_client', hours: 50 }], { supervisionCategories: [], minSupervisionHoursPerWeek: null, maxWorkHoursPerWeek: null })[0]!.notes).toEqual([]);

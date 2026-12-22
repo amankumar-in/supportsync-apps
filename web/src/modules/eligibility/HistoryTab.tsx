@@ -1,6 +1,6 @@
 // Every eligibility check the agency has made: find one by member, payer, result, date or person.
 import { ClearOutlined, DownloadOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, DatePicker, Empty, Input, Select, Table, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, DatePicker, Empty, Input, Select, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -14,6 +14,7 @@ import { recordPath } from '../../platform/FieldValue';
 import { useEligibilityOptions } from './data';
 import { errorText, StatusTag } from './shared';
 import type { Check } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 export type HistoryPreset = 'changes' | 'unanswered' | 'problems' | null;
 const UNANSWERED = ['payer_unavailable', 'error', 'rejected'];
@@ -101,14 +102,13 @@ export function HistoryTab({ preset, onOpenCheck }: { preset: HistoryPreset; onO
         {can('data.export') && <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportList()}>Export</Button>}
       </div>
       {list.error && <Alert type="error" showIcon className="ss-gap-bottom" title="Could not load checks" description={errorText(list.error, 'Try again.')} action={<Button size="small" onClick={() => void list.refetch()}>Retry</Button>} />}
-      <Table<Check>
+      <DataTable<Check> opens={{ run: (row) => onOpenCheck(row.id), to: (row) => `/eligibility?tab=history&check=${row.id}` }}
         rowKey="id" size="middle" loading={list.isFetching} dataSource={rows} scroll={{ x: 'max-content' }}
-        onRow={(row) => ({ onClick: () => onOpenCheck(row.id), className: 'elig-row' })}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filtered ? 'No matching checks' : 'No eligibility checks'}>{filtered && <Button onClick={reset}>Clear filters</Button>}</Empty> }}
         pagination={{ current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [25, 50, 100], showTotal: (total) => `${total.toLocaleString('en-US')} ${total === 1 ? 'check' : 'checks'}`, onChange: (p, size) => { setPage(size !== pageSize ? 1 : p); setPageSize(size); } }}
         columns={[
-          { title: 'Check', dataIndex: 'number', fixed: 'left', render: (value: string, row) => <Button type="link" className="elig-link-button" onClick={(e) => { e.stopPropagation(); onOpenCheck(row.id); }}>{value}</Button> },
-          { title: 'Member', render: (_, row) => (can('member.view') ? <Link to={recordPath('member', row.member_id)} onClick={(e) => e.stopPropagation()}>{row._labels?.member_id ?? 'Open member'}</Link> : row._labels?.member_id ?? '') },
+          { title: 'Check', dataIndex: 'number', fixed: 'left', render: (value: string, row) => <Link to={`/eligibility?tab=history&check=${row.id}`} className="ss-row-link" onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onOpenCheck(row.id); } }}>{value}</Link> },
+          { title: 'Member', render: (_, row) => (can('member.view') ? <Link to={recordPath('member', row.member_id)}>{row._labels?.member_id ?? 'Open member'}</Link> : row._labels?.member_id ?? '') },
           { title: 'Payer', render: (_, row) => row._labels?.payer_id ?? '' },
           { title: 'Date of service', dataIndex: 'service_date', render: (v: string) => formatDate(v) },
           { title: 'Result', dataIndex: 'status', render: (v: string) => <StatusTag status={v} /> },

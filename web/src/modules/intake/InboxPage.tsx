@@ -3,15 +3,16 @@
 // queue as a table with age, owner and backup, missing elements and duplicate warnings; claim and assign in place.
 import { CopyOutlined, ExclamationCircleOutlined, PlusOutlined, ReloadOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Avatar, Button, Dropdown, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Avatar, Button, Dropdown, Input, Modal, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { listRecords } from '../../lib/records';
 import { formatDate, formatDateTime, initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { RecordForm } from '../../platform/RecordForm';
 import { UserInput } from '../../platform/FieldInput';
+import { DataTable } from '../../platform/DataTable';
 import '../../styles/intake.css';
 
 type View = 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all';
@@ -115,16 +116,16 @@ export function InboxPage() {
               </Space>
             )}
           </div>
-          {view === 'late' && inbox.data?.settings.notOpenedHours && <Alert type="info" showIcon className="ss-gap-bottom" title={`Referrals not opened within ${inbox.data.settings.notOpenedHours} hours escalate to the backup owner and supervisors.`} />}
+          {view === 'late' && inbox.data?.settings.notOpenedHours && <Alert type="info" showIcon className="ss-gap-bottom" title={`${inbox.data.settings.notOpenedHours === 1 ? 'Referrals not opened within 1 hour escalate' : `Referrals not opened within ${inbox.data.settings.notOpenedHours} hours escalate`} to the backup owner and supervisors.`} />}
           {inbox.error && <Alert type="error" showIcon title="Referrals could not be loaded" action={<Button size="small" onClick={() => void inbox.refetch()}>Retry</Button>} />}
-          <Table<InboxRow>
+          <DataTable<InboxRow> opens={{ to: (r) => `/referrals/${r.id}` }}
             rowKey="id" size="middle" loading={inbox.isLoading} dataSource={inbox.data?.rows ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 1560 }}
             rowSelection={editable && view !== 'decided' ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]) } : undefined}
-            onRow={(r) => ({ onClick: () => navigate(`/referrals/${r.id}`), className: `ss-clickable-row${r.late ? ' ri-row-late' : ''}${!r.opened_at && r.status === 'new' ? ' ri-row-unread' : ''}` })}
+            rowClassName={(r) => `${r.late ? 'ri-row-late' : ''}${!r.opened_at && r.status === 'new' ? ' ri-row-unread' : ''}`.trim()}
             locale={{ emptyText: view === 'new' ? 'No unassigned referrals' : view === 'mine' ? 'No referrals assigned to you' : view === 'late' ? 'No late referrals' : 'No referrals' }}
             columns={[
               { title: 'Received', dataIndex: 'received_at', width: 96, fixed: 'left', render: (v: string, r) => <Tooltip title={formatDateTime(v)}><span className={r.late ? 'ri-late' : ''}>{ageText(r.age_hours)}</span></Tooltip> },
-              { title: 'Name', dataIndex: 'name', width: 240, fixed: 'left', render: (v: string, r) => <div><div className="ri-name">{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}{v}</div><Typography.Text type="secondary" className="ri-small">{r.number}{r.dob ? ` · DOB ${formatDate(r.dob)}` : ''}</Typography.Text></div> },
+              { title: 'Name', dataIndex: 'name', width: 240, fixed: 'left', render: (v: string, r) => <div><div className="ri-name">{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}<Link className="ss-row-link" to={`/referrals/${r.id}`}>{v}</Link></div><Typography.Text type="secondary" className="ri-small">{r.number}{r.dob ? ` · DOB ${formatDate(r.dob)}` : ''}</Typography.Text></div> },
               { title: 'Origin', dataIndex: 'origin', width: 150, render: (v: string | null) => option('referral_origin', v)?.label ?? <Typography.Text type="secondary">Not set</Typography.Text> },
               { title: 'Program', dataIndex: 'program_id', width: 160, ellipsis: true, render: (v: string | null) => (v ? programName.get(v) ?? '' : '') },
               { title: 'Owner', dataIndex: 'owner_id', width: 170, render: (v: string | null) => person(v, 'Owner') },
@@ -139,7 +140,7 @@ export function InboxPage() {
               ) },
               { title: 'Status', dataIndex: 'status', width: 150, render: (v: string) => { const o = option('referral_status', v); return <Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag>; } },
               { title: <span className="ss-sr-only">Actions</span>, key: 'act', width: 56, render: (_: unknown, r) => editable && ['new', 'in_review', 'waiting'].includes(r.status) ? (
-                <span onClick={(e) => e.stopPropagation()}>
+                <span>
                   <Dropdown trigger={['click']} menu={{ items: [{ key: 'claim', label: 'Claim', disabled: Boolean(r.owner_id) }, { key: 'assign', label: 'Assign' }, { key: 'open', label: 'Open' }], onClick: ({ key }) => { if (key === 'claim') void claim([r.id]); else if (key === 'assign') { setOwner(r.owner_id); setBackup(r.backup_owner_id); setAssigning([r.id]); } else navigate(`/referrals/${r.id}`); } }}>
                     <Button type="text" aria-label={`Actions for ${r.name}`}>⋯</Button>
                   </Dropdown>

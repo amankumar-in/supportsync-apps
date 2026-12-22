@@ -46,7 +46,7 @@ export function filingSentence(c: { filing_rule?: string | null; filing_months?:
   const tiers = (Array.isArray(c.reduction_tiers) ? c.reduction_tiers : []).filter((t) => Number(t?.through) > 0 && Number(t?.reduce_percent) > 0).sort((a, b) => a.through - b.through);
   let text: string;
   if (months) text = `Due by the last day of month ${c.filing_months} after month of service`;
-  else if (Number(c.timely_filing_days) > 0) text = `Due ${c.timely_filing_days} days after date of service`;
+  else if (Number(c.timely_filing_days) > 0) text = `Due ${Number(c.timely_filing_days)} ${Number(c.timely_filing_days) === 1 ? 'day' : 'days'} after date of service`;
   else return 'No timely filing limit';
   const unit = months ? 'month' : 'day';
   for (const tier of tiers) text += ` · Through ${unit} ${tier.through}: ${tier.reduce_percent}% reduction`;

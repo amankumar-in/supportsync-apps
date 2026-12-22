@@ -3,7 +3,7 @@ import {
   AppstoreAddOutlined, BarChartOutlined, ClockCircleOutlined, DashboardOutlined, DeleteOutlined, EditOutlined, FileTextOutlined, FolderAddOutlined, FolderOutlined, HomeOutlined, MoreOutlined, PlusOutlined, SafetyCertificateOutlined,
   SettingOutlined, StarFilled, StarOutlined, TableOutlined,
 } from '@ant-design/icons';
-import { Alert, App, Badge, Button, Dropdown, Empty, Form, Grid, Input, InputNumber, List, Menu, Modal, Result, Select, Skeleton, Space, Table, Tag, Typography } from 'antd';
+import { Alert, App, Badge, Button, Dropdown, Empty, Form, Grid, Input, InputNumber, List, Menu, Modal, Result, Select, Skeleton, Space, Tag, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -11,6 +11,7 @@ import { api } from '../../lib/api';
 import { fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useReportsHome, type DashboardSummary, type ReportSummary } from './api';
+import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 type Item = { kind: 'report' | 'pack' | 'dashboard'; id: string; name: string; description: string | null; object: string | null; visibility: string; owner: string | null; updated: string; favorite: boolean; opened: string | null; folder: string | null; outside: boolean; library: boolean; chart: string | null; isHome?: boolean; roles?: string[] };
@@ -74,6 +75,9 @@ function LibraryDialog({ open, onClose }: { open: boolean; onClose: () => void }
 }
 
 export function ReportsHomePage() {
+  const opens: RowOpens<Item> = { to: (item) => pathOf(item) };
+  const rowOpens = useRowOpens<Item>();
+  const card = (item: Item) => { const o = rowOpens(item, opens); return { ...o, className: ['ss-reports-card', o.className].filter(Boolean).join(' ') }; };
   const { message, modal } = App.useApp();
   const { object: getObject, can } = useMeta();
   const navigate = useNavigate();
@@ -214,7 +218,7 @@ export function ReportsHomePage() {
             </Empty>
           ) : screens.md ? (
             <div className="ss-list">
-              <Table<Item>
+              <DataTable<Item> opens={opens}
                 size="middle" rowKey={(item) => `${item.kind}:${item.id}`} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true }}
                 columns={[
                   { key: 'star', width: 44, render: (_, item) => starButton(item) },
@@ -237,8 +241,8 @@ export function ReportsHomePage() {
             <List
               className="ss-reports-cards" dataSource={shown}
               renderItem={(item) => (
-                <List.Item actions={[starButton(item), actions(item)]}>
-                  <List.Item.Meta avatar={<span className="ss-report-icon" aria-hidden>{icon(item)}</span>} title={<Link to={pathOf(item)}>{item.name}</Link>} description={<>{kindName(item)}{item.object && getObject(item.object) ? ` · ${getObject(item.object)!.plural}` : ''} {tags(item)}</>} />
+                <List.Item actions={[starButton(item), actions(item)]} {...card(item)}>
+                  <List.Item.Meta avatar={<span className="ss-report-icon" aria-hidden>{icon(item)}</span>} title={<Link to={pathOf(item)} className="ss-row-link">{item.name}</Link>} description={<>{kindName(item)}{item.object && getObject(item.object) ? ` · ${getObject(item.object)!.plural}` : ''} {tags(item)}</>} />
                 </List.Item>
               )}
             />

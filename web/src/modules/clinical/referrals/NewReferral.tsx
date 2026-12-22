@@ -179,7 +179,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
           {step === 3 && (
             <>
               <div className="clc-form-grid">
-                <Form.Item label="Follow-up date" htmlFor="clc-ref-follow" extra={followDays ? `Default: ${followDays} days after the date sent` : undefined}><DateInput id="clc-ref-follow" value={draft.follow_up_date ?? undefined} onChange={(v) => set({ follow_up_date: v })} /></Form.Item>
+                <Form.Item label="Follow-up date" htmlFor="clc-ref-follow" extra={followDays ? `Default: ${followDays} ${followDays === 1 ? 'day' : 'days'} after the date sent` : undefined}><DateInput id="clc-ref-follow" value={draft.follow_up_date ?? undefined} onChange={(v) => set({ follow_up_date: v })} /></Form.Item>
                 <Form.Item label="Follow-up owner" htmlFor="clc-ref-owner"><UserInput id="clc-ref-owner" value={draft.follow_up_owner_id ?? undefined} onChange={(v) => set({ follow_up_owner_id: v as string | null })} /></Form.Item>
               </div>
               <Form.Item label="Plan authorization required" htmlFor="clc-ref-tracked">
@@ -203,7 +203,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
                 { label: 'Date sent', value: `${formatDate(draft.sent_on)}${draft.route ? ` · ${label('share_route', draft.route)}` : ''}` },
                 { label: 'Information disclosed', value: draft.shared.length ? draft.shared.map((c) => label('disclosure_category', c)).join(', ') : 'None' },
                 { label: 'Sharing basis', value: draft.consent_basis ? label('sharing_basis', draft.consent_basis) : 'Consent check' },
-                { label: 'Follow-up date', value: draft.follow_up_date ? formatDate(draft.follow_up_date) : followDays ? `${followDays} days after date sent` : 'Agency default' },
+                { label: 'Follow-up date', value: draft.follow_up_date ? formatDate(draft.follow_up_date) : followDays ? `${followDays} ${followDays === 1 ? 'day' : 'days'} after date sent` : 'Agency default' },
                 { label: 'Follow-up owner', value: draft.follow_up_owner_id ? personName(draft.follow_up_owner_id) : null },
                 { label: 'Plan authorization required', value: draft.plan_tracked ? 'Yes' : 'No' },
               ]} />

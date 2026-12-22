@@ -1,7 +1,7 @@
 // One remittance: the payment, each claim and line in plain words, posting, lines waiting for a match,
 // adjustments to the payment as a whole, the bank deposit and the file as received.
 import { ArrowLeftOutlined, BankOutlined, CopyOutlined, PrinterOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Breadcrumb, Button, Card, DatePicker, Form, Input, InputNumber, Result, Skeleton, Statistic, Table, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Badge, Breadcrumb, Button, Card, DatePicker, Form, Input, InputNumber, Result, Skeleton, Statistic, Tabs, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -14,6 +14,7 @@ import { RemitLines, waitingCount } from './RemitLines';
 import { depositWords, plbWords, sum } from './remitShared';
 import { BillingPage, LoadError, Money, NoAccess, NothingHere, PickTag, copyText, count, errorText, label, money, paths, today, usePickLabel } from './shared';
 import type { LedgerEntry, Remittance, RemittanceDetail } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 function DepositCard({ remittance, canPost }: { remittance: Remittance; canPost: boolean }) {
   const { message } = App.useApp();
@@ -84,7 +85,7 @@ function PaymentLevel({ detail }: { detail: RemittanceDetail }) {
       </div>
       <div>
         <Typography.Title level={5} className="bl-section-title">Unallocated ledger entries</Typography.Title>
-        <Table<LedgerEntry>
+        <DataTable<LedgerEntry> opens={null}
           className="bl-table" size="small" rowKey="id" pagination={false} scroll={{ x: 'max-content' }} dataSource={detail.ledger}
           locale={{ emptyText: <NothingHere text="No ledger entries" /> }}
           columns={[

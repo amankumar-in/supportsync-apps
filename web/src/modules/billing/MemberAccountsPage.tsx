@@ -2,7 +2,7 @@
 // Hidden while member billing is off. Follows the patient-payments screens of practice billing products:
 // a balances worklist, a receipts register and a till reconciliation.
 import { PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Descriptions, Drawer, Form, Input, InputNumber, Modal, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Descriptions, Drawer, Form, Input, InputNumber, Modal, Select, Space, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, formatMoney } from '../../lib/format';
@@ -13,7 +13,8 @@ import { BUCKETS, BUCKET_LABEL, CLASS_LABEL, type Account, type Accounts, type R
 import { CardSection, PaymentLogTab } from './MemberCards';
 import { PaymentModal, ReceiptDrawer } from './MemberPayment';
 import { printUrl, StatementsTab } from './MemberStatements';
-import { BillingPage, errorText, Loaded, Money, NoAccess, NothingHere, paths, PickTag, ReasonModal, type ReasonRequest } from './shared';
+import { BillingPage, count, errorText, Loaded, Money, NoAccess, NothingHere, paths, PickTag, ReasonModal, type ReasonRequest } from './shared';
+import { DataTable } from '../../platform/DataTable';
 
 type TabKey = 'accounts' | 'statements' | 'receipts' | 'cards' | 'till';
 
@@ -57,13 +58,13 @@ function AccountsTab({ data, onOpen }: { data: Accounts; onOpen: (memberId: stri
     <Card size="small" title={`Amount due ${formatMoney(data.totals.owes)}${data.totals.unapplied ? ` · Unapplied credit ${formatMoney(data.totals.unapplied)}` : ''}`}
       extra={<Select allowClear className="bl-route-payer" placeholder="Aging" aria-label="Aging" value={bucket} onChange={setBucket} options={BUCKETS.map((b) => ({ value: b, label: BUCKET_LABEL[b] }))} />}>
       {rows.length ? (
-        <Table size="small" rowKey="member_id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50 } : false} scroll={{ x: 'max-content' }} onRow={(a) => ({ onClick: () => onOpen(a.member_id) })} rowClassName={() => 'bl-row-click'}
+        <DataTable opens={{ run: (a) => onOpen(a.member_id), to: (a) => `${paths.memberAccounts}?tab=accounts&member=${a.member_id}` }} size="small" rowKey="member_id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50 } : false} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Member', render: (_, a) => <>{a.name} <Typography.Text type="secondary">{a.number}</Typography.Text>{a.statement_hold && <Tag variant="filled" className="bl-tag-gap">Statements held</Tag>}</>, sorter: (x, y) => x.name.localeCompare(y.name) },
+            { title: 'Member', render: (_, a) => <><Link to={`${paths.memberAccounts}?tab=accounts&member=${a.member_id}`} className="ss-row-link">{a.name}</Link> <Typography.Text type="secondary">{a.number}</Typography.Text>{a.statement_hold && <Tag variant="filled" className="bl-tag-gap">Statements held</Tag>}</>, sorter: (x, y) => x.name.localeCompare(y.name) },
             { title: 'Amount due', align: 'right', render: (_, a) => <Money value={a.owes} strong />, sorter: (x, y) => x.owes - y.owes, defaultSortOrder: 'descend' },
             { title: 'Unapplied credit', align: 'right', render: (_, a) => (a.unapplied_credit ? <Money value={a.unapplied_credit} /> : '') },
             { title: 'Charges', align: 'right', dataIndex: 'charges' },
-            { title: 'Oldest charge', render: (_, a) => (a.charges ? `${a.oldest_days} days (${BUCKET_LABEL[a.bucket]})` : ''), sorter: (x, y) => x.oldest_days - y.oldest_days },
+            { title: 'Oldest charge', render: (_, a) => (a.charges ? `${count(a.oldest_days, 'day')} (${BUCKET_LABEL[a.bucket]})` : ''), sorter: (x, y) => x.oldest_days - y.oldest_days },
           ]} />
       ) : <NothingHere text={bucket ? 'No members in that aging bucket' : 'No member balances'} />}
     </Card>
@@ -108,7 +109,7 @@ function AccountDrawer({ memberId, onClose, onPay }: { memberId: string | null; 
             <section aria-label="Charges">
               <Typography.Title level={5}>Open charges</Typography.Title>
               {a.lines.length ? (
-                <Table size="small" rowKey="id" dataSource={a.lines} pagination={false} scroll={{ x: 'max-content' }}
+                <DataTable opens={null} size="small" rowKey="id" dataSource={a.lines} pagination={false} scroll={{ x: 'max-content' }}
                   columns={[
                     { title: 'Charge', render: (_, l) => <><span className="bl-code">{l.number}</span> {l.code ?? ''}</> },
                     { title: 'Date of service', render: (_, l) => formatDate(l.service_date) },
@@ -141,7 +142,7 @@ function AccountDrawer({ memberId, onClose, onPay }: { memberId: string | null; 
 function ReceiptTable({ rows, onOpen, compact }: { rows: Receipt[]; onOpen: (r: Receipt) => void; compact?: boolean }) {
   const { personName } = useMeta();
   return (
-    <Table size="small" rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50 } : false} scroll={{ x: 'max-content' }} onRow={(r) => ({ onClick: () => onOpen(r) })} rowClassName={() => 'bl-row-click'}
+    <DataTable opens={{ run: (r) => onOpen(r) }} size="small" rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50 } : false} scroll={{ x: 'max-content' }}
       columns={[
         { title: 'Receipt', render: (_, r) => <span className="bl-code">{r.number}</span> },
         { title: 'Date received', render: (_, r) => formatDate(r.received_on) },
@@ -211,7 +212,7 @@ function TillTab({ canTake }: { canTake: boolean }) {
                 { key: 'm', label: 'Money orders', children: <Money value={till.expected.money_order} /> }, { key: 't', label: 'Expected total', children: <Money value={till.expected_total} strong /> },
               ]} />
               {till.receipts.length ? (
-                <Table size="small" rowKey="id" className="bl-gap-top" dataSource={till.receipts} pagination={false} scroll={{ x: 'max-content' }}
+                <DataTable opens={null} size="small" rowKey="id" className="bl-gap-top" dataSource={till.receipts} pagination={false} scroll={{ x: 'max-content' }}
                   columns={[{ title: 'Receipt', render: (_, r) => <span className="bl-code">{r.number}</span> }, { title: 'Payment method', render: (_, r) => <><PickTag list="receipt_method" value={r.method} />{r.reference ? ` ${r.reference}` : ''}</> }, { title: 'Amount', align: 'right', render: (_, r) => formatMoney(r.amount) }]} />
               ) : <Typography.Paragraph type="secondary" className="bl-gap-top">No cash, check, or money order receipts</Typography.Paragraph>}
             </Card>

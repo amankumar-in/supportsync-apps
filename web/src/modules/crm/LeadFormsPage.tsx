@@ -1,11 +1,12 @@
 import { CopyOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Drawer, Empty, Form, Input, Space, Switch, Table, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Drawer, Empty, Form, Input, Space, Switch, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { LookupInput, UserInput } from '../../platform/FieldInput';
+import { DataTable } from '../../platform/DataTable';
 
 interface LeadForm { id: string; name: string; token: string; active: boolean; submissions: number; created_at: string; config: { heading?: string; intro?: string; thanks?: string; fields?: string[]; ownerId?: string | null; campaignId?: string | null; consentText?: string } }
 const FIELD_CHOICES = [['last_name', 'Last name'], ['company', 'Organization'], ['phone', 'Phone'], ['email', 'Email'], ['preferred_contact', 'Preferred contact method'], ['best_time', 'Best time to contact'], ['language', 'Language'], ['interests', 'Interests'], ['need', 'Needs'], ['date_of_birth', 'Date of birth'], ['zip', 'ZIP code'], ['county', 'County']] as const;
@@ -44,7 +45,7 @@ export function LeadFormsPage() {
         {manage && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>New form</Button>}
       </header>
       <Card>
-        <Table<LeadForm> rowKey="id" loading={isLoading} dataSource={data?.forms ?? []} pagination={false} scroll={{ x: 'max-content' }}
+        <DataTable<LeadForm> opens={{ run: (row) => open(row), when: () => manage }} rowKey="id" loading={isLoading} dataSource={data?.forms ?? []} pagination={false} scroll={{ x: 'max-content' }}
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No forms">{manage && <Button type="primary" onClick={() => open('new')}>New form</Button>}</Empty> }}
           columns={[
             { title: 'Name', dataIndex: 'name', render: (name: string, row) => (manage ? <Button type="link" onClick={() => open(row)}>{name}</Button> : name) },

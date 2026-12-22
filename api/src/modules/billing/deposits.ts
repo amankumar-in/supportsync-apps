@@ -2,6 +2,7 @@
 // An electronic payment's trace number (835 TRN02) appears in the bank's description of the ACH credit, so that match is
 // certain; otherwise a single remittance with the same amount, paid within a few days, is matched; anything else waits
 // for a person. Matching records the deposit on the remittance, which then reconciles when the amounts agree.
+import { count } from '../../lib/words.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -64,7 +65,7 @@ export async function findRemittanceFor(ctx: Ctx, deposit: Row): Promise<{ remit
   if (byTrace.length === 1) return { remittance: byTrace[0]!, how: `Trace number ${byTrace[0]!.payment_reference} is in the bank description.` };
   const byAmount = open.filter((r) => Math.abs(n(r.total_paid) - n(deposit.amount)) < 0.005 && daysApart(String(r.payment_date).slice(0, 10), String(deposit.deposit_date).slice(0, 10)) <= DATE_WINDOW_DAYS);
   if (byAmount.length === 1) return { remittance: byAmount[0]!, how: `Same amount, paid within ${DATE_WINDOW_DAYS} days, and no other remittance fits.` };
-  return { remittance: null, how: byAmount.length > 1 ? `${byAmount.length} remittances have this amount; choose the right one.` : null };
+  return { remittance: null, how: byAmount.length > 1 ? `${count(byAmount.length, 'remittance')} have this amount; choose the right one.` : null };
 }
 
 async function applyMatch(ctx: Ctx, deposit: Row, remittance: Row, how: string): Promise<RecordRow> {

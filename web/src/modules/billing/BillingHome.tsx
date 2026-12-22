@@ -11,8 +11,8 @@
 // - Due-soon and overdue counts beside the age: Waystar's denial worklist shows the appeal deadline next to the age.
 // - A thin row of revenue-cycle measures and the A/R aging by payer as a table (0–30 … over 120 days):
 //   the aging buckets every practice-management system uses (AdvancedMD, Tebra, Waystar analytics). No success banner.
-import { ReloadOutlined, RightOutlined } from '@ant-design/icons';
-import { Button, Card, Col, Row, Skeleton, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
+import { Button, Card, Col, Row, Skeleton, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -21,6 +21,7 @@ import { useBilling, useReport } from './data';
 import { BillingPage, count, LoadError, Money, NoAccess, paths, percent, TestModeTag, usePhone, usePickLabel } from './shared';
 import { PeriodPicker, useReportParams } from './reportShared';
 import type { Dashboard } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 interface Child { key: string; label: string; count: number; amount: number; oldest: string | null }
 interface Queue { key: string; stage: string; label: string; about: string; owner: string; count: number; amount: number; oldest: string | null; dueSoon: number; overdue: number; children?: Child[] }
@@ -97,7 +98,6 @@ export function BillingHome() {
       { title: 'Due soon / overdue', key: 'due', render: (_: unknown, r: QueueRow) => (r.dueSoon || r.overdue ? <Space size={4}>{r.dueSoon ? <Tag color="orange" variant="filled">{r.dueSoon} due soon</Tag> : null}{r.overdue ? <Tag color="red" variant="filled">{r.overdue} overdue</Tag> : null}</Space> : <span className="ss-empty">—</span>) },
       { title: 'Owner', key: 'owner', render: (_: unknown, r: QueueRow) => <span className="bl-hint">{r.owner}</span> },
     ]),
-    { title: '', key: 'go', render: (_, r) => <Link to={r.to} aria-label={`Open ${r.label}`}><RightOutlined /></Link> },
   ];
 
   const d = dash.data;
@@ -125,7 +125,7 @@ export function BillingHome() {
           ))}
         </ul>
       ) : (
-        <Table<QueueRow>
+        <DataTable<QueueRow> opens={{ to: (r) => r.to }}
           className="bl-table bl-wq" size="small" rowKey="id" loading={queues.isLoading} dataSource={rows} columns={columns} pagination={false} scroll={{ x: 'max-content' }}
           expandable={{ indentSize: 16 }}
           locale={{ emptyText: <Typography.Text type="secondary">No work queues</Typography.Text> }}
@@ -152,7 +152,7 @@ export function BillingHome() {
             <Col xs={24} xl={15}>
               <Card size="small" title="A/R aging by payer (days since submission)" extra={<Link to={`${paths.reports}?tab=aging`}>Aging report</Link>}>
                 {aging.error ? <LoadError error={aging.error} onRetry={() => void aging.refetch()} /> : (
-                  <Table<AgingRow>
+                  <DataTable<AgingRow> opens={null}
                     size="small" className="bl-table" rowKey={(r) => r.id ?? r.name} pagination={false} loading={aging.isLoading} dataSource={aging.data?.rows ?? []} scroll={{ x: 'max-content' }}
                     locale={{ emptyText: <Typography.Text type="secondary">No open A/R</Typography.Text> }}
                     columns={[
@@ -166,7 +166,7 @@ export function BillingHome() {
             </Col>
             <Col xs={24} xl={9}>
               <Card size="small" title="Top denial reasons" extra={<Link to={`${paths.reports}?tab=denials&from=${from}&to=${to}`}>Denials report</Link>}>
-                <Table
+                <DataTable opens={null}
                   size="small" pagination={false} rowKey="code" dataSource={d?.topDenialReasons ?? []} className="bl-table" loading={!d}
                   locale={{ emptyText: <Typography.Text type="secondary">No denials</Typography.Text> }}
                   columns={[

@@ -1,6 +1,6 @@
 // The disclosure log for one member: who received information, when, why and on what basis. Entries are never changed.
 import { PlusOutlined, PrinterOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, Radio, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, Radio, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
@@ -10,6 +10,7 @@ import { cPost, errorText, useMemberEpisodes, useRefreshClinical } from '../api'
 import { Blank, Facts, LoadError, useAsk, usePickLabel } from '../shared';
 import { BASIS_LABEL, checkSharing, useDisclosures, type DisclosureRow, type ShareCheck } from './data';
 import { ShareDecisions } from './ShareCheck';
+import { DataTable } from '../../../platform/DataTable';
 
 /** Prints only the log: the rest of the chart is hidden while the print dialog is open. */
 function printLog() {
@@ -154,10 +155,9 @@ export function DisclosureLog({ memberId, memberName, onNew }: { memberId: strin
       </div>
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : (
         <div className="cl-table cl-table-plain">
-          <Table<DisclosureRow>
+          <DataTable<DisclosureRow> opens={{ run: (row) => setOpen(row) }}
             rowKey="id" size="small" loading={query.isLoading} dataSource={rows} pagination={rows.length > 20 ? { pageSize: 20, hideOnSinglePage: true } : false} scroll={{ x: 760 }}
             locale={{ emptyText: <Blank>{from || to ? 'No disclosures' : 'No disclosures'}</Blank> }}
-            onRow={(row) => ({ onClick: () => setOpen(row), onKeyDown: (e) => { if (e.key === 'Enter') setOpen(row); }, tabIndex: 0, className: 'clc-click-row' })}
             columns={[
               { title: 'Date and time', dataIndex: 'disclosed_at', width: 170, render: (v: string, row) => <span><span className="ss-num">{formatDateTime(v)}</span>{row.correction ? <Tag color="gold" variant="outlined" className="clc-tag-gap">Corrected</Tag> : null}</span> },
               { title: 'Recipient', dataIndex: 'recipient_name', render: (v: string) => <strong>{v}</strong> },

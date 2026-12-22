@@ -1,6 +1,6 @@
 // Service code library: the code and modifier combinations charges may use. Loaded from the DHCS table; agencies add, change or retire rows.
 import { CloudDownloadOutlined, DownloadOutlined, EditOutlined, PlusOutlined, StopOutlined, UndoOutlined } from '@ant-design/icons';
-import { App, Button, Input, Select, Table, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Input, Select, Tag, Tooltip } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -10,8 +10,13 @@ import { RecordForm } from '../../platform/RecordForm';
 import { billingPost, listAll, useBillingRefresh } from './data';
 import { codeText, count, errorText, LoadError, NothingHere, PickTag, saveCsv, today, usePhone, usePickLabel } from './shared';
 import { patchRecord, type ServiceCode } from './setupData';
+import { Link } from 'react-router';
+import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
 export function SetupCodes({ readOnly }: { readOnly: boolean }) {
+  const opens: RowOpens<ServiceCode> = { to: (r) => `/o/service_code/${r.id}` };
+  const rowOpens = useRowOpens<ServiceCode>();
+  const card = (r: ServiceCode, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
   const { can, picklist } = useMeta();
   const { message, modal } = App.useApp();
   const phone = usePhone();
@@ -105,8 +110,8 @@ export function SetupCodes({ readOnly }: { readOnly: boolean }) {
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load service codes" /> : phone ? (
         <div className="bl-card-list">
           {rows.map((r) => (
-            <div className="bl-card-item" key={r.id}>
-              <div className="bl-card-item-head"><Typography.Text strong className="bl-mono">{codeText({ service_code: r.code, modifier_1: r.modifier_1, modifier_2: r.modifier_2 })}</Typography.Text>{r.status === 'inactive' ? <Tag variant="filled">Retired</Tag> : <PickTag list="active_status" value={r.status ?? 'active'} />}</div>
+            <div key={r.id} {...card(r, 'bl-card-item')}>
+              <div className="bl-card-item-head"><Link to={`/o/service_code/${r.id}`} className="ss-row-link bl-mono">{codeText({ service_code: r.code, modifier_1: r.modifier_1, modifier_2: r.modifier_2 })}</Link>{r.status === 'inactive' ? <Tag variant="filled">Retired</Tag> : <PickTag list="active_status" value={r.status ?? 'active'} />}</div>
               <span>{r.name}</span>
               <span className="bl-hint">{pick('program_type', r.program_type)}{r.unit_basis ? ` · ${r.unit_basis}` : ''}</span>
               {flags(r)}
@@ -115,13 +120,13 @@ export function SetupCodes({ readOnly }: { readOnly: boolean }) {
           {!query.isLoading && !rows.length && <NothingHere text="No matching codes" />}
         </div>
       ) : (
-        <Table<ServiceCode>
+        <DataTable<ServiceCode> opens={opens}
           className="bl-table" size="middle" rowKey="id" loading={query.isFetching} dataSource={rows} scroll={{ x: 'max-content' }}
           pagination={{ current: page, pageSize: 25, total: query.data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true, showTotal: (total) => count(total, 'code') }}
           locale={{ emptyText: <NothingHere text="No matching codes" /> }}
           rowClassName={(r) => (r.status === 'inactive' ? 'bl-set-row-ended' : '')}
           columns={[
-            { title: 'Code', width: 130, render: (_, r) => <Typography.Text strong className="bl-mono">{codeText({ service_code: r.code, modifier_1: r.modifier_1, modifier_2: r.modifier_2 })}</Typography.Text> },
+            { title: 'Code', width: 130, render: (_, r) => <Link to={`/o/service_code/${r.id}`} className="ss-row-link bl-mono">{codeText({ service_code: r.code, modifier_1: r.modifier_1, modifier_2: r.modifier_2 })}</Link> },
             { title: 'Name', render: (_, r) => <div className="bl-set-wrap"><div>{r.name}</div>{r.description && r.description !== r.name ? <div className="bl-hint">{r.description}</div> : null}</div> },
             { title: 'Program', render: (_, r) => pick('program_type', r.program_type) || '—' },
             { title: 'Unit', render: (_, r) => <div><div>{r.unit_basis || '—'}</div>{r.unit_rule ? <div className="bl-hint">{pick('unit_rule', r.unit_rule)}</div> : null}</div> },

@@ -3,11 +3,13 @@ import { App, Button, Card, Empty, Input, List, Select, Space, Switch, Tag, Typo
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
+import { useRowOpens } from '../../platform/DataTable';
 import type { PicklistOption } from '../../lib/types';
 
 const COLORS = ['default', 'blue', 'cyan', 'green', 'gold', 'orange', 'red', 'geekblue', 'magenta', 'volcano', 'lime'];
 
 export function ListsSetup() {
+  const rowOpens = useRowOpens<{ key: string }>();
   const { meta, refresh } = useMeta();
   const { message, modal } = App.useApp();
   const [search, setSearch] = useState('');
@@ -41,7 +43,7 @@ export function ListsSetup() {
           <Input allowClear placeholder="Search picklists" value={search} onChange={(e) => setSearch(e.target.value)} className="ss-gap-bottom" />
           <div className="ss-column-list">
             <List size="small" dataSource={lists} renderItem={(p) => (
-              <List.Item className={p.key === key ? 'ss-notice ss-notice-unread' : 'ss-notice'} onClick={() => pick(p.key)}>
+              <List.Item {...rowOpens(p, { run: (x) => pick(x.key) })} className={p.key === key ? 'ss-opens ss-notice-unread' : 'ss-opens'}>
                 <span>{p.label} {p.locked && <LockOutlined aria-label="Locked picklist" />}</span><Typography.Text type="secondary">{p.options.filter((o) => o.active !== false).length}</Typography.Text>
               </List.Item>
             )} />

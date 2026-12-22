@@ -2,13 +2,14 @@
 // cases (always previewed first), and the list of running cases.
 import { CheckCircleFilled, EyeOutlined, SyncOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Col, Empty, Input, List, Modal, Result, Row, Select, Skeleton, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, Empty, Input, List, Modal, Result, Row, Select, Skeleton, Space, Statistic, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDateTime, fromNow } from '../../../lib/format';
 import { recordPath } from '../../../platform/FieldValue';
 import { errorText, useEditor, type ApplyResult, type Detail, type DiffResult, type InstanceRow, type VersionRow } from './model';
+import { DataTable } from '../../../platform/DataTable';
 
 function DiffBody({ diff, onOpen }: { diff: DiffResult; onOpen?: (key: string) => void }) {
   const total = diff.addedSteps.length + diff.removedSteps.length + diff.changedSteps.length + diff.changedClocks.length + diff.removedClocks.length;
@@ -51,7 +52,7 @@ export function CompareView({ detail, onView }: { detail: Detail; onView: (versi
     <Row gutter={[16, 16]}>
       <Col xs={24} xl={13}>
         <Card title="Versions">
-          <Table<VersionRow> rowKey="version" size="small" pagination={false} dataSource={versions} scroll={{ x: 'max-content' }}
+          <DataTable<VersionRow> opens={{ run: (row) => onView(row.status === 'draft' ? 'draft' : row.status === 'published' ? 'published' : row.version) }} rowKey="version" size="small" pagination={false} dataSource={versions} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Version', dataIndex: 'version', render: (v: number, row) => <Space size={4}><strong>v{v}</strong>{row.status === 'published' ? <Tag color="green" variant="filled">Published</Tag> : row.status === 'draft' ? <Tag color="gold" variant="filled">Draft</Tag> : <Tag>Older</Tag>}</Space> },
               { title: 'Date', render: (_, row) => formatDateTime(row.published_at ?? row.updated_at ?? row.created_at) },
@@ -153,7 +154,7 @@ export function ApplyModal({ open, definitionId, version, onClose }: { open: boo
             <Statistic title="Steps to close" value={closing} />
             <Statistic title="Steps added" value={Math.max(0, ...preview.instances.map((i) => i.stepsAdded))} />
           </div>
-          <Table size="small" rowKey="instanceId" pagination={{ pageSize: 10, hideOnSinglePage: true }} dataSource={preview.instances} scroll={{ x: 'max-content' }}
+          <DataTable opens={null} size="small" rowKey="instanceId" pagination={{ pageSize: 10, hideOnSinglePage: true }} dataSource={preview.instances} scroll={{ x: 'max-content' }}
             rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]) }}
             columns={[
               { title: 'Case', render: (_, row) => { const info = labels.get(row.instanceId); return info?.subject_object ? <Link to={recordPath(info.subject_object, row.subjectId)} target="_blank">{info.subject_label ?? 'Open record'}</Link> : 'Case'; } },

@@ -71,7 +71,7 @@ export function countdown(daysLeft: number | null | undefined, overdue?: boolean
   if (daysLeft < 0) return { text: `${-daysLeft} ${daysLeft === -1 ? 'day' : 'days'} overdue`, tone: 'danger' };
   if (daysLeft === 0) return { text: 'Due today', tone: 'warning' };
   if (daysLeft === 1) return { text: 'Due tomorrow', tone: 'warning' };
-  return { text: `${daysLeft} days left`, tone: daysLeft <= 3 ? 'warning' : 'secondary' };
+  return { text: `${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left`, tone: daysLeft <= 3 ? 'warning' : 'secondary' };
 }
 export const daysBetween = (today: string, date: string) => Math.round((Date.parse(`${date.slice(0, 10)}T00:00:00Z`) - Date.parse(`${today.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
 

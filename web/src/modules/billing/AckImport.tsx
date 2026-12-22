@@ -1,13 +1,14 @@
 // Bringing in what a payer or clearinghouse sends back about claims: the file acknowledgment (999) and the claim acknowledgment (277CA).
 // The file is read first and shown in plain words; nothing changes until the person applies it.
 import { InboxOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Drawer, Input, Segmented, Space, Table, Tag, Upload } from 'antd';
+import { Alert, App, Button, Drawer, Input, Segmented, Space, Tag, Upload } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { importEdi, parseEdi, useBillingRefresh } from './data';
 import { KIND_WORDS } from './remitShared';
 import { count, errorText, paths, readFileText, usePhone } from './shared';
 import type { EdiImportResult } from './types';
+import { DataTable } from '../../platform/DataTable';
 
 type Mode = 'file' | 'paste';
 interface Parsed { kind: string; parsed: unknown }
@@ -100,10 +101,10 @@ function ResultSummary({ result, onAnother }: { result: EdiImportResult; onAnoth
     <div className="bl-stack">
       <Alert type={result.file.exception_count ? 'warning' : 'success'} showIcon title={`${KIND_WORDS[result.kind] ?? result.kind} ${result.file.number}: ${result.file.result ?? 'applied'}`} description={`${s.accepted ?? 0} accepted · ${s.rejected ?? 0} rejected`} />
       {s.results && s.results.length > 0 && (
-        <Table
+        <DataTable opens={{ to: (r) => (r.claimId ? paths.claim(r.claimId) : null) }}
           className="bl-table" size="small" rowKey={(r, i) => `${r.claimId ?? r.setControl ?? i}`} pagination={false} dataSource={s.results} scroll={{ x: 'max-content' }}
           columns={[
-            { title: 'Claim', key: 'c', render: (_, r) => (r.claimId ? <Link to={paths.claim(r.claimId)}>{r.claimNumber ?? 'Open'}</Link> : r.claimNumber ?? r.setControl ?? '—') },
+            { title: 'Claim', key: 'c', render: (_, r) => (r.claimId ? <Link to={paths.claim(r.claimId)} className="ss-row-link">{r.claimNumber ?? 'Open'}</Link> : r.claimNumber ?? r.setControl ?? '—') },
             { title: 'Result', key: 'r', render: (_, r) => (r.accepted ? <Tag color="green" variant="filled">Accepted</Tag> : <Tag color="red" variant="filled">Rejected</Tag>) },
             { title: 'Payer claim number', key: 'p', render: (_, r) => r.payerClaimNumber ?? '—' },
             { title: 'Codes', key: 'k', render: (_, r) => (r.codes ? <span className="bl-code">{r.codes}</span> : '—') },

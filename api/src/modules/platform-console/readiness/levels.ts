@@ -1,6 +1,7 @@
 // Readiness level of one cell (one agency x one health plan x one program). Pure: no database, no clock.
 // Ported from the research scorecard (readiness/scorecard.py). The level is the highest level whose requirements,
 // and those of every lower level, are met. Anything unknown is "not yet researched", never "not required".
+import { count } from '../../../lib/words.js';
 import type { PlanEntry, ProgramEntry } from '../registry.js';
 import { STATEWIDE_COMPONENTS } from '../registry.js';
 import type { PlanResearch } from './defaults.js';
@@ -66,7 +67,7 @@ export function computeLevel(input: LevelInput): LevelResult {
     const unmapped = research.forms.filter((f) => !f.mapped);
     if (unmapped.length) two.push(`Map and test ${unmapped.length === 1 ? `the form "${unmapped[0]!.title}"` : `${unmapped.length} known forms that are not mapped`}.`);
     const unconfirmed = research.forms.filter((f) => f.mapped && !f.confirmedBy?.trim());
-    if (unconfirmed.length) two.push(`A named person must confirm the map of ${unconfirmed.length === 1 ? `"${unconfirmed[0]!.title}"` : `${unconfirmed.length} forms`}.`);
+    if (unconfirmed.length) two.push(`A named person must confirm the map of ${unconfirmed.length === 1 ? `"${unconfirmed[0]!.title}"` : `${count(unconfirmed.length, 'form')}`}.`);
   }
 
   // Level 3: a real agency, and three facts each confirmed in writing with a document reference. Never inferred.

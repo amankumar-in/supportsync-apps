@@ -240,7 +240,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                       </Form.Item>
                     ))}
                     {formBusy && <Spin size="small" />}
-                    {form && <Alert type="success" showIcon title={`Use form ${form.formNumber} (${form.type === 'ascmi_ab133' ? 'AB 133 form' : 'Non-AB 133 form'})`} description={`Edition ${form.edition} · ${form.permissions.length} permissions`} />}
+                    {form && <Alert type="success" showIcon title={`Use form ${form.formNumber} (${form.type === 'ascmi_ab133' ? 'AB 133 form' : 'Non-AB 133 form'})`} description={`Edition ${form.edition} · ${form.permissions.length} ${form.permissions.length === 1 ? 'permission' : 'permissions'}`} />}
                   </>
                 )}
                 {draft.kind === 'other' && (

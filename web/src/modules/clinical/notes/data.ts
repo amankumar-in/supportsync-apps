@@ -89,8 +89,8 @@ export const formatMinutes = (minutes: number | null | undefined) => {
 export const isLocked = (status: string) => status !== 'draft';
 export const agingText = (aging: NoteAging | null | undefined): { text: string; tone: 'default' | 'warn' | 'bad' } | null => {
   if (!aging) return null;
-  if (aging.bucket === 'not_due') return { text: aging.hoursLeft >= 48 ? `Sign within ${Math.floor(aging.hoursLeft / 24)} days` : `Sign within ${Math.max(1, Math.round(aging.hoursLeft))} hours`, tone: 'default' };
-  if (aging.bucket === 'due_soon') return { text: `Sign within ${Math.max(1, Math.round(aging.hoursLeft))} hours`, tone: 'warn' };
+  if (aging.bucket === 'not_due') return { text: aging.hoursLeft >= 48 ? `Sign within ${Math.floor(aging.hoursLeft / 24)} days` : `Sign within ${Math.max(1, Math.round(aging.hoursLeft)) === 1 ? '1 hour' : `${Math.max(1, Math.round(aging.hoursLeft))} hours`}`, tone: 'default' };
+  if (aging.bucket === 'due_soon') return { text: `Sign within ${Math.max(1, Math.round(aging.hoursLeft)) === 1 ? '1 hour' : `${Math.max(1, Math.round(aging.hoursLeft))} hours`}`, tone: 'warn' };
   return { text: aging.daysOverdue >= 1 ? `Signature overdue by ${aging.daysOverdue} day${aging.daysOverdue === 1 ? '' : 's'}` : 'Signature overdue', tone: 'bad' };
 };
 

@@ -1,6 +1,7 @@
 // The rules a charge must pass before it can go on a claim, and how a code is chosen for a note.
 // Everything here is plain calculation on facts handed in, so each rule can be tested on its own.
 // A charge that fails is held with a reason a person can act on; nothing is guessed or defaulted.
+import { count } from '../../lib/words.js';
 import { readableDay } from '../workforce/logic.js';
 import type { FilingStatus } from './deadlines.js';
 
@@ -81,7 +82,7 @@ export function selectRate(rates: RateFacts[], f: CodingFacts): { rate: RateFact
   const match = current.filter((r) => r.staff_classification === f.classification && r.telehealth === f.telehealth && r.outreach === f.outreach);
   if (match.length === 1) return { rate: match[0]!, why: describeChoice(f) };
   if (!match.length) return { rate: null, why: `The contract has no rate for ${describeChoice(f).toLowerCase()}` };
-  return { rate: null, why: `The contract has ${match.length} rates that fit ${describeChoice(f).toLowerCase()} Put the code on the note.` };
+  return { rate: null, why: `The contract has ${count(match.length, 'rate')} that fit ${describeChoice(f).toLowerCase()} Put the code on the note.` };
 }
 
 /** When the contract has no rate, the code library can still say how the service is reported. */
@@ -211,7 +212,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   }
   const mo = f.monthly ?? null;
   if (mo) {
-    if (mo.minutes < mo.baseMinutes) add('monthly_time_short', 'hold', 'monthly_time', `${mo.minutes} of ${mo.baseMinutes} minutes are recorded for ${mo.label} in ${mo.month}. The code is billed only when the month reaches ${mo.baseMinutes} minutes.`, 'Staff member who wrote the note');
+    if (mo.minutes < mo.baseMinutes) add('monthly_time_short', 'hold', 'monthly_time', `${mo.minutes} of ${count(mo.baseMinutes, 'minute')} are recorded for ${mo.label} in ${mo.month}. The code is billed only when the month reaches ${count(mo.baseMinutes, 'minute')}.`, 'Staff member who wrote the note');
     if (mo.setup === 'missing') add('initiating_visit_missing', 'hold', 'initiating_visit', `No initiating visit is recorded for ${mo.label} for this member on or before ${mo.month}. Add the CHI/PIN initiation on the member’s billing tab.`, 'Supervisor');
     else if (mo.setup === 'other_practitioner') add('initiating_visit_other_practitioner', 'hold', 'initiating_visit', 'The supervising provider on the charge is not the billing practitioner who made the initiating visit. The same practitioner bills the monthly code.', 'Billing specialist');
     if (mo.setup !== 'missing' && !mo.consent) add('consent_missing', 'hold', 'initiating_visit', `The member’s consent for ${mo.label} is not recorded. Add the consent date and type to the CHI/PIN initiation.`, 'Supervisor');
@@ -221,10 +222,10 @@ export function checkLine(f: LineFacts): LineCheckResult {
   if (f.chargeSource === 'fee_schedule_missing') add('fee_schedule_missing', 'warning', 'other', `The agency bills its own fee schedule, but it has no charge for ${L.service_code ?? 'this code'} on ${L.service_date}. The contract’s charge was used. Add the code to the fee schedule in Billing setup.`, 'Billing specialist');
   // A trainee's service waits until a billing specialist applies the agency's approved trainee rule, recorded as an override with its reason.
   if (f.staff?.trainee) add('trainee_review', 'hold', 'trainee_review', 'The service was given by a trainee. Apply the agency’s trainee rule (for example a co-signed note billed under the supervisor) and release it with the rule as the reason.', 'Billing specialist');
-  if (f.staff?.problem) add('staff_classification_unverified', 'hold', 'staff_classification_unverified', `${f.staff.problem} Verify the license in Workforce, under Credentials.`, 'Supervisor');
+  if (f.staff?.problem) add('staff_classification_unverified', 'hold', 'staff_classification_unverified', `${f.staff.problem} Verify the license under Staff > Credentials.`, 'Supervisor');
   else if (!L.staff_classification) add('missing_staff_classification', 'hold', 'missing_staff_classification', 'The staff member has no classification (clinical or non-clinical). Add their license or certification in Workforce, or set the type on their user record.', 'Supervisor');
   else if (f.staff?.classification && f.staff.classification !== L.staff_classification) add('staff_classification_changed', 'hold', 'staff_classification_unverified', `The charge was coded for ${L.staff_classification === 'clinical' ? 'clinical' : 'non-clinical'} staff, but the staff member’s license and certification records make them ${f.staff.classification === 'clinical' ? 'clinical' : 'non-clinical'} on ${L.service_date}. Correct the code and modifier.`, 'Billing specialist');
-  else if (f.staff?.source === 'manual') add('staff_type_manual', 'warning', 'other', 'The staff type was set by hand; no license or certification is on file in Workforce to support it.', 'Supervisor');
+  else if (f.staff?.source === 'manual') add('staff_type_manual', 'warning', 'other', 'Staff classification was set manually. No license or certification is on file under Staff > Credentials to support it.', 'Supervisor');
   if (f.placeOfService === null) add('place_of_service_unmapped', 'hold', 'place_of_service_unmapped', 'No place of service could be worked out for this contact. Put it on the note or the charge, or map the contact method in Billing setup.', 'Billing specialist');
   if (!L.diagnoses.length) add('missing_diagnosis', 'hold', 'missing_diagnosis', 'No diagnosis code is on this charge.', 'Billing specialist');
 
@@ -254,7 +255,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
       else if (!f.authorization.inDates) add('outside_authorization_dates', 'hold', 'outside_authorization_dates', `The date of service is outside the authorization’s dates${f.authorization.window ? ` (${f.authorization.window})` : ''}.`, 'Lead care manager');
       else if (f.authorization.authorized !== null && f.authorization.usedByOthers + L.units > f.authorization.authorized) {
         const left = Math.max(0, f.authorization.authorized - f.authorization.usedByOthers);
-        add('authorization_units_used_up', 'hold', 'authorization_units_used_up', `Authorization ${f.authorization.number ?? ''} has ${left} of ${f.authorization.authorized} units left and this charge needs ${L.units}.`.replace('  ', ' '), 'Lead care manager');
+        add('authorization_units_used_up', 'hold', 'authorization_units_used_up', `Authorization ${f.authorization.number ?? ''} has ${left} of ${count(f.authorization.authorized, 'unit')} left and this charge needs ${L.units}.`.replace('  ', ' '), 'Lead care manager');
       } else authCounted = true;
     } else if (f.authorization.found && f.authorization.inDates && (f.authorization.authorized === null || f.authorization.usedByOthers + L.units <= f.authorization.authorized)) authCounted = true;
   }
@@ -262,8 +263,8 @@ export function checkLine(f: LineFacts): LineCheckResult {
   if (f.units.needsMinutes) add('minutes_missing', 'hold', 'other', 'This contract counts units from minutes, and the note has no minutes.', 'Staff member who wrote the note');
   if (f.duplicates.length) add('possible_duplicate', 'hold', 'possible_duplicate', `Same member, date, code and modifiers as ${f.duplicates.join(', ')}. If these were separate contacts, confirm and release.`, 'Billing specialist');
   if (f.overlaps.length) add('possible_overlap', 'hold', 'possible_overlap_with_another_program', `The time overlaps a service in another program (${f.overlaps.join(', ')}).`, 'Supervisor');
-  if (f.rate.max_units_per_day !== null && f.otherUnitsSameDay + L.units > f.rate.max_units_per_day) add('daily_maximum', 'hold', 'other', `This brings the day to ${f.otherUnitsSameDay + L.units} units; the contract allows ${f.rate.max_units_per_day} a day for this code.`, 'Billing specialist');
-  if (f.rate.max_units_per_month !== null && f.otherUnitsSameMonth + L.units > f.rate.max_units_per_month) add('monthly_maximum', 'hold', 'other', `This brings the month to ${f.otherUnitsSameMonth + L.units} units; the contract allows ${f.rate.max_units_per_month} a month for this code.`, 'Billing specialist');
+  if (f.rate.max_units_per_day !== null && f.otherUnitsSameDay + L.units > f.rate.max_units_per_day) add('daily_maximum', 'hold', 'other', `This brings the day to ${count(f.otherUnitsSameDay + L.units, 'unit')}; the contract allows ${f.rate.max_units_per_day} a day for this code.`, 'Billing specialist');
+  if (f.rate.max_units_per_month !== null && f.otherUnitsSameMonth + L.units > f.rate.max_units_per_month) add('monthly_maximum', 'hold', 'other', `This brings the month to ${count(f.otherUnitsSameMonth + L.units, 'unit')}; the contract allows ${f.rate.max_units_per_month} a month for this code.`, 'Billing specialist');
 
   if (f.filing.state === 'past') add('past_timely_filing', 'hold', 'past_timely_filing', f.filing.message, 'Billing specialist');
   else if (f.filing.state === 'reduced') add('late_filing_reduction', 'warning', 'past_timely_filing', f.filing.message, 'Billing specialist');

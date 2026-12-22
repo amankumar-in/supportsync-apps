@@ -1,6 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { count } from '../lib/words.js';
 import { careTeamClause } from './care-access.js';
 import { query, transaction } from '../db/client.js';
 import { now } from '../lib/clock.js';
@@ -589,7 +590,7 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
       let value = String(raw).trim();
       if (!value) return null;
       const max = field.maxLength ?? (field.type === 'text' ? 255 : field.type === 'textarea' || field.type === 'richtext' ? 100_000 : 500);
-      if (value.length > max) return fail(`use ${max} characters or fewer.`);
+      if (value.length > max) return fail(`use ${count(max, 'character')} or fewer.`);
       if (field.type === 'email') { value = value.toLowerCase(); if (!patterns.email.test(value)) return fail('enter a valid email address.'); }
       if (field.type === 'phone') { const phone = normalizePhone(value); if (!phone) return fail('enter a 10-digit US phone number.'); value = phone; }
       if (field.type === 'url') { if (!/^https?:\/\//i.test(value)) value = `https://${value}`; if (!patterns.url.test(value)) return fail('enter a valid web address.'); }

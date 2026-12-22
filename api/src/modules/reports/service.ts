@@ -1,5 +1,6 @@
 // What the report routes and the scheduler share: running saved reports, the outside-sharing
 // approval rule, exports, report packs, the ECM provider summary and scheduled delivery.
+import { count } from '../../lib/words.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { query } from '../../db/client.js';
@@ -141,7 +142,7 @@ export async function exportReport(ctx: Ctx, report: ReportRow, format: ExportFo
   const rowCount = result.details?.total ?? result.rows.length;
   await audit({
     agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordId: report.id, recordLabel: report.name,
-    summary: `Exported report "${report.name}" as ${format.toUpperCase()} (${rowCount.toLocaleString('en-US')} rows${options.scheduled ? ', scheduled' : ''}${release ? `, outside sharing approved in ${release.number} for ${release.recipient}` : ''})`,
+    summary: `Exported report "${report.name}" as ${format.toUpperCase()} (${count(rowCount.toLocaleString('en-US'), 'row')}${options.scheduled ? ', scheduled' : ''}${release ? `, outside sharing approved in ${release.number} for ${release.recipient}` : ''})`,
     reason: [...meta.filters].join(' | ').slice(0, 1000) || null, ip: ctx.ip, userAgent: ctx.userAgent,
   });
   if (release) await query(`update o_report_release set export_count = coalesce(export_count, 0) + 1, last_exported_at = $3 where id = $1 and agency_id = $2`, [release.id, ctx.agency.id, now()]);
@@ -157,7 +158,7 @@ export async function exportDefinition(ctx: Ctx, name: string, definition: Repor
   const meta = await metaFor(ctx, name, null, definition, result, periodText(ctx, options.dashboard?.date, settings.fiscalStart));
   const buffer = await build(format, result, definition, meta);
   const rowCount = result.details?.total ?? result.rows.length;
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordLabel: name, summary: `Exported "${name}" as ${format.toUpperCase()} (${rowCount.toLocaleString('en-US')} rows)`, reason: meta.filters.join(' | ').slice(0, 1000) || null, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordLabel: name, summary: `Exported "${name}" as ${format.toUpperCase()} (${count(rowCount.toLocaleString('en-US'), 'row')})`, reason: meta.filters.join(' | ').slice(0, 1000) || null, ip: ctx.ip, userAgent: ctx.userAgent });
   return { buffer, fileName: `${slugName(name)}-${todayIn(ctx.agency.timezone, now())}.${format}`, contentType: CONTENT_TYPES[format], rowCount, format };
 }
 
@@ -187,7 +188,7 @@ export async function exportPack(ctx: Ctx, pack: ReportRow, period: DashboardFil
   if (!sections.length) throw badRequest('This pack has no reports you can open. Add reports to it first.');
   const meta = await metaFor(ctx, pack.name, pack.description, null, null, null);
   const buffer = await toPdf(sections, meta, { title: pack.name, subtitle: pack.description ?? undefined, period: periodText(ctx, date, settings.fiscalStart) ?? undefined, lines: ['Internal summary for the agency’s own use.'] });
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordId: pack.id, recordLabel: pack.name, summary: `Exported report pack "${pack.name}" as PDF (${sections.length} reports)`, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordId: pack.id, recordLabel: pack.name, summary: `Exported report pack "${pack.name}" as PDF (${count(sections.length, 'report')})`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { buffer, fileName: `${slugName(pack.name)}-${todayIn(ctx.agency.timezone, now())}.pdf`, contentType: CONTENT_TYPES.pdf, rowCount: rows, format: 'pdf' };
 }
 
