@@ -44,6 +44,9 @@ console.log('made:', JSON.stringify({ ...made, url: made.url ? '(join link made)
 if (!made.visit) { await b.close(); process.exit(1); }
 const joinPath = new URL(made.url).pathname;
 
+// Recording for the note and the speech-to-text simulator are switched on for this (fictional) agency.
+await s.goto(base + '/admin/video-visits'); await s.waitForTimeout(3000);
+for (const label of ['Recording', 'Speech-to-text simulator']) { const sw = s.getByLabel(label, { exact: true }); if ((await sw.getAttribute('aria-checked')) !== 'true') { await sw.click(); await s.waitForTimeout(1200); } }
 // Staff: the waiting list, then the visit's get-ready screen.
 await s.goto(base + '/visits'); await s.getByRole('heading', { name: 'Video visits' }).waitFor();
 await s.locator('tr', { hasText: 'Not started' }).first().waitFor({ timeout: 15000 });
@@ -95,6 +98,19 @@ await m.getByRole('button', { name: 'Chat' }).click();
 await m.getByRole('button', { name: 'Mute', exact: true }).click();
 await s.locator('.vv-tile:not(.vv-self) [aria-label="Muted"]').waitFor({ timeout: 8000 }); console.log('member mute shown to staff: true');
 await s.screenshot({ path: 'shots/_visit_room_staff.png' }); await m.screenshot({ path: 'shots/_visit_room_member.png' });
+// Recording for the note: the host asks, the member is asked and agrees, it records, the host stops it and it is saved.
+await s.getByRole('button', { name: 'More' }).click(); await s.getByRole('menuitem', { name: 'Record for the note' }).click();
+await m.getByText(/wants to record the sound of this visit/).waitFor({ timeout: 8000 });
+await m.getByRole('button', { name: 'Agree' }).click();
+await s.getByText('Recording', { exact: true }).first().waitFor({ timeout: 8000 }); await m.getByText('Recording', { exact: true }).first().waitFor({ timeout: 8000 });
+console.log('recording: on for both after the member agreed: true');
+await s.waitForTimeout(6000);
+await s.getByRole('button', { name: 'Stop recording' }).first().click(); await s.waitForTimeout(4000);
+await s.getByRole('button', { name: 'More' }).click(); await s.getByRole('menuitem', { name: 'Recordings' }).click(); await s.waitForTimeout(2500);
+const recPanel = s.locator('section[aria-label="Recordings"]').first();
+console.log('recording saved:', (await recPanel.innerText()).split('\n').filter(Boolean).join(' | ').slice(0, 260));
+await recPanel.getByRole('button', { name: 'Transcribe' }).click(); await s.waitForTimeout(2500);
+console.log('transcript:', (await recPanel.locator('.vv-transcript').innerText().catch(() => 'none')).split('\n').filter(Boolean).join(' | ').slice(0, 200));
 // Whiteboard: the host opens it and draws; the member sees the line, cannot draw until the host allows it, then can.
 const ink = (p) => p.evaluate(() => { const c = document.querySelector('.vv-board-canvas'); if (!c) return -1; const g = c.getContext('2d'); const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i] < 200 || d[i + 1] < 200 || d[i + 2] < 200) n++; return n; });
 const drawOn = async (p, y) => { const box = await p.locator('.vv-board-canvas').boundingBox(); await p.mouse.move(box.x + box.width * 0.2, box.y + box.height * y); await p.mouse.down(); await p.mouse.move(box.x + box.width * 0.7, box.y + box.height * (y + 0.1), { steps: 14 }); await p.mouse.up(); await p.waitForTimeout(700); };
@@ -139,7 +155,7 @@ await s.getByRole('button', { name: 'Leave or end' }).click(); await s.getByRole
 await m.getByText('This visit has ended.').waitFor({ timeout: 10000 }); console.log('member saw the visit end: true');
 await s.getByText('What happened in this visit?').waitFor({ timeout: 10000 });
 await s.getByText('Completed', { exact: true }).click(); await s.getByRole('button', { name: 'Save the outcome' }).click();
-await s.getByText('Outcome: Completed', { exact: true }).waitFor({ timeout: 10000 });
+await s.getByText(/Completed · /).first().waitFor({ timeout: 10000 }); console.log('ended visit shows the outcome line and note status:', await s.getByText('Not started').count() > 0);
 await s.screenshot({ path: 'shots/_visit_done.png', fullPage: true });
 console.log('log:', (await s.locator('.vv-log .vv-log-line').allInnerTexts()).map((x) => x.replace(/\n+/g, ' ').replace(/ [A-Z][a-z]{2} \d+, \d{4}.*$/, '')).join(' | ').slice(0, 1500));
 console.log('errors:', [...new Set(errs)].slice(0, 8));
