@@ -30,7 +30,7 @@ export async function staffWork(ctx: Ctx, userId: string) {
         where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status not in ('done', 'cancelled') order by t.due_date asc nulls last limit 50`, [agency, userId]) : [],
     has('calendar_event', 'calendar_event.view') ? query<Record<string, unknown>>(
       `select e.id, e.title, e.start_at, e.end_at, e.status, e.location_type, e.member_id, concat_ws(', ', m.last_name, m.first_name) as member from o_calendar_event e left join o_member m on m.id = e.member_id
-        where e.agency_id = $1 and e.deleted_at is null and e.staff_id = $2 and e.start_at >= $3 and coalesce(e.status, '') not in ('cancelled') order by e.start_at limit 20`, [agency, userId, at]) : [],
+        where e.agency_id = $1 and e.deleted_at is null and e.staff_id = $2 and e.start_at >= $3 and coalesce(e.status, '') not in ('cancelled') order by e.start_at limit 100`, [agency, userId, at]) : [],
     has('calendar_event', 'calendar_event.view') ? query<Record<string, unknown>>(
       `select v.id, v.status, v.modality, v.outcome, v.started_at, v.ended_at, e.title, e.start_at, v.member_id, concat_ws(', ', m.last_name, m.first_name) as member from video_visit v join o_calendar_event e on e.id = v.event_id left join o_member m on m.id = v.member_id
         where v.agency_id = $1 and e.staff_id = $2 order by coalesce(v.started_at, e.start_at) desc limit 10`, [agency, userId]).catch(() => []) : [],
