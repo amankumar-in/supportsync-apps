@@ -1,0 +1,87 @@
+// Admin › Security › Policy: two-step verification, passwords, lockout, sessions and the hours staff may sign in.
+// Precedent: the Okta and Salesforce password policy and login hours pages.
+import { useQuery } from '@tanstack/react-query';
+import { App, Button, Card, Checkbox, Form, InputNumber, Radio, Select, Skeleton, Typography } from 'antd';
+import { useState } from 'react';
+import { api } from '../../lib/api';
+import { useMeta } from '../../lib/meta';
+import { TimeInput, UserInput } from '../../platform/FieldInput';
+
+type Range = { from: string; to: string } | null;
+export interface AccessHours { mode: 'reason' | 'block'; days: Range[]; exemptRoles: string[]; exemptUsers: string[] }
+export interface Policy {
+  minPasswordLength: number; idleMinutes: number; maxHours: number; requireTwoStep: 'off' | 'admins' | 'everyone';
+  passwordHistory: number; passwordExpiryDays: number | null; lockoutAttempts: number; lockoutMinutes: number; accessHours: AccessHours | null;
+}
+export interface Person { id: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: string | null; locked_until: string | null }
+interface Answer { policy: Policy; people: Person[]; canEdit: boolean; roles: Array<{ id: string; name: string; admin: boolean }> }
+export const useSecurity = () => useQuery({ queryKey: ['admin', 'security'], queryFn: () => api<Answer>('/api/admin/security') });
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const ORDER = [1, 2, 3, 4, 5, 6, 0];
+const WORKWEEK: Range[] = DAYS.map((_, i) => (i > 0 && i < 6 ? { from: '07:00', to: '19:00' } : null));
+
+export function PolicyTab() {
+  const { message } = App.useApp();
+  const { data, isPending, refetch } = useSecurity();
+  const [saving, setSaving] = useState<string | null>(null);
+  if (isPending || !data) return <Skeleton active />;
+  const on = data.people.filter((p) => p.two_factor_enabled).length;
+  const save = async (part: string, values: Partial<Policy>) => {
+    setSaving(part);
+    try { await api('/api/admin/security', { method: 'PUT', json: values }); await refetch(); void message.success('Security policy saved'); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(null); }
+  };
+  return (
+    <div className="sec-stack">
+      <Card className="sec-policy" title="Sign-in and passwords">
+        <Form layout="vertical" disabled={!data.canEdit} initialValues={{ ...data.policy, expires: data.policy.passwordExpiryDays !== null, passwordExpiryDays: data.policy.passwordExpiryDays ?? 90 }}
+          onFinish={({ expires, passwordExpiryDays, ...v }) => void save('sign-in', { ...v, passwordExpiryDays: expires ? passwordExpiryDays : null })}>
+          <Form.Item name="requireTwoStep" label="Require two-step verification" extra={`${on} of ${data.people.length} active ${data.people.length === 1 ? 'user has' : 'users have'} it on. Users who haven't set it up can only open the setup screen.`}>
+            <Radio.Group optionType="button" buttonStyle="solid" options={[{ value: 'off', label: 'Optional' }, { value: 'admins', label: 'Administrators' }, { value: 'everyone', label: 'Everyone' }]} />
+          </Form.Item>
+          <Form.Item name="minPasswordLength" label="Minimum password length" extra="Passwords found in public data breaches are always refused."><InputNumber min={12} max={64} precision={0} className="sec-number" suffix="characters" /></Form.Item>
+          <Form.Item name="passwordHistory" label="Previous passwords that cannot be reused"><InputNumber min={0} max={24} precision={0} className="sec-number" /></Form.Item>
+          <Form.Item name="expires" valuePropName="checked"><Checkbox>Passwords expire</Checkbox></Form.Item>
+          <Form.Item noStyle shouldUpdate={(a, b) => a.expires !== b.expires}>{({ getFieldValue }) => (getFieldValue('expires') ? <Form.Item name="passwordExpiryDays" label="Password lifetime" extra="Staff are reminded for 14 days before."><InputNumber min={30} max={365} precision={0} className="sec-number" suffix="days" /></Form.Item> : null)}</Form.Item>
+          <Form.Item name="lockoutAttempts" label="Failed attempts before a user is locked out"><InputNumber min={3} max={10} precision={0} className="sec-number" /></Form.Item>
+          <Form.Item name="lockoutMinutes" label="Lockout length"><InputNumber min={15} max={1440} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
+          <Form.Item name="idleMinutes" label="Automatic logoff after inactivity"><InputNumber min={5} max={30} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
+          <Form.Item name="maxHours" label="Maximum session length"><InputNumber min={1} max={12} precision={0} className="sec-number" suffix="hours" /></Form.Item>
+          {data.canEdit && <Button type="primary" htmlType="submit" loading={saving === 'sign-in'}>Save</Button>}
+        </Form>
+      </Card>
+      <HoursCard key={JSON.stringify(data.policy.accessHours)} hours={data.policy.accessHours} roles={data.roles} canEdit={data.canEdit} saving={saving === 'hours'} save={(accessHours) => void save('hours', { accessHours })} />
+    </div>
+  );
+}
+
+function HoursCard({ hours, roles, canEdit, saving, save }: { hours: AccessHours | null; roles: Answer['roles']; canEdit: boolean; saving: boolean; save: (h: AccessHours | null) => void }) {
+  const { meta } = useMeta();
+  const [mode, setMode] = useState<'off' | 'reason' | 'block'>(hours?.mode ?? 'off');
+  const [days, setDays] = useState<Range[]>(hours?.days ?? WORKWEEK);
+  const [exemptRoles, setRoles] = useState(hours?.exemptRoles ?? []); const [exemptUsers, setUsers] = useState(hours?.exemptUsers ?? []);
+  const set = (i: number, value: Range) => setDays(days.map((d, n) => (n === i ? value : d)));
+  const wrong = mode !== 'off' && days.some((d) => d && (!d.from || !d.to || d.from === d.to));
+  return (
+    <Card className="sec-policy" title="Access hours">
+      <Form layout="vertical" disabled={!canEdit} onFinish={() => save(mode === 'off' ? null : { mode, days, exemptRoles, exemptUsers })}>
+        <Form.Item label="Outside these hours"><Radio.Group optionType="button" buttonStyle="solid" value={mode} onChange={(e) => setMode(e.target.value)} options={[{ value: 'off', label: 'No limit' }, { value: 'reason', label: 'Ask for a reason' }, { value: 'block', label: 'No access' }]} /></Form.Item>
+        {mode !== 'off' && <>
+          <div className="sec-hours">
+            {ORDER.map((i) => { const d = days[i] ?? null; return (
+              <div key={i} className="sec-hours-row">
+                <Checkbox checked={Boolean(d)} onChange={(e) => set(i, e.target.checked ? { from: '07:00', to: '19:00' } : null)}>{DAYS[i]}</Checkbox>
+                {d ? <span className="sec-hours-times"><TimeInput value={d.from} onChange={(v) => set(i, { ...d, from: v ?? '' })} /><span>to</span><TimeInput value={d.to} onChange={(v) => set(i, { ...d, to: v ?? '' })} /></span> : <Typography.Text type="secondary">No access</Typography.Text>}
+              </div>); })}
+          </div>
+          <p className="sec-note">Times are in {meta.agency.timezone.split('/').pop()!.replace(/_/g, ' ')} time. An end before the start runs past midnight.</p>
+          {wrong && <Typography.Paragraph type="danger">Enter a start and an end for each day.</Typography.Paragraph>}
+          <Form.Item label="Roles with no limit" extra="Administrators never have a limit."><Select mode="multiple" value={exemptRoles} onChange={setRoles} showSearch={{ optionFilterProp: 'label' }} options={roles.filter((r) => !r.admin).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
+          <Form.Item label="Users with no limit"><UserInput multiple value={exemptUsers} onChange={(v) => setUsers((v as string[] | null) ?? [])} /></Form.Item>
+        </>}
+        {canEdit && <Button type="primary" htmlType="submit" loading={saving} disabled={wrong}>Save</Button>}
+      </Form>
+    </Card>
+  );
+}

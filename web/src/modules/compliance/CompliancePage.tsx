@@ -8,6 +8,7 @@ import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { ObjectListPage } from '../../platform/ObjectListPage';
+import { EmergencyAccessTab } from '../security/EmergencyAccess';
 import { ReportConcern } from './ReportConcern';
 import { Reports } from './Reports';
 import { Program } from './Program';
@@ -43,6 +44,7 @@ export function CompliancePage() {
     { key: 'open', label: `Open items${q.data?.items.length ? ` (${q.data.items.length})` : ''}`, children: <OpenItems items={q.data?.items ?? []} loading={q.isLoading} mine={mine} setMine={setMine} manages={manages} /> },
     ...REGISTERS.filter(([, , o]) => can(`${o}.view`)).map(([key, label, object]) => ({ key, label, children: <ObjectListPage object={object} embedded openCreated /> })),
     ...(manages || can('safety.lift_hold') ? [{ key: 'safety', label: 'Safety', children: <Safety /> }] : []),
+    ...(can('phi.break_glass') ? [{ key: 'emergency-access', label: 'Emergency access', children: <EmergencyAccessTab /> }] : []),
     { key: 'program', label: manages ? 'Program' : 'Policies', children: <Program /> },
     ...(manages ? [{ key: 'reports', label: 'Reports', children: <Reports /> }] : []),
   ];

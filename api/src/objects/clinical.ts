@@ -64,6 +64,11 @@ list('care_team_role', 'Care team role', ['Lead care manager', 'Care manager', '
 list('sharing_basis', 'Sharing basis', [c('treatment', 'Treatment, payment or care coordination'), c('ascmi', 'ASCMI consent on file'), c('release', 'Signed release of information'), c('member_present', 'Member present and agreed'), c('none', 'No basis recorded: do not share', 'red')]);
 list('plan_template_kind', 'Template type', [c('goal', 'Goal'), c('intervention', 'Action')], true);
 
+list('health_history_kind', 'History type', [c('procedure', 'Surgery or procedure'), c('family', 'Family history'), c('social', 'Social history')], true);
+list('family_relationship', 'Relative', ['Mother', 'Father', 'Sister', 'Brother', 'Daughter', 'Son', 'Maternal grandmother', 'Maternal grandfather', 'Paternal grandmother', 'Paternal grandfather', 'Maternal aunt', 'Maternal uncle', 'Paternal aunt', 'Paternal uncle', 'Other relative', 'Unknown (adopted)']);
+list('social_history_topic', 'Social history topic', ['Tobacco use', 'Vaping', 'Alcohol use', 'Drug use', 'Employment', 'Education', 'Living situation', 'Relationships and support', 'Diet and exercise', 'Military service', 'Religion or culture', 'Other']);
+list('social_history_status', 'Status', [c('current', 'Current'), c('former', 'Former'), c('never', 'Never'), c('unknown', 'Unknown')], true);
+list('sticky_note_visibility', 'Shown to', [c('staff', 'All staff'), c('me', 'Only the writer')], true);
 list('diagnosis_kind', 'Type', [c('diagnosis', 'Diagnosis'), c('problem', 'Problem'), c('social_need', 'Social need (Z code)')]);
 list('diagnosis_status', 'Status', [c('active', 'Active', 'blue'), c('resolved', 'Resolved', 'green', true), c('ruled_out', 'Ruled out', 'default', true), c('entered_in_error', 'Entered in error', 'red', true)], true);
 list('med_status', 'Medication status', [c('active', 'Taking', 'green'), c('on_hold', 'On hold', 'gold'), c('stopped', 'Stopped', 'default', true), c('entered_in_error', 'Entered in error', 'red', true)], true);
@@ -534,6 +539,29 @@ defineObject({
   sections: [{ key: 'main', label: 'Immunization', columns: 2, fields: ['member_id', 'vaccine', 'cvx_code', 'given_on', 'status', 'dose_number', 'lot_number', 'site', 'administered_by', 'source', 'next_due', 'decline_reason', 'notes'] }],
   listColumns: ['vaccine', 'given_on', 'status', 'dose_number', 'next_due', 'source'],
   defaultSort: { field: 'given_on', dir: 'desc' },
+});
+
+defineObject({
+  key: 'health_history', label: 'History entry', plural: 'Health history', group: 'clinical', icon: 'history', phi: true, hidden: true, restrictedField: 'sensitive',
+  description: 'Surgeries and procedures, family history and social history', nameTemplate: '{name}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), pick('kind', 'Type', 'health_history_kind', { required: true }), text('name', 'Name', { required: true, searchable: true, maxLength: 200 }), text('code', 'Code', { maxLength: 20 }), pick('topic', 'Topic', 'social_history_topic'),
+    pick('relationship', 'Relative', 'family_relationship'), num('age_at_onset', 'Age at onset', { min: 0, max: 120 }), bool('deceased', 'Relative is deceased'), date('happened_on', 'Date'), text('happened_text', 'Date in words', { maxLength: 60 }), text('provider', 'Provider', { maxLength: 120 }), text('facility', 'Facility', { maxLength: 160 }),
+    pick('status', 'Status', 'social_history_status'), area('detail', 'Details'), pick('source', 'Source', 'med_source', { default: 'member' }), bool('sensitive', 'Restricted', { default: false }), area('notes', 'Notes'),
+  ],
+  sections: [{ key: 'main', label: 'History', columns: 2, fields: ['member_id', 'kind', 'name', 'topic', 'relationship', 'age_at_onset', 'deceased', 'happened_on', 'happened_text', 'provider', 'facility', 'status', 'detail', 'source', 'sensitive'] }],
+  listColumns: ['name', 'kind', 'relationship', 'happened_on', 'status'], defaultSort: { field: 'happened_on', dir: 'desc' },
+  hooks: { beforeSave: (_ctx, next, existing) => {
+    const v = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]);
+    if (v('kind') === 'family' && !v('relationship')) throw badRequest('Relative is required.');
+  } },
+});
+
+defineObject({
+  key: 'sticky_note', label: 'Sticky note', plural: 'Sticky notes', group: 'care', icon: 'pushpin', hidden: true, phi: true, nameTemplate: '{text}', description: 'Short reminders at the top of a member’s chart',
+  fields: [ref('member_id', 'Member', 'member', { required: true }), text('text', 'Text', { required: true, maxLength: 500 }), pick('visibility', 'Shown to', 'sticky_note_visibility', { required: true, default: 'staff' }), date('show_until', 'Show until')],
+  sections: [{ key: 'main', label: 'Sticky note', columns: 1, fields: ['member_id', 'text', 'visibility', 'show_until'] }], listColumns: ['text', 'visibility', 'show_until'],
+  rowFilter: (ctx, p) => `(t.visibility = 'staff' or t.created_by = ${p(ctx.user.id)})`,
 });
 
 defineObject({

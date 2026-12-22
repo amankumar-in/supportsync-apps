@@ -65,7 +65,7 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     const slug = `zzfresh-mif-${Date.now()}`;
     const agency = await createAgency({ name: 'Harbor Community Care (demo)', slug, legalName: 'Harbor Community Care Services (fictional)', npi: '1245319599' });
     await db.query(`update agency set phone = '8055550199' where id = $1`, [agency.id]);
-    const pw = 'zztest-Password-1!';
+    const pw = 'violet-Harbor-lamp-1!';
     const adminId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `admin@${slug}.test`, password: pw });
     const caseyId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.care_manager!, name: 'Casey Caremanager', email: `cm@${slug}.test`, password: pw });
     const intakeId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.intake_coordinator!, name: 'Indy Intake', email: `intake@${slug}.test`, password: pw });

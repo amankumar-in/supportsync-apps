@@ -5,10 +5,10 @@ import { DesktopOutlined, LogoutOutlined, MobileOutlined } from '@ant-design/ico
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Descriptions, Form, Input, List, Radio, Result, Select, Skeleton, Space, Tag, Typography } from 'antd';
 import { lazy, Suspense, useState } from 'react';
-import { Navigate, useParams } from 'react-router';
+import { Navigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../lib/api';
 import { useAppearance } from '../../lib/appearance';
-import { formatDateTime, fromNow } from '../../lib/format';
+import { formatDate, formatDateTime, fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { SETTINGS_SECTIONS } from '../../shell/nav';
 import { TwoStepCard } from './TwoStepCard';
@@ -110,20 +110,23 @@ function Security() {
   const [form] = Form.useForm();
   // Only sessions that can still be used: the server drops expired, idle and over-12-hour ones.
   const sessions = useQuery({ queryKey: ['me', 'sessions'], queryFn: () => api<{ sessions: SessionRow[] }>('/api/me/sessions').then((r) => r.sessions) });
+  const [params, setParams] = useSearchParams();
+  const expires = useQuery({ queryKey: ['me', 'sign-in'], queryFn: () => api<{ password_expires_on: string | null }>('/api/me/sign-in') });
   const change = async (values: { currentPassword: string; newPassword: string }) => {
     setBusy(true);
     try {
       await api('/api/auth/change-password', { json: { currentPassword: values.currentPassword, newPassword: values.newPassword, revokeOtherSessions: true } });
       form.resetFields();
       void message.success('Password changed. Other devices were signed out.');
-      void sessions.refetch();
-    } catch (e) { void message.error(e instanceof ApiError && e.status === 400 ? 'The current password is incorrect, or the new one is too short.' : e instanceof Error ? e.message : 'Could not change the password.'); } finally { setBusy(false); }
+      void sessions.refetch(); void expires.refetch(); setParams({}, { replace: true });
+    } catch (e) { void message.error(e instanceof ApiError && /invalid password/i.test(e.message) ? 'The current password is incorrect.' : e instanceof Error ? e.message : 'Could not change the password.'); } finally { setBusy(false); }
   };
   const revoke = (s: SessionRow) => modal.confirm({ title: `Sign out ${deviceName(s.userAgent)}?`, okText: 'Sign out', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/me/sessions/${s.id}/revoke`, { json: {} }); void sessions.refetch(); } });
   const revokeOthers = () => modal.confirm({ title: 'Sign out all other devices?', content: 'This device stays signed in.', okText: 'Sign out others', okButtonProps: { danger: true }, onOk: async () => { await api('/api/auth/revoke-other-sessions', { json: {} }); void sessions.refetch(); void message.success('Other devices signed out'); } });
   const list = [...(sessions.data ?? [])].sort((a, b) => (a.current ? -1 : b.current ? 1 : b.lastActiveAt.localeCompare(a.lastActiveAt)));
   return (
     <Space orientation="vertical" size={16} className="ss-full">
+      {(params.has('expired') || expires.data?.password_expires_on) && <Alert type="warning" showIcon title={params.has('expired') ? 'Your password has expired. Change it to continue.' : `Your password expires on ${formatDate(expires.data!.password_expires_on)}.`} />}
       <Card title="Change password">
         <Form form={form} layout="vertical" onFinish={(v) => void change(v)} requiredMark={false} className="ss-settings-form">
           <Form.Item name="currentPassword" label="Current password" rules={[{ required: true, message: 'Current password is required.' }]}><Input.Password autoComplete="current-password" /></Form.Item>

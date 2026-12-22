@@ -18,8 +18,10 @@ const WORDS: Array<[RegExp, DisclosureCategory]> = [
 ];
 
 export function categoryOf(entry: Pick<Entry, 'kind' | 'name' | 'code' | 'system' | 'sensitive' | 'data'>): DisclosureCategory | 'unsorted' {
+  // Family health history is genetic information (45 CFR 160.103).
+  if (entry.kind === 'family') return 'genetic';
   if (entry.system === 'icd10' && entry.code) { const hit = ICD.find(([re]) => re.test(entry.code!.toUpperCase())); if (hit) return hit[1]; }
-  const text = [entry.name, entry.data.indication, entry.data.reason, entry.data.problem].filter(Boolean).join(' ');
+  const text = [entry.name, entry.data.indication, entry.data.reason, entry.data.problem, entry.data.detail].filter(Boolean).join(' ');
   const hit = WORDS.find(([re]) => re.test(text));
   if (hit) return hit[1];
   return entry.sensitive ? 'unsorted' : 'general_medical';

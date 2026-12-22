@@ -4,7 +4,19 @@
 // whoever created the records. Without this, records that arrive from a health plan file or are entered by
 // intake staff belong to whoever entered them, and the care manager assigned later sees "not found".
 import { now } from '../lib/clock.js';
+import { registerDdl } from './ddl.js';
 import type { ObjectDef } from './types.js';
+
+registerDdl(
+  `create table if not exists emergency_access (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, user_id text not null, reason text not null, details text, started_at timestamptz not null, expires_at timestamptz not null, ended_at timestamptz, review_due date, reviewed_by text, reviewed_at timestamptz, outcome text, review_note text)`,
+  `create index if not exists emergency_access_user_idx on emergency_access (agency_id, user_id, expires_at desc)`,
+);
+
+/** Records about a member this person opened in an emergency (modules/security/emergency-access.ts). Theirs alone, never their team's. */
+export function emergencyClause(def: Pick<ObjectDef, 'key' | 'fields'>, alias: string, agencyParam: string, me: string): string | null {
+  const field = def.key === 'member' ? 'id' : def.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member' && !f.custom) ? 'member_id' : null;
+  return field && `${alias}.${field} in (select ea.member_id from emergency_access ea where ea.agency_id = ${agencyParam} and ea.user_id = ${me} and ea.ended_at is null and ea.expires_at > '${now().toISOString()}'::timestamptz)`;
+}
 
 /** Member ids whose care team includes the user (or, with a team, anyone on that team). */
 export function careTeamMembersSql(agencyParam: string, usersSql: string): string {

@@ -75,12 +75,12 @@ const readLine = (memberId: string, day: string, categories: string[]) => `Recor
 /** Search parameters each type understands. Anything else is refused rather than ignored, so nobody mistakes a full list for a filtered one. */
 export const PARAMS: Record<Served, string[]> = {
   Patient: ['_id', 'identifier', 'name', 'family', 'given', 'birthdate', 'gender'], Condition: ['clinical-status', 'code', 'category', 'onset-date'], MedicationRequest: ['status', 'intent', 'authoredon'], AllergyIntolerance: ['clinical-status'], Immunization: ['status', 'date'], Observation: ['category', 'code', 'date', 'status'],
-  DiagnosticReport: ['category', 'code', 'date', 'status'], Goal: ['lifecycle-status', 'target-date'], CarePlan: ['category', 'status'], CareTeam: ['status'], Encounter: ['date', 'status', 'class'], Coverage: ['status'], DocumentReference: ['category', 'type', 'date', 'status'], Provenance: [], Organization: ['_id', 'name'],
+  DiagnosticReport: ['category', 'code', 'date', 'status'], Goal: ['lifecycle-status', 'target-date'], CarePlan: ['category', 'status'], CareTeam: ['status'], Procedure: ['date', 'status', 'code'], FamilyMemberHistory: ['status'], Encounter: ['date', 'status', 'class'], Coverage: ['status'], DocumentReference: ['category', 'type', 'date', 'status'], Provenance: [], Organization: ['_id', 'name'],
 };
 type Params = Record<string, string[]>;
 export function paramsOf(input: Record<string, unknown>): Params { const out: Params = {}; for (const [k, v] of Object.entries(input)) if (v !== undefined && v !== '') out[k] = (Array.isArray(v) ? v : [v]).map(String); return out; }
 const FIELD: Record<string, string> = { 'clinical-status': 'clinicalStatus', 'lifecycle-status': 'lifecycleStatus', category: 'category', code: 'code', type: 'type', class: 'class' };
-const DATE_FIELDS = ['effectiveDateTime', 'occurrenceDateTime', 'onsetDateTime', 'authoredOn', 'date'];
+const DATE_FIELDS = ['effectiveDateTime', 'occurrenceDateTime', 'onsetDateTime', 'authoredOn', 'performedDateTime', 'date'];
 
 export function matches(r: Resource, key: string, values: string[]): boolean {
   const any = r as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -99,10 +99,10 @@ export async function readOne(c: Caller, type: string, id: string): Promise<Reso
   // Ids of what belongs to one record start with that record's own id, so the member is found from it.
   const memberId = c.onlyMember ?? (await memberOfResource(c, type, id)); if (!memberId) throw none(type); const list = await resourcesFor(c, type as Served, memberId); const hit = list.find((r) => r.id === id); if (!hit) throw none(type); return hit;
 }
-const TABLE: Partial<Record<Served, string>> = { Condition: 'o_diagnosis', MedicationRequest: 'o_medication', AllergyIntolerance: 'o_allergy', Immunization: 'o_immunization', Goal: 'o_care_plan_goal', Encounter: 'o_note', Coverage: 'o_coverage' };
+const TABLE: Partial<Record<Served, string>> = { Condition: 'o_diagnosis', MedicationRequest: 'o_medication', AllergyIntolerance: 'o_allergy', Immunization: 'o_immunization', Goal: 'o_care_plan_goal', Procedure: 'o_health_history', FamilyMemberHistory: 'o_health_history', Encounter: 'o_note', Coverage: 'o_coverage' };
 async function memberOfResource(c: Caller, type: string, id: string): Promise<string | null> {
   const own = id.slice(0, 36); if (!isUuid(own)) return null; if (['Patient', 'CareTeam', 'CarePlan', 'DocumentReference', 'Provenance'].includes(type)) return own;
-  for (const table of type === 'Observation' ? ['o_lab_result', 'o_vital_sign'] : type === 'DiagnosticReport' ? ['o_lab_result'] : [TABLE[type as Served]]) { if (!table) continue; const [row] = table === 'o_care_plan_goal' ? await query<{ member_id: string }>(`select p.member_id from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id where g.agency_id = $1 and g.id = $2`, [c.agency.id, own]) : await query<{ member_id: string }>(`select member_id from ${table} where agency_id = $1 and id = $2`, [c.agency.id, own]); if (row) return row.member_id; }
+  for (const table of type === 'Observation' ? ['o_lab_result', 'o_vital_sign', 'o_health_history'] : type === 'DiagnosticReport' ? ['o_lab_result'] : [TABLE[type as Served]]) { if (!table) continue; const [row] = table === 'o_care_plan_goal' ? await query<{ member_id: string }>(`select p.member_id from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id where g.agency_id = $1 and g.id = $2`, [c.agency.id, own]) : await query<{ member_id: string }>(`select member_id from ${table} where agency_id = $1 and id = $2`, [c.agency.id, own]); if (row) return row.member_id; }
   return null;
 }
 function assertServed(c: Caller, type: string): asserts type is Served {

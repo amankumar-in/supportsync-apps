@@ -29,14 +29,14 @@ describe.skipIf(!url)('member app journey', () => {
     const { buildApp } = await import('../../src/app.js');
     app = await buildApp();
     const signIn = async (email: string, agencyId: string) => {
-      const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email, password: 'zztest-Password-1!' } });
+      const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email, password: 'violet-Harbor-lamp-1!' } });
       expect(r.statusCode).toBe(200);
       return { cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '), 'x-agency-id': agencyId };
     };
     const agency = await createAgency({ name: 'ZZTEST Portal Agency', slug, timezone: 'America/Los_Angeles' });
-    await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password: 'zztest-Password-1!' });
+    await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const other = await createAgency({ name: 'ZZTEST Other Agency', slug: `${slug}-b`, timezone: 'America/Los_Angeles' });
-    await addUserToAgency({ agencyId: other.id, roleId: other.roles.agency_admin!, name: 'Olive Outsider', email: `olive@${slug}.test`, password: 'zztest-Password-1!' });
+    await addUserToAgency({ agencyId: other.id, roleId: other.roles.agency_admin!, name: 'Olive Outsider', email: `olive@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     staff = await signIn(`avery@${slug}.test`, agency.id);
     outsider = await signIn(`olive@${slug}.test`, other.id);
     const ctx = await systemCtx(agency.id);
@@ -70,7 +70,7 @@ describe.skipIf(!url)('member app journey', () => {
     for (let i = 0; i < 2; i++) expect((await call('POST', `/api/portal/invite/${token}/call-me`, { 'x-language': 'es' }, {})).json().message).toBe('Le llamaremos.');
     const asked = await db.query<{ description: string }>(`select description from o_task where member_id = $1 and subject = 'Call the member about the member app'`, [memberId]);
     expect(asked).toHaveLength(1); expect(asked[0]!.description).toMatch(/Phone: .*555.*Spoken language: English.*Voicemail: Do not leave one/s);
-    const body = { password: 'zztest-Member-Pass-1!', date_of_birth: '1988-08-08', accept_terms: true };
+    const body = { password: 'amber-Window-tree-1!', date_of_birth: '1988-08-08', accept_terms: true };
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, accept_terms: false })).json().message).toMatch(/tick the box/);
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, date_of_birth: '1988-08-09' })).json().message).toMatch(/does not match/);
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, password: 'short' })).json().message).toMatch(/12 characters/);
@@ -78,7 +78,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect(done.json()).toMatchObject({ ok: true, email: memberEmail });
     // The link works once.
     expect((await call('GET', `/api/portal/invite/${token}`, {})).json().message).toMatch(/expired/i);
-    const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: memberEmail, password: 'zztest-Member-Pass-1!' } });
+    const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: memberEmail, password: 'amber-Window-tree-1!' } });
     expect(r.statusCode).toBe(200);
     member = { cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') };
   });

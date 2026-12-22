@@ -24,8 +24,8 @@ describe.skipIf(!url)('card scans', () => {
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
     const agency = await createAgency({ name: 'ZZTEST Cards', slug }); agencyId = agency.id;
     const signIn = async (role: string, who: string) => {
-      const email = `${who}@${slug}.test`; await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name: `ZZTEST ${who}`, email, password: 'zztest-Password-1!' });
-      const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ email, password: 'zztest-Password-1!' }) });
+      const email = `${who}@${slug}.test`; await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name: `ZZTEST ${who}`, email, password: 'violet-Harbor-lamp-1!' });
+      const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ email, password: 'violet-Harbor-lamp-1!' }) });
       return ([r.headers['set-cookie']].flat() as string[]).map((c) => c.split(';')[0]).join('; ');
     };
     admin = await signIn('agency_admin', 'ada'); aide = await signIn('outreach_marketing', 'omar');

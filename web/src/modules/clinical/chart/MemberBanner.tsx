@@ -1,5 +1,6 @@
 // The strip across the top of a member's chart: who they are at a glance, and what must not be missed
 // (allergies, safety flags, an interpreter, alerts from screenings, a recent hospital stay).
+import { AddStickyNote, MemberPhoto, StickyNotes } from '../../members/ChartNotes';
 import { MemberTodos } from '../../tasks/MemberTodos';
 import { AlertOutlined, MedicineBoxOutlined, SafetyOutlined, TranslationOutlined, WarningOutlined } from '@ant-design/icons';
 import { formatDate } from '../../../lib/format';
@@ -28,9 +29,11 @@ export function MemberBanner({ member }: { member: RecordRow }) {
   ].filter(Boolean);
   return (
     <div className="cl-banner" role="region" aria-label="Member summary">
+      <MemberPhoto member={member} canEdit={can('member.edit')} />
       <Typography.Text className="cl-banner-facts">{facts.join(' · ')}</Typography.Text>
       <Space size={[6, 6]} wrap className="cl-banner-tags">
         <MemberTodos memberId={String(member.id)} memberName={String(m.first_name ?? member._name ?? 'this member')} />
+        <AddStickyNote memberId={String(member.id)} />
         {Boolean(m.safety_hold) && <Tooltip title={String(m.safety_notes ?? 'No messages are sent to this member.')}><Tag color="red" icon={<SafetyOutlined />}>Safety hold</Tag></Tooltip>}
         {safety.map((f) => <Tag key={f} color="volcano" icon={<WarningOutlined />}>{label('safety_flag', f) ?? f}</Tag>)}
         {Boolean(m.interpreter_needed) && <Tag color="purple" icon={<TranslationOutlined />}>Interpreter{m.spoken_language ? `: ${label('language', m.spoken_language) ?? m.spoken_language}` : ''}</Tag>}
@@ -41,6 +44,7 @@ export function MemberBanner({ member }: { member: RecordRow }) {
         {recentStay && <Tag color="gold">Hospital follow-up due{recentStay.follow_up_due ? ` ${formatDate(recentStay.follow_up_due)}` : ''}</Tag>}
         {chart.data?.problems.primary && <Tag>{String(chart.data.problems.primary.code ?? '')} {String(chart.data.problems.primary.description ?? '')}</Tag>}
       </Space>
+      <StickyNotes memberId={String(member.id)} />
     </div>
   );
 }

@@ -97,3 +97,28 @@
 .cz-work { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .cz-work li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 @media (max-width: 860px) { .cz-evidence, .cz-two, .cz-three { grid-template-columns: minmax(0, 1fr); } }
+
+.mb-photo { padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; line-height: 0; }
+.mb-photo:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
+.mb-photo[aria-busy='true'] { opacity: .5; }
+.mb-photo-big { display: block; width: 100%; border-radius: 8px; }
+.mb-stickies { flex-basis: 100%; list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.mb-sticky { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 6px; background: var(--ant-color-warning-bg); color: var(--ant-color-text); }
+.mb-sticky > .anticon { margin-top: 4px; color: var(--ant-color-warning-text); }
+.mb-sticky-text { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.mb-sticky-text small { display: block; color: var(--ant-color-text-secondary); font-size: 12px; }
+.mb-sticky-edit { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; white-space: pre-line; }
+.mb-sticky-edit:hover { text-decoration: underline; }
+.fs-top { display: flex; gap: 20px; align-items: flex-start; }
+.fs-facts { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; margin: 0; }
+.fs-facts > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 8px; }
+.fs-facts dt { color: var(--ant-color-text-secondary); }
+.fs-facts dd { margin: 0; overflow-wrap: anywhere; }
+.fs-table { width: 100%; border-collapse: collapse; }
+.fs-table th { text-align: left; font-weight: 600; }
+.fs-table th, .fs-table td { padding: 4px 12px 4px 0; border-bottom: 1px solid var(--ant-color-border-secondary); vertical-align: top; }
+.ap-choose { padding-bottom: 0; }
+.ap-choose .ant-form { row-gap: 12px; }
+.ap-table td:first-child { white-space: nowrap; }
+.ap-text { white-space: pre-line; overflow-wrap: anywhere; }
+@media (max-width: 767px) { .fs-facts { grid-template-columns: 1fr; } .fs-facts > div { grid-template-columns: 1fr; gap: 0; } .fs-top { flex-direction: column; } .fs-table { font-size: 12px; } }

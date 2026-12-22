@@ -9,7 +9,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import './tables.js';
 
-export const RESOURCES = ['Patient', 'Condition', 'MedicationRequest', 'AllergyIntolerance', 'Immunization', 'Observation', 'DiagnosticReport', 'Goal', 'CarePlan', 'CareTeam', 'Encounter', 'Coverage', 'DocumentReference', 'Provenance', 'Organization'] as const;
+export const RESOURCES = ['Patient', 'Condition', 'MedicationRequest', 'AllergyIntolerance', 'Immunization', 'Observation', 'DiagnosticReport', 'Goal', 'CarePlan', 'CareTeam', 'Procedure', 'FamilyMemberHistory', 'Encounter', 'Coverage', 'DocumentReference', 'Provenance', 'Organization'] as const;
 export type Served = (typeof RESOURCES)[number];
 export type AppKind = 'member' | 'staff' | 'system';
 export interface AppRow { id: string; agency_id: string; name: string; kind: AppKind; client_id: string; secret_hash: string | null; keys: { keys: Array<Record<string, unknown>> } | null; redirect_uris: string[]; scopes: string; launch_url: string | null; organization_id: string | null; purpose: string | null; contact: string | null; may_send: boolean; status: string; created_at: Date; last_used_at: Date | null }

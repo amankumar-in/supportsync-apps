@@ -67,7 +67,11 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
   const home = [member.street, member.unit].filter(Boolean).join(' ');
   const cityLine = (p: string) => [member[`${p}city`], [member[`${p}state`], member[`${p}zip`]].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const name = `${member.first_name} ${member.last_name}`;
-  const mailTo = mailing ? { lines: [name, mailing, cityLine('mailing_')] } : member.confidential_address ? null : home ? { lines: [name, home, cityLine('')] } : null;
+  // A guarantor gets the statement: at their own address when it is on file, else at the member's.
+  const [payer] = await rows(ctx, 'member_contact', `t.member_id = $2 and t.is_guarantor and t.revoked_on is null and (t.valid_until is null or t.valid_until >= $3::date)`, [memberId, day], 'order by t.created_at limit 1');
+  const to = payer ? [`${payer.first_name} ${payer.last_name}`, `For ${name}`] : [name];
+  const theirs = payer?.street ? [[payer.street, payer.unit].filter(Boolean).join(' '), [payer.city, [payer.state, payer.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')] : null;
+  const mailTo = theirs ? { lines: [...to, ...theirs] } : mailing ? { lines: [...to, mailing, cityLine('mailing_')] } : member.confidential_address ? null : home ? { lines: [...to, home, cityLine('')] } : null;
   const a = (ctx.agency.address ?? {}) as Record<string, string>;
   return {
     agency: { name: ctx.agency.name, phone: (ctx.agency.phone as string) ?? null, address: a.street ? [a.street, [a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].join(', ') : null },

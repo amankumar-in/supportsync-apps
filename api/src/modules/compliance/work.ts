@@ -13,6 +13,7 @@ import { onGrievance } from './grievances.js';
 import { onIncident, onPrivacyIncident } from './incidents.js';
 import { actionTask } from './program.js';
 import { onRecordsRequest } from './requests.js';
+import { passwordReminders } from '../security/sign-in.js';
 import { settingsFor } from './settings.js';
 
 let installed = false;
@@ -62,6 +63,7 @@ export async function safetyRegister(ctx: Ctx) {
 export async function complianceUpkeep(agencyId: string): Promise<{ escalated: number; duties: number; reviews: number }> {
   const ctx = await systemCtx(agencyId); const s = await settingsFor(agencyId); const today = agencyToday(ctx);
   let escalated = 0; let duties = 0; let reviews = 0;
+  await passwordReminders(ctx.agency);
   // An item past its due date goes to the supervisor of the person who has it, once.
   const late = await query<{ object: string; id: string; number: string; assigned_to: string }>(
     `select 'records_request' as object, id, number, assigned_to from o_records_request where agency_id = $1 and deleted_at is null and due_on < $2::date and status not in ('completed','denied','withdrawn') and assigned_to is not null

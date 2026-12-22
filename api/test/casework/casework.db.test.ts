@@ -26,7 +26,7 @@ describe.skipIf(!url)('case engine', () => {
     const slug = `zztest-case-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Case Agency', slug, timezone: 'America/Los_Angeles' });
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
-    const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password: 'zztest-Password-1!' });
+    const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const [membership] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
     admin = { user: { id, name: 'Avery Admin', email: `avery@${slug}.test` }, agency: row!, membership: { id: membership!.id, role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Admin', record_access: 'all' }, permissions: new Set(), can: () => true, ip: 'test', userAgent: 'test' };
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());

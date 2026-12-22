@@ -44,6 +44,8 @@ list('duty_frequency', 'Frequency', [c('once', 'Once'), c('monthly', 'Monthly'),
 list('duty_area', 'Area', ['Privacy', 'Security', 'Quality', 'Health plan reporting', 'Licensing', 'Billing compliance', 'Staff', 'Safety', 'Other']);
 list('policy_status', 'Policy status', [c('draft', 'Draft'), c('active', 'In effect', 'green'), c('retired', 'Retired', 'default', true)], true);
 
+list('emergency_access_reason', 'Emergency access reason', ['Medical or mental health emergency', 'Safety concern', 'Covering for an absent colleague', 'Member asked for help and the care team is unavailable', 'Other']);
+
 // ----- Who sees what -----
 /** People who run compliance see everything except items about themselves; everyone else sees what they reported or were given. */
 const register = (assignee: string, extra: string[] = [], also?: (me: string) => string) => (ctx: Ctx, p: (v: unknown) => string): string => {

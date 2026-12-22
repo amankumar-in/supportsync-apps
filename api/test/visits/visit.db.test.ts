@@ -60,7 +60,7 @@ describe.skipIf(!url)('video visits', () => {
       const agency = await createAgency({ name: `ZZTEST Visit Agency ${label}`, slug, timezone: LA });
       const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
       return async (name: string, roleKey: string, recordAccess: 'team' | 'all' = 'team'): Promise<Ctx> => {
-        const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[roleKey]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'zztest-Password-1!' });
+        const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[roleKey]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
         const [role] = await db.query<{ permissions: string[] }>(`select permissions from role where id = $1`, [agency.roles[roleKey]]);
         const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
         const permissions = new Set(role!.permissions);

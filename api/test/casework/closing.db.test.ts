@@ -30,11 +30,11 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     const slug = `zztest-closing-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Closing Agency', slug, timezone: 'America/Los_Angeles' });
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
-    const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password: 'zztest-Password-1!' });
+    const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
     admin = { user: { id, name: 'Avery Admin', email: `avery@${slug}.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Admin', record_access: 'all' }, permissions: new Set(), can: () => true, ip: 'test', userAgent: 'test' };
     viewer = { ...admin, can: (p: string) => p.endsWith('.view') };
-    const supId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.supervisor!, name: 'Sam Supervisor', email: `sam@${slug}.test`, password: 'zztest-Password-1!' });
+    const supId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.supervisor!, name: 'Sam Supervisor', email: `sam@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     supervisor = { ...admin, user: { id: supId, name: 'Sam Supervisor', email: `sam@${slug}.test` } };
     // Monday 1 March 2027, 10 am Pacific.
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());

@@ -13,7 +13,7 @@ import type { Entry, Kind, Person, Summary } from './model.js';
 import { categoryOf } from './sensitivity.js';
 
 /** The parts of the chart a summary can hold, in the order they are read. */
-export const SEND_KINDS: Kind[] = ['problem', 'medication', 'allergy', 'result', 'vital', 'immunization', 'goal', 'team', 'visit'];
+export const SEND_KINDS: Kind[] = ['problem', 'medication', 'allergy', 'result', 'vital', 'immunization', 'procedure', 'family', 'social', 'goal', 'team', 'visit'];
 export interface CollectOptions {
   kinds?: Kind[]; from?: string | null; to?: string | null;
   /** A confidential address stays out of anything that goes to someone other than the member. */
@@ -67,6 +67,10 @@ export async function collect(ctx: Ctx, memberId: string, options: CollectOption
     add({ kind: 'vital', id: r.id, name: 'Vital signs', date: day, sensitive: false, data: { taken_at: at.toISOString(), ...take(r, ['height_in', 'weight_lb', 'bmi', 'systolic', 'diastolic', 'pulse', 'respirations', 'temperature_f', 'oxygen_saturation', 'pain']) } });
   }
   for (const r of await list('immunization', 'immunization', [{ field: 'status', op: 'in', value: ['given', 'reported', 'declined'] }])) add({ kind: 'immunization', id: r.id, name: String(r.vaccine), code: s(r, 'cvx_code') as string | null, system: r.cvx_code ? 'cvx' : null, date: toDay(r.given_on), sensitive: false, data: { ...take(r, ['vaccine', 'status', 'dose_number', 'lot_number', 'site', 'administered_by']), given_on: toDay(r.given_on) } });
+  for (const kind of ['procedure', 'family', 'social'] as const) for (const r of await list(kind, 'health_history', [{ field: 'kind', op: 'eq', value: kind }])) {
+    const day = toDay(r.happened_on); if (kind === 'procedure' && !within(day)) continue;
+    add({ kind, id: r.id, name: String(r.name), code: s(r, 'code') as string | null, system: r.code ? 'cpt' : null, date: day, sensitive: r.sensitive === true, data: { ...take(r, ['name', 'relationship', 'age_at_onset', 'deceased', 'happened_text', 'provider', 'facility', 'topic', 'status', 'detail']), happened_on: day } });
+  }
   if (wanted.has('goal') && ctx.can('care_plan_goal.view')) {
     const plans = await query<{ id: string }>(`select id from o_care_plan where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active'`, [ctx.agency.id, memberId]);
     if (plans.length) for (const r of await list('goal', 'care_plan_goal', [{ field: 'care_plan_id', op: 'in', value: plans.map((x) => x.id) }])) add({ kind: 'goal', id: r.id, name: String(r.goal), date: toDay(r.start_date), sensitive: false, data: { ...take(r, ['goal', 'problem', 'status', 'domain']), target_date: toDay(r.target_date) } });

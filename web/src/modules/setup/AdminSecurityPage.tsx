@@ -3,18 +3,19 @@
 // their two-step verification.
 import { LogoutOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Form, InputNumber, Radio, Result, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Result, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { phoneCells } from '../../lib/phoneTable';
+import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { act } from '../cards/data';
+import { PolicyTab, useSecurity } from './SecurityPolicy';
 import { DataTable } from '../../platform/DataTable';
 import '../../styles/security.css';
 
-interface Policy { minPasswordLength: number; idleMinutes: number; maxHours: number; requireTwoStep: 'off' | 'admins' | 'everyone' }
-interface Person { id: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: string | null }
-interface SignIn { id: string; at: string; email: string | null; user_id: string | null; user_name: string | null; outcome: 'success' | 'failed' | 'second_step'; method: string; ip: string | null; user_agent: string | null }
+interface SignIn { id: string; at: string; email: string | null; user_id: string | null; user_name: string | null; outcome: 'success' | 'failed' | 'second_step' | 'locked' | 'unlocked'; method: string; ip: string | null; user_agent: string | null }
 
 const device = (ua: string | null) => {
   if (!ua) return '—';
@@ -37,51 +38,21 @@ export function AdminSecurityPage() {
         { key: 'policy', label: 'Policy', children: <PolicyTab /> },
         { key: 'people', label: 'Users', children: <PeopleTab /> },
         { key: 'history', label: 'Sign-in history', children: <HistoryTab /> },
+        { key: 'after-hours', label: 'After-hours access', children: <AfterHoursTab /> },
       ]} />
     </div>
-  );
-}
-
-function PolicyTab() {
-  const { message } = App.useApp();
-  const { data, isPending, refetch } = useQuery({ queryKey: ['admin', 'security'], queryFn: () => api<{ policy: Policy; defaults: Policy; people: Person[]; canEdit: boolean }>('/api/admin/security') });
-  const [saving, setSaving] = useState(false);
-  if (isPending || !data) return <Skeleton active />;
-  const on = data.people.filter((p) => p.two_factor_enabled).length;
-  const save = async (values: Policy) => {
-    setSaving(true);
-    try { await api('/api/admin/security', { method: 'PUT', json: values }); await refetch(); void message.success('Security policy saved'); }
-    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(false); }
-  };
-  return (
-    <Card className="sec-policy">
-      <Form layout="vertical" initialValues={data.policy} onFinish={(v) => void save(v)} disabled={!data.canEdit}>
-        <Form.Item name="requireTwoStep" label="Require two-step verification" extra={`${on} of ${data.people.length} active ${data.people.length === 1 ? 'user has' : 'users have'} it on. Users who haven't set it up can only open the setup screen.`}>
-          <Radio.Group optionType="button" buttonStyle="solid" options={[{ value: 'off', label: 'Optional' }, { value: 'admins', label: 'Administrators' }, { value: 'everyone', label: 'Everyone' }]} />
-        </Form.Item>
-        <Form.Item name="minPasswordLength" label="Minimum password length">
-          <InputNumber min={12} max={64} className="sec-number" suffix="characters" />
-        </Form.Item>
-        <Form.Item name="idleMinutes" label="Automatic logoff after inactivity">
-          <InputNumber min={5} max={30} className="sec-number" suffix="minutes" />
-        </Form.Item>
-        <Form.Item name="maxHours" label="Maximum session length">
-          <InputNumber min={1} max={12} className="sec-number" suffix="hours" />
-        </Form.Item>
-        {data.canEdit && <Button type="primary" htmlType="submit" loading={saving}>Save</Button>}
-      </Form>
-    </Card>
   );
 }
 
 function PeopleTab() {
   const { meta, can } = useMeta();
   const { message, modal } = App.useApp();
-  const { data, isPending, refetch } = useQuery({ queryKey: ['admin', 'security'], queryFn: () => api<{ policy: Policy; people: Person[] }>('/api/admin/security') });
+  const { data, isPending, refetch } = useSecurity();
   if (isPending || !data) return <Skeleton active />;
   const byId = new Map(data.people.map((p) => [p.id, p]));
   const rows = meta.people.filter((p) => p.status === 'active' && byId.has(p.id)).map((p) => ({ ...p, ...byId.get(p.id)! }));
   const when = (iso: string | null) => (iso ? new Intl.DateTimeFormat('en-US', { timeZone: meta.agency.timezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)) : 'Never');
+  const unlock = async (p: typeof rows[number]) => { try { await act('unlock_user', { user_id: p.id }); void message.success(`${p.name} can sign in again`); void refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Not unlocked.'); } };
   const signOut = (p: typeof rows[number]) => modal.confirm({ title: `Sign ${p.name} out everywhere?`, content: 'This ends all of their active sessions.', okText: 'Sign out', okButtonProps: { danger: true },
     onOk: async () => { const r = await api<{ ended: number }>(`/api/admin/users/${p.id}/sign-out`, { json: {} }); void message.success(`${r.ended} ${r.ended === 1 ? 'session' : 'sessions'} ended`); void refetch(); } });
   const reset = (p: typeof rows[number]) => modal.confirm({ title: `Reset two-step verification for ${p.name}?`, content: 'Their authenticator app and backup codes stop working, and they are signed out.', okText: 'Reset', okButtonProps: { danger: true },
@@ -91,10 +62,12 @@ function PeopleTab() {
       <DataTable opens={{ to: (p) => `/workforce/staff/${p.id}?tab=access` }} rowKey="id" dataSource={rows} pagination={false} columns={phoneCells<typeof rows[number]>([
         { title: 'User', key: 'n', render: (_, p) => <span><Link className="ss-row-link" to={`/workforce/staff/${p.id}?tab=access`}>{p.name}</Link><Typography.Text type="secondary"> · {p.email}</Typography.Text></span> },
         { title: 'Two-step verification', key: 't', render: (_, p) => (p.two_factor_enabled ? <Tag color="green" icon={<SafetyCertificateOutlined />}>On</Tag> : <Tag>Off</Tag>) },
+        { title: 'Sign-in', key: 's', render: (_, p) => (p.locked_until ? <Tag color="red">Locked until {when(p.locked_until)}</Tag> : 'Allowed') },
         { title: 'Active sessions', dataIndex: 'sessions' },
         { title: 'Last sign-in', key: 'l', render: (_, p) => when(p.last_sign_in) },
         { title: '', key: 'a', render: (_, p) => can('setup.users') ? (
           <Space size={4}>
+            {p.locked_until && <Button size="small" onClick={() => void unlock(p)}>Unlock</Button>}
             <Tooltip title="End all sessions"><Button size="small" icon={<LogoutOutlined />} onClick={() => signOut(p)} disabled={!p.sessions}>Sign out</Button></Tooltip>
             {p.two_factor_enabled && <Button size="small" danger onClick={() => reset(p)}>Reset two-step</Button>}
           </Space>
@@ -113,7 +86,7 @@ function HistoryTab() {
   return (
     <div className="cl-stack">
       <Space wrap>
-        <Select allowClear placeholder="Outcome" value={outcome} onChange={setOutcome} options={[{ value: 'success', label: 'Success' }, { value: 'failed', label: 'Failed' }, { value: 'second_step', label: 'Pending code' }]} aria-label="Outcome" className="tk-filter" />
+        <Select allowClear placeholder="Outcome" value={outcome} onChange={setOutcome} options={[{ value: 'success', label: 'Success' }, { value: 'failed', label: 'Failed' }, { value: 'second_step', label: 'Pending code' }, { value: 'locked', label: 'Locked out' }, { value: 'unlocked', label: 'Unlocked' }]} aria-label="Outcome" className="tk-filter" />
         <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="User" value={userId} onChange={setUserId} options={meta.people.map((p) => ({ value: p.id, label: p.name }))} aria-label="User" className="tk-filter" />
         <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => void refetch()} loading={isFetching} /></Tooltip>
       </Space>
@@ -122,13 +95,26 @@ function HistoryTab() {
           <DataTable opens={null} rowKey="id" loading={isPending} dataSource={data?.events ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={phoneCells<SignIn>([
             { title: 'Date and time', key: 'w', render: (_, e) => when(e.at) },
             { title: 'User', key: 'u', render: (_, e) => e.user_name ?? e.email ?? '—' },
-            { title: 'Outcome', key: 'o', render: (_, e) => (e.outcome === 'success' ? <Tag color="green">Success</Tag> : e.outcome === 'failed' ? <Tag color="red">Failed</Tag> : <Tag color="gold">Pending code</Tag>) },
-            { title: 'Method', key: 'm', render: (_, e) => ({ password: 'Password', authenticator: 'Authenticator code', backup_code: 'Backup code' }[e.method] ?? e.method) },
+            { title: 'Outcome', key: 'o', render: (_, e) => (e.outcome === 'success' ? <Tag color="green">Success</Tag> : e.outcome === 'failed' ? <Tag color="red">Failed</Tag> : e.outcome === 'locked' ? <Tag color="red">Locked out</Tag> : e.outcome === 'unlocked' ? <Tag>Unlocked</Tag> : <Tag color="gold">Pending code</Tag>) },
+            { title: 'Method', key: 'm', render: (_, e) => ({ password: 'Password', authenticator: 'Authenticator code', backup_code: 'Backup code', admin: 'Administrator' }[e.method] ?? e.method) },
             { title: 'IP address', dataIndex: 'ip' },
             { title: 'Device', key: 'd', render: (_, e) => device(e.user_agent) },
           ])} />
         </div>
       )}
+    </div>
+  );
+}
+
+interface AfterHours { id: string; user_name: string | null; at: string; until: string; reason: string; ip: string | null }
+function AfterHoursTab() {
+  const { data, isPending, error } = useQuery({ queryKey: ['admin', 'after-hours'], queryFn: () => act<{ uses: AfterHours[] }>('list_after_hours_access', {}) });
+  if (error) return <Alert type="error" showIcon title="Could not load after-hours access." />;
+  return (
+    <div className="ss-list ss-list-embedded">
+      <DataTable opens={null} rowKey="id" loading={isPending} dataSource={data?.uses ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No after-hours access' }} columns={phoneCells<AfterHours>([
+        { title: 'User', key: 'u', render: (_, r) => <strong>{r.user_name}</strong> }, { title: 'Started', key: 'a', render: (_, r) => formatDateTime(r.at) }, { title: 'Reason', dataIndex: 'reason' }, { title: 'IP address', dataIndex: 'ip' },
+      ])} />
     </div>
   );
 }

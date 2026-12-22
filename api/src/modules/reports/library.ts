@@ -11,7 +11,7 @@ import { getSettings, saveSettings } from './store.js';
 import type { BucketSpec, CalcSpec, ChartType, DashboardDefinition, GroupSpec, MeasureSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 5;
+export const LIBRARY_VERSION = 6;
 
 /** Claims the payer has: what accounts receivable counts. A draft, or one approved and not sent, is not owed yet. */
 const SENT = ['submitted', 'accepted', 'adjudicated'];
@@ -112,7 +112,7 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
   }),
   // ----- Billing -----
   report('charges_by_status', 'Charges by status', 'Billing', 'Charges and their dollar value by status.', {
-    object: 'service_line', rows: [g('status')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }], chart: chart('bar', 'count'), // counted, so charges with no price yet still show dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
+    object: 'service_line', rows: [g('status')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }], chart: chart('bar', 'count'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' }, // counted, so charges with no price yet still show
   }),
   report('claims_by_status', 'Claims by status', 'Billing', 'Claims, billed amount and open balance by status.', {
     object: 'claim', rows: [g('status')], measures: [count('Claims'), { id: 'charge', fn: 'sum', field: 'total_charge', label: 'Billed' }, { id: 'paid', fn: 'sum', field: 'total_paid', label: 'Paid' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance' }],
@@ -143,6 +143,67 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     object: 'authorization', filters: [f('status', 'in', ['approved', 'partial'])], rows: [g('program_id'), g('payer_id')],
     measures: [{ id: 'authorized', fn: 'sum', field: 'units_authorized', label: 'Units authorized' }, { id: 'used', fn: 'sum', field: 'units_used', label: 'Units used' }, rate('utilization', 'Used', 'used', 'authorized')], chart: chart('gauge', 'utilization'),
     dashboardFields: { date: 'none' }, highlights: [{ target: 'utilization', op: 'gte', value: 90, color: 'red' }, { target: 'utilization', op: 'between', value: 75, value2: 90, color: 'gold' }],
+  }),
+  report('diagnosis_utilization', 'Diagnosis utilization', 'Billing', 'Charges, members and dollars by primary diagnosis.', {
+    object: 'service_line', filters: [f('status', 'not_in', ['non_billable'])], rows: [g('diagnosis_1')],
+    measures: [count('Charges'), { id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members' }, { id: 'units', fn: 'sum', field: 'units', label: 'Units' }, { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }],
+    sort: { by: 'count', dir: 'desc' }, chart: chart('bar', 'count'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
+  }),
+  report('procedure_utilization', 'Procedure utilization', 'Billing', 'Charges, members, units and money by service code.', {
+    object: 'service_line', filters: [f('status', 'not_in', ['non_billable'])], rows: [g('service_code')],
+    measures: [count('Charges'), { id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members' }, { id: 'units', fn: 'sum', field: 'units', label: 'Units' }, { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }, { id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }],
+    sort: { by: 'count', dir: 'desc' }, chart: chart('bar', 'count'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
+  }),
+  report('ar_summary', 'Accounts receivable summary', 'Billing', 'Billed, allowed, paid, adjusted, written off and still open, by payer.', {
+    object: 'claim', filters: [f('status', 'in', [...SENT, 'closed'])], rows: [g('payer_id')],
+    measures: [count('Claims'), { id: 'billed', fn: 'sum', field: 'total_charge', label: 'Billed' }, { id: 'paid', fn: 'sum', field: 'total_paid', label: 'Paid' }, { id: 'adjusted', fn: 'sum', field: 'total_adjusted', label: 'Adjusted' }, { id: 'written_off', fn: 'sum', field: 'written_off', label: 'Written off', format: 'currency' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance' }, rate('collected', 'Collected', 'paid', 'billed')],
+    sort: { by: 'balance', dir: 'desc' }, chart: chart('bar', 'balance'), dashboardFields: { date: 'service_from' },
+  }),
+  report('ar_aging_by_procedure', 'Accounts receivable aging by procedure', 'Billing', 'Open balances of sent charges by age of the service date and by service code.', {
+    object: 'service_line', filters: [f('balance', 'gt', 0), f('claim_id.status', 'in', SENT)], calcs: [{ id: 'age', label: 'Days since service', formula: 'DATEDIFF(TODAY(), [service_date])', format: 'days' }],
+    buckets: [{ id: 'aging', label: 'Age', source: 'calc:age', other: 'Not known', ranges: [{ label: '0–30 days', to: 31 }, { label: '31–60 days', from: 31, to: 61 }, { label: '61–90 days', from: 61, to: 91 }, { label: '91–120 days', from: 91, to: 121 }, { label: 'Over 120 days', from: 121 }] }],
+    rows: [g('service_code')], cols: [g('bucket:aging')], measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], chart: chart('stacked_bar', 'balance'), dashboardFields: { date: 'none' },
+  }),
+  report('payments_by_payer', 'Payments by payer', 'Billing', 'Payments posted each month, less money taken back, by payer.', {
+    object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('type', 'in', ['payment', 'recoupment']), f('posted_on', 'relative', 'last_12_months')], rows: [g('payer_id')], cols: [g('posted_on', 'month')],
+    measures: [{ id: 'amount', fn: 'sum', field: 'amount', label: 'Payments' }], chart: chart('stacked_column', 'amount'), dashboardFields: { date: 'posted_on' },
+  }),
+  report('daily_payments', 'Daily payments', 'Billing', 'Money posted each day from payers and members in the last 30 days.', {
+    object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('type', 'in', ['payment', 'recoupment', 'patient_payment', 'refund']), f('posted_on', 'relative', 'last_30_days')], rows: [g('posted_on', 'day')], cols: [g('type')],
+    measures: [{ id: 'amount', fn: 'sum', field: 'amount', label: 'Amount' }, count('Entries')], chart: chart('column', 'amount'), dashboardFields: { date: 'posted_on' },
+  }),
+  report('payment_detail', 'Payment detail', 'Billing', 'Every payment, adjustment and write-off posted this month, one line each.', {
+    object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('posted_on', 'relative', 'this_month')], rows: [g('type')], measures: [count('Entries'), { id: 'amount', fn: 'sum', field: 'amount', label: 'Amount' }], chart: chart('table'),
+    columns: cols('number', 'posted_on', 'type', 'amount', 'member_id', 'payer_id', 'claim_id', 'service_line_id', 'reason_code', 'reference'), detailSort: [{ field: 'posted_on', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'posted_on' },
+  }),
+  report('adjustments_by_reason', 'Adjustments by reason code', 'Billing', 'Contract and other adjustments by the payer’s group and reason code.', {
+    object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('type', 'in', ['adjustment', 'other_adjustment', 'patient_responsibility'])], rows: [g('group_code'), g('reason_code')], measures: [count('Entries'), { id: 'amount', fn: 'sum', field: 'amount', label: 'Amount' }],
+    sort: { by: 'amount', dir: 'desc' }, chart: chart('bar', 'amount'), dashboardFields: { date: 'posted_on' },
+  }),
+  report('bank_deposits', 'Bank deposits', 'Billing', 'Deposits by month and whether each was matched to a remittance.', {
+    object: 'bank_deposit', rows: [g('deposit_date', 'month')], cols: [g('status')], measures: [{ id: 'amount', fn: 'sum', field: 'amount', label: 'Deposited' }, count('Deposits')], chart: chart('stacked_column', 'amount'),
+    columns: cols('deposit_date', 'amount', 'description', 'reference', 'status', 'remittance_id'), detailSort: [{ field: 'deposit_date', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'deposit_date' },
+  }),
+  report('rejection_analysis', 'Rejection analysis', 'Billing', 'Claims the clearinghouse or payer refused before processing, by payer and cause.', {
+    object: 'work_item', filters: [f('type', 'eq', 'rejection')], rows: [g('root_cause')], cols: [g('payer_id')], measures: [count('Rejections'), { id: 'amount', fn: 'sum', field: 'amount', label: 'Amount held up' }], sort: { by: 'count', dir: 'desc' }, chart: chart('stacked_bar', 'count'),
+    columns: cols('number', 'received_on', 'claim_id', 'payer_id', 'root_cause', 'amount', 'status'), detailSort: [{ field: 'received_on', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'received_on' },
+  }),
+  // ----- Scheduling -----
+  report('appointments_kept_missed', 'Appointments kept and missed', 'Scheduling', 'Finished appointments by staff member, with the share missed.', {
+    object: 'calendar_event', filters: [f('kind', 'eq', 'appointment'), f('status', 'in', ['completed', 'no_show', 'cancelled_by_member', 'cancelled_by_agency']), f('start_at', 'relative', 'last_90_days')], rows: [g('staff_id')],
+    measures: [count('Appointments', undefined, 'total'), count('Kept', [f('status', 'eq', 'completed')], 'kept'), count('Missed', [f('status', 'eq', 'no_show')], 'missed'), count('Cancelled', [f('status', 'in', ['cancelled_by_member', 'cancelled_by_agency'])], 'cancelled'), rate('rate', 'Missed rate', 'missed', 'total')],
+    sort: { by: 'total', dir: 'desc' }, chart: chart('bar', 'rate'), dashboardFields: { date: 'start_at', careManager: 'staff_id' },
+  }),
+  report('missed_by_type', 'Missed appointments by type', 'Scheduling', 'Which kinds of appointment are missed most.', {
+    object: 'calendar_event', filters: [f('kind', 'eq', 'appointment'), f('status', 'in', ['completed', 'no_show'])], rows: [g('appointment_type_id')],
+    measures: [count('Appointments', undefined, 'total'), count('Missed', [f('status', 'eq', 'no_show')], 'missed'), rate('rate', 'Missed rate', 'missed', 'total')], sort: { by: 'missed', dir: 'desc' }, chart: chart('bar', 'rate'), dashboardFields: { date: 'start_at', careManager: 'staff_id' },
+  }),
+  report('cancellation_reasons', 'Cancellation reasons', 'Scheduling', 'Why appointments were cancelled and who cancelled them.', {
+    object: 'calendar_event', filters: [f('kind', 'eq', 'appointment'), f('status', 'in', ['cancelled_by_member', 'cancelled_by_agency'])], rows: [g('cancel_reason')], cols: [g('status')], measures: [count('Appointments')], sort: { by: 'count', dir: 'desc' }, chart: chart('stacked_bar'), dashboardFields: { date: 'start_at', careManager: 'staff_id' },
+  }),
+  // ----- Clinical -----
+  report('active_diagnoses', 'Active diagnoses', 'Clinical', 'Members with each active diagnosis.', {
+    object: 'diagnosis', filters: [f('status', 'eq', 'active')], rows: [g('code'), g('description')], measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members' }], sort: { by: 'members', dir: 'desc' }, limit: 50, chart: chart('bar', 'members'), dashboardFields: { date: 'none' },
   }),
   // ----- Productivity -----
   report('notes_signed_on_time', 'Notes signed on time', 'Productivity', 'Signed notes per author and the share signed by their due time.', {

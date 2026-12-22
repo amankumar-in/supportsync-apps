@@ -1,9 +1,12 @@
+import { insideHours, openGrant } from '../auth/access-hours.js';
+import { passwordExpires } from '../auth/passwords.js';
 import { policyOf } from '../auth/policy.js';
 import { checkSession } from '../auth/sessions.js';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
 import { auth } from '../auth/auth.js';
 import { query } from '../db/client.js';
+import { now } from './clock.js';
 import { forbidden, HttpError, unauthenticated } from './errors.js';
 
 export interface SessionUser { id: string; name: string; email: string; image?: string | null }
@@ -25,6 +28,8 @@ export interface Ctx {
   userAgent: string;
 }
 
+/** What works outside the agency's access hours: reading the hours and giving the reason. */
+const HOURS_OPEN = ['/api/meta', '/api/me/access-hours', '/api/actions/start_after_hours_access'];
 export const AGENCY_HEADER = 'x-agency-id';
 /** What stays open while a person has not yet set up required two-step verification. */
 const TWO_STEP_OPEN = ['/api/meta', '/api/me/', '/api/session', '/api/notifications'];
@@ -63,9 +68,19 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
   const permissions = new Set(row.permissions as string[]);
   // Two-step verification required by the agency: until it is set up, only the screens needed to set it up work.
   const policy = policyOf(agency as unknown as { settings: Record<string, unknown> });
+  const settingUp = TWO_STEP_OPEN.some((path) => request.url.startsWith(path));
   const needsTwoStep = policy.requireTwoStep === 'everyone' || (policy.requireTwoStep === 'admins' && ['setup.customize', 'setup.users', 'setup.roles', 'setup.agency'].some((p) => permissions.has(p)));
-  if (needsTwoStep && !(user as SessionUser & { twoFactorEnabled?: boolean | null }).twoFactorEnabled && !TWO_STEP_OPEN.some((path) => request.url.startsWith(path))) {
+  if (needsTwoStep && !(user as SessionUser & { twoFactorEnabled?: boolean | null }).twoFactorEnabled && !settingUp) {
     throw new HttpError(403, 'two_step_required', 'Your agency requires two-step verification. Set it up in Settings › Password and security to continue.');
+  }
+  if (policy.passwordExpiryDays !== null && !settingUp) {
+    const due = await passwordExpires(user.id);
+    if (due && due <= now()) throw new HttpError(403, 'password_expired', 'Your password has expired. Change it in Settings › Password and security to continue.');
+  }
+  // Administrators are never held, so an agency cannot lock itself out.
+  const hours = policy.accessHours;
+  if (hours && !permissions.has('setup.users') && !hours.exemptUsers.includes(user.id) && !hours.exemptRoles.includes(row.role_id as string) && !insideHours(hours, agency.timezone, now()) && !HOURS_OPEN.some((path) => request.url.startsWith(path)) && !(await openGrant(agency.id, user.id))) {
+    throw new HttpError(403, 'outside_hours', 'Your agency does not allow access at this time.');
   }
   return {
     user,

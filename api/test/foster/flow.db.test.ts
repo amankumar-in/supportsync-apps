@@ -24,7 +24,7 @@ describe.skipIf(!url)('foster care', () => {
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
     const slug = `zztest-foster-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Foster Agency', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id;
     const person = async (name: string, role: string): Promise<Ctx> => {
-      const email = `${name.toLowerCase()}@${slug}.test`; const id = await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name: `Zztest ${name}`, email, password: 'zztest-Password-1!' });
+      const email = `${name.toLowerCase()}@${slug}.test`; const id = await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name: `Zztest ${name}`, email, password: 'violet-Harbor-lamp-1!' });
       const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agencyId]);
       const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agencyId, id]);
       const [r] = await db.query<{ id: string; key: string; name: string; record_access: 'all' | 'team' | 'own'; permissions: string[] }>(`select * from role where id = $1`, [agency.roles[role]]);

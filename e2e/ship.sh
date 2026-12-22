@@ -14,4 +14,9 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 git push -q origin HEAD
 set -a; . ./.env; . ~/.config/secrets.env; set +a
 for u in $COOLIFY_API_APP_UUID $COOLIFY_WEB_APP_UUID; do curl -s -X POST -H "Authorization: Bearer $COOLIFY_API_TOKEN" "$COOLIFY_URL/api/v1/deploy?uuid=$u" >/dev/null; done
-for i in $(seq 1 45); do sleep 20; s=""; for u in $COOLIFY_API_APP_UUID $COOLIFY_WEB_APP_UUID; do s="$s $(curl -s -H "Authorization: Bearer $COOLIFY_API_TOKEN" "$COOLIFY_URL/api/v1/deployments/applications/$u?take=1" | python3 -c "import sys,json; d=json.load(sys.stdin); d=d.get('deployments',d) if isinstance(d,dict) else d; x=d[0]; print(x.get('status'), (x.get('commit') or '')[:7])")"; done; case "$s" in *in_progress*|*queued*) ;; *) echo "deployed:$s"; break;; esac; done
+for i in $(seq 1 45); do sleep 20; s=""; for u in $COOLIFY_API_APP_UUID $COOLIFY_WEB_APP_UUID; do s="$s $(curl -s -H "Authorization: Bearer $COOLIFY_API_TOKEN" "$COOLIFY_URL/api/v1/deployments/applications/$u?take=1" | python3 -c "import sys,json; d=json.load(sys.stdin); d=d.get('deployments',d) if isinstance(d,dict) else d; x=d[0]; print(x.get('status'), (x.get('commit') or '')[:7])" 2>/dev/null || echo 'in_progress (no answer)')"; done; case "$s" in *in_progress*|*queued*) ;; *) echo "deployed:$s"; break;; esac; done
+# Every release leaves about 1.5 GB of images behind, and a full disk stops the databases. Keep this app's last three releases.
+if [ -n "${COOLIFY_SSH:-}" ]; then
+  keep=$(git log -3 --format=%H | paste -sd'|' -)
+  ssh -o BatchMode=yes -o ConnectTimeout=10 "$COOLIFY_SSH" "for r in $COOLIFY_API_APP_UUID $COOLIFY_WEB_APP_UUID; do sudo -n docker images \$r --format '{{.Repository}}:{{.Tag}}' | grep -vE ':($keep)' | xargs -r sudo -n docker rmi >/dev/null 2>&1; done; df -h / | tail -1 | awk '{print \"server disk: \" \$4 \" free, \" \$5 \" used\"}'" || echo "Old images were not removed"
+fi

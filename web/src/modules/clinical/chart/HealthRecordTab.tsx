@@ -15,9 +15,10 @@ import { LabTrend } from '../../meds/LabTrend';
 import { MedOrderDrawer } from '../../meds/MedOrderDrawer';
 import { OrderDrawer } from '../../meds/OrderDrawer';
 import { LoadError, PickTag } from '../shared';
+import { HistoryTab } from './HistoryTab';
 import { DataTable } from '../../../platform/DataTable';
 
-type Section = 'problems' | 'medications' | 'allergies' | 'vitals' | 'immunizations' | 'labs' | 'stays';
+type Section = 'problems' | 'medications' | 'allergies' | 'vitals' | 'immunizations' | 'labs' | 'stays' | 'history';
 
 export function HealthRecordTab({ member }: { member: RecordRow }) {
   const memberId = String(member.id);
@@ -42,6 +43,7 @@ export function HealthRecordTab({ member }: { member: RecordRow }) {
           { key: 'vitals', label: 'Vitals', children: <Vitals chart={c} memberId={memberId} onAdd={() => add('vital_sign', { taken_at: new Date().toISOString() })} onEdit={(r) => edit('vital_sign', r)} /> },
           { key: 'immunizations', label: `Immunizations${count(c.immunizations.length)}`, children: <SimpleList rows={c.immunizations} empty="No immunizations" onAdd={() => add('immunization')} onEdit={(r) => edit('immunization', r)} columns={[['vaccine', 'Vaccine'], ['given_on', 'Date administered', 'date'], ['dose_number', 'Dose'], ['status', 'Status', 'immunization_status'], ['next_due', 'Next due', 'date']]} /> },
           { key: 'labs', label: `Lab results${count(c.labs.length)}`, children: <Labs rows={c.labs} member={member} onAdd={() => add('lab_result', { collected_on: agencyToday() })} onEdit={(r) => edit('lab_result', r)} /> },
+          { key: 'history', label: `History${count(c.histories.length)}`, children: <HistoryTab rows={c.histories} memberId={memberId} onChanged={refresh} /> },
           { key: 'stays', label: `Hospital and ED${count(c.transitions.length)}`, children: <Stays chart={c} onAdd={() => add('transition_event', { learned_on: agencyToday() })} onEdit={(r) => edit('transition_event', r)} onChanged={refresh} /> },
         ]}
       />

@@ -37,7 +37,7 @@ describe.skipIf(!url)('referral inbox', () => {
     const agency = await createAgency({ name: 'ZZTEST Intake Agency', slug, timezone: 'America/Los_Angeles' });
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
     const person = async (name: string, role: string): Promise<Ctx> => {
-      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'zztest-Password-1!' });
+      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
       const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
       return { user: { id, name, email: `${id}@x.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles[role]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[role]!, key: role, name: role, record_access: 'all' }, permissions: new Set(), can: () => true, ip: 'test', userAgent: 'test' };
     };

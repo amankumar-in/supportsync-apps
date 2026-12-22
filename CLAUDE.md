@@ -95,6 +95,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   rows go through the same check (`decide`). A lab result shows only after it is shared.
 - What a member does in the member app is recorded with `portalCtx` and no staff author, and shown to them in English and Spanish.
 - A second person approves what one person must not decide alone, and the person who asked cannot approve.
+- Emergency access (`modules/security/emergency-access.ts`) opens one member to one person for 24 hours through `emergencyClause` in `platform/care-access.ts`.
+  Code that writes its own access filter instead of using the engine must add it or leave the record closed.
+- Every new password goes through `passwordProblem` (`auth/passwords.ts`). Sign-in limits are read from `policyOf(agency)`, never from a constant.
 - Notifications, emails, tab titles and addresses carry no member name and no health detail.
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.
 - Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`.

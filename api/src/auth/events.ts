@@ -10,7 +10,7 @@ registerDdl(
   `create index if not exists auth_event_email_idx on auth_event (lower(email), at desc)`,
 );
 
-export async function recordSignIn(e: { email: string | null; userId: string | null; ip: string | null; userAgent: string | null; outcome: 'success' | 'failed' | 'second_step'; method: string }): Promise<void> {
+export async function recordSignIn(e: { email: string | null; userId: string | null; ip: string | null; userAgent: string | null; outcome: 'success' | 'failed' | 'second_step' | 'locked' | 'unlocked'; method: string }): Promise<void> {
   let userId = e.userId;
   if (!userId && e.email) userId = (await query<{ id: string }>(`select id from "user" where lower(email) = lower($1)`, [e.email]))[0]?.id ?? null;
   await query(`insert into auth_event (at, email, user_id, outcome, method, ip, user_agent) values ($1,$2,$3,$4,$5,$6,$7)`, [now(), e.email?.toLowerCase() ?? null, userId, e.outcome, e.method, e.ip, e.userAgent?.slice(0, 400) ?? null]);

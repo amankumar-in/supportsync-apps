@@ -3,7 +3,7 @@
 // access (own / team / all), masking of sensitive fields and a full audit trail.
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count } from '../lib/words.js';
-import { careTeamClause } from './care-access.js';
+import { careTeamClause, emergencyClause } from './care-access.js';
 import { query, transaction } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import type { Ctx } from '../lib/context.js';
@@ -307,7 +307,8 @@ function accessSql(ctx: Ctx, sql: Sql, def?: Pick<ObjectDef, 'key' | 'fields' | 
   const own = team
     ? `t.owner_id is null or t.owner_id = ${me} or t.created_by = ${me} or t.owner_id in (${users})`
     : `t.owner_id = ${me} or t.created_by = ${me}`;
-  return `(${own}${care ? ` or ${care}` : ''})`;
+  const emergency = def && linked ? emergencyClause(def, 't', agency, me) : null;
+  return `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {

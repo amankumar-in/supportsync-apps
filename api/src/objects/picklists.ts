@@ -60,6 +60,7 @@ list('ecm_population', 'ECM population of focus', [
   c('nf_transition', 'Nursing facility residents transitioning to the community'), c('ccs', 'Children in CCS or CCS Whole Child Model with additional needs'),
   c('child_welfare', 'Children and youth involved in child welfare'), c('birth_equity', 'Birth equity: pregnant and postpartum people'),
 ], true);
+list('employment_status', 'Employment status', ['Employed full time', 'Employed part time', 'Self-employed', 'Looking for work', 'Not working', 'Unable to work', 'Student', 'Retired']);
 list('episode_stage', 'Stage', [c('referral', 'Referral', 'blue'), c('outreach', 'Outreach', 'gold'), c('enrolled', 'Enrolled', 'green'), c('closing', 'Closing', 'orange'), c('closed', 'Closed', 'default', true)], true);
 list('engagement_status', 'Engagement status', [c('accepted', 'Accepted'), c('declined', 'Declined'), c('pending', 'Pending'), c('outreach_initiated', 'Outreach initiated'), c('loop_closed', 'Referral loop closed')], true);
 list('outreach_method', 'Outreach method', [c('in_person', 'In person'), c('phone', 'Phone call'), c('text', 'Text message'), c('email', 'Email'), c('mail', 'Mail'), c('video', 'Video'), c('street', 'Street outreach'), c('collateral', 'Through a provider or family'), c('mass', 'Mass communication (not billable)')]);

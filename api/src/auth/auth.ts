@@ -1,14 +1,15 @@
-import { count } from '../lib/words.js';
 import { now } from '../lib/clock.js';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
-import { policyOf } from './policy.js';
+import { forgetPasswordExpiry, lockedUntil, lockMessage, passwordProblem, rememberPassword } from './passwords.js';
 import { twoFactor } from 'better-auth/plugins';
 import { recordSignIn } from './events.js';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { db, query } from '../db/client.js';
 import * as schema from '../db/schema/auth.js';
 import { env } from '../env.js';
+
+const visitor = (request: Request | undefined) => ({ ip: request?.headers.get('cf-connecting-ip') ?? request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null, userAgent: request?.headers.get('user-agent') ?? null });
 
 export const auth = betterAuth({
   appName: 'SupportSync',
@@ -57,18 +58,24 @@ export const auth = betterAuth({
   plugins: [twoFactor({ issuer: 'SupportSync', skipVerificationOnEnable: false })],
   // Every sign-in attempt, success or failure, goes to the agency's sign-in history (Admin › Security).
   hooks: {
-    // An agency may require longer passwords than the 12-character minimum (Admin › Security).
+    // Repeated failures lock a sign-in, and a new password meets the agency's rules (auth/passwords.ts).
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path !== '/change-password' && ctx.path !== '/reset-password') return;
-      const body = (ctx.body ?? {}) as { newPassword?: string; token?: string };
-      if (typeof body.newPassword !== 'string') return;
+      const body = (ctx.body ?? {}) as { email?: string; newPassword?: string; token?: string };
+      if (ctx.path === '/sign-in/email' && typeof body.email === 'string') {
+        const until = await lockedUntil(body.email.trim());
+        if (!until) return;
+        await recordSignIn({ email: body.email, userId: null, ...visitor(ctx.request), outcome: 'locked', method: 'password' }).catch(() => undefined);
+        throw new APIError('FORBIDDEN', { code: 'LOCKED_OUT', message: lockMessage(until) });
+      }
+      if ((ctx.path !== '/change-password' && ctx.path !== '/reset-password') || typeof body.newPassword !== 'string') return;
       let userId: string | null = null;
       if (ctx.path === '/reset-password' && body.token) userId = (await query<{ value: string }>(`select value from verification where identifier = $1`, [`reset-password:${body.token}`]))[0]?.value ?? null;
       else userId = (await getSessionFromCtx(ctx).catch(() => null))?.user.id ?? null;
       if (!userId) return;
-      const rows = await query<{ settings: Record<string, unknown> | null }>(`select a.settings from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active'`, [userId]);
-      const min = Math.max(12, ...rows.map((r) => policyOf({ settings: r.settings }).minPasswordLength));
-      if (body.newPassword.length < min) throw new APIError('BAD_REQUEST', { message: `Your agency requires passwords of at least ${count(min, 'character')}.` });
+      const problem = await passwordProblem(body.newPassword, { userId });
+      if (problem) throw new APIError('BAD_REQUEST', { code: 'PASSWORD_REFUSED', message: problem });
+      // Kept before it is replaced. If the change then fails, the entry is only the password still in use.
+      await rememberPassword(userId); forgetPasswordExpiry(userId);
     }),
     after: createAuthMiddleware(async (ctx) => {
       if (!['/sign-in/email', '/two-factor/verify-totp', '/two-factor/verify-backup-code'].includes(ctx.path)) return;
@@ -78,7 +85,7 @@ export const auth = betterAuth({
       const session = ctx.context.newSession;
       const secondStep = !failed && returned && typeof returned === 'object' && 'twoFactorRedirect' in (returned as object);
       await recordSignIn({
-        email: body.email ?? session?.user.email ?? null, userId: session?.user.id ?? null, ip: ctx.request?.headers.get('cf-connecting-ip') ?? ctx.request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null, userAgent: ctx.request?.headers.get('user-agent') ?? null,
+        email: body.email ?? session?.user.email ?? null, userId: session?.user.id ?? null, ...visitor(ctx.request),
         outcome: failed ? 'failed' : secondStep ? 'second_step' : 'success', method: ctx.path === '/sign-in/email' ? 'password' : ctx.path.endsWith('backup-code') ? 'backup_code' : 'authenticator',
       }).catch(() => undefined);
     }),

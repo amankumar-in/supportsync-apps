@@ -3,15 +3,15 @@
 // `data` uses the field names of the record type an entry becomes, so accepting an entry is a plain create.
 import type { DisclosureCategory } from '../clinical/rules.js';
 
-export const KINDS = ['problem', 'medication', 'allergy', 'immunization', 'result', 'vital', 'goal', 'team', 'visit', 'procedure', 'stay', 'appointment', 'text'] as const;
+export const KINDS = ['problem', 'medication', 'allergy', 'immunization', 'result', 'vital', 'goal', 'team', 'visit', 'procedure', 'family', 'social', 'stay', 'appointment', 'text'] as const;
 export type Kind = (typeof KINDS)[number];
 export const KIND_LABELS: Record<Kind, string> = {
   problem: 'Problems', medication: 'Medications', allergy: 'Allergies', immunization: 'Immunizations', result: 'Lab results', vital: 'Vital signs', goal: 'Goals', team: 'Care team',
-  visit: 'Visits', procedure: 'Procedures', stay: 'Hospital stays', appointment: 'Appointments', text: 'Other sections',
+  visit: 'Visits', procedure: 'Procedures', family: 'Family history', social: 'Social history', stay: 'Hospital stays', appointment: 'Appointments', text: 'Other sections',
 };
 /** The record type an accepted entry becomes. The others are kept with the original and shown for reading only. */
 export const OBJECT_OF: Partial<Record<Kind, string>> = {
-  problem: 'diagnosis', medication: 'medication', allergy: 'allergy', immunization: 'immunization', result: 'lab_result', vital: 'vital_sign', team: 'care_team_member', stay: 'transition_event',
+  problem: 'diagnosis', medication: 'medication', allergy: 'allergy', immunization: 'immunization', result: 'lab_result', vital: 'vital_sign', team: 'care_team_member', stay: 'transition_event', procedure: 'health_history', family: 'health_history', social: 'health_history',
 };
 
 export interface Entry {

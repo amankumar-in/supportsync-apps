@@ -32,7 +32,7 @@ describe.skipIf(!url)('my tasks, queues and To Do setup', () => {
     const agency = await createAgency({ name: 'ZZTEST My Tasks Agency', slug, timezone: LA });
     const person = async (name: string, roleKey: string) => {
       const email = `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`;
-      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[roleKey]!, name, email, password: 'zztest-Password-1!' });
+      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[roleKey]!, name, email, password: 'violet-Harbor-lamp-1!' });
       const [row] = await db.query<Record<string, any>>(`select m.id as m_id, r.key, r.name as r_name, r.record_access, r.permissions, row_to_json(a) as agency from membership m join role r on r.id = m.role_id join agency a on a.id = m.agency_id where m.agency_id = $1 and m.user_id = $2`, [agency.id, id]);
       const permissions = new Set<string>(row!.permissions);
       return { user: { id, name, email }, agency: row!.agency, membership: { id: row!.m_id, role_id: agency.roles[roleKey]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[roleKey]!, key: row!.key, name: row!.r_name, record_access: row!.record_access }, permissions, can: (p: string) => permissions.has(p), ip: 'test', userAgent: 'test' } as Ctx;

@@ -30,7 +30,7 @@ describe.skipIf(!url)('front desk', () => {
     const [a] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
     const person = async (name: string, key: string, recordAccess: 'team' | 'all'): Promise<Ctx> => {
       const email = `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`;
-      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[key]!, name, email, password: 'zztest-Password-1!' });
+      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[key]!, name, email, password: 'violet-Harbor-lamp-1!' });
       const [role] = await db.query<{ permissions: string[] }>(`select permissions from role where id = $1`, [agency.roles[key]]); const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
       const permissions = new Set(role!.permissions);
       return { user: { id, name, email }, agency: a!, membership: { id: m!.id, role_id: agency.roles[key]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[key]!, key, name: key, record_access: recordAccess }, permissions, can: (p: string) => permissions.has(p), ip: '127.0.0.1', userAgent: 'test' } as unknown as Ctx;

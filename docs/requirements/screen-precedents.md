@@ -111,6 +111,11 @@ The research already specifies the most important screens, and the live app does
 | Front desk check-in | New | athenaOne check-in | Contact details and coverage read back, then Check in | `web/src/modules/calendar/CheckInDialog.tsx` |
 | Visit feedback | New | Calendly and SimplePractice follow-up surveys | One rating and a comment | `web/src/modules/calendar/public/FeedbackPublicPage.tsx` |
 | Booking pages: share or embed | Changed | Calendly embed options | In a page, behind a button, or a link | `web/src/modules/calendar/EmbedDialog.tsx` |
+| Member: photo and sticky notes | New | Epic Storyboard and sticky note | Photo menu; notes for all staff or only the writer, with a last day | `web/src/modules/members/ChartNotes.tsx` |
+| Member: History | New | Epic History activity | Surgeries and procedures, family, social | `web/src/modules/clinical/chart/HistoryTab.tsx` |
+| Member: Face sheet; Print activity | New | Hospital face sheet | One page for paper; activity by kind and date, print or CSV | `web/src/modules/members/FaceSheetPage.tsx` |
+| Members: Emergency access | New | Epic Break-the-Glass | Find the exact person, reason, record opens under a banner for 24 hours, supervisor review under Compliance | `web/src/modules/security/EmergencyAccess.tsx` |
+| Admin: Security policy | Rebuilt | Okta password policy; Salesforce login hours | Sign-in and passwords; access hours by day with a reason or no access | `web/src/modules/setup/SecurityPolicy.tsx` |
 | Billing: Month close | New | athenaCollector close checklist; QuickBooks "close the books" | Months on the left; open items with a link to where each is worked; Close and Reopen | `web/src/modules/billing/MonthClose.tsx` |
 | Remittances: Payment batches | New | athenaCollector and Kareo payment batches | Control total against entries, claims per check, deposit slip, Post batch | `web/src/modules/billing/PaymentBatches.tsx` |
 | Follow-up: Open balances | New | Small-balance write-off lists in practice management systems | Filter by age, size and payer; choose many; one request | `web/src/modules/billing/OpenBalances.tsx` |

@@ -26,7 +26,7 @@ export function SecurityPage() {
         <p>Automatic logoff after 30 minutes of inactivity, and an absolute session limit of 12 hours from sign-in (HIPAA Security Rule, 45 CFR 164.312(a)(2)(iii)).</p>
 
         <h2>Authentication and password policy</h2>
-        <p>Accounts are provisioned by invitation from an organization administrator. Passwords must be at least 12 characters. Password resets use a single-use link that expires after 30 minutes, and a reset revokes all of the user’s active sessions.</p>
+        <p>Accounts are provisioned by invitation from an organization administrator. Passwords must be at least 12 characters, and passwords found in public data breaches are refused. Repeated failed attempts lock the sign-in for at least 15 minutes. Administrators can limit the hours staff may sign in. Password resets use a single-use link that expires after 30 minutes, and a reset revokes all of the user’s active sessions.</p>
 
         <h2>Reporting a security incident</h2>
         <p>Report suspected unauthorized access or disclosure of PHI to your organization’s privacy or security officer immediately.</p>

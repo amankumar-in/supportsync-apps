@@ -68,9 +68,9 @@ describe.skipIf(!url)('reports with a database', () => {
     await syncObjectTables();
     const slug = `zztest-reports-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Reports Agency', slug, legalName: 'ZZTEST Community Care' });
-    const adminId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `admin@${slug}.test`, password: 'zztest-Password-1!' });
-    const aId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.care_manager!, name: 'Casey Caremanager', email: `a@${slug}.test`, password: 'zztest-Password-1!' });
-    const bId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.care_manager!, name: 'Devon Caremanager', email: `b@${slug}.test`, password: 'zztest-Password-1!' });
+    const adminId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `admin@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
+    const aId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.care_manager!, name: 'Casey Caremanager', email: `a@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
+    const bId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.care_manager!, name: 'Devon Caremanager', email: `b@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const [team] = await db.query<{ id: string }>(`insert into team (agency_id, name) values ($1, 'ZZTEST North team') returning id`, [agency.id]);
     teamId = team!.id;
     await db.query(`update membership set team_id = $1 where agency_id = $2 and user_id = $3`, [teamId, agency.id, aId]);

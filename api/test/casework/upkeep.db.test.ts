@@ -32,7 +32,7 @@ describe.skipIf(!url)('defaults and upkeep', () => {
     setNow('2026-12-25T01:00:00Z');
     const slug = `zztest-upkeep-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Upkeep Agency', slug, timezone: 'America/Los_Angeles' });
-    const person = (name: string, role: string) => addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'zztest-Password-1!' });
+    const person = (name: string, role: string) => addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const id = await person('Avery Admin', 'agency_admin');
     lead = await person('Lena Lead', 'care_manager'); backup = await person('Bo Backup', 'care_manager');
     supervisor = await person('Sam Supervisor', 'supervisor'); intake = await person('Ida Intake', 'intake_coordinator');

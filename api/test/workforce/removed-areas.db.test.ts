@@ -14,7 +14,7 @@ describe.skipIf(!url)('areas taken out of the product', () => {
     const slug = `zztest-removed-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Removed Areas', slug });
     agencyId = agency.id;
-    userId = await addUserToAgency({ agencyId, roleId: agency.roles.outreach_marketing!, name: 'ZZTEST Reese', email: `reese@${slug}.test`, password: 'zztest-Password-1!' });
+    userId = await addUserToAgency({ agencyId, roleId: agency.roles.outreach_marketing!, name: 'ZZTEST Reese', email: `reese@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
   });
   it('archives notifications that linked to a post and takes the permissions off roles', async () => {
     const { closeRemovedAreas } = await import('../../src/modules/workforce/removed-areas.js');

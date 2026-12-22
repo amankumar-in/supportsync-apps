@@ -73,7 +73,7 @@ export interface ChartView {
   medications: { active: RecordRow[]; stopped: RecordRow[] };
   allergies: { list: RecordRow[]; noKnownAllergies: boolean; recorded: boolean };
   vitals: { latest: RecordRow | null; recent: RecordRow[] };
-  immunizations: RecordRow[]; transitions: RecordRow[]; labs: RecordRow[]; consents: RecordRow[]; screenings: ChartScreening[]; flags: ChartFlag[];
+  immunizations: RecordRow[]; histories: RecordRow[]; transitions: RecordRow[]; labs: RecordRow[]; consents: RecordRow[]; screenings: ChartScreening[]; flags: ChartFlag[];
   icd10: { fullSetLoaded: boolean; importedCodes: number; release: string | null; starterCodes: number; message: string };
 }
 export const useChart = (memberId: string | undefined) => useClinical<ChartView>(['chart', memberId], memberId ? `/members/${memberId}/chart` : null);

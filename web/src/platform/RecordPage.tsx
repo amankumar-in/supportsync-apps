@@ -1,4 +1,4 @@
-import { ArrowLeftOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutlined, HistoryOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutlined, HistoryOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Badge, Breadcrumb, Button, Card, Col, Collapse, Descriptions, Dropdown, Empty, Result, Row, Skeleton, Steps, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { DataTable } from './DataTable';
@@ -252,6 +252,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
             menu={{
               items: [
                 ...(can(`${object}.create`) && !def?.noClone ? [{ key: 'clone', icon: <CopyOutlined />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
+                ...(object === 'member' ? [{ key: 'face-sheet', icon: <PrinterOutlined />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
+                { key: 'activity', icon: <PrinterOutlined />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
                 ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ],
             }}

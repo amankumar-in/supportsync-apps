@@ -73,6 +73,7 @@ function recordFrom(ctx: Ctx, r: RecordRow, i: ItemRow, source: string): Record<
   if (object === 'allergy') return { ...base, source };
   if (object === 'immunization') return { ...base, source };
   if (object === 'lab_result') return { ...base, source, sensitive: i.restricted, document_id: r.document_id };
+  if (object === 'health_history') return { ...base, kind: i.kind, source, sensitive: i.restricted };
   if (object === 'vital_sign') return { ...base, source, taken_by: null };
   if (object === 'care_team_member') return { ...base, kind: 'outside', sharing_basis: 'none', active: true };
   return { ...base, source: 'facility', source_detail: from, learned_on: todayOf(ctx), ...(i.entry.data.discharge_date && r.format !== 'hl7' ? { discharge_papers_received: true } : {}) };

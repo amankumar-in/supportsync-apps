@@ -4,6 +4,7 @@ import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
+import { passwordProblem } from '../../auth/passwords.js';
 import { auth } from '../../auth/auth.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -579,6 +580,8 @@ export async function acceptInvite(token: string, input: { password?: string; em
     const password = String(input.password ?? '');
     if (password.length < 12) throw badRequest('Use at least 12 characters for your password.');
     if (password.length > 128) throw badRequest('Use 128 characters or fewer for your password.');
+    const problem = await passwordProblem(password, { name, email });
+    if (problem) throw badRequest(problem);
     const created = await auth.api.signUpEmail({ body: { name, email, password } });
     user = { id: created.user.id };
   }

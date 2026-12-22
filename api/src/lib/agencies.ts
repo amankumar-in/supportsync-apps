@@ -1,9 +1,10 @@
 import { ensureProfiles } from '../modules/workforce/identity.js';
 import { seedFederalHolidays } from './us-holidays.js';
 import { query } from '../db/client.js';
+import { passwordProblem } from '../auth/passwords.js';
 import { auth } from '../auth/auth.js';
 import { now } from './clock.js';
-import { conflict } from './errors.js';
+import { badRequest, conflict } from './errors.js';
 import { permissionsFor, roleGrants, roleTemplates } from '../platform/default-roles.js';
 import { allObjects } from '../platform/registry.js';
 
@@ -38,6 +39,8 @@ export async function addUserToAgency(input: { agencyId: string; roleId: string;
   let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
   if (!user) {
     if (!input.password) throw conflict('A password is needed for a new person.');
+    const problem = await passwordProblem(input.password, { name: input.name, email });
+    if (problem) throw badRequest(problem);
     const created = await auth.api.signUpEmail({ body: { name: input.name, email, password: input.password } });
     user = { id: created.user.id };
   }

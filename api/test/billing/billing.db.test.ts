@@ -104,7 +104,7 @@ describe.skipIf(!url)('billing with a database', () => {
     await syncObjectTables();
     const slug = `zztest-billing-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Billing Agency', slug, legalName: 'ZZTEST Community Care Services', npi: '1234567893' });
-    const person = (name: string, role: string) => addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.toLowerCase().replace(/\s+/g, '.')}@${slug}.test`, password: 'zztest-Password-1!' });
+    const person = (name: string, role: string) => addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.toLowerCase().replace(/\s+/g, '.')}@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const adminId = await person('Avery Admin', 'agency_admin');
     adminEmail = `avery.admin@${slug}.test`;
     const billerId = await person('Blake Biller', 'billing_specialist');
@@ -1692,7 +1692,7 @@ describe.skipIf(!url)('billing with a database', () => {
     await import('../../src/objects/messaging.js').catch(() => undefined);
     const { buildApp } = await import('../../src/app.js');
     const app = await buildApp();
-    const signIn = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: adminEmail, password: 'zztest-Password-1!' } });
+    const signIn = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: adminEmail, password: 'violet-Harbor-lamp-1!' } });
     expect(signIn.statusCode).toBe(200);
     const cookie = [signIn.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ');
     const headers = { cookie, 'x-agency-id': ctx.agency.id };

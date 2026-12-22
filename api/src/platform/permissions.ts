@@ -7,7 +7,7 @@ export type RecordAction = (typeof recordActions)[number];
 
 export const specialPermissions = [
   { key: 'phi.sensitive', group: 'Privacy', label: 'See sensitive information (full SSN, restricted notes, substance use and minor-consent records)' },
-  { key: 'phi.break_glass', group: 'Privacy', label: 'Open a restricted record in an emergency after giving a reason' },
+  { key: 'phi.break_glass', group: 'Privacy', label: 'Emergency access: open a member outside the caseload after giving a reason, or review its use' },
   { key: 'data.export', group: 'Data', label: 'Export lists and reports' },
   { key: 'data.import', group: 'Data', label: 'Import records from files' },
   { key: 'data.bulk_edit', group: 'Data', label: 'Change many records at once' },

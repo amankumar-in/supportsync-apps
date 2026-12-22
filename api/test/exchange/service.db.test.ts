@@ -59,9 +59,9 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const slug = `zztest-exchange-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Exchange Agency', slug, legalName: 'ZZTEST Community Care', npi: '1234567893' });
     await db.query(`update agency set phone = '8055550199' where id = $1`, [agency.id]);
-    const adminId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `admin@${slug}.test`, password: 'zztest-Password-1!' });
-    const supervisorId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.supervisor!, name: 'Sam Supervisor', email: `sup@${slug}.test`, password: 'zztest-Password-1!' });
-    careManagerId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.care_manager!, name: 'Casey Caremanager', email: `cm@${slug}.test`, password: 'zztest-Password-1!' });
+    const adminId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `admin@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
+    const supervisorId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.supervisor!, name: 'Sam Supervisor', email: `sup@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
+    careManagerId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.care_manager!, name: 'Casey Caremanager', email: `cm@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
     const base = { agency: row!, membership: { id: '', role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Agency Admin', record_access: 'all' as const }, permissions: new Set<string>(), can: () => true, ip: 'test', userAgent: 'test' };
     ctx = { ...base, user: { id: adminId, name: 'Avery Admin', email: `admin@${slug}.test` } };

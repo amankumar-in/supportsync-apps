@@ -27,12 +27,12 @@ describe.skipIf(!url)('compose a new message', () => {
     const agency = await createAgency({ name: 'ZZTEST Compose Agency', slug });
     agencyId = agency.id;
     for (const [name, role] of [['Avery Admin', 'agency_admin'], ['Casey Caremanager', 'care_manager']] as const) {
-      await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name, email: `${name.toLowerCase().replace(/\s+/g, '.')}@${slug}.test`, password: 'zztest-Password-1!' });
+      await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name, email: `${name.toLowerCase().replace(/\s+/g, '.')}@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     }
     const { buildApp } = await import('../../src/app.js');
     app = await buildApp();
     const signIn = async (email: string) => {
-      const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email, password: 'zztest-Password-1!' } });
+      const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email, password: 'violet-Harbor-lamp-1!' } });
       expect(r.statusCode).toBe(200);
       return { cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '), 'x-agency-id': agencyId };
     };

@@ -29,7 +29,7 @@ describe.skipIf(!url)('one contact log', () => {
     const slug = `zztest-contact-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Contact Agency', slug, timezone: 'America/Los_Angeles' });
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
-    const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password: 'zztest-Password-1!' });
+    const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
     admin = { user: { id, name: 'Avery Admin', email: `avery@${slug}.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Admin', record_access: 'all' }, permissions: new Set(), can: () => true, ip: 'test', userAgent: 'test' };
     viewer = { ...admin, can: (p: string) => p.endsWith('.view') };
@@ -94,7 +94,7 @@ describe.skipIf(!url)('one contact log', () => {
     const { addUserToAgency } = await import('../../src/lib/agencies.js');
     const supervision = await import('../../src/modules/clinical/supervision.js');
     const [roles] = await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = 'supervisor'`, [admin.agency.id]);
-    const supId = await addUserToAgency({ agencyId: admin.agency.id, roleId: roles!.id, name: 'Sam Supervisor', email: `sam@zz-${Date.now()}.test`, password: 'zztest-Password-1!' });
+    const supId = await addUserToAgency({ agencyId: admin.agency.id, roleId: roles!.id, name: 'Sam Supervisor', email: `sam@zz-${Date.now()}.test`, password: 'violet-Harbor-lamp-1!' });
     const supervisor: Ctx = { ...admin, user: { id: supId, name: 'Sam Supervisor', email: 'sam@x.test' }, permissions: new Set(['notes.cosign']) };
     // A second member with too little outreach.
     const m2 = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Pocos', date_of_birth: '1975-05-05' }, { system: true });

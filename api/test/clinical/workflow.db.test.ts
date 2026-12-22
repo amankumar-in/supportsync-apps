@@ -62,7 +62,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     await syncObjectTables();
     const slug = `zztest-clin-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Clinical Agency', slug });
-    const add = (role: string, name: string, credentials?: string) => addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${role}@${slug}.test`, password: 'zztest-Password-1!', credentials });
+    const add = (role: string, name: string, credentials?: string) => addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${role}@${slug}.test`, password: 'violet-Harbor-lamp-1!', credentials });
     const [adminId, supervisorId, managerId, traineeId, billerId] = [await add('agency_admin', 'Avery Admin'), await add('supervisor', 'Sam Supervisor', 'LCSW'), await add('care_manager', 'Casey Caremanager'), await add('trainee', 'Terry Trainee'), await add('billing_specialist', 'Blair Biller')];
     await db.query(`update o_staff_profile set supervisor_id = $2 where agency_id = $1 and user_id in ($3, $4)`, [agency.id, supervisorId, managerId, traineeId]);
     await db.query(`update role set record_access = 'all' where agency_id = $1`, [agency.id]); // record access rules are the platform's; these tests are about the workflows

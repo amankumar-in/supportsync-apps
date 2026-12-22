@@ -11,6 +11,10 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { fromNodeHeaders } from 'better-auth/node';
 import { auth } from '../auth/auth.js';
+import { EXPIRY_WARNING_DAYS, forgetPasswordExpiry, lockedUntil, passwordExpires } from '../auth/passwords.js';
+import { dayIn } from '../lib/agency-date.js';
+import '../modules/security/emergency-access.js';
+import { hoursFor } from '../modules/security/sign-in.js';
 import { query } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, requireUser } from '../lib/context.js';
@@ -389,21 +393,29 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     if (!ctx.can('setup.customize') && !ctx.can('setup.users')) throw forbidden();
     const { policyOf, DEFAULT_POLICY } = await import('../auth/policy.js');
-    const people = await query<{ id: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: Date | null }>(
-      `select u.id, u.two_factor_enabled, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
+    const people = await query<{ id: string; email?: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>(
+      `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
               (select max(at) from auth_event e where e.user_id = u.id and e.outcome = 'success') as last_sign_in
          from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active'`, [ctx.agency.id]).catch(() => []);
-    return { policy: policyOf(ctx.agency as unknown as { settings: Record<string, unknown> }), defaults: DEFAULT_POLICY, people, canEdit: ctx.can('setup.customize') };
+    // Only people with failures today can be locked, so nobody else is looked up.
+    const failing = new Set((await query<{ email: string }>(`select distinct lower(email) as email from auth_event where outcome = 'failed' and email is not null and at > $1`, [new Date(now().getTime() - 86_400_000)]).catch(() => [])).map((r) => r.email));
+    for (const p of people) p.locked_until = p.email && failing.has(p.email.toLowerCase()) ? await lockedUntil(p.email) : null;
+    return { policy: policyOf(ctx.agency as unknown as { settings: Record<string, unknown> }), defaults: DEFAULT_POLICY, people: people.map(({ email: _email, ...p }) => p), roles: await query(`select id, name, 'setup.users' = any(permissions) as admin from role where agency_id = $1 order by name`, [ctx.agency.id]), canEdit: ctx.can('setup.customize') };
   });
   app.put('/api/admin/security', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const { policySchema, policyOf, forgetSessionLimits } = await import('../auth/policy.js');
     const patch = policySchema.parse(request.body ?? {});
-    const next = { ...policyOf(ctx.agency as unknown as { settings: Record<string, unknown> }), ...patch };
+    const before = policyOf(ctx.agency as unknown as { settings: Record<string, unknown> });
+    delete patch.passwordExpirySince;
+    const next = { ...before, ...patch };
+    // Expiry turned on or made shorter: everyone gets the full reminder period first.
+    if (next.passwordExpiryDays !== before.passwordExpiryDays) next.passwordExpirySince = next.passwordExpiryDays === null ? null : now().toISOString();
+    if (next.accessHours && !next.accessHours.days.some(Boolean)) throw badRequest('Choose the hours for at least one day.');
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{security}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
-    forgetSessionLimits();
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed the security policy: ${Object.entries(patch).map(([k, v]) => `${k} ${String(v)}`).join(', ')}`, ip: ctx.ip });
+    forgetSessionLimits(); forgetPasswordExpiry(); invalidateAgencySetup(ctx.agency.id);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed the security policy: ${Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before])).join(', ') || 'no change'}`, changes: Object.fromEntries(Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before])).map((k) => [k, { from: before[k as keyof typeof before], to: patch[k as keyof typeof patch] }])), ip: ctx.ip });
     return { policy: next };
   });
   app.get<{ Querystring: { outcome?: string; userId?: string; before?: string } }>('/api/admin/sign-ins', async (request) => {
@@ -419,6 +431,15 @@ export async function setupRoutes(app: FastifyInstance) {
          from auth_event e join membership m on m.user_id = e.user_id and m.agency_id = $1 left join "user" u on u.id = e.user_id
         where true ${where} order by e.at desc limit 200`, params).catch(() => []);
     return { events: rows };
+  });
+  app.get('/api/me/access-hours', async (request) => {
+    const ctx = await requireMember(request);
+    return hoursFor(ctx);
+  });
+  app.get('/api/me/sign-in', async (request) => {
+    const ctx = await requireMember(request);
+    const due = await passwordExpires(ctx.user.id);
+    return { password_expires_on: due && due.getTime() - now().getTime() < EXPIRY_WARNING_DAYS * 86_400_000 ? dayIn(ctx.agency.timezone, due) : null };
   });
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/sign-out', async (request) => {
     const ctx = await requireMember(request);

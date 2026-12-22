@@ -43,8 +43,8 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     await syncObjectTables();
     const slug = `zztest-elig-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Eligibility Agency', slug, legalName: 'ZZTEST Community Care', npi: '1234567893' });
-    const adminId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `admin@${slug}.test`, password: 'zztest-Password-1!' });
-    careManagerId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.care_manager!, name: 'Casey Caremanager', email: `cm@${slug}.test`, password: 'zztest-Password-1!' });
+    const adminId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `admin@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
+    careManagerId = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.care_manager!, name: 'Casey Caremanager', email: `cm@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
     ctx = {
       user: { id: adminId, name: 'Avery Admin', email: `admin@${slug}.test` }, agency: row!, membership: { id: '', role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} },

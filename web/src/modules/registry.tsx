@@ -1,5 +1,6 @@
 // Screens with their own design (calendar, billing workbench, setup and so on) register here.
 // Record types without a dedicated screen use the generic list and record pages.
+import { Fragment } from 'react';
 import type { ComponentType, LazyExoticComponent, ReactNode } from 'react';
 
 export interface ModuleRoute { path: string; element: LazyExoticComponent<ComponentType> | ComponentType }
@@ -10,10 +11,10 @@ const recordExtras = new Map<string, ExtrasFn[]>();
 export function registerRecordExtras(object: string, fn: ExtrasFn) {
   recordExtras.set(object, [...(recordExtras.get(object) ?? []), fn]);
 }
-const listActions = new Map<string, () => ReactNode>();
+const listActions = new Map<string, Array<() => ReactNode>>();
 /** Adds a button beside "New" on the list of one record type. */
-export function registerListAction(object: string, fn: () => ReactNode) { listActions.set(object, fn); }
-export const listActionFor = (object: string): ReactNode => listActions.get(object)?.() ?? null;
+export function registerListAction(object: string, fn: () => ReactNode) { listActions.set(object, [...(listActions.get(object) ?? []), fn]); }
+export const listActionFor = (object: string): ReactNode => { const all = listActions.get(object); return all ? <>{all.map((fn, i) => <Fragment key={i}>{fn()}</Fragment>)}</> : null; };
 /** Groups a record page's tabs into a few top-level sections (like Epic or Salesforce): each group lists tab keys
  *  ("details", "history", "rel-<object>-<field>" for related lists, or a module's tab key). Tabs left out of every
  *  group are hidden, so a module's duplicate list can be retired here. */

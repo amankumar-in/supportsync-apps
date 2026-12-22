@@ -106,10 +106,10 @@ export async function chartSummary(ctx: Ctx, memberId: string) {
   const can = (object: string) => ctx.can(`${object}.view`);
   const list = async (object: string, sort: { field: string; dir: 'asc' | 'desc' }, pageSize = 100, extra: Array<{ field: string; op: 'eq' | 'in'; value: unknown }> = []) =>
     can(object) ? visibleTo(ctx, (await listRecords(ctx, object, { filters: [{ field: 'member_id', op: 'eq', value: memberId }, ...extra], sort: [sort], pageSize })).records) : [];
-  const [diagnoses, medications, allergies, vitals, immunizations, transitions, labs, consents, responses] = await Promise.all([
+  const [diagnoses, medications, allergies, vitals, immunizations, transitions, labs, consents, responses, histories] = await Promise.all([
     list('diagnosis', { field: 'onset_date', dir: 'desc' }), list('medication', { field: 'name', dir: 'asc' }), list('allergy', { field: 'allergen', dir: 'asc' }),
     list('vital_sign', { field: 'taken_at', dir: 'desc' }, 10), list('immunization', { field: 'given_on', dir: 'desc' }), list('transition_event', { field: 'admit_date', dir: 'desc' }, 20),
-    list('lab_result', { field: 'collected_on', dir: 'desc' }, 20), list('consent', { field: 'signed_on', dir: 'desc' }), list('form_response', { field: 'administered_on', dir: 'desc' }, 30),
+    list('lab_result', { field: 'collected_on', dir: 'desc' }, 20), list('consent', { field: 'signed_on', dir: 'desc' }), list('form_response', { field: 'administered_on', dir: 'desc' }, 30), list('health_history', { field: 'happened_on', dir: 'desc' }),
   ]);
   const dob = toDay(member.date_of_birth);
   const age = dob ? ageOn(dob, today) : null;
@@ -122,7 +122,7 @@ export async function chartSummary(ctx: Ctx, memberId: string) {
     medications: { active: medications.filter((m) => ['active', 'on_hold'].includes(String(m.status))), stopped: medications.filter((m) => m.status === 'stopped') },
     allergies: { list: allergies.filter((a) => a.status === 'active' && !a.no_known_allergies), noKnownAllergies: allergies.some((a) => a.no_known_allergies && a.status === 'active'), recorded: allergies.length > 0 },
     vitals: { latest: latest ? { ...latest, bmi_category: bmiCategory(latest.bmi as number | null, age) } : null, recent: vitals },
-    immunizations,
+    immunizations, histories,
     transitions: transitions.map((t) => ({ ...t, follow_up: transitionFollowUp({ discharge_date: eventDay(t), follow_up_done_on: toDay(t.follow_up_done_on) }, today, settings.transitionFollowUpDays) })),
     labs: labs.filter((l) => !l.replaced_by_id),
     consents: consents.map((c) => ({ id: c.id, number: c.number, type: c.type, signed_on: c.signed_on, expires_on: c.expires_on, status: consentStatus(c as unknown as ConsentFacts, today, settings.consentReminderDays) })),

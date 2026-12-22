@@ -34,7 +34,7 @@ describe.skipIf(!url)('tasks with a database', () => {
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
     const person = async (name: string, roleKey: string, recordAccess: 'own' | 'team' | 'all') => {
       const email = `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`;
-      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[roleKey]!, name, email, password: 'zztest-Password-1!' });
+      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[roleKey]!, name, email, password: 'violet-Harbor-lamp-1!' });
       const [role] = await db.query<{ permissions: string[] }>(`select permissions from role where id = $1`, [agency.roles[roleKey]]);
       const [membership] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
       const permissions = new Set(role!.permissions);

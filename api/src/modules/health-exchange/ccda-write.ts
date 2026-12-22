@@ -96,6 +96,22 @@ const SECTIONS: Partial<Record<Kind, SectionDef>> = {
     row: (e, o) => [e.name, usDate(e.date), lab(o, 'immunization_status', e.data.status), e.data.lot_number, e.data.administered_by],
     entry: (e, _o, id) => `<substanceAdministration classCode="SBADM" moodCode="EVN" negationInd="${e.data.status === 'declined' ? 'true' : 'false'}">${tpl('2.16.840.1.113883.10.20.22.4.52', '2015-08-01')}${id('vaccine')}${status('completed')}<effectiveTime${ts(e.date) ? ` value="${ts(e.date)}"` : ' nullFlavor="UNK"'}/><consumable><manufacturedProduct classCode="MANU">${tpl('2.16.840.1.113883.10.20.22.4.54', '2014-06-09')}<manufacturedMaterial>${code('code', { code: e.code, system: e.system, text: e.name })}${e.data.lot_number ? `<lotNumberText>${esc(e.data.lot_number)}</lotNumberText>` : ''}</manufacturedMaterial></manufacturedProduct></consumable></substanceAdministration>`,
   },
+  procedure: {
+    template: [['2.16.840.1.113883.10.20.22.2.7.1', '2014-06-09']], loinc: '47519-4', name: 'History of procedures', title: 'Procedures', head: ['Procedure', 'Date', 'Provider', 'Facility'],
+    row: (e) => [e.name, e.data.happened_on ? usDate(e.data.happened_on) : e.data.happened_text, e.data.provider, e.data.facility],
+    entry: (e, _o, id) => `<procedure classCode="PROC" moodCode="EVN">${tpl('2.16.840.1.113883.10.20.22.4.14', '2014-06-09')}${id('procedure')}${code('code', { code: e.code, system: e.system, text: e.name })}${status('completed')}<effectiveTime${ts(e.date) ? ` value="${ts(e.date)}"` : ' nullFlavor="UNK"'}/></procedure>`,
+  },
+  family: {
+    template: [['2.16.840.1.113883.10.20.22.2.15', '2015-08-01']], loinc: '10157-6', name: 'History of family member diseases', title: 'Family history', head: ['Condition', 'Relative', 'Age at onset', 'Comments'],
+    row: (e, o) => [e.name, lab(o, 'family_relationship', e.data.relationship), e.data.age_at_onset, e.data.detail],
+    entry: (e, o, id) => `<organizer classCode="CLUSTER" moodCode="EVN">${tpl('2.16.840.1.113883.10.20.22.4.45', '2015-08-01')}${id('relative')}${status('completed')}<subject><relatedSubject classCode="PRS"><code nullFlavor="OTH"><originalText>${esc(lab(o, 'family_relationship', e.data.relationship))}</originalText></code></relatedSubject></subject>`
+      + `<component><observation classCode="OBS" moodCode="EVN">${tpl('2.16.840.1.113883.10.20.22.4.46', '2015-08-01')}${id('condition')}<code code="64572001" codeSystem="${SYSTEMS.snomed.oid}" displayName="Condition"><translation code="75315-2" codeSystem="${SYSTEMS.loinc.oid}" displayName="Condition family member"/></code>${status('completed')}<effectiveTime nullFlavor="UNK"/><value xsi:type="CD" nullFlavor="OTH"><originalText>${esc(e.name)}</originalText></value></observation></component></organizer>`,
+  },
+  social: {
+    template: [['2.16.840.1.113883.10.20.22.2.17', '2015-08-01']], loinc: '29762-2', name: 'Social history', title: 'Social history', head: ['Topic', 'Status', 'Details', 'As of'],
+    row: (e, o) => [e.name, lab(o, 'social_history_status', e.data.status), e.data.detail, usDate(e.date)],
+    entry: (e, o, id) => `<observation classCode="OBS" moodCode="EVN">${tpl('2.16.840.1.113883.10.20.22.4.38', '2015-08-01')}${id('social')}<code nullFlavor="OTH"><originalText>${esc(e.name)}</originalText></code>${status('completed')}<effectiveTime>${time('low', ts(e.date))}</effectiveTime><value xsi:type="ST">${esc([lab(o, 'social_history_status', e.data.status), e.data.detail].filter(Boolean).join('. '))}</value></observation>`,
+  },
   goal: {
     template: [['2.16.840.1.113883.10.20.22.2.60']], loinc: '61146-7', name: 'Goals', title: 'Goals', head: ['Goal', 'Problem', 'Status', 'Target date'],
     row: (e, o) => [e.name, e.data.problem, lab(o, 'goal_status', e.data.status), usDate(e.data.target_date)],
@@ -117,7 +133,7 @@ const SECTIONS: Partial<Record<Kind, SectionDef>> = {
   },
 };
 /** The sections every CCD must hold, then the ones written only when there is something to say. */
-const ORDER: Array<[Kind, boolean]> = [['allergy', true], ['medication', true], ['problem', true], ['result', true], ['vital', true], ['immunization', false], ['goal', false], ['team', false], ['visit', false]];
+const ORDER: Array<[Kind, boolean]> = [['allergy', true], ['medication', true], ['problem', true], ['result', true], ['vital', true], ['immunization', false], ['procedure', false], ['family', false], ['social', false], ['goal', false], ['team', false], ['visit', false]];
 
 function section(kind: Kind, entries: Entry[], o: CcdaOptions, chosen: boolean): string {
   const s = SECTIONS[kind]!; const open = (nil: string) => `<component><section${nil}>${s.template.map(([r, e]) => tpl(r, e)).join('')}${loinc('code', s.loinc, s.name)}<title>${s.title}</title>`;

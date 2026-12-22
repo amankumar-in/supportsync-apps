@@ -49,7 +49,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
       await db.query(`update agency set phone = '8055550100', legal_name = 'ZZTEST Community Care (fictional)' where id = $1`, [agency.id]);
       const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
       return async (name: string, role: string, can: (p: string) => boolean = () => true): Promise<Ctx> => {
-        const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'zztest-Password-1!' });
+        const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
         const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
         const [r] = await db.query<{ permissions: string[] }>(`select permissions from role where id = $1`, [agency.roles[role]!]);
         return { user: { id, name, email: `${id}@x.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles[role]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[role]!, key: role, name: role, record_access: 'all' }, permissions: new Set(r!.permissions), can, ip: 'test', userAgent: 'test' };

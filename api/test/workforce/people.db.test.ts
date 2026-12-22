@@ -37,7 +37,7 @@ describe.skipIf(!url)('workforce: people', () => {
     const agency = await createAgency({ name: 'ZZTEST Workforce Agency', slug, timezone: 'America/Los_Angeles' });
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
     const person = async (name: string, roleKey: string): Promise<Ctx> => {
-      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[roleKey]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'zztest-Password-1!' });
+      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[roleKey]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
       const [role] = await db.query<{ permissions: string[] }>(`select permissions from role where id = $1`, [agency.roles[roleKey]]);
       const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
       const permissions = new Set(role!.permissions);
@@ -272,9 +272,9 @@ describe.skipIf(!url)('workforce: people', () => {
     await db.query(`update membership set role_id = $3 where agency_id = $1 and user_id = $2`, [admin.agency.id, added.user_id, await roleOf('intake_coordinator')]);
     expect((await access.readInvitation(renewed.token)).role).toBe('Intake Coordinator');
     expect((await error(() => access.acceptInvitation(renewed.token, {}))).message).toMatch(/Password is required/);
-    await access.acceptInvitation(renewed.token, { name: 'ZZTEST Nadia Newer', password: 'zztest-Password-1!' });
+    await access.acceptInvitation(renewed.token, { name: 'ZZTEST Nadia Newer', password: 'violet-Harbor-lamp-1!' });
     expect((await people.directory(admin)).people.find((p) => p.user_id === added.user_id)).toMatchObject({ name: 'ZZTEST Nadia Newer', account_status: 'active', role_key: 'intake_coordinator' });
-    const signedIn = await auth.api.signInEmail({ body: { email: right, password: 'zztest-Password-1!' } });
+    const signedIn = await auth.api.signInEmail({ body: { email: right, password: 'violet-Harbor-lamp-1!' } });
     expect(signedIn.user.id).toBe(added.user_id);
     expect((await error(() => access.acceptInvitation(renewed.token, { password: 'zztest-Password-2!' }))).statusCode).toBe(404);
     expect((await error(() => access.correctEmail(admin, added.user_id, 'zz@example.test'))).message).toMatch(/has joined/);
