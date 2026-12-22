@@ -25,26 +25,25 @@ export function SignInVerifyPage() {
       const next = params.get('next');
       navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : '/', { replace: true });
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 429 ? 'Too many attempts. Wait a few minutes, then try again.' : e instanceof ApiError && e.status === 401 ? 'Your sign-in expired. Start again.' : backup ? 'That backup code is not valid or was already used.' : 'That code is not right. Codes change every 30 seconds; enter the current one.');
+      setError(e instanceof ApiError && e.status === 429 ? 'Too many attempts. Wait a few minutes and try again.' : e instanceof ApiError && e.status === 401 ? 'Sign-in expired. Start again.' : backup ? 'Backup code is invalid or already used.' : 'Verification code is incorrect.');
     } finally { setBusy(false); }
   };
   return (
     <AuthLayout>
       <h1 className="ss-auth-title">Two-step verification</h1>
-      <p className="ss-auth-lede">{backup ? 'Enter one of your backup codes. Each code works once.' : 'Enter the 6-digit code from your authenticator app.'}</p>
+      <p className="ss-auth-lede">{backup ? 'Each backup code works once.' : '6-digit code from your authenticator app.'}</p>
       {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}
       <Form layout="vertical" onFinish={(v) => void submit(v)} requiredMark={false} className="ss-auth-form" key={backup ? 'backup' : 'totp'}>
-        <Form.Item label={backup ? 'Backup code' : 'Verification code'} name="code" rules={[{ required: true, message: backup ? 'Enter a backup code.' : 'Enter the 6-digit code.' }, ...(backup ? [] : [{ pattern: /^\s*\d{3}\s?\d{3}\s*$/, message: 'Enter the 6 digits.' }])]}>
+        <Form.Item label={backup ? 'Backup code' : 'Verification code'} name="code" rules={[{ required: true, message: backup ? 'Backup code is required.' : 'Verification code is required.' }, ...(backup ? [] : [{ pattern: /^\s*\d{3}\s?\d{3}\s*$/, message: 'Enter a valid 6-digit code.' }])]}>
           <Input autoComplete="one-time-code" inputMode={backup ? 'text' : 'numeric'} autoFocus size="large" maxLength={backup ? 20 : 7} placeholder={backup ? 'xxxxx-xxxxx' : '123 456'} />
         </Form.Item>
         <Form.Item name="trust" valuePropName="checked"><Checkbox>Trust this device for 30 days</Checkbox></Form.Item>
         <Button type="primary" htmlType="submit" block size="large" loading={busy}>Verify</Button>
       </Form>
       <p className="ss-auth-note">
-        <Button type="link" className="ss-auth-link-button" onClick={() => { setBackup(!backup); setError(null); }}>{backup ? 'Use the authenticator app instead' : 'Use a backup code'}</Button>
+        <Button type="link" className="ss-auth-link-button" onClick={() => { setBackup(!backup); setError(null); }}>{backup ? 'Use authenticator app' : 'Use a backup code'}</Button>
         {' · '}<Link to="/sign-in">Start again</Link>
       </p>
-      <p className="ss-auth-note">Lost your device and your backup codes? Ask your administrator to reset two-step verification.</p>
     </AuthLayout>
   );
 }

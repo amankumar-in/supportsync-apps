@@ -15,7 +15,7 @@ export function AcceptInvitePage() {
 
   if (isLoading) return <div className="ss-center-screen"><Spin size="large" /></div>;
   if (error || !data) {
-    return <div className="ss-center-screen"><Result status="warning" title="This invitation is no longer valid" subTitle="It may have expired or been replaced. Ask your administrator to send a new one." extra={<Link to="/sign-in"><Button type="primary">Go to sign in</Button></Link>} /></div>;
+    return <div className="ss-center-screen"><Result status="warning" title="Invitation expired or invalid" extra={<Link to="/sign-in"><Button type="primary">Sign in</Button></Link>} /></div>;
   }
 
   const submit = async (values: { name?: string; password?: string }) => {
@@ -25,7 +25,7 @@ export function AcceptInvitePage() {
       await api(`/api/invitations/${token}/accept`, { json: values });
       navigate('/sign-in', { replace: true });
     } catch (e) {
-      setProblem(e instanceof ApiError ? e.message : 'Could not accept the invitation.');
+      setProblem(e instanceof ApiError ? e.message : 'Could not accept invitation.');
     } finally {
       setBusy(false);
     }
@@ -35,21 +35,21 @@ export function AcceptInvitePage() {
     <div className="ss-auth">
       <Card className="ss-auth-card">
         <Typography.Title level={4}>Join {data.agency}</Typography.Title>
-        <Typography.Paragraph>You were invited as <strong>{data.role}</strong>. You will sign in with <strong>{data.email}</strong>.</Typography.Paragraph>
+        <Typography.Paragraph>Role: <strong>{data.role}</strong>. Sign-in email: <strong>{data.email}</strong>.</Typography.Paragraph>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Form layout="vertical" onFinish={submit} initialValues={{ name: data.name }} requiredMark={false}>
           {!data.hasAccount && (
             <>
-              <Form.Item label="Your name" name="name" rules={[{ required: true, message: 'Enter your name.' }]}><Input autoComplete="name" /></Form.Item>
-              <Form.Item label="Choose a password" name="password" extra="At least 12 characters. A short sentence works well." rules={[{ required: true, message: 'Choose a password.' }, { min: 12, message: 'Use at least 12 characters.' }]}>
+              <Form.Item label="Name" name="name" rules={[{ required: true, message: 'Name is required.' }]}><Input autoComplete="name" /></Form.Item>
+              <Form.Item label="Password" name="password" extra="At least 12 characters." rules={[{ required: true, message: 'Password is required.' }, { min: 12, message: 'Password must be at least 12 characters.' }]}>
                 <Input.Password autoComplete="new-password" />
               </Form.Item>
-              <Form.Item label="Type the password again" name="confirm" dependencies={['password']} rules={[{ required: true, message: 'Type the password again.' }, ({ getFieldValue }) => ({ validator: (_, value) => (!value || getFieldValue('password') === value ? Promise.resolve() : Promise.reject(new Error('The two passwords do not match.'))) })]}>
+              <Form.Item label="Confirm password" name="confirm" dependencies={['password']} rules={[{ required: true, message: 'Confirm password is required.' }, ({ getFieldValue }) => ({ validator: (_, value) => (!value || getFieldValue('password') === value ? Promise.resolve() : Promise.reject(new Error('Passwords do not match.'))) })]}>
                 <Input.Password autoComplete="new-password" />
               </Form.Item>
             </>
           )}
-          <Button type="primary" htmlType="submit" block loading={busy}>{data.hasAccount ? 'Join with my existing account' : 'Create my account'}</Button>
+          <Button type="primary" htmlType="submit" block loading={busy}>{data.hasAccount ? 'Join with existing account' : 'Create account'}</Button>
         </Form>
       </Card>
     </div>

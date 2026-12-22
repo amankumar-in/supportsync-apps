@@ -63,7 +63,7 @@ export function parseQuickAdd(text: string, today: string, people: QuickPerson[]
     const full = second ? people.find((p) => p.name.toLowerCase() === `${first} ${second}`) : undefined;
     const byFirst = people.filter((p) => p.name.toLowerCase().split(/\s+/)[0] === first || p.name.toLowerCase().replace(/\s+/g, '') === first || p.name.toLowerCase().replace(/\s+/g, '.') === first);
     const person = full ?? (byFirst.length === 1 ? byFirst[0] : undefined);
-    if (!person) { out.warnings.push(byFirst.length > 1 ? `More than one person is called ${m[1]}; type the full name, like @${byFirst[0]!.name.replace(/\s+/g, ' ')}.` : `No one called ${m[1]}.`); return null; }
+    if (!person) { out.warnings.push(byFirst.length > 1 ? `More than one user matches ${m[1]}. Enter the full name, for example @${byFirst[0]!.name.replace(/\s+/g, ' ')}.` : `No user named ${m[1]}.`); return null; }
     out.assigneeId = person.id;
     if (!full && m[2]) putBack = m[2]; // the second word was not part of the name
     return { kind: 'assignee', text: full ? m[0].trim() : `@${m[1]}`, label: person.name };

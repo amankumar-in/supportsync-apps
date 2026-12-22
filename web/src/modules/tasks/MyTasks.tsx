@@ -63,7 +63,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
     return map;
   }, [tasks.data, board.data, sort, filter]);
 
-  if (board.error || tasks.error) return <Alert type="error" showIcon title="Your tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Try again</Button>} />;
+  if (board.error || tasks.error) return <Alert type="error" showIcon title="Tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Retry</Button>} />;
   if (board.isPending || tasks.isPending) return <Skeleton active paragraph={{ rows: 8 }} />;
   const sections = board.data!.sections;
 
@@ -74,7 +74,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
     if (at < 0) position = (list.at(-1)?._pos ?? 0) + 1;
     else position = at === 0 ? list[0]!._pos - 1 : (list[at - 1]!._pos + list[at]!._pos) / 2;
     try { await api('/api/tasks/my/place', { json: { taskId, sectionId, position } }); actions.refresh(); }
-    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not move the task.'); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not move task.'); }
   };
   const drop = (sectionId: string, beforeId?: string) => (e: DragEvent) => {
     e.preventDefault(); e.stopPropagation();
@@ -101,14 +101,14 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
     actions.refresh();
   };
   const deleteSection = (s: Section) => modal.confirm({
-    title: `Delete “${s.name}”?`, content: 'Its tasks are not deleted. They go back to Today, Upcoming or Later by their dates.', okText: 'Delete section', okButtonProps: { danger: true },
+    title: `Delete “${s.name}”?`, content: 'Its tasks move to Today, Upcoming or Later by due date.', okText: 'Delete section', okButtonProps: { danger: true },
     onOk: async () => { await api(`/api/tasks/my/sections/${s.id}`, { method: 'DELETE' }); actions.refresh(); },
   });
   const addSection = () => {
     let value = '';
     modal.confirm({
       title: 'Add a section', icon: null, okText: 'Add',
-      content: <Input placeholder="For example: Waiting on the county" maxLength={80} autoFocus onChange={(e) => { value = e.target.value; }} onPressEnter={() => { if (value.trim()) { void api('/api/tasks/my/sections', { json: { name: value } }).then(actions.refresh); Modal.destroyAll(); } }} aria-label="Section name" />,
+      content: <Input placeholder="Section name" maxLength={80} autoFocus onChange={(e) => { value = e.target.value; }} onPressEnter={() => { if (value.trim()) { void api('/api/tasks/my/sections', { json: { name: value } }).then(actions.refresh); Modal.destroyAll(); } }} aria-label="Section name" />,
       onOk: async () => { await api('/api/tasks/my/sections', { json: { name: value } }); actions.refresh(); },
     });
   };
@@ -172,7 +172,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
   const total = [...bySection.values()].reduce((n, l) => n + l.length, 0);
   return (
     <div className="tk-list tk-list-my">
-      {total === 0 && show === 'incomplete' && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing is assigned to you right now. New tasks given to you appear in Recently assigned." />}
+      {total === 0 && show === 'incomplete' && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks assigned" />}
       {sections.map((s, i) => {
         const list = bySection.get(s.id) ?? [];
         const closed = collapsed.includes(s.id);
@@ -219,13 +219,13 @@ function InlineAdd({ sectionId, section, today, onAdded }: { sectionId: string; 
       if (mine) await api('/api/tasks/my/place', { json: { taskId: created.id, sectionId } });
       setText(''); onAdded();
       const person = meta.people.find((p) => p.id === parsed.assigneeId)?.name;
-      void message.success(mine ? `Added to ${section.name}${due ? `, due ${dayjs(due).format('ddd, MMM D')}` : ''}` : `Given to ${person ?? 'them'}${due ? `, due ${dayjs(due).format('ddd, MMM D')}` : ''}. It is in their tasks, not yours.`);
+      void message.success(mine ? `Added to ${section.name}${due ? `, due ${dayjs(due).format('ddd, MMM D')}` : ''}` : `Assigned to ${person ?? 'user'}${due ? `, due ${dayjs(due).format('ddd, MMM D')}` : ''}`);
     } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not add.'); } finally { setBusy(false); }
   };
   return (
     <div className="tk-inline-add">
       <PlusOutlined aria-hidden />
-      <Input variant="borderless" size="small" placeholder="Add task" value={text} onChange={(e) => setText(e.target.value)} onPressEnter={() => void add()} disabled={busy} aria-label={`Add a task to ${section.name}`} />
+      <Input variant="borderless" size="small" placeholder="Add task" value={text} onChange={(e) => setText(e.target.value)} onPressEnter={() => void add()} disabled={busy} aria-label={`Add task to ${section.name}`} />
     </div>
   );
 }
@@ -240,7 +240,7 @@ function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: { tasks: T
   const undatedList = tasks.filter((t) => !t.due_date);
   const dropOn = (day: string) => (e: DragEvent) => {
     e.preventDefault(); const id = e.dataTransfer.getData('text/task'); const t = tasks.find((x) => x.id === id);
-    if (t && t.due_date?.slice(0, 10) !== day) { const before = t.due_date; void actions.patch(t, { due_date: day }).then(() => actions.undoable(`Due ${dayjs(day).format('ddd, MMM D')}`, () => void actions.patch(t, { due_date: before }, 'Date put back'))); }
+    if (t && t.due_date?.slice(0, 10) !== day) { const before = t.due_date; void actions.patch(t, { due_date: day }).then(() => actions.undoable(`Due ${dayjs(day).format('ddd, MMM D')}`, () => void actions.patch(t, { due_date: before }, 'Date restored'))); }
   };
   return (
     <div className="tk-cal">
@@ -259,7 +259,7 @@ function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: { tasks: T
           const list = byDay.get(key) ?? [];
           return (
             <div key={key} role="gridcell" className={`tk-cal-cell${d.month() !== month.month() ? ' is-other' : ''}${key === today ? ' is-today' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={dropOn(key)}>
-              {onAddOnDay ? <button type="button" className="tk-cal-date tk-cal-add" onClick={() => onAddOnDay(key)} aria-label={`Add a task on ${d.format('dddd, MMMM D')}`} title="Add a task on this day">{d.date()}</button> : <span className="tk-cal-date">{d.date()}</span>}
+              {onAddOnDay ? <button type="button" className="tk-cal-date tk-cal-add" onClick={() => onAddOnDay(key)} aria-label={`Add task on ${d.format('dddd, MMMM D')}`} title="Add task">{d.date()}</button> : <span className="tk-cal-date">{d.date()}</span>}
               {list.slice(0, 4).map((t) => (
                 <button key={t.id} type="button" draggable onDragStart={(e) => e.dataTransfer.setData('text/task', t.id)} className={`tk-cal-item${t.status === 'done' ? ' is-done' : ''}${key < today && t.status !== 'done' ? ' is-overdue' : ''}`} onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button>
               ))}
@@ -268,9 +268,8 @@ function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: { tasks: T
           );
         })}
       </div>
-      <aside className="tk-cal-tray" aria-label="Tasks with no due date" onDragOver={(e) => e.preventDefault()}>
+      <aside className="tk-cal-tray" aria-label="No due date" onDragOver={(e) => e.preventDefault()}>
         <Typography.Text strong>No due date <span className="tk-group-count">{undatedList.length}</span></Typography.Text>
-        <Typography.Text type="secondary" className="tk-cal-tray-hint">Drag one onto a day to give it a date.</Typography.Text>
         {undatedList.slice(0, 40).map((t) => <button key={t.id} type="button" draggable onDragStart={(e) => e.dataTransfer.setData('text/task', t.id)} className="tk-cal-item" onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button>)}
       </aside>
       </div>

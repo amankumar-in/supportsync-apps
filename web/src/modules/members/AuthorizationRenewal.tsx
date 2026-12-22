@@ -34,7 +34,7 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
   const run = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true); setProblem(null);
     try { await work(); void message.success(done); setDialog(null); await Promise.all([client.invalidateQueries({ queryKey: ['member-authorization', memberId] }), client.invalidateQueries({ queryKey: ['case', memberId] })]); onChanged(); }
-    catch (e) { setProblem(e instanceof Error ? e.message : 'That could not be saved.'); }
+    catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save.'); }
     finally { setBusy(false); }
   };
   const base = `/api/members/${memberId}/authorization/renewal`;
@@ -45,25 +45,24 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
     <div className="cs-renew">
       {renewal.lapse && (
         <Alert
-          type="warning" showIcon title={renewal.lapse.with_plan ? `The authorization ended on ${formatDate(renewal.lapse.since)}. The renewal is with the plan.` : `The authorization ended on ${formatDate(renewal.lapse.since)} and no renewal is approved.`}
-          description={`Care continues and every service is recorded. ${renewal.lapse.notes_after ? `${renewal.lapse.notes_after} ${renewal.lapse.notes_after === 1 ? 'service has' : 'services have'} been recorded since then` : 'No service has been recorded since then'}${renewal.lapse.charges_held ? `, and ${renewal.lapse.charges_held} ${renewal.lapse.charges_held === 1 ? 'charge waits' : 'charges wait'} in billing` : ''}. Charges for those dates wait until the plan approves a new period; nothing is sent for payment before that.`}
+          type="warning" showIcon title={renewal.lapse.with_plan ? `Authorization ended ${formatDate(renewal.lapse.since)}. Renewal is with the plan.` : `Authorization ended ${formatDate(renewal.lapse.since)}. No renewal is approved.`}
+          description={`${renewal.lapse.notes_after} ${renewal.lapse.notes_after === 1 ? 'service' : 'services'} recorded since. ${renewal.lapse.charges_held} ${renewal.lapse.charges_held === 1 ? 'charge' : 'charges'} held in billing until the plan approves a new period.`}
         />
       )}
       {renewal.ends_on && !renewal.lapse && (
         <p className="cs-auth-clock">
-          This authorization ends on <strong>{formatDate(renewal.ends_on)}</strong>. Reminders go to the care manager, the supervisors and billing {renewal.alert_days.join(', ')} days before. These are your agency’s own settings, not a plan deadline.
+          Ends <strong>{formatDate(renewal.ends_on)}</strong>. Reminders: {renewal.alert_days.join(', ')} days before.
           {can('setup.agency') && <> <Button type="link" size="small" onClick={() => { setDays(renewal.alert_days.map(String)); open('days'); }}>Change</Button></>}
         </p>
       )}
 
-      <section aria-label="Does the member still need ECM?">
-        <Typography.Text strong>Does the member still need ECM?</Typography.Text>
-        <Typography.Paragraph type="secondary" className="cs-auth-detail">Renewal is the moment to ask. A provider tells the plan to discontinue when goals are met, the member is ready for a lower level of care, no longer wants ECM, or cannot be reached.</Typography.Paragraph>
+      <section aria-label="ECM need">
+        <Typography.Text strong>ECM need</Typography.Text>
         {renewal.goals.total === 0
-          ? <Typography.Paragraph type="secondary">No approved care plan goals are on this case. <Link to={`/o/episode/${episodeId}`}>Open the case</Link></Typography.Paragraph>
+          ? <Typography.Paragraph type="secondary">No approved care plan goals. <Link to={`/o/episode/${episodeId}`}>Open the case</Link></Typography.Paragraph>
           : (
             <>
-              <Typography.Paragraph className="cs-auth-detail">{renewal.goals.met} of {renewal.goals.total} {renewal.goals.total === 1 ? 'goal' : 'goals'} met.</Typography.Paragraph>
+              <Typography.Paragraph className="cs-auth-detail">{renewal.goals.met} of {renewal.goals.total} {renewal.goals.total === 1 ? 'goal' : 'goals'} met</Typography.Paragraph>
               <ul className="cs-renew-goals">
                 {renewal.goals.list.map((g) => (
                   <li key={g.id}>
@@ -76,28 +75,27 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
             </>
           )}
         {renewal.continue
-          ? <p className="cs-renew-said"><Tag color={decided ? 'green' : 'default'} variant="filled">{decided ? 'Still needs ECM' : 'Ready to step down'}</Tag> recorded {formatDate(renewal.continue.on)}. {renewal.continue.note}{canEdit && r?.status !== 'pending' && <> <Button type="link" size="small" onClick={() => open('continue')}>Change</Button></>}</p>
+          ? <p className="cs-renew-said"><Tag color={decided ? 'green' : 'default'} variant="filled">{decided ? 'Continue ECM' : 'Step down'}</Tag> recorded {formatDate(renewal.continue.on)}. {renewal.continue.note}{canEdit && r?.status !== 'pending' && <> <Button type="link" size="small" onClick={() => open('continue')}>Change</Button></>}</p>
           : canEdit && (
             <div className="cs-auth-actions">
-              <Button onClick={() => open('continue')}>The member still needs ECM</Button>
-              <Button onClick={() => open('step_down')}>The member is ready to step down</Button>
+              <Button onClick={() => open('continue')}>Continue ECM</Button>
+              <Button onClick={() => open('step_down')}>Step down</Button>
             </div>
           )}
       </section>
 
       {decided && (
-        <section aria-label="Supervisor’s review of the packet">
-          <Typography.Text strong>Supervisor’s review of the packet</Typography.Text>
-          {!r?.status && <Typography.Paragraph type="secondary" className="cs-auth-detail">A supervisor checks the packet before it goes to the plan. Approving it sends nothing.</Typography.Paragraph>}
-          {r?.status === 'pending' && <p className="cs-renew-said"><Tag color="gold" variant="filled">Waiting for the reviewer</Tag>{r.yours ? ' You sent it.' : ''}</p>}
-          {r?.status === 'approved' && <p className="cs-renew-said"><Tag color="green" variant="filled">Approved</Tag> The packet can go to the plan. Record it below when it is sent.</p>}
-          {r?.status === 'returned' && <Alert type="warning" showIcon title="The reviewer returned the packet" description={r.comment ?? undefined} />}
+        <section aria-label="Packet review">
+          <Typography.Text strong>Packet review</Typography.Text>
+          {r?.status === 'pending' && <p className="cs-renew-said"><Tag color="gold" variant="filled">Pending review</Tag>{r.yours ? ' Sent by you.' : ''}</p>}
+          {r?.status === 'approved' && <p className="cs-renew-said"><Tag color="green" variant="filled">Approved</Tag> Record the packet as sent below once it goes to the plan.</p>}
+          {r?.status === 'returned' && <Alert type="warning" showIcon title="Packet returned" description={r.comment ?? undefined} />}
           <div className="cs-auth-actions">
-            {canEdit && (!r?.status || r.status === 'returned') && <Button type={checklistReady ? 'primary' : 'default'} disabled={!checklistReady} title={checklistReady ? undefined : 'Complete the items above first.'} onClick={() => open('review')}>{r?.status === 'returned' ? 'Send it for review again' : 'Send the packet for review'}</Button>}
+            {canEdit && (!r?.status || r.status === 'returned') && <Button type={checklistReady ? 'primary' : 'default'} disabled={!checklistReady} title={checklistReady ? undefined : 'Complete the checklist first.'} onClick={() => open('review')}>{r?.status === 'returned' ? 'Resend for review' : 'Send for review'}</Button>}
             {r?.status === 'pending' && renewal.canReview && !r.yours && renewal.draft_id && (
               <>
-                <Button type="primary" loading={busy} onClick={() => void run(() => api(`/api/authorizations/${renewal.draft_id}/packet-review`, { json: { decision: 'approved' } }), 'Packet approved')}>Approve the packet</Button>
-                <Button onClick={() => open('return')}>Return it for changes</Button>
+                <Button type="primary" loading={busy} onClick={() => void run(() => api(`/api/authorizations/${renewal.draft_id}/packet-review`, { json: { decision: 'approved' } }), 'Packet approved')}>Approve</Button>
+                <Button onClick={() => open('return')}>Return</Button>
               </>
             )}
           </div>
@@ -105,36 +103,35 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
         </section>
       )}
 
-      <Modal open={dialog === 'continue' || dialog === 'step_down'} title={dialog === 'step_down' ? 'The member is ready to step down from ECM' : 'The member still needs ECM'} okText="Record it" confirmLoading={busy} okButtonProps={{ disabled: note.trim().length < 10 }} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void run(() => api(`${base}/continue`, { json: { decision: dialog === 'step_down' ? 'step_down' : 'continue', note } }), dialog === 'step_down' ? 'Recorded. A task to start closing is in the care manager’s list.' : 'Recorded')}>
+      <Modal open={dialog === 'continue' || dialog === 'step_down'} title={dialog === 'step_down' ? 'Step down from ECM' : 'Continue ECM'} okText="Record" confirmLoading={busy} okButtonProps={{ disabled: note.trim().length < 10 }} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void run(() => api(`${base}/continue`, { json: { decision: dialog === 'step_down' ? 'step_down' : 'continue', note } }), dialog === 'step_down' ? 'Recorded. A closing task is on the care manager’s list.' : 'Recorded')}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
-        {dialog === 'step_down' && <Alert className="cs-auth-alert" type="info" showIcon title="The renewal will not be sent" description="A task is made to start the closing steps on the case. The plan is told through its discontinuation form, not from here. The current authorization stays as it is." />}
+        {dialog === 'step_down' && <Alert className="cs-auth-alert" type="info" showIcon title="Renewal will not be sent" description="The app creates a closing task. Send the discontinuation form to the plan separately." />}
         <Form layout="vertical">
-          <Form.Item label="Why" required extra="What the goals and the member’s situation show. This is kept with the renewal.">
+          <Form.Item label="Reason" required>
             <Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 3 }} maxLength={2000} />
           </Form.Item>
         </Form>
       </Modal>
 
-      <Modal open={dialog === 'review'} title="Send the packet for review" okText="Send for review" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void run(() => api(`${base}/review`, { json: { reviewerId: reviewer } }), 'Sent to the reviewer')}>
+      <Modal open={dialog === 'review'} title="Send for review" okText="Send" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void run(() => api(`${base}/review`, { json: { reviewerId: reviewer } }), 'Sent for review')}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
         <Form layout="vertical">
-          <Form.Item label="Reviewer" extra="Leave empty to send it to your supervisor."><UserInput value={reviewer ?? undefined} onChange={(v) => setReviewer(typeof v === 'string' ? v : null)} /></Form.Item>
+          <Form.Item label="Reviewer" extra="Blank sends to your supervisor."><UserInput value={reviewer ?? undefined} onChange={(v) => setReviewer(typeof v === 'string' ? v : null)} /></Form.Item>
         </Form>
       </Modal>
 
-      <Modal open={dialog === 'return'} title="Return the packet for changes" okText="Return it" confirmLoading={busy} okButtonProps={{ disabled: !note.trim() }} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void run(() => api(`/api/authorizations/${renewal.draft_id}/packet-review`, { json: { decision: 'returned', comment: note } }), 'Returned to the preparer')}>
+      <Modal open={dialog === 'return'} title="Return packet" okText="Return" confirmLoading={busy} okButtonProps={{ disabled: !note.trim() }} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void run(() => api(`/api/authorizations/${renewal.draft_id}/packet-review`, { json: { decision: 'returned', comment: note } }), 'Returned')}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
-        <Form layout="vertical"><Form.Item label="What needs to change" required><Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 3 }} maxLength={2000} /></Form.Item></Form>
+        <Form layout="vertical"><Form.Item label="Comments" required><Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 3 }} maxLength={2000} /></Form.Item></Form>
       </Modal>
 
-      <Modal open={dialog === 'days'} title="Reminders before an authorization ends" okText="Save" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
+      <Modal open={dialog === 'days'} title="Expiration reminders" okText="Save" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void run(() => api('/api/casework/authorization-alert-days', { method: 'PUT', json: { days: days.map(Number).filter((n) => Number.isInteger(n) && n > 0) } }), 'Saved')}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
-        <Typography.Paragraph type="secondary">How many days before the end date the care manager, the supervisors and billing are told. This is your agency’s choice for every authorization; it is not a deadline set by the state or a plan.</Typography.Paragraph>
-        <Form layout="vertical"><Form.Item label="Days before the end date"><Select mode="tags" value={days} onChange={(v) => setDays(v.filter((x) => /^\d{1,3}$/.test(x)))} tokenSeparators={[',', ' ']} options={['60', '45', '30', '14', '10', '7', '3'].map((d) => ({ value: d, label: d }))} /></Form.Item></Form>
+        <Form layout="vertical"><Form.Item label="Days before end date"><Select mode="tags" value={days} onChange={(v) => setDays(v.filter((x) => /^\d{1,3}$/.test(x)))} tokenSeparators={[',', ' ']} options={['60', '45', '30', '14', '10', '7', '3'].map((d) => ({ value: d, label: d }))} /></Form.Item></Form>
       </Modal>
     </div>
   );

@@ -69,13 +69,13 @@ export function ClosingPage() {
   const run = async (key: string, work: () => Promise<unknown>, said: string) => {
     setBusy(key); setProblem(null);
     try { await work(); void message.success(said); setDialog(null); setText(''); setPick(null); await Promise.all([client.invalidateQueries({ queryKey: ['closing', episodeId] }), client.invalidateQueries({ queryKey: ['case'] })]); }
-    catch (e) { setProblem(e instanceof Error ? e.message : 'That could not be saved.'); }
+    catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save.'); }
     finally { setBusy(null); }
   };
   const open = (next: Dialog) => { setProblem(null); setText(''); setPick(null); setDialog(next); };
 
   if (q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 12 }} /></div>;
-  if (q.error || !q.data) return <div className="ss-page"><Alert type="error" showIcon title="The closing could not be opened." description={(q.error as Error | null)?.message} /></div>;
+  if (q.error || !q.data) return <div className="ss-page"><Alert type="error" showIcon title="Closing could not be loaded." description={(q.error as Error | null)?.message} /></div>;
   const d = q.data; const c = d.closing;
   const at = (path: string) => `/api/closings/${c!.id}/${path}`;
   const live = c && ['in_progress', 'approved', 'awaiting_approval'].includes(c.status);
@@ -86,115 +86,114 @@ export function ClosingPage() {
   const tasksLeft = d.work.tasks.filter((t) => !c?.task_outcomes[t.id]);
   const referralsLeft = d.work.referrals.filter((r) => !c?.referral_outcomes[r.id]);
   const formSent = Boolean(d.form.form && ['sent', 'acknowledged'].includes(d.form.form.status));
-  const memberName = member.data?._name ?? 'the member';
+  const memberName = member.data?._name ?? 'Member';
 
   return (
     <div className="ss-page cz">
       <header className="cz-head">
         <div>
           <Typography.Text type="secondary"><Link to={`/o/member/${d.episode.member_id}`}>{memberName}</Link> · case {d.episode.number}</Typography.Text>
-          <Typography.Title level={3}>Closing the case <Tag variant="filled" color={option('episode_stage', d.episode.stage)?.color ?? 'default'}>{option('episode_stage', d.episode.stage)?.label ?? d.episode.stage}</Tag></Typography.Title>
+          <Typography.Title level={3}>Case closing <Tag variant="filled" color={option('episode_stage', d.episode.stage)?.color ?? 'default'}>{option('episode_stage', d.episode.stage)?.label ?? d.episode.stage}</Tag></Typography.Title>
         </div>
-        {live && d.can.edit && <Button danger type="text" onClick={() => open({ kind: 'cancel' })}>Stop this closing</Button>}
+        {live && d.can.edit && <Button danger type="text" onClick={() => open({ kind: 'cancel' })}>Stop closing</Button>}
       </header>
       {problem && !dialog && <Alert className="ss-gap-bottom" type="error" showIcon closable onClose={() => setProblem(null)} title={problem} />}
-      {c?.status === 'closed' && <Alert className="ss-gap-bottom" type="success" showIcon title={`Closed on ${formatDate(d.episode.closed_on)}: ${dhcsLabel(c.dhcs_reason)}`} description={`Closed by ${c.closed_by_name ?? 'someone'}${c.closed_at ? ` ${formatDateTime(c.closed_at)}` : ''}. The record is kept and read-only. If the member returns, a new case is opened and linked to this one.`} />}
+      {c?.status === 'closed' && <Alert className="ss-gap-bottom" type="success" showIcon title={`Closed ${formatDate(d.episode.closed_on)}: ${dhcsLabel(c.dhcs_reason)}`} description={`Closed by ${c.closed_by_name ?? 'Unknown'}${c.closed_at ? ` ${formatDateTime(c.closed_at)}` : ''}. Record is read-only.`} />}
 
       <Step n={1} title="Graduation review" state={!c || c.status === 'review' ? 'todo' : c.status === 'continued' || c.status === 'cancelled' ? 'off' : 'done'}>
-        <Typography.Paragraph type="secondary">The state’s circumstances for ending ECM: the member met all care plan goals; is ready for a lower level of care; no longer wishes ECM, or is unresponsive or unwilling; or cannot be reached after multiple attempts. A member may end ECM at any time.</Typography.Paragraph>
         <div className="cz-evidence">
           <div>
             <Typography.Text strong>Goals</Typography.Text>
-            {d.goals.total === 0 ? <Typography.Paragraph type="secondary">No approved care plan goals are on this case.</Typography.Paragraph> : (
+            {d.goals.total === 0 ? <Typography.Paragraph type="secondary">No approved care plan goals.</Typography.Paragraph> : (
               <>
-                <Typography.Paragraph className="cs-auth-detail">{d.goals.met} of {d.goals.total} met.</Typography.Paragraph>
+                <Typography.Paragraph className="cs-auth-detail">{d.goals.met} of {d.goals.total} met</Typography.Paragraph>
                 <ul className="cs-renew-goals">{d.goals.list.map((g) => <li key={g.id}><span className="cs-renew-goal">{g.goal}</span><Tag variant="filled" color={option('goal_status', g.status)?.color ?? 'default'}>{option('goal_status', g.status)?.label ?? g.status}</Tag><Progress className="cs-renew-bar" percent={Math.round(g.progress_pct ?? 0)} size="small" /></li>)}</ul>
               </>
             )}
           </div>
           <div>
-            <Typography.Text strong>Contact</Typography.Text>
-            <Typography.Paragraph className="cs-auth-detail">{d.outreach ? `${d.outreach.attempts} outreach ${d.outreach.attempts === 1 ? 'attempt' : 'attempts'} recorded${d.outreach.required ? ` (the plan’s minimum is ${d.outreach.required})` : ''}. Last contact ${d.outreach.last ? formatDate(d.outreach.last) : 'not recorded'}.` : 'No contact record.'}</Typography.Paragraph>
-            <Link to={`/o/member/${d.episode.member_id}?contact=1`}>Open the contact log</Link>
+            <Typography.Text strong>Outreach</Typography.Text>
+            <Typography.Paragraph className="cs-auth-detail">{d.outreach ? `${d.outreach.attempts} outreach ${d.outreach.attempts === 1 ? 'attempt' : 'attempts'}${d.outreach.required ? ` (minimum ${d.outreach.required})` : ''}. Last contact ${d.outreach.last ? formatDate(d.outreach.last) : 'none'}.` : 'No outreach attempts.'}</Typography.Paragraph>
+            <Link to={`/o/member/${d.episode.member_id}?contact=1`}>Log outreach attempt</Link>
           </div>
         </div>
         {c && c.decision && <p className="cs-renew-said"><Tag variant="filled" color={c.decision === 'continue' ? 'green' : 'gold'}>{c.decision === 'continue' ? 'Continue ECM' : 'Discontinue'}</Tag> {c.decided_by_name}{c.decided_at ? `, ${formatDateTime(c.decided_at)}` : ''}. {c.decision_reason}</p>}
-        {c?.started_from && c.status === 'review' && <Typography.Paragraph type="secondary">Started because: {c.started_from}.</Typography.Paragraph>}
-        {d.can.edit && d.episode.stage !== 'closed' && (!c || ['continued', 'cancelled'].includes(c.status)) && <div className="cs-auth-actions"><Button type="primary" loading={busy === 'start'} onClick={() => void run('start', () => api(`/api/episodes/${episodeId}/closing`, { json: {} }), 'Review started')}>Start the graduation review</Button></div>}
+        {c?.started_from && c.status === 'review' && <Typography.Paragraph type="secondary">Started from: {c.started_from}.</Typography.Paragraph>}
+        {d.can.edit && d.episode.stage !== 'closed' && (!c || ['continued', 'cancelled'].includes(c.status)) && <div className="cs-auth-actions"><Button type="primary" loading={busy === 'start'} onClick={() => void run('start', () => api(`/api/episodes/${episodeId}/closing`, { json: {} }), 'Review started')}>Start graduation review</Button></div>}
         {d.can.edit && c?.status === 'review' && <div className="cs-auth-actions"><Button onClick={() => open({ kind: 'decide', decision: 'continue' })}>Continue ECM</Button><Button type="primary" onClick={() => open({ kind: 'decide', decision: 'discontinue' })}>Discontinue ECM</Button></div>}
-        {d.history.length > 0 && <details className="cs-auth-history"><summary>Earlier reviews ({d.history.length})</summary><ul className="cs-auth-list">{d.history.map((h) => <li key={h.id}><span>{h.decision === 'continue' ? 'Continued' : h.status === 'cancelled' ? 'Stopped' : h.status === 'closed' ? 'Closed' : h.status}{h.decided_at ? ` · ${formatDate(h.decided_at)}` : ''}{h.decided_by_name ? ` · ${h.decided_by_name}` : ''}<Typography.Text type="secondary" className="cs-auth-detail">{h.decision_reason}</Typography.Text></span></li>)}</ul></details>}
+        {d.history.length > 0 && <details className="cs-auth-history"><summary>Review history ({d.history.length})</summary><ul className="cs-auth-list">{d.history.map((h) => <li key={h.id}><span>{h.decision === 'continue' ? 'Continued' : h.status === 'cancelled' ? 'Stopped' : h.status === 'closed' ? 'Closed' : h.status}{h.decided_at ? ` · ${formatDate(h.decided_at)}` : ''}{h.decided_by_name ? ` · ${h.decided_by_name}` : ''}<Typography.Text type="secondary" className="cs-auth-detail">{h.decision_reason}</Typography.Text></span></li>)}</ul></details>}
       </Step>
 
       {c && !['review', 'continued', 'cancelled'].includes(c.status) && (
         <>
-          <Step n={2} title="The reasons, each in its own list" state={c.dhcs_reason && (!d.reasons.loopOpen || c.loop_reason) ? 'done' : 'todo'}>
+          <Step n={2} title="Closing reasons" state={c.dhcs_reason && (!d.reasons.loopOpen || c.loop_reason) ? 'done' : 'todo'}>
             <Form form={reasonForm} layout="vertical" disabled={locked} initialValues={{ dhcsReason: c.dhcs_reason ?? undefined, detail: c.dhcs_detail ?? '', loopReason: c.loop_reason ?? undefined }}
               onFinish={(v: { dhcsReason: string; detail?: string; loopReason?: string }) => void run('reasons', () => api(at('reasons'), { json: { dhcsReason: v.dhcsReason, detail: v.detail || null, loopReason: v.loopReason ?? null } }), 'Reasons saved')}>
               <div className="cz-three">
                 <div>
-                  <Form.Item name="dhcsReason" label="For the monthly return file" rules={[{ required: true, message: 'Choose the reason.' }]} extra={d.reasons.dhcsSource}>
+                  <Form.Item name="dhcsReason" label="State reason" rules={[{ required: true, message: 'State reason is required.' }]} extra={d.reasons.dhcsSource}>
                     <Select showSearch optionFilterProp="label" options={d.reasons.dhcs.map((r) => ({ value: r.code, label: `${r.code} ${r.label}` }))} />
                   </Form.Item>
-                  <Form.Item name="detail" label="Details" extra="Written by you. Needed for “Other”."><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
+                  <Form.Item name="detail" label="Details" extra="Required for Other."><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
                 </div>
                 <div>
                   {d.reasons.loopOpen ? (
                     <>
-                      <Form.Item name="loopReason" label="For the closed-loop referral" rules={[{ required: true, message: 'Choose the reason.' }]} extra={d.reasons.loopSource}>
+                      <Form.Item name="loopReason" label="Closed-loop referral reason" rules={[{ required: true, message: 'Closed-loop referral reason is required.' }]} extra={d.reasons.loopSource}>
                         <Select options={d.reasons.loop.map((r) => ({ value: r.code, label: `${r.code} ${r.label}` }))} />
                       </Form.Item>
-                      {suggested && !locked && <Typography.Paragraph type="secondary" className="cs-auth-detail">Usually goes with the reason on the left: {loopLabel(suggested)}. <Button type="link" size="small" onClick={() => reasonForm.setFieldValue('loopReason', suggested)}>Use it</Button> You confirm it either way.</Typography.Paragraph>}
+                      {suggested && !locked && <Typography.Paragraph type="secondary" className="cs-auth-detail">Suggested: {loopLabel(suggested)}. <Button type="link" size="small" onClick={() => reasonForm.setFieldValue('loopReason', suggested)}>Use</Button></Typography.Paragraph>}
                     </>
-                  ) : <><Typography.Text strong>For the closed-loop referral</Typography.Text><Typography.Paragraph type="secondary">The referral’s loop is already closed, so no reason is needed here.</Typography.Paragraph></>}
+                  ) : <><Typography.Text strong>Closed-loop referral reason</Typography.Text><Typography.Paragraph type="secondary">Loop already closed.</Typography.Paragraph></>}
                 </div>
                 <div>
-                  <Typography.Text strong>On {d.form.plan ?? 'the plan'}’s own form</Typography.Text>
+                  <Typography.Text strong>{d.form.plan ?? 'Plan'} form</Typography.Text>
                   <Typography.Paragraph type="secondary">{d.reasons.formNote}</Typography.Paragraph>
-                  {d.form.required ? <Link to={d.form.path}>Open the discontinuation form</Link> : <Typography.Text type="secondary">This plan has no discontinuation form set up.</Typography.Text>}
+                  {d.form.required ? <Link to={d.form.path}>Open discontinuation form</Link> : <Typography.Text type="secondary">No discontinuation form for this plan.</Typography.Text>}
                 </div>
               </div>
-              {d.reasons.dhcs.find((r) => r.code === (dhcsPick ?? c.dhcs_reason))?.safety && <Alert className="ss-gap-bottom" type="warning" showIcon title="A safety closure" description="A supervisor reviews the reason and what led to it before the case can close." />}
-              {!locked && <Button htmlType="submit" loading={busy === 'reasons'}>Save the reasons</Button>}
+              {d.reasons.dhcs.find((r) => r.code === (dhcsPick ?? c.dhcs_reason))?.safety && <Alert className="ss-gap-bottom" type="warning" showIcon title="Safety closure" description="A supervisor must review before the case closes." />}
+              {!locked && <Button htmlType="submit" loading={busy === 'reasons'}>Save</Button>}
             </Form>
           </Step>
 
-          <Step n={3} title="Discussion with the member" state={c.discussed === true || c.no_discussion_reason ? 'done' : 'todo'}>
+          <Step n={3} title="Member discussion" state={c.discussed === true || c.no_discussion_reason ? 'done' : 'todo'}>
             <Form form={talkForm} layout="vertical" disabled={locked} initialValues={{ discussed: c.discussed === false ? false : true, on: c.discussed_on ? dayjs(c.discussed_on) : dayjs(agencyToday()), note: c.discussion_note ?? '', whyNot: c.no_discussion_reason ?? '' }}
               onFinish={(v: { discussed: boolean; on?: dayjs.Dayjs; note?: string; whyNot?: string }) => void run('talk', () => api(at('discussion'), { json: { discussed: v.discussed, on: v.discussed && v.on ? v.on.format('YYYY-MM-DD') : null, note: v.note || null, whyNot: v.whyNot || null } }), 'Saved')}>
-              <Form.Item name="discussed"><Radio.Group options={[{ value: true, label: 'The member was part of the decision' }, { value: false, label: 'The member could not be part of it' }]} /></Form.Item>
+              <Form.Item name="discussed"><Radio.Group options={[{ value: true, label: 'Discussed with member' }, { value: false, label: 'Not discussed' }]} /></Form.Item>
               {talked !== false ? (
                 <div className="cz-two">
-                  <Form.Item name="on" label="Date" rules={[{ required: true, message: 'Enter the date.' }]}><DatePicker className="cs-wide" format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
-                  <Form.Item name="note" label="What was discussed" extra="What ends, what support continues and what the member said." rules={[{ required: true, min: 10, message: 'Write what was discussed.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
+                  <Form.Item name="on" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DatePicker className="cs-wide" format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
+                  <Form.Item name="note" label="Discussion notes" rules={[{ required: true, min: 10, message: 'Discussion notes are required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
                 </div>
-              ) : <Form.Item name="whyNot" label="Why not" rules={[{ required: true, min: 10, message: 'Say why.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} placeholder="For example: the member died, or could not be reached by phone, text, letter or visit." /></Form.Item>}
+              ) : <Form.Item name="whyNot" label="Reason" rules={[{ required: true, min: 10, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>}
               {!locked && <Button htmlType="submit" loading={busy === 'talk'}>Save</Button>}
             </Form>
           </Step>
 
-          <Step n={4} title="Warm handoff and open work" state={c.end_date && !tasksLeft.length && !referralsLeft.length ? 'done' : 'todo'}>
+          <Step n={4} title="Handoff and open work" state={c.end_date && !tasksLeft.length && !referralsLeft.length ? 'done' : 'todo'}>
             <Form form={handForm} layout="vertical" disabled={locked} initialValues={{ receivingService: c.receiving_service ?? '', levelOfCare: c.level_of_care ?? '', note: c.handoff_note ?? '', endDate: c.end_date ? dayjs(c.end_date) : null }}
               onFinish={(v: { receivingService?: string; levelOfCare?: string; note?: string; endDate?: dayjs.Dayjs | null }) => void run('hand', () => api(at('handoff'), { json: { receivingService: v.receivingService || null, levelOfCare: v.levelOfCare || null, note: v.note || null, endDate: v.endDate ? v.endDate.format('YYYY-MM-DD') : null } }), 'Saved')}>
               <div className="cz-two">
-                <Form.Item name="receivingService" label="Who supports the member next"><Input maxLength={300} placeholder="A clinic, a program or a person" /></Form.Item>
-                <Form.Item name="levelOfCare" label="Level of care they move to"><Input maxLength={300} /></Form.Item>
-                <Form.Item name="endDate" label="Date services are to end" rules={[{ required: true, message: 'Enter the date.' }]} extra="The case closes on or after this day. The plan’s form asks for ten days’ notice where possible."><DatePicker className="cs-wide" format="MMM D, YYYY" /></Form.Item>
+                <Form.Item name="receivingService" label="Receiving service"><Input maxLength={300} /></Form.Item>
+                <Form.Item name="levelOfCare" label="Level of care"><Input maxLength={300} /></Form.Item>
+                <Form.Item name="endDate" label="Services end date" rules={[{ required: true, message: 'Services end date is required.' }]} extra="The case closes on or after this date."><DatePicker className="cs-wide" format="MMM D, YYYY" /></Form.Item>
                 <Form.Item name="note" label="Handoff notes"><Input.TextArea autoSize={{ minRows: 1 }} maxLength={2000} /></Form.Item>
               </div>
               {!locked && <Button htmlType="submit" loading={busy === 'hand'}>Save</Button>}
             </Form>
-            <Typography.Text strong className="cz-sub">Open tasks on the case ({d.work.tasks.length})</Typography.Text>
+            <Typography.Text strong className="cz-sub">Open tasks ({d.work.tasks.length})</Typography.Text>
             {d.work.tasks.length === 0 && Object.keys(c.task_outcomes).length === 0 && <Typography.Paragraph type="secondary">None.</Typography.Paragraph>}
             <ul className="cz-work">
               {d.work.tasks.map((t) => (
                 <li key={t.id}>
-                  <span><Link to={`/tasks?task=${t.id}`}>{t.subject}</Link><Typography.Text type="secondary" className="cs-auth-detail">{t.assignee ?? 'Nobody'}{t.due_date ? ` · due ${formatDate(t.due_date)}` : ''}</Typography.Text></span>
-                  {!locked && <span className="cs-auth-actions"><Button size="small" loading={busy === t.id} onClick={() => void run(t.id, () => api(at(`tasks/${t.id}`), { json: { action: 'done' } }), 'Task done')}>Done</Button><Button size="small" onClick={() => open({ kind: 'task', id: t.id, subject: t.subject, action: 'reassign' })}>Move to someone</Button><Button size="small" onClick={() => open({ kind: 'task', id: t.id, subject: t.subject, action: 'cancel' })}>Cancel</Button></span>}
+                  <span><Link to={`/tasks?task=${t.id}`}>{t.subject}</Link><Typography.Text type="secondary" className="cs-auth-detail">{t.assignee ?? 'Unassigned'}{t.due_date ? ` · due ${formatDate(t.due_date)}` : ''}</Typography.Text></span>
+                  {!locked && <span className="cs-auth-actions"><Button size="small" loading={busy === t.id} onClick={() => void run(t.id, () => api(at(`tasks/${t.id}`), { json: { action: 'done' } }), 'Task done')}>Done</Button><Button size="small" onClick={() => open({ kind: 'task', id: t.id, subject: t.subject, action: 'reassign' })}>Reassign</Button><Button size="small" onClick={() => open({ kind: 'task', id: t.id, subject: t.subject, action: 'cancel' })}>Cancel</Button></span>}
                 </li>
               ))}
             </ul>
-            {Object.keys(c.task_outcomes).length > 0 && <Typography.Paragraph type="secondary" className="cs-auth-detail">{Object.keys(c.task_outcomes).length} {Object.keys(c.task_outcomes).length === 1 ? 'task was' : 'tasks were'} given an outcome during this closing.</Typography.Paragraph>}
-            <Typography.Text strong className="cz-sub">Open referrals to other services ({d.work.referrals.length})</Typography.Text>
+            {Object.keys(c.task_outcomes).length > 0 && <Typography.Paragraph type="secondary" className="cs-auth-detail">{Object.keys(c.task_outcomes).length} {Object.keys(c.task_outcomes).length === 1 ? 'task' : 'tasks'} resolved during closing.</Typography.Paragraph>}
+            <Typography.Text strong className="cz-sub">Open outgoing referrals ({d.work.referrals.length})</Typography.Text>
             {d.work.referrals.length === 0 && <Typography.Paragraph type="secondary">None.</Typography.Paragraph>}
             <ul className="cz-work">
               {d.work.referrals.map((r) => {
@@ -202,68 +201,66 @@ export function ClosingPage() {
                 return (
                   <li key={r.id}>
                     <span><Link to={`/referrals-out?open=${r.id}`}>{r.number}</Link> {option('referral_service', r.service ?? '')?.label ?? r.service ?? ''}{r.organization ? `, ${r.organization}` : ''}{done && <Typography.Text type="secondary" className="cs-auth-detail">Handed over: {done.reason}</Typography.Text>}</span>
-                    {!locked && !done && <span className="cs-auth-actions"><Button size="small" onClick={() => open({ kind: 'referral', id: r.id, label: r.number, action: 'close' })}>Close its loop</Button><Button size="small" onClick={() => open({ kind: 'referral', id: r.id, label: r.number, action: 'hand_over' })}>Hand it over</Button></span>}
+                    {!locked && !done && <span className="cs-auth-actions"><Button size="small" onClick={() => open({ kind: 'referral', id: r.id, label: r.number, action: 'close' })}>Close loop</Button><Button size="small" onClick={() => open({ kind: 'referral', id: r.id, label: r.number, action: 'hand_over' })}>Hand over</Button></span>}
                   </li>
                 );
               })}
             </ul>
-            {d.work.memberTodos > 0 && <Typography.Paragraph type="secondary">{d.work.memberTodos} member to-{d.work.memberTodos === 1 ? 'do is' : 'dos are'} open in the member app. They are cancelled when the case closes.</Typography.Paragraph>}
+            {d.work.memberTodos > 0 && <Typography.Paragraph type="secondary">{d.work.memberTodos} open member to-{d.work.memberTodos === 1 ? 'do' : 'dos'}. Closing the case cancels {d.work.memberTodos === 1 ? 'it' : 'them'}.</Typography.Paragraph>}
           </Step>
 
-          <Step n={5} title="A second person approves" state={c.review_status === 'approved' ? 'done' : c.review_status === 'pending' ? 'waiting' : 'todo'}>
+          <Step n={5} title="Approval" state={c.review_status === 'approved' ? 'done' : c.review_status === 'pending' ? 'waiting' : 'todo'}>
             {c.review_status === 'approved' && <p className="cs-renew-said"><Tag color="green" variant="filled">Approved</Tag> {c.reviewed_by_name}{c.reviewed_at ? `, ${formatDateTime(c.reviewed_at)}` : ''}.{c.review_comment ? ` ${c.review_comment}` : ''}</p>}
-            {c.review_status === 'pending' && <p className="cs-renew-said"><Tag color="gold" variant="filled">Waiting for the reviewer</Tag></p>}
-            {c.review_status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title="The reviewer returned the closure" description={c.review_comment ?? undefined} />}
-            {c.status === 'in_progress' && d.gaps.forApproval.length > 0 && <Typography.Paragraph type="secondary">Before it can go for approval: {d.gaps.forApproval.join('; ')}.</Typography.Paragraph>}
+            {c.review_status === 'pending' && <p className="cs-renew-said"><Tag color="gold" variant="filled">Pending review</Tag></p>}
+            {c.review_status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title="Closure returned" description={c.review_comment ?? undefined} />}
+            {c.status === 'in_progress' && d.gaps.forApproval.length > 0 && <Typography.Paragraph type="secondary">Missing: {d.gaps.forApproval.join('; ')}.</Typography.Paragraph>}
             <div className="cs-auth-actions">
-              {d.can.edit && c.status === 'in_progress' && <Button type={d.gaps.forApproval.length ? 'default' : 'primary'} disabled={d.gaps.forApproval.length > 0} onClick={() => open({ kind: 'approve' })}>{c.review_status === 'returned' ? 'Send for approval again' : 'Send for approval'}</Button>}
+              {d.can.edit && c.status === 'in_progress' && <Button type={d.gaps.forApproval.length ? 'default' : 'primary'} disabled={d.gaps.forApproval.length > 0} onClick={() => open({ kind: 'approve' })}>{c.review_status === 'returned' ? 'Resend for approval' : 'Send for approval'}</Button>}
               {c.review_status === 'pending' && d.can.review && c.review_requested_by !== meta.user.id && (
-                <><Button type="primary" loading={busy === 'ok'} onClick={() => void run('ok', () => api(at('approval'), { json: { decision: 'approved' } }), 'Closure approved')}>Approve the closure</Button><Button onClick={() => open({ kind: 'return' })}>Return it for changes</Button></>
+                <><Button type="primary" loading={busy === 'ok'} onClick={() => void run('ok', () => api(at('approval'), { json: { decision: 'approved' } }), 'Closure approved')}>Approve</Button><Button onClick={() => open({ kind: 'return' })}>Return</Button></>
               )}
             </div>
           </Step>
 
-          <Step n={6} title={`${d.form.plan ?? 'The plan'}’s discontinuation request`} state={!d.form.required ? 'off' : formSent ? 'done' : 'todo'}>
-            {!d.form.required ? <Typography.Paragraph type="secondary">This plan has no discontinuation form set up, so nothing is owed to it here. Check the plan’s own instructions.</Typography.Paragraph> : (
+          <Step n={6} title={`${d.form.plan ?? 'Plan'} discontinuation request`} state={!d.form.required ? 'off' : formSent ? 'done' : 'todo'}>
+            {!d.form.required ? <Typography.Paragraph type="secondary">No discontinuation form for this plan.</Typography.Paragraph> : (
               <>
-                <Typography.Paragraph type="secondary">The form is sent before services end, at least {d.notice.days} days ahead to the extent possible. Its header comes from the records; every reason on it is written by a person.</Typography.Paragraph>
                 <dl className="cs-auth-facts">
                   <dt>Form</dt><dd>{d.form.form ? <><Link to={`/plan-forms/${d.form.form.id}`}>{d.form.form.number}</Link> <Tag variant="filled">{option('plan_form_status', d.form.form.status)?.label ?? d.form.form.status}</Tag></> : 'Not started'}</dd>
                   <dt>Notice</dt>
                   <dd className={d.notice.state === 'late' || d.notice.state === 'sent_short' ? 'cs-late' : ''}>
-                    {d.notice.state === 'no_end_date' && 'Enter the date services end in step 4 to see the date to send by.'}
-                    {d.notice.state === 'waiting' && `Send by ${formatDate(d.notice.send_by)} to give ${d.notice.days} days’ notice.`}
-                    {d.notice.state === 'late' && `${d.notice.days} days’ notice is no longer possible: sending today gives ${Math.max(0, d.notice.lead ?? 0)}.`}
+                    {d.notice.state === 'no_end_date' && 'Enter the services end date in step 4.'}
+                    {d.notice.state === 'waiting' && `Send by ${formatDate(d.notice.send_by)} for ${d.notice.days} days’ notice.`}
+                    {d.notice.state === 'late' && `${d.notice.days} days’ notice is no longer possible. Sending today gives ${Math.max(0, d.notice.lead ?? 0)}.`}
                     {d.notice.state === 'sent_in_time' && `Sent ${formatDate(d.form.sentOn)}, ${d.notice.lead} days before services end.`}
                     {d.notice.state === 'sent_short' && `Sent ${formatDate(d.form.sentOn)}, ${Math.max(0, d.notice.lead ?? 0)} days before services end.`}
                   </dd>
                 </dl>
                 {d.notice.short && (d.notice.state === 'late' || d.notice.state === 'sent_short') && (
                   <Form layout="vertical" disabled={locked}>
-                    <Form.Item label={`Why ${d.notice.days} days’ notice was not possible`} extra="For example a death or a loss of contact. Kept with the closing.">
+                    <Form.Item label="Short notice reason">
                       <Input.TextArea defaultValue={c.short_notice_reason ?? ''} autoSize={{ minRows: 2 }} maxLength={1000} onBlur={(e) => { if (e.target.value.trim() !== (c.short_notice_reason ?? '')) void run('short', () => api(at('handoff'), { json: { shortNoticeReason: e.target.value } }), 'Saved'); }} />
                     </Form.Item>
                   </Form>
                 )}
-                <Link to={d.form.path}><Button type={formSent ? 'default' : 'primary'}>{d.form.form ? 'Open the discontinuation form' : 'Prepare the discontinuation form'}</Button></Link>
+                <Link to={d.form.path}><Button type={formSent ? 'default' : 'primary'}>{d.form.form ? 'Open discontinuation form' : 'Prepare discontinuation form'}</Button></Link>
               </>
             )}
           </Step>
 
-          <Step n={7} title="The plan’s response" state={!d.form.required ? 'off' : c.plan_response || c.no_response_reason ? 'done' : formSent ? 'waiting' : 'off'}>
-            <Typography.Paragraph type="secondary">The plan answers the request, and the plan, not the agency, sends the member the notice of discontinuation with appeal rights.</Typography.Paragraph>
-            {c.plan_response && <p className="cs-renew-said"><Tag variant="filled" color={c.plan_response === 'accepted' ? 'green' : 'gold'}>{c.plan_response === 'accepted' ? 'Accepted' : c.plan_response === 'asked_for_more' ? 'Asked for more' : 'Not accepted'}</Tag> {formatDate(c.plan_response_on)} · {c.plan_response_source} · recorded by {c.plan_response_by_name}.{c.plan_response_note ? ` ${c.plan_response_note}` : ''}</p>}
-            {c.no_response_reason && !c.plan_response && <p className="cs-renew-said"><Tag variant="filled">Closing without the plan’s response</Tag> {c.no_response_reason}</p>}
+          <Step n={7} title="Plan response" state={!d.form.required ? 'off' : c.plan_response || c.no_response_reason ? 'done' : formSent ? 'waiting' : 'off'}>
+            {c.plan_response && <p className="cs-renew-said"><Tag variant="filled" color={c.plan_response === 'accepted' ? 'green' : 'gold'}>{c.plan_response === 'accepted' ? 'Accepted' : c.plan_response === 'asked_for_more' ? 'More information requested' : 'Not accepted'}</Tag> {formatDate(c.plan_response_on)} · {c.plan_response_source} · {c.plan_response_by_name}{c.plan_response_note ? ` ${c.plan_response_note}` : ''}</p>}
+            {c.no_response_reason && !c.plan_response && <p className="cs-renew-said"><Tag variant="filled">Closing without plan response</Tag> {c.no_response_reason}</p>}
             {d.form.required && d.can.edit && c.status !== 'closed' && (
               <Form form={planForm} layout="vertical" initialValues={{ on: dayjs(agencyToday()) }}
                 onFinish={(v: { response: string; on: dayjs.Dayjs; source: string; note?: string }) => void run('plan', () => api(at('plan-response'), { json: { response: v.response, on: v.on.format('YYYY-MM-DD'), source: v.source, note: v.note || null } }), 'Response recorded')}>
                 <div className="cz-two">
-                  <Form.Item name="response" label="The plan" rules={[{ required: true, message: 'Choose what the plan said.' }]}><Select options={[{ value: 'accepted', label: 'Accepted the request' }, { value: 'asked_for_more', label: 'Asked for more information' }, { value: 'not_accepted', label: 'Did not accept it' }]} /></Form.Item>
-                  <Form.Item name="on" label="Date of the response" rules={[{ required: true }]}><DatePicker className="cs-wide" format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
-                  <Form.Item name="source" label="Where it came from" rules={[{ required: true, min: 3, message: 'The portal, a letter, a call with a named person.' }]}><Input maxLength={300} /></Form.Item>
+                  <Form.Item name="response" label="Response" rules={[{ required: true, message: 'Response is required.' }]}><Select options={[{ value: 'accepted', label: 'Accepted' }, { value: 'asked_for_more', label: 'More information requested' }, { value: 'not_accepted', label: 'Not accepted' }]} /></Form.Item>
+                  <Form.Item name="on" label="Response date" rules={[{ required: true, message: 'Response date is required.' }]}><DatePicker className="cs-wide" format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
+                  <Form.Item name="source" label="Source" rules={[{ required: true, min: 3, message: 'Source is required.' }]}><Input maxLength={300} /></Form.Item>
                   <Form.Item name="note" label="Note"><Input maxLength={2000} /></Form.Item>
                 </div>
-                <div className="cs-auth-actions"><Button htmlType="submit" loading={busy === 'plan'}>Record the plan’s response</Button></div>
+                <div className="cs-auth-actions"><Button htmlType="submit" loading={busy === 'plan'}>Record response</Button></div>
               </Form>
             )}
           </Step>
@@ -271,52 +268,50 @@ export function ClosingPage() {
           <Step n={8} title="Close the case" state={c.status === 'closed' ? 'done' : 'todo'}>
             {c.status !== 'closed' && (
               <>
-                <Typography.Paragraph type="secondary">Closing sets the end date and the state’s reason on the case (the next monthly file reads them), closes the referral loop if it is open, cancels the member’s open to-dos and leaves the record read-only. Nothing is deleted.</Typography.Paragraph>
-                {[...d.gaps.forApproval, ...d.gaps.forClose].length > 0 && <Typography.Paragraph>Still to do: {[...d.gaps.forApproval, ...d.gaps.forClose].join('; ')}.</Typography.Paragraph>}
-                {c.end_date && c.end_date > d.today && <Typography.Paragraph type="secondary">Services end on {formatDate(c.end_date)}. The case can close on or after that day.</Typography.Paragraph>}
-                {d.can.edit && <Button type="primary" danger disabled={c.status !== 'approved' || d.gaps.forClose.length > 0 || d.gaps.forApproval.length > 0 || Boolean(c.end_date && c.end_date > d.today)} loading={busy === 'close'} onClick={() => void run('close', () => api(at('close'), { json: {} }), 'The case is closed')}>Close the case</Button>}
+                {[...d.gaps.forApproval, ...d.gaps.forClose].length > 0 && <Typography.Paragraph>Missing: {[...d.gaps.forApproval, ...d.gaps.forClose].join('; ')}.</Typography.Paragraph>}
+                {c.end_date && c.end_date > d.today && <Typography.Paragraph type="secondary">Services end {formatDate(c.end_date)}. The case closes on or after that date.</Typography.Paragraph>}
+                {d.can.edit && <Button type="primary" danger disabled={c.status !== 'approved' || d.gaps.forClose.length > 0 || d.gaps.forApproval.length > 0 || Boolean(c.end_date && c.end_date > d.today)} loading={busy === 'close'} onClick={() => void run('close', () => api(at('close'), { json: {} }), 'Case closed')}>Close the case</Button>}
               </>
             )}
           </Step>
         </>
       )}
 
-      <Modal open={dialog?.kind === 'decide'} title={dialog?.kind === 'decide' && dialog.decision === 'continue' ? 'Continue ECM' : 'Discontinue ECM'} okText="Record it" okButtonProps={{ disabled: text.trim().length < 10 }} confirmLoading={busy === 'decide'} onCancel={() => setDialog(null)} destroyOnHidden
+      <Modal open={dialog?.kind === 'decide'} title={dialog?.kind === 'decide' && dialog.decision === 'continue' ? 'Continue ECM' : 'Discontinue ECM'} okText="Record" okButtonProps={{ disabled: text.trim().length < 10 }} confirmLoading={busy === 'decide'} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => dialog?.kind === 'decide' && void run('decide', () => api(at('decide'), { json: { decision: dialog.decision, reason: text } }), dialog.decision === 'continue' ? 'Recorded: ECM continues' : 'Closing started')}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
-        {dialog?.kind === 'decide' && dialog.decision === 'discontinue' && <Alert className="cs-auth-alert" type="info" showIcon title="The case moves to Closing" description="Care continues until the end date. The steps that follow record the reasons, the handoff and the plan’s form." />}
-        <Form layout="vertical"><Form.Item label="Why" required extra="What the goals, the member’s wishes and the contact record show."><Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 3 }} maxLength={2000} /></Form.Item></Form>
+        {dialog?.kind === 'decide' && dialog.decision === 'discontinue' && <Alert className="cs-auth-alert" type="info" showIcon title="Case moves to Closing" />}
+        <Form layout="vertical"><Form.Item label="Reason" required><Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 3 }} maxLength={2000} /></Form.Item></Form>
       </Modal>
 
-      <Modal open={dialog?.kind === 'task'} title={dialog?.kind === 'task' ? (dialog.action === 'cancel' ? `Cancel “${dialog.subject}”` : `Move “${dialog.subject}” to someone`) : ''} okText="Save" confirmLoading={busy === 'task'} okButtonProps={{ disabled: dialog?.kind === 'task' && (dialog.action === 'cancel' ? text.trim().length < 5 : !pick) }} onCancel={() => setDialog(null)} destroyOnHidden
+      <Modal open={dialog?.kind === 'task'} title={dialog?.kind === 'task' ? (dialog.action === 'cancel' ? `Cancel “${dialog.subject}”` : `Reassign “${dialog.subject}”`) : ''} okText="Save" confirmLoading={busy === 'task'} okButtonProps={{ disabled: dialog?.kind === 'task' && (dialog.action === 'cancel' ? text.trim().length < 5 : !pick) }} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => dialog?.kind === 'task' && void run('task', () => api(at(`tasks/${dialog.id}`), { json: { action: dialog.action, to: pick, reason: text || null } }), 'Saved')}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
         <Form layout="vertical">
-          {dialog?.kind === 'task' && dialog.action === 'reassign' && <Form.Item label="Who takes it" required extra="The task leaves this case and stays open for them."><UserInput value={pick ?? undefined} onChange={(v) => setPick(typeof v === 'string' ? v : null)} /></Form.Item>}
-          <Form.Item label={dialog?.kind === 'task' && dialog.action === 'cancel' ? 'Why it is cancelled' : 'Note'} required={dialog?.kind === 'task' && dialog.action === 'cancel'}><Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>
+          {dialog?.kind === 'task' && dialog.action === 'reassign' && <Form.Item label="Assign to" required><UserInput value={pick ?? undefined} onChange={(v) => setPick(typeof v === 'string' ? v : null)} /></Form.Item>}
+          <Form.Item label={dialog?.kind === 'task' && dialog.action === 'cancel' ? 'Cancellation reason' : 'Note'} required={dialog?.kind === 'task' && dialog.action === 'cancel'}><Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>
         </Form>
       </Modal>
 
-      <Modal open={dialog?.kind === 'referral'} title={dialog?.kind === 'referral' ? (dialog.action === 'close' ? `Close the loop on ${dialog.label}` : `Hand over ${dialog.label}`) : ''} okText="Save" confirmLoading={busy === 'ref'} okButtonProps={{ disabled: dialog?.kind === 'referral' && (dialog.action === 'close' ? !pick : text.trim().length < 10) }} onCancel={() => setDialog(null)} destroyOnHidden
+      <Modal open={dialog?.kind === 'referral'} title={dialog?.kind === 'referral' ? (dialog.action === 'close' ? `Close loop: ${dialog.label}` : `Hand over ${dialog.label}`) : ''} okText="Save" confirmLoading={busy === 'ref'} okButtonProps={{ disabled: dialog?.kind === 'referral' && (dialog.action === 'close' ? !pick : text.trim().length < 10) }} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => dialog?.kind === 'referral' && void run('ref', () => api(at(`referrals/${dialog.id}`), { json: { action: dialog.action, reason: pick, note: text || null } }), 'Saved')}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
         <Form layout="vertical">
-          {dialog?.kind === 'referral' && dialog.action === 'close' && <Form.Item label="Reason the loop closes" required><Select value={pick ?? undefined} onChange={setPick} options={d.reasons.loop.map((r) => ({ value: r.code, label: `${r.code} ${r.label}` }))} /></Form.Item>}
-          <Form.Item label={dialog?.kind === 'referral' && dialog.action === 'hand_over' ? 'Who follows it after the case closes' : 'Note'} required={dialog?.kind === 'referral' && dialog.action === 'hand_over'}><Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
+          {dialog?.kind === 'referral' && dialog.action === 'close' && <Form.Item label="Loop closure reason" required><Select value={pick ?? undefined} onChange={setPick} options={d.reasons.loop.map((r) => ({ value: r.code, label: `${r.code} ${r.label}` }))} /></Form.Item>}
+          <Form.Item label={dialog?.kind === 'referral' && dialog.action === 'hand_over' ? 'Follow-up owner' : 'Note'} required={dialog?.kind === 'referral' && dialog.action === 'hand_over'}><Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
         </Form>
       </Modal>
 
-      <Modal open={dialog?.kind === 'approve'} title="Send the closure for approval" okText="Send for approval" confirmLoading={busy === 'send'} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void run('send', () => api(at('request-approval'), { json: { reviewerId: pick } }), 'Sent to the reviewer')}>
+      <Modal open={dialog?.kind === 'approve'} title="Send for approval" okText="Send for approval" confirmLoading={busy === 'send'} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void run('send', () => api(at('request-approval'), { json: { reviewerId: pick } }), 'Sent for approval')}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
-        <Form layout="vertical"><Form.Item label="Reviewer" extra="Leave empty to send it to your supervisor."><UserInput value={pick ?? undefined} onChange={(v) => setPick(typeof v === 'string' ? v : null)} /></Form.Item></Form>
+        <Form layout="vertical"><Form.Item label="Reviewer" extra="Blank sends to your supervisor."><UserInput value={pick ?? undefined} onChange={(v) => setPick(typeof v === 'string' ? v : null)} /></Form.Item></Form>
       </Modal>
 
-      <Modal open={dialog?.kind === 'return' || dialog?.kind === 'cancel'} title={dialog?.kind === 'cancel' ? 'Stop this closing' : 'Return the closure for changes'} okText={dialog?.kind === 'cancel' ? 'Stop it' : 'Return it'} okButtonProps={{ danger: dialog?.kind === 'cancel', disabled: text.trim().length < (dialog?.kind === 'cancel' ? 10 : 1) }} confirmLoading={busy === 'back'} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void run('back', () => (dialog?.kind === 'cancel' ? api(at('cancel'), { json: { reason: text } }) : api(at('approval'), { json: { decision: 'returned', comment: text } })), dialog?.kind === 'cancel' ? 'The closing was stopped' : 'Returned to the preparer')}>
+      <Modal open={dialog?.kind === 'return' || dialog?.kind === 'cancel'} title={dialog?.kind === 'cancel' ? 'Stop closing' : 'Return closure'} okText={dialog?.kind === 'cancel' ? 'Stop closing' : 'Return'} okButtonProps={{ danger: dialog?.kind === 'cancel', disabled: text.trim().length < (dialog?.kind === 'cancel' ? 10 : 1) }} confirmLoading={busy === 'back'} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => void run('back', () => (dialog?.kind === 'cancel' ? api(at('cancel'), { json: { reason: text } }) : api(at('approval'), { json: { decision: 'returned', comment: text } })), dialog?.kind === 'cancel' ? 'Closing stopped' : 'Returned')}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
-        {dialog?.kind === 'cancel' && <Typography.Paragraph type="secondary">The case goes back to where it was. What was recorded here is kept in the history.</Typography.Paragraph>}
-        <Form layout="vertical"><Form.Item label={dialog?.kind === 'cancel' ? 'Why the closing stops' : 'What needs to change'} required><Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 3 }} maxLength={1000} /></Form.Item></Form>
+        <Form layout="vertical"><Form.Item label={dialog?.kind === 'cancel' ? 'Reason' : 'Comments'} required><Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 3 }} maxLength={1000} /></Form.Item></Form>
       </Modal>
     </div>
   );

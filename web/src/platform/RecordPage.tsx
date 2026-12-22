@@ -30,16 +30,16 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
   const { option, personName } = useMeta();
   const { data, isLoading } = useQuery({ queryKey: ['history', def.key, id], queryFn: () => api<{ entries: HistoryEntry[] }>(`/api/o/${def.key}/${id}/history`) });
   const show = (field: FieldDef | undefined, value: unknown): string => {
-    if (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length)) return 'empty';
+    if (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length)) return 'Empty';
     if (!field) return String(value);
     if (field.type === 'picklist') return option(field.picklist, value)?.label ?? String(value);
     if (field.type === 'multipicklist') return (value as string[]).map((v) => option(field.picklist, v)?.label ?? v).join(', ');
     if (field.type === 'user') return personName(value);
     if (field.type === 'boolean') return value ? 'Yes' : 'No';
-    if (field.type === 'lookup') return 'another record';
+    if (field.type === 'lookup') return 'Record';
     return Array.isArray(value) ? value.join(', ') : String(value);
   };
-  const actionLabel: Record<string, string> = { create: 'Created', update: 'Changed', delete: 'Deleted', restore: 'Restored', activity: 'Timeline entry', export: 'Exported' };
+  const actionLabel: Record<string, string> = { create: 'Created', update: 'Updated', delete: 'Deleted', restore: 'Restored', activity: 'Timeline entry', export: 'Exported' };
   if (isLoading) return <Skeleton active />;
   const rows = (data?.entries ?? []).flatMap((entry) => {
     const changes = Object.entries(entry.changes ?? {});
@@ -52,11 +52,11 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
   return (
     <Table
       size="small" rowKey="key" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-      locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No changes recorded yet" /> }}
+      locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No changes yet" /> }}
       columns={[
-        { title: 'When', width: 190, render: (_, row) => formatDateTime(row.entry.at) },
-        { title: 'Who', width: 170, render: (_, row) => row.entry.user_name ?? 'System' },
-        { title: 'What', width: 130, render: (_, row) => <Tag>{actionLabel[row.entry.action] ?? row.entry.action}</Tag> },
+        { title: 'Date and time', width: 190, render: (_, row) => formatDateTime(row.entry.at) },
+        { title: 'User', width: 170, render: (_, row) => row.entry.user_name ?? 'System' },
+        { title: 'Action', width: 130, render: (_, row) => <Tag>{actionLabel[row.entry.action] ?? row.entry.action}</Tag> },
         { title: 'Field', dataIndex: 'field', render: (value: string | null, row) => value ?? row.entry.summary ?? '' },
         { title: 'From', dataIndex: 'from', render: (v: string) => <Typography.Text type="secondary">{v}</Typography.Text> },
         { title: 'To', dataIndex: 'to' },
@@ -83,7 +83,7 @@ function StagePath({ def, record, canEdit }: { def: ObjectDef; record: RecordRow
       title: `Change ${field.label.toLowerCase()} to “${label}”?`, okText: 'Change',
       onOk: async () => {
         try { await save.mutateAsync({ id: record.id, values: { [field.key]: value, _version: record.updated_at } }); message.success(`${field.label} changed to ${label}`); }
-        catch (e) { message.error(e instanceof Error ? e.message : 'Could not change it.'); }
+        catch (e) { message.error(e instanceof Error ? e.message : 'Could not change.'); }
       },
     });
   };
@@ -169,15 +169,15 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const [cloneOpen, setCloneOpen] = useState(false);
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
 
-  if (!def) return <Result status="404" title="This kind of record does not exist" extra={<Link to="/"><Button type="primary">Go home</Button></Link>} />;
+  if (!def) return <Result status="404" title="Record type not found" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
   if (isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
   if (error || !record) {
     const status = error instanceof ApiError ? error.status : 500;
     return (
       <Result
         status={status === 403 ? '403' : status === 404 ? '404' : 'warning'}
-        title={status === 403 ? `You do not have access to this ${def.label.toLowerCase()}` : status === 404 ? `This ${def.label.toLowerCase()} was not found` : 'Could not load this record'}
-        subTitle={status === 404 ? 'It may have been deleted, or the link may be wrong.' : error instanceof Error ? error.message : undefined}
+        title={status === 403 ? `No access to this ${def.label.toLowerCase()}` : status === 404 ? `${def.label} not found` : 'Could not load record'}
+        subTitle={status === 404 ? undefined : error instanceof Error ? error.message : undefined}
         extra={<Link to={listPath(def)}><Button type="primary">Back to {def.plural.toLowerCase()}</Button></Link>}
       />
     );
@@ -195,7 +195,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const cloneDefaults = Object.fromEntries(def.fields.filter((f) => !f.readOnly && !f.unique && f.type !== 'autonumber' && !record._masked?.includes(f.key)).map((f) => [f.key, record[f.key]]).filter(([, v]) => v !== null && v !== undefined));
 
   const confirmDelete = () => modal.confirm({
-    title: `Delete this ${def.label.toLowerCase()}?`, content: 'It is kept for the audit trail and can be restored by an administrator.', okText: 'Delete', okButtonProps: { danger: true },
+    title: `Delete this ${def.label.toLowerCase()}?`, content: 'An administrator can restore it.', okText: 'Delete', okButtonProps: { danger: true },
     onOk: async () => {
       try { await remove.mutateAsync(id); message.success(`${def.label} deleted`); navigate(listPath(def)); }
       catch (e) { message.error(e instanceof Error ? e.message : 'Could not delete.'); }
@@ -241,7 +241,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
             trigger={['click']}
             menu={{
               items: [
-                ...(can(`${object}.create`) ? [{ key: 'clone', icon: <CopyOutlined />, label: 'Make a copy', onClick: () => setCloneOpen(true) }] : []),
+                ...(can(`${object}.create`) ? [{ key: 'clone', icon: <CopyOutlined />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
                 ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ],
             }}
@@ -280,7 +280,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
         </Col>
       </Row>
       <RecordForm object={object} open={editOpen} record={record} onClose={() => setEditOpen(false)} />
-      <RecordForm object={object} open={cloneOpen} defaults={cloneDefaults} defaultLabels={record._labels} title={`Copy of ${def.label.toLowerCase()}`} onClose={() => setCloneOpen(false)} onSaved={(saved) => navigate(`/o/${object}/${saved.id}`)} />
+      <RecordForm object={object} open={cloneOpen} defaults={cloneDefaults} defaultLabels={record._labels} title={`Clone ${def.label.toLowerCase()}`} onClose={() => setCloneOpen(false)} onSaved={(saved) => navigate(`/o/${object}/${saved.id}`)} />
     </div>
   );
 }

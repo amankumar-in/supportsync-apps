@@ -21,28 +21,27 @@ interface Data {
 const LABELS: Record<string, string> = { LAW: 'Law', DHCS: 'DHCS', PLAN: 'Plan', AGENCY: 'Agency' };
 
 export function SupervisorHome() {
-  const { meta, personName } = useMeta();
+  const { personName } = useMeta();
   const [scope, setScope] = useState<'team' | 'all'>('team');
   const q = useQuery({ queryKey: ['home', 'supervisor', scope], queryFn: () => api<Data>(`/api/home/supervisor?scope=${scope}`), refetchInterval: 120_000 });
   if (q.isPending) return <Skeleton active paragraph={{ rows: 10 }} />;
-  if (q.error || !q.data) return <Alert type="error" showIcon title="The dashboard could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Try again</Button>} />;
+  if (q.error || !q.data) return <Alert type="error" showIcon title="Dashboard could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
   const d = q.data;
   const tiles: Array<{ key: keyof Data['counts']; label: string; to: string; late?: boolean }> = [
-    { key: 'pendingReferrals', label: 'Referrals waiting', to: '/o/referral' },
-    { key: 'unassigned', label: 'Cases with no care manager', to: '/o/episode', late: true },
+    { key: 'pendingReferrals', label: 'Pending referrals', to: '/o/referral' },
+    { key: 'unassigned', label: 'Unassigned cases', to: '/o/episode', late: true },
     { key: 'missedOutreach', label: 'No outreach in 7 days', to: '/o/episode', late: true },
     { key: 'assessmentsDue', label: 'Assessments due in 7 days', to: '/o/episode' },
     { key: 'carePlansDue', label: 'Care plans due in 7 days', to: '/o/episode' },
     { key: 'authWindows', label: 'Authorizations ending in 30 days', to: '/o/authorization' },
-    { key: 'transitions', label: 'Hospital follow-ups open', to: '/clinical/hospital-follow-ups' },
-    { key: 'approvals', label: 'Waiting for approval', to: '/tasks/approvals' },
+    { key: 'transitions', label: 'Open hospital follow-ups', to: '/clinical/hospital-follow-ups' },
+    { key: 'approvals', label: 'Pending approvals', to: '/tasks/approvals' },
     { key: 'reviews', label: 'Notes and forms to review', to: '/supervision' },
-    { key: 'held', label: 'Charges on hold', to: '/billing/charges?show=held' },
+    { key: 'held', label: 'Held charges', to: '/billing/charges?show=held' },
   ];
   return (
     <div className="sv">
       <div className="sv-bar">
-        <Typography.Text type="secondary">Counts only; each opens its list.</Typography.Text>
         {d.hasTeam && <Segmented value={scope} onChange={(v) => setScope(v as 'team' | 'all')} options={[{ value: 'team', label: 'My team' }, { value: 'all', label: 'Whole agency' }]} aria-label="Scope" />}
       </div>
       <div className="sv-tiles">
@@ -57,7 +56,7 @@ export function SupervisorHome() {
         <section className="sv-card" aria-label="Workload by care manager">
           <Typography.Title level={5}>Workload by care manager</Typography.Title>
           <div className="sv-table" role="table">
-            <div className="sv-tr sv-th" role="row"><span role="columnheader">Person</span><span role="columnheader">Caseload</span><span role="columnheader">Overdue tasks</span><span role="columnheader">No contact this month</span></div>
+            <div className="sv-tr sv-th" role="row"><span role="columnheader">Care manager</span><span role="columnheader">Caseload</span><span role="columnheader">Overdue tasks</span><span role="columnheader">No contact this month</span></div>
             {d.workload.map((w) => (
               <Link key={w.user_id} to={`/tasks?view=person&person=${w.user_id}`} className="sv-tr" role="row">
                 <span role="cell" className="sv-person"><Avatar size={22} className="ss-avatar">{initials(personName(w.user_id))}</Avatar>{personName(w.user_id)}</span>
@@ -66,26 +65,25 @@ export function SupervisorHome() {
                 <span role="cell" className={w.no_contact ? 'is-warn' : 'is-zero'}>{w.no_contact}</span>
               </Link>
             ))}
-            {!d.workload.length && <Typography.Text type="secondary">No care managers {d.scope === 'team' ? 'on your team' : 'yet'}.</Typography.Text>}
+            {!d.workload.length && <Typography.Text type="secondary">No care managers</Typography.Text>}
           </div>
           <Link to="/tasks?view=workload">Workload by day</Link>
         </section>
         <section className="sv-card" aria-label="Clocks at risk">
           <Typography.Title level={5}>Deadlines in the next 3 days</Typography.Title>
-          {d.clocks.length === 0 ? <Typography.Text type="secondary">No workflow deadline due in the next 3 days.</Typography.Text> : (
+          {d.clocks.length === 0 ? <Typography.Text type="secondary">No clocks at risk</Typography.Text> : (
             <ul className="sv-list">{d.clocks.map((c, i) => (
-              <li key={i}><Tag>{c.confirmed ? LABELS[String(c.label)] ?? String(c.label ?? 'Agency') : 'Not confirmed'}</Tag>{c.overdue ? <Typography.Text type="danger">{c.overdue} late</Typography.Text> : null}{c.overdue && c.soon ? ' · ' : ''}{c.soon ? <Typography.Text>{c.soon} due soon</Typography.Text> : null}</li>
+              <li key={i}><Tag>{c.confirmed ? LABELS[String(c.label)] ?? String(c.label ?? 'Agency') : 'Not confirmed'}</Tag>{c.overdue ? <Typography.Text type="danger">{c.overdue} overdue</Typography.Text> : null}{c.overdue && c.soon ? ' · ' : ''}{c.soon ? <Typography.Text>{c.soon} due within 3 days</Typography.Text> : null}</li>
             ))}</ul>
           )}
           <Typography.Title level={5} className="ss-gap-top">Monthly return file</Typography.Title>
           {d.returnFile ? (
             <Typography.Paragraph>
-              <Link to="/exchange?tab=send">{d.returnFile.number}</Link> · {d.returnFile.status.replace(/_/g, ' ')}{d.returnFile.error_count ? <Typography.Text type="danger"> · {d.returnFile.error_count} problems to fix</Typography.Text> : null}
+              <Link to="/exchange?tab=send">{d.returnFile.number}</Link> · {d.returnFile.status.replace(/_/g, ' ')}{d.returnFile.error_count ? <Typography.Text type="danger"> · {d.returnFile.error_count} errors</Typography.Text> : null}
             </Typography.Paragraph>
-          ) : <Typography.Paragraph type="secondary">No return file started yet. <Link to="/exchange?tab=send">Start one</Link></Typography.Paragraph>}
+          ) : <Typography.Paragraph type="secondary">No return file. <Link to="/exchange?tab=send">Start return file</Link></Typography.Paragraph>}
         </section>
       </div>
-      <Typography.Paragraph type="secondary" className="mw-foot">{meta.user.name.split(' ')[0]}, these are counts across {d.scope === 'team' ? 'your team' : 'the agency'}; the lists behind them show only what you may see.</Typography.Paragraph>
     </div>
   );
 }

@@ -12,7 +12,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
   const { option, personName } = useMeta();
   const value = record[field.key];
   if (record._masked?.includes(field.key)) {
-    return <Tooltip title="Hidden. Your role cannot see this information."><span className="ss-masked"><LockOutlined /> {String(value)}</span></Tooltip>;
+    return <Tooltip title="Hidden for your role"><span className="ss-masked"><LockOutlined /> {String(value)}</span></Tooltip>;
   }
   if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) return <span className="ss-empty">—</span>;
 
@@ -26,7 +26,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     case 'tags':
       return <span className="ss-tags">{(value as string[]).map((v) => <Tag key={v}>{v}</Tag>)}</span>;
     case 'lookup': {
-      const label = record._labels?.[field.key] ?? 'Open record';
+      const label = record._labels?.[field.key] ?? 'Record';
       return field.ref ? <Link to={recordPath(field.ref, String(value))} onClick={(e) => e.stopPropagation()}>{label}</Link> : <>{label}</>;
     }
     case 'user': {

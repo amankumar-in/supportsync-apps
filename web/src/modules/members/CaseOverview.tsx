@@ -40,10 +40,10 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const client = useQueryClient();
   const q = useQuery({ queryKey: ['case', member.id], queryFn: () => api<Overview>(`/api/members/${member.id}/case`) });
   const [form, setForm] = useState<null | { object: string; defaults: Record<string, unknown>; title: string }>(null);
-  // A workflow step that says “open the contact log” lands here with ?contact=1.
+  // A workflow step opens the log here with ?contact=1.
   const [contact, setContact] = useState(() => new URLSearchParams(window.location.search).get('contact') === '1');
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
-  if (q.error || !q.data) return <Alert type="error" showIcon title="The case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Try again</Button>} />;
+  if (q.error || !q.data) return <Alert type="error" showIcon title="Case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
   const d = q.data;
   const ep = d.episode;
   const refresh = () => client.invalidateQueries({ queryKey: ['case', member.id] });
@@ -54,39 +54,39 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     <div className="cs">
       <div className="cs-actions">
         <Space wrap>
-          {can('outreach_attempt.view') && <Button type={ep?.stage === 'outreach' ? 'primary' : 'default'} icon={<PhoneOutlined />} onClick={() => setContact(true)}>Log a contact attempt</Button>}
+          {can('outreach_attempt.view') && <Button type={ep?.stage === 'outreach' ? 'primary' : 'default'} icon={<PhoneOutlined />} onClick={() => setContact(true)}>Log outreach attempt</Button>}
           <Link to={`/notes/new?member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button icon={<PlusOutlined />}>New note</Button></Link>
           {can('task.create') && <Button onClick={() => setForm({ object: 'task', defaults: { ...base, status: 'open' }, title: 'New task' })}>New task</Button>}
           <Link to={`/referrals-out?new=1&member=${member.id}`}><Button>Refer out</Button></Link>
-          {can('transition_event.create') && <Button onClick={() => setForm({ object: 'transition_event', defaults: { member_id: member.id }, title: 'Record a hospital stay or transition' })}>Record a transition</Button>}
-          {ep && ['enrolled', 'outreach'].includes(ep.stage) && can('episode.edit') && <Link to={`/closing/${ep.id}`}><Button>Graduation review and closing</Button></Link>}
-          {ep && ['closing', 'closed'].includes(ep.stage) && <Link to={`/closing/${ep.id}`}><Button type={ep.stage === 'closing' ? 'primary' : 'default'}>{ep.stage === 'closing' ? 'Continue closing' : 'How the case was closed'}</Button></Link>}
+          {can('transition_event.create') && <Button onClick={() => setForm({ object: 'transition_event', defaults: { member_id: member.id }, title: 'Record transition' })}>Record transition</Button>}
+          {ep && ['enrolled', 'outreach'].includes(ep.stage) && can('episode.edit') && <Link to={`/closing/${ep.id}`}><Button>Graduation review</Button></Link>}
+          {ep && ['closing', 'closed'].includes(ep.stage) && <Link to={`/closing/${ep.id}`}><Button type={ep.stage === 'closing' ? 'primary' : 'default'}>{ep.stage === 'closing' ? 'Continue closing' : 'Closing summary'}</Button></Link>}
         </Space>
       </div>
-      {!ep ? <Alert type="info" showIcon title="No case is open for this member." description="A case opens when a referral for them is accepted in the referral inbox." action={<Link to="/referrals"><Button size="small">Referral inbox</Button></Link>} /> : (
+      {!ep ? <Alert type="info" showIcon title="No open case" action={<Link to="/referrals"><Button size="small">Referral inbox</Button></Link>} /> : (
         <div className="cs-grid">
-          <section className="cs-col" aria-label="Where the case is">
+          <section className="cs-col" aria-label="Case status">
             <div className="cs-card">
               <div className="cs-card-head"><Typography.Title level={5}>Case <Link to={`/o/episode/${ep.id}`}>{ep.number}</Link></Typography.Title>{ep.engagement_status && <Tag variant="filled">{label('engagement_status', ep.engagement_status)}</Tag>}</div>
               <Steps size="small" orientation="vertical" current={d.stages.findIndex((s) => s.state === 'current')} items={d.stages.map((s) => ({ title: s.label, status: s.state === 'done' ? 'finish' : s.state === 'current' ? 'process' : 'wait' }))} />
               {d.next && (d.next.needs.length ? (
-                <div className="cs-needs"><Typography.Text strong>Before {d.next.stage}:</Typography.Text><ul>{d.next.needs.map((n) => <li key={n}><ExclamationCircleOutlined /> {n}</li>)}</ul></div>
-              ) : <Typography.Text type="success"><CheckCircleFilled /> Ready to be {d.next.stage}.</Typography.Text>)}
+                <div className="cs-needs"><Typography.Text strong>Required before {d.next.stage}:</Typography.Text><ul>{d.next.needs.map((n) => <li key={n}><ExclamationCircleOutlined /> {n}</li>)}</ul></div>
+              ) : <Typography.Text type="success"><CheckCircleFilled /> Ready for {d.next.stage}.</Typography.Text>)}
               <dl className="cs-facts">
                 {ep.stage === 'outreach' && <><dt>Outreach attempts</dt><dd>{ep.outreach_attempts}{ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''}</dd></>}
                 {ep.enrolled_on && ['enrolled', 'closing', 'closed'].includes(ep.stage) && <><dt>Enrolled</dt><dd>{formatDate(ep.enrolled_on)}</dd></>}
-                <dt>Last reached</dt><dd>{ep.last_contact_on ? formatDate(ep.last_contact_on) : 'Not yet'}</dd>
+                <dt>Last contact</dt><dd>{ep.last_contact_on ? formatDate(ep.last_contact_on) : 'None'}</dd>
                 {ep.next_contact_due && <><dt>Next contact due</dt><dd className={ep.next_contact_due < d.today ? 'cs-late' : ''}>{formatDate(ep.next_contact_due)}</dd></>}
                 {ep.assessment_done ? <><dt>Assessment done</dt><dd>{formatDate(ep.assessment_done)}</dd></> : ep.assessment_due && <><dt>Assessment due</dt><dd className={ep.assessment_due < d.today ? 'cs-late' : ''}>{formatDate(ep.assessment_due)}</dd></>}
                 {ep.care_plan_done ? <><dt>Care plan done</dt><dd>{formatDate(ep.care_plan_done)}</dd></> : ep.care_plan_due && <><dt>Care plan due</dt><dd className={ep.care_plan_due < d.today ? 'cs-late' : ''}>{formatDate(ep.care_plan_due)}</dd></>}
               </dl>
             </div>
             <div className="cs-card">
-              <Typography.Title level={5}>Next tasks</Typography.Title>
+              <Typography.Title level={5}>Tasks</Typography.Title>
               {d.steps.filter((s) => !d.tasks.rows.some((t) => t.subject === s.title)).length > 0 && <div className="cs-steps">{d.steps.filter((s) => !d.tasks.rows.some((t) => t.subject === s.title)).map((s) => <div key={s.title}><Tag color="blue" variant="outlined">Workflow</Tag>{s.title}{s.due_date ? <Typography.Text type="secondary"> · due {formatDate(s.due_date)}</Typography.Text> : null}</div>)}</div>}
               {d.tasks.rows.length ? (
-                <ul className="cs-list">{d.tasks.rows.map((t) => <li key={t.id}><Link to={`/tasks?task=${t.id}`}>{t.subject}</Link><Typography.Text type={t.due_date && t.due_date < d.today ? 'danger' : 'secondary'} className="cs-small">{t.due_date ? formatDate(t.due_date) : 'No date'}{t.assignee_id ? ` · ${personName(t.assignee_id)}` : ' · Nobody'}</Typography.Text></li>)}</ul>
-              ) : <Typography.Text type="secondary">No open tasks.</Typography.Text>}
+                <ul className="cs-list">{d.tasks.rows.map((t) => <li key={t.id}><Link to={`/tasks?task=${t.id}`}>{t.subject}</Link><Typography.Text type={t.due_date && t.due_date < d.today ? 'danger' : 'secondary'} className="cs-small">{t.due_date ? formatDate(t.due_date) : 'No due date'}{t.assignee_id ? ` · ${personName(t.assignee_id)}` : ' · Unassigned'}</Typography.Text></li>)}</ul>
+              ) : <Typography.Text type="secondary">No open tasks</Typography.Text>}
               {d.tasks.total > 3 && <Link to={`/tasks?view=all&member=${member.id}`}>All {d.tasks.total} tasks</Link>}
             </div>
           </section>
@@ -98,37 +98,37 @@ export function CaseOverview({ member }: { member: RecordRow }) {
               </div>
             )}
             <div className="cs-card">
-              <Typography.Title level={5}>Last contacts</Typography.Title>
+              <Typography.Title level={5}>Recent contacts</Typography.Title>
               {d.contacts.length ? (
                 <ul className="cs-list">{d.contacts.map((c) => (
                   <li key={c.id}>
-                    <span>{c.kind === 'note' ? <Link to={`/notes/${c.id}`}>{label('note_type', c.outcome) || 'Note'}</Link> : <>Attempt: {label('outreach_outcome', c.outcome)}</>}{c.method ? ` · ${label(c.kind === 'note' ? 'contact_method' : 'outreach_method', c.method)}` : ''}</span>
+                    <span>{c.kind === 'note' ? <Link to={`/notes/${c.id}`}>{label('note_type', c.outcome) || 'Note'}</Link> : <>Outreach attempt: {label('outreach_outcome', c.outcome)}</>}{c.method ? ` · ${label(c.kind === 'note' ? 'contact_method' : 'outreach_method', c.method)}` : ''}</span>
                     <Typography.Text type="secondary" className="cs-small">{c.kind === 'attempt' ? formatDateTime(c.date) : formatDate(c.date)}{c.by ? ` · ${personName(c.by)}` : ''}</Typography.Text>
                   </li>
                 ))}</ul>
-              ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No contacts yet." />}
+              ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No contacts yet" />}
             </div>
           </section>
           <section className="cs-col" aria-label="Consent, coverage and team">
             <div className="cs-card">
               <Typography.Title level={5}>Consent</Typography.Title>
-              {d.consent.ascmi ? <div><Tag color={['active', 'expiring'].includes(d.consent.ascmi.status) ? 'green' : d.consent.ascmi.status === 'declined' ? 'orange' : 'default'} variant="filled">{label('consent_status', d.consent.ascmi.status)}</Tag> ASCMI{d.consent.ascmi.signed_on ? `, signed ${formatDate(d.consent.ascmi.signed_on)}` : ''}{d.consent.ascmi.expires_on ? `, ends ${formatDate(d.consent.ascmi.expires_on)}` : ''}</div> : <Typography.Text type="warning">No ASCMI choice on file.</Typography.Text>}
-              <Typography.Text type="secondary" className="cs-small">{d.consent.releases} release{d.consent.releases === 1 ? '' : 's'} of information active</Typography.Text>
+              {d.consent.ascmi ? <div><Tag color={['active', 'expiring'].includes(d.consent.ascmi.status) ? 'green' : d.consent.ascmi.status === 'declined' ? 'orange' : 'default'} variant="filled">{label('consent_status', d.consent.ascmi.status)}</Tag> ASCMI{d.consent.ascmi.signed_on ? `, signed ${formatDate(d.consent.ascmi.signed_on)}` : ''}{d.consent.ascmi.expires_on ? `, expires ${formatDate(d.consent.ascmi.expires_on)}` : ''}</div> : <Typography.Text type="warning">No ASCMI consent on file.</Typography.Text>}
+              <Typography.Text type="secondary" className="cs-small">{d.consent.releases} release{d.consent.releases === 1 ? '' : 's'} of information</Typography.Text>
             </div>
             <div className="cs-card">
               <Typography.Title level={5}>Authorizations</Typography.Title>
-              {d.authorizations.service ? <div><Link to={`/o/authorization/${d.authorizations.service.id}`}>ECM services</Link> <Tag variant="filled" color={['approved', 'partial'].includes(d.authorizations.service.status) ? 'green' : 'gold'}>{label('auth_status', d.authorizations.service.status)}</Tag><div className="cs-small">{d.authorizations.service.start_date ? `${formatDate(d.authorizations.service.start_date)} to ${formatDate(d.authorizations.service.end_date)}` : 'Dates not set'}{d.authorizations.service.units_authorized ? ` · ${d.authorizations.service.units_used ?? 0} of ${d.authorizations.service.units_authorized} units used` : ''}{d.authorizations.service.plan_reference ? ` · ${d.authorizations.service.plan_reference}` : ''}</div></div> : <Typography.Text type="warning">No ECM services authorization.</Typography.Text>}
+              {d.authorizations.service ? <div><Link to={`/o/authorization/${d.authorizations.service.id}`}>ECM services</Link> <Tag variant="filled" color={['approved', 'partial'].includes(d.authorizations.service.status) ? 'green' : 'gold'}>{label('auth_status', d.authorizations.service.status)}</Tag><div className="cs-small">{d.authorizations.service.start_date ? `${formatDate(d.authorizations.service.start_date)} to ${formatDate(d.authorizations.service.end_date)}` : 'No dates'}{d.authorizations.service.units_authorized ? ` · ${d.authorizations.service.units_used ?? 0} of ${d.authorizations.service.units_authorized} units used` : ''}{d.authorizations.service.plan_reference ? ` · ${d.authorizations.service.plan_reference}` : ''}</div></div> : <Typography.Text type="warning">No ECM services authorization</Typography.Text>}
               {d.authorizations.outreach && <div className="cs-gap"><Link to={`/o/authorization/${d.authorizations.outreach.id}`}>Outreach</Link> <Tag variant="filled">{label('auth_status', d.authorizations.outreach.status)}</Tag><div className="cs-small">Until {formatDate(d.authorizations.outreach.end_date)}{d.authorizations.outreach.plan_reference ? ` · ${d.authorizations.outreach.plan_reference}` : ''}</div></div>}
             </div>
             <div className="cs-card">
               <Typography.Title level={5}>Coverage</Typography.Title>
-              {d.coverage ? <div><Tag color={d.coverage.active ? 'green' : 'red'} variant="filled">{d.coverage.active ? 'Active' : 'Not active'}</Tag> checked {formatDate(d.coverage.run_at)}{d.coverage.payer ? ` with ${d.coverage.payer}` : ''}</div> : <Typography.Text type="warning">Not checked yet.</Typography.Text>}
+              {d.coverage ? <div><Tag color={d.coverage.active ? 'green' : 'red'} variant="filled">{d.coverage.active ? 'Active' : 'Not active'}</Tag> checked {formatDate(d.coverage.run_at)}{d.coverage.payer ? ` with ${d.coverage.payer}` : ''}</div> : <Typography.Text type="warning">Not checked</Typography.Text>}
             </div>
             <div className="cs-card">
               <Typography.Title level={5}>Care team</Typography.Title>
               <ul className="cs-list">
-                <li><span>{ep.care_manager_id ? personName(ep.care_manager_id) : <Typography.Text type="warning">Nobody</Typography.Text>}</span><Typography.Text type="secondary" className="cs-small">Lead Care Manager</Typography.Text></li>
-                <li><span>{ep.backup_care_manager_id ? personName(ep.backup_care_manager_id) : <Typography.Text type="secondary">Nobody</Typography.Text>}</span><Typography.Text type="secondary" className="cs-small">Backup</Typography.Text></li>
+                <li><span>{ep.care_manager_id ? personName(ep.care_manager_id) : <Typography.Text type="warning">Unassigned</Typography.Text>}</span><Typography.Text type="secondary" className="cs-small">Lead Care Manager</Typography.Text></li>
+                <li><span>{ep.backup_care_manager_id ? personName(ep.backup_care_manager_id) : <Typography.Text type="secondary">Unassigned</Typography.Text>}</span><Typography.Text type="secondary" className="cs-small">Backup</Typography.Text></li>
                 {ep.supervisor_id && <li><span>{personName(ep.supervisor_id)}</span><Typography.Text type="secondary" className="cs-small">Supervisor</Typography.Text></li>}
                 {d.team.map((t) => <li key={t.id}><span>{t.user_id ? personName(t.user_id) : t.name}</span><Typography.Text type="secondary" className="cs-small">{[label('care_team_role', t.role), t.organization].filter(Boolean).join(' · ')}</Typography.Text></li>)}
               </ul>

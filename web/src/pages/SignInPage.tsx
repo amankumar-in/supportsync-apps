@@ -7,8 +7,8 @@ import { AuthLayout } from './AuthLayout';
 
 /** Why the person was sent back here. The codes come from the server's automatic sign-out (auth/sessions.ts). */
 const SIGNED_OUT: Record<string, string> = {
-  session_idle: 'Your session expired after 30 minutes of inactivity. Sign in again to continue.',
-  session_expired: 'Your session reached its 12-hour limit. Sign in again to continue.',
+  session_idle: 'Session expired after 30 minutes of inactivity. Sign in again.',
+  session_expired: 'Session reached its 12-hour limit. Sign in again.',
 };
 
 export function SignInPage() {
@@ -30,7 +30,7 @@ export function SignInPage() {
       client.clear();
       navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : '/', { replace: true });
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 401 ? 'That email and password don’t match an account. Check them and try again.' : e instanceof ApiError && e.status === 429 ? 'Too many attempts. Wait a minute, then try again.' : e instanceof Error ? e.message : 'We couldn’t sign you in. Try again.');
+      setError(e instanceof ApiError && e.status === 401 ? 'Email or password is incorrect.' : e instanceof ApiError && e.status === 429 ? 'Too many attempts. Wait 1 minute and try again.' : e instanceof Error ? e.message : 'Could not sign in.');
     } finally {
       setBusy(false);
     }
@@ -39,14 +39,13 @@ export function SignInPage() {
   return (
     <AuthLayout>
       <h1 className="ss-auth-title">Sign in</h1>
-      <p className="ss-auth-lede">Sign in with your organization email address.</p>
       {notice && !error && <Alert type="info" showIcon title={notice} className="ss-gap-bottom" />}
       {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}
       <Form layout="vertical" onFinish={submit} requiredMark={false} autoComplete="on" className="ss-auth-form">
-        <Form.Item label="Work email" name="email" rules={[{ required: true, message: 'Enter your work email.' }, { type: 'email', message: 'Enter an email address like name@agency.org.' }]}>
+        <Form.Item label="Work email" name="email" rules={[{ required: true, message: 'Work email is required.' }, { type: 'email', message: 'Enter a valid email address.' }]}>
           <Input autoComplete="username" inputMode="email" autoFocus size="large" placeholder="name@agency.org" />
         </Form.Item>
-        <Form.Item label="Password" name="password" rules={[{ required: true, message: 'Enter your password.' }]} className="ss-auth-password">
+        <Form.Item label="Password" name="password" rules={[{ required: true, message: 'Password is required.' }]} className="ss-auth-password">
           <Input.Password autoComplete="current-password" size="large" />
         </Form.Item>
         <div className="ss-auth-forgot-row">
@@ -54,7 +53,6 @@ export function SignInPage() {
         </div>
         <Button type="primary" htmlType="submit" block size="large" loading={busy}>Sign in</Button>
       </Form>
-      <p className="ss-auth-note">Need an account? Ask your organization’s SupportSync administrator to send you an invitation.</p>
     </AuthLayout>
   );
 }

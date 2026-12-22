@@ -39,10 +39,10 @@ export function TimelineTab({ member }: { member: RecordRow }) {
   return (
     <div className="mb-timeline">
       <div className="mb-timeline-bar">
-        <Select mode="multiple" allowClear placeholder="Everything" value={kinds} onChange={setKinds} options={FILTERS.map((f) => ({ value: f.value, label: f.label }))} className="mb-timeline-filter" aria-label="Show" maxTagCount="responsive" />
+        <Select mode="multiple" allowClear placeholder="Everything" value={kinds} onChange={setKinds} options={FILTERS.map((f) => ({ value: f.value, label: f.label }))} className="mb-timeline-filter" aria-label="Filter" maxTagCount="responsive" />
         <Typography.Text type="secondary">Times in {new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'long' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value}</Typography.Text>
       </div>
-      {query.isPending ? <Skeleton active /> : query.error ? <Alert type="error" showIcon title="The timeline could not be loaded." /> : entries.length === 0 ? <Empty description="Nothing recorded yet." /> : (
+      {query.isPending ? <Skeleton active /> : query.error ? <Alert type="error" showIcon title="Timeline could not be loaded." /> : entries.length === 0 ? <Empty description="No entries yet" /> : (
         <Timeline items={entries.map((e, i) => {
           const d = day(e.at); const header = i === 0 || day(entries[i - 1]!.at) !== d ? d : null;
           return {

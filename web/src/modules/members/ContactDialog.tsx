@@ -64,10 +64,10 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
       } });
       await Promise.all([client.invalidateQueries({ queryKey: ['member-contact', memberId] }), client.invalidateQueries({ queryKey: ['activity', 'member', memberId] }), client.invalidateQueries({ queryKey: ['case', memberId] }), client.invalidateQueries({ queryKey: ['list'] })]);
       setLogged(true);
-      if (result.next.length) notification.success({ title: 'Attempt logged', description: <span className="cs-next">{result.next.map((n) => <Link key={n.path} to={n.path} onClick={() => notification.destroy()}>{n.label}</Link>)}</span>, duration: 12 });
-      else void message.success('Attempt logged.');
+      if (result.next.length) notification.success({ title: 'Outreach attempt logged', description: <span className="cs-next">{result.next.map((n) => <Link key={n.path} to={n.path} onClick={() => notification.destroy()}>{n.label}</Link>)}</span>, duration: 12 });
+      else void message.success('Outreach attempt logged.');
       if (another) form.resetFields(['outcome', 'minutes', 'comment', 'nextAttemptOn']); else onClose(true);
-    } catch (e) { setProblem(e instanceof Error ? e.message : 'The attempt could not be saved.'); }
+    } catch (e) { setProblem(e instanceof Error ? e.message : 'Outreach attempt could not be saved.'); }
     finally { setBusy(false); }
   };
 
@@ -78,87 +78,87 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
     ...d.helpers.filter((h) => h.phone).map((h) => ({ value: formatPhone(h.phone), label: `${formatPhone(h.phone)} · ${[h.first_name, h.last_name].filter(Boolean).join(' ')}${h.relationship ? `, ${label('relationship', h.relationship)}` : ''}` })),
   ] : [];
   const flag = (ok: boolean, yes: string, no: string) => <Tag key={yes} color={ok ? 'green' : 'default'} variant="filled" icon={ok ? <CheckCircleFilled /> : <StopOutlined />}>{ok ? yes : no}</Tag>;
-  const blocked = chosenMethod === 'text' && d && !d.member.ok_text ? 'The member has not agreed to texting.' : chosenMethod === 'email' && d && !d.member.ok_email ? 'The member has not agreed to email.' : null;
+  const blocked = chosenMethod === 'text' && d && !d.member.ok_text ? 'Member has not agreed to texting.' : chosenMethod === 'email' && d && !d.member.ok_email ? 'Member has not agreed to email.' : null;
 
   return (
-    <Modal open title={d ? `Log a contact attempt: ${d.member.name}` : 'Log a contact attempt'} width={860} onCancel={() => onClose(logged)} destroyOnHidden
+    <Modal open title={d ? `Log outreach attempt: ${d.member.name}` : 'Log outreach attempt'} width={860} onCancel={() => onClose(logged)} destroyOnHidden
       footer={d?.canLog ? [<Button key="cancel" onClick={() => onClose(logged)}>{logged ? 'Done' : 'Cancel'}</Button>, <Button key="another" loading={busy} onClick={() => void save(true)}>Save and log another</Button>, <Button key="save" type="primary" loading={busy} onClick={() => void save(false)}>Save</Button>] : [<Button key="close" onClick={() => onClose(logged)}>Close</Button>]}>
-      {q.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : q.error || !d ? <Alert type="error" showIcon title="The member’s contact details could not be opened." description={(q.error as Error | null)?.message} /> : (
+      {q.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : q.error || !d ? <Alert type="error" showIcon title="Contact details could not be loaded." description={(q.error as Error | null)?.message} /> : (
         <div className="cs-contact">
-          <section className="cs-contact-how" aria-label="Before you make contact">
+          <section className="cs-contact-how" aria-label="Contact details">
             {d.cautions.map((c) => <Alert key={c} type="error" showIcon title={c} />)}
-            <Typography.Title level={5}>How to reach {d.member.name}</Typography.Title>
+            <Typography.Title level={5}>Contact details</Typography.Title>
             <dl className="cs-contact-facts">
-              <dt>Main phone</dt><dd>{d.member.phone ? formatPhone(d.member.phone) : 'None on file'}</dd>
+              <dt>Main phone</dt><dd>{d.member.phone ? formatPhone(d.member.phone) : 'None'}</dd>
               {d.member.phone_alt && <><dt>Other phone</dt><dd>{formatPhone(d.member.phone_alt)}</dd></>}
               {d.member.email && <><dt>Email</dt><dd>{d.member.email}</dd></>}
               <dt>Language</dt><dd>{d.member.language ? label('language', d.member.language) : 'Not recorded'}</dd>
-              {d.member.preferred_contact && <><dt>Prefers</dt><dd>{label('contact_method', d.member.preferred_contact)}</dd></>}
+              {d.member.preferred_contact && <><dt>Preferred contact method</dt><dd>{label('contact_method', d.member.preferred_contact)}</dd></>}
               {d.member.best_time && <><dt>Best time</dt><dd>{d.member.best_time}</dd></>}
               {d.member.quiet_start && d.member.quiet_end && <><dt>Quiet hours</dt><dd>{formatTime(d.member.quiet_start)} to {formatTime(d.member.quiet_end)}</dd></>}
-              {(d.member.no_fixed_address || d.member.location_notes) && <><dt>Where to find them</dt><dd>{d.member.location_notes || 'No fixed address'}</dd></>}
+              {(d.member.no_fixed_address || d.member.location_notes) && <><dt>Location notes</dt><dd>{d.member.location_notes || 'No fixed address'}</dd></>}
             </dl>
             <div className="cs-contact-flags">{flag(d.member.ok_voicemail, 'Voicemail OK', 'No voicemail')}{flag(d.member.ok_text, 'Texting OK', 'No texting')}{flag(d.member.ok_email, 'Email OK', 'No email')}{flag(d.member.ok_mail, 'Mail OK', 'No mail')}</div>
             {d.helpers.length > 0 && (
               <>
                 <Typography.Title level={5}>Family and helpers</Typography.Title>
-                <ul className="cs-contact-list">{d.helpers.map((h) => <li key={h.id}><strong>{[h.first_name, h.last_name].filter(Boolean).join(' ')}</strong>{h.relationship ? `, ${label('relationship', h.relationship)}` : ''}{h.phone ? ` · ${formatPhone(h.phone)}` : ''}<br /><Typography.Text type={h.may_discuss ? 'secondary' : 'danger'}>{h.may_discuss ? 'We may discuss care with them' : 'No permission to discuss care: ask only for the member'}</Typography.Text></li>)}</ul>
+                <ul className="cs-contact-list">{d.helpers.map((h) => <li key={h.id}><strong>{[h.first_name, h.last_name].filter(Boolean).join(' ')}</strong>{h.relationship ? `, ${label('relationship', h.relationship)}` : ''}{h.phone ? ` · ${formatPhone(h.phone)}` : ''}<br /><Typography.Text type={h.may_discuss ? 'secondary' : 'danger'}>{h.may_discuss ? 'May discuss care' : 'Do not discuss care. Ask for the member only.'}</Typography.Text></li>)}</ul>
               </>
             )}
-            <Typography.Title level={5}>Tried so far{d.episode && ['referral', 'outreach'].includes(d.episode.stage) ? `: ${d.episode.attempts}${d.episode.required ? ` of ${d.episode.required}` : ''} attempts, ${d.episode.in_person} in person` : ''}</Typography.Title>
-            {d.nextAttemptOn && <Typography.Paragraph type={d.nextAttemptOn < d.today ? 'danger' : 'secondary'}>Next attempt {d.nextAttemptOn < d.today ? 'was due' : 'is due'} {formatDate(d.nextAttemptOn)}.</Typography.Paragraph>}
-            {d.attempts.length === 0 ? <Typography.Text type="secondary">No attempt is logged yet.</Typography.Text> : (
-              <ul className="cs-contact-list">{d.attempts.slice(0, 6).map((a) => <li key={a.id}><strong>{label('outreach_method', a.method)}</strong>: {label('outreach_outcome', a.outcome)}<br /><Typography.Text type="secondary">{formatDateTime(a.attempted_at)} · {personName(a.staff_id) || 'Someone'}{a.comment ? ` · ${a.comment}` : ''}</Typography.Text></li>)}</ul>
+            <Typography.Title level={5}>Outreach attempts{d.episode && ['referral', 'outreach'].includes(d.episode.stage) ? `: ${d.episode.attempts}${d.episode.required ? ` of ${d.episode.required}` : ''} attempts, ${d.episode.in_person} in person` : ''}</Typography.Title>
+            {d.nextAttemptOn && <Typography.Paragraph type={d.nextAttemptOn < d.today ? 'danger' : 'secondary'}>Next attempt {d.nextAttemptOn < d.today ? 'overdue' : 'due'} {formatDate(d.nextAttemptOn)}</Typography.Paragraph>}
+            {d.attempts.length === 0 ? <Typography.Text type="secondary">No outreach attempts yet</Typography.Text> : (
+              <ul className="cs-contact-list">{d.attempts.slice(0, 6).map((a) => <li key={a.id}><strong>{label('outreach_method', a.method)}</strong>: {label('outreach_outcome', a.outcome)}<br /><Typography.Text type="secondary">{formatDateTime(a.attempted_at)} · {personName(a.staff_id) || 'Unknown'}{a.comment ? ` · ${a.comment}` : ''}</Typography.Text></li>)}</ul>
             )}
             {d.unableToReach.applies && (
               <div className="cs-utr">
                 <Typography.Title level={5}>Unable to reach</Typography.Title>
-                {d.unableToReach.review?.status === 'pending' ? <Tag color="gold" variant="filled">Proposed: waiting for the supervisor</Tag>
+                {d.unableToReach.review?.status === 'pending' ? <Tag color="gold" variant="filled">Proposed: pending supervisor review</Tag>
                   : d.unableToReach.eligible ? (
                     <>
-                      {d.unableToReach.review?.status === 'returned' && <Typography.Paragraph type="secondary">The supervisor asked for more outreach{d.unableToReach.review.comment ? `: ${d.unableToReach.review.comment}` : '.'}</Typography.Paragraph>}
-                      <Typography.Paragraph type="secondary">The plan’s minimum outreach is done. If more attempts would not help, propose it to the supervisor. Nothing closes until they decide.</Typography.Paragraph>
+                      {d.unableToReach.review?.status === 'returned' && <Typography.Paragraph type="secondary">Supervisor returned for more outreach{d.unableToReach.review.comment ? `: ${d.unableToReach.review.comment}` : ''}</Typography.Paragraph>}
+                      <Typography.Paragraph type="secondary">Minimum outreach is met. The supervisor decides before the case closes.</Typography.Paragraph>
                       {proposing ? (
                         <>
-                          <Input.TextArea value={why} onChange={(e) => setWhy(e.target.value)} maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="What was tried, and why more attempts would not help" aria-label="What was tried, and why more attempts would not help" />
-                          <Button type="primary" loading={busy} disabled={!why.trim()} onClick={() => { setBusy(true); setProblem(null); api(`/api/members/${memberId}/unable-to-reach`, { json: { note: why.trim() } }).then(async () => { setProposing(false); setWhy(''); setLogged(true); void message.success('Sent to the supervisor.'); await client.invalidateQueries({ queryKey: ['member-contact', memberId] }); }).catch((e: unknown) => setProblem(e instanceof Error ? e.message : 'The proposal could not be sent.')).finally(() => setBusy(false)); }}>Send to the supervisor</Button>
+                          <Input.TextArea value={why} onChange={(e) => setWhy(e.target.value)} maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="Reason" aria-label="Reason" />
+                          <Button type="primary" loading={busy} disabled={!why.trim()} onClick={() => { setBusy(true); setProblem(null); api(`/api/members/${memberId}/unable-to-reach`, { json: { note: why.trim() } }).then(async () => { setProposing(false); setWhy(''); setLogged(true); void message.success('Sent to supervisor.'); await client.invalidateQueries({ queryKey: ['member-contact', memberId] }); }).catch((e: unknown) => setProblem(e instanceof Error ? e.message : 'Proposal could not be sent.')).finally(() => setBusy(false)); }}>Send to supervisor</Button>
                         </>
-                      ) : d.canLog && <Button onClick={() => setProposing(true)}>Propose “unable to reach”</Button>}
+                      ) : d.canLog && <Button onClick={() => setProposing(true)}>Propose unable to reach</Button>}
                     </>
-                  ) : <Typography.Paragraph type="secondary">Can be proposed after the plan’s minimum outreach. Still needed: {d.unableToReach.needs.join('; ')}.</Typography.Paragraph>}
+                  ) : <Typography.Paragraph type="secondary">Missing: {d.unableToReach.needs.join('; ')}.</Typography.Paragraph>}
               </div>
             )}
           </section>
           {d.canLog && (
             <Form form={form} layout="vertical" requiredMark={false} className="cs-contact-form" initialValues={{ method: method && METHODS.includes(method) ? method : 'phone', attemptedAt: new Date().toISOString(), contactUsed: method === 'email' ? d.member.email ?? undefined : d.member.phone ? formatPhone(d.member.phone) : undefined }}>
               {problem && <Alert type="error" showIcon title={problem} />}
-              <Form.Item name="method" label="How" rules={[{ required: true }]}>
+              <Form.Item name="method" label="Contact method" rules={[{ required: true, message: 'Contact method is required.' }]}>
                 <Radio.Group optionType="button" className="cs-choices" options={METHODS.map((value) => ({ value, label: (picklist('outreach_method')?.options.find((o) => o.value === value)?.label ?? value) }))} />
               </Form.Item>
-              {blocked && <Alert type="warning" showIcon title={blocked} description="Log an attempt this way only if it was the member who wrote first." />}
-              <Form.Item name="outcome" label="What happened" rules={[{ required: true, message: 'Choose what happened.' }]}>
+              {blocked && <Alert type="warning" showIcon title={blocked} description="Log this only if the member contacted staff first." />}
+              <Form.Item name="outcome" label="Outcome" rules={[{ required: true, message: 'Outcome is required.' }]}>
                 <Radio.Group optionType="button" className="cs-choices" options={OUTCOMES.filter((value) => !(value === 'left_message' && chosenMethod === 'phone' && !d.member.ok_voicemail)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
               </Form.Item>
               {askAgreed && (
-                <Form.Item name="agreed" label="Did the member agree to take part in ECM?" rules={[{ required: true, message: 'Choose one. If the member said no, choose “Declined” above.' }]} extra="“Yes” marks the case as Accepted from this day. The consent form comes next.">
-                  <Radio.Group options={[{ value: 'yes', label: 'Yes, they agreed' }, { value: 'not_yet', label: 'Not decided yet' }]} />
+                <Form.Item name="agreed" label="ECM agreement" rules={[{ required: true, message: 'ECM agreement is required.' }]} extra="Agreed sets the case to Accepted from this date.">
+                  <Radio.Group options={[{ value: 'yes', label: 'Agreed' }, { value: 'not_yet', label: 'Undecided' }]} />
                 </Form.Item>
               )}
-              {chosenMethod === 'phone' && !d.member.ok_voicemail && <Typography.Paragraph type="secondary">“Left message” is not offered: the member has not agreed to voicemail.</Typography.Paragraph>}
+              {chosenMethod === 'phone' && !d.member.ok_voicemail && <Typography.Paragraph type="secondary">Left message is unavailable: the member has not agreed to voicemail.</Typography.Paragraph>}
               <div className="cs-contact-row">
-                <Form.Item name="attemptedAt" label="When" rules={[{ required: true, message: 'Enter when.' }]}><DateInput showTime /></Form.Item>
+                <Form.Item name="attemptedAt" label="Date and time" rules={[{ required: true, message: 'Date and time is required.' }]}><DateInput showTime /></Form.Item>
                 <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={600} className="cs-wide" /></Form.Item>
               </div>
               {inPerson && (
-                <Form.Item name="placeOfService" label="Where you met" rules={[{ required: true, message: 'Choose where you met. The charge for this contact needs it.' }]}>
-                  <Select showSearch optionFilterProp="label" placeholder="Choose the place" options={(picklist('place_of_service')?.options ?? []).filter((o) => o.active !== false && !['02', '10'].includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} />
+                <Form.Item name="placeOfService" label="Place of service" rules={[{ required: true, message: 'Place of service is required.' }]}>
+                  <Select showSearch optionFilterProp="label" placeholder="Select" options={(picklist('place_of_service')?.options ?? []).filter((o) => o.active !== false && !['02', '10'].includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} />
                 </Form.Item>
               )}
               <div className="cs-contact-row">
-                <Form.Item name="contactUsed" label="Number or address used"><AutoComplete options={numbers} placeholder="Choose or type" allowClear /></Form.Item>
-                <Form.Item name="nextAttemptOn" label="Try again on" extra={outcome && NOT_REACHED.includes(outcome) ? 'Set two working days on. Change it if you agreed another time.' : undefined}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isBefore(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
+                <Form.Item name="contactUsed" label="Contact used"><AutoComplete options={numbers} placeholder="Select or enter" allowClear /></Form.Item>
+                <Form.Item name="nextAttemptOn" label="Next attempt" extra={outcome && NOT_REACHED.includes(outcome) ? 'Defaults to two working days out.' : undefined}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isBefore(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
               </div>
-              <Form.Item name="comment" label="What happened, in a sentence"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
+              <Form.Item name="comment" label="Comments"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
             </Form>
           )}
         </div>

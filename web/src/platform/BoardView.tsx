@@ -32,7 +32,7 @@ function Column({ option, records, def, fields, canEdit, total }: { option: Pick
         {total && <Typography.Text type="secondary" className="ss-board-total">{total}</Typography.Text>}
       </header>
       <div className="ss-board-cards">
-        {records.length === 0 ? <div className="ss-board-empty">Nothing here</div> : records.map((r) => <CardItem key={r.id} record={r} def={def} fields={fields} canEdit={canEdit} />)}
+        {records.length === 0 ? <div className="ss-board-empty">No records</div> : records.map((r) => <CardItem key={r.id} record={r} def={def} fields={fields} canEdit={canEdit} />)}
       </div>
     </section>
   );
@@ -59,14 +59,14 @@ export function BoardView({ def, params, boardField }: { def: ObjectDef; params:
       await save.mutateAsync({ id: record.id, values: { [boardField]: target } });
       message.success(`Moved to ${options.find((o) => o.value === target)?.label ?? target}`);
     } catch (error) {
-      message.error(error instanceof Error ? error.message : 'Could not move the card.');
+      message.error(error instanceof Error ? error.message : 'Could not move record.');
     }
   };
 
   if (isLoading) return <div className="ss-center-block"><Spin /></div>;
-  if (!data?.records.length) return <Empty description="Nothing matches this view" />;
+  if (!data?.records.length) return <Empty description="No records" />;
   const none = data.records.filter((r) => !options.some((o) => o.value === r[boardField]));
-  const columns = none.length ? [{ value: '__none', label: 'Not set' } as PicklistOption, ...options] : options;
+  const columns = none.length ? [{ value: '__none', label: 'None' } as PicklistOption, ...options] : options;
   return (
     <DndContext sensors={sensors} onDragEnd={(e) => void onDragEnd(e)}>
       {data.total > data.records.length && <Typography.Paragraph type="secondary">Showing the first {data.records.length} of {data.total}. Add filters to narrow the board.</Typography.Paragraph>}

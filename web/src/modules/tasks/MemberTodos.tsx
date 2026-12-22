@@ -45,10 +45,10 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
         {can('task.create') && (
           <div className="tk-inline-add tk-inline-add-boxed">
             <PlusOutlined aria-hidden />
-            <Input variant="borderless" placeholder={`Add a task for ${memberName} (for example: call back tomorrow !high)`} value={text} onChange={(e) => setText(e.target.value)} onPressEnter={() => void add()} aria-label={`Add a task for ${memberName}`} />
+            <Input variant="borderless" placeholder="Add task" value={text} onChange={(e) => setText(e.target.value)} onPressEnter={() => void add()} aria-label={`Add task for ${memberName}`} />
           </div>
         )}
-        {list.isPending ? <Skeleton active /> : rows.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No open tasks for this member." /> : (
+        {list.isPending ? <Skeleton active /> : rows.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No open tasks" /> : (
           <div className="tk-list">{rows.map((t) => <TaskRowView key={t.id} task={t} today={today} open={taskId === t.id} onOpen={setTaskId} actions={actions} showAssignee />)}</div>
         )}
       </Drawer>

@@ -22,8 +22,8 @@ function MyTasks() {
   const today = agencyToday();
   if (!allowed) return null;
   return (
-    <Card title="My next tasks" size="small" extra={<Link to="/o/task">All tasks <ArrowRightOutlined /></Link>} className="ss-home-card">
-      {tasks.isLoading ? <Skeleton active /> : !tasks.data?.records.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing waiting on you" /> : (
+    <Card title="My tasks" size="small" extra={<Link to="/o/task">All tasks <ArrowRightOutlined /></Link>} className="ss-home-card">
+      {tasks.isLoading ? <Skeleton active /> : !tasks.data?.records.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks" /> : (
         <List
           size="small" dataSource={tasks.data.records}
           renderItem={(task) => (
@@ -59,14 +59,14 @@ export function HomePage() {
           <Typography.Title level={3} className="ss-page-title">{greeting}, {meta.user.name.split(' ')[0]}</Typography.Title>
           <Typography.Text type="secondary">{dayjs(agencyToday()).format('dddd, MMMM D, YYYY')} · {workHome ? 'My Work' : supervisorHome ? 'Supervisor dashboard' : `${meta.agency.name}${dashboard ? ` · ${dashboard.name}` : ''}`}</Typography.Text>
         </div>
-        {canReports && !workHome && !supervisorHome && <Link to="/reports?view=dashboards"><Button icon={<DashboardOutlined />}>Choose another dashboard</Button></Link>}
+        {canReports && !workHome && !supervisorHome && <Link to="/reports?view=dashboards"><Button icon={<DashboardOutlined />}>Dashboards</Button></Link>}
       </header>
       {workHome ? <MyWork /> : supervisorHome ? <SupervisorHome /> : (<>
       {canReports && home.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
-      {canReports && home.error && <Alert className="ss-gap-bottom" type="warning" showIcon title="Your dashboard could not be loaded" description={(home.error as Error).message} />}
+      {canReports && home.error && <Alert className="ss-gap-bottom" type="warning" showIcon title="Dashboard could not be loaded" description={(home.error as Error).message} />}
       {dashboard && <DashboardView dashboard={dashboard} embedded onChanged={() => void home.refetch()} />}
       {(!dashboard || !hasTasksWidget) && !home.isLoading && <div className={dashboard ? 'ss-gap-top' : undefined}><MyTasks /></div>}
-      {canReports && !home.isLoading && !home.error && !dashboard && <Empty className="ss-dash-empty" description="No home dashboard is set for your role yet."><Link to="/reports?view=dashboards"><Button type="primary">Choose a dashboard</Button></Link></Empty>}
+      {canReports && !home.isLoading && !home.error && !dashboard && <Empty className="ss-dash-empty" description="No home dashboard"><Link to="/reports?view=dashboards"><Button type="primary">Select dashboard</Button></Link></Empty>}
       </>)}
     </div>
   );

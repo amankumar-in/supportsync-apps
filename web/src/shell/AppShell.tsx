@@ -49,7 +49,7 @@ function GlobalSearch({ short }: { short: boolean }) {
       notFoundContent={term.length >= 2 ? (isFetching ? <Spin size="small" /> : 'No matches') : null}
       popupMatchSelectWidth={420}
     >
-      <Input ref={ref as never} prefix={<SearchOutlined />} placeholder={short ? 'Search' : 'Search members, referrals, organizations…'} allowClear aria-label="Search everything" suffix={short ? undefined : <kbd className="ss-kbd">/</kbd>} />
+      <Input ref={ref as never} prefix={<SearchOutlined />} placeholder={short ? 'Search' : 'Search'} allowClear aria-label="Search" suffix={short ? undefined : <kbd className="ss-kbd">/</kbd>} />
     </AutoComplete>
   );
 }
@@ -66,7 +66,7 @@ function Notifications() {
   };
   const content = (
     <div className="ss-notifications">
-      {!data?.items.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="You are all caught up" /> : (
+      {!data?.items.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No notifications" /> : (
         <List
           size="small" dataSource={data.items}
           renderItem={(item) => (
@@ -116,7 +116,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const find = quickFind.trim().toLowerCase();
   const adminMenu = (
     <>
-      <div className="ss-nav-find"><Input size="small" allowClear prefix={<SearchOutlined />} placeholder="Quick find" value={quickFind} onChange={(e) => setQuickFind(e.target.value)} aria-label="Find an admin page" /></div>
+      <div className="ss-nav-find"><Input size="small" allowClear prefix={<SearchOutlined />} placeholder="Search admin" value={quickFind} onChange={(e) => setQuickFind(e.target.value)} aria-label="Search admin" /></div>
       <Menu
         mode="inline" theme="dark" className="ss-nav-menu"
         selectedKeys={[where.page?.key ?? (location.pathname === '/admin' ? 'admin-home' : '')]}
@@ -197,7 +197,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <span className="ss-toolbar-spacer" />
           {quickCreate.length > 0 && (
             <Dropdown trigger={['click']} menu={{ items: quickCreate }}>
-              <Button type="primary" icon={<PlusOutlined />} aria-label="Create new">{!mobile && 'New'}</Button>
+              <Button type="primary" icon={<PlusOutlined />} aria-label="New">{!mobile && 'New'}</Button>
             </Dropdown>
           )}
           <Notifications />
@@ -209,8 +209,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
               items: [
                 { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span><span>{meta.role.name}</span></div> },
                 { type: 'divider' },
-                { key: 'appearance', icon: <BulbOutlined />, label: 'Appearance', children: (['light', 'dark', 'system'] as const).map((value) => ({ key: `a-${value}`, label: value === 'light' ? 'Light' : value === 'dark' ? 'Dark' : 'Match my device', icon: appearance === value ? <CheckOutlined /> : <span className="ss-icon-gap" />, onClick: () => setAppearance(value) })) },
-                { key: 'density', icon: <MenuOutlined />, label: 'Spacing', children: [{ key: 'd-comfortable', label: 'Comfortable', icon: !compact ? <CheckOutlined /> : <span className="ss-icon-gap" />, onClick: () => setCompact(false) }, { key: 'd-compact', label: 'Compact', icon: compact ? <CheckOutlined /> : <span className="ss-icon-gap" />, onClick: () => setCompact(true) }] },
+                { key: 'appearance', icon: <BulbOutlined />, label: 'Appearance', children: (['light', 'dark', 'system'] as const).map((value) => ({ key: `a-${value}`, label: value === 'light' ? 'Light' : value === 'dark' ? 'Dark' : 'System', icon: appearance === value ? <CheckOutlined /> : <span className="ss-icon-gap" />, onClick: () => setAppearance(value) })) },
+                { key: 'density', icon: <MenuOutlined />, label: 'Density', children: [{ key: 'd-comfortable', label: 'Comfortable', icon: !compact ? <CheckOutlined /> : <span className="ss-icon-gap" />, onClick: () => setCompact(false) }, { key: 'd-compact', label: 'Compact', icon: compact ? <CheckOutlined /> : <span className="ss-icon-gap" />, onClick: () => setCompact(true) }] },
                 ...(meta.agencies.length > 1 ? [{ key: 'agency', icon: <SwapOutlined />, label: 'Switch agency', children: meta.agencies.map((a) => ({ key: `ag-${a.id}`, label: a.name, icon: a.id === meta.agency.id ? <CheckOutlined /> : <span className="ss-icon-gap" />, onClick: () => switchAgency(a.id) })) }] : []),
                 { key: 'profile', icon: <UserOutlined />, label: <Link to="/settings/profile">Profile</Link> },
                 { key: 'settings', icon: <SettingOutlined />, label: <Link to="/settings/profile">Settings</Link> },
@@ -220,7 +220,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
               ],
             }}
           >
-            <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label="Your account"><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Button></Tooltip>
+            <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label="Account"><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Button></Tooltip>
           </Dropdown>
         </Layout.Header>
         <Layout.Content id="ss-main" className="ss-content" tabIndex={-1}>
@@ -232,7 +232,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
               {moduleRoutes().map((route) => <Route key={route.path} path={route.path} element={<route.element />} />)}
               <Route path="o/:object" element={<ObjectRoute />} />
               <Route path="o/:object/:id" element={<RecordPage />} />
-              <Route path="*" element={<Result status="404" title="Page not found" subTitle="The page may have moved, or the address may be wrong." extra={<Link to="/"><Button type="primary">Go home</Button></Link>} />} />
+              <Route path="*" element={<Result status="404" title="Page not found" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />} />
             </Routes>
           </Suspense>
           </AppearanceContext.Provider>

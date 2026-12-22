@@ -31,7 +31,7 @@ export function useTaskActions(onOpen: (id: string) => void) {
       await api(`/api/o/task/${task.id}`, { method: 'PATCH', json: { status: reopening ? 'open' : 'done' } });
       refresh();
       if (reopening) void message.success('Reopened');
-      else undoable(task.recurrence ? `Completed. It repeats (${describeRepeat(task.recurrence).toLowerCase()}), so the next one was added.` : 'Completed', () => void patch(task, { status: task.status }, 'Reopened'));
+      else undoable(task.recurrence ? `Completed. Next task added (${describeRepeat(task.recurrence).toLowerCase()}).` : 'Completed', () => void patch(task, { status: task.status }, 'Reopened'));
     } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
   };
   const restore = async (ids: string[]) => {
@@ -58,7 +58,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
     <div className={`tk-row tk-row-my${done ? ' is-done' : ''}${open ? ' is-open' : ''}`} {...draggableProps}>
       {leading}
       {canComplete ? (
-        <Tooltip title={task.source === 'workflow' && !done ? 'Complete the workflow step' : done ? 'Reopen' : 'Mark complete'}>
+        <Tooltip title={task.source === 'workflow' && !done ? 'Complete workflow step' : done ? 'Reopen' : 'Mark complete'}>
           <button type="button" className={`tk-check${done ? ' is-on' : ''}`} aria-label={done ? `Reopen ${task.subject}` : `Complete ${task.subject}`} aria-pressed={done} onClick={() => void actions.complete(task)}>{done && <CheckOutlined />}</button>
         </Tooltip>
       ) : <span className="tk-check-gap" aria-hidden />}
@@ -68,7 +68,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
           {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag">{category.label}</Tag>}
           {from && <span>{from}</span>}
           {task.recurrence && <Tooltip title={describeRepeat(task.recurrence)}><RetweetOutlined aria-label={describeRepeat(task.recurrence)} /></Tooltip>}
-          {showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Nobody yet'}</span> : task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
+          {showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
           {task.due_time && <span>{dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}</span>}
           {(task.checklist as Array<{ done?: boolean }> | null)?.length ? <span>{(task.checklist as Array<{ done?: boolean }>).filter((c) => c.done).length}/{(task.checklist as unknown[]).length} checked</span> : null}
           {(task.labels ?? []).map((l) => <span key={l} className="tk-label">#{l}</span>)}
@@ -77,9 +77,9 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
       <span className="tk-priority-cell">{priority && <Tag color={priority.color} className="tk-priority">{priority.label}</Tag>}</span>
       {/* No clear button on the row: one stray click must not wipe a deadline. A date is removed in the task's panel. */}
       <DatePicker
-        size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format="MMM D" placeholder="No date" allowClear={false}
+        size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format="MMM D" placeholder="No due date" allowClear={false}
         value={task.due_date ? dayjs(task.due_date) : null}
-        onChange={(d) => { if (!d) return; const before = task.due_date; void actions.patch(task, { due_date: d.format('YYYY-MM-DD') }).then(() => actions.undoable(`Due ${d.format('ddd, MMM D')}`, () => void actions.patch(task, { due_date: before }, 'Date put back'))); }}
+        onChange={(d) => { if (!d) return; const before = task.due_date; void actions.patch(task, { due_date: d.format('YYYY-MM-DD') }).then(() => actions.undoable(`Due ${d.format('ddd, MMM D')}`, () => void actions.patch(task, { due_date: before }, 'Date restored'))); }}
         aria-label={`Due date for ${task.subject}`}
       />
       {trailing}

@@ -49,31 +49,31 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
         assignee_id: v.queue_id ? (v.assignee_id ?? null) : (v.assignee_id ?? meta.user.id), queue_id: v.queue_id ?? null, member_id: v.member_id ?? null,
         description: v.description || null, checklist: form.getFieldValue('_checklist') ?? null,
       } });
-      void message.success(v.queue_id && !v.assignee_id ? 'Added to the queue' : !v.assignee_id || v.assignee_id === meta.user.id ? 'Added to your Recently assigned' : `Given to ${people.find((p) => p.value === v.assignee_id)?.label ?? 'them'}`);
+      void message.success(v.queue_id && !v.assignee_id ? 'Added to queue' : !v.assignee_id || v.assignee_id === meta.user.id ? 'Task added' : `Assigned to ${people.find((p) => p.value === v.assignee_id)?.label ?? 'user'}`);
       form.resetFields(); onCreated(created.id); onClose();
-    } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not add the task.'); } finally { setBusy(false); }
+    } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not add task.'); } finally { setBusy(false); }
   };
   return (
     <Modal open={open} title="New task" okText="Add task" confirmLoading={busy} onOk={() => void submit()} onCancel={onClose} destroyOnHidden width={560}>
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ priority: 'normal', status: 'open', member_id: memberId ?? undefined, queue_id: queueId ?? undefined, due: due ? dayjs(due) : undefined }}>
         {(templates.data?.records.length ?? 0) > 0 && (
-          <Form.Item label="Start from a template" name="_template"><Select allowClear placeholder="No template" onChange={(v) => applyTemplate(v)} options={(templates.data?.records ?? []).map((r) => ({ value: String(r.id), label: String(r.name) }))} /></Form.Item>
+          <Form.Item label="Template" name="_template"><Select allowClear placeholder="None" onChange={(v) => applyTemplate(v)} options={(templates.data?.records ?? []).map((r) => ({ value: String(r.id), label: String(r.name) }))} /></Form.Item>
         )}
-        <Form.Item label="Task" name="subject" rules={[{ required: true, whitespace: true, message: 'Say what needs doing.' }]} extra={subjects.length ? 'Type, or pick one of the agency’s standard subjects.' : undefined}>
-          <AutoComplete autoFocus options={subjects} filterOption={(input, o) => String(o?.value ?? '').toLowerCase().includes(input.toLowerCase())} placeholder="What needs doing" />
+        <Form.Item label="Subject" name="subject" rules={[{ required: true, whitespace: true, message: 'Subject is required.' }]}>
+          <AutoComplete autoFocus options={subjects} filterOption={(input, o) => String(o?.value ?? '').toLowerCase().includes(input.toLowerCase())} placeholder="Task" />
         </Form.Item>
         <div className="tk-create-grid">
           <Form.Item label="Category" name="type"><Select allowClear placeholder="To-do" options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
           <Form.Item label="Status" name="status"><Select options={statusOptions} /></Form.Item>
           <Form.Item label="Priority" name="priority"><Select options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
           <Form.Item label="Due" name="due"><DatePicker format="ddd, MMM D, YYYY" className="tk-create-date" /></Form.Item>
-          <Form.Item label="Team queue" name="queue_id" extra={queue ? 'It waits in the queue until someone takes it.' : undefined}><Select allowClear placeholder="No queue" options={(queues.data?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
-          <Form.Item label="Assigned to" name="assignee_id" extra={queue ? 'Leave empty to keep it in the queue.' : 'Leave empty to take it yourself.'}><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder={queue ? 'Nobody yet' : 'Me'} options={people} /></Form.Item>
+          <Form.Item label="Team queue" name="queue_id" ><Select allowClear placeholder="None" options={(queues.data?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
+          <Form.Item label="Assigned to" name="assignee_id" ><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder={queue ? 'Unassigned' : 'Me'} options={people} /></Form.Item>
         </div>
-        <Form.Item label="Member" name="member_id" required={memberRequired} rules={memberRequired ? [{ required: true, message: 'Tasks in this category must be linked to a member.' }] : undefined}>
-          <RecordSelect object="member" placeholder="Name or record number" />
+        <Form.Item label="Member" name="member_id" required={memberRequired} rules={memberRequired ? [{ required: true, message: 'Member is required for this category.' }] : undefined}>
+          <RecordSelect object="member" placeholder="Search members" />
         </Form.Item>
-        <Form.Item label="Details" name="description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={5000} /></Form.Item>
+        <Form.Item label="Description" name="description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={5000} /></Form.Item>
         <Form.Item name="_checklist" hidden><Input /></Form.Item>
       </Form>
     </Modal>

@@ -13,7 +13,7 @@ interface Props {
   object: string;
   open: boolean;
   onClose: () => void;
-  /** Existing record to change. Leave out to create. */
+  /** Existing record to edit. Leave out to create. */
   record?: RecordRow | null;
   /** Values filled in for a new record (for example the member when adding from a member's page). */
   defaults?: Record<string, unknown>;
@@ -68,7 +68,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
 
   const close = () => {
     if (!dirty) return onClose();
-    modal.confirm({ title: 'Leave without saving?', content: 'What you typed will be lost.', okText: 'Leave', cancelText: 'Keep editing', onOk: onClose });
+    modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose });
   };
 
   const submit = async () => {
@@ -133,7 +133,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
             tooltip={field.help}
             valuePropName={field.type === 'boolean' ? 'value' : 'value'}
             rules={field.required ? [{ required: true, message: `${field.label} is required.` }] : undefined}
-            extra={record?._masked?.includes(field.key) ? 'Hidden from your role. Leave empty to keep the current value.' : undefined}
+            extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : undefined}
           >
             <FieldInput field={field} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
           </Form.Item>
@@ -155,8 +155,8 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
     >
       {dupEnabled && duplicates.data?.candidates.length ? (
         <Alert
-          type="warning" showIcon className="ss-gap-bottom" title={`This may already exist as ${duplicates.data.candidates.length === 1 ? 'another record' : `${duplicates.data.candidates.length} other records`}`}
-          description={<Space orientation="vertical" size={2}>{duplicates.data.candidates.slice(0, 4).map((c) => <span key={c.id}><Link to={`/o/${object}/${c.id}`} target="_blank">{c.name}</Link> <Typography.Text type="secondary">({c.reasons.join(', ')})</Typography.Text></span>)}<Typography.Text type="secondary">Open the existing record instead, or keep going if this is someone different.</Typography.Text></Space>}
+          type="warning" showIcon className="ss-gap-bottom" title={`Possible duplicate: ${duplicates.data.candidates.length === 1 ? '1 matching record' : `${duplicates.data.candidates.length} matching records`}`}
+          description={<Space orientation="vertical" size={2}>{duplicates.data.candidates.slice(0, 4).map((c) => <span key={c.id}><Link to={`/o/${object}/${c.id}`} target="_blank">{c.name}</Link> <Typography.Text type="secondary">({c.reasons.join(', ')})</Typography.Text></span>)}</Space>}
         />
       ) : null}
       <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} scrollToFirstError onFinish={() => void submit()}

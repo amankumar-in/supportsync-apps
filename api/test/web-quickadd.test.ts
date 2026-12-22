@@ -22,7 +22,7 @@ describe('quick add', () => {
     expect(p('Wrap up eod')).toMatchObject({ subject: 'Wrap up', due: today });
     expect(p('Ask @casey about housing #housing')).toMatchObject({ subject: 'Ask about housing', assigneeId: 'u1', labels: ['housing'] });
     expect(p('Ask @ana lee to call')).toMatchObject({ subject: 'Ask to call', assigneeId: 'u3' });
-    expect(p('Ask @ana to call').warnings[0]).toMatch(/More than one person/);
+    expect(p('Ask @ana to call').warnings[0]).toMatch(/More than one user matches/);
     expect(p('Weekly check-in every monday')).toMatchObject({ subject: 'Weekly check-in', recurrence: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO', due: '2027-03-01' });
     expect(p('Med review every 2 weeks')).toMatchObject({ subject: 'Med review', recurrence: 'FREQ=WEEKLY;INTERVAL=2' });
     expect(p('Review by 3/14')).toMatchObject({ subject: 'Review', due: '2027-03-14' });

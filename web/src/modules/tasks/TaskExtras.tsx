@@ -23,7 +23,7 @@ export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; 
     queryFn: () => api<{ today: string; from: string; to: string; capacity: number; byDay: Array<{ user_id: string; days: Record<string, { tasks: number; minutes: number }>; overdue: number; undated: number }> }>(`/api/tasks/workload?days=7${from ? `&from=${from}` : ''}`),
   });
   if (isPending) return <Skeleton active />;
-  if (error || !data) return <Alert type="error" showIcon title="Workload could not be loaded." action={<Button size="small" onClick={() => void refetch()}>Try again</Button>} />;
+  if (error || !data) return <Alert type="error" showIcon title="Workload could not be loaded." action={<Button size="small" onClick={() => void refetch()}>Retry</Button>} />;
   const start = dayjs(data.from);
   const days = Array.from({ length: 7 }, (_, i) => start.add(i, 'day'));
   const rows = [...data.byDay].sort((a, b) => b.overdue - a.overdue || personName(a.user_id).localeCompare(personName(b.user_id)));
@@ -35,13 +35,13 @@ export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; 
         <Button onClick={() => setFrom(null)}>This week</Button>
         <Button icon={<RightOutlined />} aria-label="Next week" onClick={() => setFrom(start.add(7, 'day').format('YYYY-MM-DD'))} />
         <Typography.Text strong>{start.format('MMM D')} – {start.add(6, 'day').format('MMM D, YYYY')}</Typography.Text>
-        <Typography.Text type="secondary">Capacity {data.capacity} tasks a day (To Do setup)</Typography.Text>
+        <Typography.Text type="secondary">Capacity: {data.capacity} tasks per day</Typography.Text>
       </div>
       <div className="tk-wl-grid" role="table" aria-label="Workload by person and day">
         <div className="tk-wl-row tk-wl-header" role="row">
           <span role="columnheader">Person</span><span role="columnheader">Overdue</span>
           {days.map((d) => <span key={d.toString()} role="columnheader" className={d.format('YYYY-MM-DD') === data.today ? 'is-today' : undefined}>{d.format('ddd D')}</span>)}
-          <span role="columnheader">No date</span>
+          <span role="columnheader">No due date</span>
         </div>
         {rows.map((r) => (
           <div key={r.user_id} className="tk-wl-row" role="row">
@@ -72,7 +72,7 @@ export function Deleted({ onRestore }: { onRestore: (id: string) => void }) {
   const { personName, meta } = useMeta();
   const { data, isPending } = useQuery({ queryKey: ['tasks', 'deleted'], queryFn: () => api<{ tasks: Array<{ id: string; subject: string; deleted_at: string; deleted_by: string | null }> }>('/api/tasks/deleted') });
   if (isPending) return <Skeleton active />;
-  if (!data?.tasks.length) return <Empty description="No tasks deleted in the last 30 days." />;
+  if (!data?.tasks.length) return <Empty description="No deleted tasks" />;
   const when = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: meta.agency.timezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
   return (
     <div className="tk-list">
@@ -88,8 +88,8 @@ export function MemberFilter({ value, onChange }: { value: string | null; onChan
   const { data, isFetching } = useQuery({ queryKey: ['lookup', 'member', term], queryFn: () => api<{ options: Array<{ id: string; name: string; subtitle?: string | null }> }>(`/api/o/member/lookup?q=${encodeURIComponent(term)}&limit=20`), enabled: term.length >= 2 || Boolean(value), staleTime: 30_000 });
   return (
     <Select
-      allowClear showSearch={{ filterOption: false, onSearch: setTerm }} placeholder="Any member" value={value ?? undefined} onChange={(v) => onChange(v ?? null)} loading={isFetching} className="tk-filter tk-member" aria-label="Member"
-      options={(data?.options ?? []).map((o) => ({ value: o.id, label: o.subtitle ? `${o.name} · ${o.subtitle}` : o.name }))} notFoundContent={term.length < 2 ? 'Type a name' : 'No matches'}
+      allowClear showSearch={{ filterOption: false, onSearch: setTerm }} placeholder="Member" value={value ?? undefined} onChange={(v) => onChange(v ?? null)} loading={isFetching} className="tk-filter tk-member" aria-label="Member"
+      options={(data?.options ?? []).map((o) => ({ value: o.id, label: o.subtitle ? `${o.name} · ${o.subtitle}` : o.name }))} notFoundContent={term.length < 2 ? 'Search members' : 'No matches'}
     />
   );
 }

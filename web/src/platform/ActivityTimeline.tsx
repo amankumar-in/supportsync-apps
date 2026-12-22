@@ -11,12 +11,12 @@ import { DateInput } from './FieldInput';
 
 interface Entry { id: string; type: string; subject: string | null; body: string | null; pinned: boolean; occurred_at: string; user_id: string | null; user_name: string | null; meta: Record<string, unknown> }
 
-const TYPES: Array<{ value: string; label: string; icon: ReactNode; verb: string }> = [
+const TYPES: Array<{ value: string; label: string; icon: ReactNode; verb: string; log?: string }> = [
   { value: 'note', label: 'Note', icon: <CommentOutlined />, verb: 'wrote a note' },
-  { value: 'call', label: 'Call', icon: <PhoneOutlined />, verb: 'logged a call' },
-  { value: 'email', label: 'Email', icon: <MailOutlined />, verb: 'logged an email' },
-  { value: 'sms', label: 'Text', icon: <MessageOutlined />, verb: 'logged a text message' },
-  { value: 'meeting', label: 'Meeting', icon: <TeamOutlined />, verb: 'logged a meeting' },
+  { value: 'call', label: 'Call', icon: <PhoneOutlined />, verb: 'logged a call', log: 'Log a call' },
+  { value: 'email', label: 'Email', icon: <MailOutlined />, verb: 'logged an email', log: 'Log an email' },
+  { value: 'sms', label: 'Text', icon: <MessageOutlined />, verb: 'logged a text message', log: 'Log a text' },
+  { value: 'meeting', label: 'Meeting', icon: <TeamOutlined />, verb: 'logged a meeting', log: 'Log a meeting' },
 ];
 
 /** One icon per kind of related record, so the list can be scanned. */
@@ -56,15 +56,14 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
           <Segmented size="small" value={type} onChange={(value) => setType(String(value))} options={TYPES.map((t) => ({ value: t.value, label: t.label, icon: t.icon }))} />
           {type !== 'note' && contactLog && (
             <div className="ss-activity-contact">
-              <Typography.Text type="secondary">A {TYPES.find((t) => t.value === type)?.label.toLowerCase()} with a member is logged as a contact attempt, with what happened and when to try again.</Typography.Text>
-              <Button type="primary" icon={TYPES.find((t) => t.value === type)?.icon} onClick={() => setContact(METHOD[type] ?? 'phone')}>Log this {TYPES.find((t) => t.value === type)?.label.toLowerCase()}</Button>
+              <Button type="primary" icon={TYPES.find((t) => t.value === type)?.icon} onClick={() => setContact(METHOD[type] ?? 'phone')}>{TYPES.find((t) => t.value === type)?.log}</Button>
             </div>
           )}
-          {type !== 'note' && !contactLog && <Form.Item name="subject" className="ss-tight"><Input placeholder={type === 'call' ? 'Who you spoke with and the result' : 'Subject'} maxLength={300} /></Form.Item>}
+          {type !== 'note' && !contactLog && <Form.Item name="subject" className="ss-tight"><Input placeholder="Subject" maxLength={300} /></Form.Item>}
           {(type === 'note' || !contactLog) && (
             <>
-              <Form.Item name="body" className="ss-tight" rules={type === 'note' ? [{ required: true, message: 'Write something first.' }] : undefined}>
-                <Input.TextArea autoSize={{ minRows: 2, maxRows: 10 }} placeholder={type === 'note' ? 'Write a note…' : 'Details'} maxLength={50000} />
+              <Form.Item name="body" className="ss-tight" rules={type === 'note' ? [{ required: true, message: 'Note is required.' }] : undefined}>
+                <Input.TextArea autoSize={{ minRows: 2, maxRows: 10 }} placeholder={type === 'note' ? 'Note' : 'Details'} maxLength={50000} />
               </Form.Item>
               <div className="ss-activity-composer-foot">
                 {type !== 'note' ? <Form.Item name="occurredAt" className="ss-tight ss-activity-when"><DateInput showTime /></Form.Item> : <span />}
@@ -101,7 +100,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
                 {Boolean(entry.meta?.attempt) && (
                   <div className="ss-activity-subject">
                     <Tag color={option('outreach_outcome', entry.meta.outcome)?.color ?? 'default'} variant="filled">{option('outreach_outcome', entry.meta.outcome)?.label ?? String(entry.meta.outcome)}</Tag>
-                    <Typography.Text type="secondary">{option('outreach_method', entry.meta.method)?.label ?? String(entry.meta.method)}{entry.meta.minutes ? ` · ${String(entry.meta.minutes)} min` : ''}{entry.meta.contact_used ? ` · ${String(entry.meta.contact_used)}` : ''}{entry.meta.next_attempt_on ? ` · try again ${formatDate(entry.meta.next_attempt_on)}` : ''}</Typography.Text>
+                    <Typography.Text type="secondary">{option('outreach_method', entry.meta.method)?.label ?? String(entry.meta.method)}{entry.meta.minutes ? ` · ${String(entry.meta.minutes)} min` : ''}{entry.meta.contact_used ? ` · ${String(entry.meta.contact_used)}` : ''}{entry.meta.next_attempt_on ? ` · next attempt ${formatDate(entry.meta.next_attempt_on)}` : ''}</Typography.Text>
                   </div>
                 )}
                 {entry.subject && <div className="ss-activity-subject">{entry.subject}</div>}

@@ -46,7 +46,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   });
   const options = [...(query.data?.options ?? [])];
   if (value && picked?.id === value && !options.some((o) => o.id === value)) options.unshift(picked);
-  if (value && !options.some((o) => o.id === value)) options.unshift({ id: value, name: initialLabel ?? 'Selected record' });
+  if (value && !options.some((o) => o.id === value)) options.unshift({ id: value, name: initialLabel ?? 'Record' });
   return (
     <Select
       id={id}
@@ -77,7 +77,7 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles }: In
       showSearch={{ optionFilterProp: 'label' }}
       allowClear
       className="ss-full"
-      placeholder="Choose a person"
+      placeholder="Select user"
       value={value ?? undefined}
       onChange={(next) => onChange?.(next ?? null)}
       options={people.map((p) => ({ value: p.id, label: p.id === meta.user.id ? `${p.name} (me)` : p.name }))}
@@ -97,7 +97,7 @@ export function PicklistInput({ value, onChange, id, disabled, picklist, multipl
       showSearch={{ optionFilterProp: 'label' }}
       allowClear
       className="ss-full"
-      placeholder={multiple ? 'Choose one or more' : 'Choose'}
+      placeholder={multiple ? 'Select' : 'Select'}
       value={value ?? undefined}
       onChange={(next) => onChange?.(next ?? null)}
       options={options.map((o) => ({ value: o.value, label: o.label }))}
@@ -135,7 +135,7 @@ export function FieldInput({ field, initialLabel, ...props }: InputProps & { fie
     case 'boolean': return field.default === undefined ? <AnswerInput {...(props as InputProps<boolean>)} /> : <BooleanInput {...(props as InputProps<boolean>)} />;
     case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} />;
     case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} multiple />;
-    case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Type and press Enter" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
+    case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
     case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} initialLabel={initialLabel} />;
     case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} />;
     case 'email': return <Input {...(p as object)} type="email" inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
