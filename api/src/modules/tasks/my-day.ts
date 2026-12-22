@@ -42,13 +42,13 @@ export async function myDay(ctx: Ctx, date?: string | null) {
   let tasks: Array<Record<string, unknown>> = [];
   if (ctx.can('task.view')) {
     const rows = await query<Record<string, unknown>>(
-      `select t.id, t.number, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.status, t.member_id, t.source_key
+      `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.status, t.member_id, t.source_key
          from o_task t where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status in ('open', 'in_progress', 'waiting') and t.due_date is not null and t.due_date <= $3
         order by t.due_date asc, t.due_time asc nulls last, t.created_at asc limit 200`, [ctx.agency.id, me, day]);
     const memberIds = [...new Set(rows.map((r) => r.member_id).filter(Boolean))] as string[];
     const seen = memberIds.length && ctx.can('member.view') ? await visibleIds(ctx, 'member', memberIds) : new Set<string>();
     const names = seen.size ? await query<{ id: string; name: string }>(`select id, coalesce(preferred_name, first_name) || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];
-    tasks = rows.map((r) => ({ kind: 'task', id: r.id, number: r.number, subject: r.subject, due_date: r.due_date, due_time: r.due_time ?? null, priority: r.priority, status: r.status, overdue: String(r.due_date) < day,
+    tasks = rows.map((r) => ({ kind: 'task', id: r.id, subject: r.subject, due_date: r.due_date, due_time: r.due_time ?? null, priority: r.priority, status: r.status, overdue: String(r.due_date) < day,
       member: r.member_id && seen.has(String(r.member_id)) ? { id: r.member_id, name: names.find((n) => n.id === r.member_id)?.name ?? '' } : null }));
   }
   return { date: day, time_zone: tz, appointments, tasks, counts: { appointments: appointments.length, video_visits: appointments.filter((a) => a.kind === 'video_visit').length, tasks_due: tasks.filter((t) => !t.overdue).length, tasks_overdue: tasks.filter((t) => t.overdue).length } };

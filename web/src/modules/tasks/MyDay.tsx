@@ -11,7 +11,7 @@ import { agencyToday, formatClock, formatDate, formatTime } from '../../lib/form
 import { openVisitFor } from '../visits/api';
 
 interface Appointment { kind: 'appointment' | 'video_visit' | 'event'; id: string; event_id: string; title: string; start: string; end: string; all_day: boolean; status: string; member: { id: string; name: string } | null; visit: { id: string | null; status: string; outcome: string | null; waiting: number; note_id: string | null } | null; note_id: string | null }
-interface DayTask { kind: 'task'; id: string; number: string; subject: string; due_date: string; due_time: string | null; priority: string | null; status: string; overdue: boolean; member: { id: string; name: string } | null }
+interface DayTask { kind: 'task'; id: string; subject: string; due_date: string; due_time: string | null; priority: string | null; status: string; overdue: boolean; member: { id: string; name: string } | null }
 interface Day { date: string; appointments: Appointment[]; tasks: DayTask[]; counts: { appointments: number; video_visits: number; tasks_due: number; tasks_overdue: number } }
 
 export const useMyDay = (date?: string | null) => useQuery({ queryKey: ['my-day', date ?? 'today'], queryFn: () => api<Day>(`/api/my-day${date ? `?date=${date}` : ''}`), refetchInterval: 60_000 });

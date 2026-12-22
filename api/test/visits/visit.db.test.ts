@@ -371,6 +371,30 @@ describe.skipIf(!url)('video visits', () => {
     host.close(); member.close(); late.close();
   });
 
+  it('My day lists the person’s appointments, video visits and tasks for the day, and nobody else’s', async () => {
+    const { myDay } = await import('../../src/modules/tasks/my-day.js');
+    setNow('2027-04-12T15:00:00Z');
+    await engine.createRecord(ana, 'task', { subject: 'ZZTEST call the pharmacy', due_date: '2027-04-12', due_time: '14:00', assignee_id: ana.user.id, member_id: memberId });
+    await engine.createRecord(ana, 'task', { subject: 'ZZTEST overdue form', due_date: '2027-04-09', assignee_id: ana.user.id });
+    await engine.createRecord(ana, 'task', { subject: 'ZZTEST later this week', due_date: '2027-04-15', assignee_id: ana.user.id });
+    await engine.createRecord(ben, 'task', { subject: 'ZZTEST Ben’s task', due_date: '2027-04-12', assignee_id: ben.user.id });
+    const day = await myDay(ana, '2027-04-12');
+    // The video visit booked for 10:05 that morning, with its visit and note.
+    const visit = day.appointments.find((a) => a.kind === 'video_visit')!;
+    expect(visit).toMatchObject({ title: 'Check-in', member: { id: memberId }, visit: { outcome: 'completed' } });
+    expect(visit.note_id).toBeTruthy();
+    // Overdue first, then today's; a task due later in the week is not on the day. (An earlier test left Ana one more overdue task.)
+    expect(day.tasks.filter((t) => String(t.subject).startsWith('ZZTEST')).map((t) => [t.subject, t.overdue])).toEqual([['ZZTEST overdue form', true], ['ZZTEST call the pharmacy', false]]);
+    expect(day.counts).toMatchObject({ video_visits: 1, tasks_due: 1 });
+    expect(day.counts.tasks_overdue).toBe(day.tasks.filter((t) => t.overdue).length);
+    // Ben sees his own task and none of Ana's appointments.
+    const bens = await myDay(ben, '2027-04-12');
+    expect(bens.tasks.map((t) => t.subject)).toEqual(['ZZTEST Ben’s task']);
+    expect(bens.appointments).toHaveLength(0);
+    // With no date it is today in the agency's time zone.
+    expect((await myDay(ana)).date).toBe('2027-04-12');
+  });
+
   it('sends the link only when the member’s contact rules allow it', async () => {
     setNow('2027-03-08T17:00:00Z');
     const eventId = await video(ana, '2027-03-08T17:12:00Z');
