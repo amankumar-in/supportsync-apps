@@ -1,6 +1,7 @@
 // The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
+import { portalBilling, portalPay, portalStatement } from '../modules/billing/portal-billing.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { env } from '../env.js';
@@ -79,6 +80,10 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post('/api/portal/messages', async (request) => portal.sendMessage(await portal.requireView(request), z.object({ body: z.string().min(1).max(4000) }).parse(request.body).body));
   app.post('/api/portal/messages/read', async (request) => { await portal.markMessagesRead(await portal.requireView(request)); return { ok: true }; });
 
+  // Bills and payments (only where the agency has member billing on).
+  app.get('/api/portal/billing', async (request) => portalBilling(await portal.requireView(request)));
+  app.get<{ Params: { id: string } }>('/api/portal/billing/statements/:id', async (request) => portalStatement(await portal.requireView(request), id.parse(request.params).id));
+  app.post('/api/portal/billing/pay', async (request) => portalPay(await portal.requireView(request), z.object({ amount: z.number().positive() }).parse(request.body).amount));
   app.get('/api/portal/appointments', async (request) => wired.listAppointments(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/confirm', async (request) => wired.confirmAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/arrive', async (request) => wired.arriveAtAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
@@ -177,6 +182,7 @@ export async function portalRoutes(app: FastifyInstance) {
       documents: await quiet(() => wired.listDocuments(view), { available: false, documents: [] }),
       carePlan: await quiet(() => wired.carePlan(view), null), careTeam: await quiet(() => wired.careTeam(view), null),
       messages: await quiet(() => portal.listMessages(view), null),
+      billing: await quiet(() => portalBilling(view), { available: false as const }),
     };
   });
 }

@@ -17,6 +17,9 @@ definePicklist('receipt_method', 'Paid by', [o('cash', 'Cash'), o('check', 'Chec
 definePicklist('receipt_status', 'Receipt status', [o('open', 'Not yet given to the member', 'gold'), o('issued', 'Given to the member', 'green'), o('voided', 'Voided', 'default', true)], true);
 definePicklist('receipt_for', 'Payment for', [o('copay', 'Copay'), o('balance', 'Balance owed'), o('self_pay', 'Self-pay service'), o('prepayment', 'Payment ahead of a service')], true);
 definePicklist('statement_status', 'Statement status', [o('ready', 'Ready to send', 'gold'), o('sent', 'Sent', 'green'), o('cancelled', 'Cancelled', 'default', true)], true);
+definePicklist('pay_status', 'Payment status', [o('pending', 'Waiting for the member', 'gold'), o('succeeded', 'Paid', 'green'), o('failed', 'Failed', 'red'), o('expired', 'Link expired', 'default', true), o('refunded', 'Refunded', 'default', true), o('partly_refunded', 'Partly refunded', 'orange')], true);
+definePicklist('pay_source', 'Taken', [o('check_in', 'At check-in'), o('phone', 'By phone'), o('text_link', 'Text-to-pay link'), o('portal', 'Member portal'), o('autopay', 'Automatic payment'), o('staff', 'By staff')], true);
+definePicklist('refund_status', 'Refund', [o('requested', 'Waiting for approval', 'gold'), o('done', 'Refunded', 'green'), o('rejected', 'Not approved', 'default'), o('failed', 'Processor refused', 'red')], true);
 definePicklist('till_status', 'Till status', [o('open', 'Open', 'gold'), o('closed', 'Closed', 'green', true)], true);
 definePicklist('billing_tx_status', 'Transaction status', [o('posted', 'Posted', 'green'), o('pending_approval', 'Waiting for approval', 'gold'), o('rejected', 'Not approved', 'default'), o('reversed', 'Reversed', 'default')], true);
 definePicklist('write_off_reason', 'Write-off reason', ['Timely filing', 'Small balance', 'Denial upheld', 'Authorization not obtained', 'Not covered', 'Duplicate', 'Payer contract', 'Charity or hardship', 'Bad debt', 'Other']);
@@ -590,4 +593,51 @@ defineObject({
   listColumns: ['number', 'statement_date', 'member_id', 'balance', 'status', 'sent_at'],
   defaultSort: { field: 'statement_date', dir: 'desc' },
   hooks: { beforeSave: engineOwned('Statements are made and sent from Member accounts in Billing') },
+});
+
+defineObject({
+  key: 'processor_transaction', label: 'Card or bank payment', plural: 'Card and bank payments', group: 'billing', icon: 'credit-card', numberPrefix: 'PAY', hidden: true, phi: true, stageField: 'status', dateField: 'started_at',
+  description: 'One payment through the card processor, from the link or charge to the result. SupportSync keeps the processor\'s reference and a label such as "Visa ending 4242"; it never holds a card or bank account number.',
+  nameTemplate: '{number}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), datetime('started_at', 'Started', { required: true }), pick('status', 'Status', 'pay_status', { default: 'pending', required: true }), pick('source', 'Taken', 'pay_source', { required: true }),
+    money('amount_due', 'Owed when started'), money('amount', 'Amount', { required: true }), money('posted_amount', 'Posted to the account'), text('processor', 'Processor', { maxLength: 40 }), text('processor_reference', 'Processor reference', { maxLength: 120 }),
+    text('method_label', 'Paid with', { maxLength: 80 }), text('link_token', 'Link', { maxLength: 80 }), datetime('link_expires_at', 'Link good until'), ref('receipt_id', 'Receipt', 'member_receipt'), ref('plan_id', 'Payment plan', 'payment_plan'),
+    text('failure_reason', 'Why it failed', { maxLength: 300 }), datetime('completed_at', 'Finished'), user('started_by', 'Started by'), text('post_problem', 'Why it is not posted', { maxLength: 300 }),
+    pick('refund_status', 'Refund', 'refund_status'), money('refund_amount', 'Refund amount'), money('refunded_amount', 'Refunded so far'), text('refund_reason', 'Why it is refunded', { maxLength: 300 }), user('refund_requested_by', 'Refund asked by'), user('refund_decided_by', 'Refund decided by'), datetime('refund_decided_at', 'Refund decided'), text('refund_reference', 'Processor refund reference', { maxLength: 120 }),
+  ],
+  sections: [{ key: 'main', label: 'Payment', columns: 3, fields: ['number', 'member_id', 'started_at', 'status', 'source', 'amount_due', 'amount', 'posted_amount', 'processor', 'processor_reference', 'method_label', 'receipt_id', 'failure_reason', 'completed_at', 'started_by', 'post_problem', 'refund_status', 'refund_amount', 'refunded_amount', 'refund_reason', 'refund_requested_by', 'refund_decided_by', 'refund_decided_at', 'refund_reference'] }],
+  listColumns: ['number', 'started_at', 'member_id', 'amount', 'status', 'source', 'processor_reference'],
+  defaultSort: { field: 'started_at', dir: 'desc' },
+  hooks: { beforeSave: engineOwned('Card and bank payments are made from Member accounts in Billing') },
+});
+
+defineObject({
+  key: 'payment_method', label: 'Card on file', plural: 'Cards on file', group: 'billing', icon: 'credit-card', hidden: true, phi: true,
+  description: 'A card or bank account the member agreed to keep on file. Only the processor\'s token and a label are kept, with the consent that was given.',
+  nameField: 'label',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), text('label', 'Card', { required: true, maxLength: 80 }), text('processor', 'Processor', { maxLength: 40 }), text('token', 'Processor token', { maxLength: 160 }),
+    pick('status', 'Status', 'active_status', { default: 'active' }), datetime('consent_at', 'Consent given', { required: true }), text('consent_how', 'How consent was given', { maxLength: 200 }), area('consent_text', 'What the member agreed to'), user('recorded_by', 'Recorded by'),
+    datetime('removed_at', 'Removed'), text('removed_reason', 'Why it was removed', { maxLength: 300 }),
+  ],
+  sections: [{ key: 'main', label: 'Card on file', columns: 3, fields: ['member_id', 'label', 'processor', 'status', 'consent_at', 'consent_how', 'consent_text', 'recorded_by', 'removed_at', 'removed_reason'] }],
+  listColumns: ['member_id', 'label', 'status', 'consent_at'],
+  hooks: { beforeSave: engineOwned('Cards on file are added and removed from Member accounts in Billing') },
+});
+
+definePicklist('plan_frequency', 'How often', [o('weekly', 'Every week'), o('biweekly', 'Every two weeks'), o('monthly', 'Every month')], true);
+definePicklist('plan_status', 'Plan status', [o('active', 'Active', 'green'), o('paused', 'Paused after a failed payment', 'orange'), o('completed', 'Completed', 'default', true), o('cancelled', 'Cancelled', 'default', true)], true);
+defineObject({
+  key: 'payment_plan', label: 'Payment plan', plural: 'Payment plans', group: 'billing', icon: 'schedule', numberPrefix: 'PLAN', hidden: true, phi: true, stageField: 'status', dateField: 'next_due',
+  description: 'A schedule of automatic payments the member agreed to, taken from their card on file until the agreed total is paid.',
+  nameTemplate: '{number}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), ref('method_id', 'Card on file', 'payment_method', { required: true }), money('total', 'Total to pay', { required: true }), money('installment', 'Each payment', { required: true }),
+    pick('frequency', 'How often', 'plan_frequency', { required: true }), date('start_date', 'First payment', { required: true }), date('next_due', 'Next payment'), money('paid', 'Paid so far', { default: 0 }), num('failed_tries', 'Failed tries in a row', { default: 0 }),
+    date('retry_on', 'Next retry'), pick('status', 'Status', 'plan_status', { default: 'active', required: true }), datetime('consent_at', 'Consent given', { required: true }), area('consent_text', 'What the member agreed to'), user('recorded_by', 'Recorded by'), text('end_reason', 'Why it ended', { maxLength: 300 }),
+  ],
+  sections: [{ key: 'main', label: 'Payment plan', columns: 3, fields: ['number', 'member_id', 'method_id', 'total', 'installment', 'frequency', 'start_date', 'next_due', 'paid', 'failed_tries', 'retry_on', 'status', 'consent_at', 'consent_text', 'recorded_by', 'end_reason'] }],
+  listColumns: ['number', 'member_id', 'total', 'paid', 'installment', 'frequency', 'next_due', 'status'],
+  hooks: { beforeSave: engineOwned('Payment plans are made and changed from Member accounts in Billing') },
 });

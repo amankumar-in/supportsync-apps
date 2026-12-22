@@ -1,5 +1,5 @@
 // Member billing setup: off by default; an administrator switches it on and chooses which kinds of balance may be billed.
-import { Alert, App, Button, Card, Checkbox, Form, Input, InputNumber, Switch, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Form, Input, InputNumber, Select, Switch, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
@@ -36,6 +36,12 @@ function SettingsForm({ data, readOnly }: { data: SettingsView; readOnly: boolea
           <Typography.Paragraph type="secondary" className="bl-gap-top">While it is off, nothing can be billed to a member, no payment can be taken, and the Member accounts screen is hidden.</Typography.Paragraph>
           <Form.Item name="classes" label="What the agency bills to members" rules={[{ validator: async (_, v) => { if (on && !(v ?? []).length) throw new Error('Choose at least one, or leave member billing off'); } }]}>
             <Checkbox.Group className="bl-check-col" disabled={disabled || !on} options={data.classes.map((c) => ({ value: c, label: CLASS_LABEL[c] ?? c }))} />
+          </Form.Item>
+        </Card>
+        <Card size="small" title="Card and bank payments" className="bl-gap-top">
+          <Typography.Paragraph>No card processor is connected. Connecting one needs the agency’s own merchant account and agreement with a processor; SupportSync then keeps only the processor’s token, never a card or bank account number.</Typography.Paragraph>
+          <Form.Item name="processor" label="Until then" extra="The test processor moves no money and asks for no card. It lets staff try pay links, the payment log, refunds, cards on file and payment plans. Every screen says it is a test.">
+            <Select disabled={disabled || !on} options={[{ value: 'none', label: 'No card payments' }, { value: 'test', label: 'Test processor (no money moves)' }]} />
           </Form.Item>
         </Card>
         <Card size="small" title="Statements" className="bl-gap-top">

@@ -142,7 +142,7 @@ export async function requireView(request: FastifyRequest): Promise<View> {
   let own: MemberRow | null = null;
   if (account.kind === 'member' && account.member_id) {
     own = await loadMember(agency.id, account.member_id);
-    if (own) people.push({ member_id: own.id, name: displayName(own), self: true, scopes: ['appointments', 'todos', 'messages', 'documents', 'care_plan'], grant_id: null });
+    if (own) people.push({ member_id: own.id, name: displayName(own), self: true, scopes: ['appointments', 'todos', 'messages', 'documents', 'care_plan', 'billing'], grant_id: null });
   }
   const helping = await grantsForAccount(agency.id, account.id);
   const usable = new Map<string, { grant: GrantRow; contact: ContactRow; member: MemberRow; scopes: Scope[] }>();
@@ -165,7 +165,7 @@ export async function requireView(request: FastifyRequest): Promise<View> {
     }
     return { ...base, member: found.member, viewer: { kind: 'helper', accountId: account.id, grant: found.grant, contact: found.contact }, self: false, scopes: found.scopes };
   }
-  if (own) return { ...base, member: own, viewer: { kind: 'member', memberId: own.id }, self: true, scopes: ['appointments', 'todos', 'messages', 'documents', 'care_plan'] };
+  if (own) return { ...base, member: own, viewer: { kind: 'member', memberId: own.id }, self: true, scopes: ['appointments', 'todos', 'messages', 'documents', 'care_plan', 'billing'] };
   const first = [...usable.values()][0];
   if (!first) throw neutral();
   return { ...base, member: first.member, viewer: { kind: 'helper', accountId: account.id, grant: first.grant, contact: first.contact }, self: false, scopes: first.scopes };
@@ -190,6 +190,8 @@ export async function describeMe(request: FastifyRequest) {
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
     quick_exit_url: view.settings.quick_exit_url, response_time_text: view.settings.response_time_text,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
+    // The Bills tab is offered only where the agency bills members at all.
+    billing: Boolean((view.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on),
   };
 }
 
@@ -421,7 +423,7 @@ export async function createRecordsRequest(view: View, input: { want: string; fo
 
 // ---------- People who can help me ----------
 
-const SCOPE_WORDS: Record<Scope, string> = { appointments: 'Appointments', todos: 'Things to do', messages: 'Their own messages with the care team', documents: 'Documents', care_plan: 'Care plan and care team' };
+const SCOPE_WORDS: Record<Scope, string> = { appointments: 'Appointments', todos: 'Things to do', messages: 'Their own messages with the care team', documents: 'Documents', care_plan: 'Care plan and care team', billing: 'Bills and payments' };
 
 export async function listHelpers(view: View) {
   if (!view.self) throw neutral();
@@ -802,7 +804,7 @@ export async function previewView(ctx: Ctx, memberId: string, grantId: string | 
   const today = todayIn(ctx.agency.timezone);
   const base = { agency: ctx.agency, settings: portalSettings(ctx.agency), account: null, user: null, member, today, ip: ctx.ip, preview: true, people: [] as Person[] };
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'previewed', detail: { as: grantId ? `grant:${grantId}` : 'member' } });
-  if (!grantId) return { ...base, viewer: { kind: 'member', memberId }, self: true, scopes: ['appointments', 'todos', 'messages', 'documents', 'care_plan'], actorName: displayName(member) };
+  if (!grantId) return { ...base, viewer: { kind: 'member', memberId }, self: true, scopes: ['appointments', 'todos', 'messages', 'documents', 'care_plan', 'billing'], actorName: displayName(member) };
   const [grant] = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g where g.agency_id = $1 and g.id = $2 and g.member_id = $3`, [ctx.agency.id, grantId, memberId]);
   if (!grant) throw notFound('Grant');
   const [contact] = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and id = $2`, [ctx.agency.id, grant.contact_id]);

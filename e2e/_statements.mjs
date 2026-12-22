@@ -7,6 +7,16 @@ const errs = []; const watch = (pg) => { pg.on('pageerror', (e) => errs.push(Str
 const said = async () => (await p.locator('.ant-message-notice, .ant-alert-error').allInnerTexts()).join(' | ').slice(0, 400);
 await p.goto(base + '/sign-in'); await p.getByLabel('Work email').fill(live ? process.env.LIVE_ADMIN_EMAIL : process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password').fill(live ? process.env.LIVE_ADMIN_PASSWORD : process.env.SEED_ADMIN_PASSWORD);
 await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'));
+if (process.argv.includes('--bill-first')) {
+  // Bill one more of the demo member's held charges to him, so there is a balance for a statement.
+  await p.goto(base + '/billing/charges'); await p.waitForTimeout(3500);
+  await p.getByRole('tab', { name: /On hold/ }).click(); await p.waitForTimeout(1500); await p.getByPlaceholder(/Search number/).fill('H0004'); await p.keyboard.press('Enter'); await p.waitForTimeout(2500);
+  await p.locator('.ant-table-tbody tr.ant-table-row').first().getByText(/CHG-/).first().click(); await p.waitForTimeout(2500);
+  await p.locator('.ant-drawer:visible').getByRole('button', { name: 'Bill the member' }).click(); await p.waitForTimeout(800);
+  const bm = p.locator('.ant-modal:visible');
+  await bm.getByLabel('Why? (kept in the history)').fill('ZZTEST the plan does not cover this service; the member chose to pay');
+  await bm.getByRole('button', { name: 'Bill the member' }).click(); await p.waitForTimeout(2500); console.log('[billed]', await said());
+}
 await p.goto(base + '/billing/member-accounts?tab=statements'); await p.waitForTimeout(3500);
 await p.getByRole('button', { name: 'Run statements' }).first().click(); await p.waitForTimeout(3500);
 const m = p.locator('.ant-modal:visible');

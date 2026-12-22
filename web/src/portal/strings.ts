@@ -24,6 +24,7 @@ const en = {
   howVideo: 'Video visit', howPhone: 'Phone call', howHome: 'At your home', howCommunity: 'In the community', howSite: 'At our office',
   imHere: 'I’m here', arrived: 'We know you are here.', askVisit: 'Ask for an appointment', askVisitIntro: 'Tell us what you need. Your care team will contact you to set a time.', askVisitWhat: 'What is it for?', askVisitWhen: 'Good days or times', askVisitSend: 'Send my request', askVisitDone: 'Your care team will contact you to set a time.',
   preview: 'Preview: nothing here can be changed.',
+  bills: 'Bills', billsLead: 'What you owe us, your statements and your receipts.', youOwe: 'You owe', nothingOwed: 'You owe nothing right now.', credit: (a: string) => `You have a credit of ${a}. It goes toward your next bill.`, payNow: 'Pay now', payAmount: 'Amount to pay', payTest: 'Test mode: no money is taken.', payGo: 'Go to the payment page', charges: 'What it is for', statements: 'Statements', receipts: 'Payments we received', noStatements: 'No statement yet.', noReceipts: 'No payment yet.', amountDue: 'Amount due', youPaid: 'You paid', howToPay: 'How to pay', billsOff: 'There is nothing to show here.', service: 'Service',
 };
 type Strings = typeof en;
 
@@ -50,6 +51,7 @@ const es: Strings = {
   howVideo: 'Visita por video', howPhone: 'Llamada telefónica', howHome: 'En su casa', howCommunity: 'En la comunidad', howSite: 'En nuestra oficina',
   imHere: 'Ya llegué', arrived: 'Sabemos que ya llegó.', askVisit: 'Pedir una cita', askVisitIntro: 'Díganos qué necesita. Su equipo de atención se comunicará con usted para fijar la hora.', askVisitWhat: '¿Para qué es?', askVisitWhen: 'Días u horas que le convienen', askVisitSend: 'Enviar mi solicitud', askVisitDone: 'Su equipo de atención se comunicará con usted para fijar la hora.',
   preview: 'Vista previa: aquí no se puede cambiar nada.',
+  bills: 'Cuentas', billsLead: 'Lo que nos debe, sus estados de cuenta y sus recibos.', youOwe: 'Usted debe', nothingOwed: 'No debe nada en este momento.', credit: (a) => `Tiene un crédito de ${a}. Se aplicará a su próxima cuenta.`, payNow: 'Pagar ahora', payAmount: 'Cantidad a pagar', payTest: 'Modo de prueba: no se cobra dinero.', payGo: 'Ir a la página de pago', charges: 'Por qué concepto', statements: 'Estados de cuenta', receipts: 'Pagos que recibimos', noStatements: 'Todavía no hay estados de cuenta.', noReceipts: 'Todavía no hay pagos.', amountDue: 'Cantidad a pagar', youPaid: 'Usted pagó', howToPay: 'Cómo pagar', billsOff: 'No hay nada que mostrar aquí.', service: 'Servicio',
 };
 
 export const STRINGS: Record<Lang, Strings> = { en, es };

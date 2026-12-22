@@ -39,7 +39,7 @@ export interface Person { member_id: string; name: string; self: boolean; scopes
 export interface Me {
   signed_in: boolean; nothing: boolean; name: string; message?: string; kind?: 'member' | 'helper'; lang?: 'en' | 'es';
   agency?: { name: string; phone: string | null; color: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
-  quick_exit_url?: string; response_time_text?: string; is_adult?: boolean | null;
+  quick_exit_url?: string; response_time_text?: string; is_adult?: boolean | null; billing?: boolean;
 }
 export interface Todo { id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'review'; title: string; detail: string | null; question: string | null; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; at: string | null } | null }
 export interface ToSign { id: string; source: 'sign'; title: string; due_on: string | null; needs_staff: boolean }

@@ -1311,7 +1311,95 @@ describe.skipIf(!url)('billing with a database', () => {
     // $80 on the first charge and $20 on the sliding-fee one ($10 from credit, $10 cash): the $100 the standing receipts took in.
     expect(bill.total_paid).toBe(100);
     expect((await stm.superbill(ctx, medi.member.id, { from: '2026-11-01', to: '2026-11-30' })).services).toHaveLength(0);
-    await mb.saveMemberBillingSettings(ctx, { on: false });
+    // ----- Card and bank payments -----
+    const pay = await import('../../src/modules/billing/processor.js');
+    const balanceNow = async () => (await mb.memberAccount(ctx, m.id)).balance;
+    // No processor: nothing can be started. A Medi-Cal member cannot keep a card on file even with the test processor on.
+    await expect(pay.startPayment(ctx, { memberId: m.id, amount: 10, source: 'staff' })).rejects.toThrow(/No card processor is connected/);
+    await mb.saveMemberBillingSettings(ctx, { processor: 'test' });
+    await expect(pay.addMethod(ctx, { memberId: medi.member.id, consented: true, consentHow: 'ZZTEST' })).rejects.toThrow(/Medi-Cal/);
+    await expect(pay.startPayment(ctx, { memberId: medi.member.id, amount: 10, source: 'staff' })).rejects.toThrow(/Medi-Cal/);
+    const before = await balanceNow();
+    expect(before).toBe(65);
+    // A pay link: the page shows the agency and the amount only; a decline posts nothing; an approval posts a card receipt.
+    const link = await pay.startPayment(ctx, { memberId: m.id, amount: 20, source: 'staff' });
+    const token = String(link.transaction.link_token);
+    const shown = await pay.publicPayment(token);
+    expect({ agency: shown.agency, amount: shown.amount, status: shown.status, test: shown.test }).toEqual({ agency: ctx.agency.name, amount: 20, status: 'pending', test: true });
+    const declined = await pay.startPayment(ctx, { memberId: m.id, amount: 20, source: 'staff' });
+    expect((await pay.completeLinkPayment(String(declined.transaction.link_token), { ok: false, reason: 'declined' })).status).toBe('failed');
+    expect(await balanceNow()).toBe(65);
+    expect((await pay.completeLinkPayment(token, { ok: true, label: 'Test card ending 4242' })).status).toBe('succeeded');
+    expect(await balanceNow()).toBe(45);
+    // The same answer arriving twice changes nothing.
+    await pay.completeLinkPayment(token, { ok: true });
+    expect(await balanceNow()).toBe(45);
+    let log = await pay.paymentLog(ctx, { memberId: m.id });
+    expect(log.totals).toMatchObject({ all: { count: 2, amount: 40 }, succeeded: { count: 1, amount: 20 }, failed: { count: 1, amount: 20 } });
+    const paidRow = log.transactions.find((t) => t.status === 'succeeded')!;
+    expect(paidRow).toMatchObject({ received: 20, posted: 20, to_apply: 0, method_label: 'Test card ending 4242' });
+    expect((await mb.listReceipts(ctx, { memberId: m.id, method: 'card' })).receipts).toHaveLength(1);
+    // Text-to-pay: the text carries the agency, the amount and the link, nothing else.
+    await pay.textPayLink(ctx, m.id, 5);
+    const [sms] = await sql(`select body from outbox_message where kind = 'pay_link' and member_id = $1`, [m.id]);
+    expect(sms!.body).toMatch(/\$5\.00 securely here: http/);
+    expect(sms!.body).not.toMatch(/G9012|Counseling|visit|statement/i);
+    // A refund: the person who asks cannot approve; once approved the money comes off the charge again.
+    await expect(pay.requestRefund(ctx, paidRow.id, { amount: 25, reason: 'ZZTEST' })).rejects.toThrow(/Up to \$20\.00/);
+    await pay.requestRefund(ctx, paidRow.id, { amount: 8, reason: 'ZZTEST charged twice by mistake' });
+    await expect(pay.decideRefund({ ...ctx, can: () => true } as Ctx, paidRow.id, true)).rejects.toThrow(/someone else must approve/);
+    const refunded = await pay.decideRefund({ ...approver, can: () => true } as Ctx, paidRow.id, true);
+    expect(refunded).toMatchObject({ status: 'partly_refunded', refund_status: 'done', refund_reference: expect.stringMatching(/^test_rf_/) });
+    expect(n2(refunded.refunded_amount)).toBe(8);
+    expect(await balanceNow()).toBe(53);
+    // A card on file needs the member's consent, and only a token and a label are kept.
+    await expect(pay.addMethod(ctx, { memberId: m.id, consented: false, consentHow: 'ZZTEST' })).rejects.toThrow(/must agree/);
+    const card = await pay.addMethod(ctx, { memberId: m.id, consented: true, consentHow: 'ZZTEST in person at the front desk' });
+    expect(String(card.token)).toMatch(/^tok_test_/);
+    const setup = await pay.memberPaymentSetup(ctx, m.id);
+    expect(JSON.stringify(setup)).not.toContain(String(card.token));
+    expect(setup.methods[0]).toMatchObject({ label: 'Test card ending 4242', status: 'active', consent_how: 'ZZTEST in person at the front desk' });
+    // A plan: $30 in payments of $12 every week from today. Two full payments, then $6, then it is complete.
+    const todayIs = (await mb.tillFor(ctx, {})).day;
+    await expect(pay.createPlan(ctx, { memberId: m.id, methodId: card.id, total: 500, installment: 12, frequency: 'weekly', startDate: todayIs, consented: true })).rejects.toThrow(/cannot be more than that/);
+    await expect(pay.createPlan(ctx, { memberId: m.id, methodId: card.id, total: 30, installment: 12, frequency: 'weekly', startDate: todayIs, consented: false })).rejects.toThrow(/must agree/);
+    const plan = await pay.createPlan(ctx, { memberId: m.id, methodId: card.id, total: 30, installment: 12, frequency: 'weekly', startDate: todayIs, consented: true });
+    expect(String(plan.consent_text)).toMatch(/\$12\.00 every week/);
+    expect(await pay.runDuePlans(ctx)).toMatchObject({ taken: 1, failed: 0 });
+    expect(await pay.runDuePlans(ctx)).toMatchObject({ taken: 0 });
+    let planNow = await read('payment_plan', plan.id);
+    expect(n2(planNow.paid)).toBe(12);
+    expect(String(planNow.next_due) > todayIs).toBe(true);
+    expect(await balanceNow()).toBe(41);
+    // A failing card: tried, retried on the set days, then the plan is paused and the member and staff are told.
+    await pay.endPlan(ctx, plan.id, 'ZZTEST switching card');
+    const bad = await pay.addMethod(ctx, { memberId: m.id, consented: true, consentHow: 'ZZTEST by phone', decline: true });
+    const failing = await pay.createPlan(ctx, { memberId: m.id, methodId: bad.id, total: 20, installment: 10, frequency: 'monthly', startDate: todayIs, consented: true });
+    expect(await pay.runDuePlans(ctx)).toMatchObject({ taken: 0, failed: 1 });
+    planNow = await read('payment_plan', failing.id);
+    expect(planNow).toMatchObject({ status: 'active', failed_tries: 1 });
+    expect(String(planNow.retry_on) > todayIs).toBe(true);
+    for (let i = 0; i < pay.RETRY_DAYS.length; i++) { await sql(`update o_payment_plan set retry_on = $2 where id = $1`, [failing.id, todayIs]); await pay.runDuePlans(ctx); }
+    planNow = await read('payment_plan', failing.id);
+    expect(planNow).toMatchObject({ status: 'paused', failed_tries: pay.RETRY_DAYS.length + 1 });
+    expect(await balanceNow()).toBe(41);
+    const notices = await sql(`select body from outbox_message where kind = 'autopay_failed' and member_id = $1`, [m.id]);
+    expect(notices).toHaveLength(pay.RETRY_DAYS.length + 1);
+    expect(notices[0]!.body).not.toMatch(/\$|G9012|Counseling/);
+    // Removing a card clears its token and ends its plan.
+    const gone = await pay.removeMethod(ctx, bad.id, 'ZZTEST the member asked');
+    expect(gone).toMatchObject({ status: 'inactive', token: null });
+    expect((await read('payment_plan', failing.id)).status).toBe('cancelled');
+    log = await pay.paymentLog(ctx, { memberId: m.id });
+    expect(log.totals.failed.count).toBe(2 + pay.RETRY_DAYS.length);
+    // The member portal: what they owe and their receipts, with no plan amounts and no rates.
+    const portal = await import('../../src/modules/billing/portal-billing.js');
+    const view = { agency: ctx.agency, member: { id: m.id }, viewer: { kind: 'member', memberId: m.id }, self: true, scopes: ['billing'], today: todayIs, ip: '', actorName: 'ZZTEST member' } as never;
+    const mine = await portal.portalBilling(view);
+    expect(mine).toMatchObject({ available: true, balance: 41 });
+    expect(JSON.stringify(mine)).not.toMatch(/plan_paid|expected|rate/);
+    await mb.saveMemberBillingSettings(ctx, { on: false, processor: 'none' });
+    expect(await portal.portalBilling(view)).toEqual({ available: false });
   });
 
   it('code tables by edition: a new release takes effect on its date, earlier editions never change, and a licensed set needs its license', async () => {

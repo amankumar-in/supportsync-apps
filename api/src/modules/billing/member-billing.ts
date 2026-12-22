@@ -32,10 +32,12 @@ export interface MemberBillingSettings {
   defaultMessage: string;
   /** How the member can pay, printed on statements and receipts. */
   paymentOptions: string;
+  /** 'test' switches on the test card processor, which moves no money. A real processor is connected by the platform, not here. */
+  processor: 'none' | 'test';
 }
 export const defaultMemberBilling: MemberBillingSettings = {
   on: false, classes: [], statementCycleDays: 30, minimumBalance: 5,
-  messages: { current: '', d31: '', d61: '', d91: '', d121: '' }, defaultMessage: 'Thank you. Please call us if you have a question about this statement.', paymentOptions: '',
+  messages: { current: '', d31: '', d61: '', d91: '', d121: '' }, defaultMessage: 'Thank you. Please call us if you have a question about this statement.', paymentOptions: '', processor: 'none',
 };
 export const memberBillingSettings = (ctx: Ctx): MemberBillingSettings => {
   const saved = ((billingSettings(ctx) as unknown as { memberBilling?: Partial<MemberBillingSettings> }).memberBilling ?? {});
@@ -53,6 +55,7 @@ export async function saveMemberBillingSettings(ctx: Ctx, patch: Partial<MemberB
   next.classes = [...new Set(next.classes)].filter((c): c is FinancialClass => (FINANCIAL_CLASSES as readonly string[]).includes(c));
   if (!Number.isInteger(next.statementCycleDays) || next.statementCycleDays < 1 || next.statementCycleDays > 120) throw badRequest('Days between statements must be from 1 to 120.');
   if (!(next.minimumBalance >= 0)) throw badRequest('The smallest balance for a statement cannot be below zero.');
+  if (!['none', 'test'].includes(next.processor)) throw badRequest('Choose no processor or the test processor.');
   if (next.on && !next.classes.length) throw badRequest('Choose at least one kind of balance the agency bills to members, or leave member billing off.');
   await saveBillingSettings(ctx, { memberBilling: next } as never);
   return next;

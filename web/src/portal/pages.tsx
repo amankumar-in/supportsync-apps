@@ -406,3 +406,70 @@ export function SettingsPage({ me }: { me: Me }) {
     </>
   );
 }
+
+// ---------- Bills and payments (only where the agency bills members) ----------
+
+interface Bills { available: boolean; owes?: number; credit?: number; balance?: number; charges?: Array<{ id: string; date: string; what: string; you_owe: number }>; statements?: Array<{ id: string; number: string; date: string; amount_due: number }>; receipts?: Array<{ number: string; date: string; amount: number; how: string }>; can_pay?: boolean; test?: boolean }
+interface BillStatement { number: string; date: string; agency: { name: string; phone: string | null }; message: string; payment_options: string; amount_due: number; credit: number; charges: Array<{ date: string; what: string; you_paid: number; you_owe: number }>; payments: Array<{ date: string; description: string; amount: number }> }
+const dollars = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+
+export function BillsPage() {
+  const { t, lang } = usePortal();
+  const { message } = App.useApp();
+  const q = useQuery({ queryKey: ['portal-billing'], queryFn: () => papi<Bills>('/api/portal/billing') });
+  const [open, setOpen] = useState<string | null>(null);
+  const [amount, setAmount] = useState<string>('');
+  const [busy, setBusy] = useState(false);
+  const one = useQuery({ queryKey: ['portal-statement', open], queryFn: () => papi<BillStatement>(`/api/portal/billing/statements/${open}`), enabled: Boolean(open) });
+  if (q.isLoading) return <Loading />;
+  if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
+  const b = q.data;
+  if (!b.available) return <><h1 className="pt-hello">{t.bills}</h1><Card><p className="pt-quiet">{t.billsOff}</p></Card></>;
+  const pay = async () => {
+    const value = Number(amount || b.balance);
+    setBusy(true);
+    try { const { url } = await papi<{ url: string }>('/api/portal/billing/pay', { json: { amount: value } }); window.location.assign(url); }
+    catch (e) { void message.error(say(e, t)); setBusy(false); }
+  };
+  if (open) {
+    return (
+      <>
+        <Button type="link" className="pt-back" onClick={() => setOpen(null)}>{t.back}</Button>
+        {one.isLoading ? <Loading /> : one.error || !one.data ? <Trouble error={one.error} retry={() => void one.refetch()} /> : (
+          <Card title={`${one.data.number} · ${longDate(one.data.date, lang)}`}>
+            <p className="pt-bill-total"><span>{t.amountDue}</span><strong>{dollars(one.data.amount_due)}</strong></p>
+            {one.data.message && <p>{one.data.message}</p>}
+            <ul className="pt-bill-list">{one.data.charges.map((c, i) => <li key={`${c.date}${i}`}><span>{longDate(c.date, lang)} · {c.what}</span><strong>{dollars(c.you_owe)}</strong></li>)}</ul>
+            {one.data.payments.length > 0 && <><h3 className="pt-section">{t.receipts}</h3><ul className="pt-bill-list">{one.data.payments.map((p, i) => <li key={`${p.date}${i}`}><span>{longDate(p.date, lang)}</span><strong>{dollars(p.amount)}</strong></li>)}</ul></>}
+            {one.data.payment_options && <><h3 className="pt-section">{t.howToPay}</h3><p className="pt-pre">{one.data.payment_options}</p></>}
+          </Card>
+        )}
+      </>
+    );
+  }
+  return (
+    <>
+      <h1 className="pt-hello">{t.bills}</h1>
+      <p className="pt-quiet">{t.billsLead}</p>
+      <Card tone={b.balance ? 'do' : 'plain'}>
+        {b.balance ? <p className="pt-bill-total"><span>{t.youOwe}</span><strong>{dollars(b.balance)}</strong></p> : <p>{t.nothingOwed}</p>}
+        {Boolean(b.credit) && <p className="pt-quiet">{t.credit(dollars(b.credit ?? 0))}</p>}
+        {b.can_pay && (
+          <div className="pt-pay">
+            <label htmlFor="pt-pay-amount">{t.payAmount}</label>
+            <Input id="pt-pay-amount" inputMode="decimal" prefix="$" value={amount} placeholder={(b.balance ?? 0).toFixed(2)} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} />
+            <Button type="primary" size="large" block loading={busy} onClick={() => void pay()}>{t.payGo}</Button>
+            {b.test && <p className="pt-quiet">{t.payTest}</p>}
+          </div>
+        )}
+      </Card>
+      {(b.charges ?? []).length > 0 && <Card title={t.charges}><ul className="pt-bill-list">{b.charges!.map((c) => <li key={c.id}><span>{longDate(c.date, lang)} · {c.what}</span><strong>{dollars(c.you_owe)}</strong></li>)}</ul></Card>}
+      <Card title={t.statements}>
+        {(b.statements ?? []).length ? <ul className="pt-bill-list">{b.statements!.map((s) => <li key={s.id}><Button type="link" className="pt-bill-link" onClick={() => setOpen(s.id)}>{longDate(s.date, lang)}</Button><strong>{dollars(s.amount_due)}</strong></li>)}</ul> : <p className="pt-quiet">{t.noStatements}</p>}
+      </Card>
+      <Card title={t.receipts}>
+        {(b.receipts ?? []).length ? <ul className="pt-bill-list">{b.receipts!.map((r) => <li key={r.number}><span>{longDate(r.date, lang)} · {r.number}</span><strong>{dollars(r.amount)}</strong></li>)}</ul> : <p className="pt-quiet">{t.noReceipts}</p>}
+      </Card>
+    </>
+  );
+}

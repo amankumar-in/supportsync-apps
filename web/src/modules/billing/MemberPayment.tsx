@@ -13,7 +13,7 @@ import { errorText, Money, PickTag, ReasonModal, type ReasonRequest } from './sh
 const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
 /** New payment, or a change to a receipt not yet given to the member. */
-export function PaymentModal({ open, onClose, memberId, memberName, receipt, onDone }: { open: boolean; onClose: () => void; memberId?: string | null; memberName?: string; receipt?: Receipt | null; onDone?: (r: Receipt) => void }) {
+export function PaymentModal({ open, onClose, memberId, memberName, receipt, onDone, eventId, paymentFor }: { open: boolean; onClose: () => void; memberId?: string | null; memberName?: string; receipt?: Receipt | null; onDone?: (r: Receipt) => void; /** The appointment the payment was taken at (check-in). */ eventId?: string | null; paymentFor?: string }) {
   const { message } = App.useApp();
   const refresh = useBillingRefresh();
   const [form] = Form.useForm();
@@ -29,9 +29,9 @@ export function PaymentModal({ open, onClose, memberId, memberName, receipt, onD
   useEffect(() => {
     if (!open) return;
     form.resetFields(); setError(null); setSplit({});
-    form.setFieldsValue(receipt ? { member_id: receipt.member_id, amount: receipt.amount, method: receipt.method, received_on: receipt.received_on, reference: receipt.reference ?? '', payment_for: receipt.payment_for, provider_id: receipt.provider_id, comment: receipt.comment ?? '' } : { member_id: memberId ?? undefined, method: 'cash', received_on: agencyToday() });
+    form.setFieldsValue(receipt ? { member_id: receipt.member_id, amount: receipt.amount, method: receipt.method, received_on: receipt.received_on, reference: receipt.reference ?? '', payment_for: receipt.payment_for, provider_id: receipt.provider_id, comment: receipt.comment ?? '' } : { member_id: memberId ?? undefined, method: 'cash', received_on: agencyToday(), payment_for: paymentFor });
     setByHand(false);
-  }, [open, receipt, memberId, form]);
+  }, [open, receipt, memberId, form, paymentFor]);
   // What this same receipt already put on a charge is given back before the new split, so it counts as still owed here.
   const lines = useMemo(() => (account.data?.lines ?? []).map((l) => ({ ...l, owes: round2(l.owes + (receipt?.applied?.find((a) => a.line_id === l.id)?.amount ?? 0)) })).filter((l) => l.owes > 0.005), [account.data, receipt]);
   const auto = useMemo(() => { let left = amount; const out: Record<string, number> = {}; for (const l of lines) { if (left <= 0.005) break; const take = round2(Math.min(left, l.owes)); out[l.id] = take; left = round2(left - take); } return out; }, [lines, amount]);
@@ -45,7 +45,7 @@ export function PaymentModal({ open, onClose, memberId, memberName, receipt, onD
     setBusy(true); setError(null);
     try {
       const body = { amount: v.amount, method: v.method, received_on: v.received_on, reference: v.reference || null, payment_for: v.payment_for ?? null, provider_id: v.provider_id ?? null, comment: v.comment || null, ...(byHand ? { apply: Object.entries(split).filter(([, a]) => a > 0).map(([line_id, a]) => ({ line_id, amount: a })) } : {}) };
-      const saved = receipt ? await changeReceipt(receipt.id, body) : await takePayment({ member_id: member ?? v.member_id, ...body });
+      const saved = receipt ? await changeReceipt(receipt.id, body) : await takePayment({ member_id: member ?? v.member_id, ...(eventId ? { event_id: eventId } : {}), ...body });
       void message.success(receipt ? 'Receipt changed' : `Payment recorded. Receipt ${saved.number}`);
       refresh(); onDone?.(saved); onClose();
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }

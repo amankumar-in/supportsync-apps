@@ -10,11 +10,12 @@ import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { BUCKETS, BUCKET_LABEL, CLASS_LABEL, type Account, type Accounts, type Receipt, type Receipts, type Till } from './memberData';
+import { CardSection, PaymentLogTab } from './MemberCards';
 import { PaymentModal, ReceiptDrawer } from './MemberPayment';
 import { printUrl, StatementsTab } from './MemberStatements';
 import { BillingPage, errorText, Loaded, Money, NoAccess, NothingHere, paths, PickTag, ReasonModal, type ReasonRequest } from './shared';
 
-type TabKey = 'accounts' | 'statements' | 'receipts' | 'till';
+type TabKey = 'accounts' | 'statements' | 'receipts' | 'cards' | 'till';
 
 export function MemberAccountsPage() {
   const { can } = useMeta();
@@ -23,7 +24,7 @@ export function MemberAccountsPage() {
   const allowed = can('billing.post') || can('service_line.view');
   const query = useBilling<Accounts>(['member-accounts'], '/member-accounts', { enabled: allowed });
   if (!allowed) return <BillingPage title="Member accounts"><NoAccess what="see member accounts" /></BillingPage>;
-  const tab = (['accounts', 'statements', 'receipts', 'till'] as TabKey[]).includes(params.get('tab') as TabKey) ? (params.get('tab') as TabKey) : 'accounts';
+  const tab = (['accounts', 'statements', 'receipts', 'cards', 'till'] as TabKey[]).includes(params.get('tab') as TabKey) ? (params.get('tab') as TabKey) : 'accounts';
   const openMember = params.get('member');
   return (
     <BillingPage title="Member accounts" about="What members owe the agency, the payments taken, and the day’s till. A Medi-Cal member is never billed for a covered service."
@@ -37,6 +38,7 @@ export function MemberAccountsPage() {
               { key: 'accounts', label: `Balances${data.accounts.length ? ` (${data.accounts.length})` : ''}`, children: <AccountsTab data={data} onOpen={(id) => setParams({ tab: 'accounts', member: id })} /> },
               { key: 'statements', label: 'Statements', children: <StatementsTab /> },
               { key: 'receipts', label: 'Receipts', children: <ReceiptsTab canTake={data.can_take} /> },
+              { key: 'cards', label: 'Card payments', children: <PaymentLogTab /> },
               { key: 'till', label: 'Till', children: <TillTab canTake={data.can_take} /> },
             ]} />
             <AccountDrawer memberId={openMember} onClose={() => setParams({ tab })} onPay={(memberId, name) => setPaying({ memberId, name })} />
@@ -121,6 +123,7 @@ function AccountDrawer({ memberId, onClose, onPay }: { memberId: string | null; 
             {a.not_billable.length > 0 && (
               <Alert type="info" showIcon title="Not billed to the member" description={<ul className="bl-ready-list">{a.not_billable.map((x) => <li key={x.id}><span className="bl-code">{x.number}</span> {formatDate(x.service_date)}, {formatMoney(x.amount)}: {x.why}</li>)}</ul>} />
             )}
+            <CardSection account={a} />
             <section aria-label="Receipts">
               <Typography.Title level={5}>Receipts</Typography.Title>
               <Loaded query={receipts} rows={2}>

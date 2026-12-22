@@ -457,3 +457,5 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 @media (max-width: 600px) { .bl-doc { padding: 16px; } .bl-doc-head { flex-direction: column; } .bl-doc-meta { text-align: left; } .bl-doc-totals { min-width: 0; justify-self: stretch; } }
 @media print { .bl-doc { border: 0; padding: 0; max-width: none; } .ss-page-head { display: none !important; } .bl-area-tabs, .ss-area-tabs { display: none !important; } }
 .bl-money-filter.ant-input-number { width: 150px; }
+
+.bl-quote { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--ant-color-border); background: var(--ant-color-fill-quaternary); }

@@ -1,6 +1,7 @@
 // Billing and revenue cycle: charges, checks and holds, claims, files to and from payers,
 // remittances and posting, corrections, write-offs and reports. The contract for these routes is
 // written up in docs/api/billing.md.
+import * as pay from '../modules/billing/processor.js';
 import * as stm from '../modules/billing/statements.js';
 import * as mb from '../modules/billing/member-billing.js';
 import { listCodeSets, loadEdition, searchCodes } from '../modules/billing/code-sets.js';
@@ -10,7 +11,7 @@ import { z } from 'zod';
 import { query } from '../db/client.js';
 import type { Ctx } from '../lib/context.js';
 import { assertCan, requireMember } from '../lib/context.js';
-import { badRequest, forbidden } from '../lib/errors.js';
+import { badRequest, forbidden, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import '../modules/billing/index.js';
 import * as claims from '../modules/billing/claims.js';
@@ -49,7 +50,24 @@ const member = async (request: FastifyRequest, ...permissions: string[]): Promis
 const anyOf = (ctx: Ctx, ...permissions: string[]) => { if (!permissions.some((p) => ctx.can(p))) throw forbidden(); };
 const params = (request: FastifyRequest) => z.object({ id }).parse(request.params).id;
 
+// A small per-address limit for the payment page, which needs no sign-in.
+const payHits = new Map<string, number[]>();
+function payLimit(request: FastifyRequest, max: number): void {
+  const at = Date.now();
+  const recent = (payHits.get(request.ip) ?? []).filter((t) => at - t < 60_000);
+  if (recent.length >= max) throw new HttpError(429, 'too_many_requests', 'Too many requests. Please wait a minute and try again.');
+  recent.push(at); payHits.set(request.ip, recent);
+  if (payHits.size > 20000) for (const [k, v] of payHits) if (!v.some((t) => at - t < 60_000)) payHits.delete(k);
+}
+let planTimer: NodeJS.Timeout | null = null;
+
 export async function billingRoutes(app: FastifyInstance) {
+  // Every hour: automatic payments that are due, agency by agency.
+  app.addHook('onReady', async () => {
+    if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || planTimer) return;
+    planTimer = setInterval(() => { pay.runAllDuePlans().catch((e: Error) => app.log.error({ error: e.message }, 'Automatic payments failed')); }, 60 * 60 * 1000);
+    planTimer.unref();
+  });
   // ----- Settings and reference data -----
   /** The signed-in person's billing fixes (research BL-S03): held charges whose hold they own, with each fix in words. */
   app.get('/api/billing/fixes/mine', async (request) => {
@@ -74,7 +92,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/member-billing/settings', async (request) => { const ctx = await requireMember(request); return { settings: mb.memberBillingSettings(ctx), classes: mb.FINANCIAL_CLASSES, buckets: mb.AGING_BUCKETS, can_edit: ctx.can('setup.agency') || ctx.can('payer_contract.edit') }; });
   app.put('/api/billing/member-billing/settings', async (request) => {
     const body = z.object({ on: z.boolean().optional(), classes: z.array(z.enum(mb.FINANCIAL_CLASSES)).optional(), statementCycleDays: z.number().int().optional(), minimumBalance: z.number().optional(),
-      messages: z.record(z.enum(mb.AGING_BUCKETS), z.string().max(600)).optional(), defaultMessage: z.string().max(600).optional(), paymentOptions: z.string().max(600).optional() }).parse(request.body);
+      messages: z.record(z.enum(mb.AGING_BUCKETS), z.string().max(600)).optional(), defaultMessage: z.string().max(600).optional(), paymentOptions: z.string().max(600).optional(), processor: z.enum(['none', 'test']).optional() }).strict().parse(request.body);
     return { settings: await mb.saveMemberBillingSettings(await requireMember(request), body as Partial<mb.MemberBillingSettings>) };
   });
   app.get('/api/billing/member-accounts', async (request) => mb.memberAccounts(await requireMember(request)));
@@ -148,6 +166,54 @@ export async function billingRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string } }>('/api/billing/statements/:id/cancel', async (request) => stm.cancelStatement(await requireMember(request), params(request), z.object({ reason: z.string().max(300) }).parse(request.body).reason));
   app.post('/api/billing/statements/mail-file', async (request) => stm.mailFile(await requireMember(request), z.object({ ids: z.array(id).min(1).max(500) }).parse(request.body).ids));
+
+  // ----- Card and bank payments: processor, log, refunds, cards on file and plans -----
+  app.get('/api/billing/payments/log', async (request) => {
+    const q = z.object({ from: date.optional(), to: date.optional(), status: z.string().max(20).optional(), member_id: id.optional(), q: z.string().max(80).optional() }).parse(request.query);
+    return pay.paymentLog(await requireMember(request), { from: q.from, to: q.to, status: q.status, memberId: q.member_id, q: q.q });
+  });
+  app.post('/api/billing/payments/start', async (request, reply) => {
+    const body = z.object({ member_id: id, amount: z.number().positive(), source: z.enum(['check_in', 'phone', 'staff']).default('staff') }).parse(request.body);
+    const made = await pay.startPayment(await requireMember(request), { memberId: body.member_id, amount: body.amount, source: body.source });
+    reply.code(201); return { id: made.transaction.id, number: made.transaction.number, url: made.url, test: made.test };
+  });
+  app.post('/api/billing/payments/text-link', async (request, reply) => {
+    const body = z.object({ member_id: id, amount: z.number().positive().nullish() }).parse(request.body);
+    const made = await pay.textPayLink(await requireMember(request), body.member_id, body.amount);
+    reply.code(201); return { id: made.transaction.id, number: made.transaction.number };
+  });
+  app.post('/api/billing/payments/charge', async (request, reply) => {
+    const body = z.object({ member_id: id, method_id: id, amount: z.number().positive(), source: z.enum(['phone', 'check_in', 'staff']).default('staff') }).parse(request.body);
+    reply.code(201); return pay.chargeMethod(await requireMember(request), { memberId: body.member_id, methodId: body.method_id, amount: body.amount, source: body.source });
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/payments/:id/post', async (request) => pay.postTransaction(await requireMember(request), params(request)));
+  app.post<{ Params: { id: string } }>('/api/billing/payments/:id/refund', async (request) => pay.requestRefund(await requireMember(request), params(request), z.object({ amount: z.number().positive(), reason: z.string().max(300) }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/billing/payments/:id/refund/decide', async (request) => { const body = z.object({ approve: z.boolean(), note: z.string().max(300).nullish() }).parse(request.body); return pay.decideRefund(await requireMember(request), params(request), body.approve, body.note); });
+  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/payment-setup', async (request) => pay.memberPaymentSetup(await requireMember(request), params(request)));
+  app.post<{ Params: { id: string } }>('/api/billing/member-accounts/:id/methods', async (request, reply) => {
+    const body = z.object({ consented: z.boolean(), consent_how: z.string().max(200), decline: z.boolean().optional() }).parse(request.body);
+    reply.code(201); const m = await pay.addMethod(await requireMember(request), { memberId: params(request), consented: body.consented, consentHow: body.consent_how, decline: body.decline }); return { id: m.id, label: m.label };
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/payment-methods/:id/remove', async (request) => { const m = await pay.removeMethod(await requireMember(request), params(request), z.object({ reason: z.string().max(300) }).parse(request.body).reason); return { id: m.id, status: m.status }; });
+  app.post<{ Params: { id: string } }>('/api/billing/member-accounts/:id/plans', async (request, reply) => {
+    const body = z.object({ method_id: id, total: z.number().positive(), installment: z.number().positive(), frequency: z.enum(['weekly', 'biweekly', 'monthly']), start_date: date, consented: z.boolean() }).parse(request.body);
+    reply.code(201); return pay.createPlan(await requireMember(request), { memberId: params(request), methodId: body.method_id, total: body.total, installment: body.installment, frequency: body.frequency, startDate: body.start_date, consented: body.consented });
+  });
+  app.post('/api/billing/payment-plans/consent-text', async (request) => { const body = z.object({ total: z.number().positive(), installment: z.number().positive(), frequency: z.enum(['weekly', 'biweekly', 'monthly']), start_date: date }).parse(request.body); return { text: pay.planConsentText(await requireMember(request), body.installment, body.frequency, body.total, body.start_date) }; });
+  app.post<{ Params: { id: string } }>('/api/billing/payment-plans/:id/end', async (request) => pay.endPlan(await requireMember(request), params(request), z.object({ reason: z.string().max(300) }).parse(request.body).reason));
+  app.post<{ Params: { id: string } }>('/api/billing/payment-plans/:id/resume', async (request) => pay.resumePlan(await requireMember(request), params(request)));
+  app.post('/api/billing/payment-plans/run', async (request) => { const ctx = await requireMember(request); if (!ctx.can('billing.post')) throw forbidden('Your role does not allow you to take payments.'); return pay.runDuePlans(ctx); });
+  // The payment page a link opens. No sign-in: it shows the agency and the amount, never a name or a service.
+  app.get<{ Params: { token: string } }>('/api/public/pay/:token', async (request) => { payLimit(request, 30); const found = await pay.publicPayment(z.string().min(20).max(80).parse(request.params.token)); return { agency: found.agency, amount: found.amount, status: found.status, test: found.test }; });
+  // Only the test processor has a page of ours; a real processor's own page answers through its webhook.
+  app.post<{ Params: { token: string } }>('/api/public/pay/:token/test', async (request) => {
+    payLimit(request, 10);
+    const token = z.string().min(20).max(80).parse(request.params.token);
+    const body = z.object({ outcome: z.enum(['approved', 'declined']) }).parse(request.body);
+    const found = await pay.publicPayment(token);
+    if (!found.test) throw badRequest('This payment is not a test payment.');
+    return pay.completeLinkPayment(token, body.outcome === 'approved' ? { ok: true, label: 'Test card ending 4242' } : { ok: false, reason: 'The card was declined (test).' });
+  });
 
   // ----- National code tables, kept by edition -----
   app.get('/api/billing/code-sets', async (request) => listCodeSets(await requireMember(request)));

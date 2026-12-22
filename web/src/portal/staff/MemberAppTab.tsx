@@ -24,7 +24,7 @@ interface Overview {
 }
 interface Thread { messages?: Array<{ id: string; direction: 'in' | 'out'; author_name: string; body: string; created_at: string }> }
 
-const SCOPES: Record<string, string> = { appointments: 'Appointments', todos: 'Things to do', messages: 'Their own messages with the team', documents: 'Documents', care_plan: 'Care plan and care team' };
+const SCOPES: Record<string, string> = { appointments: 'Appointments', todos: 'Things to do', messages: 'Their own messages with the team', documents: 'Documents', care_plan: 'Care plan and care team', billing: 'Bills and payments' };
 const BASES: Record<string, string> = { parent_guardian_of_minor: 'Parent or guardian of a minor', conservator_or_court: 'Conservator or court order', member_choice: 'The member’s own choice' };
 const KINDS: Record<string, string> = { answer: 'Answer a question', upload: 'Send a photo or paper', confirm: 'Confirm something is correct', review: 'Read something' };
 const METHODS: Record<string, string> = { photo_id: 'Photo ID', known_to_staff: 'Known to staff in person', agency_records: 'Checked against our records', other: 'Another way (say how in the member’s notes)' };
@@ -259,6 +259,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
               {line('Messages', p.unread ? `${p.unread} not read` : 'No new messages')}
               {line('Documents', p.documents.available ? (p.documents.documents.map((x) => x.name).join(' · ') || 'None shared') : 'Not shown')}
               {line('Care plan', p.carePlan?.shared ? 'The shared summary' : 'Not shared')}
+              {(() => { const b = (preview.data as { billing?: { available: boolean; balance?: number; statements?: unknown[]; receipts?: unknown[] } }).billing; return b?.available ? line('Bills and payments', `Owes $${(b.balance ?? 0).toFixed(2)} · ${(b.statements ?? []).length} statement${(b.statements ?? []).length === 1 ? '' : 's'} · ${(b.receipts ?? []).length} receipt${(b.receipts ?? []).length === 1 ? '' : 's'}`) : null; })()}
             </ul>
           );
         })()}

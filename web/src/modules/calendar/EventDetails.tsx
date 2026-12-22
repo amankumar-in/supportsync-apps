@@ -2,7 +2,7 @@
 // the description, reminders, and every action the person is allowed to take.
 import {
   BellOutlined, CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EnvironmentOutlined,
-  FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+  FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, SafetyCertificateOutlined, DollarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Collapse, Divider, Dropdown, Input, Segmented, Space, Tag, Timeline, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -22,6 +22,7 @@ import { openVisitFor } from '../visits/api';
 import { useCalHost } from './host';
 import { reminderText, StaffAvatar, StatusTag } from './shared';
 import { clock, dayOf, minuteOf, shortDate, timeRange, today as todayIn, whenText, zoneLabel } from './time';
+import { PaymentModal } from '../billing/MemberPayment';
 import type { Attendee, CalEvent } from './types';
 
 const STATUS_FLOW: Record<string, Array<{ action: string; label: string; primary?: boolean }>> = {
@@ -41,7 +42,10 @@ const RSVP_TEXT: Record<string, string> = { yes: 'Going', no: 'Not going', maybe
 export function EventDetails({ event: initial, onClose }: { event: CalEvent; onClose: () => void }) {
   const ctx = useCalContext();
   const { boot, tz, format, typeById, calendarById, staffById } = ctx;
-  const { option, can } = useMeta();
+  const { option, can, meta } = useMeta();
+  // Offered only where the agency bills members; the payment is refused for a Medi-Cal member.
+  const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
+  const [paying, setPaying] = useState(false);
   const host = useCalHost();
   const actions = useCalActions();
   const navigate = useNavigate();
@@ -107,6 +111,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     ...(writable.length && boot?.permissions.calendar_event.create ? [{ key: 'copyto', icon: <CalendarOutlined />, label: 'Copy to another calendar', children: writable.map((c) => ({ key: `copy-${c.id}`, label: c.name })) }] : []),
     ...(statusActions.length > 1 ? [{ key: 'status', icon: <CheckCircleOutlined />, label: 'Change status', children: statusActions.map((a) => ({ key: `status-${a.action}`, label: a.label })) }] : []),
     ...(isAppointment && event.member_id && event.can_edit && !closed ? [{ key: 'confirm-request', icon: <MessageOutlined />, label: 'Ask the member to confirm' }] : []),
+    ...(isAppointment && event.member_id && memberBilling && can('billing.post') ? [{ key: 'take-payment', icon: <DollarOutlined />, label: 'Take a copay or payment' }] : []),
     ...(guestEmails.length ? [{ key: 'email', icon: <MailOutlined />, label: 'Email guests' }] : []),
     { key: 'ics', icon: <DownloadOutlined />, label: 'Download calendar file' },
     { key: 'print', icon: <PrinterOutlined />, label: 'Print' },
@@ -118,6 +123,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     else if (key === 'duplicate') host.duplicateInEditor(event.instance_id);
     else if (key.startsWith('copy-')) { await actions.duplicateEvent(event, key.slice(5)); }
     else if (key.startsWith('status-')) await actions.setStatus(event, key.slice(7));
+    else if (key === 'take-payment') setPaying(true);
     else if (key === 'confirm-request') {
       try {
         const r = await calendarApi.requestConfirmation(event.instance_id);
@@ -162,6 +168,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
   return (
     <div className="cal-details" role="dialog" aria-label={event.title || 'Entry'}>
+      {paying && event.member_id && <PaymentModal open onClose={() => setPaying(false)} memberId={event.member_id} eventId={event.id} paymentFor="copay" />}
       <div className="cal-details-bar">
         {event.can_edit && !event.external_source && <Tooltip title="Edit"><Button type="text" icon={<EditOutlined />} aria-label="Edit" onClick={() => host.editEvent(event.instance_id)} /></Tooltip>}
         {event.can_edit && (boot?.permissions.calendar_event.delete || event.organizer_id === me) && <Tooltip title={locked ? 'Change the status before deleting' : 'Delete'}><Button type="text" icon={<DeleteOutlined />} aria-label="Delete" disabled={locked} onClick={() => { onClose(); void actions.deleteEvent(event); }} /></Tooltip>}

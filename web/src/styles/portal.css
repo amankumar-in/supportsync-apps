@@ -67,3 +67,13 @@
 
 /* A label above a field in the member app. */
 .pt-label { display: block; font-weight: 600; margin: 12px 0 4px; }
+
+/* Bills and payments. */
+.pt-bill-total { display: flex; justify-content: space-between; align-items: baseline; width: 100%; font-size: 19px; }
+.pt-bill-list { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 8px; }
+.pt-bill-list li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; border-bottom: 1px solid #eef1f4; padding-bottom: 8px; }
+.pt-bill-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+.pt-bill-link.ant-btn { padding: 0; height: auto; font-size: inherit; }
+.pt-pay { display: grid; gap: 8px; width: 100%; }
+.pt-pre { white-space: pre-line; }
+.pt-back.ant-btn { padding: 0; justify-self: start; }
