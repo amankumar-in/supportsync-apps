@@ -1,0 +1,43 @@
+/* Staff time: clock, time cards, staff time grid, expenses. */
+.tm-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.tm-stack .cp-bar { margin-bottom: 0; }
+.tm-period, .tm-actions, .tm-card-head, .tm-foot, .tm-tags, .tm-working, .tm-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tm-tags { display: inline-flex; gap: 4px; }
+.tm-tags .ant-tag, .tm-working .ant-tag { margin: 0; }
+.tm-foot { justify-content: flex-end; }
+.tm-card-head { gap: 8px 16px; }
+.tm-filter { width: 200px; max-width: 100%; }
+.tm-flat.ant-typography { margin: 0; }
+.tm-muted { color: var(--ant-color-text-secondary); }
+.tm-field { display: grid; gap: 4px; }
+.tm-choices.ant-radio-group { display: grid; gap: 8px; }
+.tm-running.ant-btn { color: var(--ant-color-primary); font-variant-numeric: tabular-nums; }
+.tm-clock { display: grid; gap: 12px; width: min(280px, calc(100vw - 48px)); }
+.tm-clock-now { display: grid; }
+.tm-clock-now strong { font-size: 24px; line-height: 32px; font-variant-numeric: tabular-nums; }
+.tm-clock-now span { color: var(--ant-color-text-secondary); }
+.tm-clock-actions { display: grid; gap: 8px; }
+.tm-totals { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
+.tm-totals dt { color: var(--ant-color-text-secondary); font-size: 12px; }
+.tm-totals dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tm-entries { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+.tm-meal { color: var(--ant-color-text-secondary); }
+.tm-today > td { background: var(--ant-color-fill-quaternary); }
+.tm-void > td { color: var(--ant-color-text-tertiary); text-decoration: line-through; }
+.tm-grid-wrap { overflow-x: auto; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; }
+.tm-grid { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tm-grid th, .tm-grid td { padding: 8px; border-bottom: 1px solid var(--ant-color-border-secondary); text-align: right; font-weight: 400; }
+.tm-grid tbody th, .tm-grid tfoot th, .tm-grid thead th:first-child { text-align: left; }
+.tm-grid thead th { background: var(--ant-color-fill-quaternary); font-weight: 600; white-space: nowrap; }
+.tm-grid thead th span { display: block; font-size: 12px; font-weight: 400; color: var(--ant-color-text-secondary); }
+.tm-grid thead th.tm-now { color: var(--ant-color-primary); }
+.tm-grid tfoot tr:last-child > * { border-bottom: 0; }
+.tm-grid tfoot th, .tm-sum { font-weight: 600; }
+.tm-grid .tm-clocked > * { font-weight: 400; color: var(--ant-color-text-secondary); }
+.tm-grid .tm-clocked .tm-off { color: var(--ant-color-warning-text); font-weight: 600; }
+.tm-hours.ant-input { width: 76px; text-align: right; }
+.tm-row-name { display: grid; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 160px; }
+.tm-row-name span { font-size: 12px; color: var(--ant-color-text-secondary); }
+.tm-row-name:hover strong { color: var(--ant-color-primary); }
+.tm-day-tab { display: grid; line-height: 18px; padding: 4px 0; }
+@media (max-width: 767px) { .tm-filter { width: 100%; } .tm-row-name { min-width: 0; } }

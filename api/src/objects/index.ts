@@ -13,6 +13,7 @@ import './compliance.js'; import './workforce.js';
 import './foster.js';
 import './orders.js';
 import './health-exchange.js';
+import './time.js';
 import './exchange.js';
 import './portal.js';
 import './planforms.js';

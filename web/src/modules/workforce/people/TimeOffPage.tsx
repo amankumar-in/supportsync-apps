@@ -13,6 +13,7 @@ import { Loading, addDays, useActions, usePick } from './helpers';
 import { count, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
+import { MyBalances, TeamBalances } from '../../time/Balances';
 
 interface Request { id: string; number: string | null; user_id: string; person: string; type: string; start_date: string; end_date: string; hours: number | null; reason: string | null; status: string; decided_by: string | null; decision_note: string | null; days: number; can_decide: boolean }
 interface Overview { today: string; needsApproval: boolean; mine: Request[]; toDecide: Request[]; upcoming: Request[]; all: Request[]; takenThisYear: Record<string, number> }
@@ -33,6 +34,7 @@ export function TimeOffPage() {
     { key: 'mine', label: 'My time off', children: <Loading query={data}>{(o) => <Mine overview={o} />}</Loading> },
     ...(d && (d.toDecide.length > 0 || manage) ? [{ key: 'decide', label: <Badge count={d.toDecide.length} size="small" offset={[8, -2]}>Pending requests</Badge>, children: <Decide rows={d.toDecide} /> }] : []),
     { key: 'calendar', label: 'Team calendar', children: <Loading query={data}>{(o) => <TeamCalendar overview={o} />}</Loading> },
+    ...(manage || can('time.manage') || (d?.toDecide.length ?? 0) > 0 ? [{ key: 'balances', label: 'Balances', children: <TeamBalances /> }] : []),
     ...(manage ? [{ key: 'all', label: 'All requests', children: <Loading query={data}>{(o) => <AllRequests rows={o.all} />}</Loading> }] : []),
   ];
   return (
@@ -53,7 +55,6 @@ function Mine({ overview }: { overview: Overview }) {
   const refresh = useWorkforceRefresh();
   const act = useActions();
   const today = overview.today;
-  const taken = Object.entries(overview.takenThisYear);
   const columns: ColumnsType<Request> = [
     { title: 'Request', dataIndex: 'number', responsive: ['lg'] },
     { title: 'Type', key: 't', render: (_, r) => pick('time_off_type', r.type) },
@@ -67,9 +68,7 @@ function Mine({ overview }: { overview: Overview }) {
   ];
   return (
     <div className="wf-stack">
-      <section className="wf-figures" aria-label="Days taken this year">
-        {taken.length === 0 ? <div className="wf-figure"><span className="wf-figure-value">0</span><span className="wf-figure-label">Days taken this year</span></div> : taken.map(([type, n]) => <div key={type} className="wf-figure"><span className="wf-figure-value">{n}</span><span className="wf-figure-label">{pick('time_off_type', type)} days this year</span></div>)}
-      </section>
+      <MyBalances />
       <DataTable<Request> opens={null} rowKey="id" size="middle" columns={columns} dataSource={overview.mine} pagination={false} locale={{ emptyText: 'No time off requests' }} scroll={{ x: 'max-content' }} />
     </div>
   );

@@ -1,6 +1,7 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
 import {
+  CarOutlined,
   BellOutlined, CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EnvironmentOutlined,
   FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, SafetyCertificateOutlined, DollarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -112,6 +113,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     ...(statusActions.length > 1 ? [{ key: 'status', icon: <CheckCircleOutlined />, label: 'Change status', children: statusActions.map((a) => ({ key: `status-${a.action}`, label: a.label })) }] : []),
     ...(isAppointment && event.member_id && event.can_edit && !closed ? [{ key: 'confirm-request', icon: <MessageOutlined />, label: 'Request confirmation' }] : []),
     ...(isAppointment && event.member_id && memberBilling && can('billing.post') ? [{ key: 'take-payment', icon: <DollarOutlined />, label: 'Take payment' }] : []),
+    ...(isAppointment && !notYet && event.staff_id === me && ['site', 'member_home', 'community', 'address'].includes(event.location_type ?? '') && !event.status?.startsWith('cancelled') && can('feature.expenses') ? [{ key: 'mileage', icon: <CarOutlined />, label: 'Add mileage' }] : []),
     ...(guestEmails.length ? [{ key: 'email', icon: <MailOutlined />, label: 'Email guests' }] : []),
     { key: 'ics', icon: <DownloadOutlined />, label: 'Download .ics' },
     { key: 'print', icon: <PrinterOutlined />, label: 'Print' },
@@ -124,6 +126,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     else if (key.startsWith('copy-')) { await actions.duplicateEvent(event, key.slice(5)); }
     else if (key.startsWith('status-')) await actions.setStatus(event, key.slice(7));
     else if (key === 'take-payment') setPaying(true);
+    else if (key === 'mileage') { onClose(); navigate(`/workforce/expenses?trip=${encodeURIComponent(event.instance_id)}`); }
     else if (key === 'confirm-request') {
       try {
         const r = await calendarApi.requestConfirmation(event.instance_id);

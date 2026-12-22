@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
+import { SIGNED_IN } from '../lib/activity';
 import { AuthLayout } from './AuthLayout';
 
 /** Why the person was sent back here. The codes come from the server's automatic sign-out (auth/sessions.ts). */
@@ -24,6 +25,7 @@ export function SignInPage() {
     setError(null);
     try {
       const result = await api<{ twoFactorRedirect?: boolean }>('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password } });
+      sessionStorage.setItem(SIGNED_IN, 'yes');
       const next = params.get('next');
       // Two-step verification is on: the code is asked for on the next page.
       if (result && typeof result === 'object' && result.twoFactorRedirect) { navigate(`/sign-in/verify${next ? `?next=${encodeURIComponent(next)}` : ''}`, { replace: true }); return; }

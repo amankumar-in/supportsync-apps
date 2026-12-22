@@ -47,6 +47,7 @@ MODULES = {
     'foster': ('Foster care', 'Resource family homes, placement requests, placements, statements; on for licensed agencies only (/foster-care)'),
     'meds': ('Medications and orders', 'Medication orders, medication pass, stored medications and counts, lab and other orders with results; medication administration is on for the programs an agency chooses (/medications, /orders)'),
     'health-exchange': ('Health record exchange', 'Records from hospitals and clinics (C-CDA, CCR, FHIR, HL7) matched to the member and reviewed beside the chart, summaries sent out after the sharing check, connected apps over FHIR, one-time codes from the member app (/clinical/outside-records, /admin/health-records)'),
+    'time': ('Time and expenses', 'Clock in and out, time cards and approval, staff time by funding source, mileage and expenses, time off balances, payroll files; on for the agencies and staff an administrator chooses (/workforce/time, /workforce/expenses)'),
     'referrals_out': ('Closed-loop referrals', 'Referrals to other services and their loop status (/referrals-out)'),
     'messaging': ('Inbox', 'Secure messages, texts, email, member contact (/inbox)'),
     'setup': ('Setup', 'Program settings, payer setups, roles, rules (/setup, /admin)'),

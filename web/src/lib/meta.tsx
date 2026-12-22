@@ -41,6 +41,7 @@ export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNo
     const permissions = new Set(meta.permissions);
     const fosterOn = (meta.agency.settings.foster as { on?: boolean } | undefined)?.on === true;
     const medsOn = (meta.agency.settings.meds as { on?: boolean } | undefined)?.on === true;
+    const time = meta.agency.settings.time as { on?: boolean; expenses?: boolean } | undefined;
     return {
       meta,
       object: (key) => objects.get(key),
@@ -48,7 +49,7 @@ export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNo
       picklist: (key) => (key ? picklists.get(key) : undefined),
       option: (key, value) => (key ? picklists.get(key)?.options.find((o) => o.value === value) : undefined),
       // Foster care and medication administration show only at an agency that turned them on, and to roles that work with them.
-      can: (permission) => (permission === 'feature.foster_care' ? fosterOn && (permissions.has('foster_home.view') || permissions.has('foster_placement.view')) : permission === 'feature.medications' ? medsOn && permissions.has('med_order.view') : permissions.has(permission)),
+      can: (permission) => (permission === 'feature.foster_care' ? fosterOn && (permissions.has('foster_home.view') || permissions.has('foster_placement.view')) : permission === 'feature.medications' ? medsOn && permissions.has('med_order.view') : permission === 'feature.time_clock' ? time?.on === true && permissions.has('time_card.view') : permission === 'feature.expenses' ? time?.expenses !== false && permissions.has('staff_expense.view') : permissions.has(permission)),
       personName: (id) => (typeof id === 'string' ? people.get(id) ?? 'Unknown person' : ''),
       refresh,
     };

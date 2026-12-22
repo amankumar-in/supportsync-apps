@@ -60,6 +60,8 @@ const AREAS: AreaDef[] = [
     { label: 'Credentials', path: '/workforce/credentials', keywords: 'licenses certifications expiration exclusion OIG LEIE SAM payer enrollment CAQH credentialing' },
     { label: 'Training', path: '/workforce/training', keywords: 'courses requirements transcript completions compliance Relias' },
     { label: 'Supervision', path: '/workforce/supervision', keywords: 'hours log BBS licensure supervisor of record supervisees trainee approve' },
+    { label: 'Time', path: '/workforce/time', permission: 'staff_time.view', keywords: 'time clock time card timesheet clock in clock out attendance overtime meal period payroll staff time funding source hours' },
+    { label: 'Expenses', path: '/workforce/expenses', permission: 'feature.expenses', keywords: 'mileage expense receipt reimbursement miles parking' },
     { label: 'Time off', path: '/workforce/time-off', keywords: 'vacation sick leave PTO requests calendar out of office' },
     { label: 'Onboarding', path: '/workforce/onboarding', permission: 'workforce.manage', keywords: 'offboarding checklist new hire departure templates' },
     { label: 'Productivity', path: '/workforce/productivity', keywords: 'targets notes signed outreach appointments caseload manager' },
@@ -97,6 +99,7 @@ const ADMIN: AdminGroupDef[] = [
   ] },
   { key: 'staff', label: 'Staff', icon: <Icons.IdcardOutlined />, description: 'Credential rules, training, supervision and time off settings', pages: [
     { label: 'Staff settings', path: '/workforce/settings', keywords: 'credential rules reminders exclusion checks training gate supervision hours time off approval confirm' },
+    { label: 'Time card settings', path: '/admin/time-cards', permission: 'time.manage', keywords: 'time clock pay period overtime rule meal period payroll codes mileage rate waiver exempt' },
   ] },
   { key: 'security', label: 'Security and compliance', icon: <Icons.SafetyOutlined />, description: 'Security, audit log, disclosure log', pages: [
     { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Compliance settings', path: '/admin/compliance', permission: 'compliance.manage', keywords: 'privacy officer grievance deadlines records request fees breach' }, { label: 'Audit log', path: '/setup/audit', keywords: 'audit trail logs history HIPAA access log' }, { label: 'Disclosure log', object: 'disclosure', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures' },

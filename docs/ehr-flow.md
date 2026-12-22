@@ -30,6 +30,7 @@ Markers: **SIGN** a person signs (software never signs); **TO VERIFY** not confi
 | Foster care | Resource family homes, placement requests, placements, statements; on for licensed agencies only (/foster-care) | 0 |  |
 | Medications and orders | Medication orders, medication pass, stored medications and counts, lab and other orders with results; medication administration is on for the programs an agency chooses (/medications, /orders) | 0 |  |
 | Health record exchange | Records from hospitals and clinics (C-CDA, CCR, FHIR, HL7) matched to the member and reviewed beside the chart, summaries sent out after the sharing check, connected apps over FHIR, one-time codes from the member app (/clinical/outside-records, /admin/health-records) | 0 |  |
+| Time and expenses | Clock in and out, time cards and approval, staff time by funding source, mileage and expenses, time off balances, payroll files; on for the agencies and staff an administrator chooses (/workforce/time, /workforce/expenses) | 0 |  |
 | Closed-loop referrals | Referrals to other services and their loop status (/referrals-out) | 12 |  |
 | Inbox | Secure messages, texts, email, member contact (/inbox) | 0 | `c_attempt`, `c_log`, `h_contact` |
 | Setup | Program settings, payer setups, roles, rules (/setup, /admin) | 1 |  |

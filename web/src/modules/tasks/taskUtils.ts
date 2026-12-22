@@ -67,6 +67,11 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'med_refill' && memberId) return `/o/member/${memberId}?tab=chart-health`;
   if (kind === 'med_count' && step === 'witness') return '/medications?tab=confirm';
   if (kind === 'med_count') return '/medications?tab=counts';
+  if (kind === 'time_entry') return '/workforce/time';
+  if (kind === 'time_request') return '/workforce/time?tab=team';
+  if (kind === 'time_cards') return `/workforce/time?tab=team&period=${id}`;
+  if (kind === 'time_card') return `/workforce/time?period=${id}`;
+  if (kind === 'staff_expense') return '/workforce/expenses?tab=approve';
   if (kind === 'foster_log') return '/foster-care?tab=reports';
   return kind && id && ITEM_PAGES[kind] ? `${ITEM_PAGES[kind]}/${id}` : null;
 }

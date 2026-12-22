@@ -38,6 +38,7 @@ export const specialPermissions = [
   { key: 'safety.lift_hold', group: 'Privacy', label: 'Lift a safety hold on a member' },
   { key: 'workforce.manage', group: 'Staff', label: 'Manage staff profiles, onboarding, offboarding and time off' },
   { key: 'workforce.hr', group: 'Staff', label: 'See HR-only information (emergency contacts, check-in notes)' },
+  { key: 'time.manage', group: 'Staff', label: 'Manage time cards, expenses and payroll files' },
   { key: 'credentialing.manage', group: 'Staff', label: 'Manage licenses, certifications, exclusion screening and payer enrollment' },
   { key: 'training.manage', group: 'Staff', label: 'Manage courses, training requirements and completions' },
   { key: 'foster.manage', group: 'Foster care', label: 'Approve homes, supervise placements and see every home' },

@@ -65,7 +65,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 
 ## One name for one thing
 Member (never patient or client), Episode, Care manager, Referral (incoming), Outgoing referral, Outreach attempt,
-Placement request, Placement, Home (resource family), Medication order, Dose, Medication pass, Order (lab and other), Result, Authorization, Assessment, Care plan, Note, Consent, Charge, Claim, Remittance, Task, Appointment, Outside record, Health summary, Connected app, Health plan (payer in
+Placement request, Placement, Home (resource family), Medication order, Dose, Medication pass, Order (lab and other), Result, Authorization, Assessment, Care plan, Note, Consent, Charge, Claim, Remittance, Task, Appointment, Outside record, Health summary, Connected app, Time card (clocked hours), Staff time (hours by activity and
+funding source), Meal period, Expense, Health plan (payer in
 billing), Staff. Agency is the customer; Operator is SupportSync's own staff, in the console only.
 Stored values never reach the screen: show the picklist label. Add new terms to the glossary in the text brief.
 
@@ -143,6 +144,11 @@ A whole area that only some agencies use (foster care) is a switch the agency tu
 The server refuses its records while it is off, and the web asks `can('feature.<area>')`. Turning it off hides screens and keeps records.
 Medication administration works the same way and is chosen per program; orders and results are always on. The medication list on
 the member is one list: a confirmed medication order updates its line, and stopping the order can stop the line.
+
+The time clock and expenses are also switches (`feature.time_clock`, `feature.expenses`), and the clock is turned on per person. Clocked time
+keeps exact seconds and is never rounded. An overtime, meal period or mileage rule says "Not confirmed" until the agency confirms its source.
+A changed clock entry keeps the old times and the reason. A repeating appointment is expanded with `loadRows` and `expandRows`
+(`modules/scheduling/events.ts`) wherever its single visits matter; reading the table alone sees only the first one.
 
 ## SupportSync's own side
 The console (`web/src/console`, `api/src/modules/platform-console`) is for Operators and holds no member data. Sales work

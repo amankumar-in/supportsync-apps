@@ -28,3 +28,6 @@ export function watchActivity() {
 }
 /** Where to send someone after a sign-out, with the reason shown on the sign-in page. */
 export const signInUrl = (reason?: string) => `/sign-in?${new URLSearchParams({ next: location.pathname + location.search, ...(reason ? { reason } : {}) })}`;
+
+/** Set in this tab when the person signs in, so that what belongs right after signing in (the time clock's question) is asked once. */
+export const SIGNED_IN = 'supportsync.signed-in';

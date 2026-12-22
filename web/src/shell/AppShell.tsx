@@ -1,7 +1,7 @@
 import { RouteBoundary } from './ErrorBoundary';
 import { BankOutlined, ArrowLeftOutlined, BellOutlined, BulbOutlined, CheckOutlined, ControlOutlined, LogoutOutlined, MenuOutlined, PlusOutlined, SafetyOutlined, SearchOutlined, SettingOutlined, SwapOutlined, UserOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AutoComplete, Avatar, Badge, Button, Drawer, Dropdown, Empty, Grid, Input, Layout, List, Menu, Popover, Result, Spin, Tabs, Tooltip, Typography } from 'antd';
+import { App, AutoComplete, Avatar, Badge, Button, Drawer, Dropdown, Empty, Grid, Input, Layout, List, Menu, Popover, Result, Spin, Tabs, Tooltip, Typography } from 'antd';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { setPageTitle } from '../lib/title';
@@ -12,6 +12,8 @@ import { fromNow, initials } from '../lib/format';
 import { isCompany, useMeta } from '../lib/meta';
 import '../modules';
 import { moduleRoutes } from '../modules/registry';
+import { ClockButton } from '../modules/time/ClockButton';
+import { confirmSignOut } from '../modules/time/sign-out';
 import { RecordForm } from '../platform/RecordForm';
 import { useRowOpens } from '../platform/DataTable';
 import { BrandLogo, BrandMark } from './Brand';
@@ -93,6 +95,7 @@ function Notifications() {
 
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
   const { meta, can } = useMeta();
+  const { modal, message } = App.useApp();
   const location = useLocation();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -164,6 +167,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const quickCreate = ['lead', 'referral', 'member', 'task', 'organization', 'contact', 'opportunity'].map((key) => meta.objects.find((o) => o.key === key)).filter((o) => o && can(`${o.key}.create`)).map((o) => ({ key: o!.key, label: o!.label, onClick: () => setCreateObject(o!.key) }));
 
   const signOut = async () => {
+    if (!(await confirmSignOut(client, modal, (e) => void message.error(e instanceof Error ? e.message : 'Could not clock out.')))) return;
     await api('/api/auth/sign-out', { json: {} }).catch(() => undefined);
     activeAgency.clear();
     client.clear();
@@ -209,6 +213,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
               <Button type="primary" icon={<PlusOutlined />} aria-label="New">{!mobile && 'New'}</Button>
             </Dropdown>
           )}
+          {can('feature.time_clock') && <ClockButton mobile={mobile} />}
           <Notifications />
           {admin && <Tooltip title="Admin"><Link to="/admin"><Button type="text" icon={<ControlOutlined />} aria-label="Admin" className={where.kind === 'admin' ? 'is-active' : undefined} /></Link></Tooltip>}
           <Tooltip title="Settings"><Link to="/settings/profile"><Button type="text" icon={<SettingOutlined />} aria-label="Settings" className={where.kind === 'settings' ? 'is-active' : undefined} /></Link></Tooltip>

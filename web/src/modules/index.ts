@@ -7,7 +7,7 @@ import './eligibility';
 import './workflow';
 import './tasks';
 import './billing';
-import './compliance'; import './workforce';
+import './compliance'; import './workforce'; import './time';
 import './foster';
 import './meds';
 import './health-exchange';

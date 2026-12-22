@@ -54,6 +54,8 @@ export const roleTemplates: RoleTemplate[] = [
  *  their emergency contact, and add their own license or certificate (verifying it is someone else's job). Each of
  *  these record types shows a person only their own rows unless they manage staff. */
 export const STAFF_SELF_SERVICE = ['supervision_hours', 'time_off_request', 'staff_emergency_contact', 'staff_credential'].flatMap((o) => [`${o}.view`, `${o}.create`, `${o}.edit`]);
+/** Everyone's own time: read only here, since the clock and the time card write it. Supervisors also see their team's, by the same records. */
+const OWN_TIME = ['time_entry.view', 'time_card.view', 'staff_time.view', 'staff_expense.view'];
 const STAFF_ROLES = ['agency_admin', 'supervisor', 'care_manager', 'intake_coordinator', 'clinician', 'nurse', 'prescriber', 'billing_specialist', 'privacy_officer', 'trainee', 'outreach_marketing'];
 
 export function permissionsFor(template: RoleTemplate): string[] {
@@ -65,7 +67,7 @@ export function permissionsFor(template: RoleTemplate): string[] {
     if (object.writePermission && !template.special.includes(object.writePermission) && level !== 'none') level = 'view';
     for (const action of actionsFor[level]) out.add(`${object.key}.${action}`);
   }
-  if (template.key !== 'auditor') for (const permission of STAFF_SELF_SERVICE) out.add(permission);
+  if (template.key !== 'auditor') for (const permission of [...STAFF_SELF_SERVICE, ...OWN_TIME]) out.add(permission);
   return [...out];
 }
 
@@ -78,4 +80,5 @@ export const roleGrants: Array<{ version: number; role: string; permissions: str
   ...STAFF_ROLES.map((role) => ({ version: 3, role, permissions: STAFF_SELF_SERVICE, why: 'Every staff member logs their own hours, asks for time off, and keeps their own emergency contact and credentials.' })),
   { version: 3, role: 'agency_admin', permissions: ['workforce.manage', 'workforce.hr', 'credentialing.manage', 'training.manage'], why: 'The agency admin manages staff records, credentialing and training.' },
   { version: 3, role: 'supervisor', permissions: ['training.manage'], why: 'Supervisors verify the training of the people they supervise.' },
+  ...STAFF_ROLES.map((role) => ({ version: 4, role, permissions: OWN_TIME, why: 'Every staff member sees their own time cards, staff time and expenses.' })),
 ];
