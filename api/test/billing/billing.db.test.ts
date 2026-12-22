@@ -1926,4 +1926,34 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(await run(new Date('2026-12-22T11:00:00Z'))).toHaveLength(0);
     const [batch] = await run(at); const items = (await read('eligibility_batch', batch!)).items as any[]; expect(items.map((i) => i.member_id)).toEqual([a.member.id]); expect(await run(at)).toHaveLength(0);
   });
+
+  it('puts the drug on the claim, holds a charge by hand and releases it', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); await import('../../src/modules/billing/charge-extras.js'); const act = (name: string, input: unknown) => runAction(ctx, name, input) as Promise<any>;
+    const m = await member(); const line = (await signedNote(m.member.id, { service_date: '2026-11-17' })).line!;
+    await expect(act('set_charge_drug', { charge_id: line.id, ndc: '0002-6400-48', quantity: 1, unit: 'UN' })).rejects.toThrow('10 digits'); await expect(act('set_charge_drug', { charge_id: line.id, ndc: '00026-4000-48', unit: 'UN' })).rejects.toThrow('Quantity is required');
+    expect((await act('set_charge_drug', { charge_id: line.id, ndc: '00026-4000-48', quantity: 2.5, unit: 'ML' })).charge).toMatchObject({ ndc: '00026400048', ndc_unit: 'ML' });
+    const before = (await read('service_line', line.id)).status; await expect(act('hold_charge', { charge_id: line.id, reason: 'nope' })).rejects.toThrow('from the list');
+    const held = (await act('hold_charge', { charge_id: line.id, reason: 'supervisor_review', note: 'ZZTEST invoice' })).charge; expect(held).toMatchObject({ status: 'held', hold_reason: 'supervisor_review' }); expect(held.hold_detail).toContain('ZZTEST invoice');
+    const lines = await import('../../src/modules/billing/lines.js'); expect((await lines.recheckLine(ctx, line.id)).status).toBe('held');
+    const free = (await act('release_charge', { charge_id: line.id })).charge; expect(free.status).toBe(before); expect(before).toBe('ready'); await expect(act('release_charge', { charge_id: line.id })).rejects.toThrow('Nobody');
+    // The payer's own number for the agency goes on the claim only while its approved enrollment says so.
+    const claims = await import('../../src/modules/billing/claims.js'); await make('payer_enrollment', { kind: 'group', payer_id: line.payer_id, status: 'approved', effective_date: '2026-01-01', provider_number: 'ZZP123', on_claims: true });
+    const claim = (await sql(`insert into o_claim (agency_id, number, payer_id, member_id, status, frequency) values ($1, 'ZZCLM-DRUG', $2, $3, 'draft', '1') returning *`, [ctx.agency.id, line.payer_id, m.member.id]))[0]!; await sql(`update o_service_line set claim_id = $1 where id = $2`, [claim.id, line.id]);
+    const doc = await claims.buildClaimDoc(ctx, claim); expect(doc.lines[0]!.drug).toEqual({ ndc: '00026400048', quantity: 2.5, unit: 'ML' }); expect(doc.billingProvider.payerProviderNumber).toBe('ZZP123');
+    await expect(act('set_charge_drug', { charge_id: line.id, ndc: null })).rejects.toThrow('on a claim'); await sql(`update o_payer_enrollment set end_date = '2026-02-01' where provider_number = 'ZZP123'`, []); expect((await claims.buildClaimDoc(ctx, claim)).billingProvider.payerProviderNumber).toBeNull();
+    await sql(`update o_service_line set claim_id = null where id = $1`, [line.id]); await sql(`delete from o_claim where id = $1`, [claim.id]); await sql(`delete from o_payer_enrollment where provider_number = 'ZZP123'`, []);
+  }, 60_000);
+
+  it('forecasts booked visits from the contract, saves nothing, and moves credit between members', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); const act = (name: string, input: unknown) => runAction(ctx, name, input) as Promise<any>; const { addDays, agencyToday } = await import('../../src/lib/agency-date.js'); const day = addDays(agencyToday(ctx), 3);
+    const a = await member(); const b = await member(); const cal = await make('calendar', { name: 'ZZTEST forecast', type: 'team' }); const at = (d: string, h: number) => new Date(`${d}T${String(h).padStart(2, '0')}:00:00Z`).toISOString();
+    const visit = (over: Record<string, unknown>) => make('calendar_event', { title: 'ZZTEST', kind: 'appointment', status: 'scheduled', calendar_id: cal.id, member_id: a.member.id, staff_id: chwId, program_id: program.id, payer_id: payer.id, billable: true, start_at: at(day, 18), end_at: at(day, 19), ...over });
+    await visit({}); await visit({ start_at: at(day, 20), end_at: at(day, 21), status: 'cancelled_by_member' }); await visit({ member_id: b.member.id, start_at: at(day, 21), end_at: at(day, 22), payer_id: payer2.id }); await visit({ member_id: b.member.id, start_at: at(day, 22), end_at: at(day, 23), billable: false });
+    const count = async () => (await sql(`select count(*)::int as n from o_service_line where agency_id = $1`, [ctx.agency.id]))[0]!.n; const n = await count(); const r = await act('get_expected_charges', { days: 14 }); expect(await count()).toBe(n);
+    const mine = r.visits.filter((v: any) => [a.member.id, b.member.id].includes(v.member_id)); expect(mine).toHaveLength(2); expect(mine[0]).toMatchObject({ code: 'G9012', missing: null }); expect(mine[0].charge).toBeGreaterThan(0); expect(mine[1]).toMatchObject({ missing: 'No contract', charge: null }); expect(r.weeks).toHaveLength(2);
+    await act('transfer_member_credit', { from_member_id: a.member.id, to_member_id: b.member.id, amount: 5, reason: 'ZZTEST' }).then(() => { throw new Error('moved'); }, (e) => expect(e.message).toMatch(/0\.00 of credit/));
+    await make('billing_transaction', { type: 'member_credit', status: 'posted', amount: 40, posted_on: agencyToday(ctx), member_id: a.member.id }); const t = await act('transfer_member_credit', { from_member_id: a.member.id, to_member_id: b.member.id, amount: 15, reason: 'ZZTEST paid for both' }); expect(t).toMatchObject({ from_credit: 25, to_credit: 15 });
+    const entries = await sql(`select amount::float as amount, reason_text from o_billing_transaction where reference = $1 order by amount`, [t.reference]); expect(entries.map((e: any) => e.amount)).toEqual([-15, 15]); expect(JSON.stringify(entries)).not.toContain(String(a.member.last_name));
+    await expect(act('transfer_member_credit', { from_member_id: a.member.id, to_member_id: a.member.id, amount: 1, reason: 'ZZTEST' })).rejects.toThrow('different member');
+  }, 60_000);
 });

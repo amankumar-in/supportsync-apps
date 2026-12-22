@@ -7,7 +7,7 @@
 //   2400 lines are SV2, led by the revenue code; the date of service is on every line
 import { count } from '../../lib/words.js';
 import { isAccommodation, typeOfBill } from './facility.js';
-import { buildInterchange, casSegments, checkEnvelope, headSegments, zip, type Built837, type ClaimDoc, type InterchangeOptions, type RenderingProvider, type Validation837 } from './edi837.js';
+import { buildInterchange, casSegments, drugSegments, checkEnvelope, headSegments, zip, type Built837, type ClaimDoc, type InterchangeOptions, type RenderingProvider, type Validation837 } from './edi837.js';
 import { amount, clean, comp, composite, digits, num, parseX12, seg, ymd } from './x12.js';
 
 export const VERSION_837I = '005010X223A2';
@@ -78,6 +78,7 @@ export function claimSegmentsI(doc: ClaimDoc, options: InterchangeOptions, setCo
     s.push(seg('SV2', clean(line.revenueCode, 4), procedure, amount(line.charge), isAccommodation(line.revenueCode) ? 'DA' : 'UN', amount(line.units), '', line.nonCovered ? amount(line.nonCovered) : ''));
     s.push(line.serviceDateTo && line.serviceDateTo !== line.serviceDate ? seg('DTP', '472', 'RD8', `${ymd(line.serviceDate)}-${ymd(line.serviceDateTo)}`) : seg('DTP', '472', 'D8', ymd(line.serviceDate)));
     s.push(seg('REF', '6R', clean(line.controlNumber, 50)));
+    s.push(...drugSegments(line));
     if (f.reportRendering && line.rendering?.npi && !doc.rendering?.npi && line.rendering.npi !== f.attending?.npi) s.push(...person('82', line.rendering));
     for (const adj of line.adjudication ?? []) {
       s.push(seg('SVD', clean(adj.payerId, 80), amount(adj.paid), procedure, clean(line.revenueCode, 4), amount(adj.units ?? line.units)));

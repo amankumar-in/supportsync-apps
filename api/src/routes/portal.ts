@@ -1,6 +1,7 @@
 // The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
+import '../modules/portal/settings.js';
 import { bookAgain, bookingChoices, registerForGroup, setFavorite, startBooking } from '../modules/portal/self-booking.js';
 import { portalBilling, portalPay, portalStatement } from '../modules/billing/portal-billing.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';

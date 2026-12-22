@@ -167,6 +167,11 @@ A list filter on the field `member_group` works on members and on every record t
 of members should pass that filter to `listRecords` instead of reading `member_group_item`. A quality measure is one entry in
 `modules/quality/measures.ts` with its source, what counts and its limits in words. It reads the chart; staff only record what the chart cannot show.
 
+## Help and text phrases
+Help is `web/src/modules/help/articles.ts`: one entry per thing people do, opened by the screen's path. A new screen adds or extends an entry
+in the same commit; every **label** in it must exist on a screen (a test checks). Long answers in staff forms use `PhraseArea`
+(`modules/clinical/notes/phrases.tsx`) inside `Phrases`, so that text phrases work there.
+
 ## Consents and languages
 Every consent goes through `modules/consents`: the form, its wording in each language, who approved it, sending, paper signatures and
 the consent record. Do not build a second signing or consent path. Wording that nobody approved is refused for real members

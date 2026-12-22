@@ -10,7 +10,7 @@ import { Card } from './parts';
 import { say } from './say';
 import { SharingCards } from './sharing';
 
-function Medication({ med, onDone }: { med: HealthMed; onDone: () => void }) {
+function Medication({ med, refills, onDone }: { med: HealthMed; refills: boolean; onDone: () => void }) {
   const { t, lang } = usePortal(); const { message } = App.useApp();
   const [open, setOpen] = useState(false); const [left, setLeft] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
   const send = async () => { setBusy(true); try { await papi(`/api/portal/health/medications/${med.id}/refill`, { json: { left, note } }); void message.success(t.refillSent); setOpen(false); onDone(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
@@ -20,7 +20,7 @@ function Medication({ med, onDone }: { med: HealthMed; onDone: () => void }) {
       <span className="pt-list-main">
         <strong>{med.name}</strong>{how && <span>{how}</span>}
         <span className="pt-meta">{[med.why ? t.takenFor(med.why) : null, med.prescriber ? t.prescribedBy(med.prescriber) : null, med.pharmacy].filter(Boolean).join(' · ')}</span>
-        {med.refill_asked_at ? <span className="pt-meta">{t.refillAsked(longDate(med.refill_asked_at, lang))}</span> : !med.on_hold && !open && <span><Button onClick={() => setOpen(true)}>{t.askRefill}</Button></span>}
+        {med.refill_asked_at ? <span className="pt-meta">{t.refillAsked(longDate(med.refill_asked_at, lang))}</span> : refills && !med.on_hold && !open && <span><Button onClick={() => setOpen(true)}>{t.askRefill}</Button></span>}
         {open && <span className="pt-ask">
           <label className="pt-label" htmlFor={`left-${med.id}`}>{t.refillLeft}</label><Input id={`left-${med.id}`} maxLength={100} value={left} onChange={(e) => setLeft(e.target.value)} />
           <label className="pt-label" htmlFor={`note-${med.id}`}>{t.noteOptional}</label><Input.TextArea id={`note-${med.id}`} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -32,7 +32,7 @@ function Medication({ med, onDone }: { med: HealthMed; onDone: () => void }) {
   );
 }
 
-export function HealthPage() {
+export function HealthPage({ refills }: { refills: boolean }) {
   const { t, lang } = usePortal();
   const q = useQuery({ queryKey: ['portal-health'], queryFn: () => papi<Health>('/api/portal/health') }); const h = q.data;
   if (q.isLoading) return <Card><Skeleton active paragraph={{ rows: 5 }} title={false} /></Card>;
@@ -43,7 +43,7 @@ export function HealthPage() {
     <>
       <h1 className="pt-hello">{t.health}</h1>
       <Card title={t.meds} icon={<MedicineBoxOutlined />}>
-        {h.medications!.length ? <><ul className="pt-list">{h.medications!.map((m) => <Medication key={m.id} med={m} onDone={() => void q.refetch()} />)}</ul><p className="pt-quiet">{t.medWrong}</p></> : none(t.medsNone)}
+        {h.medications!.length ? <><ul className="pt-list">{h.medications!.map((m) => <Medication refills={refills} key={m.id} med={m} onDone={() => void q.refetch()} />)}</ul><p className="pt-quiet">{t.medWrong}</p></> : none(t.medsNone)}
       </Card>
       <Card title={t.results} icon={<ExperimentOutlined />}>
         {h.results!.length ? <ul className="pt-list">{h.results!.map((r) => (

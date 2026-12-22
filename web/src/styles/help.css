@@ -1,0 +1,13 @@
+/* Help panel. Tokens only. */
+.hp-article { margin-top: 12px; line-height: 1.55; }
+.hp-article h5, .hp-area { margin: 20px 0 6px; font-size: 14px; }
+.hp-article ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.hp-article p { margin: 10px 0 0; }
+.hp-all.ant-btn { padding: 0; margin-bottom: 4px; }
+.hp-list { list-style: none; margin: 0; padding: 0; }
+.hp-list button { width: 100%; padding: 8px; border: 0; border-radius: 6px; background: none; font: inherit; color: var(--ant-color-text); text-align: left; cursor: pointer; }
+.hp-list button:hover, .hp-list button:focus-visible { background: var(--ant-color-fill-tertiary); }
+.hp-none { margin-top: 16px; color: var(--ant-color-text-secondary); }
+/* Settings is also in the account menu; on a phone the search box needs the room. */
+@media (max-width: 480px) { .ss-header-settings { display: none; } }
+@media print { .hp-drawer { display: none; } }

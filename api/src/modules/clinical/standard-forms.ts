@@ -23,6 +23,17 @@ const riskFields: FormField[] = [
   long('risk_detail', 'Risk details and what was done', { requiredIf: { field: 'risk_level', op: 'in', value: ['moderate', 'high'] } }),
 ];
 
+const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+// The systems and body areas of the E/M documentation guidelines.
+const systems = ['Constitutional', 'Eyes', 'Ears, nose, mouth, and throat', 'Cardiovascular', 'Respiratory', 'Gastrointestinal', 'Genitourinary', 'Musculoskeletal', 'Skin', 'Neurological', 'Psychiatric', 'Endocrine', 'Hematologic and lymphatic', 'Allergic and immunologic'];
+const examAreas = ['General appearance', 'Eyes', 'Ears, nose, mouth, and throat', 'Neck', 'Cardiovascular', 'Respiratory', 'Abdomen', 'Genitourinary', 'Musculoskeletal', 'Skin', 'Neurological', 'Psychiatric', 'Lymph nodes'];
+const mentalStatus: FormField[] = [
+  many('mse_appearance', 'Appearance', ['Well groomed', 'Disheveled', 'Dressed for the weather', 'Other']), many('mse_behavior', 'Behavior', ['Cooperative', 'Guarded', 'Agitated', 'Withdrawn', 'Slowed', 'Other']), many('mse_speech', 'Speech', ['Normal rate and volume', 'Pressured', 'Slow', 'Soft', 'Loud', 'Other']),
+  long('mse_mood', 'Mood', { help: 'In the member’s own words.' }), many('mse_affect', 'Affect', ['Full range', 'Constricted', 'Blunted', 'Flat', 'Labile', 'Other']), many('mse_thought_process', 'Thought process', ['Linear', 'Circumstantial', 'Tangential', 'Disorganized', 'Other']),
+  many('mse_thought_content', 'Thought content', ['No delusions noted', 'Delusions', 'Obsessions', 'Paranoia', 'Suicidal thoughts', 'Homicidal thoughts', 'Other']), many('mse_perception', 'Perception', ['No hallucinations noted', 'Auditory hallucinations', 'Visual hallucinations', 'Other']),
+  many('mse_orientation', 'Oriented to', ['Person', 'Place', 'Time', 'Situation']), pick('mse_memory', 'Memory and attention', ['Intact', 'Impaired', 'Not assessed']), pick('mse_insight', 'Insight', ['Good', 'Fair', 'Poor']), pick('mse_judgment', 'Judgment', ['Good', 'Fair', 'Poor']), long('mse_detail', 'Mental status details'),
+];
+
 export const noteTemplates: StandardForm[] = [
   { category: 'note_template', definition: template('note_soap', 'SOAP note', 'Subjective, Objective, Assessment, Plan.', [
     long('subjective', 'Subjective: what the member said', { required: true }), long('objective', 'Objective: what you saw and measured', { required: true }),
@@ -38,6 +49,17 @@ export const noteTemplates: StandardForm[] = [
   { category: 'note_template', definition: template('note_progress', 'Progress note', 'A narrative note on progress toward the care plan.', [
     long('purpose', 'Purpose of the contact', { required: true }), long('narrative', 'What happened', { required: true }),
     long('progress', 'Progress toward goals'), long('barriers', 'Barriers'), ...riskFields, long('plan', 'Next steps', { required: true }),
+  ]) },
+  { category: 'note_template', definition: template('note_medical_visit', 'Medical visit note', 'Chief complaint, history of present illness, review of systems, exam, assessment and plan.', [
+    long('chief_complaint', 'Chief complaint', { required: true, help: 'In the member’s own words.' }), long('hpi', 'History of present illness', { required: true, help: 'Location, quality, severity, duration, timing, context, what makes it better or worse, and other symptoms.' }),
+    { key: 'ros', label: 'Review of systems', type: 'matrix', options: [{ value: 'not_asked', label: 'Not asked' }, { value: 'denies', label: 'Denies symptoms' }, { value: 'symptoms', label: 'Has symptoms' }], rows: systems.map((label) => ({ key: slug(label), label })) },
+    long('ros_detail', 'Symptoms reported'),
+    { key: 'exam', label: 'Physical exam', type: 'matrix', options: [{ value: 'not_examined', label: 'Not examined' }, { value: 'normal', label: 'Normal' }, { value: 'abnormal', label: 'Abnormal' }], rows: examAreas.map((label) => ({ key: slug(label), label })) },
+    long('exam_detail', 'Abnormal findings'), long('results_reviewed', 'Results and records reviewed'), long('assessment', 'Assessment', { required: true }), long('plan', 'Plan', { required: true }), long('follow_up', 'Follow-up'),
+  ]) },
+  { category: 'note_template', definition: template('note_psychiatric_visit', 'Psychiatric visit note', 'Interval history, mental status exam, risk, assessment and plan.', [
+    long('chief_complaint', 'Chief complaint', { required: true }), long('interval_history', 'Interval history', { required: true }), long('medication_response', 'Response to medications and side effects'), ...mentalStatus, ...riskFields.map((f) => (f.key === 'risk_level' ? { ...f, required: true } : f)),
+    long('assessment', 'Assessment', { required: true }), long('plan', 'Plan', { required: true }), long('follow_up', 'Follow-up'),
   ]) },
   { category: 'note_template', noteTypes: ['outreach'], definition: template('note_outreach', 'Outreach note', 'An attempt to reach or engage a member.', [
     pick('result', 'Result', ['Reached the member', 'Reached a family member or helper', 'Left a message', 'No answer', 'Wrong or disconnected number', 'Not at the address', 'Declined to talk'], { required: true }),
@@ -88,7 +110,6 @@ const need = (domain: string): FormField[] => [
 const section = (key: string, title: string, fields: FormField[]): FormSection => ({ key, title, collapsible: true, fields: [...fields, ...need(key)] });
 const adl = ['Bathing', 'Dressing', 'Eating', 'Using the toilet', 'Moving from bed to chair', 'Walking', 'Preparing meals', 'Managing money', 'Taking medications', 'Shopping', 'Housework', 'Using the phone', 'Getting to places'];
 const helpLevels = [{ value: 0, label: 'Does it alone', score: 0 }, { value: 1, label: 'Needs some help', score: 1 }, { value: 2, label: 'Needs a lot of help', score: 2 }, { value: 3, label: 'Cannot do it', score: 3 }];
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const domains = ['physical', 'behavioral', 'substance', 'housing', 'food', 'transportation', 'income', 'legal', 'social', 'functional', 'medications', 'cognitive', 'safety', 'caregiver', 'palliative'];
 
 export const ecmAssessment: FormDefinition = {

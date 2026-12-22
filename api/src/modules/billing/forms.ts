@@ -20,7 +20,7 @@ export interface Cms1500 {
   carrier: { name: string; address: string | null };
   boxes: FormBox[];
   /** Box 24, one entry per service line (six fit on a page). */
-  lines: Array<{ line: number; '24A_from': string; '24A_to': string; '24B_place_of_service': string; '24C_emg': string; '24D_procedure': string; '24D_modifiers': string[]; '24E_diagnosis_pointer': string; '24F_charges': string; '24G_units': string; '24H_epsdt': string; '24I_id_qualifier': string; '24J_rendering_npi': string; '24J_rendering_taxonomy': string }>;
+  lines: Array<{ line: number; '24A_from': string; '24A_to': string; '24B_place_of_service': string; '24C_emg': string; '24D_procedure': string; '24D_modifiers': string[]; '24E_diagnosis_pointer': string; '24F_charges': string; '24G_units': string; '24_shaded': string; '24H_epsdt': string; '24I_id_qualifier': string; '24J_rendering_npi': string; '24J_rendering_taxonomy': string }>;
   pages: number;
 }
 
@@ -28,7 +28,7 @@ function line24(doc: ClaimDoc, l: ClaimLineDoc, index: number): Cms1500['lines']
   const rendering = l.rendering ?? doc.rendering ?? null;
   return {
     line: index + 1, '24A_from': us(l.serviceDate), '24A_to': us(l.serviceDateTo ?? l.serviceDate), '24B_place_of_service': l.placeOfService ?? doc.placeOfService, '24C_emg': '',
-    '24D_procedure': l.code, '24D_modifiers': l.modifiers, '24E_diagnosis_pointer': l.pointers.map((p) => letters[p - 1] ?? '').join(''), '24F_charges': money(l.charge), '24G_units': String(l.units),
+    '24D_procedure': l.code, '24D_modifiers': l.modifiers, '24E_diagnosis_pointer': l.pointers.map((p) => letters[p - 1] ?? '').join(''), '24F_charges': money(l.charge), '24G_units': String(l.units), '24_shaded': l.drug ? `N4${l.drug.ndc} ${l.drug.unit}${l.drug.quantity}` : '',
     '24H_epsdt': doc.extra?.epsdt ? doc.extra.epsdtReferral ?? 'NU' : '', '24I_id_qualifier': rendering?.taxonomy ? 'ZZ' : '', '24J_rendering_npi': rendering?.npi ?? '', '24J_rendering_taxonomy': rendering?.taxonomy ?? '',
   };
 }

@@ -37,6 +37,7 @@ import { createRecord, getRecord, updateRecord } from '../platform/engine.js';
 import '../modules/billing/balances.js';
 import '../modules/billing/claim-extra.js';
 import '../modules/billing/charge-templates.js';
+import '../modules/billing/charge-extras.js';
 import '../modules/billing/month-end.js';
 import { attachToBatch } from '../modules/billing/payment-batches.js';
 import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../modules/billing/deposits.js';

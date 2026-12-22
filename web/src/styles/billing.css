@@ -504,3 +504,6 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-tpl-line .ant-form-item { margin-bottom: 12px; }
 .bl-tpl-foot { display: flex; gap: 40px; }
 @media (max-width: 767px) { .bl-tpl-head, .bl-tpl-line { grid-template-columns: minmax(0, 1fr); } }
+
+.bl-drug-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.bl-fit { width: fit-content; }

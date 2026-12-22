@@ -61,7 +61,7 @@ export async function health(view: View) {
 export async function askRefill(view: View, id: string, input: { left?: string | null; note?: string | null }) {
   if (view.preview) throw badRequest('The preview is read-only.');
   if (!agencyHas(view.agency, 'clinical') || !isUuid(id)) throw neutral();
-  await assertAllowed(view, { scope }, 'health');
+  await assertAllowed(view, { scope }, 'health'); if (!view.settings.refills) throw badRequest(view.lang === 'es' ? 'Llame a su equipo de cuidado para pedir su medicina.' : 'Please call your care team to ask for a refill.');
   const med = seen(view, await meds(view)).find((m) => m.id === id); if (!med) throw neutral();
   if (med.status === 'on_hold') throw badRequest('This medication is on hold. Please call your care team.');
   if (med.asked_at) throw conflict('You already requested this refill. Your care team is working on it.');

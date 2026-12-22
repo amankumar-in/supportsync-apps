@@ -96,7 +96,7 @@ function SignedIn() {
         {data.acting?.self && <Route path="consents" element={<ConsentsPage />} />}
         {data.acting?.self && <Route path="profile" element={<ProfilePage />} />}
         <Route path="care-plan" element={<CarePlanPage />} />
-        <Route path="health" element={<HealthPage />} />
+        <Route path="health" element={<HealthPage refills={data.refills !== false} />} />
         <Route path="insurance" element={<InsurancePage />} />
         <Route path="bills" element={<BillsPage />} />
         <Route path="settings" element={<SettingsPage me={data} />} />

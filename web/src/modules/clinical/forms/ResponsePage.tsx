@@ -9,6 +9,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { cGet, cPatch, cPost, errorText, useClinical, useClinicalReference, useRefreshClinical, type ResponseView, type ScorePoint } from '../api';
+import { Phrases } from '../notes/phrases';
 import { FormRenderer, focusFormField, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
 import { tr, type Answers, type Lang } from '../forms-eval';
 import { LoadError, MemberLink, PageHead, SeverityTag, useAsk } from '../shared';
@@ -184,7 +185,7 @@ function ResponseScreen({ initial }: { initial: ResponseView }) {
           )}
           {editable && evaluation && <Progress percent={evaluation.progress.percent} size="small" format={() => `${evaluation.progress.answered} of ${evaluation.progress.total} answered`} className="cl-response-progress" />}
           <Card className="cl-response-card">
-            <FormRenderer def={def} answers={answers} onChange={editable ? onChange : undefined} evaluation={evaluation} ctx={ctx} lang={lang} readOnly={!editable} showErrors={showErrors} pageKey={editable && reachable.length > 1 ? page?.key : undefined} staffNotes />
+            <Phrases memberId={editable ? r.member_id : null}><FormRenderer def={def} answers={answers} onChange={editable ? onChange : undefined} evaluation={evaluation} ctx={ctx} lang={lang} readOnly={!editable} showErrors={showErrors} pageKey={editable && reachable.length > 1 ? page?.key : undefined} staffNotes /></Phrases>
             {editable && reachable.length > 1 && (
               <div className="cl-response-nav">
                 <Button disabled={pageIndex === 0} onClick={() => { setPageIndex(pageIndex - 1); window.scrollTo({ top: 0 }); }}>Back</Button>

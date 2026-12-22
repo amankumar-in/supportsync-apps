@@ -19,6 +19,8 @@ const CalendarPreferences = lazy(() => import('../calendar/SettingsPage').then((
 const RegionPreferences = lazy(() => import('../calendar/SettingsPage').then((m) => ({ default: m.RegionPreferences })));
 const ConnectedAccounts = lazy(() => import('../calendar/SettingsPage').then((m) => ({ default: m.ConnectedAccounts })));
 
+const TextPhrases = lazy(() => import('../clinical/notes/TextPhrases').then((m) => ({ default: m.TextPhrases })));
+
 export function PersonalSettingsPage() {
   const { section } = useParams();
   const current = SETTINGS_SECTIONS.find((s) => s.key === section);
@@ -36,6 +38,7 @@ export function PersonalSettingsPage() {
         {current.key === 'notifications' && <NotificationPreferences />}
         {current.key === 'calendar' && <CalendarPreferences />}
         {current.key === 'signature' && <MySettings />}
+        {current.key === 'phrases' && <TextPhrases />}
         {current.key === 'region' && <RegionPreferences />}
         {current.key === 'appearance' && <Appearance />}
         {current.key === 'accounts' && <ConnectedAccounts />}

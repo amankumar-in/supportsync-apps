@@ -8,6 +8,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
+import { fieldError } from '../../platform/actions.js';
 import type { RecordRow } from '../../platform/types.js';
 import { queueOutbox } from '../scheduling/tables.js';
 import { recomputeClaim } from './claims.js';
@@ -369,6 +370,18 @@ export async function detachPayment(ctx: Ctx, lineId: string, amount: number, re
   await entry(ctx, { type: 'member_credit', amount: round2(amount), posted_on: day, member_id: line.member_id, reason_text: `From ${line.number}: ${reason.trim()}`.slice(0, 250) });
   await settle(ctx, line.id);
   return { credit: (await memberAccount(ctx, String(line.member_id))).unapplied_credit };
+}
+
+/** Moves unapplied credit to another member's account. Neither account names the other member: the entries carry a shared reference. */
+export async function transferCredit(ctx: Ctx, i: { from_member_id: string; to_member_id: string; amount: number; reason: string }) {
+  if (!canTake(ctx)) throw forbidden('Your role does not allow you to post payments.');
+  if (i.from_member_id === i.to_member_id) throw fieldError('to_member_id', 'Choose a different member.');
+  const from = await memberAccount(ctx, i.from_member_id); const to = await memberAccount(ctx, i.to_member_id); const amount = round2(i.amount);
+  if (amount > from.unapplied_credit + 0.005) throw fieldError('amount', `The member has ${from.unapplied_credit.toFixed(2)} of credit. Enter an amount up to that.`);
+  const day = today(ctx); await assertPeriodOpen(ctx, day); const reference = `TR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`; const base = { type: 'member_credit', posted_on: day, reference };
+  await entry(ctx, { ...base, amount: round2(-amount), member_id: i.from_member_id, reason_text: `Transferred to another account: ${i.reason}`.slice(0, 250) });
+  await entry(ctx, { ...base, amount, member_id: i.to_member_id, reason_text: `Transferred from another account: ${i.reason}`.slice(0, 250) });
+  return { reference, from_credit: (await memberAccount(ctx, i.from_member_id)).unapplied_credit, to_credit: round2(to.unapplied_credit + amount) };
 }
 
 /** Puts unapplied credit toward a charge the member owes on. */

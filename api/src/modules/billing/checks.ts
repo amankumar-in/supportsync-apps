@@ -123,6 +123,10 @@ export interface LineFacts {
   noteStatus: string | null;
   /** A group participant with no signature or identity check, when the agency asks for one. */
   evidenceMissing?: string | null;
+  /** A hold a person put on the charge. */
+  manualHold?: { reason: string; label: string; note: string | null; by_name: string } | null;
+  /** The charge names the drug given (NDC). */
+  hasDrug?: boolean;
   payerFound: boolean;
   contract: { found: boolean; auth_required: boolean; auth_exempt_outreach: boolean; terms_confirmed: boolean; unit_rule: string | null } ;
   rate: { found: boolean; amountSet: boolean; max_units_per_day: number | null; max_units_per_month: number | null };
@@ -178,6 +182,9 @@ export function checkLine(f: LineFacts): LineCheckResult {
   };
   const L = f.line;
   let authCounted = false;
+  if (f.manualHold) add('manual_hold', 'hold', f.manualHold.reason, `${f.manualHold.label}${f.manualHold.note ? `: ${f.manualHold.note}` : ''}. Put on hold by ${f.manualHold.by_name}.`, 'Billing specialist');
+  // HCPCS J codes are drugs given by a clinician; Medi-Cal and most payers want the NDC with them.
+  if (/^J\d/.test(String(L.service_code ?? '')) && !f.hasDrug) add('ndc_missing', 'warning', 'other', `${L.service_code} is a drug code and the charge has no NDC. Add the drug from its package.`, 'Billing specialist');
   // Workforce: an expired credential the agency chose to block on stops the charge; any other expired essential
   // credential is a warning. A provider whose enrollment with this payer is on file but not active on the date is held.
   if (f.workforce) {

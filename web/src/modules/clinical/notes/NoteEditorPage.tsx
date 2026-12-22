@@ -11,6 +11,7 @@ import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput, PicklistInput, TimeInput } from '../../../platform/FieldInput';
 import { cPatch, cPost, errorText, useClinical, useClinicalSettings, useMemberEpisodes, useRefreshClinical, useToday } from '../api';
+import { PhraseArea, Phrases } from './phrases';
 import { FormRenderer, focusFormField, useFormEvaluation } from '../FormRenderer';
 import type { Answers } from '../forms-eval';
 import { LoadError, MemberLink, PageHead, memberPath, usePickLabel } from '../shared';
@@ -245,7 +246,7 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
             />
           )}
         >
-          <div className="cl-stack">
+          <Phrases memberId={note.member_id}><div className="cl-stack">
             {note.shared_section && <div><div className="cln-field-label">Shared group section</div><div className="cln-shared cl-pre">{note.shared_section}</div></div>}
             {template
               ? <FormRenderer def={template} answers={content} onChange={(answers) => set({ content: answers })} evaluation={evaluation} today={today} showErrors={showErrors} idPrefix="note" staffNotes marks={contentMarks} />
@@ -253,16 +254,16 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
                 ? <Skeleton active paragraph={{ rows: 4 }} />
                 : (
                   <Field label="Narrative" id="cln-narrative" required mark={marks.narrative}>
-                    <Input.TextArea id="cln-narrative" autoSize={{ minRows: 6, maxRows: 24 }} spellCheck value={note.narrative ?? ''} onChange={(e) => set({ narrative: e.target.value })} status={showErrors && !note.narrative?.trim() ? 'error' : undefined} />
+                    <PhraseArea id="cln-narrative" autoSize={{ minRows: 6, maxRows: 24 }} spellCheck value={note.narrative ?? ''} onChange={(v) => set({ narrative: v })} status={showErrors && !note.narrative?.trim() ? 'error' : undefined} />
                   </Field>
                 )}
             {!template && !note.template_form_id && (
-              <Field label="Member response" id="cln-response" mark={marks.member_response}><Input.TextArea id="cln-response" autoSize={{ minRows: 2, maxRows: 12 }} spellCheck value={note.member_response ?? ''} onChange={(e) => set({ member_response: e.target.value })} /></Field>
+              <Field label="Member response" id="cln-response" mark={marks.member_response}><PhraseArea id="cln-response" autoSize={{ minRows: 2, maxRows: 12 }} spellCheck value={note.member_response ?? ''} onChange={(v) => set({ member_response: v })} /></Field>
             )}
             {!(template && template.pages.some((p) => p.sections.some((s) => s.fields.some((f) => f.key === 'plan')))) && (
-              <Field label="Plan" id="cln-plan" mark={marks.plan}><Input.TextArea id="cln-plan" autoSize={{ minRows: 2, maxRows: 12 }} spellCheck value={note.plan ?? ''} onChange={(e) => set({ plan: e.target.value })} /></Field>
+              <Field label="Plan" id="cln-plan" mark={marks.plan}><PhraseArea id="cln-plan" autoSize={{ minRows: 2, maxRows: 12 }} spellCheck value={note.plan ?? ''} onChange={(v) => set({ plan: v })} /></Field>
             )}
-          </div>
+          </div></Phrases>
         </Card>
 
         <Card title="Care plan goals" className="cl-card">

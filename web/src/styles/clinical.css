@@ -178,3 +178,12 @@
 
 /* The sign button stays in view: the dialog fits the window and only its body scrolls. */
 .cln-sign-modal .ant-modal-body { max-height: calc(100vh - 190px); overflow-y: auto; }
+
+/* Text phrases and the letterhead of printed pages */
+.cln-phrase { display: grid; max-width: 420px; }
+.cln-phrase span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ant-color-text-secondary); font-size: 12px; }
+.cln-phrase-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+.cln-phrase-fields { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cl-letterhead { display: flex; align-items: center; gap: 12px; }
+.cl-letterhead img { max-height: 48px; max-width: 180px; object-fit: contain; }
+.cl-letterhead-line { font-size: 12px; color: var(--ant-color-text-secondary); }

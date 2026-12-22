@@ -4,6 +4,7 @@
 // out, the health record and supervision. Contract: docs/api/clinical.md.
 import { env } from '../env.js';
 import '../modules/members/chart-notes.js';
+import '../modules/clinical/text-phrases.js';
 import '../modules/members/groups.js';
 import '../modules/quality/actions.js';
 import { installImmunizations, startImmunizationJobs } from '../modules/immunizations/registry.js';

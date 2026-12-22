@@ -65,7 +65,7 @@ export interface Item {
   sensitive?: boolean;
 }
 
-export type DenyReason = 'not_this_member' | 'minor_consent' | 'safety_hold' | 'no_grant' | 'grant_revoked' | 'grant_not_started' | 'grant_expired' | 'turned_18' | 'authority_ended' | 'outside_scope' | 'sensitive';
+export type DenyReason = 'not_this_member' | 'minor_consent' | 'safety_hold' | 'no_grant' | 'grant_revoked' | 'grant_not_started' | 'grant_expired' | 'turned_18' | 'authority_ended' | 'outside_scope' | 'sensitive' | 'not_shown';
 export type Decision = { allow: true; reason: 'own_record' | 'grant' } | { allow: false; reason: DenyReason };
 
 const day = (value: string | Date | null | undefined): string | null => {

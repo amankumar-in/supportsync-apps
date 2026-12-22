@@ -32,10 +32,15 @@ export interface PortalSettings {
   response_time_text: string;
   /** Where the quick-exit button goes. A neutral, everyday site. */
   quick_exit_url: string;
+  /** Parts of the app the agency does not show (settings.ts names the ones it may hide). */
+  hidden: string[];
+  /** Members may ask for a medication refill. */
+  refills: boolean;
+  response_time_text_es: string;
   /** Version label of the terms of use and privacy notice shown at set-up. */
   terms_version: string;
 }
-export const DEFAULT_SETTINGS: PortalSettings = { invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1' };
+export const DEFAULT_SETTINGS: PortalSettings = { invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], refills: true, response_time_text_es: '', response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1' };
 export const portalSettings = (agency: Pick<AgencyRow, 'settings'>): PortalSettings => ({ ...DEFAULT_SETTINGS, ...((agency.settings?.portal as Partial<PortalSettings> | undefined) ?? {}) });
 
 // ---------- Small helpers ----------
@@ -143,7 +148,7 @@ export async function requireView(request: FastifyRequest): Promise<View> {
   let own: MemberRow | null = null;
   if (account.kind === 'member' && account.member_id) {
     own = await loadMember(agency.id, account.member_id);
-    if (own) people.push({ member_id: own.id, name: displayName(own), self: true, scopes: [...SCOPES], grant_id: null });
+    if (own) people.push({ member_id: own.id, name: displayName(own), self: true, scopes: shownOf(agency, SCOPES), grant_id: null });
   }
   const helping = await grantsForAccount(agency.id, account.id);
   const usable = new Map<string, { grant: GrantRow; contact: ContactRow; member: MemberRow; scopes: Scope[] }>();
@@ -152,7 +157,7 @@ export async function requireView(request: FastifyRequest): Promise<View> {
     const scopes = effectiveScopes(grant, contact, member, today);
     if (!scopes.length) continue;
     usable.set(member.id, { grant, contact, member, scopes });
-    people.push({ member_id: member.id, name: displayName(member), self: false, scopes, grant_id: grant.id });
+    people.push({ member_id: member.id, name: displayName(member), self: false, scopes: shownOf(agency, scopes), grant_id: grant.id });
   }
 
   const wantedMember = request.headers['x-portal-member'];
@@ -166,12 +171,12 @@ export async function requireView(request: FastifyRequest): Promise<View> {
       await logEvent({ agencyId: agency.id, memberId: wantedMember, accountId: account.id, actorKind: 'helper', actorName: user.name, action: 'refused', detail: { reason: 'no_usable_grant' } });
       throw neutral();
     }
-    return { ...base, member: found.member, viewer: { kind: 'helper', accountId: account.id, grant: found.grant, contact: found.contact }, self: false, scopes: found.scopes };
+    return { ...base, member: found.member, viewer: { kind: 'helper', accountId: account.id, grant: found.grant, contact: found.contact }, self: false, scopes: shownOf(agency, found.scopes) };
   }
-  if (own) return { ...base, member: own, viewer: { kind: 'member', memberId: own.id }, self: true, scopes: [...SCOPES] };
+  if (own) return { ...base, member: own, viewer: { kind: 'member', memberId: own.id }, self: true, scopes: shownOf(agency, SCOPES) };
   const first = [...usable.values()][0];
   if (!first) throw neutral();
-  return { ...base, member: first.member, viewer: { kind: 'helper', accountId: account.id, grant: first.grant, contact: first.contact }, self: false, scopes: first.scopes };
+  return { ...base, member: first.member, viewer: { kind: 'helper', accountId: account.id, grant: first.grant, contact: first.contact }, self: false, scopes: shownOf(agency, first.scopes) };
 }
 
 /** A helper with an account but nobody to help right now still gets a calm screen, not an error page. */
@@ -191,14 +196,16 @@ export async function describeMe(request: FastifyRequest) {
     signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
     agency: { name: view.agency.name, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
-    quick_exit_url: view.settings.quick_exit_url, response_time_text: view.settings.response_time_text,
+    quick_exit_url: view.settings.quick_exit_url, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
     // The Bills tab is offered only where the agency bills members at all.
     billing: Boolean((view.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on),
   };
 }
 
-export const allowed = (view: View, item: Item): Decision => decide(view.viewer, view.member, item, view.today);
+/** The parts this person may open, less what the agency does not show. */
+const shownOf = (agency: Pick<AgencyRow, 'settings'>, scopes: readonly Scope[]): Scope[] => { const hidden = portalSettings(agency).hidden; return scopes.filter((s) => !hidden.includes(s)); };
+export const allowed = (view: View, item: Item): Decision => (item.scope && portalSettings(view.agency).hidden.includes(item.scope) ? { allow: false, reason: 'not_shown' } : decide(view.viewer, view.member, item, view.today));
 /** For one named thing a person asked for. A refusal is logged with its reason and answered with the neutral message. */
 export async function assertAllowed(view: View, item: Item, what: string): Promise<void> {
   const decision = allowed(view, item);
@@ -334,7 +341,7 @@ export async function listMessages(view: View) {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
   const rows = await query<MessageRow>(`select id, thread, direction, author_name, author_role, body, read_at, created_at, author_account_id from portal_message where agency_id = $1 and member_id = $2 and thread = $3 order by created_at`, [view.agency.id, view.member.id, threadOf(view)]);
   // Staff appear by first name and role only.
-  return { messages: rows.map((m) => ({ id: m.id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? m.author_role : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at })), response_time_text: view.settings.response_time_text };
+  return { messages: rows.map((m) => ({ id: m.id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? m.author_role : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at })), response_time_text: (view.lang === 'es' ? view.settings.response_time_text_es || view.settings.response_time_text : view.settings.response_time_text) };
 }
 
 export async function unreadMessages(view: View): Promise<number> {
@@ -828,12 +835,12 @@ export async function previewView(ctx: Ctx, memberId: string, grantId: string | 
   const today = todayIn(ctx.agency.timezone);
   const base = { agency: ctx.agency, settings: portalSettings(ctx.agency), account: null, user: null, member, today, ip: ctx.ip, preview: true, people: [] as Person[], lang: 'en' as const };
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'previewed', detail: { as: grantId ? `grant:${grantId}` : 'member' } });
-  if (!grantId) return { ...base, viewer: { kind: 'member', memberId }, self: true, scopes: [...SCOPES], actorName: displayName(member) };
+  if (!grantId) return { ...base, viewer: { kind: 'member', memberId }, self: true, scopes: shownOf(ctx.agency, SCOPES), actorName: displayName(member) };
   const [grant] = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g where g.agency_id = $1 and g.id = $2 and g.member_id = $3`, [ctx.agency.id, grantId, memberId]);
   if (!grant) throw notFound('Grant');
   const [contact] = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and id = $2`, [ctx.agency.id, grant.contact_id]);
   // The preview stands in for the helper's account, whether or not they have set one up yet.
   const accountId = grant.account_id ?? 'preview';
   const asGrant = { ...grant, account_id: accountId };
-  return { ...base, viewer: { kind: 'helper', accountId, grant: asGrant, contact: contact ?? null }, self: false, scopes: contact ? effectiveScopes(asGrant, contact, member, today) : [], actorName: contact ? `${contact.first_name} ${contact.last_name}`.trim() : 'Helper' };
+  return { ...base, viewer: { kind: 'helper', accountId, grant: asGrant, contact: contact ?? null }, self: false, scopes: contact ? shownOf(ctx.agency, effectiveScopes(asGrant, contact, member, today)) : [], actorName: contact ? `${contact.first_name} ${contact.last_name}`.trim() : 'Helper' };
 }

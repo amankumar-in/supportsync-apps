@@ -6,6 +6,7 @@ import { AgingReportTab } from './ReportAging';
 import { AppealsReportTab } from './ReportAppeals';
 import { DenialsReportTab, HoldsReportTab } from './ReportDenials';
 import { AuthorizationsReportTab, PaymentsReportTab, ProductivityReportTab, UnbilledReportTab } from './ReportMoney';
+import { ExpectedChargesTab } from './chargeExtras';
 import { PeriodPicker, useReportParams, type ReportTab } from './reportShared';
 import { BillingPage, NoAccess } from './shared';
 
@@ -27,6 +28,7 @@ export function BillingReportsPage() {
           { key: 'denials', label: 'Denials', children: <DenialsReportTab /> },
           { key: 'appeals', label: 'Appeals and write-offs', children: <AppealsReportTab /> },
           { key: 'unbilled', label: 'Unbilled charges', children: <UnbilledReportTab /> },
+          { key: 'expected', label: 'Expected charges', children: <ExpectedChargesTab /> },
           { key: 'payments', label: 'Payments by month', children: <PaymentsReportTab /> },
           { key: 'authorizations', label: 'Authorization utilization', children: <AuthorizationsReportTab /> },
           { key: 'productivity', label: 'Productivity', children: <ProductivityReportTab /> },

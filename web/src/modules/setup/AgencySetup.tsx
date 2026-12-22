@@ -1,4 +1,4 @@
-import { App, Button, Card, Col, ColorPicker, Form, Input, Row, Select, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Col, ColorPicker, Form, Input, Row, Select, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
@@ -19,7 +19,7 @@ export function AgencySetup() {
         json: {
           name: values.name, legalName: values.legalName || null, npi: values.npi || null, taxId: values.taxId || null, timezone: values.timezone, phone: values.phone || null,
           address: { street: values.street ?? '', city: values.city ?? '', state: values.state ?? '', zip: values.zip ?? '' },
-          branding: { primaryColor: values.primaryColor || DEFAULT_BRAND, appName: values.appName ?? '', logoUrl: values.logoUrl ?? '' },
+          branding: { primaryColor: values.primaryColor || DEFAULT_BRAND, appName: values.appName ?? '', logoUrl: values.logoUrl ?? '', printLogo: Boolean(values.printLogo), printHeader: values.printHeader ?? '', printFooter: values.printFooter ?? '' },
         },
       });
       await refresh();
@@ -29,7 +29,7 @@ export function AgencySetup() {
   return (
     <div className="ss-page">
       <header className="ss-page-head"><div><Typography.Title level={3} className="ss-page-title">Agency profile</Typography.Title></div></header>
-      <Form layout="vertical" onFinish={submit} initialValues={{ name: a.name, legalName: a.legal_name, npi: a.npi, taxId: a.tax_id, timezone: a.timezone, phone: a.phone, ...(a.address ?? {}), primaryColor: a.branding.primaryColor ?? DEFAULT_BRAND, appName: a.branding.appName, logoUrl: a.branding.logoUrl }}>
+      <Form layout="vertical" onFinish={submit} initialValues={{ name: a.name, legalName: a.legal_name, npi: a.npi, taxId: a.tax_id, timezone: a.timezone, phone: a.phone, ...(a.address ?? {}), primaryColor: a.branding.primaryColor ?? DEFAULT_BRAND, appName: a.branding.appName, logoUrl: a.branding.logoUrl, printLogo: a.branding.printLogo ?? false, printHeader: a.branding.printHeader, printFooter: a.branding.printFooter }}>
         <Row gutter={[16, 16]}>
           <Col xs={24} xl={14}>
             <Card title="Organization">
@@ -52,6 +52,11 @@ export function AgencySetup() {
               <Form.Item name="appName" label="App name"><Input maxLength={40} /></Form.Item>
               <Form.Item name="logoUrl" label="Logo URL"><Input maxLength={500} placeholder="https://" /></Form.Item>
               <Form.Item name="primaryColor" label="Brand color" getValueFromEvent={(color: { toHexString: () => string }) => color.toHexString()}><ColorPicker showText disabledAlpha presets={[{ label: 'Suggested', colors: [DEFAULT_BRAND, '#1d4ed8', '#0369a1', '#15803d', '#b45309', '#be123c', '#334155'] }]} /></Form.Item>
+            </Card>
+            <Card title="Printed pages" className="ss-gap-top">
+              <Form.Item name="printLogo" valuePropName="checked"><Checkbox>Print the logo</Checkbox></Form.Item>
+              <Form.Item name="printHeader" label="Line under the agency name"><Input maxLength={200} placeholder="Address, phone, fax" /></Form.Item>
+              <Form.Item name="printFooter" label="Footer"><Input.TextArea rows={2} maxLength={300} /></Form.Item>
             </Card>
           </Col>
         </Row>

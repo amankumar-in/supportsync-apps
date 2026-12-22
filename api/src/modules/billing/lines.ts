@@ -208,6 +208,30 @@ export async function repriceLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   }, `Priced again: ${units} ${units === 1 ? 'unit' : 'units'} at the contract rate`);
 }
 
+export interface PlannedVisit { member_id: string; staff_id: string | null; program_id: string | null; episode_id: string | null; payer_id: string | null; date: string; minutes: number; telehealth: boolean; service_code: string | null; self_pay: boolean }
+/** What a booked visit would be billed as, by the same choice of code, units and price as a signed note. Nothing is saved. `cache` is shared between the visits of one forecast. */
+export async function projectVisit(ctx: Ctx, v: PlannedVisit, cache: Map<string, unknown>) {
+  const once = async <T,>(key: string, make: () => Promise<T>): Promise<T> => { if (!cache.has(key)) cache.set(key, await make()); return cache.get(key) as T; };
+  const episode = v.episode_id ? await once(`e${v.episode_id}`, () => find(ctx, 'episode', v.episode_id)) : null;
+  const programId = v.program_id ?? (episode?.program_id as string) ?? null; const program = programId ? await once(`p${programId}`, () => find(ctx, 'program', programId)) : null;
+  const wanted = v.payer_id ?? (episode?.payer_id as string) ?? null;
+  const coverage = await once(`c${v.member_id}|${v.date}|${wanted}`, () => resolveCoverage(ctx, v.member_id, v.date, wanted)); const payerId = wanted ?? (coverage?.payer_id as string) ?? null;
+  const payer = payerId ? await once(`y${payerId}`, () => find(ctx, 'payer', payerId)) : null;
+  const out = { code: v.service_code, modifiers: [] as string[], units: null as number | null, payer: (payer?.name as string) ?? null, contract_id: null as string | null, monthly: false, charge: null as number | null, expected: null as number | null, missing: null as string | null };
+  if (v.self_pay) return { ...out, payer: 'Self-pay', missing: 'Self-pay' };
+  if (!payerId) return { ...out, missing: 'No coverage on this date' };
+  const contract = await once(`k${payerId}|${programId}|${v.date}`, () => resolveContract(ctx, payerId, programId, v.date)); if (!contract) return { ...out, missing: 'No contract' };
+  const staff = v.staff_id ? await once(`s${v.staff_id}`, () => staffFacts(ctx, v.staff_id)) : null; const codes = await once('codes', () => loadCodes(ctx));
+  const coding = { date: v.date, classification: staff?.classification ?? null, telehealth: v.telehealth, outreach: false, code: v.service_code, modifiers: [] as string[], programType: (program?.type as string) ?? null };
+  const chosen = selectRate(await once(`r${contract.id}`, () => contractRates(ctx, contract.id)), coding); const codeRow = chosen.rate ? null : selectCode(codes, coding); const code = chosen.rate?.service_code ?? codeRow?.code ?? v.service_code;
+  const priced = { ...out, contract_id: String(contract.id), code, modifiers: chosen.rate?.modifiers ?? codeRow?.modifiers ?? [] };
+  if (!code) return { ...priced, missing: staff && !staff.classification ? 'No staff classification' : 'No procedure code' }; if (!chosen.rate || chosen.rate.amount === null) return { ...priced, missing: 'No rate' };
+  const { rule } = unitRuleFor(contract, chosen.rate, codeRow); const units = rule ? computeUnits(rule, v.minutes) : null; if (!units || units.needsMinutes) return { ...priced, missing: 'No unit rule' };
+  const billed = await chargeRateFor(ctx, { service_code: code, modifier_1: priced.modifiers[0], modifier_2: priced.modifiers[1], modifier_3: priced.modifiers[2], modifier_4: priced.modifiers[3] }, chosen.rate as unknown as Row, v.date);
+  const price = priceLine({ rate: chosen.rate.amount, chargeRate: billed.chargeRate, basis: chosen.rate.payment_basis as PaymentBasis, units: units.units, caseRateAlreadyCounted: false });
+  return { ...priced, units: units.units, charge: price.charge, expected: price.expected, monthly: CASE_RATES.includes(chosen.rate.payment_basis) };
+}
+
 /**
  * The codes to offer for a service in a program (BILL-068). For Community Supports only the rows of the contracted
  * service: the program's own service, and only the options a contract in force on the date has a rate for.
@@ -371,6 +395,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   // On a facility contract a charge may have only its revenue code; on any other it still needs a procedure code.
   const facilityCode = !line.service_code && contract?.claim_form === '837i' ? keyCode : null;
   const facts: LineFacts = {
+    manualHold: (line.manual_hold as LineFacts['manualHold']) ?? null, hasDrug: Boolean(line.ndc),
     notEnrolled: program?.type === 'ecm' && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),
     cs, medicare, medicareFirst, workforce, monthly: await monthlyFacts(ctx, line),
     placeOfService: (line.place_of_service as string) ?? null,

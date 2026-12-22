@@ -214,7 +214,7 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     lineDocs.push({
       ...(revenue ? { revenueCode: revenue.code, revenueName: revenue.name, nonCovered: l.non_covered ? n(l.non_covered) : null } : {}),
       lineNumber: i + 1, controlNumber: String(l.number), serviceLineId: l.id, serviceDate: String(l.service_date), code: String(l.service_code ?? ''), modifiers: modifiersOf(l), description: null,
-      charge: n(l.charge), units: n(l.units), minutes: l.minutes ?? null, placeOfService: l.place_of_service ?? null, pointers: own.length ? own.slice(0, 4) : diagnoses.length ? [1] : [],
+      charge: n(l.charge), units: n(l.units), minutes: l.minutes ?? null, ...(l.ndc ? { drug: { ndc: String(l.ndc), quantity: n(l.ndc_quantity), unit: String(l.ndc_unit) } } : {}), placeOfService: l.place_of_service ?? null, pointers: own.length ? own.slice(0, 4) : diagnoses.length ? [1] : [],
       authorizationNumber: await authNumber(l.authorization_id), ...(await providersOf(l)), referring: await referringOf(l),
       ...(priorLine ? { adjudication: [{ payerId: String(prior!.payerId ?? ''), paid: n(priorLine.paid), paidDate: priorLine.paidDate ?? prior!.paidDate ?? null, units: priorLine.units ?? null, adjustments: (priorLine.adjustments ?? []) as Adjustment[] }] } : {}),
     });
@@ -231,12 +231,15 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     subscriberLastName: String(member?.last_name ?? ''), subscriberFirstName: (member?.first_name as string) ?? null, groupNumber: prior.groupNumber ?? null,
     paidAmount: n(prior.paidAmount), paidDate: prior.paidDate ?? null, adjustments: (prior.adjustments ?? []) as Adjustment[],
   }] : [];
+  // The agency's own enrollment with this payer, when it says that claims carry its number.
+  const [enrolled] = await query<{ provider_number: string }>(`select provider_number from o_payer_enrollment where agency_id = $1 and deleted_at is null and payer_id = $2 and kind in ('group', 'site_addition') and on_claims = true and status = 'approved' and coalesce(provider_number, '') <> '' and (effective_date is null or effective_date <= $3) and (end_date is null or end_date >= $3) order by (kind = 'group') desc, effective_date desc nulls last limit 1`, [ctx.agency.id, claim.payer_id, dates[0] ?? today(ctx)]);
+  const payerProviderNumber = enrolled?.provider_number ?? null;
   const sex = member?.sex_at_birth === 'F' || member?.sex_at_birth === 'M' ? member.sex_at_birth : 'U';
   return {
     claimId: claim.id, claimNumber: String(claim.number), frequency: (['7', '8'].includes(claim.frequency) ? claim.frequency : '1') as ClaimDoc['frequency'], originalPayerClaimNumber: (original?.payer_claim_number as string) ?? null,
     billingProvider: {
       name: String(provider?.legal_name ?? ''), npi: String(provider?.npi ?? ''), taxId: (provider?.tax_id as string) ?? null, taxonomy: provider?.taxonomy ?? null, street: provider?.street ?? null, unit: provider?.unit ?? null,
-      city: provider?.city ?? null, state: provider?.state ?? null, zip: provider?.zip ?? null, phone: provider?.phone ?? null, contactName: provider?.contact_name ?? null,
+      city: provider?.city ?? null, state: provider?.state ?? null, zip: provider?.zip ?? null, phone: provider?.phone ?? null, contactName: provider?.contact_name ?? null, payerProviderNumber,
       payTo: provider?.pay_to_street ? { street: provider.pay_to_street, unit: provider.pay_to_unit ?? null, city: provider.pay_to_city ?? null, state: provider.pay_to_state ?? null, zip: provider.pay_to_zip ?? null } : null,
     },
     subscriber: {

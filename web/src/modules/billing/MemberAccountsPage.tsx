@@ -8,6 +8,7 @@ import { Link, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
+import { TransferCreditButton } from './chargeExtras';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { BUCKETS, BUCKET_LABEL, CLASS_LABEL, type Account, type Accounts, type Receipt, type Receipts, type Till } from './memberData';
 import { CardSection, PaymentLogTab } from './MemberCards';
@@ -99,6 +100,7 @@ function AccountDrawer({ memberId, onClose, onPay }: { memberId: string | null; 
               <Link to={paths.record('member', a.member.id)}>Open member record</Link>
               <a href={printUrl({ preview: a.member.id })} target="_blank" rel="noreferrer">Preview statement</a>
               <Button size="small" onClick={() => setBill(true)}>Superbill</Button>
+              {a.can_take && a.unapplied_credit > 0.005 && <TransferCreditButton memberId={a.member.id} credit={a.unapplied_credit} />}
               {a.can_take && (a.member.statement_hold
                 ? <Button size="small" loading={busy === 'hold'} onClick={() => void choices(a, { hold: false })}>Release statement hold</Button>
                 : <Button size="small" onClick={() => setReason({ title: 'Hold statements?', okText: 'Hold statements', about: 'No statement is created or sent for this member until you release the hold.', onSubmit: async (why) => { await billingPost(`/member-accounts/${a.member.id}/statement-choices`, { hold: true, reason: why }); refresh(); void message.success('Statements are held'); } })}>Hold statements</Button>)}

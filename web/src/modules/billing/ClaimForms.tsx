@@ -9,7 +9,7 @@ import type { Claim } from './types';
 import { DataTable } from '../../platform/DataTable';
 
 interface FormBox { box: string; label: string; value: string | null; note?: string }
-interface Line24 { line: number; '24A_from': string; '24A_to': string; '24B_place_of_service': string; '24D_procedure': string; '24D_modifiers': string[]; '24E_diagnosis_pointer': string; '24F_charges': string; '24G_units': string; '24J_rendering_npi': string }
+interface Line24 { line: number; '24A_from': string; '24A_to': string; '24B_place_of_service': string; '24D_procedure': string; '24_shaded'?: string; '24D_modifiers': string[]; '24E_diagnosis_pointer': string; '24F_charges': string; '24G_units': string; '24J_rendering_npi': string }
 interface Cms1500 { form: string; carrier: { name: string; address: string | null }; boxes: FormBox[]; lines: Line24[]; pages: number }
 interface Worksheet { claimNumber: string; payer: string; notice: string; fields: Array<{ item: string; label: string; value: string | null }>; lines: Line24[] | Ub04Line[]; total: string }
 interface Preview { text: string; valid: boolean; errors: string[]; note: string }
@@ -43,7 +43,7 @@ export function ClaimForms({ claim, route }: { claim: Claim; route: string | nul
 const lineColumns = [
   { title: '24A Dates', key: 'a', render: (_: unknown, l: Line24) => (l['24A_from'] === l['24A_to'] ? l['24A_from'] : `${l['24A_from']} – ${l['24A_to']}`) },
   { title: '24B Place of service', key: 'b', render: (_: unknown, l: Line24) => l['24B_place_of_service'] },
-  { title: '24D Code and modifiers', key: 'd', render: (_: unknown, l: Line24) => <span className="bl-code">{[l['24D_procedure'], ...l['24D_modifiers']].join(' ')}</span> },
+  { title: '24D Code and modifiers', key: 'd', render: (_: unknown, l: Line24) => <span className="bl-code">{[l['24D_procedure'], ...l['24D_modifiers']].join(' ')}{l['24_shaded'] ? <div className="bl-hint">{l['24_shaded']}</div> : null}</span> },
   { title: '24E Pointer', key: 'e', render: (_: unknown, l: Line24) => l['24E_diagnosis_pointer'] },
   { title: '24F Charges', key: 'f', align: 'right' as const, render: (_: unknown, l: Line24) => `$${l['24F_charges']}` },
   { title: '24G Units', key: 'g', align: 'right' as const, render: (_: unknown, l: Line24) => l['24G_units'] },

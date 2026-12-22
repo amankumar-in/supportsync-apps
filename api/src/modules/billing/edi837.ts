@@ -38,6 +38,8 @@ export interface ClaimLineDoc {
   charge: number;
   units: number;
   minutes?: number | null;
+  /** The drug given: NDC in 11 digits, quantity and unit (loop 2410). */
+  drug?: { ndc: string; quantity: number; unit: string } | null;
   placeOfService?: string | null;
   /** Positions (1 to 12) in the claim's diagnosis list. */
   pointers: number[];
@@ -84,6 +86,8 @@ export interface ClaimDoc {
     name: string; npi: string; taxId: string | null; taxonomy?: string | null;
     street: string | null; unit?: string | null; city: string | null; state: string | null; zip: string | null;
     phone?: string | null; contactName?: string | null;
+    /** The number this payer gave the agency, sent as REF*G2 when the payer wants it. */
+    payerProviderNumber?: string | null;
     payTo?: { street: string | null; unit?: string | null; city: string | null; state: string | null; zip: string | null } | null;
   };
   subscriber: {
@@ -201,8 +205,12 @@ export function headSegments(doc: ClaimDoc, options: InterchangeOptions, setCont
   s.push(seg('N4', clean(sub.city, 30), clean(sub.state, 2), zip(sub.zip)));
   s.push(seg('DMG', 'D8', sub.dob ? ymd(sub.dob) : '', sub.sex));
   s.push(seg('NM1', 'PR', '2', clean(doc.payer.name, 60), '', '', '', '', 'PI', clean(doc.payer.payerId, 80)));
+  if (bp.payerProviderNumber) s.push(seg('REF', 'G2', clean(bp.payerProviderNumber, 50)));
   return s;
 }
+
+/** Loop 2410: the drug by its NDC, then how much was given. */
+export const drugSegments = (line: ClaimLineDoc): string[] => (line.drug ? [seg('LIN', '', 'N4', clean(line.drug.ndc, 11)), seg('CTP', '', '', '', amount(line.drug.quantity), line.drug.unit)] : []);
 
 /** The segments of one professional claim's transaction set, from ST to SE. */
 export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setControl: string): string[] {
@@ -243,6 +251,7 @@ export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setCon
     if (line.authorizationNumber && line.authorizationNumber !== doc.authorizationNumber) s.push(seg('REF', 'G1', clean(line.authorizationNumber, 50)));
     s.push(seg('REF', '6R', clean(line.controlNumber, 50)));
     if (line.note) s.push(seg('NTE', 'ADD', clean(line.note, 80)));
+    s.push(...drugSegments(line));
     if (line.rendering?.npi && !doc.rendering?.npi) s.push(...renderingSegments(line.rendering));
     if (line.supervising?.npi && !doc.supervising?.npi) s.push(...supervisingSegments(line.supervising));
     if (line.referring?.npi && !doc.referring?.npi) s.push(...referringSegments(line.referring));

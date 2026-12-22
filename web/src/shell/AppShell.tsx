@@ -13,6 +13,7 @@ import { isCompany, useMeta } from '../lib/meta';
 import '../modules';
 import { moduleRoutes } from '../modules/registry';
 import { ClockButton } from '../modules/time/ClockButton';
+import { HelpButton } from '../modules/help/Help';
 import { confirmSignOut } from '../modules/time/sign-out';
 import { RecordForm } from '../platform/RecordForm';
 import { useRowOpens } from '../platform/DataTable';
@@ -218,7 +219,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           {can('feature.time_clock') && <ClockButton mobile={mobile} />}
           <Notifications />
           {admin && <Tooltip title="Admin"><Link to="/admin"><Button type="text" icon={<ControlOutlined />} aria-label="Admin" className={where.kind === 'admin' ? 'is-active' : undefined} /></Link></Tooltip>}
-          <Tooltip title="Settings"><Link to="/settings/profile"><Button type="text" icon={<SettingOutlined />} aria-label="Settings" className={where.kind === 'settings' ? 'is-active' : undefined} /></Link></Tooltip>
+          <HelpButton />
+          <Tooltip title="Settings"><Link to="/settings/profile" className="ss-header-settings"><Button type="text" icon={<SettingOutlined />} aria-label="Settings" className={where.kind === 'settings' ? 'is-active' : undefined} /></Link></Tooltip>
           <Dropdown
             trigger={['click']}
             menu={{

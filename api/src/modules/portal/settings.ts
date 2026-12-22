@@ -1,0 +1,32 @@
+// What the member app shows and how invitations work, set by the agency. The member's own rights (records requests, privacy
+// choices, complaints, documents, to-dos, appointments) are always there and cannot be turned off.
+import { z } from 'zod';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { defineAction } from '../../platform/actions.js';
+import { audit } from '../../platform/audit.js';
+import { invalidateAgencySetup } from '../../platform/engine.js';
+import { DEFAULT_SETTINGS, portalSettings } from './service.js';
+
+export const OPTIONAL_PARTS = ['messages', 'care_plan', 'health', 'coverage', 'billing'] as const;
+const LABEL: Record<(typeof OPTIONAL_PARTS)[number], string> = { messages: 'Messages', care_plan: 'Care plan', health: 'Health record', coverage: 'Insurance', billing: 'Bills' };
+defineAction({
+  name: 'get_portal_settings', title: 'See member app settings', effect: 'read', permission: ['setup.agency'], description: 'What the member app shows and how invitations work.', input: z.object({}),
+  run: async (ctx) => {
+    const [n] = await query<{ members: number; helpers: number; waiting: number }>(`select (select count(*)::int from portal_account where agency_id = $1 and status = 'active' and kind = 'member') as members, (select count(*)::int from portal_account where agency_id = $1 and status = 'active' and kind <> 'member') as helpers, (select count(*)::int from portal_invite where agency_id = $1 and used_at is null and revoked_at is null and expires_at > $2) as waiting`, [ctx.agency.id, now()]);
+    const bills = Boolean((ctx.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
+    return { settings: portalSettings(ctx.agency), defaults: DEFAULT_SETTINGS, parts: OPTIONAL_PARTS.map((value) => ({ value, label: LABEL[value], ...(value === 'billing' && !bills ? { note: 'Member billing is off in Billing setup.' } : {}) })), counts: n };
+  },
+});
+defineAction({
+  name: 'save_portal_settings', title: 'Save member app settings', effect: 'change', permission: ['setup.agency'], description: 'Changes what the member app shows and how invitations work. A part turned off disappears at once for members and helpers.',
+  input: z.object({
+    hidden: z.array(z.enum(OPTIONAL_PARTS)).describe('Parts not shown.'), refills: z.boolean().describe('Members may ask for a medication refill.'), response_time_text: z.string().trim().max(300).describe('Sentence above the message box about how fast the team answers.'), response_time_text_es: z.string().trim().max(300).describe('The same sentence in Spanish, written by a qualified person.'),
+    quick_exit_url: z.url({ protocol: /^https$/, error: 'Enter an address that starts with https://.' }).describe('Where Quick exit goes. An everyday site that says nothing about care.'), invite_hours: z.number().int().min(1).max(336).describe('Hours an invitation link works.'), assisted_minutes: z.number().int().min(5).max(120).describe('Minutes a set-up code works when staff help in person.'), min_member_age: z.number().int().min(12).max(18).describe('Youngest age for a member’s own sign-in. Never under 12.'), terms_version: z.string().trim().min(1, 'Terms version is required.').max(40).describe('Version of the terms and privacy notice members accept.'),
+  }),
+  run: async (ctx, i) => {
+    const before = portalSettings(ctx.agency); const next = { ...before, ...i };
+    await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{portal}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]); ctx.agency.settings = { ...ctx.agency.settings, portal: next }; invalidateAgencySetup(ctx.agency.id);
+    const changed = Object.keys(i).filter((k) => JSON.stringify(before[k as keyof typeof before]) !== JSON.stringify(i[k as keyof typeof i])); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: 'Changed member app settings', changes: Object.fromEntries(changed.map((k) => [k, { from: before[k as keyof typeof before], to: i[k as keyof typeof i] }])), ip: ctx.ip }); return { settings: next };
+  },
+});

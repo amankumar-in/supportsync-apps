@@ -38,7 +38,7 @@ export async function setupRoutes(app: FastifyInstance) {
       name: z.string().min(2).max(120).optional(), legalName: z.string().max(200).nullable().optional(), npi: z.string().regex(/^\d{10}$/, 'Enter a 10-digit NPI.').nullable().optional(),
       taxId: z.string().regex(/^\d{9}$/, 'Enter a 9-digit tax ID.').nullable().optional(), timezone: z.string().max(60).optional(), phone: z.string().max(30).nullable().optional(),
       address: z.record(z.string(), z.string()).nullable().optional(),
-      branding: z.object({ primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), logoUrl: z.string().max(500).optional(), appName: z.string().max(40).optional() }).optional(),
+      branding: z.object({ primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), logoUrl: z.string().max(500).optional(), appName: z.string().max(40).optional(), printLogo: z.boolean().optional(), printHeader: z.string().max(200, 'Use 200 characters or fewer.').optional(), printFooter: z.string().max(300, 'Use 300 characters or fewer.').optional() }).optional(),
       settings: z.record(z.string(), z.unknown()).optional(),
     }).parse(request.body);
     if (body.timezone) { try { new Intl.DateTimeFormat('en-US', { timeZone: body.timezone }); } catch { throw badRequest('Choose a valid time zone.'); } }

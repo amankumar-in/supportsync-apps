@@ -12,6 +12,7 @@ import { listRecords, useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { DateInput, LookupInput, PicklistInput, TimeInput, UserInput } from '../../platform/FieldInput';
+import { ChargeDrugButton, ChargeHoldButton } from './chargeExtras';
 import { billingPatch, billingPost, useBillingRefresh } from './data';
 import { RecordsCard } from './RecordsCard';
 import { codeText, count, DeadlineTag, errorText, fixFor, label, levelMeta, LoadError, Money, OVERRIDABLE, paths, PickTag, ReasonModal, usePhone, usePickLabel, type ReasonRequest } from './shared';
@@ -139,6 +140,8 @@ function ChargeDetail({ charge, onBuild, onClose }: { charge: Charge; onBuild?: 
         {(open || charge.status === 'held') && canEdit && <Button icon={<ReloadOutlined />} loading={busy === 'recheck'} onClick={() => void run('recheck', () => billingPost(`/charges/${charge.id}/recheck`), 'Charge rechecked')}>Recheck</Button>}
         {canEdit && (open || (charge.claim_id && charge.status === 'on_claim')) && <Button icon={<EditOutlined />} onClick={() => setCorrecting(true)}>Correct</Button>}
         {open && canEdit && <Button icon={<StopOutlined />} onClick={nonBillable}>Not billable</Button>}
+        <ChargeHoldButton charge={charge} show={open && canEdit} />
+        <ChargeDrugButton charge={charge} show={open && canEdit} />
         {charge.status === 'non_billable' && !charge.voided_at && canEdit && <Button icon={<UndoOutlined />} loading={busy === 'restore'} onClick={() => void run('restore', () => billingPost(`/charges/${charge.id}/restore`), 'Charge restored')}>Mark billable</Button>}
         {charge.note_id && <Button onClick={() => navigate(paths.record('note', charge.note_id!))}>Open note</Button>}
         {memberBilling && open && canEdit && !charge.self_pay && <Button onClick={() => setToMember(true)}>Bill member</Button>}
@@ -202,6 +205,7 @@ function ChargeFacts({ charge }: { charge: Charge }) {
         <Descriptions.Item label="Procedure code and modifiers"><span className="bl-code">{codeText(charge) || '—'}</span></Descriptions.Item>
         <Descriptions.Item label="Units">{charge.units}{charge.unit_rule_used ? <span className="bl-hint"> ({charge.unit_rule_used})</span> : null}</Descriptions.Item>
         <Descriptions.Item label="Minutes">{charge.minutes ?? '—'}</Descriptions.Item>
+        {charge.ndc && <Descriptions.Item label="Drug (NDC)"><span className="bl-code">{charge.ndc}</span> · {charge.ndc_quantity} {pickLabel('drug_unit', charge.ndc_unit)?.toLowerCase()}</Descriptions.Item>}
         <Descriptions.Item label="Diagnoses">{dx.length ? dx.map((d, i) => <Tag key={d} className="bl-code">{String.fromCharCode(65 + i)}. {d}</Tag>) : <Typography.Text type="warning">None</Typography.Text>}</Descriptions.Item>
         <Descriptions.Item label="Place of service"><PickTag list="place_of_service" value={charge.place_of_service} /></Descriptions.Item>
         <Descriptions.Item label="Service type">{[charge.telehealth ? 'Telehealth' : 'In person', charge.is_outreach ? 'Outreach attempt' : null, charge.encounter_only ? 'Reported only (case rate)' : null].filter(Boolean).join(' · ')}</Descriptions.Item>

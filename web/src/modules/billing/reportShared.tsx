@@ -7,7 +7,7 @@ import { useCallback, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { DATE_FORMATS } from '../../lib/dates-input';
 
-export const REPORT_TABS = ['aging', 'denials', 'appeals', 'unbilled', 'payments', 'authorizations', 'productivity', 'holds'] as const;
+export const REPORT_TABS = ['aging', 'denials', 'appeals', 'unbilled', 'expected', 'payments', 'authorizations', 'productivity', 'holds'] as const;
 export type ReportTab = typeof REPORT_TABS[number];
 
 const DAY = 'YYYY-MM-DD';

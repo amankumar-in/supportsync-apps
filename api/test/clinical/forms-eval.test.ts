@@ -19,8 +19,8 @@ describe('standard forms are valid definitions', () => {
       expect(checkDefinition(form.definition), form.definition.key).toEqual([]);
     }
   });
-  it('ships the nine note templates the scope names', () => {
-    expect(noteTemplates.map((t) => t.definition.key).sort()).toEqual(['note_birp', 'note_care_coordination', 'note_collateral', 'note_crisis', 'note_dap', 'note_group', 'note_outreach', 'note_progress', 'note_soap']);
+  it('ships the nine note templates the scope names, and the medical and psychiatric visit notes', () => {
+    expect(noteTemplates.map((t) => t.definition.key).sort()).toEqual(['note_birp', 'note_care_coordination', 'note_collateral', 'note_crisis', 'note_dap', 'note_group', 'note_medical_visit', 'note_outreach', 'note_progress', 'note_psychiatric_visit', 'note_soap']);
   });
   it('only the two instruments that need permission ship without wording', () => {
     const pending = standardInstruments.filter((f) => pendingWording(f.definition).length).map((f) => f.definition.key);

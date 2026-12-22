@@ -10,7 +10,7 @@ import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { BillingPage, count, LoadError } from './shared';
 
-interface Line24 { line: number; '24A_from': string; '24A_to': string; '24B_place_of_service': string; '24D_procedure': string; '24D_modifiers': string[]; '24E_diagnosis_pointer': string; '24F_charges': string; '24G_units': string; '24I_id_qualifier': string; '24J_rendering_npi': string; '24J_rendering_taxonomy': string }
+interface Line24 { line: number; '24A_from': string; '24A_to': string; '24B_place_of_service': string; '24D_procedure': string; '24D_modifiers': string[]; '24E_diagnosis_pointer': string; '24F_charges': string; '24G_units': string; '24_shaded'?: string; '24I_id_qualifier': string; '24J_rendering_npi': string; '24J_rendering_taxonomy': string }
 interface PrintData {
   insuranceType: string; insuredId: string; patientName: string; dob: string; sex: string; street: string; city: string; state: string; zip: string; phone: string; groupNumber: string; planName: string; otherPlan: boolean; note: string;
   diagnoses: string[]; resubmission: string; originalRef: string; authorization: string; taxId: string; account: string; total: string; paid: string;
@@ -88,6 +88,7 @@ function ClaimSheet({ data, page, pages, dxPositions }: { data: Cms1500; page: n
         return (
           <span key={l.line}>
             {l['24J_rendering_taxonomy'] && <><At r={r - 1} c={65}>{l['24I_id_qualifier']}</At><At r={r - 1} c={68}>{l['24J_rendering_taxonomy']}</At></>}
+            {l['24_shaded'] && <At r={r - 1} c={1}>{l['24_shaded']}</At>}
             <At r={r} c={1}>{mmddyy(l['24A_from'])}</At><At r={r} c={10}>{mmddyy(l['24A_to'])}</At><At r={r} c={19}>{l['24B_place_of_service']}</At>
             <At r={r} c={25}>{l['24D_procedure']}</At>
             {l['24D_modifiers'].slice(0, 4).map((m, k) => <At key={m + k} r={r} c={32 + k * 3}>{m}</At>)}

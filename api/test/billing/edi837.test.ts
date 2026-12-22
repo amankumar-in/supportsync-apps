@@ -208,3 +208,11 @@ describe('paper, portal and invoice outputs', () => {
     expect(invoice.administrative['Invoice Number']).toMatch(/^\d{10}$/);
   });
 });
+
+describe('drug and payer provider number', () => {
+  it('writes loop 2410 after the line and REF*G2 after the payer', () => {
+    const doc = claimDoc(); doc.lines[0]!.drug = { ndc: '00026400048', quantity: 2.5, unit: 'ML' }; doc.billingProvider.payerProviderNumber = 'ZZP123'; const out = segs(build837P([doc], envelope()).text);
+    const lin = out.indexOf('LIN**N4*00026400048'); expect(lin).toBeGreaterThan(out.findIndex((x) => x.startsWith('REF*6R'))); expect(out[lin + 1]).toBe('CTP****2.5*ML'); expect(out[out.findIndex((x) => x.startsWith('NM1*PR')) + 1]).toBe('REF*G2*ZZP123'); expect(validate837P(build837P([doc], envelope()).text).errors).toEqual([]);
+    expect(cms1500(doc).lines[0]!['24_shaded']).toBe('N400026400048 ML2.5');
+  });
+});

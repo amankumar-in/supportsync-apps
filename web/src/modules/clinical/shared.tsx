@@ -100,6 +100,12 @@ export function useAsk() {
     });
 }
 
+/** The agency's name and what it chose to print beside it (Admin > Agency profile). */
+export function Letterhead() {
+  const { meta } = useMeta(); const a = meta.agency; const b = a.branding;
+  return <div className="cl-letterhead">{b.printLogo && b.logoUrl && <img src={b.logoUrl} alt="" />}<div><Typography.Text strong>{a.name}</Typography.Text>{b.printHeader && <div className="cl-letterhead-line">{b.printHeader}</div>}</div></div>;
+}
+
 /** A page laid out for paper: the app's menu and header are hidden when printing (see clinical.css). */
 export function PrintPage({ title, sub, back, watermark, children }: { title: ReactNode; sub?: ReactNode; back?: string; watermark?: string | null; children: ReactNode }) {
   const { meta } = useMeta();
@@ -112,12 +118,12 @@ export function PrintPage({ title, sub, back, watermark, children }: { title: Re
       <article className="cl-print-sheet">
         {watermark && <div className="cl-watermark" aria-label={watermark}>{watermark}</div>}
         <header className="cl-print-head">
-          <div><Typography.Text strong>{meta.agency.name}</Typography.Text></div>
+          <Letterhead />
           <Typography.Title level={3} className="cl-print-title">{title}</Typography.Title>
           {sub && <div className="cl-print-sub">{sub}</div>}
         </header>
         {children}
-        <footer className="cl-print-foot">Printed by {meta.user.name} on {formatDateTime(new Date().toISOString())}. Confidential: contains protected health information.</footer>
+        <footer className="cl-print-foot">{meta.agency.branding.printFooter && <p>{meta.agency.branding.printFooter}</p>}Printed by {meta.user.name} on {formatDateTime(new Date().toISOString())}. Confidential: contains protected health information.</footer>
       </article>
     </div>
   );

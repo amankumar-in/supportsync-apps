@@ -9,6 +9,7 @@ import { api } from '../../lib/api';
 import { formatDate, formatTime } from '../../lib/format';
 import { DateInput, TimeInput } from '../../platform/FieldInput';
 import { displayValue, evaluateForm, isEmpty, isInput, normalizeYesNo, tr, type Answers, type FormDefinition, type FormEvaluation, type FormField, type FormOption, type FormSection, type Lang, type LText } from './forms-eval';
+import { PhraseArea } from './notes/phrases';
 import '../../styles/clinical.css';
 
 const TEXT: Record<Lang, Record<string, string>> = {
@@ -251,7 +252,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     case 'short_text': return <Input id={id} size={size} disabled={disabled} placeholder={placeholder} maxLength={field.validation?.maxLength ?? 500} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
     case 'email': return <Input id={id} size={size} type="email" inputMode="email" autoComplete="off" disabled={disabled} placeholder={placeholder ?? 'name@example.com'} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
     case 'phone': return <Input id={id} size={size} type="tel" inputMode="tel" autoComplete="off" disabled={disabled} placeholder={placeholder ?? '(555) 555-0100'} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
-    case 'long_text': return <Input.TextArea id={id} size={size} disabled={disabled} placeholder={placeholder} autoSize={{ minRows: 3, maxRows: 16 }} spellCheck value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
+    case 'long_text': return <PhraseArea id={id} size={size} disabled={disabled} placeholder={placeholder} autoSize={{ minRows: 3, maxRows: 16 }} spellCheck value={(value as string) ?? ''} onChange={onChange} />;
     case 'number': return <InputNumber id={id} size={size} className="cl-number" disabled={disabled} inputMode="decimal" placeholder={placeholder} min={field.validation?.min} max={field.validation?.max} precision={field.validation?.integer ? 0 : field.validation?.decimals} value={value === '' || value === null || value === undefined ? null : Number(value)} onChange={(v) => onChange(v)} />;
     case 'date': return <DateInput id={id} disabled={disabled} value={(value as string) ?? undefined} onChange={onChange} />;
     case 'time': return <TimeInput id={id} disabled={disabled} value={(value as string) ?? undefined} onChange={onChange} />;
