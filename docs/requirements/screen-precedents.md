@@ -77,6 +77,7 @@ The research already specifies the most important screens, and the live app does
 | Admin: Audit trail | Fix | Salesforce Setup Audit Trail | Same; the Details column is cut off, and record types show raw keys such as "workflow" | Live screenshot |
 | Compliance (grievances, incidents, privacy, records requests) | New | Compliancy Group and RLDatix for incidents, health plan grievance logs, MRO and Epic Release of Information for records | One queue of open items, one register per type, one page per item with its next step | `web/src/modules/compliance/` |
 | Foster care (homes, matching, placements, payments) | New | Binti for licensing files, matching and due lists; Streamline SmartCare for the placement on the child’s record | One area with tabs for placements, requests, homes, due, payments and reports; a home, a request, a placement and a statement each have one page with its requirements and steps |
+| Choosing an open time (booking page, change time, waitlist) | Rebuilt | Google Calendar appointment booking page | A small month beside several days as columns of time buttons; on a phone, a week of days above a grid under Morning and Afternoon |
 | Member app: records and grievances | New | MyChart record request, health plan member site grievance form | Same | `web/src/portal/rights.tsx` |
 
 ## Limits

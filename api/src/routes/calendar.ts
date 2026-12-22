@@ -374,7 +374,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.get('/api/calendar/next-available', async (request) => {
     const ctx = await requireMember(request);
     const q = request.query as Record<string, string | undefined>;
-    return nextAvailable(ctx, { appointment_type_id: q.appointment_type_id, staff_ids: csvList(q.staff_ids), site_id: q.site_id, modality: q.modality, language: q.language, weekdays: csvList(q.weekdays), time_from: q.time_from, time_to: q.time_to, from: q.from, days: q.days ? Number(q.days) : undefined, duration_minutes: q.duration_minutes ? Number(q.duration_minutes) : undefined, per_staff: q.per_staff ? Number(q.per_staff) : undefined });
+    return nextAvailable(ctx, { appointment_type_id: q.appointment_type_id, staff_ids: csvList(q.staff_ids), site_id: q.site_id, modality: q.modality, language: q.language, weekdays: csvList(q.weekdays), time_from: q.time_from, time_to: q.time_to, from: q.from, days: q.days ? Number(q.days) : undefined, duration_minutes: q.duration_minutes ? Number(q.duration_minutes) : undefined, per_staff: q.per_staff ? Number(q.per_staff) : undefined, every: q.every === 'true' });
   });
   app.post('/api/calendar/recurrence/preview', async (request) => {
     await requireMember(request);

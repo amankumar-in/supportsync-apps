@@ -15,7 +15,8 @@ import { useCalActions } from './actions';
 import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
 import { CalHost } from './host';
 import { CalPage, StaffAvatar } from './shared';
-import { clock, dayOf, shortDate, timeRange } from './time';
+import { clock, dayOf, diffDays, shortDate, timeRange, type Day } from './time';
+import { SlotPicker, type Slot } from '../../platform/SlotPicker';
 import { DataTable } from '../../platform/DataTable';
 
 interface Entry { id: string; member_id: string; appointment_type_id: string | null; _labels?: Record<string, string | null>; preferred_staff?: string[] | null; preferred_days?: string[] | null; time_from?: string | null; time_to?: string | null; earliest_date?: string | null; latest_date?: string | null; modality?: string | null; site_id?: string | null; urgency?: string | null; status: string; created_at: string; last_contact_at?: string | null; notes?: string | null }
@@ -83,6 +84,7 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
   const refresh = useRefreshCalendar();
   const { message, modal } = App.useApp();
   const [channel, setChannel] = useState<'sms' | 'email' | undefined>();
+  const [staff, setStaff] = useState<string | null>(null); const [picked, setPicked] = useState<Slot | null>(null);
   const params = new URLSearchParams();
   if (entry.appointment_type_id) params.set('appointment_type_id', entry.appointment_type_id);
   if (entry.preferred_staff?.length) params.set('staff_ids', entry.preferred_staff.join(','));
@@ -95,8 +97,15 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
   const member = useRecord('member', entry.member_id ?? undefined);
   const language = typeof member.data?.spoken_language === 'string' && member.data.spoken_language !== 'english' ? member.data.spoken_language : null;
   if (language) params.set('language', language);
-  params.set('days', '45'); params.set('per_staff', '6');
+  params.set('days', '45'); params.set('per_staff', '1');
   const slots = useQuery({ queryKey: ['cal', 'waitlist', 'next-available', entry.id, language], enabled: !entry.member_id || !member.isPending, queryFn: () => cal<{ language?: string | null; language_matched?: boolean; duration_minutes: number; staff: Array<{ staff_id: string; staff_name: string; slots: Array<{ start_at: string; end_at: string }> }> }>(`/api/calendar/next-available?${params}`) });
+  const withTimes = (slots.data?.staff ?? []).filter((x) => x.slots.length); const staffId = staff ?? withTimes[0]?.staff_id ?? null;
+  const load = async (from: Day, to: Day): Promise<Slot[]> => {
+    const start = entry.earliest_date && entry.earliest_date.slice(0, 10) > from ? entry.earliest_date.slice(0, 10) : from; if (start > to) return [];
+    const p = new URLSearchParams(params); p.set('staff_ids', staffId!); p.set('from', start); p.set('days', String(diffDays(start, to) + 1)); p.set('every', 'true'); p.delete('language');
+    const r = await cal<{ staff: Array<{ slots: Array<{ start_at: string; end_at: string }> }> }>(`/api/calendar/next-available?${p}`);
+    return (r.staff[0]?.slots ?? []).map((x) => ({ start: x.start_at, end: x.end_at }));
+  };
   const book = async (staffId: string, slot: { start_at: string; end_at: string }) => {
     const result = await actions.run({ request: (extra) => cal(`/api/calendar/waitlist/${entry.id}/book`, { json: { event: { start_at: slot.start_at, end_at: slot.end_at, staff_id: staffId, appointment_type_id: entry.appointment_type_id, site_id: entry.site_id, kind: 'appointment' }, override_reason: extra.override_reason ?? null, notify: true } }), done: 'Booked from the waitlist' });
     if (result) onDone();
@@ -119,26 +128,14 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
     } catch (e) { void message.error(errorText(e)); }
   };
   return (
-    <Drawer open onClose={onClose} title={`Open times for ${entry._labels?.member_id ?? 'this member'}`} size={560} destroyOnHidden extra={<Select placeholder="Offer channel" allowClear value={channel} onChange={setChannel} options={[{ value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} aria-label="Send offers by" className="calf-channel" />}>
+    <Drawer open onClose={onClose} title={`Open times for ${entry._labels?.member_id ?? 'this member'}`} size={900} destroyOnHidden footer={picked && staffId ? <div className="calf-pick-foot"><strong>{shortDate(dayOf(picked.start, tz))}, {timeRange(picked.start, picked.end, tz, format)}</strong><Space><Button icon={<SendOutlined />} onClick={() => void offer(staffId, { start_at: picked.start, end_at: picked.end })}>Offer</Button><Button type="primary" onClick={() => void book(staffId, { start_at: picked.start, end_at: picked.end })}>Book</Button></Space></div> : null} extra={<Select placeholder="Offer channel" allowClear value={channel} onChange={setChannel} options={[{ value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} aria-label="Send offers by" className="calf-channel" />}>
       <MemberContact memberId={entry.member_id} />
       {slots.data?.language && <Alert className="ss-gap-bottom" type={slots.data.language_matched ? 'info' : 'warning'} showIcon title={slots.data.language_matched ? `Showing staff who speak ${option('language', slots.data.language)?.label ?? slots.data.language}.` : `No staff list ${option('language', slots.data.language)?.label ?? slots.data.language} in their profile, so everyone is shown. Arrange an interpreter.`} />}
-      {slots.error ? <Alert type="error" showIcon title={errorText(slots.error)} /> : slots.isPending ? <Skeleton active /> : slots.data!.staff.every((s) => !s.slots.length) ? <Empty description="No open times in the next 45 days" /> : (
-        slots.data!.staff.filter((s) => s.slots.length).map((s) => (
-          <div key={s.staff_id} className="calf-match">
-            <Space className="calf-match-head"><StaffAvatar person={staffById.get(s.staff_id)} size={24} /><strong>{s.staff_name}</strong></Space>
-            <div className="calf-match-slots">
-              {s.slots.map((slot) => (
-                <div key={slot.start_at} className="calf-match-slot">
-                  <span>{shortDate(dayOf(slot.start_at, tz))}, {timeRange(slot.start_at, slot.end_at, tz, format)}</span>
-                  <Space size={4}>
-                    <Button size="small" type="primary" onClick={() => void book(s.staff_id, slot)}>Book</Button>
-                    <Button size="small" icon={<SendOutlined />} onClick={() => void offer(s.staff_id, slot)}>Offer</Button>
-                  </Space>
-                </div>
-              ))}
-            </div>
-          </div>
-        ))
+      {slots.error ? <Alert type="error" showIcon title={errorText(slots.error)} /> : slots.isPending ? <Skeleton active /> : !withTimes.length ? <Empty description="No open times in the next 45 days" /> : (
+        <>
+          <Space className="ss-gap-bottom" wrap><StaffAvatar person={staffById.get(staffId!)} size={24} /><Select aria-label="Staff" className="calf-staff" showSearch={{ optionFilterProp: 'label' }} value={staffId} onChange={(v) => { setStaff(v); setPicked(null); }} options={withTimes.map((x) => ({ value: x.staff_id, label: x.staff_name }))} /></Space>
+          <SlotPicker key={staffId} queryKey={['cal', 'waitlist', 'open-times', entry.id, staffId]} load={load} tz={tz} format={format} windowDays={120} picked={picked?.start ?? null} onPick={setPicked} />
+        </>
       )}
     </Drawer>
   );

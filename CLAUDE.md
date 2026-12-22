@@ -55,6 +55,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   names the action. A short question with one to four fields is a `Modal`. A drawer on top of a drawer is refused.
 - Reuse `FieldInput` and `FieldValue` for record fields. Required fields say "<Label> is required."
 - A drop-down that lists people or records searches as you type. With one possible answer, it is filled in.
+- Choosing an open time is always `platform/SlotPicker` (month and days side by side; a week strip on a phone): give it a `load(from, to)`
+  and what to do with the time. Do not list times any other way.
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.

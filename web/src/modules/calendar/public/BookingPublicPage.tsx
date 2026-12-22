@@ -3,15 +3,15 @@
 // took is refused clearly. The page asks only for what the agency turned on.
 import { BrandLogo } from '../../../shell/Brand';
 import { ArrowLeftOutlined, CalendarOutlined, ClockCircleOutlined, GlobalOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Calendar as AntCalendar, Card, Checkbox, ConfigProvider, Form, Input, Result, Segmented, Select, Skeleton, Space, Typography } from 'antd';
-import dayjs, { type Dayjs } from 'dayjs';
-import { useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Button, Card, Checkbox, ConfigProvider, Form, Input, Result, Segmented, Select, Skeleton, Space, Typography } from 'antd';
+import dayjs from 'dayjs';
+import { useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { API_URL } from '../../../config';
+import { SlotPicker } from '../../../platform/SlotPicker';
 import { api, ApiError } from '../../../lib/api';
 import { buildTheme } from '../../../theme';
-import { cx } from '../dyncss';
 import { browserZone, clock, dayOf, minuteOf, zoneCity, zoneOptions, type Day } from '../time';
 import '../../../styles/calendar-public.css';
 
@@ -34,7 +34,7 @@ const W = {
   en: {
     notAvailable: 'This booking page is not available', notAvailableSub: 'It may have been turned off. Please contact the organization directly.', linkUsed: 'This personal link was already used or has expired.',
     minutes: 'minutes', video: 'Video visit', held: 'Your time is held until the staff confirm it.', what: 'What would you like to book?', nothing: 'Nothing can be booked online right now.',
-    pick: 'Pick a day and time', chooseDot: 'Select a highlighted day.', noTimes: (m: string) => `No open times in ${m}. Try the next month.`, nextMonth: 'Next month', shownIn: (z: string) => `Times are shown in ${z} time.`,
+    pick: 'Pick a day and time',
     details: 'Your details', first: 'First name', last: 'Last name', email: 'Email', phone: 'Mobile phone', phoneCall: 'Phone number for callbacks', dob: 'Date of birth', cin: 'Medi-Cal ID (CIN)', cinHelp: 'On your Medi-Cal card: 8 numbers and a letter.', plan: 'Health plan',
     okText: 'You may text me about this appointment. Message and data rates may apply. Reply STOP to stop.', noHealth: 'Do not include health details here. Your contact details are used only for this appointment.',
     book: 'Book', send: 'Send request', requestSent: 'Request sent', booked: 'You are booked', willConfirm: 'The staff will confirm your time soon.', confirmation: 'A confirmation is on its way.',
@@ -43,7 +43,7 @@ const W = {
   es: {
     notAvailable: 'Esta página de citas no está disponible', notAvailableSub: 'Puede que se haya desactivado. Comuníquese directamente con la organización.', linkUsed: 'Este enlace personal ya se usó o venció.',
     minutes: 'minutos', video: 'Visita por video', held: 'Su horario queda reservado hasta que el personal lo confirme.', what: '¿Qué desea programar?', nothing: 'Por ahora no se pueden hacer citas en línea.',
-    pick: 'Elija un día y una hora', chooseDot: 'Elija un día resaltado.', noTimes: (m: string) => `No hay horarios disponibles en ${m}. Pruebe el mes siguiente.`, nextMonth: 'Mes siguiente', shownIn: (z: string) => `Los horarios se muestran en la hora de ${z}.`,
+    pick: 'Elija un día y una hora',
     details: 'Sus datos', first: 'Nombre', last: 'Apellido', email: 'Correo electrónico', phone: 'Teléfono celular', phoneCall: 'Teléfono para devolverle la llamada', dob: 'Fecha de nacimiento', cin: 'Número de Medi-Cal (CIN)', cinHelp: 'En su tarjeta de Medi-Cal: 8 números y una letra.', plan: 'Plan de salud',
     okText: 'Pueden enviarme mensajes de texto sobre esta cita. Pueden aplicarse tarifas de mensajes y datos. Responda STOP para dejar de recibirlos.', noHealth: 'No incluya información de salud aquí. Sus datos de contacto se usan solo para esta cita.',
     book: 'Programar', send: 'Enviar solicitud', requestSent: 'Solicitud enviada', booked: 'Su cita está programada', willConfirm: 'El personal confirmará su hora pronto.', confirmation: 'Le enviaremos una confirmación.',
@@ -52,7 +52,6 @@ const W = {
 };
 
 const longDate = (iso: string, tz: string, lang: Lang) => new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(iso));
-const dayLabel = (d: Day, lang: Lang) => new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(`${d}T12:00:00Z`));
 
 /** One question the agency added, before the times or with the visitor's details. */
 function QuestionField({ q, label, needed }: { q: Question; label: string; needed: string }) {
@@ -72,7 +71,7 @@ const campaignFrom = (params: URLSearchParams) => Object.fromEntries(['utm_sourc
 export function BookingPublicPage({ page: fixed }: { page?: { agency: string; slug: string } } = {}) {
   const route = useParams();
   const agency = fixed?.agency ?? route.agency; const slug = fixed?.slug ?? route.slug;
-  const [params] = useSearchParams();
+  const [params] = useSearchParams(); const client = useQueryClient();
   const embedded = params.get('embed') === '1';
   const link = params.get('link') ?? undefined;
   const base = `/api/public/booking/${agency}/${slug}`;
@@ -84,7 +83,6 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   const started = useRef(loadedAt);
   const [typeId, setTypeId] = useState<string | null>(null);
   const [tz, setTz] = useState(browserZone());
-  const [month, setMonth] = useState<Dayjs>(dayjs());
   const [day, setDay] = useState<Day | null>(null);
   const [slot, setSlot] = useState<{ start: string; end: string } | null>(null);
   const [booked, setBooked] = useState<Booked | null>(null);
@@ -95,11 +93,6 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   const types = (info.data?.appointment_types ?? []).filter((x) => !screened || screened.ids.includes(x.id));
   const chosenType = typeId ?? (types.length === 1 ? types[0]!.id : null);
   const type = types.find((x) => x.id === chosenType);
-  const from = month.startOf('month').format('YYYY-MM-DD');
-  const to = month.endOf('month').format('YYYY-MM-DD');
-  const slots = useQuery({ queryKey: ['public-slots', base, chosenType, from, link], queryFn: () => api<Slots>(`${base}/slots?type=${chosenType}&from=${from}&to=${to}${link ? `&link=${encodeURIComponent(link)}` : ''}`), enabled: Boolean(chosenType), retry: false });
-  const daySet = useMemo(() => new Set((slots.data?.slots ?? []).map((s) => dayOf(s.start, tz))), [slots.data, tz]);
-  const dayTimes = (slots.data?.slots ?? []).filter((s) => day && dayOf(s.start, tz) === day);
 
   if (info.isPending) return <div className="calp-shell"><Card className="calp-card"><Skeleton active /></Card></div>;
   if (info.error || !info.data) return <div className="calp-shell"><Result status="warning" title={t.notAvailable} subTitle={info.error instanceof ApiError && info.error.status === 410 ? t.linkUsed : t.notAvailableSub} /></div>;
@@ -136,7 +129,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
       } }));
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : t.other);
-      if (e instanceof ApiError && e.status === 409) { setSlot(null); void slots.refetch(); }
+      if (e instanceof ApiError && e.status === 409) { setSlot(null); void client.invalidateQueries({ queryKey: ['public-slots', base] }); }
     } finally { setBusy(false); }
   };
   const when = (s: { start: string; end: string }) => `${longDate(s.start, tz, lang)}, ${timeText(s.start)} – ${timeText(s.end)}`;
@@ -236,35 +229,10 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
           {(types.length > 1 || screened) && <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => { setDay(null); if (types.length > 1) setTypeId(null); else setScreened(null); }} aria-label={t.back} />}
           <Typography.Title level={4} className="calp-pick-title">{t.pick}</Typography.Title>
         </div>
-        <div className="calp-pick-body">
-          <AntCalendar
-            fullscreen={false} value={day ? dayjs(day) : month} onPanelChange={(d) => setMonth(d)} mode="month"
-            headerRender={({ value, onChange }) => (
-              <div className="calp-cal-head">
-                <Button type="text" aria-label="Previous month" disabled={value.isSame(dayjs(), 'month')} onClick={() => { const n = value.subtract(1, 'month'); onChange(n); setMonth(n); }}>‹</Button>
-                <strong>{value.toDate().toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { month: 'long', year: 'numeric' })}</strong>
-                <Button type="text" aria-label="Next month" onClick={() => { const n = value.add(1, 'month'); onChange(n); setMonth(n); }}>›</Button>
-              </div>
-            )}
-            disabledDate={(d) => d.isBefore(dayjs(), 'day') || d.isAfter(dayjs().add(page.window_days, 'day'), 'day') || (!slots.isPending && !daySet.has(d.format('YYYY-MM-DD')))}
-            onSelect={(d, i) => { if (i.source === 'date' && daySet.has(d.format('YYYY-MM-DD'))) setDay(d.format('YYYY-MM-DD')); }}
-            fullCellRender={(d, i) => (i.type === 'date' ? <div className={cx('calp-day', daySet.has(d.format('YYYY-MM-DD')) && 'has-times', day === d.format('YYYY-MM-DD') && 'is-picked')}>{d.date()}</div> : i.originNode)}
-            className="calp-calendar"
-          />
-          <div className="calp-times" aria-live="polite">
-            {slots.isPending ? <Skeleton active /> : slots.error ? <Alert type="error" showIcon title={t.other} /> : !day ? (
-              <Typography.Text type="secondary">{daySet.size ? t.chooseDot : t.noTimes(month.toDate().toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { month: 'long' }))}</Typography.Text>
-            ) : (
-              <>
-                <Typography.Text strong>{dayLabel(day, lang)}</Typography.Text>
-                <div className="calp-time-list">{dayTimes.map((s) => <Button key={s.start} className="calp-time" onClick={() => setSlot(s)}>{timeText(s.start)}</Button>)}</div>
-              </>
-            )}
-          </div>
-        </div>
+        {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+        <SlotPicker key={chosenType} queryKey={['public-slots', base, chosenType, link]} tz={tz} lang={lang} windowDays={page.window_days} initialDay={day} onPick={(s) => { setDay(dayOf(s.start, tz)); setSlot(s); setProblem(null); }}
+          load={async (from, to) => (await api<Slots>(`${base}/slots?type=${chosenType}&from=${from}&to=${to}${link ? `&link=${encodeURIComponent(link)}` : ''}`)).slots} />
         <Select showSearch={{ optionFilterProp: 'label' }} value={tz} onChange={setTz} options={zoneOptions()} className="calp-zone" aria-label={t.zone} prefix={<GlobalOutlined />} />
-        {daySet.size === 0 && !slots.isPending && <Button className="ss-gap-top" onClick={() => setMonth(month.add(1, 'month'))}>{t.nextMonth}</Button>}
-        <Typography.Text type="secondary" className="calp-foot">{t.shownIn(zoneCity(tz))}</Typography.Text>
       </div>
     );
   } else {
@@ -290,7 +258,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   return (
     <ConfigProvider theme={buildTheme(org.branding?.primaryColor ?? undefined, false, false)}>
       <div className={embedded ? 'calp-shell calp-embedded' : 'calp-shell'} lang={lang}>
-        <Card className="calp-card"><div className="calp-layout">{side}<div className="calp-main">{main}</div></div></Card>
+        <Card className={chosenType && !slot && !booked ? 'calp-card calp-wide' : 'calp-card'}><div className="calp-layout">{side}<div className="calp-main">{main}</div></div></Card>
       </div>
     </ConfigProvider>
   );

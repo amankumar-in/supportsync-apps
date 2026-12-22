@@ -9,6 +9,7 @@ import { API_URL } from '../../../config';
 import { api, ApiError } from '../../../lib/api';
 import { buildTheme } from '../../../theme';
 import { browserZone, clock, dayOf, longDate, minuteOf, shortDate, zoneCity } from '../time';
+import { SlotPicker, type Slot } from '../../../platform/SlotPicker';
 import '../../../styles/calendar-public.css';
 
 interface Appt { agency: { name: string; phone: string | null; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; status: string; start: string; end: string; time_zone: string; location_type: string | null; confirmed: boolean; can_confirm: boolean; can_cancel: boolean; can_reschedule: boolean; late_cancel_hours: number }
@@ -25,7 +26,7 @@ export function AppointmentPublicPage() {
   const [busy, setBusy] = useState(false);
   const tz = browserZone();
   const a = data ?? q.data;
-  const slots = useQuery({ queryKey: ['public-appt-slots', token], queryFn: () => api<{ slots: Array<{ start: string; end: string }> }>(`${base}/slots`), enabled: moving });
+  const [to, setTo] = useState<Slot | null>(null);
   if (q.isPending) return <div className="calp-shell"><Card className="calp-card calp-narrow"><Skeleton active /></Card></div>;
   if (q.error || !a) return <div className="calp-shell"><Result status="warning" title="This link is not available" subTitle="It may have expired. Please call the agency." /></div>;
   const act = async (path: string, body?: unknown) => { setBusy(true); setProblem(null); try { setData(await api<Appt>(`${base}/${path}`, { json: body ?? {} })); } catch (e) { setProblem(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.'); } finally { setBusy(false); } };
@@ -34,7 +35,7 @@ export function AppointmentPublicPage() {
   return (
     <ConfigProvider theme={buildTheme(a.agency.branding?.primaryColor ?? undefined, false, false)}>
       <div className="calp-shell">
-        <Card className="calp-card calp-narrow">
+        <Card className={moving ? 'calp-card calp-wide' : 'calp-card calp-narrow'}>
           {a.agency.branding?.logoUrl && <img src={a.agency.branding.logoUrl} alt="" className="calp-logo" />}
           <Typography.Text type="secondary">{a.agency.name}</Typography.Text>
           <Typography.Title level={3} className="calp-title">Your appointment</Typography.Title>
@@ -45,7 +46,7 @@ export function AppointmentPublicPage() {
           {!cancelled && (
             <Space wrap className="calp-actions">
               {a.can_confirm && !a.confirmed && <Button type="primary" size="large" loading={busy} onClick={() => void act('confirm')}>I'll be there</Button>}
-              {a.can_reschedule && <Button size="large" onClick={() => setMoving(true)}>Change time</Button>}
+              {a.can_reschedule && <Button size="large" onClick={() => { setMoving(true); setTo(null); }}>Change time</Button>}
               {a.can_cancel && <Button size="large" danger onClick={() => setCancelOpen(true)}>Cancel appointment</Button>}
               <Button size="large" href={`${API_URL}${base}/ics`} icon={<CalendarOutlined />}>Add to my calendar</Button>
             </Space>
@@ -54,9 +55,11 @@ export function AppointmentPublicPage() {
           {moving && (
             <div className="calp-move">
               <Typography.Text strong>Select a new time</Typography.Text>
-              {slots.isPending ? <Skeleton active /> : (slots.data?.slots ?? []).length === 0 ? <Typography.Text type="secondary">No other times are open online. Please call the agency.</Typography.Text> : (
-                <div className="calp-time-list">{slots.data!.slots.slice(0, 40).map((s) => <Button key={s.start} className="calp-time" loading={busy} onClick={() => { void act('reschedule', { start: s.start }).then(() => setMoving(false)); }}>{shortDate(dayOf(s.start, tz))} {clock(minuteOf(s.start, tz), '12h')}</Button>)}</div>
-              )}
+              <SlotPicker queryKey={['public-appt-slots', token]} tz={tz} picked={to?.start ?? null} onPick={setTo} disabled={busy} load={async (from, until) => (await api<{ slots: Slot[] }>(`${base}/slots?from=${from}&to=${until}`)).slots} />
+              <Space wrap>
+                <Button type="primary" size="large" disabled={!to} loading={busy} onClick={() => { void act('reschedule', { start: to!.start }).then(() => setMoving(false)); }}>{to ? `Change to ${shortDate(dayOf(to.start, tz))}, ${clock(minuteOf(to.start, tz), '12h')}` : 'Change time'}</Button>
+                <Button size="large" disabled={busy} onClick={() => setMoving(false)}>Keep current time</Button>
+              </Space>
             </div>
           )}
         </Card>

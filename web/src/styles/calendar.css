@@ -496,10 +496,6 @@
 .calf-form-row { display: flex; gap: 12px; flex-wrap: wrap; }
 .calf-grow { flex: 1; min-width: 180px; }
 .calf-hint.ant-typography { font-size: 12px; margin: -8px 0 12px; }
-.calf-match { margin-bottom: 16px; }
-.calf-match-head { margin-bottom: 6px; }
-.calf-match-slots { display: grid; gap: 4px; }
-.calf-match-slot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
 .calf-questions { display: grid; gap: 8px; }
 .calf-question-label.ant-input { width: 280px; }
 @media print { .calf-toolbar, .calf-stats { display: none; } }
@@ -583,3 +579,6 @@
 .calf-rule-grow { flex: 1 1 200px; min-width: 0; }
 .calf-reminder-channel { width: 140px; }
 .calf-reminder-unit { width: 110px; }
+
+.calf-staff.ant-select { width: 260px; }
+.calf-pick-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }

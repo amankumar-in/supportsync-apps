@@ -279,13 +279,13 @@ export async function findTime(ctx: Ctx, input: FindTimeInput): Promise<{ sugges
   const suggestions = findTimes({
     from: input.from.getTime(), to: input.to.getTime(), durationMin: input.duration_minutes, stepMin: input.step_minutes ?? 15, required, optional: (input.optional_staff_ids ?? []).map(party),
     rooms: roomIds.length ? roomIds.map((id) => ({ id, busy: busy.filter((b) => b.resource_ids.includes(id)).map((b) => ({ start: b.start, end: b.end })) })) : undefined,
-    limit: Math.min(input.limit ?? 10, 100), notBefore: now().getTime(), bufferBeforeMin: Number(type?.buffer_before ?? 0), bufferAfterMin: Number(type?.buffer_after ?? 0), spreadTz: input.spread === false ? undefined : tz,
+    limit: Math.min(input.limit ?? 10, 1500), notBefore: now().getTime(), bufferBeforeMin: Number(type?.buffer_before ?? 0), bufferAfterMin: Number(type?.buffer_after ?? 0), spreadTz: input.spread === false ? undefined : tz,
   });
   return { suggestions: suggestions.map((s) => ({ ...s, start_at: new Date(s.start).toISOString(), end_at: new Date(s.end).toISOString() })), rooms: roomNames };
 }
 
 /** The next open times for an appointment type, staff member by staff member. */
-export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: string | null; staff_ids?: string[]; site_id?: string | null; modality?: string | null; language?: string | null; weekdays?: string[]; time_from?: string | null; time_to?: string | null; from?: string; days?: number; duration_minutes?: number; per_staff?: number }) {
+export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: string | null; staff_ids?: string[]; site_id?: string | null; modality?: string | null; language?: string | null; weekdays?: string[]; time_from?: string | null; time_to?: string | null; from?: string; days?: number; duration_minutes?: number; per_staff?: number; /** Every open time, for a picker, instead of a few spread over the days. */ every?: boolean }) {
   const [type] = input.appointment_type_id ? await query<{ default_duration: number; allowed_staff: string[] | null }>(`select default_duration, allowed_staff from o_appointment_type where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, input.appointment_type_id]) : [];
   let staffIds = input.staff_ids?.length ? input.staff_ids : type?.allowed_staff?.length ? type.allowed_staff : [];
   const people = await query<{ user_id: string; name: string; languages: string[] }>(
@@ -302,7 +302,7 @@ export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: str
   const duration = input.duration_minutes ?? Number(type?.default_duration ?? 60);
   const results = [];
   for (const staff of staffIds) {
-    const found = await findTime(ctx, { from, to, duration_minutes: duration, required_staff_ids: [staff], appointment_type_id: input.appointment_type_id, site_id: input.site_id, modality: input.modality, weekdays: input.weekdays, time_from: input.time_from, time_to: input.time_to, limit: input.per_staff ?? 5, step_minutes: 15 });
+    const found = await findTime(ctx, { from, to, duration_minutes: duration, required_staff_ids: [staff], appointment_type_id: input.appointment_type_id, site_id: input.site_id, modality: input.modality, weekdays: input.weekdays, time_from: input.time_from, time_to: input.time_to, limit: input.every ? 1500 : input.per_staff ?? 5, step_minutes: input.every ? 30 : 15, spread: input.every ? false : undefined });
     results.push({ staff_id: staff, staff_name: matching.find((p) => p.user_id === staff)?.name ?? null, slots: found.suggestions.map((s) => ({ start_at: s.start_at, end_at: s.end_at })) });
   }
   results.sort((a, b) => (a.slots[0]?.start_at ?? '9').localeCompare(b.slots[0]?.start_at ?? '9'));
