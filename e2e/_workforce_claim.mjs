@@ -25,7 +25,7 @@ const findings = (x) => (x.check_results?.findings ?? x.findings ?? []).map((f) 
 try {
   const meta = (await call('GET', '/api/meta')).body; const myId = meta.user?.id ?? meta.me?.id;
   let me = (await call('GET', `/api/workforce/staff/${myId}`)).body.person;
-  if (!me.npi) { step('0 add the published test NPI to the staff profile', await call('PATCH', `/api/o/staff_profile/${me.profile_id}`, { npi: '1234567893' })); me = (await call('GET', `/api/workforce/staff/${myId}`)).body.person; }
+  if (!me.npi) { step('0 add the published test NPI to the staff profile', await call('PATCH', `/api/o/staff_profile/${me.profile_id}`, { npi: '1245319599' })); me = (await call('GET', `/api/workforce/staff/${myId}`)).body.person; }
   console.log('     provider:', me.name, '| NPI on the staff record:', me.npi ?? 'none');
   const ep = (await call('POST', '/api/o/episode/query', { pageSize: 1, filters: [{ field: 'number', op: 'eq', value: wanted }] })).body.records[0];
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
