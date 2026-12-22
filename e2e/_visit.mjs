@@ -134,17 +134,17 @@ console.log('breakout: apart, staff sees', await others(s), 'others and member s
 await m.getByRole('button', { name: 'Ask the host to come' }).click(); await s.getByText(/Zed R\. in Room 1 is asking you to come/).waitFor({ timeout: 8000 }); console.log('breakout: the request reached the host: true');
 await s.locator('.vv-breakout-room', { hasText: 'Room 1' }).getByRole('button', { name: 'Join room' }).click();
 console.log('breakout: host joined the room, pictures both ways:', (await Promise.all([playing(s), playing(m)])).join(' '));
-await s.getByPlaceholder('Say something to every room').fill('Two more minutes.'); await s.getByRole('button', { name: 'Send' }).last().click(); await m.getByText(/Two more minutes/).waitFor({ timeout: 8000 }); console.log('breakout: the message to every room arrived: true');
+await s.getByPlaceholder('Message to all rooms').fill('Two more minutes.'); await s.getByRole('button', { name: 'Send' }).last().click(); await m.getByText(/Two more minutes/).waitFor({ timeout: 8000 }); console.log('breakout: the message to every room arrived: true');
 await s.screenshot({ path: 'shots/_visit_breakout_staff.png' }); await m.screenshot({ path: 'shots/_visit_breakout_member.png' });
-await s.getByRole('button', { name: 'Bring everyone back' }).click(); await m.getByText(/You are in Room 1/).waitFor({ state: 'detached', timeout: 8000 });
+await s.getByRole('button', { name: 'End breakout rooms' }).click(); await m.getByText(/You are in Room 1/).waitFor({ state: 'detached', timeout: 8000 });
 console.log('breakout: everyone back, pictures both ways:', (await Promise.all([playing(s), playing(m)])).join(' '));
 await s.getByRole('button', { name: 'Close panel' }).click().catch(() => undefined);
 // Start-of-visit checks beside the picture.
-await s.getByRole('button', { name: 'Start-of-visit checks' }).click();
-await s.getByLabel('Where the member is').fill('At home in Santa Maria'); await s.locator('.vv-panel').getByRole('button', { name: 'Confirm' }).nth(1).click();
+await s.getByRole('button', { name: 'Visit checks' }).click();
+await s.getByLabel('Member location').fill('At home in Santa Maria'); await s.locator('.vv-panel').getByRole('button', { name: 'Confirm' }).nth(1).click();
 await s.getByText(/At home in Santa Maria, CA/).waitFor({ timeout: 8000 });
 await s.screenshot({ path: 'shots/_visit_checks.png' });
-await s.getByRole('button', { name: 'Member and safety' }).click(); await s.getByText('In an emergency call 911').waitFor(); await s.screenshot({ path: 'shots/_visit_member_panel.png' });
+await s.getByRole('button', { name: 'Member and safety' }).click(); await s.getByText('Emergency: call 911').waitFor(); await s.screenshot({ path: 'shots/_visit_member_panel.png' });
 await s.getByRole('button', { name: 'More' }).click(); await s.getByRole('menuitem', { name: 'Visit log' }).click(); await s.locator('.vv-log').waitFor(); await s.screenshot({ path: 'shots/_visit_log_panel.png' });
 // A dropped connection: the member reloads and comes back without the waiting room.
 await m.reload(); await m.getByRole('button', { name: 'Turn on camera and microphone' }).click(); await m.getByText('Your camera works.').waitFor({ timeout: 15000 });
@@ -153,8 +153,8 @@ console.log('member came back without the waiting room: true | picture again:', 
 // End for everyone, then the outcome.
 await s.getByRole('button', { name: 'Leave or end' }).click(); await s.getByRole('button', { name: 'End for everyone' }).click();
 await m.getByText('This visit has ended.').waitFor({ timeout: 10000 }); console.log('member saw the visit end: true');
-await s.getByText('What happened in this visit?').waitFor({ timeout: 10000 });
-await s.getByText('Completed', { exact: true }).click(); await s.getByRole('button', { name: 'Save the outcome' }).click();
+await s.getByText('Set outcome').first().waitFor({ timeout: 10000 });
+await s.getByText('Completed', { exact: true }).click(); await s.getByRole('button', { name: 'Save outcome' }).click();
 await s.getByText(/Completed · /).first().waitFor({ timeout: 10000 }); console.log('ended visit shows the outcome line and note status:', await s.getByText('Not started').count() > 0);
 await s.screenshot({ path: 'shots/_visit_done.png', fullPage: true });
 console.log('log:', (await s.locator('.vv-log .vv-log-line').allInnerTexts()).map((x) => x.replace(/\n+/g, ' ').replace(/ [A-Z][a-z]{2} \d+, \d{4}.*$/, '')).join(' | ').slice(0, 1500));
