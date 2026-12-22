@@ -135,7 +135,7 @@ defineObject({
     num('units', 'Units', { required: true, min: 0 }), text('unit_rule_used', 'Unit rule used', { readOnly: true }), pick('place_of_service', 'Place of service', 'place_of_service'),
     text('diagnosis_1', 'Diagnosis 1', { format: 'icd10' }), text('diagnosis_2', 'Diagnosis 2', { format: 'icd10' }), text('diagnosis_3', 'Diagnosis 3', { format: 'icd10' }), text('diagnosis_4', 'Diagnosis 4', { format: 'icd10' }),
     user('rendering_user_id', 'Rendering staff'), pick('staff_classification', 'Staff classification', 'staff_classification'), text('rendering_npi', 'Rendering NPI', { format: 'npi' }),
-    user('supervising_user_id', 'Supervising provider'),
+    user('supervising_user_id', 'Supervising provider'), text('monthly_key', 'Monthly service', { readOnly: true, maxLength: 40 }),
     bool('self_pay', 'Billed to the member, no claim', { readOnly: true }), pick('financial_class', 'Financial class', 'financial_class', { readOnly: true }), money('copay_due', 'Copay', { readOnly: true }),
     money('charge', 'Charge'), pick('charge_source', 'Charge from', 'charge_source', { readOnly: true }), money('expected', 'Expected payment'), money('paid', 'Paid', { readOnly: true, default: 0 }), money('adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true }),
     pick('status', 'Status', 'line_status', { default: 'ready', required: true }), pick('hold_reason', 'Hold reason', 'hold_reason', { visibleWhen: { field: 'status', in: ['held'] } }), text('hold_detail', 'Hold detail'),
@@ -730,5 +730,25 @@ defineObject({
     if (v('signed_on') && !v('signed_by')) throw badRequest('Say who signed: the member, or their representative’s name.');
     if (v('valid_until') && v('given_on')) { const limit = new Date(`${v('given_on')}T00:00:00Z`); limit.setUTCFullYear(limit.getUTCFullYear() + 1); if (String(v('valid_until')) > limit.toISOString().slice(0, 10)) throw badRequest('A notice covers at most one year from the day it was given.'); }
     if (!existing && !next.recorded_by) next.recorded_by = ctx.userId;
+  } },
+});
+
+definePicklist('monthly_family', 'Service', [o('chi', 'Community health integration (CHI)'), o('pin', 'Principal illness navigation (PIN)'), o('pin_ps', 'Principal illness navigation, peer support (PIN-PS)')], true);
+definePicklist('consent_form', 'Consent type', [o('verbal', 'Verbal'), o('written', 'Written')], true);
+defineObject({
+  key: 'monthly_service_setup', label: 'CHI/PIN initiation', plural: 'CHI/PIN initiations', group: 'billing', icon: 'solution', numberPrefix: 'INIT', hidden: true, phi: true, dateField: 'initiating_visit_on',
+  description: 'The initiating visit and consent that Medicare community health integration and principal illness navigation services need before the monthly code is billed.',
+  nameTemplate: '{number}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), pick('family', 'Service', 'monthly_family', { required: true }), user('practitioner_id', 'Billing practitioner', { required: true }),
+    date('initiating_visit_on', 'Initiating visit date', { required: true }), ref('initiating_note_id', 'Initiating visit note', 'note'), date('consent_on', 'Consent date'), pick('consent_form', 'Consent type', 'consent_form'), user('consent_by', 'Consent obtained by'),
+    date('end_date', 'End date'), area('notes', 'Notes'),
+  ],
+  sections: [{ key: 'main', label: 'CHI/PIN initiation', columns: 3, fields: ['number', 'member_id', 'family', 'practitioner_id', 'initiating_visit_on', 'initiating_note_id', 'consent_on', 'consent_form', 'consent_by', 'end_date', 'notes'] }],
+  listColumns: ['number', 'member_id', 'family', 'practitioner_id', 'initiating_visit_on', 'consent_on', 'consent_form', 'end_date'],
+  hooks: { beforeSave: (_ctx, next, existing) => {
+    const v = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
+    if (v('consent_on') && !v('consent_form')) throw badRequest('Consent type is required.');
+    if (v('end_date') && String(v('end_date')) < String(v('initiating_visit_on'))) throw badRequest('End date is before the initiating visit date.');
   } },
 });

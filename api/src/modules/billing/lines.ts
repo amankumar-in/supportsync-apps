@@ -11,6 +11,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { checkLine, codeStatus, csOptionsClash, csServiceOf, selectCode, selectRate, timesOverlap, overridableCodes, type CodeRow, type LineFacts, type RateFacts } from './checks.js';
 import { filingStatus, filingTerms } from './deadlines.js';
 import { medicareCoverageOn, medicareFacts } from './medicare.js';
+import { familyOf, monthlyFacts, syncMonth } from './monthly-codes.js';
 import { DHCS_CODE_SOURCE, dhcsServiceCodes } from './reference.js';
 import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, staffFacts, today, update, type Row } from './store.js';
 import { computeUnits, isUnitRule, priceLine, ruleNeedsMinutes, type PaymentBasis, type UnitRule } from './units.js';
@@ -343,7 +344,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     if (partB) medicareFirst = String(partB.payer_name);
   }
   const facts: LineFacts = {
-    cs, medicare, medicareFirst,
+    cs, medicare, medicareFirst, monthly: await monthlyFacts(ctx, line),
     placeOfService: (line.place_of_service as string) ?? null,
     line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) ?? null, modifiers: coding, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
       start_time: (line.start_time as string) ?? null, end_time: (line.end_time as string) ?? null, overrides, is_outreach: Boolean(line.is_outreach), has_note: Boolean(line.note_id) },
@@ -490,6 +491,12 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
 
   const coverage = await resolveCoverage(ctx, memberId, date, (episode?.payer_id as string) ?? null) ?? (episode?.payer_id ? null : await resolveCoverage(ctx, memberId, date));
   const payerId = (episode?.payer_id as string) ?? (coverage?.payer_id as string) ?? null;
+  // A monthly code (CHI, PIN): the note adds its minutes to the month's charge and makes none of its own.
+  const family = familyOf(note.service_code);
+  if (family) {
+    const line = await syncMonth(ctx, memberId, family, date.slice(0, 7), { payerId, coverageId: (coverage?.id as string) ?? null, programId, episodeId: (note.episode_id as string) ?? null, diagnosis: (note.diagnosis_code as string) ?? null, placeOfService: (note.place_of_service as string) ?? null });
+    return { created: Boolean(line), line: (line as RecordRow | null) ?? undefined, reason: 'The note’s minutes count toward the month’s charge for this service.' };
+  }
   const contract = payerId ? await resolveContract(ctx, payerId, programId, date) : null;
   // Place of service: what the note says, else the site's, else the agency's mapping for the contact method. Unmapped holds.
   const pos = (note.place_of_service as string) ?? (site?.place_of_service as string) ?? settings.posByContactMethod[String(note.contact_method ?? '')] ?? null;

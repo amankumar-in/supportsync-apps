@@ -135,6 +135,8 @@ export interface LineFacts {
   cs?: CommunitySupportsFacts | null;
   /** Present only for a Medicare Part B charge. */
   medicare?: import('./medicare.js').MedicareFacts | null;
+  /** Present only for a monthly CHI or PIN charge. */
+  monthly?: import('./monthly-codes.js').MonthlyFacts | null;
   /** The member has Medicare Part B on the date, this charge goes to Medi-Cal, and Medicare has not been billed for it. */
   medicareFirst?: string | null;
 }
@@ -196,6 +198,13 @@ export function checkLine(f: LineFacts): LineCheckResult {
     }
     if (mc.abn.onFile && !mc.abn.modifierOnLine) add('abn_modifier_missing', 'hold', 'abn', `A signed Advance Beneficiary Notice covers this service. Add modifier ${mc.abn.modifier} to the charge.`, 'Billing specialist');
     if (!mc.abn.onFile && mc.abn.modifierOnLine) add('abn_missing', 'hold', 'abn', `The charge carries modifier ${mc.abn.modifier}, but no signed Advance Beneficiary Notice covering ${L.service_date} is on file for the member.`, 'Billing specialist');
+  }
+  const mo = f.monthly ?? null;
+  if (mo) {
+    if (mo.minutes < mo.baseMinutes) add('monthly_time_short', 'hold', 'monthly_time', `${mo.minutes} of ${mo.baseMinutes} minutes are recorded for ${mo.label} in ${mo.month}. The code is billed only when the month reaches ${mo.baseMinutes} minutes.`, 'Staff member who wrote the note');
+    if (mo.setup === 'missing') add('initiating_visit_missing', 'hold', 'initiating_visit', `No initiating visit is recorded for ${mo.label} for this member on or before ${mo.month}. Add the CHI/PIN initiation on the member’s billing tab.`, 'Supervisor');
+    else if (mo.setup === 'other_practitioner') add('initiating_visit_other_practitioner', 'hold', 'initiating_visit', 'The supervising provider on the charge is not the billing practitioner who made the initiating visit. The same practitioner bills the monthly code.', 'Billing specialist');
+    if (mo.setup !== 'missing' && !mo.consent) add('consent_missing', 'hold', 'initiating_visit', `The member’s consent for ${mo.label} is not recorded. Add the consent date and type to the CHI/PIN initiation.`, 'Supervisor');
   }
   if (f.medicareFirst) add('bill_medicare_first', 'hold', 'bill_medicare_first', `The member has Medicare Part B (${f.medicareFirst}) on ${L.service_date}. Bill Medicare first; Medi-Cal is billed second. If Medicare does not cover this service, accept this check with the reason.`, 'Billing specialist');
   if (L.has_note && !['signed', 'amended'].includes(f.noteStatus ?? '')) add('note_not_signed', 'hold', 'note_not_signed', 'The note for this service is not signed yet.', 'Staff member who wrote the note');

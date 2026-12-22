@@ -79,6 +79,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
         ...(balance.data ? [{ label: 'Owed by the member', value: <Money value={balance.data.balance} />, hint: balance.data.paid ? <>Member has paid <Money value={balance.data.paid} /></> : undefined }] : []),
       ]} />
       {balance.data?.notice && <Alert type="info" showIcon title={balance.data.notice} />}
+      <RecordsCard object="monthly_service_setup" title="CHI/PIN initiations" addText="Add initiation" empty="No CHI/PIN initiations" filters={mine} defaults={{ member_id: member.id }} columns={['number', 'family', 'practitioner_id', 'initiating_visit_on', 'consent_on', 'consent_form', 'end_date']} />
       <RecordsCard object="abn_notice" title="Advance Beneficiary Notices (ABN)" addText="Add ABN" empty="No ABNs" filters={mine} defaults={{ member_id: member.id }} columns={['number', 'service_code', 'service_description', 'option_chosen', 'given_on', 'signed_on', 'valid_until']} />
 
       {can('coverage.view') && (

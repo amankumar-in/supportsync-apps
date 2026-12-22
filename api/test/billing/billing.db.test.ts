@@ -1486,6 +1486,44 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(findings(mediLine)).toContain('bill_medicare_first');
     expect(findings(await lines.overrideCheck(approver, mediLine.id, 'bill_medicare_first', 'ZZTEST Medicare does not cover this service'))).not.toContain('bill_medicare_first');
 
+    // Monthly codes (CHI): notes add minutes to the month; nothing is billable below 60; then the base code, then an add-on per 30.
+    const monthly = await import('../../src/modules/billing/monthly-codes.js');
+    expect(monthly.unitsFor(59, { baseMinutes: 60, addOnMinutes: 30 })).toEqual({ base: 0, addOn: 0, short: 1 });
+    expect(monthly.unitsFor(60, { baseMinutes: 60, addOnMinutes: 30 })).toMatchObject({ base: 1, addOn: 0 });
+    expect(monthly.unitsFor(125, { baseMinutes: 60, addOnMinutes: 30 })).toMatchObject({ base: 1, addOn: 2 });
+    expect(await monthly.ensureMonthlyCodes(ctx)).toBe(6);
+    for (const [code, amount] of [['G0019', 70], ['G0022', 40], ['G0023', 70]] as const) await make('rate', { contract_id: mcContract.id, service_code: code, payment_basis: 'per_unit', amount, effective_from: '2026-01-01', contract_clause: 'Fictional rate for tests' });
+    serial += 1;
+    const c = await make('member', { first_name: 'Ines', last_name: `Zztest${serial}`, date_of_birth: '1948-07-09', sex_at_birth: 'F', status: 'active', street: '3 Sample St', city: 'Santa Maria', state: 'CA', zip: '93454' });
+    await make('coverage', { member_id: c.id, payer_id: medicare.id, member_number_text: '2FH5UF6NK84', effective_date: '2026-01-01', rank: 1, status: 'active', last_verified_on: '2026-10-01', last_verified_result: 'Active' });
+    const chi = (day: string, minutes: number, start: string, end: string, code = 'G0019') => signedNote(c.id, { program_id: partB.id, service_date: day, service_code: code, modifiers: null, duration_minutes: minutes, start_time: start, end_time: end, author_id: chwId, signed_by: chwId });
+    const first = await chi('2026-10-05', 40, '09:00', '09:40');
+    expect(first.line).toBeNull();
+    const monthLines = async () => sql(`select id, service_code, units::float as units, status, minutes::float as minutes, check_results from o_service_line where member_id = $1 and monthly_key = 'chi:2026-10' and status <> 'non_billable' order by service_code`, [c.id]);
+    let rowsNow = await monthLines();
+    expect(rowsNow).toHaveLength(1);
+    expect(rowsNow[0]).toMatchObject({ service_code: 'G0019', minutes: 40, status: 'held' });
+    const codesOf = (r: any) => (r.check_results?.findings ?? []).filter((f: any) => f.level === 'hold').map((f: any) => f.code);
+    expect(codesOf(rowsNow[0])).toEqual(expect.arrayContaining(['monthly_time_short', 'initiating_visit_missing']));
+    // The initiating visit by the billing practitioner, without consent yet; then consent.
+    const init = await make('monthly_service_setup', { member_id: c.id, family: 'chi', practitioner_id: clinicianId, initiating_visit_on: '2026-10-01' });
+    await chi('2026-10-12', 30, '10:00', '10:30');
+    rowsNow = await monthLines();
+    expect(rowsNow[0]).toMatchObject({ minutes: 70, units: 1 });
+    expect(codesOf(rowsNow[0])).toEqual(['consent_missing']);
+    await expect(engine.updateRecord(ctx, 'monthly_service_setup', init.id, { consent_on: '2026-10-01' })).rejects.toThrow(/Consent type is required/);
+    await engine.updateRecord(ctx, 'monthly_service_setup', init.id, { consent_on: '2026-10-01', consent_form: 'verbal', consent_by: chwId });
+    // 125 minutes: the base code once and the add-on twice. Time that overlaps a PIN note the same morning is not counted twice.
+    await chi('2026-10-20', 55, '14:00', '14:55');
+    await signedNote(c.id, { program_id: partB.id, service_date: '2026-10-22', service_code: 'G0023', modifiers: null, duration_minutes: 30, start_time: '09:00', end_time: '09:30', author_id: chwId, signed_by: chwId });
+    await chi('2026-10-22', 20, '09:10', '09:30');
+    const time = await monthly.monthTime(ctx, c.id, 'chi', '2026-10');
+    expect(time).toMatchObject({ total: 125, base: 1, addOn: 2 });
+    expect(time.leftOut[0]!.why).toMatch(/Overlaps/);
+    rowsNow = await monthLines();
+    expect(rowsNow.map((r) => [r.service_code, r.units, r.status])).toEqual([['G0019', 1, 'ready'], ['G0022', 2, 'ready']]);
+    expect((await read('service_line', rowsNow[0]!.id)).supervising_user_id).toBe(clinicianId);
+
     // Crossover: Medicare's remittance says it forwarded the claim, so the next payer is not billed again.
     const claim = built.claims[0]!;
     await sql(`update o_claim set status = 'adjudicated', crossover_forwarded_on = '2026-12-01' where id = $1`, [claim.id]);
