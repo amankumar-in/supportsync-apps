@@ -25,7 +25,7 @@ export const MODULE_CATALOG: CatalogEntry[] = [
   { key: 'reports', name: 'Reports and dashboards', description: 'Report builder, dashboards and scheduled reports.', scope: 'tenant' },
   { key: 'portal', name: 'Member app', description: 'The member-facing app: to-dos, messages, appointments, documents and records requests.', scope: 'tenant' },
   { key: 'compliance', name: 'Compliance tools', description: 'Incident register, training tracking and policy attestations.', scope: 'tenant' },
-  { key: 'workforce', name: 'Workforce, grants and marketing', description: 'Credentials, timesheets, grants and outreach campaigns.', scope: 'tenant' },
+  { key: 'workforce', name: 'Workforce and grants', description: 'Credentials, training, time cards and grants.', scope: 'tenant' },
   { key: 'telehealth', name: 'Telehealth, recording and AI assistance', description: 'Video visits, recording and AI note help. Stays off until the recording and AI consent conditions are met.', scope: 'tenant' },
   { key: 'forms.statewide_prefill', name: 'Statewide form prefill', description: 'Prefill of statewide forms from verified facts (readiness level 1).', scope: 'tenant' },
   { key: 'forms.plan_pack', name: 'Health plan form pack', description: 'Prefill of one health plan’s own forms. Offered only at readiness level 2 or higher.', scope: 'cell' },

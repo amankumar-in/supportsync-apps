@@ -49,8 +49,6 @@ export const specialPermissions = [
   { key: 'orders.sign', group: 'Medications and orders', label: 'Sign orders and review results (licensed prescriber)' },
   { key: 'grants.manage', group: 'Funding', label: 'Manage grants, budgets and deliverables' },
   { key: 'grants.flag_review', group: 'Funding', label: 'Resolve possible duplicate funding flags' },
-  { key: 'marketing.manage', group: 'Marketing', label: 'Manage the brand profile, content library and posts' },
-  { key: 'marketing.approve', group: 'Marketing', label: 'Approve posts for publishing' },
 ] as const;
 
 export function permissionCatalog() {

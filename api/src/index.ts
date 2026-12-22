@@ -10,8 +10,9 @@ await runMigrations();
 const app = await buildApp({ logger: true });
 await syncObjectTables();
 await syncRolePermissions();
-// Permissions that came with later modules (grants, marketing, workforce and so on) reach the standard roles of agencies made before them.
+// Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
 await import('./modules/compliance/role-sync.js').then((m) => m.grantModulePermissions()).catch((error: unknown) => app.log.error(error, 'Module permissions could not be granted'));
+await import('./modules/workforce/removed-areas.js').then((m) => m.closeRemovedAreas()).catch((error: unknown) => app.log.error(error, 'Removed areas could not be closed'));
 // Agencies with no appointment type get the starter set (a failure here never stops the server from starting).
 await import('./modules/scheduling/starter.js').then((m) => m.ensureStarterAppointmentTypes()).catch((error: unknown) => app.log.error(error, 'Starter appointment types could not be made'));
 await import('./modules/workforce/access.js').then((m) => m.adoptOpenInvitations()).catch((error: unknown) => app.log.error(error, 'Open invitations could not be given staff records'));

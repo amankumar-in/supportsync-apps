@@ -1,4 +1,3 @@
-// Workforce, funding and marketing screens. Each area registers its own.
+// Workforce and funding screens. Each area registers its own.
 import './people';
 import './funding';
-import './marketing';

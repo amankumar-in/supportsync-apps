@@ -67,7 +67,7 @@ const AREAS: AreaDef[] = [
     { label: 'Productivity', path: '/workforce/productivity', keywords: 'targets notes signed outreach appointments caseload manager' },
   ] },
   { key: 'partners', label: 'Partners', icon: <Icons.ContactsOutlined />, pages: [
-    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Campaigns', object: 'campaign' }, { label: 'Marketing', path: '/marketing', permission: 'marketing_post.view' },
+    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Campaigns', object: 'campaign' },
   ] },
 ];
 

@@ -12,6 +12,8 @@ STAGES = [("read", "Read"), ("reviewed", "Review"), ("fixed", "Fixed"), ("design
           ("e2e_tested", "E2E")]
 
 rows = list(csv.DictReader(open(os.path.join(HERE, "tracker.csv"), newline="", encoding="utf-8")))
+removed = sum(r["verdict"] == "removed" for r in rows)
+rows = [r for r in rows if r["verdict"] != "removed"]  # taken out of scope by the owner; the ids stay in the file
 mods = collections.OrderedDict()
 for r in rows:
     mods.setdefault(r["module_code"], []).append(r)
@@ -34,5 +36,6 @@ def verdicts(rs):
 for code, rs in mods.items():
     print(f"{code:<6} {len(rs):>5} " + " ".join(f"{cell(rs, s):>{w}}" for s, _ in STAGES) + (verdicts(rs) if full else ""))
 print(f"{'ALL':<6} {len(rows):>5} " + " ".join(f"{cell(rows, s):>{w}}" for s, _ in STAGES) + (verdicts(rows) if full else ""))
+print(f"Removed from scope: {removed}")
 if full:
     print("cells: done/failed/in progress. A stage is done only with evidence, checker and date.")

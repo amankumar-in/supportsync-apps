@@ -132,6 +132,21 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
 - After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies.
 
+## Actions: one per user task, ready for the AI
+AI will run beside the whole product: what a person can do on a screen, they will be able to ask for in chat, through the same server
+action and under their own permissions. Modules built from insurance cards on write their new server work as actions (`platform/actions.ts`):
+- `defineAction({ name, title, description, effect, permission, input, run })`, one per user task. The screen calls `POST /api/actions/<name>`.
+- `input` is a zod object where every field has `.describe(…)` and closed choices are enums. Its JSON schema is what the AI will read.
+- `effect`: `read`, `draft` (makes or changes something a person still reviews), `change` (saves to a record, can be changed back) or
+  `final` (signs, submits, sends, bills, deletes, or reaches someone outside).
+- The permission check is in the action. No rule lives only in the web code. An error names the field that is missing or wrong (`fieldError`).
+Finished modules move over later; do not rewrite them now.
+
+## Out of scope
+Removed by the owner on 2026-12-22: hiring, performance review cycles, social marketing, client stories, website kit, benchmarking,
+community, training badges, passport sharing, plan training dashboards, project portfolios, goals and sprints, the drag-and-drop email
+designer, subject line tests and tracked documents. Their rows say so in `docs/requirements`. No paid advertising, ever.
+
 ## Facts are kept once
 A person's staff facts are on the staff profile (`staff_account`), the agency's on Agency profile, holidays in one list,
 languages, counties and plans in their lists. Another module reads them; it does not ask again.

@@ -1,4 +1,4 @@
-// Special permissions added with the compliance, workforce, funding and marketing modules. Agencies that
+// Special permissions added with the compliance, workforce and funding modules. Agencies that
 // existed before these modules get them on their standard roles once, at start-up. An agency that later
 // removes one from a role keeps its choice: each permission is only ever handed out one time per agency.
 import { query } from '../../db/client.js';
@@ -6,7 +6,7 @@ import { roleTemplates } from '../../platform/default-roles.js';
 
 export const MODULE_SPECIAL_PERMISSIONS = [
   'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold',
-  'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review', 'marketing.manage', 'marketing.approve',
+  'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review',
   'foster.manage', 'foster.pay', 'meds.give', 'meds.inject', 'meds.manage', 'orders.sign',
 ];
 
