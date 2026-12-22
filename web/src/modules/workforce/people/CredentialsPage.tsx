@@ -1,0 +1,249 @@
+// Staff › Credentials. Follows the Medallion provider dashboard and CAQH ProView: every license, certification and
+// check with its expiration and verification state, a worklist of what needs action, exclusion checks against the
+// federal and state lists, and each provider's enrollment with each payer.
+import { PlusOutlined, UploadOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Select, Skeleton, Table, Tabs, Tag, Typography, Upload } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import dayjs from 'dayjs';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { api, ApiError } from '../../../lib/api';
+import { formatDate } from '../../../lib/format';
+import { useMeta } from '../../../lib/meta';
+import { RecordForm } from '../../../platform/RecordForm';
+import { CREDENTIAL_STATE, CredentialTag, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+
+interface Credential { id: string; number: string | null; subject: string; user_id: string | null; person: string | null; type: string | null; name: string; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; verification_status: string | null; verified_on: string | null; lookup_url: string | null; state: string; days_left: number | null; rule: string }
+interface Dashboard { today: string; leadDays: number[]; counts: { total: number; expired: number; due_30: number; due_60: number; due_90: number; missing_evidence: number; pending_verification: number; current: number }; attention: Credential[]; all: Credential[]; types: string[]; rules: Record<string, string>; caqh: Array<{ user_id: string; name: string; last_attested: string | null; due: string | null; label: string; status: string }>; recredential: Array<{ user_id: string; name: string; due: string | null; label: string; status: string }> }
+interface Screening {
+  lists: string[]; everyDays: number; today: string; dueCount: number;
+  people: Array<{ user_id: string; name: string; title: string | null; npi: string | null; due: boolean; lists: Record<string, { last_checked: string | null; result: string | null; due: boolean; age: number | null }> }>;
+  openMatches: Array<{ id: string; number: string | null; user_id: string; person: string; list: string; checked_on: string | null; match_detail: string | null }>;
+}
+interface Enrollments {
+  today: string; counts: { pending: number; active: number; follow_up_overdue: number; renewals_due: number }; medianTurnaroundDays: number | null; byPayer: Array<{ payer: string; pending: number; approved: number }>;
+  list: Array<{ id: string; number: string | null; kind: string; user_id: string | null; person: string | null; payer: string | null; status: string; submitted_date: string | null; effective_date: string | null; end_date: string | null; follow_up_date: string | null; provider_number: string | null; active_today: boolean; days_pending: number | null; follow_up_overdue: boolean; renewal: { label: string; status: string } }>;
+}
+
+const LISTS: Record<string, string> = { oig_leie: 'OIG LEIE', sam: 'SAM.gov', medi_cal_suspended: 'Medi-Cal S&I list' };
+const words = (value: string | null | undefined) => (value ? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
+const fail = (message: { error: (text: string) => unknown }, e: unknown) => void message.error(e instanceof ApiError ? e.message : 'Something went wrong.');
+
+export function CredentialsPage() {
+  const [params, setParams] = useSearchParams();
+  const { can } = useMeta();
+  const tab = params.get('tab') ?? 'credentials';
+  const manage = can('credentialing.manage');
+  return (
+    <StaffPageFrame title="Credentials">
+      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'credentials' ? {} : { tab: key }, { replace: true })} items={[
+        { key: 'credentials', label: 'Licenses and certifications', children: <CredentialList manage={manage} /> },
+        { key: 'screening', label: 'Exclusion checks', children: <ScreeningTab manage={manage} /> },
+        { key: 'enrollment', label: 'Payer enrollment', children: <EnrollmentTab manage={manage} /> },
+      ]} />
+    </StaffPageFrame>
+  );
+}
+
+function CredentialList({ manage }: { manage: boolean }) {
+  const { message } = App.useApp();
+  const [params, setParams] = useSearchParams();
+  const refresh = useWorkforceRefresh();
+  const board = useWorkforce<Dashboard>('credentials');
+  const [adding, setAdding] = useState(false);
+  const [verifying, setVerifying] = useState<Credential | null>(null);
+  const [q, setQ] = useState('');
+  const [type, setType] = useState<string>();
+  const [form] = Form.useForm<{ source: string }>();
+  const state = params.get('state') ?? 'attention';
+  if (board.error) return <Alert type="error" showIcon title="Could not load credentials" description={(board.error as Error).message} />;
+  if (!board.data) return <Skeleton active paragraph={{ rows: 8 }} />;
+  const d = board.data;
+  const within = (c: Credential) => (state === 'all' ? true : state === 'attention' ? c.state !== 'current' && c.state !== 'no_expiry' : state === 'due_90' ? ['due_90', 'due_60', 'due_30'].includes(c.state) : state === 'current' ? ['current', 'no_expiry'].includes(c.state) : c.state === state);
+  const text = q.trim().toLowerCase();
+  const rows = d.all.filter((c) => within(c) && (!type || (c.type ?? 'other') === type) && (!text || [c.name, c.person, c.identifier, c.issuing_body].some((v) => String(v ?? '').toLowerCase().includes(text))));
+  const verify = async (verified: boolean, c: Credential, source?: string) => {
+    try { await api(`/api/workforce/credentials/${c.id}/verify`, { json: { verified, source } }); void message.success(verified ? 'Credential verified' : 'Verification removed'); setVerifying(null); form.resetFields(); refresh(); } catch (e) { fail(message, e); }
+  };
+  const columns: ColumnsType<Credential> = [
+    { title: 'Credential', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, c) => <Link to={`/o/staff_credential/${c.id}`}>{c.name}</Link> },
+    { title: 'Staff member', key: 'who', sorter: (a, b) => String(a.person ?? '').localeCompare(String(b.person ?? '')), render: (_, c) => (c.user_id ? <Link to={`/workforce/staff/${c.user_id}?tab=credentials`}>{c.person}</Link> : words(c.subject)) },
+    { title: 'Type', key: 'type', responsive: ['md'], render: (_, c) => words(c.type) },
+    { title: 'Number', dataIndex: 'identifier', responsive: ['lg'] },
+    { title: 'State', dataIndex: 'state_code', responsive: ['xl'] },
+    { title: 'Expiration date', key: 'exp', defaultSortOrder: 'ascend', sorter: (a, b) => String(a.expiry_date ?? '9999').localeCompare(String(b.expiry_date ?? '9999')), render: (_, c) => (c.expiry_date ? <>{formatDate(c.expiry_date)}{c.days_left != null && c.days_left <= 90 ? <Typography.Text type="secondary"> · {c.days_left < 0 ? `${-c.days_left} days ago` : `${c.days_left} days`}</Typography.Text> : null}</> : '') },
+    { title: 'Status', key: 'state', render: (_, c) => <CredentialTag state={c.state} /> },
+    { title: 'Verification', key: 'ver', responsive: ['md'], render: (_, c) => (c.verification_status === 'verified' ? `Verified ${formatDate(c.verified_on)}` : words(c.verification_status)) },
+    { title: 'Essential', key: 'ess', responsive: ['lg'], render: (_, c) => (c.essential ? <Tag variant="filled">{c.rule === 'warn' ? 'Warns' : 'Blocks'}</Tag> : '') },
+    ...(manage ? [{ title: 'Actions', key: 'act', render: (_: unknown, c: Credential) => (c.verification_status === 'verified' ? <Button size="small" type="link" onClick={() => void verify(false, c)}>Remove verification</Button> : <Button size="small" onClick={() => setVerifying(c)}>Verify</Button>) }] : []),
+  ];
+  return (
+    <div className="wf-stack">
+      <div className="wf-filters">
+        <Input.Search allowClear className="wf-search" placeholder="Search credentials" aria-label="Search credentials" onChange={(e) => setQ(e.target.value)} />
+        <Select aria-label="Status" value={state} onChange={(v) => setParams(v === 'attention' ? {} : { state: v }, { replace: true })} options={[
+          { value: 'attention', label: `Needs action (${d.attention.length})` }, { value: 'expired', label: `Expired (${d.counts.expired})` }, { value: 'due_30', label: `Expires within 30 days (${d.counts.due_30})` },
+          { value: 'due_90', label: `Expires within 90 days (${d.counts.due_30 + d.counts.due_60 + d.counts.due_90})` }, { value: 'pending_verification', label: `Pending verification (${d.counts.pending_verification})` },
+          { value: 'missing_evidence', label: `Missing proof (${d.counts.missing_evidence})` }, { value: 'current', label: `Current (${d.counts.current})` }, { value: 'all', label: `All (${d.counts.total})` },
+        ]} />
+        <Select allowClear placeholder="Type" aria-label="Type" value={type} onChange={setType} options={d.types.map((t) => ({ value: t, label: words(t) }))} />
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add credential</Button>
+      </div>
+      <Table<Credential> rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: state === 'attention' ? 'No credentials need action' : 'No credentials' }} scroll={{ x: 'max-content' }} />
+      {(d.caqh.length > 0 || d.recredential.length > 0) && (
+        <section aria-label="CAQH attestation and recredentialing">
+          <Typography.Title level={5}>CAQH attestation and recredentialing</Typography.Title>
+          <Table size="small" rowKey={(r) => `${r.kind}${r.user_id}`} pagination={false} scroll={{ x: 'max-content' }}
+            dataSource={[...d.caqh.map((c) => ({ ...c, kind: 'CAQH attestation' })), ...d.recredential.map((c) => ({ ...c, kind: 'Recredentialing' }))]}
+            columns={[
+              { title: 'Staff member', key: 'n', render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`}>{r.name}</Link> },
+              { title: 'Item', dataIndex: 'kind' },
+              { title: 'Due date', key: 'd', render: (_, r) => formatDate(r.due) },
+              { title: 'Status', key: 's', render: (_, r) => <Tag variant="filled" color={CREDENTIAL_STATE[r.status]?.color}>{r.label}</Tag> },
+            ]} />
+        </section>
+      )}
+      <RecordForm object="staff_credential" open={adding} onClose={() => setAdding(false)} defaults={{ subject: 'staff' }} onSaved={() => { setAdding(false); refresh(); }} title="Add credential" />
+      <Modal open={Boolean(verifying)} title="Verify credential" okText="Verify" onCancel={() => { setVerifying(null); form.resetFields(); }} onOk={() => void form.validateFields().then((v) => verify(true, verifying!, v.source)).catch(() => null)} destroyOnHidden>
+        {verifying && (
+          <Form form={form} layout="vertical">
+            <Typography.Paragraph>{verifying.name}{verifying.person ? ` · ${verifying.person}` : ''}{verifying.identifier ? ` · ${verifying.identifier}` : ''}</Typography.Paragraph>
+            {verifying.lookup_url && <Typography.Paragraph><a href={verifying.lookup_url} target="_blank" rel="noreferrer">Open primary source lookup</a></Typography.Paragraph>}
+            <Form.Item name="source" label="Verification source" extra="Example: California BBS license lookup, checked today." rules={[{ required: true, whitespace: true, message: 'Verification source is required.' }]}><Input maxLength={300} /></Form.Item>
+          </Form>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+function ScreeningTab({ manage }: { manage: boolean }) {
+  const { message } = App.useApp();
+  const refresh = useWorkforceRefresh();
+  const data = useWorkforce<Screening>('screening');
+  const [picked, setPicked] = useState<string[]>([]);
+  const [round, setRound] = useState(false);
+  const [review, setReview] = useState<Screening['openMatches'][number] | null>(null);
+  const [upload, setUpload] = useState<{ csv: string; fileName: string; preview: { rows: number; staffChecked: number; matches: Array<{ user_id: string; name: string; basis: string; detail: string }> } } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [roundForm] = Form.useForm<{ list: string; checkedOn: dayjs.Dayjs; evidence: string }>();
+  const [reviewForm] = Form.useForm<{ result: 'not_a_match' | 'confirmed_match'; note: string }>();
+  if (data.error) return <Alert type="error" showIcon title="Could not load exclusion checks" description={(data.error as Error).message} />;
+  if (!data.data) return <Skeleton active paragraph={{ rows: 8 }} />;
+  const d = data.data;
+  const run = async (work: () => Promise<unknown>, done: string) => { setBusy(true); try { await work(); void message.success(done); refresh(); return true; } catch (e) { fail(message, e); return false; } finally { setBusy(false); } };
+  const readFile = async (file: File) => {
+    const csv = await file.text();
+    setBusy(true);
+    try { const preview = await api<NonNullable<typeof upload>['preview']>('/api/workforce/screening/import', { json: { csv, fileName: file.name, record: false } }); setUpload({ csv, fileName: file.name, preview }); } catch (e) { fail(message, e); } finally { setBusy(false); }
+  };
+  const cell = (c: { last_checked: string | null; result: string | null; due: boolean } | undefined) => (!c?.last_checked ? <Typography.Text type="secondary">Never</Typography.Text> : <>{c.result === 'possible_match' ? <Tag color="red" variant="filled">Possible match</Tag> : c.result === 'confirmed_match' ? <Tag color="red" variant="filled">Confirmed match</Tag> : c.due ? <Tag color="orange" variant="filled">Due</Tag> : <Tag color="green" variant="filled">No match</Tag>} {formatDate(c.last_checked)}</>);
+  return (
+    <div className="wf-stack">
+      {d.openMatches.length > 0 && (
+        <section aria-label="Possible matches">
+          <Typography.Title level={5}>Possible matches to review</Typography.Title>
+          <Table size="small" rowKey="id" pagination={false} dataSource={d.openMatches} scroll={{ x: 'max-content' }}
+            columns={[
+              { title: 'Staff member', key: 'p', render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`}>{r.person}</Link> },
+              { title: 'List', key: 'l', render: (_, r) => LISTS[r.list] ?? r.list },
+              { title: 'Checked', key: 'c', render: (_, r) => formatDate(r.checked_on) },
+              { title: 'Match details', dataIndex: 'match_detail' },
+              ...(manage ? [{ title: 'Actions', key: 'a', render: (_: unknown, r: Screening['openMatches'][number]) => <Button size="small" onClick={() => setReview(r)}>Review</Button> }] : []),
+            ]} />
+        </section>
+      )}
+      <div className="wf-filters">
+        <Typography.Text>{d.dueCount} of {d.people.length} staff due · every {d.everyDays} days</Typography.Text>
+        {manage && <Button disabled={!picked.length} onClick={() => { roundForm.setFieldsValue({ list: d.lists[0], checkedOn: dayjs(d.today) }); setRound(true); }}>Record manual check{picked.length ? ` (${picked.length})` : ''}</Button>}
+        {manage && <Upload accept=".csv,text/csv" showUploadList={false} beforeUpload={(file) => { void readFile(file); return false; }}><Button icon={<UploadOutlined />} loading={busy && !round}>Import OIG LEIE file</Button></Upload>}
+      </div>
+      <Table size="middle" rowKey="user_id" dataSource={d.people} pagination={d.people.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} scroll={{ x: 'max-content' }}
+        rowSelection={manage ? { selectedRowKeys: picked, onChange: (keys) => setPicked(keys as string[]) } : undefined}
+        columns={[
+          { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <Link to={`/workforce/staff/${r.user_id}?tab=credentials`}>{r.name}</Link> },
+          { title: 'NPI', dataIndex: 'npi', responsive: ['lg'] },
+          ...d.lists.map((list) => ({ title: LISTS[list] ?? list, key: list, render: (_: unknown, r: Screening['people'][number]) => cell(r.lists[list]) })),
+        ]} />
+      <Modal open={round} title="Record manual check" okText="Save" confirmLoading={busy} onCancel={() => setRound(false)} destroyOnHidden
+        onOk={() => void roundForm.validateFields().then(async (v) => { if (await run(() => api('/api/workforce/screening/round', { json: { userIds: picked, list: v.list, checkedOn: v.checkedOn.format('YYYY-MM-DD'), evidence: v.evidence } }), 'Exclusion check recorded')) { setRound(false); setPicked([]); roundForm.resetFields(); } }).catch(() => null)}>
+        <Form form={roundForm} layout="vertical">
+          <Typography.Paragraph>{picked.length} staff · result: no match</Typography.Paragraph>
+          <Form.Item name="list" label="List" rules={[{ required: true }]}><Select options={d.lists.map((l) => ({ value: l, label: LISTS[l] ?? l }))} /></Form.Item>
+          <Form.Item name="checkedOn" label="Date checked" rules={[{ required: true, message: 'Date checked is required.' }]}><DatePicker format="MM/DD/YYYY" /></Form.Item>
+          <Form.Item name="evidence" label="Evidence" extra="Example: search results saved to Documents." rules={[{ required: true, whitespace: true, message: 'Evidence is required.' }]}><Input.TextArea rows={2} maxLength={600} /></Form.Item>
+        </Form>
+      </Modal>
+      <Modal open={Boolean(upload)} title="Import OIG LEIE file" okText={`Record results for ${upload?.preview.staffChecked ?? 0} staff`} confirmLoading={busy} onCancel={() => setUpload(null)} destroyOnHidden
+        onOk={() => void run(() => api('/api/workforce/screening/import', { json: { csv: upload!.csv, fileName: upload!.fileName, record: true } }), 'Exclusion checks recorded').then((ok) => { if (ok) setUpload(null); })}>
+        {upload && (
+          <div className="wf-stack">
+            <Typography.Text>{upload.fileName} · {upload.preview.rows.toLocaleString('en-US')} rows · {upload.preview.staffChecked} staff compared by name and NPI</Typography.Text>
+            {upload.preview.matches.length === 0 ? <Alert type="success" showIcon title="No matches" /> : (
+              <Alert type="warning" showIcon title={`${upload.preview.matches.length} possible ${upload.preview.matches.length === 1 ? 'match' : 'matches'}`} description={<ul className="wf-org">{upload.preview.matches.map((m) => <li key={`${m.user_id}${m.detail}`}><strong>{m.name}</strong>: {m.detail}</li>)}</ul>} />
+            )}
+            <Typography.Text type="secondary">A possible match is not an exclusion. A second person reviews it.</Typography.Text>
+          </div>
+        )}
+      </Modal>
+      <Modal open={Boolean(review)} title="Review possible match" okText="Save" confirmLoading={busy} onCancel={() => setReview(null)} destroyOnHidden
+        onOk={() => void reviewForm.validateFields().then(async (v) => { if (await run(() => api(`/api/workforce/screening/${review!.id}/review`, { json: v }), 'Review saved')) { setReview(null); reviewForm.resetFields(); } }).catch(() => null)}>
+        {review && (
+          <Form form={reviewForm} layout="vertical">
+            <Typography.Paragraph><strong>{review.person}</strong> · {LISTS[review.list] ?? review.list}<br />{review.match_detail}</Typography.Paragraph>
+            <Form.Item name="result" label="Result" rules={[{ required: true, message: 'Result is required.' }]}><Select options={[{ value: 'not_a_match', label: 'Not a match' }, { value: 'confirmed_match', label: 'Confirmed match' }]} /></Form.Item>
+            <Form.Item name="note" label="Basis for decision" extra="Example: different date of birth and state." rules={[{ required: true, whitespace: true, message: 'Basis for decision is required.' }]}><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
+          </Form>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+function EnrollmentTab({ manage }: { manage: boolean }) {
+  const refresh = useWorkforceRefresh();
+  const data = useWorkforce<Enrollments>('enrollments');
+  const [adding, setAdding] = useState(false);
+  const [status, setStatus] = useState<string>('open');
+  const [onlyOverdue, setOnlyOverdue] = useState(false);
+  if (data.error) return <Alert type="error" showIcon title="Could not load payer enrollment" description={(data.error as Error).message} />;
+  if (!data.data) return <Skeleton active paragraph={{ rows: 8 }} />;
+  const d = data.data;
+  const rows = d.list.filter((e) => (status === 'all' ? true : status === 'open' ? ['not_started', 'submitted', 'in_process'].includes(e.status) : status === 'active' ? e.active_today : e.status === status) && (!onlyOverdue || e.follow_up_overdue));
+  const STATUS_COLOR: Record<string, string | undefined> = { approved: 'green', denied: 'red', submitted: 'blue', in_process: 'gold' };
+  return (
+    <div className="wf-stack">
+      <section className="wf-figures" aria-label="Payer enrollment">
+        <div className="wf-figure"><span className="wf-figure-value">{d.counts.pending}</span><span className="wf-figure-label">Pending</span></div>
+        <div className="wf-figure"><span className="wf-figure-value">{d.counts.active}</span><span className="wf-figure-label">Active</span></div>
+        <div className={`wf-figure${d.counts.follow_up_overdue ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{d.counts.follow_up_overdue}</span><span className="wf-figure-label">Follow-up overdue</span></div>
+        <div className="wf-figure"><span className="wf-figure-value">{d.counts.renewals_due}</span><span className="wf-figure-label">Renewals due</span></div>
+        <div className="wf-figure"><span className="wf-figure-value">{d.medianTurnaroundDays ?? '–'}</span><span className="wf-figure-label">Median days to decision</span></div>
+      </section>
+      <div className="wf-filters">
+        <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'open', label: 'Pending' }, { value: 'active', label: 'Active' }, { value: 'denied', label: 'Denied' }, { value: 'ended', label: 'Ended' }, { value: 'all', label: 'All' }]} />
+        <Checkbox checked={onlyOverdue} onChange={(e) => setOnlyOverdue(e.target.checked)}>Follow-up overdue</Checkbox>
+        {manage && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add enrollment</Button>}
+      </div>
+      <Table size="middle" rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No payer enrollments' }} scroll={{ x: 'max-content' }}
+        columns={[
+          { title: 'Enrollment', key: 'n', render: (_, e) => <Link to={`/o/payer_enrollment/${e.id}`}>{e.number ?? 'Open'}</Link> },
+          { title: 'Provider', key: 'p', sorter: (a, b) => String(a.person ?? '').localeCompare(String(b.person ?? '')), render: (_, e) => (e.user_id ? <Link to={`/workforce/staff/${e.user_id}?tab=credentials`}>{e.person}</Link> : 'Agency') },
+          { title: 'Payer', dataIndex: 'payer', sorter: (a, b) => String(a.payer ?? '').localeCompare(String(b.payer ?? '')) },
+          { title: 'Status', key: 's', render: (_, e) => <Tag variant="filled" color={STATUS_COLOR[e.status]}>{words(e.status)}</Tag> },
+          { title: 'Submitted', key: 'sub', responsive: ['md'], render: (_, e) => (e.submitted_date ? <>{formatDate(e.submitted_date)}{e.days_pending != null ? <Typography.Text type="secondary"> · {e.days_pending} days</Typography.Text> : null}</> : '') },
+          { title: 'Follow-up date', key: 'f', render: (_, e) => (e.follow_up_date ? <span className={e.follow_up_overdue ? 'wf-late' : undefined}>{formatDate(e.follow_up_date)}</span> : '') },
+          { title: 'Effective date', key: 'e', responsive: ['lg'], render: (_, e) => formatDate(e.effective_date) },
+          { title: 'Provider number', dataIndex: 'provider_number', responsive: ['xl'] },
+          { title: 'Renewal', key: 'r', responsive: ['lg'], render: (_, e) => (e.renewal.status === 'no_expiry' ? '' : e.renewal.label) },
+        ]} />
+      {d.byPayer.length > 0 && (
+        <section aria-label="By payer">
+          <Typography.Title level={5}>By payer</Typography.Title>
+          <Table size="small" rowKey="payer" pagination={false} dataSource={d.byPayer} columns={[{ title: 'Payer', dataIndex: 'payer' }, { title: 'Pending', dataIndex: 'pending', align: 'right' }, { title: 'Active', dataIndex: 'approved', align: 'right' }]} />
+        </section>
+      )}
+      <RecordForm object="payer_enrollment" open={adding} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); refresh(); }} title="Add enrollment" />
+    </div>
+  );
+}

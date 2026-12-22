@@ -9,5 +9,6 @@ registerModule({
     { path: '/workforce', element: page(() => import('./HomePage'), 'StaffHomePage') },
     { path: '/workforce/staff', element: page(() => import('./DirectoryPage'), 'DirectoryPage') },
     { path: '/workforce/staff/:userId', element: page(() => import('./StaffPage'), 'StaffPage') },
+    { path: '/workforce/credentials', element: page(() => import('./CredentialsPage'), 'CredentialsPage') },
   ],
 });
