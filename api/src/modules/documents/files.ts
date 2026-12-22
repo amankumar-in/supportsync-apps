@@ -65,10 +65,15 @@ export function folderPath(folders: FolderRow[], id: string | null): string {
 
 export const canSeeSensitive = (ctx: Ctx) => ctx.can('phi.sensitive');
 
+/** Registers whose files stay off the member's chart. */
+const COMPLIANCE_RECORDS = ['grievance', 'incident_report', 'privacy_incident', 'records_request'];
+
 /** The conditions every document query carries: the agency, sensitive files, restricted folders and "own/team" record access. */
 function visibility(ctx: Ctx, params: Params, blocked: Set<string>, options: { viaRecord?: boolean } = {}): string[] {
   const where = [`d.agency_id = ${params.p(ctx.agency.id)}`];
   if (!canSeeSensitive(ctx)) where.push('coalesce(d.sensitive, false) = false');
+  // Files of a compliance item are for the people who run compliance and the person who made them, never the chart.
+  if (!ctx.can('compliance.manage') && !options.viaRecord) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${params.p([...COMPLIANCE_RECORDS])}::text[])))`);
   if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]))`);
   if (!options.viaRecord && ctx.role.record_access !== 'all') {
     const me = params.p(ctx.user.id);
@@ -224,6 +229,7 @@ export interface NewDocument {
 /** The member a record is about, so a file linked to an episode or referral also shows on the member. */
 async function memberOf(ctx: Ctx, object: string, recordId: string): Promise<string | null> {
   if (object === 'member') return recordId;
+  if (COMPLIANCE_RECORDS.includes(object)) return null;
   const def = getObject(object);
   if (!def || !def.fields.some((f) => f.key === 'member_id' && f.ref === 'member')) return null;
   const [row] = await query<{ member_id: string | null }>(`select member_id from ${tableOf(def)} where id = $1 and agency_id = $2`, [recordId, ctx.agency.id]);

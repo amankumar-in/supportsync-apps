@@ -101,7 +101,7 @@ function BulkEdit({ def, open, ids, onClose }: { def: ObjectDef; open: boolean; 
   );
 }
 
-export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title }: { object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
+export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title, openCreated, noCreate }: { /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
   const { object: getObject, can, meta } = useMeta();
   const def = getObject(object)!;
   const navigate = useNavigate();
@@ -318,7 +318,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       >
         <Button>More <DownOutlined /></Button>
       </Dropdown>
-      {can(`${object}.create`) && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>}
+      {!noCreate && can(`${object}.create`) && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>}
     </div>
   );
 
@@ -374,14 +374,14 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
                 description={q || filterCount ? `No ${def.plural.toLowerCase()} found` : `No ${def.plural.toLowerCase()} yet`}
               >
-                {q || filterCount ? <Button onClick={() => { setSearchText(''); setQ(''); setFilters([]); }}>Clear filters</Button> : can(`${object}.create`) ? <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button> : null}
+                {q || filterCount ? <Button onClick={() => { setSearchText(''); setQ(''); setFilters([]); }}>Clear filters</Button> : !noCreate && can(`${object}.create`) ? <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button> : null}
               </Empty>
             ),
           }}
         />
       )}
 
-      <RecordForm object={object} open={formOpen} record={editing} defaults={defaults} defaultLabels={defaultLabels} onClose={() => setFormOpen(false)} onSaved={(saved) => { if (!editing && !embedded) navigate(recordPath(object, saved.id)); }} />
+      <RecordForm object={object} open={formOpen} record={editing} defaults={defaults} defaultLabels={defaultLabels} onClose={() => setFormOpen(false)} onSaved={(saved) => { if (!editing && (openCreated || !embedded)) navigate(recordPath(object, saved.id)); }} />
       <BulkEdit def={def} open={bulkOpen} ids={selected} onClose={(changed) => { setBulkOpen(false); if (changed) { setSelected([]); invalidate(object); } }} />
       <ImportWizard object={object} open={importOpen} onClose={() => { setImportOpen(false); invalidate(object); }} />
       <Modal title={`Change owner of ${selected.length} ${selected.length === 1 ? def.label.toLowerCase() : def.plural.toLowerCase()}`} open={ownerOpen} onCancel={() => setOwnerOpen(false)} okText="Change owner" okButtonProps={{ disabled: !newOwner }} onOk={async () => { await runBulk('update', { owner_id: newOwner }); setOwnerOpen(false); setNewOwner(null); }} destroyOnHidden>

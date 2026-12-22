@@ -1,5 +1,5 @@
 import { RouteBoundary } from './ErrorBoundary';
-import { BankOutlined, ArrowLeftOutlined, BellOutlined, BulbOutlined, CheckOutlined, ControlOutlined, LogoutOutlined, MenuOutlined, PlusOutlined, SearchOutlined, SettingOutlined, SwapOutlined, UserOutlined } from '@ant-design/icons';
+import { BankOutlined, ArrowLeftOutlined, BellOutlined, BulbOutlined, CheckOutlined, ControlOutlined, LogoutOutlined, MenuOutlined, PlusOutlined, SafetyOutlined, SearchOutlined, SettingOutlined, SwapOutlined, UserOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AutoComplete, Avatar, Badge, Button, Drawer, Dropdown, Empty, Grid, Input, Layout, List, Menu, Popover, Result, Spin, Tabs, Tooltip, Typography } from 'antd';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
@@ -20,6 +20,7 @@ import '../styles/nav.css';
 
 const HomePage = lazy(() => import('../pages/HomePage').then((m) => ({ default: m.HomePage })));
 const ObjectRoute = lazy(() => import('../platform/ObjectRoute').then((m) => ({ default: m.ObjectRoute })));
+const ReportConcern = lazy(() => import('../modules/compliance/ReportConcern').then((m) => ({ default: m.ReportConcern })));
 const RecordPage = lazy(() => import('../platform/RecordPage').then((m) => ({ default: m.RecordPage })));
 
 interface Notice { id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string }
@@ -99,6 +100,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const mobile = !screens.lg;
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
   const [drawer, setDrawer] = useState(false);
+  const [concern, setConcern] = useState(false);
   const [createObject, setCreateObject] = useState<string | null>(null);
   // A page behind a switch the agency has not turned on is left out of the menu (member billing is off by default).
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
@@ -224,6 +226,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
                 ...(admin ? [{ key: 'admin', icon: <ControlOutlined />, label: <Link to="/admin">Admin</Link> }] : []),
                 ...(meta.platformOperator ? [{ key: 'console', icon: <BankOutlined />, label: <Link to="/console">SupportSync console</Link> }] : []),
                 { type: 'divider' },
+                ...(isCompany(meta) ? [] : [{ key: 'concern', icon: <SafetyOutlined />, label: 'Report a concern', onClick: () => setConcern(true) }]),
                 { key: 'out', icon: <LogoutOutlined />, label: 'Sign out', onClick: () => void signOut() },
               ],
             }}
@@ -248,6 +251,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           </AppearanceContext.Provider>
         </Layout.Content>
       </Layout>
+      {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
       {createObject && <RecordForm object={createObject} open onClose={() => setCreateObject(null)} onSaved={(saved) => navigate(`/o/${createObject}/${saved.id}`)} />}
     </Layout>
   );

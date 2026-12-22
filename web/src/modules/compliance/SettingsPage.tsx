@@ -1,0 +1,58 @@
+// Compliance settings: who runs it, the periods the agency works to, and fees. A legal limit can be shortened here and
+// never lengthened; a working value nobody has confirmed says so.
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, App, Button, Checkbox, Form, Input, InputNumber, Skeleton, Switch, Typography } from 'antd';
+import { useState } from 'react';
+import { api, ApiError } from '../../lib/api';
+import { UserInput } from '../../platform/FieldInput';
+import '../../styles/compliance.css';
+
+interface Data { settings: Record<string, unknown> & { confirmed: string[] }; unconfirmed: string[]; confirmable: string[]; can_edit: boolean }
+const NUMBERS: Array<{ title: string; rows: Array<[key: string, label: string, unit: string, source?: string]> }> = [
+  { title: 'Grievances and appeals', rows: [['ack_days', 'Acknowledge within', 'days', 'From your health plan contract'], ['resolution_days', 'Resolve within', 'days', 'From your health plan contract'], ['expedited_hours', 'Resolve expedited within', 'hours', 'From your health plan contract']] },
+  { title: 'Records requests', rows: [['inspect_business_days', 'Inspection within', 'working days', 'Legal limit: 5 (Health and Safety Code 123110)'], ['copies_days', 'Copies within', 'days', 'Legal limit: 15 (Health and Safety Code 123110)'], ['accounting_business_days', 'Accounting of disclosures within', 'working days', 'Legal limit: 60 days (45 CFR 164.528)'], ['amendment_days', 'Amendment decision within', 'days', 'Legal limit: 60 (45 CFR 164.526)']] },
+  { title: 'Privacy incidents', rows: [['triage_hours_critical', 'Triage severity 1 within', 'hours'], ['triage_hours_other', 'Triage other severities within', 'working hours'], ['breach_days', 'Member notices within', 'days', 'Legal limit: 60 from discovery (45 CFR 164.404)'], ['review_business_days', 'Post-incident review within', 'working days']] },
+  { title: 'Safety holds', rows: [['safety_review_days', 'Review every', 'days']] },
+];
+
+export function SettingsPage() {
+  const client = useQueryClient(); const { message } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ['compliance', 'settings'], queryFn: () => api<Data>('/api/compliance/settings') });
+  const confirmed = (Form.useWatch('confirmed', form) as string[] | undefined) ?? q.data?.settings.confirmed ?? [];
+  if (!q.data) return <div className="ss-page"><Skeleton active /></div>;
+  const d = q.data;
+  const save = async (v: Record<string, unknown>) => {
+    setBusy(true); setProblem(null);
+    try { await api('/api/compliance/settings', { method: 'PUT', json: { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === undefined || x === '' ? null : x])), confirmed: v.confirmed ?? [] } }); await client.invalidateQueries({ queryKey: ['compliance'] }); void message.success('Compliance settings saved'); }
+    catch (e) { setProblem(e instanceof ApiError ? e.message : 'Could not save. Please try again.'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="ss-page">
+      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Compliance settings</Typography.Title>{d.can_edit && <Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button>}</header>
+      <Form form={form} layout="vertical" initialValues={d.settings} disabled={!d.can_edit} onFinish={(v) => void save(v as Record<string, unknown>)} className="cp-settings">
+        {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+        <Typography.Title level={5}>People</Typography.Title>
+        <div className="cp-two"><Form.Item name="privacy_officer_id" label="Privacy officer"><UserInput /></Form.Item><Form.Item name="backup_officer_id" label="Backup" extra="Gets items about the privacy officer."><UserInput /></Form.Item></div>
+        <Form.Item name="confirmed" noStyle><Checkbox.Group className="cp-hidden" /></Form.Item>
+        {NUMBERS.map((g) => (
+          <section key={g.title}>
+            <Typography.Title level={5}>{g.title}</Typography.Title>
+            <div className="cp-two">
+              {g.rows.map(([key, label, unit, source]) => (
+                <Form.Item key={key} label={label} extra={<>{source}{d.confirmable.includes(key) && <div><Checkbox checked={confirmed.includes(key)} onChange={(e) => form.setFieldValue('confirmed', e.target.checked ? [...confirmed, key] : confirmed.filter((k) => k !== key))}>{confirmed.includes(key) ? 'Confirmed' : 'Not confirmed'}</Checkbox></div>}</>}>
+                  <Form.Item name={key} noStyle><InputNumber min={1} max={1000} suffix={unit} className="ss-full" /></Form.Item>
+                </Form.Item>
+              ))}
+            </div>
+            {g.title === 'Grievances and appeals' && <Form.Item name="plan_escalation_text" label="How to reach the health plan" extra="Added to grievance letters."><Input.TextArea autoSize={{ minRows: 2 }} maxLength={4000} /></Form.Item>}
+            {g.title === 'Records requests' && <>
+              <Form.Item name="accounting_leaves_out_tpo" label="Leave out treatment, payment and operations from the accounting" valuePropName="checked"><Switch /></Form.Item>
+              <div className="cp-two"><Form.Item name="fee_per_page" label="Copy fee per page"><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item><Form.Item name="fee_cap" label="Highest fee per request"><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item></div>
+              <Form.Item name="fee_source" label="Fee source" extra="The law or policy that allows the fee."><Input maxLength={300} /></Form.Item>
+            </>}
+          </section>
+        ))}
+      </Form>
+    </div>
+  );
+}

@@ -28,6 +28,9 @@ Tables wider than their frame on a desktop: members, referrals, episodes, author
 Move the browser checks from the demo agency to an agency of their own.
 
 ## Known limits
+- The live API lists the speech server address for previews only, so live notes may not reach it. Check it with a call.
+- Compliance: a broken console audit trail shows on the console page but does not open a security incident by itself, and
+  the yearly test of incident contacts is a compliance duty, not a screen of its own.
 - Overlapping speech in two languages in live notes.
 - State consent forms are on file in English only; the other editions need a person to approve the download.
 - Invitation links are copied, not emailed. Teams meeting rows have not been tested.

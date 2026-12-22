@@ -44,6 +44,8 @@ His verdict: nobody in the industry writes like this. Product UI copy must read 
 - Reply with: (a) the files changed, (b) a table of every label, button, tab or title renamed, old text then new text, (c) every sentence you KEPT and why, (d) anything you were unsure about. Do not paste diffs.
 
 ## Glossary (old wording, then the standard term)
+- Complaint → Grievance; asking again after its result → Appeal; event report → Incident report; data breach report → Privacy incident
+- Records of a member given to the member or someone else → Records request; the finished file → Records packet; the day it left → Date released
 - What happened → Outcome
 - How (contact) → Contact method
 - When → Date and time

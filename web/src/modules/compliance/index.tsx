@@ -1,2 +1,23 @@
-// Compliance screens. (Being built.)
-export {};
+// Compliance screens: registers with a case page each, the program, and what other screens show from them.
+import { lazy } from 'react';
+import { registerModule, registerRecordExtras } from '../registry';
+import { DutyHistory, PolicyAcks, ProgramActions, ReviewPeople } from './ProgramActions';
+import { MemberActions, MemberTab } from './MemberCompliance';
+import '../../styles/compliance.css';
+
+const Page = lazy(() => import('./CompliancePage').then((m) => ({ default: m.CompliancePage })));
+registerModule({ routes: [
+  { path: '/compliance', element: Page }, { path: '/compliance/:slug', element: Page },
+  { path: '/compliance/:slug/:id', element: lazy(() => import('./CasePage').then((m) => ({ default: m.CasePage }))) },
+  { path: '/admin/compliance', element: lazy(() => import('./SettingsPage').then((m) => ({ default: m.SettingsPage }))) },
+] });
+
+registerRecordExtras('member', (record, _def, can) => ({ actions: <MemberActions member={record} />, tabs: can('compliance.manage') ? [{ key: 'compliance', label: 'Compliance', children: <MemberTab member={record} /> }] : [] }));
+for (const object of ['compliance_duty', 'policy', 'corrective_action', 'legal_hold', 'retention_rule', 'access_review']) {
+  registerRecordExtras(object, (record, _def, can) => ({
+    actions: <ProgramActions object={object} record={record} />,
+    tabs: object === 'policy' && record.status === 'active' && can('compliance.manage') ? [{ key: 'acks', label: 'Acknowledgments', children: <PolicyAcks id={record.id} /> }]
+      : object === 'compliance_duty' ? [{ key: 'completions', label: 'Completions', children: <DutyHistory record={record} /> }]
+      : object === 'access_review' ? [{ key: 'people', label: 'Staff', children: <ReviewPeople record={record} /> }] : [],
+  }));
+}

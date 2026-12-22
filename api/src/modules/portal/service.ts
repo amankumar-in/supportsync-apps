@@ -1,4 +1,4 @@
-// The member app's own data: accounts, invitations, helper grants, to-dos, messages, choices and records requests.
+// The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -29,15 +29,12 @@ export interface PortalSettings {
   min_member_age: number;
   /** Sentence shown above the message box about how fast the team answers. Empty until the agency writes one. */
   response_time_text: string;
-  /** Days the agency has to answer a records request. Empty until counsel confirms the clocks. */
-  records_inspect_days: number | null;
-  records_copies_days: number | null;
   /** Where the quick-exit button goes. A neutral, everyday site. */
   quick_exit_url: string;
   /** Version label of the terms of use and privacy notice shown at set-up. */
   terms_version: string;
 }
-export const DEFAULT_SETTINGS: PortalSettings = { invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, response_time_text: '', records_inspect_days: null, records_copies_days: null, quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1' };
+export const DEFAULT_SETTINGS: PortalSettings = { invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1' };
 export const portalSettings = (agency: Pick<AgencyRow, 'settings'>): PortalSettings => ({ ...DEFAULT_SETTINGS, ...((agency.settings?.portal as Partial<PortalSettings> | undefined) ?? {}) });
 
 // ---------- Small helpers ----------
@@ -397,31 +394,6 @@ export async function savePrefs(view: View, input: PrefsInput) {
   return getPrefs({ ...view, member: (await loadMember(view.agency.id, view.member.id))!, account: { ...view.account, lang } });
 }
 
-// ---------- Records requests ----------
-
-export async function listRecordsRequests(view: View) {
-  // A helper needs the documents scope, and gets nothing at all for a member who consents alone.
-  await assertAllowed(view, { scope: 'documents' }, 'records_requests');
-  const rows = await query<{ id: string; want: string; format: string | null; for_benefits_claim: boolean; status: string; requested_at: Date; status_note: string | null; entered_as: string }>(
-    `select id, want, format, for_benefits_claim, status, requested_at, status_note, entered_as from portal_records_request where agency_id = $1 and member_id = $2 ${view.self ? '' : 'and account_id = $3'} order by requested_at desc`,
-    view.self ? [view.agency.id, view.member.id] : [view.agency.id, view.member.id, view.account?.id ?? null]);
-  return { requests: rows, clocks: { inspect_days: view.settings.records_inspect_days, copies_days: view.settings.records_copies_days, confirmed: false } };
-}
-
-export async function createRecordsRequest(view: View, input: { want: string; format?: string | null; for_benefits_claim?: boolean; note?: string | null }) {
-  noPreview(view);
-  await assertAllowed(view, { scope: 'documents' }, 'records_requests');
-  if (input.want !== 'inspect' && input.want !== 'copies') throw badRequest('Choose whether you want to look at your records or get copies.');
-  const format = input.want === 'copies' ? (['paper', 'electronic'].includes(String(input.format)) ? String(input.format) : 'electronic') : null;
-  const at = now();
-  const taskId = await followUp(view, 'Records request from the member app', `Wants to ${input.want === 'inspect' ? 'look at their records' : `get copies (${format})`}.${input.for_benefits_claim ? ' For a benefits claim or appeal.' : ''}${input.note ? `\nNote: ${clip(input.note, 1000)}` : ''}\nReceived ${at.toISOString()}.`);
-  const [row] = await query<{ id: string }>(
-    `insert into portal_records_request (agency_id, member_id, account_id, entered_as, entered_name, want, format, for_benefits_claim, note, requested_at, task_id, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$10) returning id`,
-    [view.agency.id, view.member.id, view.account?.id ?? null, actorKind(view), view.actorName, input.want, format, input.for_benefits_claim === true, clip(input.note, 1000) || null, at, taskId]);
-  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'records_requested', detail: { id: row!.id, want: input.want } });
-  return { ok: true, id: row!.id, requested_at: at };
-}
-
 // ---------- People who can help me ----------
 
 const SCOPE_WORDS: Record<Scope, string> = { appointments: 'Appointments', todos: 'Things to do', messages: 'Their own messages with the care team', documents: 'Documents', care_plan: 'Care plan and care team', billing: 'Bills and payments' };
@@ -616,7 +588,6 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
   const grants = await query<GrantRow & { account_status: string | null; account_last_seen: Date | null }>(
     `select ${GRANT_COLUMNS}, pa.status as account_status, pa.last_seen_at as account_last_seen from portal_grant g left join portal_account pa on pa.id = g.account_id where g.agency_id = $1 and g.member_id = $2 order by g.created_at desc`, [ctx.agency.id, memberId]);
   const todos = await memberTodos(ctx.agency.id, memberId);
-  const requests = await query(`select id, want, format, for_benefits_claim, note, status, requested_at, entered_as, entered_name, status_note from portal_records_request where agency_id = $1 and member_id = $2 order by requested_at desc`, [ctx.agency.id, memberId]);
   const threads = await query<{ thread: string; unread: number; total: number; last_at: Date }>(`select thread, count(*) filter (where direction = 'in' and read_at is null)::int as unread, count(*)::int as total, max(created_at) as last_at from portal_message where agency_id = $1 and member_id = $2 group by thread order by max(created_at) desc`, [ctx.agency.id, memberId]);
   const age = member.date_of_birth ? memberMayHaveAccount(member.date_of_birth, today, settings.min_member_age) : false;
   return {
@@ -633,8 +604,8 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
         past: mine.filter((g) => g.revoked_at).map((g) => ({ id: g.id, revoked_at: g.revoked_at, revoked_by_name: g.revoked_by_name, revoked_reason: g.revoked_reason })),
       };
     }),
-    todos, records_requests: requests, threads,
-    settings: { ...settings, not_confirmed: ['invite_hours', 'assisted_minutes', 'min_member_age', 'records_inspect_days', 'records_copies_days'] },
+    todos, threads,
+    settings: { ...settings, not_confirmed: ['invite_hours', 'assisted_minutes', 'min_member_age'] },
   };
 }
 

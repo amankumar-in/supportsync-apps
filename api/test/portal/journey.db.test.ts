@@ -115,10 +115,44 @@ describe.skipIf(!url)('member app journey', () => {
     expect(row).toMatchObject({ ok_text: true, ok_voicemail: false });
 
     expect((await call('POST', '/api/portal/records-requests', member, { want: 'copies', format: 'electronic', note: 'My care plan and visit notes from this year.' })).statusCode).toBe(200);
-    expect(JSON.stringify((await call('GET', `/api/members/${memberId}/portal`, staff)).json().records_requests)).toContain('My care plan and visit notes');
+    const [asked] = await db.query<{ id: string; request_note: string; requester: string; method: string; created_by: string | null }>(`select id, request_note, requester, method, created_by from o_records_request where member_id = $1`, [memberId]);
+    expect(asked).toMatchObject({ request_note: 'My care plan and visit notes from this year.', requester: 'member', method: 'member_app' });
+    // Finished with something left out: the member may ask, once, for another professional to look.
+    expect((await call('POST', `/api/portal/records-requests/${asked!.id}/second-review`, member)).statusCode).toBe(400);
+    await db.query(`update o_records_request set status = 'completed', some_withheld = true where id = $1`, [asked!.id]);
+    expect((await call('GET', '/api/portal/records-requests', member)).json()).toMatchObject({ inspect_days: 5, copies_days: 15, requests: [{ stage: 'done', some_withheld: true, second_review: 'can_ask' }] });
+    expect((await call('POST', `/api/portal/records-requests/${asked!.id}/second-review`, member)).statusCode).toBe(200);
+    expect((await call('POST', `/api/portal/records-requests/${asked!.id}/second-review`, member)).statusCode).toBe(400);
     // What staff would see as the member, without changing anything.
     const preview = (await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json();
     expect(preview).toMatchObject({ self: true, as: 'Mila Zztestportal' });
+  });
+
+  it('takes a grievance from the member, shows the result only once it is sent, and takes one appeal', async () => {
+    expect((await call('POST', '/api/portal/grievances', member, { topic: 'staff_conduct', words: '' })).statusCode).toBe(400);
+    const made = (await call('POST', '/api/portal/grievances', member, { topic: 'staff_conduct', words: 'ZZTEST nobody called me back.', urgent: true })).json();
+    expect(made.number).toMatch(/^GRV-/);
+    const [g] = await db.query<{ id: string; created_by: string | null; priority: string; care_manager_id: string | null }>(`select g.id, g.created_by, g.priority, m.care_manager_id from o_grievance g join o_member m on m.id = g.member_id where g.member_id = $1`, [memberId]);
+    expect(g!.priority).toBe('expedited');
+    // The care manager may be the person it is about, so the grievance is not recorded as theirs.
+    if (g!.care_manager_id) expect(g!.created_by).not.toBe(g!.care_manager_id);
+    const list = async () => (await call('GET', '/api/portal/grievances', member)).json().grievances as Array<Record<string, unknown>>;
+    await db.query(`update o_grievance set status = 'resolved', outcome = 'substantiated', resolution = 'ZZTEST We changed the schedule.' where id = $1`, [g!.id]);
+    expect((await list())[0]).toMatchObject({ stage: 'working', answer: null, can_appeal: false });
+    await db.query(`update o_grievance set notified_on = received_on where id = $1`, [g!.id]);
+    expect((await list())[0]).toMatchObject({ stage: 'answered', answer: 'ZZTEST We changed the schedule.', can_appeal: true });
+    expect((await call('POST', `/api/portal/grievances/${g!.id}/appeal`, member, { words: 'ZZTEST It happened again.' })).statusCode).toBe(200);
+    expect((await call('POST', `/api/portal/grievances/${g!.id}/appeal`, member, { words: 'ZZTEST Twice.' })).statusCode).toBe(400);
+    expect((await list()).map((x) => x.appeal).sort()).toEqual([false, true]);
+  });
+
+  it('moves requests made before the register existed, once', async () => {
+    const { adoptPortalRequests } = await import('../../src/modules/compliance/member-app.js');
+    await db.query(`insert into portal_records_request (agency_id, member_id, entered_as, entered_name, want, requested_at, updated_at) select agency_id, id, 'member', 'Mila', 'inspect', '2026-12-01T18:00:00Z', '2026-12-01T18:00:00Z' from o_member where id = $1`, [memberId]);
+    expect(await adoptPortalRequests()).toBeGreaterThanOrEqual(1);
+    expect(await adoptPortalRequests()).toBe(0);
+    const rows = await db.query<{ on: string }>(`select received_on::text as on from o_records_request where member_id = $1 and kind = 'inspect'`, [memberId]);
+    expect(rows).toEqual([{ on: '2026-12-01' }]);
   });
 
   it('lets the member sign a document from the member app, as themselves', async () => {

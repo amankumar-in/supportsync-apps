@@ -44,11 +44,12 @@ registerDdl(
   `create table if not exists portal_prefs (
      account_id uuid primary key, agency_id uuid not null references agency(id) on delete cascade, discreet boolean not null default false,
      unsafe_to_text boolean not null default false, safe_number text, notify jsonb not null default '{}', appearance text, updated_at timestamptz not null)`,
-  // A request to see or get copies of records, with the date it was made. Clocks and delivery belong to the privacy module.
+  // Requests made before records requests had their own register. Each one is moved there at start-up (compliance/member-app.ts).
   `create table if not exists portal_records_request (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null,
      account_id uuid, entered_as text not null, entered_name text not null, want text not null, format text, for_benefits_claim boolean not null default false,
      note text, status text not null default 'received', requested_at timestamptz not null, task_id uuid, status_note text, updated_at timestamptz not null)`,
+  `alter table portal_records_request add column if not exists records_request_id uuid`,
   `create index if not exists portal_records_request_idx on portal_records_request (agency_id, member_id, requested_at desc)`,
   // What staff chose to show the member (a document), so nothing appears in the app unless staff shared it.
   `create table if not exists portal_share (

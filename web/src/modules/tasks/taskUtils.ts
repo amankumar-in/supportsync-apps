@@ -54,6 +54,14 @@ export function sourceLabel(source: string | null | undefined): string | null {
   return SOURCE_NAMES[key] ?? SOURCE_NAMES[key.replace(/\s+/g, '_')] ?? source.charAt(0).toUpperCase() + source.slice(1);
 }
 
+/** Where a compliance task is worked. The task names the item by its number and holds no link to the member. */
+const ITEM_PAGES: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', policy: '/o/policy' };
+export function complianceTarget(sourceKey: string | null | undefined): string | null {
+  const [kind, id] = (sourceKey ?? '').split(':');
+  if (kind === 'safety_hold') return '/compliance?tab=safety';
+  return kind && id && ITEM_PAGES[kind] ? `${ITEM_PAGES[kind]}/${id}` : null;
+}
+
 // ----- Repeat rules -----
 export interface RepeatRule { freq: 'DAILY' | 'WEEKDAYS' | 'WEEKLY' | 'MONTHLY' | 'YEARLY'; interval: number; byDay: number[]; byMonthDay: number | null; from: 'DUE' | 'DONE'; until: string | null }
 const CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];

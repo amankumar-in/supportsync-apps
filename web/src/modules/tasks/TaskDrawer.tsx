@@ -14,7 +14,7 @@ import { listRecords } from '../../lib/records';
 import { recordPath } from '../../platform/FieldValue';
 import { StepDrawer } from '../workflow/runtime/StepDrawer';
 import { useStepActions } from '../workflow/runtime/StepActions';
-import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow } from './taskUtils';
+import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow, complianceTarget } from './taskUtils';
 import { dateFormats } from '../../lib/dates-input';
 
 interface ChecklistItem { id: string; text: string; done: boolean }
@@ -134,6 +134,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           {fromWorkflow && step.data?.stepId && (
             <Alert type="info" showIcon className="tk-step-alert" title="Workflow step" action={<Button size="small" onClick={() => setStepOpen(true)}>Open step</Button>} />
           )}
+          {complianceTarget(t.source_key) && <Alert type="info" showIcon className="tk-step-alert" title="Compliance" action={<Link to={complianceTarget(t.source_key)!}><Button size="small">Open item</Button></Link>} />}
           <dl className="tk-fields">
             <div><dt>Status</dt><dd><Select size="small" value={t.status_detail ? `detail:${String(t.status_detail)}` : t.status} onChange={(v: string) => changeStatus(v)} options={statusOptions} className="tk-field" disabled={!editable} aria-label="Status" />
               {t.status === 'cancelled' && t.cancel_reason ? <Typography.Text type="secondary" className="tk-cancel-reason">Cancelled: {String(t.cancel_reason)}</Typography.Text> : null}</dd></div>

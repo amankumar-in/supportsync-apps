@@ -4,7 +4,7 @@ import type { ComponentType, LazyExoticComponent, ReactNode } from 'react';
 
 export interface ModuleRoute { path: string; element: LazyExoticComponent<ComponentType> | ComponentType }
 export interface RecordExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode }>; actions?: ReactNode; banner?: ReactNode }
-type ExtrasFn = (record: import('../lib/types').RecordRow, def: import('../lib/types').ObjectDef) => RecordExtras;
+type ExtrasFn = (record: import('../lib/types').RecordRow, def: import('../lib/types').ObjectDef, can: (permission: string) => boolean) => RecordExtras;
 const recordExtras = new Map<string, ExtrasFn[]>();
 /** Adds buttons, banners or tabs to the record page of one record type ("*" for every type). */
 export function registerRecordExtras(object: string, fn: ExtrasFn) {

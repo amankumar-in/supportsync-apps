@@ -9,6 +9,7 @@ import { now } from '../lib/clock.js';
 import { requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { discard, receive } from '../modules/documents/storage.js';
+import * as rights from '../modules/compliance/member-app.js';
 import * as portal from '../modules/portal/service.js';
 import * as wired from '../modules/portal/wired.js';
 import { queueOutbox } from '../modules/scheduling/tables.js';
@@ -115,9 +116,14 @@ export async function portalRoutes(app: FastifyInstance) {
     reading_language: z.string().max(40).optional(), spoken_language: z.string().max(40).optional(), lang: z.enum(['en', 'es']).optional(), best_time: z.string().max(200).nullable().optional(),
   }).passthrough().parse(request.body) as portal.PrefsInput));
 
-  app.get('/api/portal/records-requests', async (request) => portal.listRecordsRequests(await portal.requireView(request)));
-  app.post('/api/portal/records-requests', async (request) => portal.createRecordsRequest(await portal.requireView(request),
+  app.get('/api/portal/records-requests', async (request) => rights.listRecordsRequests(await portal.requireView(request)));
+  app.post('/api/portal/records-requests', async (request) => rights.askForRecords(await portal.requireView(request),
     z.object({ want: z.enum(['inspect', 'copies']), format: z.string().max(60).nullable().optional(), for_benefits_claim: z.boolean().optional(), note: z.string().max(2000).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/portal/records-requests/:id/second-review', async (request) => rights.askSecondReview(await portal.requireView(request), id.parse(request.params).id));
+  const words = z.string().trim().min(3, 'Tell us what happened.').max(5000); const wanted = z.string().max(2000).nullable().optional();
+  app.get('/api/portal/grievances', async (request) => rights.listGrievances(await portal.requireView(request)));
+  app.post('/api/portal/grievances', async (request) => rights.fileGrievance(await portal.requireView(request), z.object({ topic: z.enum(rights.TOPICS), words, wanted, urgent: z.boolean().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/portal/grievances/:id/appeal', async (request) => rights.appealGrievance(await portal.requireView(request), id.parse(request.params).id, z.object({ words, wanted }).parse(request.body)));
 
   app.get('/api/portal/helpers', async (request) => portal.listHelpers(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/helpers/:id/stop', async (request) => portal.stopHelper(await portal.requireView(request), id.parse(request.params).id));

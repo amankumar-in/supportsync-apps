@@ -121,6 +121,12 @@ export interface ObjectDef {
    * exports, direct links). Return a SQL condition on alias `t` (use param(value) for values) or null for no limit.
    */
   rowFilter?: (ctx: import('../lib/context.js').Ctx, param: (value: unknown) => string) => string | null;
+  /** The row filter is the whole rule on who sees a record: the role's own/team/all access is not added to it. */
+  ownAccessRule?: boolean;
+  /** Only people with this special permission add, change or delete these records. */
+  writePermission?: string;
+  /** Every staff role can read these records, whatever its access to the group. */
+  everyoneViews?: boolean;
   /** Contains protected health information: views are audited. */
   phi?: boolean;
   /** Hide from the main navigation (reached from a parent record or a dedicated screen). */

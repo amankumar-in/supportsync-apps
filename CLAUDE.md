@@ -81,6 +81,11 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - The server decides, every time (`requireMember`, `assertCan`, the engine). The screen hides what the role cannot do.
 - Every query is filtered by `agency_id`. `{ system: true }` is only for the system's own work.
 - Restricted rows use `restrictedField` or `rowFilter`, so lists, totals, exports and links all obey them.
+- A record type with its own circle of readers sets `ownAccessRule: true` (its `rowFilter` is the whole rule), one that only a
+  special permission may change sets `writePermission`, and one all staff may read sets `everyoneViews`. Reports obey the same rules.
+- Compliance items (grievance, incident report, privacy incident, records request) are never seen by the staff member they are
+  about. Their tasks and notifications give the item number only. A member under a legal hold cannot have records deleted.
+- What a member does in the member app is recorded with `portalCtx` and no staff author, and shown to them in English and Spanish.
 - A second person approves what one person must not decide alone, and the person who asked cannot approve.
 - Notifications, emails, tab titles and addresses carry no member name and no health detail.
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.
@@ -102,6 +107,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Member record**: `registerRecordExtras('member', …)` adds a tab, an action or a banner, and
   `registerRecordLayout('member', …)` in `modules/members/index.tsx` says which group shows it. A tab in no group is
   hidden. What blocks the case belongs on the Case tab; what happened belongs on the timeline.
+- **Step pages**: an item worked through fixed steps (compliance) lists its steps on the server (`compliance/flow.ts`: who may
+  take it, what it asks, what it changes) and shows them on one page (`CasePage`, `StepDialog`). Reuse this before writing another.
 - **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
 - **Money**: a signed, billable note makes the charge; the charge makes the claim. A Medi-Cal member is never billed.

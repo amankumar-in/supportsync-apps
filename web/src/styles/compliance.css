@@ -1,1 +1,22 @@
-/* Compliance screens. */
+/* Compliance: case pages, step dialogs, program lists. */
+.cp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.cp-filter { min-width: 200px; }
+.cp-scroll.ant-segmented { max-width: 100%; overflow-x: auto; }
+.cp-part { margin-bottom: 20px; }
+.cp-part > .ant-typography:first-child { margin: 0 0 8px; }
+.cp-report-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.cp-report-head .ant-typography { margin: 0; }
+.cp-inline { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.cp-side { margin: 0; display: grid; gap: 12px; }
+.cp-side dt { font-size: 12px; color: var(--ant-color-text-tertiary); }
+.cp-side dd { margin: 2px 0 0; }
+.cp-why { white-space: normal; display: inline-block; max-width: 260px; }
+.cp-addendum { padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); }
+.cp-foot { width: 100%; justify-content: flex-end; }
+.cp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.cp-letter textarea { min-height: 280px; }
+.cp-settings { max-width: 860px; }
+.cp-hidden { display: none; }
+.cp-progress { max-width: 260px; margin-bottom: 12px; }
+@media (max-width: 767px) { .cp-two { grid-template-columns: minmax(0, 1fr); } }
+.cp-record { min-width: 180px; max-width: 340px; white-space: normal; overflow-wrap: anywhere; }

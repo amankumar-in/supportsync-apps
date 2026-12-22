@@ -149,8 +149,12 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   if ((props.object ?? params.object) === 'document' && params.id) return <Navigate to={`/documents?view=all&doc=${params.id}`} replace />;
   // A plan form opens on the form itself.
   if ((props.object ?? params.object) === 'plan_form' && params.id) return <Navigate to={`/plan-forms/${params.id}`} replace />;
+  const own = CASE_PAGES[(props.object ?? params.object) ?? ''];
+  if (own && params.id) return <Navigate to={`${own}/${params.id}`} replace />;
   return <RecordPageInner {...props} />;
 }
+/** Compliance items open on their case page. */
+const CASE_PAGES: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records' };
 
 function RecordPageInner({ object: objectProp, extras }: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
   const params = useParams();
@@ -191,7 +195,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
 
   const canEdit = can(`${object}.edit`);
   const canDelete = can(`${object}.delete`);
-  const parts = [...extrasFor(object).map((fn) => fn(record, def)), ...(extras ? [extras(record, def)] : [])];
+  const parts = [...extrasFor(object).map((fn) => fn(record, def, can)), ...(extras ? [extras(record, def)] : [])];
   const extra: RecordPageExtras = {
     actions: parts.some((p) => p.actions) ? parts.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>) : undefined,
     banner: parts.some((p) => p.banner) ? parts.map((p, i) => <Fragment key={i}>{p.banner}</Fragment>) : undefined,

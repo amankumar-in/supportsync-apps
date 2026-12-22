@@ -75,6 +75,8 @@ The research already specifies the most important screens, and the live app does
 | Admin: Roles and permissions | Keep | Salesforce profiles and permission sets | Same | Live screenshot |
 | Admin: Workflows, Automation | Fix | Salesforce Flow list | Same; the Versions column is cut off at 1440 pixels | Live screenshot |
 | Admin: Audit trail | Fix | Salesforce Setup Audit Trail | Same; the Details column is cut off, and record types show raw keys such as "workflow" | Live screenshot |
+| Compliance (grievances, incidents, privacy, records requests) | New | Compliancy Group and RLDatix for incidents, health plan grievance logs, MRO and Epic Release of Information for records | One queue of open items, one register per type, one page per item with its next step | `web/src/modules/compliance/` |
+| Member app: records and grievances | New | MyChart record request, health plan member site grievance form | Same | `web/src/portal/rights.tsx` |
 
 ## Limits
 

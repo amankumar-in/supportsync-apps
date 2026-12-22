@@ -14,7 +14,7 @@ import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
-import { agencyObjects, agencyPicklists, nameExpr, relativeRange, type ResolvedObject } from '../../platform/engine.js';
+import { agencyObjects, agencyPicklists, nameExpr, relativeRange, restrictedSql, type ResolvedObject } from '../../platform/engine.js';
 import { careTeamClause } from '../../platform/care-access.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
 import { compileSql, evaluate, formulaRefs, parseFormula, type Node, type Scalar, type ValueType } from './formula.js';
@@ -131,10 +131,19 @@ class Builder {
     return `$${this.params.length}`;
   };
 
-  /** The same record access rule lists use, for any table alias. */
-  accessSql(alias: string, def?: Pick<ObjectDef, 'key' | 'fields'>): string | null {
+  /** The same rules lists use, for any table alias: restricted rows and the record type's own rule, then record access. */
+  accessSql(alias: string, def: ObjectDef): string | null {
+    if (this.options.system) return null;
+    const rule = restrictedSql(this.ctx, def, this);
+    // The record type writes its rule for the alias "t"; a linked table asks it about its own row.
+    const own = rule && alias !== 't' ? `exists (select 1 from ${tableOf(def)} t where t.id = ${alias}.id and ${rule})` : rule;
+    const parts = [own, this.recordAccessSql(alias, def)].filter((x): x is string => Boolean(x));
+    return parts.length ? parts.join(' and ') : null;
+  }
+
+  private recordAccessSql(alias: string, def: ObjectDef): string | null {
     const { ctx } = this;
-    if (this.options.system || ctx.role.record_access === 'all') return null;
+    if (ctx.role.record_access === 'all' || def.ownAccessRule) return null;
     const me = this.p(ctx.user.id);
     const agency = this.p(ctx.agency.id);
     const team = ctx.role.record_access === 'team' && ctx.membership.team_id ? this.p(ctx.membership.team_id) : null;

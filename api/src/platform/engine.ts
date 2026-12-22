@@ -285,7 +285,7 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /** Hides restricted rows (see ObjectDef.restrictedField) from people who may not see sensitive information. */
-function restrictedSql(ctx: Ctx, def: ObjectDef, sql: Sql): string | null {
+export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknown) => string }): string | null {
   const parts: string[] = [];
   if (def.restrictedField && !ctx.can('phi.sensitive')) parts.push(`(t."${def.restrictedField}" is not true or t.created_by = ${sql.p(ctx.user.id)})`);
   const custom = def.rowFilter?.(ctx, (value) => sql.p(value));
@@ -293,8 +293,8 @@ function restrictedSql(ctx: Ctx, def: ObjectDef, sql: Sql): string | null {
   return parts.length ? parts.join(' and ') : null;
 }
 
-function accessSql(ctx: Ctx, sql: Sql, def?: Pick<ObjectDef, 'key' | 'fields'>): string | null {
-  if (ctx.role.record_access === 'all') return null;
+function accessSql(ctx: Ctx, sql: Sql, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>): string | null {
+  if (ctx.role.record_access === 'all' || def?.ownAccessRule) return null;
   const me = sql.p(ctx.user.id);
   const team = ctx.role.record_access === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
   // The agency is a parameter only when the filter names it: a parameter no part of the statement uses makes the
@@ -311,7 +311,7 @@ function accessSql(ctx: Ctx, sql: Sql, def?: Pick<ObjectDef, 'key' | 'fields'>):
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {
-  if (!ctx.can(`${object.key}.${action}`)) throw forbidden(`Your role does not allow you to ${action} ${object.plural.toLowerCase()}.`);
+  if (!ctx.can(`${object.key}.${action}`) || (action !== 'view' && object.base.writePermission && !ctx.can(object.base.writePermission))) throw forbidden(`Your role does not allow you to ${action} ${object.plural.toLowerCase()}.`);
 }
 
 // ---------- Reading ----------
@@ -837,6 +837,11 @@ export async function deleteRecord(ctx: Ctx, key: string, id: string, options: W
   const object = await resolveObject(ctx.agency.id, key);
   if (!options.system) assertObjectPermission(ctx, object, 'delete');
   const record = await getRecord(ctx, key, id, { system: options.system });
+  // A legal hold keeps the member's records, whoever asks for the deletion.
+  if (getObject('legal_hold') && object.base.phi) {
+    const memberId = key === 'member' ? id : (record.member_id as string | null) ?? null;
+    if (memberId && (await query(`select 1 from o_legal_hold where agency_id = $1 and deleted_at is null and released_on is null and (member_id is null or member_id = $2) limit 1`, [ctx.agency.id, memberId])).length) throw badRequest('This record is under a legal hold and cannot be deleted.');
+  }
   if (object.base.hooks?.beforeDelete && !options.skipHooks) {
     const [raw] = await query<RecordRow>(`select * from ${tableOf(object.base)} where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
     await object.base.hooks.beforeDelete({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query }, raw!);

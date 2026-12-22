@@ -20,7 +20,6 @@ interface Overview {
   invites: Array<{ id: string; kind: 'link' | 'assisted'; contact_id: string | null; email: string | null; expires_at: string; state: 'used' | 'cancelled' | 'waiting' | 'expired'; created_by_name: string; created_at: string }>;
   helpers: Array<{ contact: { id: string; name: string; relationship: string | null; email: string | null; is_guardian: boolean | null }; ceiling: string[]; grant: null | { id: string; scopes: string[]; basis: string; expires_on: string | null; has_account: boolean; working_scopes: string[]; last_seen_at: string | null } }>;
   todos: Array<{ id: string; kind: string; title: string; question: string | null; due_on: string | null; status: string; response: { text?: string; choice?: string; file?: { name: string } } | null; responded_at: string | null; responded_name: string | null; return_reason: string | null; created_by_name: string; created_at: string }>;
-  records_requests: Array<{ id: string; want: string; format: string | null; status: string; requested_at: string; note: string | null }>;
   threads: Array<{ thread: string; unread: number; total: number; last_at: string }>;
 }
 interface Thread { messages?: Array<{ id: string; direction: 'in' | 'out'; author_name: string; body: string; created_at: string }> }
@@ -156,13 +155,6 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           })}</ul>
         )}
       </section>
-
-      {d.records_requests.length > 0 && (
-        <section className="ps-card" aria-label="Records requests">
-          <header className="ps-head"><Typography.Title level={5}>Records requests</Typography.Title></header>
-          <ul className="ps-list">{d.records_requests.map((r) => <li key={r.id}><span><strong>{r.want === 'inspect' ? 'Inspect records' : `Copy of records (${r.format ?? 'electronic'})`}</strong> · {formatDateTime(r.requested_at)}{r.note ? ` · ${r.note}` : ''}</span><Tag variant="filled">{r.status.replace(/_/g, ' ')}</Tag></li>)}</ul>
-        </section>
-      )}
 
       <Modal open={dialog?.kind === 'invite'} title={dialog?.kind === 'invite' ? `Invite ${dialog.name}` : ''} okText="Create invitation" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void inviteForm.validateFields().then(async (values: { kind: 'link' | 'assisted'; email?: string; identity_method?: string; send?: boolean }) => {

@@ -36,7 +36,7 @@ const AREAS: AreaDef[] = [
     { label: 'Calendar', path: '/calendar', permission: 'calendar_event.view' }, { label: 'Day sheet', path: '/calendar/day-sheet' }, { label: 'Room board', path: '/calendar/room-board', keywords: 'where members are locator rooms waiting area' }, { label: 'Video visits', path: '/visits', permission: 'calendar_event.view' }, { label: 'Video session history', path: '/visits/history', permission: 'calendar_event.view' }, { label: 'Waitlist', path: '/calendar/waitlist' },
     { label: 'Recall list', object: 'recall' }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' },
   ] },
-  { key: 'members', label: 'Members', icon: <Icons.TeamOutlined />, pages: [{ label: 'Members', object: 'member' }, { label: 'Episodes', object: 'episode' }, { label: 'Authorizations', object: 'authorization' }, { label: 'Health plan files', path: '/exchange', object: 'exchange_file' }] },
+  { key: 'members', label: 'Members', icon: <Icons.TeamOutlined />, pages: [{ label: 'Members', object: 'member' }, { label: 'Episodes', object: 'episode' }, { label: 'Authorizations', object: 'authorization' }, { label: 'Health plan files', path: '/exchange', object: 'exchange_file' }, { label: 'Compliance', path: '/compliance', keywords: 'grievances appeals incidents privacy breach records requests policies' }] },
   { key: 'referrals', label: 'Referrals', icon: <Icons.ShareAltOutlined />, pages: [
     { label: 'Incoming', path: '/referrals', object: 'referral' }, { label: 'Outgoing', path: '/referrals-out', object: 'referral_out' }, { label: 'Leads', object: 'lead' }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', keywords: 'lead capture website forms' },
   ] },
@@ -98,7 +98,7 @@ const ADMIN: AdminGroupDef[] = [
     { label: 'Staff settings', path: '/workforce/settings', keywords: 'credential rules reminders exclusion checks training gate supervision hours time off approval confirm' },
   ] },
   { key: 'security', label: 'Security and compliance', icon: <Icons.SafetyOutlined />, description: 'Security, audit log, disclosure log', pages: [
-    { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Audit log', path: '/setup/audit', keywords: 'audit trail logs history HIPAA access log' }, { label: 'Disclosure log', object: 'disclosure', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures' },
+    { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Compliance settings', path: '/admin/compliance', permission: 'compliance.manage', keywords: 'privacy officer grievance deadlines records request fees breach' }, { label: 'Audit log', path: '/setup/audit', keywords: 'audit trail logs history HIPAA access log' }, { label: 'Disclosure log', object: 'disclosure', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures' },
   ] },
 ];
 

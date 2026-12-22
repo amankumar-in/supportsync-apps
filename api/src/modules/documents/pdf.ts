@@ -50,6 +50,8 @@ export interface LetterOptions {
   title: string; body: string; agencyName: string; footer?: string; fontSize?: number;
   /** One labelled signature line (with a date box) is drawn after the text for each entry. */
   signatureLines?: string[];
+  /** Leaves the page footer out, for pages that go into a larger file with its own numbers. */
+  noFooter?: boolean;
 }
 /** Where a signature line was drawn, as fractions of its page from the top left. */
 export interface SignatureAnchor { page: number; signature: { x: number; y: number; w: number; h: number }; date: { x: number; y: number; w: number; h: number } }
@@ -111,7 +113,7 @@ export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ by
     y = bottom - 16;
   }
   const pages = doc.getPages();
-  pages.forEach((p, index) => {
+  if (!options.noFooter) pages.forEach((p, index) => {
     const footer = safe(`${options.agencyName}${options.footer ? ` · ${options.footer}` : ''} · Page ${index + 1} of ${pages.length}`);
     p.drawText(footer, { x: MARGIN, y: 36, size: 8, font: regular, color: rgb(0.45, 0.45, 0.5) });
   });

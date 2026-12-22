@@ -2,16 +2,15 @@
 import { CalendarOutlined, CheckCircleFilled, DownloadOutlined, FileTextOutlined, MessageOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Progress, Radio, Skeleton, Switch, Tag } from 'antd';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { papi, portalDownload, PortalError, type Appointment, type CarePlan, type CareTeam, type Doc, type FormItem, type Helper, type Home, type Me, type Message, type Prefs, type RecordsRequest, type Todo, type ToSign } from './api';
+import { Card } from './parts';
+import { GrievanceCard, RecordsCard } from './rights';
+import { say } from './say';
+import { papi, portalDownload, type Appointment, type CarePlan, type CareTeam, type Doc, type FormItem, type Helper, type Home, type Me, type Message, type Prefs, type Todo, type ToSign } from './api';
 import { clockTime, longDate, usePortal } from './context';
 
-const say = (error: unknown, t: { offline: string; problem: string }) => { const e = error as PortalError; return e?.status === 0 ? t.offline : e?.message || t.problem; };
 
-function Card({ title, icon, children, tone }: { title?: ReactNode; icon?: ReactNode; children: ReactNode; tone?: 'plain' | 'do' }) {
-  return <section className={`pt-card${tone === 'do' ? ' is-do' : ''}`}>{title && <h2 className="pt-card-title">{icon}{title}</h2>}{children}</section>;
-}
 function Loading() { return <Card><Skeleton active paragraph={{ rows: 3 }} title={false} /></Card>; }
 function Trouble({ error, retry }: { error: unknown; retry: () => void }) {
   const { t } = usePortal();
@@ -347,11 +346,6 @@ export function SettingsPage({ me }: { me: Me }) {
   const self = Boolean(me.acting?.self);
   const prefs = useQuery({ queryKey: ['portal-prefs'], queryFn: () => papi<Prefs>('/api/portal/prefs'), enabled: self });
   const helpers = useQuery({ queryKey: ['portal-helpers'], queryFn: () => papi<{ helpers: Helper[]; can_stop: boolean }>('/api/portal/helpers'), enabled: self });
-  const requests = useQuery({ queryKey: ['portal-requests'], queryFn: () => papi<{ requests: RecordsRequest[] }>('/api/portal/records-requests'), enabled: Boolean(me.acting?.scopes.includes('documents')) });
-  const [want, setWant] = useState<'inspect' | 'copies'>('copies');
-  const [format, setFormat] = useState<'electronic' | 'paper'>('electronic');
-  const [claim, setClaim] = useState(false);
-  const [busy, setBusy] = useState(false);
   const save = (patch: Partial<Prefs> & { app_language?: string }) => papi<Prefs>('/api/portal/prefs', { method: 'PUT', json: patch }).then(() => { void message.success(t.saved); return prefs.refetch(); }).catch((e: unknown) => void message.error(say(e, t)));
   const p = prefs.data;
   return (
@@ -385,21 +379,8 @@ export function SettingsPage({ me }: { me: Me }) {
           <Button type="link" className="pt-link" onClick={() => void papi('/api/portal/helpers/ask', { json: {} }).then(() => message.success(t.askHelperDone)).catch((e: unknown) => void message.error(say(e, t)))}>{t.askHelper}</Button>
         </Card>
       )}
-      {me.acting?.scopes.includes('documents') && (
-        <Card title={t.records}>
-          <p className="pt-quiet">{t.recordsIntro}</p>
-          <Radio.Group value={want} onChange={(e) => setWant(e.target.value as 'inspect' | 'copies')} options={[{ value: 'copies', label: t.copies }, { value: 'inspect', label: t.look }]} className="pt-choices" />
-          {want === 'copies' && <Radio.Group value={format} onChange={(e) => setFormat(e.target.value as 'electronic' | 'paper')} options={[{ value: 'electronic', label: t.electronic }, { value: 'paper', label: t.paper }]} className="pt-choices" />}
-          <Checkbox checked={claim} onChange={(e) => setClaim(e.target.checked)}>{t.forClaim}</Checkbox>
-          <Button type="primary" size="large" loading={busy} onClick={() => { setBusy(true); papi('/api/portal/records-requests', { json: { want, format: want === 'copies' ? format : null, for_benefits_claim: claim } }).then(() => { void message.success(t.recordsSent); return requests.refetch(); }).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); }}>{t.askRecords}</Button>
-          {(requests.data?.requests.length ?? 0) > 0 && (
-            <>
-              <h3 className="pt-sub">{t.recordsPast}</h3>
-              <ul className="pt-list">{requests.data!.requests.map((r) => <li key={r.id}><span className="pt-list-main"><strong>{r.want === 'inspect' ? t.look : t.copies}</strong><span className="pt-meta">{longDate(r.requested_at, lang)}{r.status_note ? ` · ${r.status_note}` : ''}</span></span><Tag variant="filled">{r.status.replace(/_/g, ' ')}</Tag></li>)}</ul>
-            </>
-          )}
-        </Card>
-      )}
+      {me.acting?.scopes.includes('documents') && <RecordsCard />}
+      {self && <GrievanceCard />}
       <Card>
         <Button danger onClick={() => modal.confirm({ title: t.closeSure, okText: t.closeAccount, cancelText: t.cancel, okButtonProps: { danger: true }, onOk: () => papi('/api/portal/account/close', { json: {} }).then(() => papi('/api/auth/sign-out', { json: {} })).then(() => { void message.success(t.closed); window.location.assign('/my/sign-in'); }).catch((e: unknown) => void message.error(say(e, t))) })}>{t.closeAccount}</Button>
       </Card>

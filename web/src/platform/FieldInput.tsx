@@ -66,10 +66,10 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   );
 }
 
-export function UserInput({ value, onChange, id, disabled, multiple, roles }: InputProps<string | string[]> & { multiple?: boolean; roles?: string[] }) {
+export function UserInput({ value, onChange, id, disabled, multiple, roles, only }: InputProps<string | string[]> & { multiple?: boolean; roles?: string[]; only?: string[] }) {
   const { meta } = useMeta();
   // A field can be limited to certain roles by key. A role the agency made itself is not in any such list, so its people are offered too.
-  const fits = (p: (typeof meta.people)[number]) => !roles?.length || roles.includes(p.role_key ?? '') || p.role_system === false;
+  const fits = (p: (typeof meta.people)[number]) => (!only || only.includes(p.id)) && (!roles?.length || roles.includes(p.role_key ?? '') || p.role_system === false);
   const people = meta.people.filter((p) => (p.status === 'active' && fits(p)) || p.id === value || (Array.isArray(value) && value.includes(p.id)));
   return (
     <Select
@@ -139,7 +139,7 @@ export function FieldInput({ field, initialLabel, pipeline, ...props }: InputPro
     case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} multiple />;
     case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
     case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} initialLabel={initialLabel} />;
-    case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} />;
+    case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} />;
     case 'email': return <Input {...(p as object)} type="email" inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder="(805) 555-0100" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'url': return <Input {...(p as object)} inputMode="url" placeholder="https://" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;

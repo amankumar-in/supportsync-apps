@@ -35,7 +35,7 @@ export const roleTemplates: RoleTemplate[] = [
     groups: { crm: 'view', care: 'view', work: 'full', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'none', compliance: 'full', workforce: 'view', setup: 'view', exchange: 'none', messaging: 'edit', reports: 'view' },
     objects: { member_contact: 'full' }, special: ['phi.sensitive', 'phi.break_glass', 'audit.view', 'data.export', 'data.restore', 'reports.view', 'compliance.manage', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold'] },
   { key: 'trainee', name: 'Trainee', description: 'Supervised. Works only assigned members; every note waits for a supervisor’s co-signature. No export or billing.', recordAccess: 'own',
-    groups: { crm: 'view', care: 'edit', work: 'edit', clinical: 'edit', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'view', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'none' }, special: [] },
+    groups: { crm: 'view', care: 'edit', work: 'edit', clinical: 'edit', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'view', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'none' }, objects: { grievance: 'edit', incident_report: 'edit' }, special: [] },
   { key: 'auditor', name: 'Auditor (read-only)', description: 'Time-limited read-only access for outside reviewers.', recordAccess: 'all',
     groups: { crm: 'view', care: 'view', work: 'view', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'view', compliance: 'view', workforce: 'view', setup: 'view', exchange: 'view', messaging: 'none', reports: 'view' }, special: ['audit.view', 'reports.view'] },
   { key: 'outreach_marketing', name: 'Community Relations', description: 'Builds referral partnerships: organizations, contacts, leads, opportunities and campaigns. No member records.', recordAccess: 'all',
@@ -52,7 +52,10 @@ const STAFF_ROLES = ['agency_admin', 'supervisor', 'care_manager', 'intake_coord
 export function permissionsFor(template: RoleTemplate): string[] {
   const out = new Set<string>(template.special);
   for (const object of allObjects()) {
-    const level = template.objects?.[object.key] ?? template.groups[object.group] ?? 'none';
+    let level = template.objects?.[object.key] ?? template.groups[object.group] ?? 'none';
+    if (object.everyoneViews && level === 'none') level = 'view';
+    // Records only some people write are read-only for a role without that permission.
+    if (object.writePermission && !template.special.includes(object.writePermission) && level !== 'none') level = 'view';
     for (const action of actionsFor[level]) out.add(`${object.key}.${action}`);
   }
   if (template.key !== 'auditor') for (const permission of STAFF_SELF_SERVICE) out.add(permission);

@@ -1,0 +1,108 @@
+// The member's rights in the member app: see or copy records, ask for a review of what was left out, file a grievance
+// and appeal its result. Precedent: MyChart's record request, and the grievance form on health plan member sites.
+import { useQuery } from '@tanstack/react-query';
+import { App, Button, Checkbox, Input, Radio, Select, Tag } from 'antd';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { papi, type Grievance, type RecordsRequest } from './api';
+import { longDate, usePortal } from './context';
+import { Card } from './parts';
+import { say } from './say';
+
+export function RecordsCard() {
+  const { t, lang } = usePortal(); const { message, modal } = App.useApp();
+  const q = useQuery({ queryKey: ['portal-requests'], queryFn: () => papi<{ requests: RecordsRequest[]; inspect_days: number; copies_days: number }>('/api/portal/records-requests') });
+  const [want, setWant] = useState<'inspect' | 'copies'>('copies');
+  const [format, setFormat] = useState<'electronic' | 'paper'>('electronic');
+  const [claim, setClaim] = useState(false); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try { await papi('/api/portal/records-requests', { json: { want, format: want === 'copies' ? format : null, for_benefits_claim: claim, note } }); void message.success(t.recordsSent); setNote(''); setClaim(false); await q.refetch(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
+  };
+  const review = (r: RecordsRequest) => modal.confirm({ title: t.secondReview, content: t.secondReviewSure, okText: t.send, cancelText: t.cancel, onOk: () => papi(`/api/portal/records-requests/${r.id}/second-review`, { json: {} }).then(() => q.refetch()).catch((e: unknown) => void message.error(say(e, t))) });
+  const name = (r: RecordsRequest) => ({ inspect: t.look, copies: t.copies, accounting: t.recordsAccounting, amendment: t.recordsAmend } as Record<string, string>)[r.kind] ?? t.records;
+  return (
+    <Card title={t.records}>
+      {q.data && <p className="pt-quiet">{t.recordsClock(q.data.inspect_days, q.data.copies_days)}</p>}
+      <Radio.Group value={want} onChange={(e) => setWant(e.target.value as 'inspect' | 'copies')} options={[{ value: 'copies', label: t.copies }, { value: 'inspect', label: t.look }]} className="pt-choices" />
+      {want === 'copies' && <Radio.Group value={format} onChange={(e) => setFormat(e.target.value as 'electronic' | 'paper')} options={[{ value: 'electronic', label: t.electronic }, { value: 'paper', label: t.paper }]} className="pt-choices" />}
+      <Checkbox checked={claim} onChange={(e) => setClaim(e.target.checked)}>{t.forClaim}</Checkbox>
+      <label className="pt-label" htmlFor="pt-records-note">{t.noteOptional}</label>
+      <Input.TextArea id="pt-records-note" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+      <Button type="primary" size="large" loading={busy} onClick={() => void send()}>{t.askRecords}</Button>
+      {(q.data?.requests.length ?? 0) > 0 && (
+        <>
+          <h3 className="pt-sub">{t.recordsPast}</h3>
+          <ul className="pt-list">{q.data!.requests.map((r) => (
+            <li key={r.id}>
+              <span className="pt-list-main">
+                <strong>{name(r)}</strong>
+                <span className="pt-meta">{r.number} · {t.asOf(longDate(r.requested_on, lang))}{r.due_on ? ` · ${t.due(longDate(r.due_on, lang))}` : ''}</span>
+                {r.some_withheld && <span>{t.someWithheld}</span>}
+                {r.second_review === 'asked' && <span className="pt-meta">{t.secondReviewAsked}</span>}
+                {r.second_review === 'decided' && <span className="pt-meta">{t.secondReviewDone}</span>}
+                {r.in_documents && <Link to="/my/documents">{t.inDocuments}</Link>}
+                {r.second_review === 'can_ask' && <span><Button onClick={() => review(r)}>{t.secondReview}</Button></span>}
+              </span>
+              <Tag variant="filled">{t.stages[r.stage] ?? r.stage}</Tag>
+            </li>
+          ))}</ul>
+        </>
+      )}
+    </Card>
+  );
+}
+
+export function GrievanceCard() {
+  const { t, lang } = usePortal(); const { message, modal } = App.useApp();
+  const q = useQuery({ queryKey: ['portal-grievances'], queryFn: () => papi<{ available: boolean; topics?: string[]; grievances: Grievance[] }>('/api/portal/grievances') });
+  const [topic, setTopic] = useState<string>(); const [words, setWords] = useState(''); const [wanted, setWanted] = useState(''); const [urgent, setUrgent] = useState(false);
+  const [appealing, setAppealing] = useState<string | null>(null); const [why, setWhy] = useState(''); const [busy, setBusy] = useState(false);
+  const send = async (path: string, json: Record<string, unknown>, done: () => void) => {
+    setBusy(true);
+    try { const made = await papi<{ number: string }>(path, { json }); done(); await q.refetch(); modal.success({ title: t.grievanceSent(made.number), okText: t.close }); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
+  };
+  const file = () => {
+    if (!topic) return void message.error(t.chooseTopic);
+    if (words.trim().length < 3) return void message.error(t.sayWhat);
+    void send('/api/portal/grievances', { topic, words, wanted: wanted || null, urgent }, () => { setTopic(undefined); setWords(''); setWanted(''); setUrgent(false); });
+  };
+  const appeal = (g: Grievance) => { if (why.trim().length < 3) return void message.error(t.sayWhat); void send(`/api/portal/grievances/${g.id}/appeal`, { words: why }, () => { setAppealing(null); setWhy(''); }); };
+  return (
+    <Card title={t.grievances}>
+      <p className="pt-quiet">{t.grievanceIntro}</p>
+      <label className="pt-label" htmlFor="pt-topic">{t.topic}</label>
+      <Select id="pt-topic" size="large" className="pt-wide" value={topic} onChange={setTopic} options={(q.data?.topics ?? []).map((x) => ({ value: x, label: t.topics[x] ?? x }))} />
+      <label className="pt-label" htmlFor="pt-words">{t.whatHappened}</label>
+      <Input.TextArea id="pt-words" rows={4} maxLength={5000} value={words} onChange={(e) => setWords(e.target.value)} />
+      <label className="pt-label" htmlFor="pt-wanted">{t.whatWanted}</label>
+      <Input.TextArea id="pt-wanted" rows={2} maxLength={2000} value={wanted} onChange={(e) => setWanted(e.target.value)} />
+      <Checkbox checked={urgent} onChange={(e) => setUrgent(e.target.checked)}>{t.urgentGrievance}</Checkbox>
+      <Button type="primary" size="large" loading={busy && !appealing} onClick={file}>{t.sendGrievance}</Button>
+      {(q.data?.grievances.length ?? 0) > 0 && (
+        <>
+          <h3 className="pt-sub">{t.grievancesPast}</h3>
+          <ul className="pt-list">{q.data!.grievances.map((g) => (
+            <li key={g.id}>
+              <span className="pt-list-main">
+                <strong>{g.appeal ? `${t.appealWord} ${g.number}` : g.number}</strong>
+                <span className="pt-meta">{t.asOf(longDate(g.filed_on, lang))}</span>
+                <span className="pt-words">{g.words}</span>
+                {g.answer && <><strong>{t.ourAnswer}</strong><span className="pt-words">{g.answer}</span></>}
+                {g.can_appeal && appealing !== g.id && <span><Button onClick={() => { setAppealing(g.id); setWhy(''); }}>{t.appeal}</Button></span>}
+                {appealing === g.id && (
+                  <>
+                    <label className="pt-label" htmlFor="pt-why">{t.appealWhy}</label>
+                    <Input.TextArea id="pt-why" rows={3} maxLength={5000} value={why} onChange={(e) => setWhy(e.target.value)} />
+                    <span className="pt-row"><Button type="primary" loading={busy} onClick={() => appeal(g)}>{t.sendAppeal}</Button><Button onClick={() => setAppealing(null)}>{t.cancel}</Button></span>
+                  </>
+                )}
+              </span>
+              <Tag variant="filled">{t.stages[g.stage] ?? g.stage}</Tag>
+            </li>
+          ))}</ul>
+        </>
+      )}
+    </Card>
+  );
+}

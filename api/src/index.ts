@@ -16,6 +16,7 @@ await import('./modules/compliance/role-sync.js').then((m) => m.grantModulePermi
 await import('./modules/scheduling/starter.js').then((m) => m.ensureStarterAppointmentTypes()).catch((error: unknown) => app.log.error(error, 'Starter appointment types could not be made'));
 await import('./modules/workforce/access.js').then((m) => m.adoptOpenInvitations()).catch((error: unknown) => app.log.error(error, 'Open invitations could not be given staff records'));
 await import('./modules/platform-console/first-operator.js').then((m) => m.ensureFirstOperator()).catch((error: unknown) => app.log.error(error, 'The first Operator could not be set'));
+await import('./modules/compliance/member-app.js').then((m) => m.adoptPortalRequests()).catch((error: unknown) => app.log.error(error, 'Records requests from the member app could not be moved'));
 startClockSync(app.log);
 
 const shutdown = async () => {
