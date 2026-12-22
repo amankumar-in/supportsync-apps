@@ -22,6 +22,7 @@ import * as forms from '../modules/clinical/forms.js';
 import type { FormDefinition } from '../modules/clinical/forms-eval.js';
 import * as health from '../modules/clinical/health.js';
 import * as transitions from '../modules/clinical/transitions.js';
+import * as tcs from '../modules/clinical/tcs.js';
 import { dhcsOverride } from '../modules/clinical/instruments.js';
 import * as notes from '../modules/clinical/notes.js';
 import * as referrals from '../modules/clinical/referrals.js';
@@ -45,7 +46,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   // Every fifteen minutes: a transition nobody acknowledged in time goes to the backup and the supervisors.
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || transitionTimer) return;
-    transitionTimer = setInterval(() => { transitions.escalateUnacknowledged().catch((e: Error) => app.log.error({ error: e.message }, 'Transition escalation failed')); }, 15 * 60 * 1000);
+    transitionTimer = setInterval(() => { transitions.escalateUnacknowledged().catch((e: Error) => app.log.error({ error: e.message }, 'Transition escalation failed')); tcs.escalateMissed().catch((e: Error) => app.log.error({ error: e.message }, 'Missed deadline check failed')); }, 15 * 60 * 1000);
     transitionTimer.unref();
   });
   // ----- Settings and reference lists -----
@@ -213,7 +214,13 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/clinical/transitions/:id/take-over', async (request) => transitions.takeOver(await requireMember(request), id.parse(request.params).id));
   app.get('/api/clinical/transitions/template', async (request) => { const ctx = await requireMember(request); return { defaults: transitions.DEFAULT_TASKS, own: (ctx.agency.settings.clinical as { transitionTasks?: unknown } | undefined)?.transitionTasks ?? {}, ending: transitions.ENDING_TYPES }; });
   app.post<{ Params: { id: string } }>('/api/clinical/transitions/:id/acknowledge', async (request) => health.acknowledgeTransition(await requireMember(request), id.parse(request.params).id));
-  app.post<{ Params: { id: string } }>('/api/clinical/transitions/:id/follow-up', async (request) => health.recordTransitionFollowUp(await requireMember(request), id.parse(request.params).id, z.object({ doneOn: day.optional(), how: z.string().max(200).nullish(), noteId: z.uuid().nullish(), pcpVisitOn: day.nullish() }).parse(request.body ?? {})));
+  // One page per transition and per pregnancy, worked through steps.
+  const kinds = { transitions: 'transition_event', pregnancies: 'pregnancy' } as const;
+  for (const [path, kind] of Object.entries(kinds)) {
+    app.get<{ Params: { id: string } }>(`/api/clinical/${path}/:id/case`, async (request) => tcs.careDetail(await requireMember(request), kind, id.parse(request.params).id));
+    app.post<{ Params: { id: string; step: string } }>(`/api/clinical/${path}/:id/case/steps/:step`, async (request) => tcs.runCareStep(await requireMember(request), kind, id.parse({ id: request.params.id }).id, request.params.step, z.record(z.string(), z.unknown()).parse(request.body ?? {})));
+  }
+  app.get('/api/clinical/pregnancies/worklist', async (request) => tcs.pregnancyWorklist(await requireMember(request)));
   app.get('/api/clinical/erx/status', async (request) => health.erxStatus(await requireMember(request)));
   // Always answers "not connected" (501). No prescription is ever created, sent or simulated here.
   app.post('/api/clinical/erx/prescriptions', async (request) => health.doseSpotAdapter.launchUrl(await requireMember(request), ''));

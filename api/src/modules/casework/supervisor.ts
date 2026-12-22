@@ -27,7 +27,7 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all') {
     one(`select count(*)::int as n from ${open} and e.assessment_done is null and e.assessment_due is not null and e.assessment_due <= $2::date`, [A, addDays(today, 7)]),
     one(`select count(*)::int as n from ${open} and e.care_plan_done is null and e.care_plan_due is not null and e.care_plan_due <= $2::date`, [A, addDays(today, 7)]),
     one(`select count(*)::int as n from o_authorization a join ${open.replace('o_episode e where', 'o_episode e on e.id = a.episode_id where')} and a.deleted_at is null and a.status in ('approved','partial') and coalesce(a.type, 'initial') <> 'outreach' and a.end_date between $2::date and $3::date`, [A, today, addDays(today, 30)]),
-    one(`select count(*)::int as n from o_transition_event t where t.agency_id = $1 and t.deleted_at is null and t.follow_up_done_on is null and t.discharge_date is not null`),
+    one(`select count(*)::int as n from o_transition_event t where t.agency_id = $1 and t.deleted_at is null and t.follow_up_done_on is null and t.discharge_date is not null and coalesce(t.status, 'open') = 'open'`),
     one(`select count(*)::int as n from approval_request where agency_id = $1 and status = 'pending'`),
     one(`select count(*)::int as n from o_review_item where agency_id = $1 and deleted_at is null and status = 'pending' and (reviewer_id = $2 or reviewer_id is null)`, [A, ctx.user.id]),
     // Billing holds as a count only (CM-101); the list behind it is for people who may see charges.

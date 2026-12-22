@@ -87,6 +87,16 @@ list('vaccine_declined_by', 'Declined by', [c('member', 'Member'), c('parent', '
 list('immunization_status', 'Status', [c('given', 'Given', 'green'), c('reported', 'Reported by member', 'blue'), c('declined', 'Declined', 'orange'), c('due', 'Due', 'gold')]);
 list('transition_type', 'Event type', [c('ed_visit', 'Emergency department visit'), c('hospital_admission', 'Hospital stay'), c('psychiatric_admission', 'Psychiatric hospital stay'), c('snf', 'Skilled nursing stay'), c('residential_treatment', 'Residential treatment'), c('custody_release', 'Release from custody'), c('housing_change', 'Housing change'),
   c('plan_change', 'Change of health plan'), c('coverage_loss', 'Loss of coverage'), c('moved_away', 'Move out of the area'), c('incarceration', 'Went into custody'), c('provider_change', 'New ECM provider'), c('death', 'Death'), c('other', 'Other')]);
+list('transition_status', 'Transition status', [c('open', 'Open', 'blue'), c('closed', 'Closed', 'default', true)], true);
+list('transition_early_end', 'Reason', [c('died', 'Member died'), c('declined', 'Member declined further support'), c('changed', 'Member changed plan or provider'), c('error', 'Recorded in error')], true);
+list('care_path', 'Care path', [c('review', 'Needs review', 'gold'), c('high', 'High risk', 'red'), c('lower', 'Lower risk', 'blue'), c('maternal_high', 'High intensity', 'red'), c('maternal_moderate', 'Moderate intensity', 'blue')], true);
+list('yes_no_unknown', 'Answer', [c('yes', 'Yes'), c('no', 'No'), c('unknown', 'Not known')], true);
+list('contact_purpose', 'Purpose', [c('member', 'Contact with the member'), c('visit', 'Provider visit')], true);
+list('transition_contact_outcome', 'Outcome', [c('member', 'Spoke with the member', 'green'), c('representative', 'Spoke with the parent, guardian or representative', 'green'), c('someone_else', 'Spoke with someone else'), c('voicemail', 'Left a voicemail'), c('message', 'Sent a message'), c('no_answer', 'No answer'), c('declined', 'Member declined', 'orange'),
+  c('completed', 'Visit completed', 'green'), c('booked', 'Visit booked', 'blue'), c('missed', 'Visit missed', 'red'), c('cancelled', 'Visit cancelled')], true);
+list('transition_contact_method', 'Contact method', [c('in_person', 'In person'), c('phone', 'Phone'), c('video', 'Video'), c('text', 'Text or email'), c('mail', 'Mail')], true);
+list('visit_provider_role', 'Provider', [c('physician', 'Physician who can prescribe'), c('advanced_practice', 'Nurse practitioner, physician assistant or midwife'), c('other', 'Other provider')], true);
+list('pregnancy_outcome', 'Outcome', [c('birth', 'Live birth'), c('loss', 'Pregnancy loss'), c('ended', 'Pregnancy ended'), c('not_shared', 'Member prefers not to say')], true);
 list('transition_source', 'Source', [c('staff', 'Staff'), c('member', 'Member'), c('care_partner', 'Care partner'), c('plan', 'Health plan record'), c('facility', 'Facility')]);
 list('lab_flag', 'Result flag', [c('normal', 'Normal', 'green'), c('low', 'Low', 'gold'), c('high', 'High', 'gold'), c('critical', 'Critical', 'red'), c('abnormal', 'Abnormal', 'orange'), c('unknown', 'Not flagged', 'default')]);
 
@@ -588,17 +598,32 @@ defineObject({
     text('facility', 'Facility', { searchable: true }), ref('facility_organization_id', 'Facility organization', 'organization'), date('admit_date', 'Admission date'), date('discharge_date', 'Discharge date'),
     text('reason', 'Reason'), text('diagnosis_code', 'Primary diagnosis code', { format: 'icd10' }), text('disposition', 'Disposition'), bool('planned', 'Planned'),
     pick('source', 'Source', 'transition_source', { required: true, default: 'staff' }), date('learned_on', 'Date learned', { default: '$today' }),
-    date('follow_up_due', 'Follow-up due date', { }), date('follow_up_done_on', 'Follow-up completion date'), text('follow_up_how', 'Follow-up method'), ref('follow_up_note_id', 'Follow-up note', 'note'),
-    date('pcp_visit_on', 'Post-discharge PCP visit'), bool('discharge_papers_received', 'Discharge documents received'), ref('medication_reconciliation_id', 'Medication reconciliation', 'medication_reconciliation', { readOnly: true }),
-    user('owner_user_id', 'Follow-up owner', { default: '$me' }), user('backup_user_id', 'Backup owner'), datetime('acknowledged_at', 'Acknowledgment date', { readOnly: true }), user('acknowledged_by', 'Acknowledged by', { readOnly: true }),
+    date('follow_up_due', 'Follow-up due date', { }), date('follow_up_done_on', 'Live contact', { readOnly: true }), text('follow_up_how', 'Follow-up method', { readOnly: true }), ref('follow_up_note_id', 'Follow-up note', 'note', { readOnly: true }),
+    date('pcp_visit_on', 'Provider visit completed', { readOnly: true }), bool('discharge_papers_received', 'Discharge documents received'), ref('medication_reconciliation_id', 'Medication reconciliation', 'medication_reconciliation', { readOnly: true }),
+    user('owner_user_id', 'Follow-up owner', { help: 'Left empty, it goes to the lead of a recent transition or the care manager.' }), user('backup_user_id', 'Backup owner'), datetime('acknowledged_at', 'Acknowledgment date', { readOnly: true }), user('acknowledged_by', 'Acknowledged by', { readOnly: true }),
     bool('readmission', 'Readmission within 30 days', { readOnly: true }), area('notes', 'Notes'),
     datetime('ack_due_at', 'Acknowledgment due', { readOnly: true }), datetime('escalated_at', 'Escalation date', { readOnly: true }), bool('ends_service', 'Ends ECM services', { readOnly: true }), user('taken_over_from', 'Transferred from', { readOnly: true }), text('source_detail', 'Source detail', { }),
+    // Transitional care (rules in modules/clinical/tcs-rules.ts): who confirmed the path, what was found, and the clocks that follow.
+    pick('status', 'Status', 'transition_status', { default: 'open', readOnly: true }), json('steps', 'Step history', { readOnly: true }),
+    pick('care_path', 'Care path', 'care_path', { readOnly: true }), json('screen_answers', 'Risk screen', { readOnly: true }), user('screened_by', 'Path confirmed by', { readOnly: true }), date('screened_on', 'Path confirmed on', { readOnly: true }), area('screen_note', 'Risk screen note', { readOnly: true }),
+    datetime('plan_aware_at', 'Plan notified of the event', { max: 0 }), datetime('manager_told_at', 'Care manager notified', { readOnly: true }), bool('direct_notice', 'Notice came directly from the facility'),
+    date('visit_due', 'Provider visit due', { readOnly: true }), text('visit_provider', 'Follow-up provider', { readOnly: true }), ref('visit_moved_to_id', 'Visit counts from transition', 'transition_event', { readOnly: true }), ref('prior_transition_id', 'Earlier transition', 'transition_event', { readOnly: true }),
+    date('assessed_on', 'Discharge risk assessment', { readOnly: true }), user('assessed_by', 'Assessed by', { readOnly: true }), area('destination', 'Destination and support', { readOnly: true }), area('safety_barriers', 'Home safety', { readOnly: true }), area('medical_barriers', 'Medical needs', { readOnly: true }), area('social_barriers', 'Social barriers', { readOnly: true }), text('assessment_shared_with', 'Assessment shared with', { readOnly: true }),
+    date('summary_requested_on', 'Discharge summary requested', { readOnly: true }), date('summary_received_on', 'Discharge summary received', { readOnly: true }), pick('plan_accepted', 'Member agrees with the discharge plan', 'yes_no_unknown', { readOnly: true }), pick('plan_understood', 'Member explained the plan back', 'yes_no_unknown', { readOnly: true }), text('plan_language', 'Language of the discharge plan', { readOnly: true }),
+    date('pcp_sent_on', 'Sent to primary care', { readOnly: true }), date('pcp_received_on', 'Primary care confirmed receipt', { readOnly: true }), date('facility_sent_on', 'Sent to the next facility', { readOnly: true }), date('facility_received_on', 'Next facility confirmed receipt', { readOnly: true }),
+    date('facility_med_review_on', 'Facility medication reconciliation', { readOnly: true }), text('facility_med_review_by', 'Facility reconciliation by', { readOnly: true }), date('licensed_med_review_on', 'Licensed medication reconciliation after discharge', { readOnly: true }), text('licensed_med_review_by', 'Licensed reconciliation by', { readOnly: true }), text('med_barriers', 'Medication problems found', { readOnly: true }),
+    json('supports', 'Services and supports', { readOnly: true }), date('team_told_on', 'Care team contact given to the member', { readOnly: true }), text('team_told_how', 'How it was given', { readOnly: true }),
+    date('contact_missed_on', 'Contact deadline missed', { readOnly: true }), date('visit_missed_on', 'Visit deadline missed', { readOnly: true }), date('closed_on', 'Closed on', { readOnly: true }), user('closed_by', 'Closed by', { readOnly: true }), area('closing_note', 'Closing note', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Event', columns: 3, fields: ['number', 'member_id', 'episode_id', 'type', 'facility', 'facility_organization_id', 'admit_date', 'discharge_date', 'reason', 'diagnosis_code', 'disposition', 'planned', 'source', 'source_detail', 'learned_on', 'readmission', 'ends_service'] },
     { key: 'follow', label: 'Follow-up', columns: 3, fields: ['owner_user_id', 'backup_user_id', 'follow_up_due', 'follow_up_done_on', 'follow_up_how', 'follow_up_note_id', 'pcp_visit_on', 'discharge_papers_received', 'medication_reconciliation_id', 'ack_due_at', 'acknowledged_at', 'acknowledged_by', 'escalated_at', 'taken_over_from', 'notes'] },
+    { key: 'path', label: 'Transitional care', columns: 3, fields: ['status', 'care_path', 'screened_on', 'screened_by', 'plan_aware_at', 'direct_notice', 'manager_told_at', 'visit_due', 'visit_provider', 'prior_transition_id', 'visit_moved_to_id', 'team_told_on', 'team_told_how', 'screen_note'] },
+    { key: 'discharge', label: 'Discharge plan', columns: 3, fields: ['assessed_on', 'assessed_by', 'assessment_shared_with', 'destination', 'safety_barriers', 'medical_barriers', 'social_barriers', 'summary_requested_on', 'summary_received_on', 'plan_language', 'plan_accepted', 'plan_understood', 'pcp_sent_on', 'pcp_received_on', 'facility_sent_on', 'facility_received_on'] },
+    { key: 'medicines', label: 'Medication reconciliation', columns: 3, fields: ['facility_med_review_on', 'facility_med_review_by', 'licensed_med_review_on', 'licensed_med_review_by', 'med_barriers'] },
+    { key: 'closing', label: 'Closing', columns: 3, fields: ['closed_on', 'closed_by', 'closing_note'] },
   ],
-  listColumns: ['number', 'member_id', 'type', 'facility', 'admit_date', 'discharge_date', 'follow_up_due', 'follow_up_done_on'],
+  listColumns: ['number', 'member_id', 'type', 'facility', 'care_path', 'admit_date', 'discharge_date', 'follow_up_due', 'follow_up_done_on', 'visit_due', 'pcp_visit_on', 'status'],
   defaultSort: { field: 'admit_date', dir: 'desc' },
   hooks: {
     beforeSave: async (ctx, next, existing) => {
@@ -617,6 +642,52 @@ defineObject({
       }
     },
   },
+});
+
+defineObject({
+  key: 'pregnancy', label: 'Pregnancy', plural: 'Pregnancies', group: 'clinical', icon: 'heart', numberPrefix: 'PG', phi: true, dateField: 'due_date', route: '/clinical/pregnancies',
+  description: 'Pregnancy and postpartum support',
+  nameTemplate: '{number}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), pick('status', 'Status', 'transition_status', { default: 'open', readOnly: true }), date('identified_on', 'Date identified', { required: true, default: '$today' }), pick('source', 'Source', 'transition_source', { required: true, default: 'staff' }),
+    date('due_date', 'Estimated due date'), text('provider_name', 'Prenatal provider'), phone('provider_phone', 'Provider phone'), date('first_visit_on', 'First prenatal visit'), user('owner_user_id', 'Lead', { default: '$me' }), user('backup_user_id', 'Backup'),
+    pick('care_path', 'Intensity', 'care_path', { readOnly: true }), json('screen_answers', 'Risk screen', { readOnly: true }), user('screened_by', 'Intensity confirmed by', { readOnly: true }), date('screened_on', 'Intensity confirmed on', { readOnly: true }), area('screen_note', 'Risk screen note', { readOnly: true }), date('rescreen_due', 'Screen again by', { readOnly: true }), text('rescreen_why', 'Why screen again', { readOnly: true }),
+    date('started_on', 'Support started', { readOnly: true }), date('ended_on', 'Date the pregnancy ended', { readOnly: true }), pick('outcome', 'Outcome', 'pregnancy_outcome', { readOnly: true }), bool('infant_support', 'Infant support applies', { readOnly: true }), date('contact_on', 'Live contact after the pregnancy ended', { readOnly: true }), date('contact_due', 'Live contact due', { readOnly: true }), date('later_discharge_on', 'Latest unrelated discharge', { readOnly: true }),
+    date('support_until', 'Support continues at least until', { readOnly: true }), json('supports', 'Birthing supports', { readOnly: true }), date('contact_missed_on', 'Contact deadline missed', { readOnly: true }), date('closed_on', 'Closed on', { readOnly: true }), user('closed_by', 'Closed by', { readOnly: true }), area('closing_note', 'Closing note', { readOnly: true }), area('notes', 'Notes'), json('steps', 'Step history', { readOnly: true }),
+  ],
+  sections: [
+    { key: 'main', label: 'Pregnancy', columns: 3, fields: ['number', 'member_id', 'episode_id', 'status', 'identified_on', 'source', 'due_date', 'provider_name', 'provider_phone', 'first_visit_on', 'owner_user_id', 'backup_user_id', 'notes'] },
+    { key: 'path', label: 'Support', columns: 3, fields: ['care_path', 'screened_on', 'screened_by', 'screen_note', 'rescreen_due', 'rescreen_why', 'started_on', 'ended_on', 'outcome', 'infant_support', 'contact_due', 'contact_on', 'later_discharge_on', 'support_until'] },
+    { key: 'closing', label: 'Closing', columns: 3, fields: ['closed_on', 'closed_by', 'closing_note'] },
+  ],
+  listColumns: ['number', 'member_id', 'care_path', 'due_date', 'owner_user_id', 'contact_due', 'contact_on', 'support_until', 'status'],
+  defaultSort: { field: 'created_at', dir: 'desc' },
+  // How a pregnancy ended is private: the people working on it, whoever recorded it, and staff allowed to see sensitive information.
+  rowFilter: (ctx, p) => (ctx.can('phi.sensitive') ? null : `(t.owner_user_id = ${p(ctx.user.id)} or t.backup_user_id = ${p(ctx.user.id)} or t.created_by = ${p(ctx.user.id)} or exists (select 1 from o_episode e where e.agency_id = t.agency_id and e.member_id = t.member_id and e.deleted_at is null and (e.care_manager_id = ${p(ctx.user.id)} or e.backup_care_manager_id = ${p(ctx.user.id)})))`),
+  hooks: { beforeSave: async (ctx, next, existing) => {
+    const identified = toDay(next.identified_on ?? existing?.identified_on); const { timezone } = await agencyFacts(ctx); const today = dayIn(timezone, now());
+    if (identified && identified > today) throw badRequest('The date identified cannot be in the future.');
+    if (!existing) {
+      const [open] = await ctx.query<{ number: string }>(`select number from o_pregnancy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'open' limit 1`, [ctx.agencyId, next.member_id]);
+      if (open) throw badRequest(`This member already has an open pregnancy record, ${open.number}.`);
+    }
+  } },
+});
+
+defineObject({
+  key: 'transition_contact', label: 'Transition contact', plural: 'Transition contacts', group: 'clinical', icon: 'phone', phi: true, hidden: true, dateField: 'happened_on',
+  description: 'Contacts and provider visits after a transition or a pregnancy',
+  nameTemplate: '{purpose} {happened_on}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('transition_event_id', 'Transition', 'transition_event', { readOnly: true }), ref('pregnancy_id', 'Pregnancy', 'pregnancy', { readOnly: true }), pick('purpose', 'Purpose', 'contact_purpose', { required: true, readOnly: true }),
+    date('happened_on', 'Date', { required: true, readOnly: true }), pick('outcome', 'Outcome', 'transition_contact_outcome', { required: true, readOnly: true }), pick('method', 'Contact method', 'transition_contact_method', { readOnly: true }), date('booked_for', 'Visit date', { readOnly: true }),
+    text('provider_name', 'Provider name', { readOnly: true }), pick('provider_role', 'Provider', 'visit_provider_role', { readOnly: true }), ref('note_id', 'Note', 'note', { readOnly: true }), user('staff_id', 'Staff', { readOnly: true }), area('details', 'Details', { readOnly: true }), bool('entered_in_error', 'Entered in error', { readOnly: true }), text('error_reason', 'Reason for the correction', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Contact', columns: 2, fields: ['member_id', 'transition_event_id', 'pregnancy_id', 'purpose', 'happened_on', 'outcome', 'method', 'booked_for', 'provider_name', 'provider_role', 'note_id', 'staff_id', 'details', 'entered_in_error', 'error_reason'] }],
+  listColumns: ['happened_on', 'member_id', 'purpose', 'outcome', 'method', 'provider_name', 'staff_id'], defaultSort: { field: 'happened_on', dir: 'desc' },
+  // A contact logged for a pregnancy is read by the same people as the pregnancy.
+  rowFilter: (ctx, p) => (ctx.can('phi.sensitive') ? null : `(t.pregnancy_id is null or t.created_by = ${p(ctx.user.id)} or exists (select 1 from o_pregnancy g where g.id = t.pregnancy_id and (g.owner_user_id = ${p(ctx.user.id)} or g.backup_user_id = ${p(ctx.user.id)} or exists (select 1 from o_episode e where e.agency_id = g.agency_id and e.member_id = g.member_id and e.deleted_at is null and (e.care_manager_id = ${p(ctx.user.id)} or e.backup_care_manager_id = ${p(ctx.user.id)})))))`),
+  hooks: { beforeSave: keepDefaults },
 });
 
 defineObject({

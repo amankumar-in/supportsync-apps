@@ -1,7 +1,7 @@
 // Clinical documentation: the member chart, notes, forms and screening tools, the form builder, care plans,
 // consents and disclosures, referrals out, supervision and the e-prescribing status page.
 import { lazy, type ComponentType } from 'react';
-import { Link } from 'react-router';
+import { Link, Navigate } from 'react-router';
 import { Button } from 'antd';
 import { registerModule, registerRecordExtras } from '../registry';
 import '../../styles/clinical.css';
@@ -59,6 +59,9 @@ registerModule({
     { path: '/referrals-out', element: page(() => import('./referrals/ReferralsOutPage'), 'ReferralsOutPage') },
     { path: '/supervision', element: page(() => import('./supervision/SupervisionPage'), 'SupervisionPage') },
     { path: '/clinical/hospital-follow-ups', element: page(() => import('./health/TransitionsPage'), 'TransitionsPage') },
+    { path: '/clinical/hospital-follow-ups/:id', element: page(() => import('./health/CarePage'), 'TransitionPage') },
+    { path: '/clinical/pregnancies/:id', element: page(() => import('./health/CarePage'), 'PregnancyPage') },
+    { path: '/clinical/pregnancies', element: () => <Navigate to="/clinical/hospital-follow-ups?tab=pregnancies" replace /> },
     { path: '/clinical/e-prescribing', element: page(() => import('./erx/ErxStatusPage'), 'ErxStatusPage') },
   ],
   nav: [

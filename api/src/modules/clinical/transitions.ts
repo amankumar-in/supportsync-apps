@@ -15,6 +15,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { notify, systemCtx } from '../workflow/store.js';
 import { createTask, settingsOf, sysUpdate, todayOf } from './common.js';
 import { addDays, toDay } from './rules.js';
+import { leadFor, startStay } from './tcs.js';
 
 /** Changes that may end ECM with this agency. A person decides; the product only says so. */
 export const ENDING_TYPES = ['plan_change', 'coverage_loss', 'moved_away', 'incarceration', 'provider_change', 'death'];
@@ -70,11 +71,15 @@ onRecordEvent(async (event) => {
   const record = event.record; const ctx = event.ctx;
   const type = String(record.type);
   const happened = toDay(record.admit_date) ?? toDay(record.learned_on) ?? todayOf(ctx);
+  // A plan's member file reports stays of the last six months. One that ended or began over 30 days ago is history: it is kept, and asks nobody for anything.
+  if (record.source === 'plan' && (toDay(record.discharge_date) ?? happened) < addDays(todayOf(ctx), -30)) {
+    await sysUpdate(ctx, 'transition_event', String(record.id), { status: 'closed', closed_on: todayOf(ctx), closing_note: 'Reported by the health plan more than 30 days after it happened.' }); return;
+  }
   const owner = (record.owner_user_id as string | null) && record.owner_user_id !== 'system' ? String(record.owner_user_id) : null;
   const [episode] = await query<{ id: string; care_manager_id: string | null }>(
     `select id, care_manager_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' ${record.episode_id ? 'and id = $3' : ''} order by created_at desc limit 1`,
     record.episode_id ? [ctx.agency.id, record.member_id, record.episode_id] : [ctx.agency.id, record.member_id]);
-  const assignee = owner ?? episode?.care_manager_id ?? (ctx.user.id !== 'system' ? ctx.user.id : null);
+  const assignee = owner ?? (await leadFor(ctx, record)) ?? episode?.care_manager_id ?? (ctx.user.id !== 'system' ? ctx.user.id : null);
   const backup = (record.backup_user_id as string | null) ?? null;
   const base = { member_id: String(record.member_id), episode_id: (record.episode_id as string | null) ?? episode?.id ?? null, assignee_id: assignee, source: 'Transition of care' };
   const today = todayOf(ctx);
@@ -100,7 +105,8 @@ onRecordEvent(async (event) => {
   if (!owner && assignee) patch.owner_user_id = assignee;
   if (!STAY_TYPES.includes(type) && !record.follow_up_due) patch.follow_up_due = addDays(happened, settingsOf(ctx).transitionFollowUpDays);
   await sysUpdate(ctx, 'transition_event', String(record.id), patch);
-  if (assignee && assignee !== ctx.user.id) await notify(ctx.agency.id, assignee, { title: `A transition was recorded for a member on your caseload (${String(record.number)})`, body: `Acknowledge it within ${count(ackHours(ctx), 'hour')}. Follow-up tasks are in your list.`, link: '/clinical/hospital-follow-ups', kind: 'action' });
+  await startStay(ctx, String(record.id));
+  if (assignee && assignee !== ctx.user.id) await notify(ctx.agency.id, assignee, { title: `A transition was recorded for a member on your caseload (${String(record.number)})`, body: `Acknowledge it within ${count(ackHours(ctx), 'hour')}. Follow-up tasks are in your list.`, link: `/clinical/hospital-follow-ups/${String(record.id)}`, kind: 'action' });
   if (type === 'death') await stopMessagesFor(ctx, String(record.member_id), toDay(record.admit_date));
 });
 
@@ -114,7 +120,7 @@ export async function escalateUnacknowledged(): Promise<number> {
   for (const t of late) {
     const supervisors = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [t.agency_id]);
     const people = new Set([t.backup_user_id, ...supervisors.map((s) => s.user_id)].filter((id): id is string => Boolean(id) && id !== t.owner_user_id));
-    for (const userId of people) await notify(t.agency_id, userId, { title: `Transition ${t.number} was not acknowledged in time`, body: 'Its owner has not acknowledged it. Open it and take it over, or check with the owner.', link: '/clinical/hospital-follow-ups', kind: 'action' });
+    for (const userId of people) await notify(t.agency_id, userId, { title: `Transition ${t.number} was not acknowledged in time`, body: 'Its owner has not acknowledged it. Open it and take it over, or check with the owner.', link: `/clinical/hospital-follow-ups/${t.id}`, kind: 'action' });
     await query(`update o_transition_event set escalated_at = $2 where id = $1`, [t.id, now()]);
     const ctx = await systemCtx(t.agency_id);
     const { audit } = await import('../../platform/audit.js');
@@ -133,7 +139,7 @@ export async function takeOver(ctx: Ctx, id: string): Promise<{ event: RecordRow
   const from = (event.owner_user_id as string | null) ?? null;
   const saved = await sysUpdate(ctx, 'transition_event', id, { owner_user_id: ctx.user.id, taken_over_from: from, acknowledged_at: event.acknowledged_at ?? now().toISOString(), acknowledged_by: event.acknowledged_by ?? ctx.user.id }, `Taken over by ${ctx.user.name}`);
   const moved = await query<{ id: string }>(`update o_task set assignee_id = $3, updated_at = $4, updated_by = $3 where agency_id = $1 and source_key like $2 and deleted_at is null and status not in ('done', 'cancelled') returning id`, [ctx.agency.id, `transition:${id}:%`, ctx.user.id, now()]);
-  if (from && from !== ctx.user.id) await notify(ctx.agency.id, from, { title: `${ctx.user.name} took over transition ${String(event.number)}`, body: 'Its open follow-up tasks moved with it.', link: '/clinical/hospital-follow-ups', kind: 'info' });
+  if (from && from !== ctx.user.id) await notify(ctx.agency.id, from, { title: `${ctx.user.name} took over transition ${String(event.number)}`, body: 'Its open follow-up tasks moved with it.', link: `/clinical/hospital-follow-ups/${id}`, kind: 'info' });
   return { event: saved, tasks: moved.length };
 }
 

@@ -788,7 +788,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     it('a discharge sets the 7-day follow-up, raises tasks, and a medication review updates the list', async () => {
       const event = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: daysAgo(6), discharge_date: daysAgo(2) });
       expect(String(event.follow_up_due)).toBe(rules.addDays(daysAgo(2), 7));
-      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Follow up with the member after discharge', 'Review the care plan after the transition', 'Review the member’s medications after discharge']);
+      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Confirm the provider visit after discharge took place', 'Follow up with the member after discharge', 'Get the discharge summary', 'Review the care plan after the transition', 'Review the member’s medications after discharge', 'Review the transition for closing', 'Screen the transition for risk']);
       expect((await error(() => engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'ed_visit', admit_date: today, discharge_date: daysAgo(1) }))).message).toMatch(/before the admission date/);
       const again = await engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: today });
       expect(again.readmission).toBe(true);
@@ -806,8 +806,9 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(meds.records.map((m) => [m.name, m.dose])).toEqual([['Lisinopril', '10 mg'], ['Sertraline', '100 mg']]);
       expect(await openTasks(`transition:${event.id}:med_rec`)).toHaveLength(0);
       expect(await openTasks(`med_rec:${reconciliation.id}:clarify`)).toHaveLength(1);
-      const followed = await health.recordTransitionFollowUp(manager, event.id, { how: 'Phone call' });
-      expect(followed.follow_up.status).toBe('done_in_time');
+      const { runCareStep } = await import('../../src/modules/clinical/tcs.js');
+      const followed = await runCareStep(manager, 'transition_event', event.id, 'contact', { outcome: 'member', method: 'phone', happened_on: today });
+      expect(followed.detail.clocks.find((c) => c.key === 'contact')!.state).toBe('met');
       expect(await openTasks(`transition:${event.id}:follow_up`)).toHaveLength(0);
     });
 

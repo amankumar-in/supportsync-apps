@@ -15,7 +15,7 @@ import { settingsFor } from './settings.js';
 import type { ComplianceSettings } from './rules.js';
 
 export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action';
-export interface Ask extends FieldDef { initial?: unknown; rows?: number }
+export interface Ask extends FieldDef { initial?: unknown; rows?: number; /** The values of the list that fit this step. */ choices?: string[] }
 /** One step of an item worked through fixed steps. `S` is the settings of the module that owns it (foster care uses the same flow). */
 export interface Step<S = ComplianceSettings> {
   key: string; label: string; primary?: boolean | ((r: RecordRow) => boolean); danger?: boolean;
@@ -57,6 +57,7 @@ export async function readAnswers(ctx: Ctx, asks: Ask[], raw: Record<string, unk
     if (f.type === 'datetime') { const d = new Date(String(v)); if (Number.isNaN(d.getTime())) throw badRequest(`${f.label}: enter a valid date and time.`); if (f.max === 0 && d > now()) throw badRequest(`${f.label} cannot be in the future.`); v = d.toISOString(); }
     if (f.type === 'number' || f.type === 'currency') { v = Number(v); if (!Number.isFinite(v as number) || (v as number) < (f.min ?? 0)) throw badRequest(`${f.label}: enter a number of ${f.min ?? 0} or more.`); }
     if (f.type === 'picklist' && !(await picklistOptions(ctx.agency.id, f.picklist!)).some((o) => o.value === v)) throw badRequest(`${f.label}: choose one of the options.`);
+    if (f.choices && !f.choices.includes(String(v))) throw badRequest(`${f.label}: choose one of the options.`);
     if (f.type === 'user' && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, v])).length) throw badRequest(`${f.label}: choose a person who works at the agency.`);
     if (['text', 'textarea'].includes(f.type) && String(v).length > (f.maxLength ?? 20_000)) throw badRequest(`${f.label} is too long.`);
     out[f.key] = v;

@@ -2,7 +2,7 @@
 // reconciliation, allergies, vital signs with trends, immunizations, lab results and hospital stays.
 import { CheckOutlined, EllipsisOutlined, PlusOutlined, SwapOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, AutoComplete, Button, Card, Checkbox, Dropdown, Empty, Form, Input, Modal, Radio, Segmented, Select, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, AutoComplete, Button, Card, Checkbox, Dropdown, Empty, Form, Input, Modal, Segmented, Select, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
@@ -46,7 +46,7 @@ export function HealthRecordTab({ member }: { member: RecordRow }) {
           { key: 'immunizations', label: `Immunizations${count(c.immunizations.length)}`, children: <ImmunizationsTab rows={c.immunizations} member={member} onChanged={refresh} /> },
           { key: 'labs', label: `Lab results${count(c.labs.length)}`, children: <Labs rows={c.labs} member={member} onAdd={() => add('lab_result', { collected_on: agencyToday() })} onEdit={(r) => edit('lab_result', r)} /> },
           { key: 'history', label: `History${count(c.histories.length)}`, children: <HistoryTab rows={c.histories} memberId={memberId} onChanged={refresh} /> },
-          { key: 'stays', label: `Hospital and ED${count(c.transitions.length)}`, children: <Stays chart={c} onAdd={() => add('transition_event', { learned_on: agencyToday() })} onEdit={(r) => edit('transition_event', r)} onChanged={refresh} /> },
+          { key: 'stays', label: `Hospital and ED${count(c.transitions.length)}`, children: <Stays chart={c} onAdd={() => add('transition_event', { learned_on: agencyToday() })} /> },
         ]}
       />
       {adding && <RecordForm object={adding.object} open record={adding.record} defaults={adding.defaults} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); refresh(); }} />}
@@ -152,7 +152,7 @@ function Medications({ chart, member, onAdd, onEdit, onChanged }: { chart: Chart
   );
 }
 
-function ReconcileModal({ reconciliation, meds, onClose, onDone }: { reconciliation: RecordRow; meds: RecordRow[]; onClose: () => void; onDone: () => void }) {
+export function ReconcileModal({ reconciliation, meds, onClose, onDone }: { reconciliation: RecordRow; meds: RecordRow[]; onClose: () => void; onDone: () => void }) {
   const { message } = App.useApp();
   type Item = { medication_id?: string; name: string; action: 'continue' | 'change' | 'stop' | 'new' | 'clarify'; new_dose?: string; new_frequency?: string; note?: string };
   const [items, setItems] = useState<Item[]>(meds.map((m) => ({ medication_id: String(m.id), name: String(m.name ?? ''), action: 'continue' })));
@@ -245,30 +245,20 @@ function Vitals({ chart, onAdd, onEdit }: { chart: ChartView; memberId: string; 
 }
 
 // ----- Hospital and ED stays -----
-function Stays({ chart, onAdd, onEdit, onChanged }: { chart: ChartView; onAdd: () => void; onEdit: (r: RecordRow) => void; onChanged: () => void }) {
+function Stays({ chart, onAdd }: { chart: ChartView; onAdd: () => void }) {
   const { can } = useMeta();
-  const { message } = App.useApp();
   const navigate = useNavigate();
-  const [follow, setFollow] = useState<RecordRow | null>(null);
-  const [how, setHow] = useState('phone');
-  const done = async () => { if (!follow) return; try { await cPost(`/transitions/${follow.id}/follow-up`, { doneOn: agencyToday(), how }); setFollow(null); onChanged(); } catch (e) { void message.error(errorText(e)); } };
   return (
     <>
       <SectionHead title="Hospital, ED, and facility stays" extra={<Space><Button onClick={() => navigate('/clinical/hospital-follow-ups')}>All follow-ups</Button>{can('transition_event.create') && <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>Add stay</Button>}</Space>} />
-      <DataTable opens={{ run: onEdit }} size="small" rowKey="id" dataSource={chart.transitions} pagination={false} scroll={{ x: 820 }} locale={{ emptyText: 'No stays' }}
+      <DataTable opens={{ to: (r: RecordRow) => `/clinical/hospital-follow-ups/${r.id}` }} size="small" rowKey="id" dataSource={chart.transitions} pagination={false} scroll={{ x: 820 }} locale={{ emptyText: 'No stays' }}
         columns={[
-          { title: 'Type', key: 't', render: (_, r: RecordRow) => <Space size={4} wrap><Button type="link" className="cl-link-button" onClick={() => onEdit(r)}><PickTag list="transition_type" value={r.type} /></Button>{Boolean(r.readmission) && <Tag color="red">Readmission</Tag>}</Space> },
+          { title: 'Type', key: 't', render: (_, r: RecordRow) => <Space size={4} wrap><strong><PickTag list="transition_type" value={r.type} /></strong>{Boolean(r.readmission) && <Tag color="red">Readmission</Tag>}</Space> },
           { title: 'Facility', dataIndex: 'facility' },
           { title: 'Admit date', key: 'a', render: (_, r: RecordRow) => formatDate(r.admit_date) },
           { title: 'Discharge date', key: 'd', render: (_, r: RecordRow) => formatDate(r.discharge_date) },
           { title: 'Follow-up', key: 'f', render: (_, r: RecordRow) => (r.follow_up_done_on ? <Tag color="green">Done {formatDate(r.follow_up_done_on)}</Tag> : r.follow_up_due ? <Tag color={String(r.follow_up_due) < agencyToday() ? 'red' : 'gold'}>Due {formatDate(r.follow_up_due)}</Tag> : null) },
-          { title: '', key: 'x', render: (_, r: RecordRow) => (!r.follow_up_done_on && r.discharge_date && can('transition_event.edit') ? <Button size="small" onClick={() => setFollow(r)}>Record follow-up</Button> : null) },
         ]} />
-      <Modal open={Boolean(follow)} title="Record follow-up" okText="Save" onOk={() => void done()} onCancel={() => setFollow(null)} destroyOnHidden>
-        <Radio.Group value={how} onChange={(e) => setHow(e.target.value)} className="cl-stack-radio">
-          <Radio value="phone">Phone</Radio><Radio value="in_person">In person</Radio><Radio value="video">Video</Radio>
-        </Radio.Group>
-      </Modal>
     </>
   );
 }

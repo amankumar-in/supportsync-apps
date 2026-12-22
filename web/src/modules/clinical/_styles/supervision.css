@@ -38,6 +38,9 @@
 .cls-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .cls-row-click { cursor: pointer; }
 .cls-row-on > td { background: var(--ant-color-primary-bg) !important; }
+.cls-facts { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.cls-plain { margin: 0; padding-left: 18px; }
+.cls-struck { text-decoration: line-through; }
 .cls-due { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .cls-tight.ant-form-item { margin-bottom: 0; }
 .cls-person { width: 260px; max-width: 100%; }

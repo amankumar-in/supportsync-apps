@@ -10,6 +10,8 @@ import { createRecord, getRecord, listRecords, onRecordEvent, updateRecord } fro
 import { closeTask, createTask, logEvent, settingsOf, signerOf, sysUpdate, todayOf, visibleTo } from './common.js';
 import { icd10Release, icd10Seed, parseIcd10OrderFile } from './icd10-seed.js';
 import './transitions.js';
+import { clocksOf, eventDay, qualifies } from './tcs.js';
+import type { Clock } from './tcs-rules.js';
 import { ageOn, bmiCategory, consentStatus, toDay, transitionFollowUp, type ConsentFacts } from './rules.js';
 
 type Row = Record<string, unknown>;
@@ -178,48 +180,20 @@ export async function completeReconciliation(ctx: Ctx, id: string, input: { item
   if (rec.transition_event_id) {
     await sysUpdate(ctx, 'transition_event', String(rec.transition_event_id), { medication_reconciliation_id: id });
     await closeTask(ctx, `transition:${rec.transition_event_id}:med_rec`);
+    // Reviewed by clinical staff, it is also the licensed reconciliation after the discharge. Other staff only record it.
+    const transition = await getRecord(ctx, 'transition_event', String(rec.transition_event_id), { system: true });
+    if (!transition.licensed_med_review_on && eventDay(transition) && (await query<{ c: string | null }>(`select staff_classification as c from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, ctx.user.id]))[0]?.c === 'clinical') await sysUpdate(ctx, 'transition_event', transition.id, { licensed_med_review_on: today, licensed_med_review_by: `${signer.name}${signer.credentials ? `, ${signer.credentials}` : ''}` });
   }
   return { reconciliation: saved, needsPrescriber: clarify.length };
 }
 
 // ----- Transitions -----
 const STAYS = ['ed_visit', 'hospital_admission', 'psychiatric_admission', 'snf', 'residential_treatment'];
-/** The day the follow-up counts from: the discharge for a stay, the day it happened for any other transition. */
-const eventDay = (t: Record<string, unknown>): string | null => toDay(t.discharge_date) ?? (STAYS.includes(String(t.type)) ? null : toDay(t.admit_date));
-/** Follow-up tasks after a discharge are created whichever screen or import recorded the event. */
-onRecordEvent(async (event) => {
-  if (event.object !== 'transition_event' || event.type === 'deleted') return;
-  const record = event.record; const ctx = event.ctx;
-  const discharge = toDay(record.discharge_date);
-  const newlyDischarged = discharge && (event.type === 'created' || 'discharge_date' in event.changes);
-  if (!newlyDischarged) return;
-  const owner = (record.owner_user_id as string | null) ?? ctx.user.id;
-  const base = { member_id: String(record.member_id), episode_id: (record.episode_id as string | null) ?? null, assignee_id: owner, source: 'Transition of care' };
-  if (!record.follow_up_done_on) {
-    await createTask(ctx, { ...base, subject: 'Follow up with the member after discharge', due_date: toDay(record.follow_up_due) ?? discharge, priority: 'high', type: 'follow_up', description: `Event ${record.number}. Contact the member, review the discharge instructions and confirm the next appointment.`, source_key: `transition:${record.id}:follow_up` });
-  }
-  if (!record.medication_reconciliation_id && ['hospital_admission', 'psychiatric_admission', 'snf', 'ed_visit', 'residential_treatment'].includes(String(record.type))) {
-    await createTask(ctx, { ...base, subject: 'Review the member’s medications after discharge', due_date: toDay(record.follow_up_due) ?? discharge, priority: 'high', type: 'to_do', description: `Event ${record.number}. Compare the discharge medication list with what the member is taking.`, source_key: `transition:${record.id}:med_rec` });
-  }
-});
-
 export async function acknowledgeTransition(ctx: Ctx, id: string) {
   assertCan(ctx, 'transition_event.edit');
   const event = await getRecord(ctx, 'transition_event', id);
   if (event.acknowledged_at) return { event };
   return { event: await sysUpdate(ctx, 'transition_event', id, { acknowledged_at: now().toISOString(), acknowledged_by: ctx.user.id }) };
-}
-
-export async function recordTransitionFollowUp(ctx: Ctx, id: string, input: { doneOn?: string; how?: string | null; noteId?: string | null; pcpVisitOn?: string | null }) {
-  assertCan(ctx, 'transition_event.edit');
-  const event = await getRecord(ctx, 'transition_event', id);
-  if (!eventDay(event)) throw badRequest('Enter the discharge date first.');
-  const doneOn = input.doneOn ?? todayOf(ctx);
-  if (doneOn > todayOf(ctx)) throw badRequest('The follow-up date cannot be in the future.');
-  const saved = await updateRecord(ctx, 'transition_event', id, { follow_up_done_on: doneOn, follow_up_how: input.how ?? null, follow_up_note_id: input.noteId ?? null, ...(input.pcpVisitOn ? { pcp_visit_on: input.pcpVisitOn } : {}) });
-  await closeTask(ctx, `transition:${id}:follow_up`);
-  const settings = settingsOf(ctx);
-  return { event: saved, follow_up: transitionFollowUp({ discharge_date: eventDay(saved), follow_up_done_on: toDay(saved.follow_up_done_on) }, todayOf(ctx), settings.transitionFollowUpDays) };
 }
 
 export async function transitionWorklist(ctx: Ctx, options: { mine?: boolean; days?: number } = {}) {
@@ -230,15 +204,15 @@ export async function transitionWorklist(ctx: Ctx, options: { mine?: boolean; da
   const mine = options.mine ? `and (t.owner_user_id = $${params.push(ctx.user.id)} or t.backup_user_id = $${params.length})` : '';
   const rows = await query<Row>(
     `select t.id, t.number, t.type, t.facility, t.admit_date, t.discharge_date, t.follow_up_due, t.follow_up_done_on, t.acknowledged_at, t.readmission, t.owner_user_id, u.name as owner_name,
-            t.medication_reconciliation_id, t.member_id, m.first_name, m.last_name, t.episode_id
+            t.medication_reconciliation_id, t.member_id, m.first_name, m.last_name, t.episode_id, coalesce(t.status, 'open') as status, t.care_path, t.screened_on, t.pcp_visit_on, t.visit_due, t.visit_moved_to_id, t.closed_on, t.licensed_med_review_on
        from o_transition_event t join o_member m on m.id = t.member_id left join "user" u on u.id = t.owner_user_id
-      where t.agency_id = $1 and t.deleted_at is null and (t.follow_up_done_on is null or t.discharge_date is null or t.discharge_date >= ($3::date - $2::int)) ${mine}
+      where t.agency_id = $1 and t.deleted_at is null and (coalesce(t.status, 'open') = 'open' or t.closed_on >= ($3::date - $2::int)) ${mine}
       order by t.discharge_date desc nulls first, t.admit_date desc limit 500`, params);
-  const events = rows.map((r): Row & { follow_up: ReturnType<typeof transitionFollowUp> } => ({ ...r, follow_up: transitionFollowUp({ discharge_date: eventDay(r), follow_up_done_on: toDay(r.follow_up_done_on) }, today, settings.transitionFollowUpDays) }));
-  const count = (status: string) => events.filter((e) => e.follow_up.status === status).length;
+  const events = rows.map((r) => ({ ...r, qualifies: qualifies(r), clocks: r.status === 'closed' ? [] : clocksOf(r, today, settings.transitionFollowUpDays, r.visit_moved_to_id ? 'a later transition' : null), follow_up: transitionFollowUp({ discharge_date: eventDay(r), follow_up_done_on: toDay(r.follow_up_done_on) }, today, settings.transitionFollowUpDays) }) as Row & { qualifies: boolean; clocks: Clock[]; follow_up: ReturnType<typeof transitionFollowUp> });
+  const open = events.filter((e) => e.status !== 'closed'); const late = (e: (typeof events)[number]) => e.clocks.some((c) => c.state === 'late' && c.key !== 'support');
   return {
     followUpDays: settings.transitionFollowUpDays, events,
-    counts: { stillAdmitted: count('not_discharged'), due: count('due'), overdue: count('overdue'), doneInTime: count('done_in_time'), doneLate: count('done_late'), notAcknowledged: events.filter((e) => !e.acknowledged_at).length },
+    counts: { open: open.length, stillAdmitted: open.filter((e) => !eventDay(e)).length, toScreen: open.filter((e) => e.qualifies && !e.screened_on).length, overdue: open.filter(late).length, notAcknowledged: open.filter((e) => !e.acknowledged_at).length },
   };
 }
 

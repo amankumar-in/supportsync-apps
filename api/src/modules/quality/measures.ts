@@ -38,7 +38,7 @@ export async function load(ctx: Ctx, from: string, to: string): Promise<Data> {
     query<Row>(`select member_id, topic, status, coalesce(happened_on, agency_day(agency_id, updated_at))::text as day from o_health_history where ${base} and kind = 'social' and topic in ('tobacco_use', 'vaping')${hide}`, a.slice(0, 1)),
     query<Row>(`select member_id, performed_on::text as day from o_medication_reconciliation where ${base} and performed_on between $2::date and $3::date`, a),
     query<Row>(`select member_id, service, sent_on::text as day from o_referral_out where ${base} and sent_on is not null`, a.slice(0, 1)),
-    query<Row>(`select id, member_id, discharge_date::text as day, follow_up_done_on::text as done from o_transition_event where ${base} and discharge_date between $2::date and $3::date`, a),
+    query<Row>(`select id, member_id, discharge_date::text as day, follow_up_done_on::text as done, care_path as path, visit_due::text as visit_due, pcp_visit_on::text as visit, visit_moved_to_id as moved from o_transition_event where ${base} and discharge_date between $2::date and $3::date`, a),
     query<Row>(`select id, member_id, measure, kind, day::text as day, reason, details from quality_entry where agency_id = $1 and voided_at is null`, a.slice(0, 1)),
   ]);
   for (const v of vitals) v.day = dayIn(zone, new Date(v.taken_at));
@@ -137,6 +137,12 @@ export const MEASURES: Measure[] = [
     key: 'discharge_follow_up', name: 'Follow-up after a hospital stay', id: null, version: null, source: null, higher: true, unit: 'stays',
     about: 'Hospital and emergency stays followed up within your agency’s number of days.', denominator: 'Stays that ended in the period and whose follow-up is done or past due.', numerator: 'Follow-up done within the days set in Clinical settings.', exclusions: 'None.', limits: 'Your agency’s own measure, not a federal one.', closes: [],
     lines: (d) => [...d.stays.values()].flat().filter((s) => d.members.has(s.member_id)).flatMap((s): Line[] => { const due = addDays(s.day, d.stayDays); if (!s.done && due >= d.today) return []; const ok = s.done && s.done <= due; return [{ member_id: s.member_id, standing: ok ? 'met' : 'gap', detail: s.done ? `Done ${ok ? 'on time' : 'late'}` : 'Not done', on: s.day }]; }),
+  },
+  {
+    key: 'transition_visit', name: 'Provider visit after discharge', id: null, version: null, source: null, higher: true, unit: 'stays',
+    about: 'Hospital and facility stays followed by a completed provider visit in time.', denominator: 'Stays discharged in the period that a person screened as high or lower risk, once their deadline has passed or the visit is done.', numerator: 'A completed visit within 7 days of a high-risk discharge or 30 days of a lower-risk one.',
+    exclusions: 'The first of two high-risk discharges within 7 days, because its visit counts from the second.', limits: 'State transitional care deadlines (Population Health Management Policy Guide, July 2026, section F). It is not a published rate. Stays nobody screened are left out.', closes: [],
+    lines: (d) => [...d.stays.values()].flat().filter((s) => d.members.has(s.member_id) && ['high', 'lower'].includes(s.path) && s.visit_due && !s.moved).flatMap((s): Line[] => { if (!s.visit && s.visit_due >= d.today) return []; const ok = s.visit && s.visit <= s.visit_due; return [{ member_id: s.member_id, standing: ok ? 'met' : 'gap', detail: s.visit ? `Visit ${ok ? 'on time' : 'late'}` : 'No completed visit', on: s.day }]; }),
   },
 ];
 export const measure = (key: string) => MEASURES.find((m) => m.key === key);

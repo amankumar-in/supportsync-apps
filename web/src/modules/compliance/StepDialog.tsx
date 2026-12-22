@@ -3,13 +3,14 @@
 import { Alert, App, Button, Drawer, Form, Modal, Select, Space } from 'antd';
 import { useState } from 'react';
 import { ApiError } from '../../lib/api';
+import { useMeta } from '../../lib/meta';
 import { FieldInput } from '../../platform/FieldInput';
 import type { Ask } from './types';
 
 export interface Dialog { label: string; asks: Ask[]; warning?: string | null; danger?: boolean; run: (values: Record<string, unknown>) => Promise<void> }
 
 export function StepDialog({ step, onClose }: { step: Dialog; onClose: () => void }) {
-  const { modal } = App.useApp();
+  const { modal } = App.useApp(); const { picklist } = useMeta();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -32,7 +33,7 @@ export function StepDialog({ step, onClose }: { step: Dialog; onClose: () => voi
       {shown.map((a) => (
         <Form.Item key={a.key} name={a.key} label={a.label} extra={a.help} className={(a.rows ?? 0) > 5 ? 'cp-letter' : undefined}
           rules={[{ required: a.required, message: `${a.label} is required.` }]}>
-          {a.options ? <Select options={a.options} /> : <FieldInput field={a} />}
+          {a.options || a.choices ? <Select options={a.options ?? (picklist(a.picklist!)?.options ?? []).filter((o) => a.choices!.includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} /> : <FieldInput field={a} />}
         </Form.Item>
       ))}
     </Form>

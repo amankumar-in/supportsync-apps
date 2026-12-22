@@ -38,7 +38,7 @@ interface Parts { title?: ReactNode; tabs: NonNullable<TabsProps['items']>; side
 interface Base { record: RecordRow; steps: OpenStep[]; can_edit?: boolean }
 export interface Area { path: (id: string) => string; home: string; homeName: string }
 const FOSTER = (object: string): Area & { step: (id: string, key: string) => string } => ({ path: (id) => `/api/foster/case/${object}/${id}`, step: (id, key) => `/api/foster/case/${object}/${id}/${key}`, home: '/foster-care', homeName: 'foster care' });
-export function CaseFrame<D extends Base = Detail>({ object, back, area, children }: { object: Kind | (string & {}); back: string; area?: Area; children: (d: D) => Parts }) {
+export function CaseFrame<D extends Base = Detail>({ object, back, area, children }: { object: Kind | (string & {}); back: string; area?: Area; children: (d: D, step: (key: string) => ReactNode) => Parts }) {
   const { id } = useParams(); const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp(); const [params, setParams] = useSearchParams();
   const { object: getObject, option } = useMeta(); const def = getObject(object);
   const [dialog, setDialog] = useState<Dialog | null>(null); const [editing, setEditing] = useState(false);
@@ -54,7 +54,10 @@ export function CaseFrame<D extends Base = Detail>({ object, back, area, childre
     if (done.detail) client.setQueryData(key, done.detail);
     void message.success(`${step.label}: saved`); if (done.go) navigate(done.go);
   } });
-  const main = d.steps.find((s) => s.primary && !s.danger); const others = d.steps.filter((s) => s !== main); const parts = children(d);
+  const main = d.steps.find((s) => s.primary && !s.danger); const others = d.steps.filter((s) => s !== main); 
+  /** A step's own button, for the part of the page it belongs to. Nothing when the step is not open. */
+  const button = (k: string) => { const s = d.steps.find((x) => x.key === k); return s && s !== main ? <Button size="small" onClick={() => start(s)}>{s.label}</Button> : null; };
+  const parts = children(d, button);
   const status = def.fields.find((f) => f.key === 'status'); const closed = Boolean(option(status?.picklist, r.status)?.closed);
   const lines = [...((r.steps as StepLine[] | null) ?? [])].reverse();
   const menu: MenuProps['items'] = [...(d.can_edit && !closed && !parts.noEdit ? [{ key: 'edit', icon: <EditOutlined />, label: 'Edit', onClick: () => setEditing(true) }] : []), ...(parts.actions ?? []), ...others.map((s) => ({ key: s.key, label: s.label, danger: s.danger, onClick: () => start(s) }))];

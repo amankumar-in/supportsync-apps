@@ -136,7 +136,10 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Step pages**: an item worked through fixed steps (compliance) lists its steps on the server (`compliance/flow.ts`: who may
   take it, what it asks, what it changes) and shows them on one page (`CasePage`, `StepDialog`). Reuse this before writing another. Another area passes its own
   settings to the same `takeStep` and `listSteps` (`modules/foster/homes.ts`, `modules/meds/med-orders.ts`), and its page is
-  `modules/foster/CaseFrame.tsx`, told its area (`area={{ path, home, homeName }}`).
+  `modules/foster/CaseFrame.tsx`, told its area (`area={{ path, home, homeName }}`). Its children get `step(key)`, a step's own button for the
+  section it belongs to. An answer that allows only some values of a list sets `choices`.
+- **Care after a stay**: transitions and pregnancies are worked in `modules/clinical/tcs.ts`, their state deadlines are in `tcs-rules.ts`. A deadline is
+  met only by what the contact log proves (a live conversation, a completed visit); nothing else writes those dates.
 - **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
 - **Money**: a signed, billable note makes the charge; the charge makes the claim. A Medi-Cal member is never billed.
