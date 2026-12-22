@@ -330,7 +330,7 @@ export async function unsignedWorklist(ctx: Ctx, options: { scope?: 'mine' | 'te
   let who = '';
   if (scope === 'mine') who = `and n.author_id = $${params.push(ctx.user.id)}`;
   else if (options.userId) who = `and n.author_id = $${params.push(options.userId)}`;
-  else if (scope === 'team') who = `and n.author_id in (select user_id from membership where agency_id = $1 and (supervisor_user_id = $${params.push(ctx.user.id)}${ctx.membership.team_id ? ` or team_id = $${params.push(ctx.membership.team_id)}` : ''}))`;
+  else if (scope === 'team') who = `and n.author_id in (select user_id from staff_account where agency_id = $1 and (supervisor_user_id = $${params.push(ctx.user.id)}${ctx.membership.team_id ? ` or team_id = $${params.push(ctx.membership.team_id)}` : ''}))`;
   const sensitive = ctx.can('phi.sensitive') ? '' : 'and coalesce(n.sensitive, false) = false';
   const rows = await query<Record<string, unknown>>(
     `select n.id, n.number, n.type, n.status, n.service_date, n.start_time, n.member_id, m.first_name, m.last_name, n.author_id, u.name as author_name, n.entered_at, n.late_entry, n.sign_due_at,

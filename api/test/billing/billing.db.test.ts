@@ -110,8 +110,8 @@ describe.skipIf(!url)('billing with a database', () => {
     const billerId = await person('Blake Biller', 'billing_specialist');
     clinicianId = await person('Riley Clinician', 'clinician');
     chwId = await person('Casey Caremanager', 'care_manager');
-    await db.query(`update membership set npi = '1245319599', preferences = '{"staff_classification":"clinical","taxonomy":"101YM0800X"}' where agency_id = $1 and user_id = $2`, [agency.id, clinicianId]);
-    await db.query(`update membership set preferences = '{"staff_classification":"non_clinical"}' where agency_id = $1 and user_id = $2`, [agency.id, chwId]);
+    await db.query(`update o_staff_profile set npi = '1245319599', staff_classification = 'clinical', taxonomy_code = '101YM0800X' where agency_id = $1 and user_id = $2`, [agency.id, clinicianId]);
+    await db.query(`update o_staff_profile set staff_classification = 'non_clinical' where agency_id = $1 and user_id = $2`, [agency.id, chwId]);
     await db.query(`update agency set settings = settings || $2::jsonb where id = $1`, [agency.id, JSON.stringify({ billing: { edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'P' } } })]);
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
     const base = { agency: row!, membership: { id: '', role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Agency Admin', record_access: 'all' as const }, permissions: new Set<string>(), can: () => true, ip: 'test', userAgent: 'test' };
@@ -240,9 +240,9 @@ describe.skipIf(!url)('billing with a database', () => {
     const { line } = await signedNote(m.member.id, { author_id: ctx.user.id, signed_by: ctx.user.id, service_date: '2026-11-07' });
     expect(line).toMatchObject({ service_code: null, status: 'held', staff_classification: null });
     expect(findings(line!)).toEqual(expect.arrayContaining(['no_code', 'missing_staff_classification']));
-    await sql(`update membership set preferences = preferences || '{"staff_classification":"clinical"}' where agency_id = $1 and user_id = $2`, [ctx.agency.id, ctx.user.id]);
+    await sql(`update o_staff_profile set staff_classification = 'clinical' where agency_id = $1 and user_id = $2`, [ctx.agency.id, ctx.user.id]);
     expect(await lines.recheckLine(ctx, line!.id)).toMatchObject({ service_code: 'G9008', modifier_1: 'U1', staff_classification: 'clinical' });
-    await sql(`update membership set preferences = preferences - 'staff_classification' where agency_id = $1 and user_id = $2`, [ctx.agency.id, ctx.user.id]);
+    await sql(`update o_staff_profile set staff_classification = null where agency_id = $1 and user_id = $2`, [ctx.agency.id, ctx.user.id]);
   });
 
   it('holds a charge while the member has an unmet share of cost, until a person records that it was met', async () => {

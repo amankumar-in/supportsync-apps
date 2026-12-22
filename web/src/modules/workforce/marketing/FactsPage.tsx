@@ -88,10 +88,10 @@ export function FactsPage() {
           <Table<RecordRow> className="wf-mkt-table" size="middle" rowKey="id" dataSource={data.records} columns={columns} showHeader={!phone} scroll={phone ? undefined : { x: 900 }}
             onChange={(p, _f, s) => { const one = Array.isArray(s) ? s[0] : s; if (one?.order && one.field) setSort({ field: String(one.field), dir: one.order === 'ascend' ? 'asc' : 'desc' }); else setSort({ field: 'expires_on', dir: 'asc' }); setPage(p.current ?? 1); }}
             pagination={{ current: page, pageSize: PAGE_SIZE, total: data.total, showSizeChanger: false, hideOnSinglePage: true, showTotal: (t) => count(t, 'fact') }}
-            locale={{ emptyText: <NothingHere text={q || status || expiry ? 'No facts match' : 'No approved public facts'} /> }} />
+            locale={{ emptyText: <NothingHere text={q || status || expiry ? 'No facts' : 'No facts'} /> }} />
         )}
       </Loaded>
-      <FieldsModal object="marketing_fact" fields={FACT_FIELDS} open={adding || Boolean(editing)} onClose={() => { setAdding(false); setEditing(null); }} record={editing} title={editing ? 'Edit approved public fact' : 'Add approved public fact'}
+      <FieldsModal object="marketing_fact" fields={FACT_FIELDS} open={adding || Boolean(editing)} onClose={() => { setAdding(false); setEditing(null); }} record={editing} title={editing ? 'Edit fact' : 'Add fact'}
         wide={['statement', 'notes']} onSaved={refresh} />
     </MarketingFrame>
   );

@@ -147,14 +147,14 @@ export function checkPost(post: PostLike, context: CheckContext, previous: Findi
   const add = (f: Omit<Finding, 'resolved'>) => { if (!findings.some((x) => x.key === f.key)) findings.push(f); };
 
   const ids = scanIdentifiers(text);
-  if (ids.length) add({ key: 'identifier', rule: 'identifier', class: 'block', title: 'May contain information that identifies a person', detail: `Found: ${[...new Set(ids.map((h) => h.kind))].join(', ')}. Remove it. Marketing text never carries anything that identifies a person the agency serves.`, excerpt: ids[0]!.excerpt });
+  if (ids.length) add({ key: 'identifier', rule: 'identifier', class: 'block', title: 'May contain information that identifies a person', detail: `Found: ${[...new Set(ids.map((h) => h.kind))].join(', ')}. Remove it. Marketing text can’t identify a person the agency serves.`, excerpt: ids[0]!.excerpt });
 
   if (post.is_client_story) {
     const problem = consentProblem(context.consent, post.channels, context.today);
-    if (problem) add({ key: 'story_consent', rule: 'story_consent', class: 'block', title: 'Client story without a usable authorization', detail: `${problem} A client story is never published without a signed authorization on file that covers where it will appear.` });
+    if (problem) add({ key: 'story_consent', rule: 'story_consent', class: 'block', title: 'Client story without a usable authorization', detail: `${problem} A client story needs a signed authorization that covers where it appears.` });
   } else if (post.shows_real_person) {
     const problem = consentProblem(context.consent, post.channels, context.today);
-    if (problem) add({ key: 'person_consent', rule: 'person_consent', class: 'block', title: 'Shows a real person without a usable consent', detail: `${problem} A photo or description of a real person needs a recorded consent before the post can be approved.` });
+    if (problem) add({ key: 'person_consent', rule: 'person_consent', class: 'block', title: 'Shows a real person without a usable consent', detail: `${problem} A real person shown or described needs a recorded consent before approval.` });
   }
   if (post.uses_partner_logo && !post.logo_permission_on_file) add({ key: 'partner_logo', rule: 'partner_logo', class: 'block', title: 'Uses a plan or county logo without permission on file', detail: 'Record the written permission for the logo, or remove it.' });
 
@@ -173,7 +173,7 @@ export function checkPost(post: PostLike, context: CheckContext, previous: Findi
   const factText = usable.map((f) => f.statement.replace(/[\s,]/g, '')).join('\n');
   const unmatched = claimNumbers(`${post.title ?? ''}\n${post.body ?? ''}`).filter((n) => !factText.includes(n));
   if (unmatched.length) add({ key: 'numbers', rule: 'numbers', class: 'advise', title: 'Numbers that match no approved public fact', detail: `Check ${unmatched.slice(0, 6).join(', ')} against the agency’s approved public facts before this is posted.` });
-  if (post.image_name && !post.image_alt?.trim()) add({ key: 'alt_text', rule: 'alt_text', class: 'advise', title: 'Image has no description', detail: 'Add a short description of the image for people who use a screen reader.' });
+  if (post.image_name && !post.image_alt?.trim()) add({ key: 'alt_text', rule: 'alt_text', class: 'advise', title: 'Image has no alt text', detail: 'Add alt text for the image.' });
 
   return findings.map((f) => {
     const before = previous.find((p) => p.key === f.key && p.class === f.class && (p.excerpt ?? null) === (f.excerpt ?? null));
@@ -223,17 +223,17 @@ export interface ApprovalInput {
 /** Every reason a post cannot be approved by this person now. An empty list means it can. */
 export function approvalProblems(input: ApprovalInput): string[] {
   const problems: string[] = [];
-  if (!input.approverMayApprove) problems.push('Your role does not allow you to approve posts.');
-  if (!input.body.trim()) problems.push('The post has no text.');
-  if (!input.channels.length) problems.push('Choose where the post will appear.');
-  if (!['pending_approval', 'approved'].includes(input.status)) problems.push(input.status === 'counsel_review' ? 'This post is waiting for a counsel decision.' : 'This post has not been sent for approval.');
+  if (!input.approverMayApprove) problems.push('You don’t have permission to approve posts.');
+  if (!input.body.trim()) problems.push('Post text is required.');
+  if (!input.channels.length) problems.push('Channels is required.');
+  if (!['pending_approval', 'approved'].includes(input.status)) problems.push(input.status === 'counsel_review' ? 'This post is pending a counsel decision.' : 'This post has not been submitted for approval.');
   if (!input.checkedHash || input.checkedHash !== input.currentHash) problems.push('The post changed since it was last checked. Run the check again.');
   const blocks = openBlocks(input.findings);
   if (blocks.length) problems.push(`${blocks.length} finding${blocks.length === 1 ? '' : 's'} must be fixed first: ${blocks.map((b) => b.title).join('; ')}.`);
   const counsel = openCounsel(input.findings);
   if (counsel.length) problems.push(`${counsel.length} finding${counsel.length === 1 ? ' needs' : 's need'} a recorded counsel decision.`);
   if (input.consentNeeded && input.consentProblem) problems.push(input.consentProblem);
-  if (input.secondPersonApproval && input.draftedBy && input.draftedBy === input.approverId) problems.push('A second person must approve this post. The person who wrote it cannot approve it.');
+  if (input.secondPersonApproval && input.draftedBy && input.draftedBy === input.approverId) problems.push('Another staff member must approve this post. The author can’t approve it.');
   return problems;
 }
 

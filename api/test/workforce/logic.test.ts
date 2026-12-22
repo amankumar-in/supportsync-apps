@@ -51,7 +51,7 @@ describe('credential gate', () => {
     const result = evaluateCredentialGate(creds, {}, 'schedule', today);
     expect(result.allowed).toBe(true);
     expect(result.warnings.map((w) => w.credentialId)).toEqual(['c1']);
-    expect(result.message).toContain('LCSW license expired on 2026-12-01');
+    expect(result.message).toContain('LCSW license expired on Dec 1, 2026');
   });
   it('blocks only the action the agency chose for that credential type', () => {
     expect(evaluateCredentialGate(creds, { professional_license: 'block_sign' }, 'schedule', today).allowed).toBe(true);

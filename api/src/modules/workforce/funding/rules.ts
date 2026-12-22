@@ -21,10 +21,10 @@ export const shouldStartClosing = (status: string, periodEnd: string | null | un
 
 /** New services are tagged to a grant only while it is active and the service date is inside the grant period. */
 export function acceptsAllocation(grant: { status: string; period_start?: string | null; period_end?: string | null }, serviceDate: string | null | undefined): { ok: true } | { ok: false; reason: string } {
-  if (grant.status !== 'active') return { ok: false, reason: grant.status === 'draft' ? 'This grant is still a draft. Activate it before linking services.' : 'This grant no longer takes new services.' };
+  if (grant.status !== 'active') return { ok: false, reason: grant.status === 'draft' ? 'This grant is a draft. Activate it before linking services.' : 'This grant can’t take new services.' };
   const day = serviceDate?.slice(0, 10);
-  if (day && grant.period_start && day < grant.period_start.slice(0, 10)) return { ok: false, reason: 'The service date is before the grant period starts.' };
-  if (day && grant.period_end && day > grant.period_end.slice(0, 10)) return { ok: false, reason: 'The service date is after the grant period ends.' };
+  if (day && grant.period_start && day < grant.period_start.slice(0, 10)) return { ok: false, reason: 'The date of service is before the grant period starts.' };
+  if (day && grant.period_end && day > grant.period_end.slice(0, 10)) return { ok: false, reason: 'The date of service is after the grant period ends.' };
   return { ok: true };
 }
 
@@ -33,8 +33,8 @@ export interface CloseOutInput { deliverables: Array<{ status: string; waived_re
 export function closeOutProblems(input: CloseOutInput): string[] {
   const problems: string[] = [];
   const open = input.deliverables.filter((d) => d.status !== 'completed' && !(d.status === 'waived' && d.waived_reason?.trim())).length;
-  if (open) problems.push(`${open} deliverable${open === 1 ? ' is' : 's are'} not complete or waived with a reason.`);
-  if (input.openReviewFlags) problems.push(`${input.openReviewFlags} possible duplicate funding flag${input.openReviewFlags === 1 ? ' is' : 's are'} waiting for review.`);
+  if (open) problems.push(`${open} open deliverable${open === 1 ? '' : 's'}. Complete or waive ${open === 1 ? 'it' : 'each one'}.`);
+  if (input.openReviewFlags) problems.push(`${input.openReviewFlags} duplicate funding flag${input.openReviewFlags === 1 ? '' : 's'} pending review.`);
   return problems;
 }
 
@@ -122,7 +122,7 @@ export function readExpenseCsv(text: string, lines: Array<{ id: string; code?: s
     const date = usDate(cells[iDate] ?? '');
     const amount = Number((cells[iAmount] ?? '').replace(/[$,\s]/g, ''));
     const budget_line_id = byCode.get(code.toLowerCase()) ?? null;
-    const problem = !code ? 'No budget line code.' : !budget_line_id ? `No budget line has the code "${code}".` : !date ? 'The date is not a date (use MM/DD/YYYY).' : !Number.isFinite(amount) || (cells[iAmount] ?? '').trim() === '' ? 'The amount is not a number.' : null;
+    const problem = !code ? 'No budget line code.' : !budget_line_id ? `No budget line has the code "${code}".` : !date ? 'Date must be MM/DD/YYYY.' : !Number.isFinite(amount) || (cells[iAmount] ?? '').trim() === '' ? 'Amount must be a number.' : null;
     return { row: index + 2, code, date: date ?? (cells[iDate] ?? '').trim(), amount: Number.isFinite(amount) ? amount : 0, description: iDesc >= 0 ? (cells[iDesc] ?? '').trim() : '', period: iPeriod >= 0 ? (cells[iPeriod] ?? '').trim() : '', budget_line_id, problem };
   });
   return { rows, problem: null };
@@ -130,7 +130,7 @@ export function readExpenseCsv(text: string, lines: Array<{ id: string; code?: s
 
 // ----- Possible duplicate funding -----
 
-export const DUPLICATE_FUNDING_MESSAGE = 'Possible duplicate funding. Please review.';
+export const DUPLICATE_FUNDING_MESSAGE = 'Possible duplicate funding';
 export const FLAG_RESOLUTIONS = ['allowed_by_terms', 'remove_from_grant', 'not_same_service', 'escalate'] as const;
 export type FlagResolution = (typeof FLAG_RESOLUTIONS)[number];
 export type FlagLevel = 'none' | 'watch' | 'review';
@@ -162,18 +162,18 @@ const claimIsVoid = (claim: NonNullable<DuplicateFundingInput['claim']>) => Bool
 export function duplicateFundingDecision(input: DuplicateFundingInput): { level: FlagLevel; reason: string } {
   if (input.allocationRemoved) return { level: 'none', reason: 'The service is no longer linked to the grant.' };
   if (input.serviceVoided) return { level: 'none', reason: 'The service was voided.' };
-  if (input.allocationKind === 'counts_toward' && input.grantAllowsPayerOverlap) return { level: 'none', reason: 'The grant terms on file allow services paid by a health plan to count toward totals.' };
+  if (input.allocationKind === 'counts_toward' && input.grantAllowsPayerOverlap) return { level: 'none', reason: 'The grant terms allow payer overlap.' };
   const billed = input.claim && !claimIsVoid(input.claim);
-  if (billed) return { level: 'review', reason: 'This service is on a claim or invoice to a payer and is also linked to this grant.' };
-  if (input.hasPayer) return { level: 'watch', reason: 'This service names a payer and is linked to this grant. No claim exists yet.' };
+  if (billed) return { level: 'review', reason: 'This service is on a payer claim and linked to this grant.' };
+  if (input.hasPayer) return { level: 'watch', reason: 'This service has a payer and is linked to this grant. No claim yet.' };
   return { level: 'none', reason: 'No payer or claim on this service.' };
 }
 
 /** What resolving a flag needs, by resolution. Returns the plain reason it cannot be saved, or null. */
 export function resolutionProblem(input: { resolution: string; note?: string | null; clause?: string | null }): string | null {
-  if (!(FLAG_RESOLUTIONS as readonly string[]).includes(input.resolution)) return 'Choose one of the four resolutions.';
-  if (!input.note?.trim()) return 'Write the reason for this decision.';
-  if (input.resolution === 'allowed_by_terms' && !input.clause?.trim()) return 'Name the clause of the grant terms that allows this.';
+  if (!(FLAG_RESOLUTIONS as readonly string[]).includes(input.resolution)) return 'Resolution is required.';
+  if (!input.note?.trim()) return 'Reason is required.';
+  if (input.resolution === 'allowed_by_terms' && !input.clause?.trim()) return 'Grant clause is required.';
   return null;
 }
 

@@ -5,6 +5,8 @@
 export const DEFAULT_LEAD_DAYS = [90, 60, 30];
 
 const toMs = (day: string) => Date.parse(`${day.slice(0, 10)}T00:00:00Z`);
+/** A date as staff read it (Dec 12, 2026), for messages. The day itself, with no time zone shift. */
+export const readableDay = (day: string) => new Date(`${day.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
 export const daysBetween = (from: string, to: string) => Math.round((toMs(to) - toMs(from)) / 86_400_000);
 export function addDays(day: string, days: number): string {
   const d = new Date(toMs(day));
@@ -42,7 +44,7 @@ export interface ExpiryResult { status: ExpiryStatus; daysLeft: number | null; l
  * an item is "due in N days" once it is inside that window. An item expires the day after its expiry date.
  */
 export function expiryStatus(expiry: string | null | undefined, today: string, leadDays: number[] = DEFAULT_LEAD_DAYS): ExpiryResult {
-  if (!expiry) return { status: 'no_expiry', daysLeft: null, label: 'No expiry date' };
+  if (!expiry) return { status: 'no_expiry', daysLeft: null, label: 'No expiration date' };
   const daysLeft = daysBetween(today, expiry);
   if (daysLeft < 0) return { status: 'expired', daysLeft, label: `Expired ${-daysLeft} day${daysLeft === -1 ? '' : 's'} ago` };
   const [long, mid, short] = normalizeLeadDays(leadDays);
@@ -106,8 +108,8 @@ export function evaluateCredentialGate(creds: CredentialLike[], rules: Record<st
   }
   const verb = action === 'schedule' ? 'be scheduled' : 'sign';
   const message = blocks.length
-    ? `This person cannot ${verb} on this date: ${blocks.map((b) => `${b.name} expired on ${b.expiredOn}`).join('; ')}.`
-    : warnings.length ? `Check before continuing: ${warnings.map((b) => `${b.name} expired on ${b.expiredOn}`).join('; ')}.` : null;
+    ? `This person cannot ${verb} on this date: ${blocks.map((b) => `${b.name} expired on ${readableDay(b.expiredOn)}`).join('; ')}.`
+    : warnings.length ? `Check before continuing: ${warnings.map((b) => `${b.name} expired on ${readableDay(b.expiredOn)}`).join('; ')}.` : null;
   return { allowed: blocks.length === 0, blocks, warnings, message };
 }
 
@@ -158,7 +160,7 @@ export type MatrixStatus = 'complete' | 'due' | 'overdue' | 'pending_verificatio
 export interface MatrixCell { status: MatrixStatus; label: string; dueDate: string | null; completedOn: string | null; expiresOn: string | null }
 
 export const MATRIX_LABELS: Record<MatrixStatus, string> = {
-  complete: 'Complete', due: 'Due', overdue: 'Overdue', pending_verification: 'Waiting for verification', to_confirm: 'To confirm', recommended: 'Recommended', not_required: 'Not required',
+  complete: 'Complete', due: 'Due', overdue: 'Overdue', pending_verification: 'Pending verification', to_confirm: 'To confirm', recommended: 'Recommended', not_required: 'Not required',
 };
 
 /** The latest completion that still counts today (passed, not rejected, not expired). */

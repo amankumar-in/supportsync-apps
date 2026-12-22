@@ -65,6 +65,6 @@ export async function trainingGate(agencyId: string, userId: string, programId?:
   const result = evaluateTrainingGate(requirements, completions.map(toCompletion), scope, todayIn(settings.timezone), settings.pendingCertificateGraceDays, programId);
   const ids = [...new Set(result.missing.map((m) => m.courseId))];
   const courses = ids.length ? await query<{ id: string; title: string; link: string | null }>(`select id, title, link from o_training_course where agency_id = $1 and id = any($2::uuid[])`, [agencyId, ids]) : [];
-  const missingCourses = result.missing.map((m) => { const c = courses.find((x) => x.id === m.courseId); return { courseId: m.courseId, title: c?.title ?? 'Training', link: c?.link ?? null, reason: m.reason === 'pending_verification' ? 'The certificate is still waiting for verification' : 'Not completed' }; });
+  const missingCourses = result.missing.map((m) => { const c = courses.find((x) => x.id === m.courseId); return { courseId: m.courseId, title: c?.title ?? 'Training', link: c?.link ?? null, reason: m.reason === 'pending_verification' ? 'Certificate pending verification' : 'Not completed' }; });
   return { ...result, enforced: settings.trainingGateOn, missingCourses, message: result.allowed ? null : `Training to finish first: ${missingCourses.map((c) => c.title).join('; ')}.` };
 }

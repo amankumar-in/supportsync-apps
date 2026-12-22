@@ -66,8 +66,8 @@ describe.skipIf(!url)('workforce: people', () => {
     let board = await people.credentialDashboard(admin);
     expect(board.all.find((c) => c.id === cred.id)).toMatchObject({ person: 'Cara Manager', essential: true });
     expect(board.counts.total).toBe(1);
-    expect((await error(() => people.verifyCredential(cara, String(cred.id), { verified: true, source: 'Board lookup' }))).message).toMatch(/credentialing permission|Someone else/);
-    expect((await error(() => people.verifyCredential(admin, String(cred.id), { verified: true, source: ' ' }))).message).toMatch(/where you checked/);
+    expect((await error(() => people.verifyCredential(cara, String(cred.id), { verified: true, source: 'Board lookup' }))).message).toMatch(/credentialing permission|Another staff member/);
+    expect((await error(() => people.verifyCredential(admin, String(cred.id), { verified: true, source: ' ' }))).message).toMatch(/Verification source/);
     await people.verifyCredential(admin, String(cred.id), { verified: true, source: 'ZZTEST board public lookup' });
     board = await people.credentialDashboard(admin);
     expect(board.all.find((c) => c.id === cred.id)).toMatchObject({ verification_status: 'verified', state: 'due_60' });
@@ -93,7 +93,7 @@ describe.skipIf(!url)('workforce: people', () => {
   it('records exclusion checks, reads an uploaded exclusion file and has a second person review a possible match', async () => {
     const before = await people.screeningOverview(admin);
     expect(before.dueCount).toBe(4);
-    expect((await error(() => people.recordScreeningRound(admin, { userIds: [cara.user.id], list: 'sam', evidence: ' ' }))).message).toMatch(/proof/);
+    expect((await error(() => people.recordScreeningRound(admin, { userIds: [cara.user.id], list: 'sam', evidence: ' ' }))).message).toMatch(/Evidence/);
     expect(await people.recordScreeningRound(admin, { userIds: [cara.user.id, tia.user.id], list: 'sam', evidence: 'ZZTEST search results saved' })).toEqual({ created: 2 });
     const csv = 'LASTNAME,FIRSTNAME,MIDNAME,BUSNAME,GENERAL,SPECIALTY,UPIN,NPI,DOB,ADDRESS,CITY,STATE,ZIP,EXCLTYPE,EXCLDATE,REINDATE,WAIVERDATE,WVRSTATE\nTRAINEE,TIA,,,,,,0000000000,19900101,1 ZZTEST RD,NOWHERE,CA,93454,1128a1,20200101,00000000,00000000,\nNOBODY,NED,,,,,,0000000000,19800101,2 ZZTEST RD,NOWHERE,NV,89000,1128b4,20190101,00000000,00000000,';
     const preview = await people.importLeie(admin, { csv, fileName: 'ZZTEST.csv', record: false });
@@ -103,7 +103,7 @@ describe.skipIf(!url)('workforce: people', () => {
     const after = await people.screeningOverview(admin);
     expect(after.openMatches).toHaveLength(1);
     const match = after.openMatches[0] as unknown as { id: string };
-    expect((await error(() => people.reviewScreening(admin, match.id, { result: 'not_a_match', note: '' }))).message).toMatch(/how you decided/);
+    expect((await error(() => people.reviewScreening(admin, match.id, { result: 'not_a_match', note: '' }))).message).toMatch(/Basis for decision/);
     await people.reviewScreening(admin, match.id, { result: 'not_a_match', note: 'ZZTEST: different date of birth and state' });
     expect((await people.screeningOverview(admin)).openMatches).toHaveLength(0);
   });
@@ -142,7 +142,7 @@ describe.skipIf(!url)('workforce: people', () => {
     if (row.status === 'pending_verification') await people.verifyCompletion(admin, row.id, { accept: true });
     expect((await people.trainingMatrix(admin)).rows.find((r) => r.name === 'Cara Manager')!.cells[String(course.id)]!.status).toBe('complete');
     const report = await people.complianceReport(admin);
-    expect(report[0]).toEqual(['Person', 'Role', 'Course', 'Version', 'Status', 'Due', 'Completed', 'Counts until']);
+    expect(report[0]).toEqual(['Staff member', 'Role', 'Course', 'Version', 'Status', 'Due date', 'Completion date', 'Valid until']);
     expect(report.some((l) => l[0] === 'Cara Manager' && l[2] === 'ZZTEST Privacy basics')).toBe(true);
     expect(people.toCsv(report)).toContain('ZZTEST Privacy basics');
     expect((await checks.trainingGate(admin.agency.id, cara.user.id)).allowed).toBe(true);
@@ -158,7 +158,7 @@ describe.skipIf(!url)('workforce: people', () => {
     await people.submitHours(tia, { week: today });
     expect((await error(() => people.decideHours(tia, { userId: tia.user.id, week: today, approve: true }))).message).toMatch(/your own hours/);
     expect((await error(() => people.decideHours(cara, { userId: tia.user.id, week: today, approve: true }))).statusCode).toBe(403);
-    expect((await error(() => people.decideHours(sam, { userId: tia.user.id, week: today, approve: false }))).message).toMatch(/what needs to change/);
+    expect((await error(() => people.decideHours(sam, { userId: tia.user.id, week: today, approve: false }))).message).toMatch(/Comments/);
     await people.decideHours(sam, { userId: tia.user.id, week: today, approve: true });
     const log = await people.hoursLog(sam, tia.user.id);
     expect(JSON.stringify(log)).toContain('approved');
@@ -220,29 +220,83 @@ describe.skipIf(!url)('workforce: people', () => {
     expect(Array.isArray((await engine.listRecords(own, 'member', {})).records)).toBe(true);
   });
 
-  it('keeps the account and the staff profile as one set of facts, in both directions', async () => {
-    const { accountToProfile } = await import('../../src/modules/workforce/identity.js');
+  it('keeps each fact about a person once, on the staff profile, and everything else reads it from there', async () => {
     const { staffFacts } = await import('../../src/modules/billing/store.js');
-    const account = async () => (await db.query<Record<string, unknown>>(`select npi, credentials, title, phone, languages, preferences from membership where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]))[0]!;
+    const { supervisorOf } = await import('../../src/modules/clinical/common.js');
+    const seen = async () => (await db.query<Record<string, unknown>>(`select npi, credentials, title, phone, languages, staff_classification, taxonomy, supervisor_user_id from staff_account where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]))[0]!;
+    const stored = async () => (await db.query<Record<string, unknown>>(`select npi, credentials, title, phone, languages, supervisor_user_id, preferences from membership where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]))[0]!;
     const profileId = (await people.directory(admin)).people.find((p) => p.user_id === cara.user.id)!.profile_id!;
-    // Profile to account: billing reads the account.
-    await engine.updateRecord(admin, 'staff_profile', profileId, { npi: '1245319599', credential_suffix: 'LCSW', work_phone: '+18055550142', languages: ['spanish'], taxonomy_code: '1041C0700X', pronouns: 'she/her' });
-    expect(await account()).toMatchObject({ npi: '1245319599', credentials: 'LCSW', title: 'Lead Care Manager', phone: '+18055550142', languages: ['spanish'], preferences: { taxonomy: '1041C0700X', profile: { pronouns: 'she/her' } } });
+    await engine.updateRecord(admin, 'staff_profile', profileId, { npi: '1245319599', credential_suffix: 'LCSW', work_phone: '+18055550142', languages: ['spanish'], taxonomy_code: '1041C0700X', staff_classification: 'clinical' });
+    expect(await seen()).toMatchObject({ npi: '1245319599', credentials: 'LCSW', phone: '+18055550142', languages: ['spanish'], taxonomy: '1041C0700X', staff_classification: 'clinical', supervisor_user_id: sam.user.id });
     expect(await staffFacts(admin, cara.user.id)).toMatchObject({ npi: '1245319599', credentials: 'LCSW', taxonomy: '1041C0700X' });
-    // Saving something else leaves the shared facts alone.
-    await db.query(`update membership set title = 'Changed in Admin' where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]);
-    await engine.updateRecord(admin, 'staff_profile', profileId, { about: 'ZZTEST' });
-    expect((await account()).title).toBe('Changed in Admin');
-    // Account to profile, as Admin > Users and teams does after a save.
-    await accountToProfile(admin.agency.id, cara.user.id);
-    expect((await people.staffProfile(admin, cara.user.id)).person).toMatchObject({ job_title: 'Changed in Admin', npi: '1245319599', pronouns: 'she/her' });
-    // Clearing it on the profile clears it on the account.
-    await engine.updateRecord(admin, 'staff_profile', profileId, { npi: null });
-    expect((await account()).npi).toBeNull();
-    // An older pair where only the profile has a value is made whole at start-up.
-    await db.query(`update o_staff_profile set npi = '1245319599' where id = $1`, [profileId]);
+    expect(await supervisorOf(admin, cara.user.id)).toBe(sam.user.id);
+    expect(await stored()).toMatchObject({ npi: null, credentials: null, title: null, phone: null, languages: [], supervisor_user_id: null });
+    // An account from before this change: its facts move to the profile where the profile has none, and are not left behind.
+    await db.query(`update o_staff_profile set npi = null, pronouns = null where id = $1`, [profileId]);
+    await db.query(`update membership set npi = '1679576722', title = 'Older title', preferences = '{"profile": {"pronouns": "she/her"}, "staff_classification": "non_clinical", "homeDashboard": "x"}' where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]);
     await (await import('../../src/platform/ddl.js')).syncObjectTables();
-    expect((await account()).npi).toBe('1245319599');
+    expect(await seen()).toMatchObject({ npi: '1679576722', title: 'Lead Care Manager', staff_classification: 'clinical' });
+    expect((await people.staffProfile(admin, cara.user.id)).person.pronouns).toBe('she/her');
+    expect(await stored()).toMatchObject({ npi: null, title: null, preferences: { homeDashboard: 'x' } });
+    // Clearing a fact stays cleared after a restart.
+    await engine.updateRecord(admin, 'staff_profile', profileId, { npi: null });
+    await (await import('../../src/platform/ddl.js')).syncObjectTables();
+    expect((await seen()).npi).toBeNull();
+    expect((await error(() => engine.deleteRecord(admin, 'staff_profile', profileId))).message).toMatch(/cannot be deleted/);
+  });
+
+  it('adds a person with their details, role and invitation at once; the record exists before they sign in', async () => {
+    const access = await import('../../src/modules/workforce/access.js');
+    const { auth } = await import('../../src/auth/auth.js');
+    const roleOf = async (key: string) => (await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = $2`, [admin.agency.id, key]))[0]!.id;
+    const email = `zztest.new.${Date.now()}@example.test`;
+    const added = await access.addStaffMember(admin, { name: 'ZZTEST Nadia New', email: ` ${email.toUpperCase()} `, roleId: await roleOf('care_manager'), profile: { job_title: 'Care Manager', supervisor_id: sam.user.id, npi: '1245319599', start_date: plus(14) } });
+    expect(added.token.length).toBeGreaterThan(30);
+    // Before accepting: a full staff record that can be screened and credentialed, but not assigned a case and with no way in.
+    const listed = (await people.directory(admin)).people.find((p) => p.user_id === added.user_id)!;
+    expect(listed).toMatchObject({ name: 'ZZTEST Nadia New', email, account_status: 'invited', job_title: 'Care Manager', supervisor_name: 'Sam Supervisor', npi: '1245319599' });
+    expect((await people.screeningOverview(admin)).people.some((p) => p.user_id === added.user_id)).toBe(true);
+    expect((await work.assignable(admin, null)).people.some((p) => p.user_id === added.user_id)).toBe(false);
+    expect(await access.staffAccess(admin, added.user_id)).toMatchObject({ status: 'invited', never_joined: true, invitation: { token: added.token, expired: false } });
+    expect((await error(() => access.addStaffMember(admin, { name: 'Again', email, roleId: added.id }))).statusCode).toBeGreaterThanOrEqual(400);
+    // A wrong email can be corrected until they join; a new link replaces the old one.
+    const right = email.replace('new', 'right');
+    await access.correctEmail(admin, added.user_id, right);
+    const renewed = await access.renewInvitation(admin, added.user_id);
+    expect((await error(() => access.readInvitation(added.token))).statusCode).toBe(404);
+    expect(await access.readInvitation(renewed.token)).toMatchObject({ email: right, hasAccount: false, role: 'Care Manager' });
+    // The role was changed after the invitation went out: accepting keeps the new one.
+    await db.query(`update membership set role_id = $3 where agency_id = $1 and user_id = $2`, [admin.agency.id, added.user_id, await roleOf('intake_coordinator')]);
+    expect((await access.readInvitation(renewed.token)).role).toBe('Intake Coordinator');
+    expect((await error(() => access.acceptInvitation(renewed.token, {}))).message).toMatch(/Password is required/);
+    await access.acceptInvitation(renewed.token, { name: 'ZZTEST Nadia Newer', password: 'zztest-Password-1!' });
+    expect((await people.directory(admin)).people.find((p) => p.user_id === added.user_id)).toMatchObject({ name: 'ZZTEST Nadia Newer', account_status: 'active', role_key: 'intake_coordinator' });
+    const signedIn = await auth.api.signInEmail({ body: { email: right, password: 'zztest-Password-1!' } });
+    expect(signedIn.user.id).toBe(added.user_id);
+    expect((await error(() => access.acceptInvitation(renewed.token, { password: 'zztest-Password-2!' }))).statusCode).toBe(404);
+    expect((await error(() => access.correctEmail(admin, added.user_id, 'zz@example.test'))).message).toMatch(/has joined/);
+    expect((await error(() => access.renewInvitation(admin, added.user_id))).message).toMatch(/already has access/);
+  });
+
+  it('cancels an invitation, marks outside people as external, leaves nothing behind when a detail is refused, and stops a role being given by someone without its permissions', async () => {
+    const access = await import('../../src/modules/workforce/access.js');
+    const role = async (key: string) => (await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = $2`, [admin.agency.id, key]))[0]!.id;
+    const stamp = Date.now();
+    expect((await error(() => access.addStaffMember(admin, { name: 'ZZTEST Outside', email: `zztest.out.${stamp}@example.test`, roleId: '00000000-0000-0000-0000-000000000000' }))).message).toMatch(/Select a role/);
+    const auditor = await role('auditor');
+    expect((await error(() => access.addStaffMember(admin, { name: 'ZZTEST Outside', email: `zztest.out.${stamp}@example.test`, roleId: auditor, profile: { is_external: true } }))).message).toMatch(/Organization is required/);
+    const outside = await access.addStaffMember(admin, { name: 'ZZTEST Outside', email: `zztest.out.${stamp}@example.test`, roleId: auditor, profile: { is_external: true, external_organization: 'ZZTEST Audit Firm' } });
+    expect((await people.directory(admin)).people.find((p) => p.user_id === outside.user_id)).toMatchObject({ is_external: true, external_organization: 'ZZTEST Audit Firm' });
+    await access.cancelInvitation(admin, { userId: outside.user_id });
+    expect(await access.staffAccess(admin, outside.user_id)).toMatchObject({ status: 'deactivated', invitation: null, never_joined: true });
+    expect((await error(() => access.readInvitation(outside.token))).statusCode).toBe(404);
+    expect((await error(() => access.addStaffMember(admin, { name: 'ZZTEST Badnpi', email: `zztest.bad.${stamp}@example.test`, roleId: auditor, profile: { npi: '1234567890' } }))).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await people.directory(admin)).people.some((p) => p.name === 'ZZTEST Badnpi')).toBe(false);
+    // Someone who may add staff but not manage roles cannot create an administrator.
+    const permissions = new Set([...sam.permissions, 'setup.users']);
+    const inviter: Ctx = { ...sam, permissions, can: (p: string) => permissions.has(p) };
+    expect((await error(async () => access.addStaffMember(inviter, { name: 'ZZTEST Takeover', email: `zztest.admin.${stamp}@example.test`, roleId: await role('agency_admin') }))).message).toMatch(/permissions you do not have/);
+    expect((await error(() => access.addStaffMember(cara, { name: 'ZZTEST No', email: `zztest.no.${stamp}@example.test`, roleId: auditor }))).statusCode).toBe(403);
   });
 
   it('shows a person their work, and refuses someone who neither supervises nor manages them', async () => {

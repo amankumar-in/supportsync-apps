@@ -103,7 +103,7 @@ const stringOrNull = (value: unknown) => (typeof value === 'string' && value ? v
 /** A person's supervisor: the one named on their profile, else the lead of their team. */
 export async function supervisorOf(agencyId: string, userId: string): Promise<string | null> {
   const [row] = await query<{ supervisor_user_id: string | null; lead_user_id: string | null }>(
-    `select m.supervisor_user_id, t.lead_user_id from membership m left join team t on t.id = m.team_id where m.agency_id = $1 and m.user_id = $2`,
+    `select m.supervisor_user_id, t.lead_user_id from staff_account m left join team t on t.id = m.team_id where m.agency_id = $1 and m.user_id = $2`,
     [agencyId, userId],
   );
   const supervisor = row?.supervisor_user_id ?? (row?.lead_user_id && row.lead_user_id !== userId ? row.lead_user_id : null);
@@ -150,7 +150,7 @@ async function messageAddress(to: string, channel: 'email' | 'sms', actionEnv: A
   if (to === 'owner') {
     const owner = stringOrNull(record.owner_id);
     if (!owner) return { address: null, memberId: null, userId: null, hold: 'The record has no owner.' };
-    const [row] = await query<{ email: string; phone: string | null }>(`select u.email, m.phone from "user" u join membership m on m.user_id = u.id where u.id = $1 and m.agency_id = $2`, [owner, actionEnv.ctx.agency.id]);
+    const [row] = await query<{ email: string; phone: string | null }>(`select u.email, m.phone from "user" u join staff_account m on m.user_id = u.id where u.id = $1 and m.agency_id = $2`, [owner, actionEnv.ctx.agency.id]);
     return { address: (channel === 'email' ? row?.email : row?.phone) ?? null, memberId: null, userId: owner, hold: null };
   }
   // "member", "record" or an alias: a person on file. Their own contact permissions decide whether the message may go.

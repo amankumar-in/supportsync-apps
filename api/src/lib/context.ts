@@ -49,7 +49,7 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
   const rows = await query<Record<string, unknown>>(
     `select m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences,
             r.key as r_key, r.name as r_name, r.record_access, r.permissions, row_to_json(a) as agency
-       from membership m join role r on r.id = m.role_id join agency a on a.id = m.agency_id
+       from staff_account m join role r on r.id = m.role_id join agency a on a.id = m.agency_id
       where m.user_id = $1 and m.status = 'active' ${agencyId ? 'and m.agency_id = $2' : ''}
       order by m.created_at asc limit 1`,
     agencyId ? [user.id, agencyId] : [user.id],

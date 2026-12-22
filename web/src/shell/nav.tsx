@@ -55,7 +55,7 @@ const AREAS: AreaDef[] = [
     { label: 'Reports and dashboards', path: '/reports', also: ['/dashboards'] }, { label: 'Scheduled reports', path: '/reports/schedules' }, { label: 'ECM provider summary', path: '/reports/ecm-summary' },
   ] },
   { key: 'staff', label: 'Staff', icon: <Icons.IdcardOutlined />, pages: [
-    { label: 'Overview', path: '/workforce', keywords: 'workforce people HR staff' }, { label: 'Directory', path: '/workforce/staff', keywords: 'employees people org chart staff profiles' },
+    { label: 'Overview', path: '/workforce', keywords: 'workforce people HR staff' }, { label: 'Directory', path: '/workforce/staff', keywords: 'employees people org chart staff profiles users accounts invite add user deactivate password reset access' },
     { label: 'Credentials', path: '/workforce/credentials', keywords: 'licenses certifications expiration exclusion OIG LEIE SAM payer enrollment CAQH credentialing' },
     { label: 'Training', path: '/workforce/training', keywords: 'courses requirements transcript completions compliance Relias' },
     { label: 'Supervision', path: '/workforce/supervision', keywords: 'hours log BBS licensure supervisor of record supervisees trainee approve' },
@@ -70,8 +70,8 @@ const AREAS: AreaDef[] = [
 
 /** Admin: the organization's configuration, for administrators only, with its own menu (like Salesforce Setup or Google Admin). */
 const ADMIN: AdminGroupDef[] = [
-  { key: 'organization', label: 'Organization', icon: <Icons.BankOutlined />, description: 'Agency profile, programs, sites, users, teams, roles', pages: [
-    { label: 'Agency profile', path: '/setup/agency', keywords: 'NPI tax ID EIN address logo branding name time zone' }, { label: 'Programs', object: 'program', keywords: 'ECM Community Supports service lines queues' }, { label: 'Sites', object: 'site', keywords: 'locations offices addresses' }, { label: 'Users and teams', path: '/setup/users', keywords: 'staff employees invite accounts deactivate password reset teams' }, { label: 'Roles and permissions', path: '/setup/roles', keywords: 'access security profiles permission sets RBAC' },
+  { key: 'organization', label: 'Organization', icon: <Icons.BankOutlined />, description: 'Agency profile, programs, sites, teams, roles', pages: [
+    { label: 'Agency profile', path: '/setup/agency', keywords: 'NPI tax ID EIN address logo branding name time zone' }, { label: 'Programs', object: 'program', keywords: 'ECM Community Supports service lines queues' }, { label: 'Sites', object: 'site', keywords: 'locations offices addresses' }, { label: 'Teams', path: '/setup/teams', keywords: 'teams team lead groups' }, { label: 'Roles and permissions', path: '/setup/roles', keywords: 'access security profiles permission sets RBAC' },
   ] },
   { key: 'scheduling', label: 'Scheduling', icon: <Icons.CalendarOutlined />, description: 'Scheduling rules, appointment types, rooms, holidays, calendars', pages: [
     { label: 'Scheduling rules', path: '/admin/scheduling', keywords: 'reminders cancellation policy booking rules no-show late cancel' }, { label: 'Video visits', path: '/admin/video-visits', keywords: 'telehealth video waiting room consent join link guests screen share' }, { label: 'Appointment types', object: 'appointment_type', keywords: 'visit types services durations' }, { label: 'Rooms and resources', object: 'schedule_resource', keywords: 'equipment vehicles locations' }, { label: 'Holidays', object: 'agency_holiday', keywords: 'closures days off federal holidays' }, { label: 'Calendars', path: '/o/calendar', object: 'calendar', keywords: 'shared calendars team calendars' },

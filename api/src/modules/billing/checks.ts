@@ -1,6 +1,7 @@
 // The rules a charge must pass before it can go on a claim, and how a code is chosen for a note.
 // Everything here is plain calculation on facts handed in, so each rule can be tested on its own.
 // A charge that fails is held with a reason a person can act on; nothing is guessed or defaulted.
+import { readableDay } from '../workforce/logic.js';
 import type { FilingStatus } from './deadlines.js';
 
 export type Verdict = 'accepted' | 'warn' | 'review' | 'refused';
@@ -169,9 +170,9 @@ export function checkLine(f: LineFacts): LineCheckResult {
   // Workforce: an expired credential the agency chose to block on stops the charge; any other expired essential
   // credential is a warning. A provider whose enrollment with this payer is on file but not active on the date is held.
   if (f.workforce) {
-    for (const b of f.workforce.credential.blocks) add('provider_credential_expired', 'hold', 'provider_credential_expired', `The rendering provider’s ${b.name} expired on ${b.expiredOn}, before this date of service. Renew it in Workforce, under Credentials.`, 'Credentialing');
-    for (const w of f.workforce.credential.warnings) add('provider_credential_warning', 'warning', 'other', `The rendering provider’s ${w.name} expired on ${w.expiredOn}, before this date of service.`, 'Credentialing');
-    if (f.workforce.enrollment?.known && !f.workforce.enrollment.active) add('provider_not_enrolled', 'hold', 'provider_not_enrolled', `The rendering provider’s enrollment with this payer is not active on ${L.service_date}. Check Workforce, under Payer enrollment.`, 'Credentialing');
+    for (const b of f.workforce.credential.blocks) add('provider_credential_expired', 'hold', 'provider_credential_expired', `The rendering provider’s ${b.name} expired on ${readableDay(b.expiredOn)}, before the date of service. Renew it under Staff > Credentials.`, 'Credentialing');
+    for (const w of f.workforce.credential.warnings) add('provider_credential_warning', 'warning', 'other', `The rendering provider’s ${w.name} expired on ${readableDay(w.expiredOn)}, before the date of service.`, 'Credentialing');
+    if (f.workforce.enrollment?.known && !f.workforce.enrollment.active) add('provider_not_enrolled', 'hold', 'provider_not_enrolled', `The rendering provider’s payer enrollment is not active on ${L.service_date}. Check Staff > Credentials > Payer enrollment.`, 'Credentialing');
   }
 
   const cs = f.cs ?? null;

@@ -311,7 +311,7 @@ export async function touchRecent(ctx: Ctx, kind: 'report' | 'dashboard', id: st
 export async function ctxForUser(agencyId: string, userId: string): Promise<Ctx | null> {
   const rows = await query<Record<string, unknown>>(
     `select u.id as u_id, u.name as u_name, u.email as u_email, m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences, r.key as r_key, r.name as r_name, r.record_access, r.permissions, row_to_json(a) as agency
-       from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id join agency a on a.id = m.agency_id
+       from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id join agency a on a.id = m.agency_id
       where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' limit 1`,
     [agencyId, userId],
   );

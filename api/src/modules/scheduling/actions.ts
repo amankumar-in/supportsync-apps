@@ -853,7 +853,7 @@ export async function decideTimeOff(ctx: Ctx, id: string, input: { approve: bool
   const row = await requireRow(ctx, id);
   if (row.kind !== 'out_of_office') throw badRequest('This entry is not time off.');
   if (row.approval_status !== 'pending') throw conflict('This time off is not waiting for a decision.');
-  const [supervised] = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and supervisor_user_id = $3`, [ctx.agency.id, row.staff_id, ctx.user.id]);
+  const [supervised] = await query(`select 1 from staff_account where agency_id = $1 and user_id = $2 and supervisor_user_id = $3`, [ctx.agency.id, row.staff_id, ctx.user.id]);
   if (row.staff_id === ctx.user.id || !(supervised || canManageOthers(ctx))) throw forbidden('Time off is approved by the person’s supervisor or someone who manages other people’s calendars.');
   const undo = new UndoLog(ctx);
   await undo.touch(row.id);

@@ -201,7 +201,7 @@ export interface Person { user_id: string; name: string; role_key: string; team_
 export async function agencyPeople(agencyId: string): Promise<Person[]> {
   return query<Person>(
     `select m.user_id, u.name, r.key as role_key, m.team_id, m.supervisor_user_id, m.languages, m.preferences
-       from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id
+       from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id
       where m.agency_id = $1 and m.status = 'active' order by m.user_id`,
     [agencyId],
   );

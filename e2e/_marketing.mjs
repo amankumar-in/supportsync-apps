@@ -188,7 +188,7 @@ await step('counsel-return-withdraw', async () => {
   await admin.waitForTimeout(800);
   say(`[after decision] ${flat(await admin.locator('.ss-page-head').innerText())} | ${flat(await admin.locator('.wf-mkt-finding').first().innerText(), 300)}`);
   await admin.getByRole('button', { name: 'Return' }).click();
-  await admin.locator('.ant-modal').getByLabel('Changes needed').fill('ZZTEST shorten the text');
+  await admin.locator('.ant-modal').getByLabel('Comments').fill('ZZTEST shorten the text');
   await admin.locator('.ant-modal').getByRole('button', { name: 'Return' }).click();
   await admin.getByText('Post returned').first().waitFor();
   await admin.waitForTimeout(800);

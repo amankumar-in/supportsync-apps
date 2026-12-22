@@ -27,7 +27,7 @@ export function DocumentsTab({ grantId, closed, canManage }: { grantId: string; 
   const canEdit = canManage && !closed;
   const start = async () => {
     setStarting(true);
-    try { const r = await fundingPost<{ added: number }>('/checklists/start', { grant_id: grantId }); message.success(r.added ? `Added ${r.added} ${r.added === 1 ? 'document' : 'documents'}` : 'The checklist already has every starter document'); refresh(); }
+    try { const r = await fundingPost<{ added: number }>('/checklists/start', { grant_id: grantId }); message.success(r.added ? `Added ${r.added} ${r.added === 1 ? 'document' : 'documents'}` : 'No new documents to add'); refresh(); }
     catch (e) { message.error(errorText(e)); }
     finally { setStarting(false); }
   };
@@ -56,8 +56,8 @@ export function DocumentsTab({ grantId, closed, canManage }: { grantId: string; 
               { title: 'Required', dataIndex: 'required', render: (v: boolean | null) => (v === false ? 'No' : 'Yes') },
               { title: 'Status', dataIndex: 'status', sorter: (a, b) => String(a.status).localeCompare(String(b.status)), render: (v: string) => <PickTag list="grant_document_status" value={v} /> },
               { title: 'Due', dataIndex: 'due_date', sorter: (a, b) => String(a.due_date ?? '9999').localeCompare(String(b.due_date ?? '9999')), render: (v: string | null, r) => (!v ? '—' : ['submitted', 'ready', 'not_needed'].includes(String(r.status)) ? formatDate(v) : <DeadlineTag date={v} />) },
-              { title: 'Assigned to', dataIndex: 'assignee_id', render: (v: string | null) => (v ? personName(v) : <Tag variant="filled">Unassigned</Tag>) },
-              { title: 'Document', dataIndex: 'document_id', render: (v: string | null, r) => (v ? <Link to={`/o/document/${v}`}>{r._labels?.document_id ?? 'Open'}</Link> : '—') },
+              { title: 'Owner', dataIndex: 'assignee_id', render: (v: string | null) => (v ? personName(v) : <Tag variant="filled">Unassigned</Tag>) },
+              { title: 'Linked document', dataIndex: 'document_id', render: (v: string | null, r) => (v ? <Link to={`/o/document/${v}`}>{r._labels?.document_id ?? 'Open'}</Link> : '—') },
               { title: 'Funder reference', dataIndex: 'funder_reference', render: (v: string | null) => v ?? '—' },
               ...(canEdit ? [{
                 title: 'Actions', key: 'actions', align: 'right' as const,

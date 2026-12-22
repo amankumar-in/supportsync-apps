@@ -31,7 +31,7 @@ export const FORM_PAGE_READY = false;
 async function staffNames(agencyId: string, ids: Array<string | null | undefined>): Promise<Map<string, { first: string; name: string; title: string | null }>> {
   const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
   if (!wanted.length) return new Map();
-  const rows = await query<{ id: string; name: string; title: string | null }>(`select u.id, u.name, m.title from "user" u left join membership m on m.user_id = u.id and m.agency_id = $1 where u.id = any($2::text[])`, [agencyId, wanted]);
+  const rows = await query<{ id: string; name: string; title: string | null }>(`select u.id, u.name, m.title from "user" u left join staff_account m on m.user_id = u.id and m.agency_id = $1 where u.id = any($2::text[])`, [agencyId, wanted]);
   return new Map(rows.map((r) => [r.id, { first: r.name.split(' ')[0] ?? r.name, name: r.name, title: r.title }]));
 }
 

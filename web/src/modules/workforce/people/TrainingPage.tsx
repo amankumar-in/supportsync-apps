@@ -26,7 +26,7 @@ interface TranscriptRow { id: string; course_id: string | null; title: string; v
 interface Mine { today: string; person: { user_id: string; name: string; role: string; title: string | null }; items: Item[]; transcript: TranscriptRow[]; gate: { allowed: boolean; message: string | null; enforced?: boolean }; hours_total: number }
 
 const STATUS_COLOR: Record<string, string | undefined> = { complete: 'green', due: 'blue', overdue: 'red', pending_verification: 'gold', to_confirm: 'orange', recommended: undefined, not_required: undefined };
-const GROUPS: Array<[string, string]> = [['blocking', 'Required before member access'], ['overdue', 'Overdue'], ['due_soon', 'Due within 30 days'], ['in_progress', 'In progress'], ['assigned', 'Assigned'], ['pending', 'Pending verification'], ['recommended', 'Recommended']];
+const GROUPS: Array<[string, string]> = [['blocking', 'Blocks member access'], ['overdue', 'Overdue'], ['due_soon', 'Due within 30 days'], ['in_progress', 'In progress'], ['assigned', 'Assigned'], ['pending', 'Pending verification'], ['recommended', 'Recommended']];
 const REQUIREMENT_FIELDS: Array<[string, string]> = [['source_type', 'Source type'], ['source_title', 'Source title'], ['source_section', 'Source section'], ['source_url', 'Source reference'], ['source_checked_on', 'Source check date'], ['source_checked_by', 'Source checked by']];
 
 export function TrainingPage() {
@@ -79,12 +79,12 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
         ];
         const transcriptColumns: ColumnsType<TranscriptRow> = [
           { title: 'Course', key: 'c', sorter: (a, b) => a.title.localeCompare(b.title), render: (_, t) => <span>{t.title}{t.version ? <Typography.Text type="secondary"> · v{t.version}</Typography.Text> : null}</span> },
-          { title: 'Completed', key: 'on', defaultSortOrder: 'descend', sorter: (a, b) => a.completed_on.localeCompare(b.completed_on), render: (_, t) => formatDate(t.completed_on) },
+          { title: 'Completion date', key: 'on', defaultSortOrder: 'descend', sorter: (a, b) => a.completed_on.localeCompare(b.completed_on), render: (_, t) => formatDate(t.completed_on) },
           { title: 'Proof', key: 'p', responsive: ['md'], render: (_, t) => pick('wf_proof_type', t.proof_type) },
           { title: 'Status', key: 's', render: (_, t) => <Tag variant="filled" color={t.status === 'verified' ? 'green' : t.status === 'pending_verification' ? 'gold' : undefined}>{pick('wf_completion_status', t.status)}</Tag> },
           { title: 'Score', dataIndex: 'score', responsive: ['lg'], align: 'right', render: (v) => (v == null ? '' : `${v}%`) },
           { title: 'Hours', dataIndex: 'hours', responsive: ['md'], align: 'right', render: (v) => v ?? '' },
-          { title: 'Counts until', key: 'x', responsive: ['lg'], render: (_, t) => formatDate(t.expires_on) },
+          { title: 'Valid until', key: 'x', responsive: ['lg'], render: (_, t) => formatDate(t.expires_on) },
           ...(manage ? [{ title: '', key: 'fix', align: 'right' as const, render: (_: unknown, t: TranscriptRow) => <Button size="small" type="link" onClick={() => setCorrecting(t)}>Correct</Button> }] : []),
         ];
         return (
@@ -145,7 +145,7 @@ function CompletionDialog({ userId, self, manage, items, initial, onClose, onDon
         documentId, certificateRef: v.certificateRef?.trim() || undefined, providerName: v.providerName, accreditation: v.accreditation, licenseBoard: v.licenseBoard, attest: v.attest === true ? true : undefined,
       };
       await api('/api/workforce/training/completions', { json: body });
-      void act.message.success(v.proofType === 'certificate' && self ? 'Certificate sent for verification' : 'Completion recorded');
+      void act.message.success(v.proofType === 'certificate' && self ? 'Certificate submitted for verification' : 'Completion recorded');
       onDone(); onClose();
     } catch (e) { void act.message.error(errorText(e)); } finally { setBusy(false); }
   };
@@ -163,7 +163,7 @@ function CompletionDialog({ userId, self, manage, items, initial, onClose, onDon
         )}
         {proof === 'certificate' && (
           <>
-            <Form.Item label="Certificate file"><Upload maxCount={1} beforeUpload={(f) => { setFile(f); return false; }} onRemove={() => setFile(null)}><Button icon={<UploadOutlined />}>Upload certificate</Button></Upload></Form.Item>
+            <Form.Item label="Certificate"><Upload maxCount={1} beforeUpload={(f) => { setFile(f); return false; }} onRemove={() => setFile(null)}><Button icon={<UploadOutlined />}>Upload certificate</Button></Upload></Form.Item>
             <Form.Item name="certificateRef" label="Certificate reference" dependencies={[]} rules={[{ validator: (_, v) => (file || String(v ?? '').trim() ? Promise.resolve() : Promise.reject(new Error('Upload the certificate or enter a certificate reference.'))) }]}><Input maxLength={200} /></Form.Item>
           </>
         )}
@@ -236,7 +236,7 @@ function TeamTab({ manage }: { manage: boolean }) {
             render: (_: unknown, r: Matrix['rows'][number]) => {
               const cell = r.cells[c.id];
               if (!cell || cell.status === 'not_required') return <Typography.Text type="secondary">–</Typography.Text>;
-              const detail = [cell.dueDate ? `Due ${formatDate(cell.dueDate)}` : null, cell.completedOn ? `Completed ${formatDate(cell.completedOn)}` : null, cell.expiresOn ? `Counts until ${formatDate(cell.expiresOn)}` : null].filter(Boolean).join(' · ');
+              const detail = [cell.dueDate ? `Due ${formatDate(cell.dueDate)}` : null, cell.completedOn ? `Completed ${formatDate(cell.completedOn)}` : null, cell.expiresOn ? `Valid until ${formatDate(cell.expiresOn)}` : null].filter(Boolean).join(' · ');
               return <Tooltip title={detail || undefined}><Link to={`/workforce/training?person=${r.user_id}`}><Tag color={STATUS_COLOR[cell.status]} variant="filled">{cell.label}{cell.blocking ? ' · blocks access' : ''}</Tag></Link></Tooltip>;
             },
           })),
@@ -255,8 +255,8 @@ function TeamTab({ manage }: { manage: boolean }) {
                 {totals.map(([status, n]) => <div key={status} className={`wf-figure${status === 'overdue' ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{n}</span><span className="wf-figure-label">{labelOf.get(status) ?? status}</span></div>)}
               </section>
             )}
-            <Table rowKey="user_id" size="small" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff match these filters' }} scroll={{ x: 'max-content' }} />
-            {d.courses.length === 0 && <Typography.Text type="secondary">No courses with requirements</Typography.Text>}
+            <Table rowKey="user_id" size="small" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }} />
+            {d.courses.length === 0 && <Typography.Text type="secondary">No courses</Typography.Text>}
           </div>
         );
       }}
@@ -289,13 +289,13 @@ function CoursesTab() {
     { title: 'Actions', key: 'a', render: (_, r) => {
       const missing = missingOf(r);
       const mine = r.source_checked_by === meta.user.id;
-      const blockedReason = missing.length ? `Still needed: ${missing.join(', ')}.` : mine ? 'A second person has to verify the source.' : undefined;
+      const blockedReason = missing.length ? `Missing: ${missing.join(', ')}.` : mine ? 'Another staff member must verify the source.' : undefined;
       return (
         <Space wrap size={4}>
           <Button size="small" onClick={() => setEditing(r)}>Edit</Button>
           {r.status !== 'confirmed' && <Tooltip title={blockedReason}><Button size="small" disabled={Boolean(blockedReason)} onClick={() => void act.save(() => api(`/api/workforce/training/requirements/${r.id}/verify-source`, { json: {} }), 'Source verified').then((ok) => ok && done())}>Verify source</Button></Tooltip>}
-          {privacy && r.gate_blocking === true && !r.gate_approved_by && <Tooltip title={r.status === 'confirmed' ? undefined : 'Only a confirmed Required row can block access.'}><Button size="small" disabled={r.status !== 'confirmed'} onClick={() => void act.save(() => api(`/api/workforce/training/requirements/${r.id}/gate`, { json: { approve: true } }), 'Blocking approved').then((ok) => ok && done())}>Approve blocking</Button></Tooltip>}
-          {privacy && Boolean(r.gate_approved_by) && <Popconfirm title="Remove blocking?" okText="Remove" onConfirm={() => void act.save(() => api(`/api/workforce/training/requirements/${r.id}/gate`, { json: { approve: false } }), 'Blocking removed').then((ok) => ok && done())}><Button size="small" type="link">Remove blocking</Button></Popconfirm>}
+          {privacy && r.gate_blocking === true && !r.gate_approved_by && <Tooltip title={r.status === 'confirmed' ? undefined : 'Only a confirmed requirement set to Required can block access.'}><Button size="small" disabled={r.status !== 'confirmed'} onClick={() => void act.save(() => api(`/api/workforce/training/requirements/${r.id}/gate`, { json: { approve: true } }), 'Access block approved').then((ok) => ok && done())}>Approve access block</Button></Tooltip>}
+          {privacy && Boolean(r.gate_approved_by) && <Popconfirm title="Remove access block?" okText="Remove" onConfirm={() => void act.save(() => api(`/api/workforce/training/requirements/${r.id}/gate`, { json: { approve: false } }), 'Access block removed').then((ok) => ok && done())}><Button size="small" type="link">Remove access block</Button></Popconfirm>}
         </Space>
       );
     } },
@@ -315,7 +315,7 @@ function CoursesTab() {
               {d.packs.map((p) => (
                 <div key={p.key} className="wf-filters wf-between">
                   <span><strong>{p.name}</strong><Typography.Text type="secondary"> · {p.items} courses</Typography.Text><br /><Typography.Text type="secondary">{p.description}</Typography.Text></span>
-                  <Button onClick={() => void act.save(() => api<{ created: number; skipped: number }>(`/api/workforce/training/packs/${p.key}`, { json: {} }), (r: { created: number; skipped: number }) => `Pack installed: ${r.created} added, ${r.skipped} already there`).then((ok) => ok && done())}>Install pack</Button>
+                  <Button onClick={() => void act.save(() => api<{ created: number; skipped: number }>(`/api/workforce/training/packs/${p.key}`, { json: {} }), (r: { created: number; skipped: number }) => `Pack installed: ${r.created} added, ${r.skipped} skipped`).then((ok) => ok && done())}>Install pack</Button>
                 </div>
               ))}
             </div>
@@ -341,11 +341,11 @@ function VerifyTab({ rows, manage }: { rows: RecordRow[]; manage: boolean }) {
   const columns: ColumnsType<RecordRow> = [
     { title: 'Staff member', key: 'u', sorter: (a, b) => String(a._labels?.user_id ?? '').localeCompare(String(b._labels?.user_id ?? '')), render: (_, r) => <Link to={`/workforce/training?person=${String(r.user_id)}`}>{r._labels?.user_id ?? 'Staff member'}</Link> },
     { title: 'Course', dataIndex: 'course_title' },
-    { title: 'Completed', key: 'on', defaultSortOrder: 'ascend', sorter: (a, b) => String(a.completed_on).localeCompare(String(b.completed_on)), render: (_, r) => formatDate(r.completed_on) },
+    { title: 'Completion date', key: 'on', defaultSortOrder: 'ascend', sorter: (a, b) => String(a.completed_on).localeCompare(String(b.completed_on)), render: (_, r) => formatDate(r.completed_on) },
     { title: 'Proof', key: 'p', responsive: ['md'], render: (_, r) => pick('wf_proof_type', r.proof_type) },
-    { title: 'Certificate', key: 'c', responsive: ['md'], render: (_, r) => (r.document_id ? <Button type="link" size="small" onClick={() => void downloadDocument(String(r.document_id)).catch((e) => act.fail(e))}>Open file</Button> : String(r.certificate_ref ?? '')) },
+    { title: 'Certificate', key: 'c', responsive: ['md'], render: (_, r) => (r.document_id ? <Button type="link" size="small" onClick={() => void downloadDocument(String(r.document_id)).catch((e) => act.fail(e))}>Open certificate</Button> : String(r.certificate_ref ?? '')) },
     { title: 'Hours', dataIndex: 'hours', responsive: ['lg'], align: 'right' },
-    { title: 'Actions', key: 'a', render: (_, r) => (r.user_id === meta.user.id ? <Typography.Text type="secondary">Someone else verifies this</Typography.Text> : (
+    { title: 'Actions', key: 'a', render: (_, r) => (r.user_id === meta.user.id ? <Typography.Text type="secondary">Another staff member must verify this</Typography.Text> : (
       <Space wrap size={4}>
         <Button size="small" type="primary" onClick={() => void decide(r, true)}>Accept</Button>
         <Button size="small" danger onClick={() => { form.resetFields(); setRejecting(r); }}>Reject</Button>
@@ -355,7 +355,7 @@ function VerifyTab({ rows, manage }: { rows: RecordRow[]; manage: boolean }) {
   ];
   return (
     <div className="wf-stack">
-      <Table<RecordRow> rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={false} locale={{ emptyText: 'No completions to verify' }} scroll={{ x: 'max-content' }} />
+      <Table<RecordRow> rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={false} locale={{ emptyText: 'No pending completions' }} scroll={{ x: 'max-content' }} />
       <Modal open={Boolean(rejecting)} title="Reject completion" okText="Reject" okButtonProps={{ danger: true }} onCancel={() => setRejecting(null)} destroyOnHidden
         onOk={() => void form.validateFields().then(async (v) => { if (await decide(rejecting!, false, v.note)) setRejecting(null); }).catch(() => null)}>
         <Typography.Paragraph>{rejecting?._labels?.user_id} · {String(rejecting?.course_title ?? '')}</Typography.Paragraph>

@@ -60,8 +60,8 @@ const demo = await query<{ id: string; agency_id: string }>(`select id, agency_i
 for (const p of demo) await updateRecord(await systemCtx(p.agency_id), 'billing_provider', p.id, { zip: '93454-0001', [Symbol.for('supportsync.system_write')]: true }, { system: true });
 if (demo.length) console.log(`${demo.length} fictional demo billing provider(s) given a ZIP+4.`);
 // Demo staff with a clinical license or a CHW certificate get their staff type, so their notes can be coded.
-const typed = await query(`update membership m set preferences = m.preferences || jsonb_build_object('staff_classification', case when m.credentials in ('LCSW', 'LMFT') then 'clinical' else 'non_clinical' end)
-  from "user" u where u.id = m.user_id and u.email like '%@demo.supportsync.test' and m.credentials in ('LCSW', 'LMFT', 'CHW') and coalesce(m.preferences->>'staff_classification', '') = '' returning m.id`);
+const typed = await query(`update o_staff_profile p set staff_classification = case when p.credential_suffix in ('LCSW', 'LMFT') then 'clinical' else 'non_clinical' end
+  from "user" u where u.id = p.user_id and u.email like '%@demo.supportsync.test' and p.deleted_at is null and p.credential_suffix in ('LCSW', 'LMFT', 'CHW') and p.staff_classification is null returning p.id`);
 if (typed.length) console.log(`${typed.length} demo staff member(s) given their staff type.`);
 if (!contracts.length) console.log('No unconfirmed CenCal contract still uses the old 180-day rule; nothing to do.');
 // File-by dates stored under an older rule are recalculated for every agency, and replaced or voided claims carry no balance.

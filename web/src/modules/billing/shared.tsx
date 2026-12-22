@@ -129,7 +129,7 @@ export function fixFor(finding: Finding, charge: Pick<Charge, 'id' | 'member_id'
       return charge.authorization_id ? { label: 'Open authorization', to: paths.record('authorization', charge.authorization_id) } : { label: 'Open member authorizations', to: paths.record('member', charge.member_id) };
     case 'rate_not_set': case 'no_contract': case 'unit_rule_missing': case 'no_filing_rule': case 'terms_not_confirmed': case 'late_filing_reduction':
       return { label: finding.code === 'rate_not_set' ? 'Enter rate' : 'Open contract', to: charge.contract_id ? `${paths.setup}?tab=contracts&contract=${charge.contract_id}` : `${paths.setup}?tab=contracts` };
-    case 'missing_staff_classification': return { label: 'Open staff setup', to: '/setup/users' };
+    case 'missing_staff_classification': return { label: 'Open staff directory', to: '/workforce/staff' };
     case 'unknown_code': case 'unlisted_modifiers': case 'no_code': return { label: 'Open service codes', to: `${paths.setup}?tab=codes` };
     default: return null;
   }

@@ -40,7 +40,7 @@ export function ServicesTab({ grantId, summary, closed }: { grantId: string; sum
     title: `Remove ${row.service_number ?? 'service'} from grant`, okText: 'Remove', danger: true,
     onSubmit: async (v) => { await fundingPost(`/services/${row.id}/remove`, { reason: v.reason }); message.success('Service removed from grant'); refresh(); },
   });
-  if (!allowed) return <Alert type="info" showIcon title="Your role cannot see services linked to grants" />;
+  if (!allowed) return <Alert type="info" showIcon title="You can't view services linked to grants." />;
   return (
     <div className="wf-fund-tab">
       <div className="wf-fund-tab-head">
@@ -89,7 +89,7 @@ export function ServicesTab({ grantId, summary, closed }: { grantId: string; sum
           );
         }}
       </Loaded>
-      <LinkModal grantId={grantId} summary={summary} open={linking} onClose={() => setLinking(false)} onLinked={(r) => { setResult(r.flag ? { type: 'warning', text: `Service linked. ${String(r.flag.message ?? summary.flags.message)} ${r.flag.detail ?? ''}`.trim() } : { type: 'success', text: 'Service linked. The duplicate funding check found no overlap.' }); refresh(); }} />
+      <LinkModal grantId={grantId} summary={summary} open={linking} onClose={() => setLinking(false)} onLinked={(r) => { setResult(r.flag ? { type: 'warning', text: `Service linked. ${String(r.flag.message ?? summary.flags.message)} ${r.flag.detail ?? ''}`.trim() } : { type: 'success', text: 'Service linked. No duplicate funding found.' }); refresh(); }} />
       <ActionModal request={action} onClose={() => setAction(null)} />
     </div>
   );

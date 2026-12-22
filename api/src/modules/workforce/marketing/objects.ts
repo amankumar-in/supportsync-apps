@@ -88,7 +88,7 @@ defineObject({
   nameField: 'name',
   rowFilter: notForTrainees,
   fields: [
-    text('name', 'Name', { required: true, searchable: true }), pick('kind', 'Kind', 'marketing_asset_kind', { required: true, default: 'text' }), pick('content_type', 'Content type', 'marketing_content_type'), pick('audience', 'Audience', 'marketing_audience'),
+    text('name', 'Name', { required: true, searchable: true }), pick('kind', 'Type', 'marketing_asset_kind', { required: true, default: 'text' }), pick('content_type', 'Content type', 'marketing_content_type'), pick('audience', 'Audience', 'marketing_audience'),
     pick('language', 'Language', 'marketing_language', { default: 'english' }), area('body', 'Text', { searchable: true, visibleWhen: { field: 'kind', in: ['text', 'template'] } }),
     text('alt_text', 'Image alt text', { visibleWhen: { field: 'kind', in: ['image'] } }), num('width', 'Width (px)', { visibleWhen: { field: 'kind', in: ['image'] } }), num('height', 'Height (px)', { visibleWhen: { field: 'kind', in: ['image'] } }),
     text('file_name', 'File name', { readOnly: true }), text('file_mime', 'File type', { readOnly: true }), num('file_size', 'File size (bytes)', { readOnly: true }), text('file_id', 'Stored file', { readOnly: true }),
@@ -151,11 +151,11 @@ defineObject({
   nameTemplate: '{number} {request_reference}',
   rowFilter: notForTrainees,
   fields: [
-    pick('kind', 'Kind', 'marketing_consent_kind', { required: true, default: 'client_story' }),
-    text('request_reference', 'Request number', { searchable: true, maxLength: 60, help: 'Enter the request number only. Do not type the person’s name or any detail about them.' }),
+    pick('kind', 'Type', 'marketing_consent_kind', { required: true, default: 'client_story' }),
+    text('request_reference', 'Request number', { searchable: true, maxLength: 60, help: 'Enter the request number only, never a name or details about the person.' }),
     user('staff_user_id', 'Staff member', { visibleWhen: { field: 'kind', in: ['staff_media'] } }),
     pick('status', 'Status', 'marketing_consent_status', { default: 'requested', readOnly: true }), multi('scope', 'Permitted use', 'marketing_channel'), date('signed_on', 'Signed date'), date('expires_on', 'Expiration date'),
-    text('authorization_document', 'Authorization reference', { help: 'The signed form itself stays out of the marketing area.' }),
+    text('authorization_document', 'Authorization reference', {}),
     bool('name_may_be_used', 'Name use permitted'), bool('photo_may_be_used', 'Photo use permitted'),
     date('revoked_on', 'Revoked date', { readOnly: true }), text('revoked_reason', 'Revocation reason', { readOnly: true }), user('revoked_by', 'Recorded by', { readOnly: true }), text('notes', 'Notes', { help: 'No names and no health details.' }),
   ],

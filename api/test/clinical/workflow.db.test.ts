@@ -27,7 +27,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
   const ctxFor = async (agencyId: string, userId: string): Promise<Ctx> => {
     const [row] = await db.query<Record<string, unknown>>(
       `select m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences, r.key, r.name as r_name, r.record_access, r.permissions, u.name, u.email, row_to_json(a) as agency
-         from membership m join role r on r.id = m.role_id join agency a on a.id = m.agency_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [agencyId, userId]);
+         from staff_account m join role r on r.id = m.role_id join agency a on a.id = m.agency_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [agencyId, userId]);
     const permissions = new Set(row!.permissions as string[]);
     return {
       user: { id: userId, name: String(row!.name), email: String(row!.email) }, agency: row!.agency as Ctx['agency'],
@@ -64,7 +64,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     const agency = await createAgency({ name: 'ZZTEST Clinical Agency', slug });
     const add = (role: string, name: string, credentials?: string) => addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${role}@${slug}.test`, password: 'zztest-Password-1!', credentials });
     const [adminId, supervisorId, managerId, traineeId, billerId] = [await add('agency_admin', 'Avery Admin'), await add('supervisor', 'Sam Supervisor', 'LCSW'), await add('care_manager', 'Casey Caremanager'), await add('trainee', 'Terry Trainee'), await add('billing_specialist', 'Blair Biller')];
-    await db.query(`update membership set supervisor_user_id = $2 where agency_id = $1 and user_id in ($3, $4)`, [agency.id, supervisorId, managerId, traineeId]);
+    await db.query(`update o_staff_profile set supervisor_id = $2 where agency_id = $1 and user_id in ($3, $4)`, [agency.id, supervisorId, managerId, traineeId]);
     await db.query(`update role set record_access = 'all' where agency_id = $1`, [agency.id]); // record access rules are the platform's; these tests are about the workflows
     [admin, supervisor, manager, trainee, biller] = (await Promise.all([adminId, supervisorId, managerId, traineeId, billerId].map((id) => ctxFor(agency.id, id)))) as [Ctx, Ctx, Ctx, Ctx, Ctx];
     today = rules.dayIn(admin.agency.timezone, new Date());
@@ -238,7 +238,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       await engine.updateRecord(admin, 'episode', String(ep.id), { care_manager_id: manager.user.id });
       await engine.updateRecord(admin, 'episode', String(ep.id), { care_manager_id: null });
       await saveWorkforceSettings(admin.agency.id, { credentialRules: { professional_license: 'block_both' } });
-      expect((await error(() => notes.signNote(manager, note.id))).message).toMatch(/You cannot sign a note.*ZZTEST license expired on 2020-01-01/);
+      expect((await error(() => notes.signNote(manager, note.id))).message).toMatch(/You cannot sign a note.*ZZTEST license expired on Jan 1, 2020/);
       expect((await error(() => engine.updateRecord(admin, 'episode', String(ep.id), { care_manager_id: manager.user.id }))).message).toMatch(/cannot be assigned the case: ZZTEST license expired/);
       // Renewed: both go through.
       await engine.updateRecord(admin, 'staff_credential', String(cred.id), { expiry_date: '2099-01-01' }, { system: true });

@@ -32,12 +32,12 @@ definePicklist('grant_duty_status', 'Deliverable status', [c('open', 'Open', 'bl
 definePicklist('grant_recurrence', 'Recurrence', [c('none', 'Does not repeat'), c('monthly', 'Every month'), c('quarterly', 'Every quarter'), c('twice_yearly', 'Twice a year'), c('yearly', 'Every year')], true);
 definePicklist('grant_allocation_kind', 'Relation', [c('counts_toward', 'Counts toward (reported to the funder)', 'blue'), c('charged_to', 'Charged to (cost charged to the grant)', 'gold')], true);
 definePicklist('funding_flag_level', 'Flag level', [c('watch', 'Watch', 'gold'), c('review', 'Review', 'red')], true);
-definePicklist('funding_flag_status', 'Flag status', [c('open', 'Open', 'red'), c('resolved', 'Resolved', 'green', true), c('cleared', 'No longer applies', 'default', true)], true);
+definePicklist('funding_flag_status', 'Flag status', [c('open', 'Open', 'red'), c('resolved', 'Resolved', 'green', true), c('cleared', 'Cleared', 'default', true)], true);
 definePicklist('funding_flag_resolution', 'Resolution', [c('allowed_by_terms', 'Allowed by the grant terms'), c('remove_from_grant', 'Remove from the grant count'), c('not_same_service', 'Not the same service'), c('escalate', 'Escalate to the Agency Admin')], true);
 definePicklist('funding_source_type', 'Funding source type', [c('medi_cal_plan', 'Medi-Cal plan'), c('grant', 'Grant'), c('agency_unfunded', 'Agency unfunded'), c('other', 'Other')], true);
-definePicklist('grant_document_status', 'Document status', [c('needed', 'Needed', 'default'), c('in_progress', 'Being prepared', 'blue'), c('ready', 'Ready', 'cyan'), c('submitted', 'Sent to the funder', 'green', true), c('not_needed', 'Not needed', 'default', true)]);
-definePicklist('grant_measure_source', 'Value source', [c('typed', 'Typed by a person'), c('report', 'A saved report')], true);
-definePicklist('grant_spend_source', 'Source', [c('manual', 'Typed by a person'), c('import', 'Imported from a file')], true);
+definePicklist('grant_document_status', 'Document status', [c('needed', 'Needed', 'default'), c('in_progress', 'In progress', 'blue'), c('ready', 'Ready', 'cyan'), c('submitted', 'Submitted', 'green', true), c('not_needed', 'Not needed', 'default', true)]);
+definePicklist('grant_measure_source', 'Value source', [c('typed', 'Manual'), c('report', 'Report')], true);
+definePicklist('grant_spend_source', 'Source', [c('manual', 'Manual'), c('import', 'Import')], true);
 
 type Grant = { id: string; status: string; name: string };
 async function grantOf(ctx: HookContext, id: unknown): Promise<Grant | null> {
@@ -49,18 +49,18 @@ async function grantOf(ctx: HookContext, id: unknown): Promise<Grant | null> {
 async function guardGrant(ctx: HookContext, next: Record<string, unknown>, existing: RecordRow | null, what: string) {
   if (isSystemWrite(next)) return;
   await requirePermission(ctx, 'grants.manage', MANAGE_MESSAGE);
-  if (existing && next.grant_id !== undefined && next.grant_id !== existing.grant_id) throw badRequest(`A ${what} cannot be moved to another grant.`);
+  if (existing && next.grant_id !== undefined && next.grant_id !== existing.grant_id) throw badRequest(`A ${what} can’t be moved to another grant.`);
   const grant = await grantOf(ctx, next.grant_id ?? existing?.grant_id);
   if (!grant) return;
-  if (grant.status === 'closed') throw badRequest('This grant is closed. Its records are kept as they were and cannot be changed.');
-  if (!existing && ['declined', 'withdrawn'].includes(grant.status)) throw badRequest('This grant was declined or withdrawn, so nothing can be added to it.');
+  if (grant.status === 'closed') throw badRequest('This grant is closed. Its records are read-only.');
+  if (!existing && ['declined', 'withdrawn'].includes(grant.status)) throw badRequest('This grant is declined or withdrawn. You can’t add records to it.');
 }
 const blockDeleteWhenClosed = async (ctx: HookContext, existing: RecordRow) => {
   const grant = await grantOf(ctx, existing.grant_id);
-  if (grant?.status === 'closed') throw badRequest('This grant is closed. Its records are kept as they were.');
+  if (grant?.status === 'closed') throw badRequest('This grant is closed. Its records are read-only.');
 };
 const notNegative = (next: Record<string, unknown>, key: string, label: string) => {
-  if (next[key] !== undefined && next[key] !== null && next[key] !== '' && Number(next[key]) < 0) throw badRequest(`${label} cannot be less than zero.`);
+  if (next[key] !== undefined && next[key] !== null && next[key] !== '' && Number(next[key]) < 0) throw badRequest(`${label} can’t be less than zero.`);
 };
 
 defineObject({
@@ -74,7 +74,7 @@ defineObject({
     date('period_start', 'Period start', { required: true }), date('period_end', 'Period end', { required: true }), money('award_amount', 'Award amount'),
     ref('contact_id', 'Funder contact', 'contact'), user('manager_id', 'Grant manager', { default: '$me' }), ref('program_id', 'Program', 'program'), ref('opportunity_id', 'Opportunity', 'opportunity'),
     area('restrictions', 'Restrictions', { }), text('restrictions_source', 'Restrictions source', { }),
-    bool('allows_payer_overlap', 'Payer overlap allowed', { help: 'Select only when the award documents allow it. Services charged to the grant are still flagged.' }),
+    bool('allows_payer_overlap', 'Payer overlap allowed', { help: 'Select only when the award documents allow it.' }),
     text('overlap_clause', 'Overlap clause', { visibleWhen: { field: 'allows_payer_overlap', in: [true] } }),
     date('retention_end', 'Record retention end date'), area('notes', 'Notes'),
     ref('funding_source_id', 'Funding source', 'funding_source', { readOnly: true }), datetime('activated_at', 'Activation date', { readOnly: true }), user('activated_by', 'Activated by', { readOnly: true }),
@@ -97,16 +97,16 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       if (isSystemWrite(next)) return;
       await requirePermission(ctx, 'grants.manage', MANAGE_MESSAGE);
-      if (existing?.status === 'closed') throw badRequest('This grant is closed. It is kept as it was and cannot be changed.');
+      if (existing?.status === 'closed') throw badRequest('This grant is closed. Its records are read-only.');
       const start = String(next.period_start ?? existing?.period_start ?? '').slice(0, 10);
       const end = String(next.period_end ?? existing?.period_end ?? '').slice(0, 10);
-      if (start && end && end < start) throw badRequest('The grant period cannot end before it starts.');
+      if (start && end && end < start) throw badRequest('Period end can’t be before period start.');
       notNegative(next, 'award_amount', 'The award amount');
       const allows = next.allows_payer_overlap ?? existing?.allows_payer_overlap;
       const clause = next.overlap_clause !== undefined ? next.overlap_clause : existing?.overlap_clause;
-      if (allows === true && !String(clause ?? '').trim()) throw badRequest('Name the clause of the award documents that allows services paid by a health plan to count toward totals.');
+      if (allows === true && !String(clause ?? '').trim()) throw badRequest('Overlap clause is required when payer overlap is allowed.');
     },
-    beforeDelete: (_ctx, existing) => { if (existing.status !== 'draft') throw badRequest('Only a draft grant can be deleted. Withdraw or close this one instead, so its history is kept.'); },
+    beforeDelete: (_ctx, existing) => { if (existing.status !== 'draft') throw badRequest('Only a draft grant can be deleted. Withdraw or close this grant instead.'); },
   },
 });
 
@@ -162,7 +162,7 @@ defineObject({
       const grantId = next.grant_id ?? existing?.grant_id;
       if (lineId && grantId) {
         const line = await ctx.query(`select 1 from o_grant_budget_line where id = $1 and agency_id = $2 and grant_id = $3 and deleted_at is null`, [lineId, ctx.agencyId, grantId]);
-        if (!line.length) throw badRequest('Choose a budget line of this grant.');
+        if (!line.length) throw badRequest('Select a budget line of this grant.');
       }
     },
     beforeDelete: blockDeleteWhenClosed,
@@ -200,15 +200,15 @@ defineObject({
       const day = (v: unknown) => String(v ?? '').slice(0, 10);
       if (existing && existing.status !== 'open') {
         const locked = ['title', 'type', 'recurrence', 'target_value'].filter((k) => next[k] !== undefined && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null));
-        if (locked.length || (next.due_date !== undefined && day(next.due_date) !== day(existing.due_date))) throw badRequest('This deliverable is finished. Reopen it before changing it.');
+        if (locked.length || (next.due_date !== undefined && day(next.due_date) !== day(existing.due_date))) throw badRequest('This deliverable is completed or waived. Reopen it before changing it.');
       }
       if (existing && next.due_date !== undefined && day(next.due_date) !== day(existing.due_date)) {
-        throw badRequest('To change a due date, use “Change the due date” so the reason and the funder’s approval are kept with the original date.');
+        throw badRequest('To change a due date, use Change due date. The reason and the funder’s approval are saved with the original date.');
       }
     },
     beforeDelete: async (ctx, existing) => {
       await blockDeleteWhenClosed(ctx, existing);
-      if (existing.status !== 'open') throw badRequest('A finished deliverable is kept as part of the grant’s history.');
+      if (existing.status !== 'open') throw badRequest('A completed or waived deliverable can’t be deleted.');
     },
   },
 });
@@ -244,8 +244,8 @@ defineObject({
   listColumns: ['service_line_id', 'service_date', 'kind', 'amount', 'allocated_by', 'removed_at'],
   defaultSort: { field: 'service_date', dir: 'desc' },
   hooks: {
-    beforeSave: (_ctx, next) => { if (!isSystemWrite(next)) throw badRequest('Link or remove services on the grant’s Services tab, so each one is checked for possible duplicate funding.'); },
-    beforeDelete: () => { throw badRequest('A grant service is removed with a reason, not deleted, so its history is kept.'); },
+    beforeSave: (_ctx, next) => { if (!isSystemWrite(next)) throw badRequest('Link or remove services on the grant’s Services tab.'); },
+    beforeDelete: () => { throw badRequest('Remove a service from the grant with a reason. It can’t be deleted.'); },
   },
 });
 
@@ -264,8 +264,8 @@ defineObject({
   listColumns: ['number', 'level', 'status', 'grant_id', 'service_line_id', 'claim_id', 'raised_at', 'resolution', 'resolved_by'],
   defaultSort: { field: 'raised_at', dir: 'desc' },
   hooks: {
-    beforeSave: (_ctx, next) => { if (!isSystemWrite(next)) throw badRequest('Flags are raised by the product and resolved on the review screen, so the history cannot be edited.'); },
-    beforeDelete: () => { throw badRequest('Flags are kept as part of the grant’s history.'); },
+    beforeSave: (_ctx, next) => { if (!isSystemWrite(next)) throw badRequest('Flags are raised automatically. Resolve them on the Duplicate funding screen.'); },
+    beforeDelete: () => { throw badRequest('Flags can’t be deleted.'); },
   },
 });
 
@@ -286,9 +286,9 @@ defineObject({
       if (isSystemWrite(next)) return;
       await requirePermission(ctx, 'grants.manage', MANAGE_MESSAGE);
       if (!existing && next.type === 'grant') throw badRequest('A grant’s funding source is created when the grant is activated.');
-      if (existing?.system_created && next.type !== undefined && next.type !== existing.type) throw badRequest('The type of a funding source the product created cannot be changed.');
+      if (existing?.system_created && next.type !== undefined && next.type !== existing.type) throw badRequest('The type of this funding source can’t be changed.');
     },
-    beforeDelete: (_ctx, existing) => { if (existing.system_created) throw badRequest('This funding source was created by the product and cannot be deleted. Mark it not in use instead.'); },
+    beforeDelete: (_ctx, existing) => { if (existing.system_created) throw badRequest('This funding source can’t be deleted. Mark it inactive instead.'); },
   },
 });
 
@@ -299,7 +299,7 @@ defineObject({
   rowFilter: notForTrainees,
   fields: [
     text('name', 'Name', { required: true, searchable: true }), ref('opportunity_id', 'Grant opportunity', 'opportunity'), ref('grant_id', 'Grant', 'grant'),
-    bool('required', 'Required', { default: true }), pick('status', 'Status', 'grant_document_status', { default: 'needed', required: true }), date('due_date', 'Due date'), user('assignee_id', 'Assigned to', { default: '$me' }),
+    bool('required', 'Required', { default: true }), pick('status', 'Status', 'grant_document_status', { default: 'needed', required: true }), date('due_date', 'Due date'), user('assignee_id', 'Owner', { default: '$me' }),
     ref('document_id', 'Document', 'document', { help: 'Do not include member information.' }), text('funder_reference', 'Funder reference', { }), area('notes', 'Notes'), num('position', 'Order'),
   ],
   sections: [{ key: 'main', label: 'Application document', columns: 2, fields: ['name', 'opportunity_id', 'grant_id', 'required', 'status', 'due_date', 'assignee_id', 'document_id', 'funder_reference', 'notes'] }],
@@ -309,7 +309,7 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       if ((next.grant_id ?? existing?.grant_id)) await guardGrant(ctx, next, existing, 'document');
       else await requirePermission(ctx, 'grants.manage', MANAGE_MESSAGE);
-      if (!existing && !next.opportunity_id && !next.grant_id) throw badRequest('Link the document to a grant opportunity or to a grant.');
+      if (!existing && !next.opportunity_id && !next.grant_id) throw badRequest('Select a grant opportunity or a grant.');
     },
   },
 });

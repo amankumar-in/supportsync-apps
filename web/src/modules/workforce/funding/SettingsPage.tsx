@@ -50,13 +50,13 @@ function SettingsForm({ settings, canEdit }: { settings: FundingSettings; canEdi
   return (
     <Card size="small" title="Alerts and reminders">
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      {!canEdit && <Alert type="info" showIcon className="ss-gap-bottom" title="Your role can view these settings but not change them" />}
-      {!settings.budgetAlertConfirmed && !settings.reminderDaysConfirmed && <Alert type="warning" showIcon className="ss-gap-bottom" title="These values are defaults. They have not been confirmed by the agency." />}
+      {!canEdit && <Alert type="info" showIcon className="ss-gap-bottom" title="You can view these settings but not change them." />}
+      {!settings.budgetAlertConfirmed && !settings.reminderDaysConfirmed && <Alert type="warning" showIcon className="ss-gap-bottom" title="Defaults not confirmed by the agency" />}
       <Form form={form} layout="vertical" disabled={!canEdit} requiredMark="optional" className="wf-fund-settings-form">
-        <Form.Item name="budgetAlertPercent" label="Budget alert (percent of budget used)"><InputNumber min={1} max={200} suffix="%" className="ss-full" /></Form.Item>
-        <Form.Item name="budgetAlertConfirmed" valuePropName="checked"><Checkbox>Budget alert confirmed with the agency</Checkbox></Form.Item>
-        <Form.Item name="reminderDays" label="Deliverable reminders (days before due)"><Select mode="tags" tokenSeparators={[',']} open={false} placeholder="Enter days" /></Form.Item>
-        <Form.Item name="reminderDaysConfirmed" valuePropName="checked"><Checkbox>Reminder days confirmed with the agency</Checkbox></Form.Item>
+        <Form.Item name="budgetAlertPercent" label="Budget alert (% of budget)"><InputNumber min={1} max={200} suffix="%" className="ss-full" /></Form.Item>
+        <Form.Item name="budgetAlertConfirmed" valuePropName="checked"><Checkbox>Budget alert confirmed</Checkbox></Form.Item>
+        <Form.Item name="reminderDays" label="Deliverable reminder days"><Select mode="tags" tokenSeparators={[',']} open={false} placeholder="Enter days" /></Form.Item>
+        <Form.Item name="reminderDaysConfirmed" valuePropName="checked"><Checkbox>Reminder days confirmed</Checkbox></Form.Item>
         {canEdit && <Button type="primary" loading={busy} onClick={() => void save()}>Save settings</Button>}
       </Form>
     </Card>

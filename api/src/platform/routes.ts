@@ -44,7 +44,7 @@ export async function platformRoutes(app: FastifyInstance) {
       agencyObjects(ctx.agency.id),
       agencyPicklists(ctx.agency.id),
       query(
-        `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
+        `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
         [ctx.agency.id],
       ),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]),

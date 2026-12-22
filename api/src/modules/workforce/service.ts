@@ -13,6 +13,7 @@ import {
   addDays, addMonths, blocksAccess, buildOrgTree, credentialState, currentCompletion, dayOf, daysBetween, expiryStatus, matchLeie, matrixCell, nextDue, normalizeLeadDays, parseLeie,
   requirementApplies, requirementStatus, supervisionWeeks, weekStart, type CredentialState, type MatrixCell, type OrgNode, type RequirementLike,
 } from './logic.js';
+import { ensureProfiles } from './identity.js';
 import { INTERNAL } from './objects-people.js';
 import { CONFIRMABLE, loadWorkforceSettings, saveWorkforceSettings, todayIn, type WorkforceSettings } from './settings.js';
 import { audit } from '../../platform/audit.js';
@@ -27,22 +28,7 @@ export interface StaffRow {
   last_sign_in: string | null; profile_id: string | null; preferred_name: string | null; legal_name: string | null; job_title: string | null; department: string | null; site_id: string | null;
   employment_type: string | null; status: string | null; start_date: string | null; end_date: string | null; supervisor_id: string | null; can_supervise: boolean; credential_suffix: string | null;
   npi: string | null; languages: string[]; specialties: string[]; populations: string[]; work_phone: string | null; work_email: string | null; photo_url: string | null; caseload_capacity: number | null;
-  program_ids: string[]; caqh_id: string | null; caqh_last_attested: string | null; caqh_next_due: string | null; recredential_due: string | null; availability_note: string | null; about: string | null; pronouns: string | null;
-}
-
-/** Every person with an account gets a staff profile, started from what Setup already knows about them. */
-export async function ensureProfiles(agencyId: string): Promise<void> {
-  if (!getObject('staff_profile')) return;
-  const at = now();
-  await query(
-    `insert into o_staff_profile (agency_id, user_id, display_name, job_title, credential_suffix, npi, work_phone, work_email, supervisor_id, status, created_at, updated_at, created_by, updated_by, owner_id)
-     select m.agency_id, m.user_id, u.name, m.title, m.credentials, m.npi, m.phone, u.email, m.supervisor_user_id, case when m.status = 'active' then 'active' else 'former' end, $2, $2, null, null, null
-       from membership m join "user" u on u.id = m.user_id
-      where m.agency_id = $1 and u.email not like '%@system.supportsync.invalid'
-        and not exists (select 1 from o_staff_profile p where p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null)`,
-    [agencyId, at],
-  );
-  await query(`update o_staff_profile p set display_name = u.name from "user" u where p.agency_id = $1 and u.id = p.user_id and p.display_name is distinct from u.name`, [agencyId]);
+  program_ids: string[]; caqh_id: string | null; caqh_last_attested: string | null; caqh_next_due: string | null; recredential_due: string | null; availability_note: string | null; about: string | null; pronouns: string | null; is_external: boolean; external_organization: string | null; staff_classification: string | null;
 }
 
 export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
@@ -50,9 +36,9 @@ export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
   const rows = await query<Record<string, unknown>>(
     `select m.user_id, u.name, u.email, u.image, r.key as role_key, r.name as role_name, m.team_id, t.name as team_name, m.status as account_status,
             (select max(s.created_at) from session s where s.user_id = m.user_id) as last_sign_in,
-            p.id as profile_id, p.preferred_name, p.legal_name, p.job_title, p.department, p.site_id, p.employment_type, p.status, p.start_date, p.end_date, coalesce(m.supervisor_user_id, p.supervisor_id) as supervisor_id, p.can_supervise,
+            p.id as profile_id, p.preferred_name, p.legal_name, p.job_title, p.department, p.site_id, p.employment_type, p.status, p.start_date, p.end_date, p.supervisor_id, p.can_supervise,
             p.credential_suffix, p.npi, p.languages, p.specialties, p.populations, p.work_phone, p.work_email, p.photo_url, p.caseload_capacity, p.program_ids, p.caqh_id, p.caqh_last_attested,
-            p.caqh_next_due, p.recredential_due, p.availability_note, p.about, p.pronouns
+            p.caqh_next_due, p.recredential_due, p.availability_note, p.about, p.pronouns, p.is_external, p.external_organization, p.staff_classification
        from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id left join team t on t.id = m.team_id
        left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null
       where m.agency_id = $1 and u.email not like '%@system.supportsync.invalid' order by u.name`,
@@ -60,14 +46,15 @@ export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
   );
   return rows.map((r) => ({
     ...(r as unknown as StaffRow), start_date: dayOf(r.start_date), end_date: dayOf(r.end_date), caqh_last_attested: dayOf(r.caqh_last_attested), caqh_next_due: dayOf(r.caqh_next_due), recredential_due: dayOf(r.recredential_due),
-    last_sign_in: r.last_sign_in instanceof Date ? r.last_sign_in.toISOString() : (r.last_sign_in as string | null), can_supervise: r.can_supervise === true,
+    last_sign_in: r.last_sign_in instanceof Date ? r.last_sign_in.toISOString() : (r.last_sign_in as string | null), can_supervise: r.can_supervise === true, is_external: r.is_external === true,
     languages: (r.languages as string[] | null) ?? [], specialties: (r.specialties as string[] | null) ?? [], populations: (r.populations as string[] | null) ?? [],
     program_ids: Array.isArray(r.program_ids) ? (r.program_ids as string[]) : [], caseload_capacity: r.caseload_capacity == null ? null : Number(r.caseload_capacity),
     status: (r.status as string | null) ?? (r.account_status === 'active' ? 'active' : 'former'),
   }));
 }
 
-export const isActive = (p: StaffRow) => p.account_status === 'active' && p.status !== 'former';
+/** Current staff, including people who were added and have not signed in yet: they are screened and trained before day one. */
+export const isActive = (p: StaffRow) => p.account_status !== 'deactivated' && p.status !== 'former';
 
 export async function caseloads(agencyId: string): Promise<Map<string, number>> {
   if (!getObject('member')) return new Map();
@@ -142,11 +129,11 @@ export async function credentialDashboard(ctx: Ctx) {
 }
 
 export async function verifyCredential(ctx: Ctx, id: string, input: { source?: string | null; verified: boolean }) {
-  if (!ctx.can('credentialing.manage')) throw forbidden('Verifying credentials needs the credentialing permission.');
+  if (!ctx.can('credentialing.manage')) throw forbidden('You need the credentialing permission to verify credentials.');
   const [row] = await query<{ user_id: string | null }>(`select user_id from o_staff_credential where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (!row) throw notFound('Credential');
-  if (row.user_id === ctx.user.id) throw badRequest('Someone else has to verify your own credential.');
-  if (input.verified && !input.source?.trim()) throw badRequest('Say where you checked it, for example the license board’s public lookup.');
+  if (row.user_id === ctx.user.id) throw badRequest('You can’t verify your own credential. Another staff member must verify it.');
+  if (input.verified && !input.source?.trim()) throw badRequest('Verification source is required.');
   return updateRecord(ctx, 'staff_credential', id, own(input.verified
     ? { verification_status: 'verified', verified_on: todayIn(ctx.agency.timezone), verified_by: ctx.user.id, verification_source: input.source!.trim() }
     : { verification_status: 'not_verified', verified_on: null, verified_by: null }), SYS);
@@ -175,8 +162,8 @@ export async function screeningOverview(ctx: Ctx) {
 
 /** Records, for each chosen person, that a named staff member checked a list by hand and found no match. */
 export async function recordScreeningRound(ctx: Ctx, input: { userIds: string[]; list: string; checkedOn?: string; evidence: string; listDate?: string | null }) {
-  if (!ctx.can('credentialing.manage')) throw forbidden('Recording exclusion checks needs the credentialing permission.');
-  if (!input.evidence.trim()) throw badRequest('Say what proof you kept, for example "search results saved to Documents".');
+  if (!ctx.can('credentialing.manage')) throw forbidden('You need the credentialing permission to record exclusion checks.');
+  if (!input.evidence.trim()) throw badRequest('Evidence is required.');
   const staff = new Set((await loadStaff(ctx.agency.id)).map((s) => s.user_id));
   let created = 0;
   for (const userId of [...new Set(input.userIds)]) {
@@ -193,7 +180,7 @@ export async function recordScreeningRound(ctx: Ctx, input: { userIds: string[];
  * A possible match is never treated as an exclusion; a person reviews it.
  */
 export async function importLeie(ctx: Ctx, input: { csv: string; fileName?: string | null; listDate?: string | null; record: boolean }) {
-  if (!ctx.can('credentialing.manage')) throw forbidden('Importing the exclusion list needs the credentialing permission.');
+  if (!ctx.can('credentialing.manage')) throw forbidden('You need the credentialing permission to import the exclusion list.');
   let rows;
   try { rows = parseLeie(input.csv); } catch (error) { throw badRequest(error instanceof Error ? error.message : 'This file could not be read.'); }
   if (!rows.length) throw badRequest('The file has no rows.');
@@ -217,11 +204,11 @@ export async function importLeie(ctx: Ctx, input: { csv: string; fileName?: stri
 }
 
 export async function reviewScreening(ctx: Ctx, id: string, input: { result: 'not_a_match' | 'confirmed_match'; note: string }) {
-  if (!ctx.can('credentialing.manage')) throw forbidden('Reviewing a possible match needs the credentialing permission.');
-  if (!input.note.trim()) throw badRequest('Say how you decided, for example what you compared.');
+  if (!ctx.can('credentialing.manage')) throw forbidden('You need the credentialing permission to review a possible match.');
+  if (!input.note.trim()) throw badRequest('Basis for decision is required.');
   const [row] = await query<{ user_id: string; result: string }>(`select user_id, result from o_exclusion_screening where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (!row) throw notFound('Screening entry');
-  if (row.user_id === ctx.user.id) throw badRequest('Someone else has to review a possible match on your own name.');
+  if (row.user_id === ctx.user.id) throw badRequest('You can’t review a possible match on your own name. Another staff member must review it.');
   return updateRecord(ctx, 'exclusion_screening', id, own({ result: input.result, review_note: input.note.trim(), reviewed_by: ctx.user.id, reviewed_at: now().toISOString() }), SYS);
 }
 
@@ -322,7 +309,7 @@ export async function myTraining(ctx: Ctx, userId: string) {
   const data = await trainingData(ctx.agency.id);
   const person = data.staff.find((p) => p.user_id === userId);
   if (!person) throw notFound('Person');
-  if (userId !== ctx.user.id && !(ctx.can('training.manage') || ctx.can('workforce.manage') || person.supervisor_id === ctx.user.id)) throw forbidden('You can see your own training and that of people you supervise.');
+  if (userId !== ctx.user.id && !(ctx.can('training.manage') || ctx.can('workforce.manage') || person.supervisor_id === ctx.user.id)) throw forbidden('You can view your own training and the training of staff you supervise.');
   const mine = data.completions.filter((c) => c.user_id === userId);
   const courses = new Map(data.courses.map((c) => [String(c.id), c]));
   const items = data.assignments.filter((a) => a.user_id === userId && ['assigned', 'in_progress'].includes(String(a.status))).map((a) => {
@@ -394,14 +381,14 @@ export interface CompletionInput { userId: string; courseId?: string | null; tit
 export async function recordCompletion(ctx: Ctx, input: CompletionInput) {
   const manage = ctx.can('training.manage');
   const self = input.userId === ctx.user.id;
-  if (!self && !manage) throw forbidden('You can record your own training. Recording it for someone else needs the training permission.');
+  if (!self && !manage) throw forbidden('You need the training permission to record training for another staff member.');
   const today = todayIn(ctx.agency.timezone);
   const completedOn = (input.completedOn ?? today).slice(0, 10);
-  if (completedOn > today) throw badRequest('The completion date cannot be in the future.');
+  if (completedOn > today) throw badRequest('Completion date can’t be in the future.');
   const [course] = input.courseId ? await query<Record<string, unknown>>(`select * from o_training_course where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, input.courseId]) : [];
   if (input.courseId && !course) throw notFound('Course');
-  if (!course && input.proofType !== 'external_ce') throw badRequest('Choose the course that was completed.');
-  if (!course && !input.title?.trim()) throw badRequest('Enter the name of the course.');
+  if (!course && input.proofType !== 'external_ce') throw badRequest('Course is required.');
+  if (!course && !input.title?.trim()) throw badRequest('Course title is required.');
   const values: Record<string, unknown> = {
     user_id: input.userId, course_id: course?.id ?? null, course_title: course ? course.title : input.title!.trim(), course_version: course?.version ?? null, completed_on: completedOn, proof_type: input.proofType,
     hours: input.hours ?? (course?.hours == null ? null : Number(course.hours)), document_id: input.documentId ?? null, certificate_ref: input.certificateRef ?? null, recorded_by: ctx.user.id, passed: true, status: 'verified',
@@ -409,38 +396,38 @@ export async function recordCompletion(ctx: Ctx, input: CompletionInput) {
   switch (input.proofType) {
     case 'attestation': {
       // An attestation is the person's own act in their own signed-in session. Nobody can attest for someone else.
-      if (!self) throw badRequest('An attestation can only be made by the person themselves, signed in as themselves.');
-      if (!input.attest) throw badRequest('Tick the box to confirm the statement.');
+      if (!self) throw badRequest('Only the staff member can attest to their own training.');
+      if (!input.attest) throw badRequest('Confirm the statement to continue.');
       values.attestation_text = String(course?.attestation_text || `I confirm that I completed "${String(course!.title)}"${course?.version ? `, version ${String(course.version)}` : ''}, on ${completedOn}.`);
       break;
     }
     case 'certificate':
-      if (!input.documentId && !input.certificateRef?.trim()) throw badRequest('Attach the certificate, or say where it is kept.');
+      if (!input.documentId && !input.certificateRef?.trim()) throw badRequest('Upload the certificate or enter a certificate reference.');
       if (self || !manage) values.status = 'pending_verification';
       else { values.verified_by = ctx.user.id; values.verified_on = today; }
       break;
     case 'knowledge_check': {
-      if (input.score == null) throw badRequest('Enter the score.');
-      if (self && !manage) throw badRequest('A knowledge check score is recorded by the person who gave the check.');
+      if (input.score == null) throw badRequest('Score is required.');
+      if (self && !manage) throw badRequest('Only a training manager can record a knowledge check score.');
       const mark = course?.pass_mark == null ? null : Number(course.pass_mark);
       values.score = input.score; values.passed = mark == null ? input.passed !== false : input.score >= mark;
       values.verified_by = ctx.user.id; values.verified_on = today;
       break;
     }
     case 'pass_fail':
-      if (self) throw badRequest('A pass or fail is recorded by the trainer or a supervisor, not by the learner.');
+      if (self) throw badRequest('Only a trainer or supervisor can record a pass or fail.');
       values.passed = input.passed !== false; values.verified_by = ctx.user.id; values.verified_on = today;
       break;
     case 'plan_verified':
       if (!manage) throw forbidden();
-      if (!input.certificateRef?.trim()) throw badRequest('Say which plan report or message confirmed it.');
+      if (!input.certificateRef?.trim()) throw badRequest('Plan report or message is required.');
       values.verified_by = ctx.user.id; values.verified_on = today;
       break;
     case 'external_ce':
-      if (!input.providerName?.trim()) throw badRequest('Enter the provider’s name as printed on the certificate.');
+      if (!input.providerName?.trim()) throw badRequest('Provider is required.');
       Object.assign(values, { provider_name: input.providerName.trim(), accreditation: input.accreditation ?? null, license_board: input.licenseBoard ?? null, status: self ? 'pending_verification' : 'verified' });
       break;
-    default: throw badRequest('Choose the kind of proof.');
+    default: throw badRequest('Proof type is required.');
   }
   if (values.passed !== false) values.expires_on = nextDue(completedOn, course?.recurrence_months == null ? null : Number(course.recurrence_months));
   const saved = await createRecord(ctx, 'training_completion', own(values), SYS);
@@ -450,7 +437,7 @@ export async function recordCompletion(ctx: Ctx, input: CompletionInput) {
   }
   if (values.status === 'pending_verification') {
     const [sup] = await query<{ supervisor_id: string | null }>(`select supervisor_id from o_staff_profile where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agency.id, input.userId]);
-    await tell(ctx.agency.id, sup?.supervisor_id, 'A training certificate is waiting for verification', `${ctx.user.name}: ${String(values.course_title)}`, '/workforce/training?tab=verify');
+    await tell(ctx.agency.id, sup?.supervisor_id, 'Training certificate pending verification', `${ctx.user.name}: ${String(values.course_title)}`, '/workforce/training?tab=verify');
   }
   return saved;
 }
@@ -458,23 +445,23 @@ export async function recordCompletion(ctx: Ctx, input: CompletionInput) {
 export async function verifyCompletion(ctx: Ctx, id: string, input: { accept: boolean; note?: string | null }) {
   const [row] = await query<Record<string, unknown>>(`select c.*, p.supervisor_id from o_training_completion c left join o_staff_profile p on p.agency_id = c.agency_id and p.user_id = c.user_id and p.deleted_at is null where c.agency_id = $1 and c.id = $2 and c.deleted_at is null`, [ctx.agency.id, id]);
   if (!row) throw notFound('Completion');
-  if (row.user_id === ctx.user.id) throw badRequest('Someone else has to verify your own training record.');
-  if (!(ctx.can('training.manage') || row.supervisor_id === ctx.user.id)) throw forbidden('Verifying needs the training permission, or being the person’s supervisor.');
-  if (row.status !== 'pending_verification') throw badRequest('This record is not waiting for verification.');
-  if (!input.accept && !input.note?.trim()) throw badRequest('Say why the proof was not accepted.');
+  if (row.user_id === ctx.user.id) throw badRequest('You can’t verify your own training record. Another staff member must verify it.');
+  if (!(ctx.can('training.manage') || row.supervisor_id === ctx.user.id)) throw forbidden('You need the training permission or must be the staff member’s supervisor to verify training.');
+  if (row.status !== 'pending_verification') throw badRequest('This completion is not pending verification.');
+  if (!input.accept && !input.note?.trim()) throw badRequest('Reason is required.');
   const saved = await updateRecord(ctx, 'training_completion', id, own({ status: input.accept ? 'verified' : 'rejected', verified_by: ctx.user.id, verified_on: todayIn(ctx.agency.timezone), verify_note: input.note ?? null }), SYS);
   if (row.course_id) {
     const open = await query<{ id: string }>(`select id from o_training_assignment where agency_id = $1 and completion_id = $2 and deleted_at is null and status in ('assigned', 'in_progress')`, [ctx.agency.id, id]);
     for (const a of open) await updateRecord(ctx, 'training_assignment', a.id, own(input.accept ? { status: 'completed', closed_reason: 'Completed' } : { status: 'assigned', completion_id: null }), SYS);
   }
-  await tell(ctx.agency.id, String(row.user_id), input.accept ? 'Your training record was verified' : 'Your training proof was not accepted', [String(row.course_title ?? ''), input.note].filter(Boolean).join(' · '), '/workforce/training');
+  await tell(ctx.agency.id, String(row.user_id), input.accept ? 'Your training record was verified' : 'Your training completion was rejected', [String(row.course_title ?? ''), input.note].filter(Boolean).join(' · '), '/workforce/training');
   return saved;
 }
 
 /** A correction never overwrites: it adds a new entry that points at the old one, with the reason. */
 export async function correctCompletion(ctx: Ctx, id: string, input: { completedOn?: string | null; score?: number | null; hours?: number | null; certificateRef?: string | null; reason: string }) {
-  if (!ctx.can('training.manage')) throw forbidden('Correcting a training record needs the training permission.');
-  if (!input.reason.trim()) throw badRequest('Give the reason for the correction.');
+  if (!ctx.can('training.manage')) throw forbidden('You need the training permission to correct a completion.');
+  if (!input.reason.trim()) throw badRequest('Reason is required.');
   const [row] = await query<Record<string, unknown>>(`select * from o_training_completion where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (!row) throw notFound('Completion');
   if (row.status === 'superseded') throw badRequest('This entry was already corrected. Correct the newest entry instead.');
@@ -491,23 +478,23 @@ export async function correctCompletion(ctx: Ctx, id: string, input: { completed
 }
 
 export async function verifyRequirementSource(ctx: Ctx, id: string) {
-  if (!ctx.can('training.manage')) throw forbidden('Verifying a training source needs the training permission.');
+  if (!ctx.can('training.manage')) throw forbidden('You need the training permission to verify a source.');
   const [row] = await query<Record<string, unknown>>(`select * from o_training_requirement where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (!row) throw notFound('Requirement');
   const req = toRequirement(row);
   const { missingSource } = await import('./logic.js');
   const missing = missingSource(req);
-  if (missing.length) throw badRequest(`The source is not complete yet. Still needed: ${missing.join('; ')}.`);
-  if (row.source_checked_by === ctx.user.id) throw badRequest('A second person has to verify the source. You are recorded as the person who checked it.');
+  if (missing.length) throw badRequest(`Source is incomplete. Missing: ${missing.join('; ')}.`);
+  if (row.source_checked_by === ctx.user.id) throw badRequest('You checked this source, so another staff member must verify it.');
   return updateRecord(ctx, 'training_requirement', id, own({ label: 'required', candidate_required: false, source_verified_by: ctx.user.id, source_verified_on: todayIn(ctx.agency.timezone), source_changed: false }), SYS);
 }
 
 export async function approveGate(ctx: Ctx, id: string, approve: boolean) {
-  if (!ctx.can('compliance.manage') && !ctx.can('privacy.grant_sensitive')) throw forbidden('Only the Privacy Officer can approve which trainings block access.');
+  if (!ctx.can('compliance.manage') && !ctx.can('privacy.grant_sensitive')) throw forbidden('Only the Privacy Officer can approve access blocking.');
   const [row] = await query<Record<string, unknown>>(`select * from o_training_requirement where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (!row) throw notFound('Requirement');
-  if (approve && requirementStatus(toRequirement(row)) !== 'confirmed') throw badRequest('Only a confirmed Required row can block access. This one still shows "To confirm".');
-  if (approve && row.gate_blocking !== true) throw badRequest('An administrator has not chosen this row to block access.');
+  if (approve && requirementStatus(toRequirement(row)) !== 'confirmed') throw badRequest('Only a confirmed requirement can block access. This requirement is To confirm.');
+  if (approve && row.gate_blocking !== true) throw badRequest('Blocks member record access is not selected on this requirement.');
   return updateRecord(ctx, 'training_requirement', id, own(approve ? { gate_approved_by: ctx.user.id, gate_approved_at: now().toISOString() } : { gate_approved_by: null, gate_approved_at: null, gate_blocking: false }), SYS);
 }
 
@@ -528,7 +515,7 @@ const CENCAL_ITEMS: Array<{ title: string; category: string; note: string; recur
 export const TRAINING_PACKS = [{ key: 'cencal_ecm', name: CENCAL_PACK, description: 'Placeholders for the trainings CenCal Health lists for its providers. Every item is marked "to be confirmed with the plan" and nothing blocks access until a named person confirms the source.', items: CENCAL_ITEMS.length }];
 
 export async function installPack(ctx: Ctx, key: string) {
-  if (!ctx.can('training.manage')) throw forbidden('Loading a training pack needs the training permission.');
+  if (!ctx.can('training.manage')) throw forbidden('You need the training permission to install a training pack.');
   if (key !== 'cencal_ecm') throw notFound('Training pack');
   const existing = await query<{ title: string }>(`select title from o_training_course where agency_id = $1 and pack = $2 and deleted_at is null`, [ctx.agency.id, CENCAL_PACK]);
   const have = new Set(existing.map((e) => e.title));
@@ -551,7 +538,7 @@ export async function transcriptRows(ctx: Ctx, userId: string) {
 export async function complianceReport(ctx: Ctx) {
   if (!ctx.can('training.manage') && !ctx.can('workforce.manage')) throw forbidden();
   const matrix = await trainingMatrix(ctx);
-  const lines: string[][] = [['Person', 'Role', 'Course', 'Version', 'Status', 'Due', 'Completed', 'Counts until']];
+  const lines: string[][] = [['Staff member', 'Role', 'Course', 'Version', 'Status', 'Due date', 'Completion date', 'Valid until']];
   for (const row of matrix.rows) for (const course of matrix.courses) {
     const cell = row.cells[course.id]!;
     if (cell.status === 'not_required') continue;
@@ -594,7 +581,7 @@ export async function supervisionOverview(ctx: Ctx) {
     if (end && daysBetween(today, end) <= 30 && end >= today) flags.push({ text: `Placement ends in ${daysBetween(today, end)} days`, rule: 'Placement end date is within 30 days (agency reminder; not a legal rule).' });
     if (end && end < today) flags.push({ text: 'Placement end date has passed', rule: 'The end date on the supervisor of record entry is before today.' });
     if (weeks.some((w) => w.week === weekStart(addDays(today, -7)) && w.notes.length)) flags.push({ text: 'Last week was below the agency’s supervision figure', rule: `Supervision hours recorded last week were under ${minHours ?? 0}. Informational. Confirm with the licensing board or school.` });
-    if (hours.some((h) => h.user_id === id && h.status === 'submitted')) flags.push({ text: 'Hours are waiting for approval', rule: 'At least one hours entry was sent for approval and not yet decided.' });
+    if (hours.some((h) => h.user_id === id && h.status === 'submitted')) flags.push({ text: 'Hours pending approval', rule: 'At least one hours entry is submitted and not yet decided.' });
     return {
       user_id: id, name: person?.name ?? String(main.supervisee_name ?? ''), role: person?.role_name ?? null, role_key: person?.role_key ?? null, supervisee_type: main.supervisee_type ?? null,
       supervisors: current.map((a) => ({ id: String(a.id), user_id: a.supervisor_id, name: byId.get(String(a.supervisor_id))?.name ?? '', primary: a.is_primary !== false, start_date: dayOf(a.start_date), end_date: dayOf(a.end_date) })),
@@ -619,24 +606,24 @@ export const TRAINEE_RESTRICTIONS = [
 
 export async function submitHours(ctx: Ctx, input: { userId?: string; week: string }) {
   const userId = input.userId ?? ctx.user.id;
-  if (userId !== ctx.user.id) throw forbidden('Only the person who logged the hours can send them for approval.');
+  if (userId !== ctx.user.id) throw forbidden('Only the staff member who logged the hours can submit them for approval.');
   const from = weekStart(input.week); const to = addDays(from, 6);
   const rows = await query<{ id: string }>(`select id from o_supervision_hours where agency_id = $1 and user_id = $2 and deleted_at is null and date between $3 and $4 and status in ('draft', 'returned')`, [ctx.agency.id, userId, from, to]);
-  if (!rows.length) throw badRequest('There are no hours to send for that week.');
+  if (!rows.length) throw badRequest('No hours to submit for that week.');
   for (const r of rows) await updateRecord(ctx, 'supervision_hours', r.id, own({ status: 'submitted', return_note: null }), SYS);
   const sups = await query<{ supervisor_id: string }>(`select supervisor_id from o_supervision_assignment where agency_id = $1 and supervisee_id = $2 and deleted_at is null and start_date <= $3 and (end_date is null or end_date >= $3)`, [ctx.agency.id, userId, to]);
-  for (const s of sups) await tell(ctx.agency.id, s.supervisor_id, 'Hours are waiting for your approval', `${ctx.user.name}, week of ${from}`, '/workforce/supervision');
+  for (const s of sups) await tell(ctx.agency.id, s.supervisor_id, 'Hours pending your approval', `${ctx.user.name}, week of ${from}`, '/workforce/supervision');
   return { submitted: rows.length, week: from };
 }
 
 export async function decideHours(ctx: Ctx, input: { userId: string; week: string; approve: boolean; note?: string | null }) {
-  if (input.userId === ctx.user.id) throw badRequest('You cannot approve your own hours.');
+  if (input.userId === ctx.user.id) throw badRequest('You can’t approve your own hours.');
   const from = weekStart(input.week); const to = addDays(from, 6);
   const [sup] = await query(`select 1 from o_supervision_assignment where agency_id = $1 and supervisee_id = $2 and supervisor_id = $3 and deleted_at is null and start_date <= $5 and (end_date is null or end_date >= $4)`, [ctx.agency.id, input.userId, ctx.user.id, from, to]);
-  if (!sup) throw forbidden('Only a supervisor of record for this person, for that week, can approve their hours.');
-  if (!input.approve && !input.note?.trim()) throw badRequest('Say what needs to change.');
+  if (!sup) throw forbidden('Only a supervisor of record for that week can approve these hours.');
+  if (!input.approve && !input.note?.trim()) throw badRequest('Comments is required.');
   const rows = await query<{ id: string; category: string; supervisor_id: string | null }>(`select id, category, supervisor_id from o_supervision_hours where agency_id = $1 and user_id = $2 and deleted_at is null and date between $3 and $4 and status = 'submitted'`, [ctx.agency.id, input.userId, from, to]);
-  if (!rows.length) throw badRequest('No hours are waiting for approval for that week.');
+  if (!rows.length) throw badRequest('No hours are pending approval for that week.');
   const settings = await loadWorkforceSettings(ctx.agency.id);
   let decided = 0; let skipped = 0;
   for (const r of rows) {
@@ -653,7 +640,7 @@ export async function hoursLog(ctx: Ctx, userId: string) {
   const rows = await query<Record<string, unknown>>(`select h.*, u.name as supervisor from o_supervision_hours h left join "user" u on u.id = h.supervisor_id where h.agency_id = $1 and h.user_id = $2 and h.deleted_at is null order by h.date desc`, [ctx.agency.id, userId]);
   if (userId !== ctx.user.id && !(ctx.can('workforce.manage') || ctx.can('workforce.hr'))) {
     const [sup] = await query(`select 1 from o_supervision_assignment where agency_id = $1 and supervisee_id = $2 and supervisor_id = $3 and deleted_at is null`, [ctx.agency.id, userId, ctx.user.id]);
-    if (!sup) throw forbidden('You can see your own hours and those of people you supervise.');
+    if (!sup) throw forbidden('You can view your own hours and the hours of staff you supervise.');
   }
   return rows.map((r) => ({ id: String(r.id), date: dayOf(r.date)!, category: r.category as string | null, hours: Number(r.hours), supervisor: r.supervisor as string | null, supervisor_id: r.supervisor_id as string | null, format: r.format as string | null, status: r.status as string | null, notes: r.notes as string | null, return_note: r.return_note as string | null }));
 }
@@ -665,7 +652,7 @@ export async function timeOffOverview(ctx: Ctx) {
   const today = todayIn(settings.timezone);
   const all = ctx.can('workforce.manage') || ctx.can('scheduling.manage_others');
   const rows = await query<Record<string, unknown>>(
-    `select r.*, u.name as person, d.name as decided_by_name, m.supervisor_user_id from o_time_off_request r join "user" u on u.id = r.user_id left join "user" d on d.id = r.decided_by left join membership m on m.agency_id = r.agency_id and m.user_id = r.user_id
+    `select r.*, u.name as person, d.name as decided_by_name, m.supervisor_user_id from o_time_off_request r join "user" u on u.id = r.user_id left join "user" d on d.id = r.decided_by left join staff_account m on m.agency_id = r.agency_id and m.user_id = r.user_id
       where r.agency_id = $1 and r.deleted_at is null and r.end_date >= $2 order by r.start_date asc`, [ctx.agency.id, addDays(today, -180)]);
   const shape = (r: Record<string, unknown>) => ({
     id: String(r.id), number: r.number, user_id: String(r.user_id), person: r.person, type: r.type, start_date: dayOf(r.start_date)!, end_date: dayOf(r.end_date)!, hours: r.hours == null ? null : Number(r.hours), reason: r.reason ?? null,
@@ -718,14 +705,14 @@ function zoned(day: string, time: string, timezone: string): Date {
 export async function requestTimeOff(ctx: Ctx, input: { type: string; startDate: string; endDate: string; hours?: number | null; reason?: string | null; userId?: string | null }) {
   const settings = await loadWorkforceSettings(ctx.agency.id);
   const userId = input.userId ?? ctx.user.id;
-  if (userId !== ctx.user.id && !ctx.can('workforce.manage')) throw forbidden('Entering time off for someone else needs the staff management permission.');
+  if (userId !== ctx.user.id && !ctx.can('workforce.manage')) throw forbidden('You need the staff management permission to enter time off for another staff member.');
   const clash = await query(`select 1 from o_time_off_request where agency_id = $1 and user_id = $2 and deleted_at is null and status in ('pending', 'approved') and start_date <= $4 and end_date >= $3`, [ctx.agency.id, userId, input.startDate, input.endDate]);
-  if (clash.length) throw badRequest('There is already a time off request covering some of these days.');
+  if (clash.length) throw badRequest('A time off request already covers some of these days.');
   const saved = await createRecord(ctx, 'time_off_request', own({ user_id: userId, type: input.type, start_date: input.startDate, end_date: input.endDate, hours: input.hours ?? null, reason: input.reason ?? null, status: 'pending' }), SYS);
   const selfApproved = !settings.timeOffNeedsApproval || userId !== ctx.user.id;
   if (selfApproved) return finishTimeOff(ctx, saved, true, userId !== ctx.user.id ? 'Entered by a manager' : 'No approval needed');
-  const [m] = await query<{ supervisor_user_id: string | null }>(`select supervisor_user_id from membership where agency_id = $1 and user_id = $2`, [ctx.agency.id, userId]);
-  await tell(ctx.agency.id, m?.supervisor_user_id, 'A time off request is waiting for you', `${ctx.user.name}: ${input.startDate} to ${input.endDate}`, '/workforce/time-off');
+  const [m] = await query<{ supervisor_user_id: string | null }>(`select supervisor_user_id from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, userId]);
+  await tell(ctx.agency.id, m?.supervisor_user_id, 'Time off request pending your decision', `${ctx.user.name}: ${input.startDate} to ${input.endDate}`, '/workforce/time-off');
   return saved;
 }
 
@@ -735,14 +722,14 @@ async function finishTimeOff(ctx: Ctx, request: Record<string, unknown>, approve
 }
 
 export async function decideTimeOffRequest(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null }) {
-  const [row] = await query<Record<string, unknown>>(`select r.*, m.supervisor_user_id from o_time_off_request r left join membership m on m.agency_id = r.agency_id and m.user_id = r.user_id where r.agency_id = $1 and r.id = $2 and r.deleted_at is null`, [ctx.agency.id, id]);
+  const [row] = await query<Record<string, unknown>>(`select r.*, m.supervisor_user_id from o_time_off_request r left join staff_account m on m.agency_id = r.agency_id and m.user_id = r.user_id where r.agency_id = $1 and r.id = $2 and r.deleted_at is null`, [ctx.agency.id, id]);
   if (!row) throw notFound('Time off request');
-  if (row.status !== 'pending') throw badRequest('This request has already been decided.');
-  if (row.user_id === ctx.user.id) throw badRequest('Someone else has to decide your own request.');
-  if (!(ctx.can('workforce.manage') || ctx.can('scheduling.manage_others') || row.supervisor_user_id === ctx.user.id)) throw forbidden('Time off is decided by the person’s supervisor or someone who manages staff.');
-  if (!input.approve && !input.note?.trim()) throw badRequest('Give a short reason so the person knows why.');
+  if (row.status !== 'pending') throw badRequest('This request is no longer pending.');
+  if (row.user_id === ctx.user.id) throw badRequest('You can’t decide your own request. Another staff member must decide it.');
+  if (!(ctx.can('workforce.manage') || ctx.can('scheduling.manage_others') || row.supervisor_user_id === ctx.user.id)) throw forbidden('Only the staff member’s supervisor or a staff manager can decide time off.');
+  if (!input.approve && !input.note?.trim()) throw badRequest('Comments is required.');
   const saved = await finishTimeOff(ctx, row, input.approve, input.note ?? null);
-  await tell(ctx.agency.id, String(row.user_id), input.approve ? 'Your time off was approved' : 'Your time off was not approved', [`${dayOf(row.start_date)} to ${dayOf(row.end_date)}`, input.note].filter(Boolean).join(' · '), '/workforce/time-off');
+  await tell(ctx.agency.id, String(row.user_id), input.approve ? 'Your time off was approved' : 'Your time off was denied', [`${dayOf(row.start_date)} to ${dayOf(row.end_date)}`, input.note].filter(Boolean).join(' · '), '/workforce/time-off');
   return saved;
 }
 
@@ -750,7 +737,7 @@ export async function cancelTimeOff(ctx: Ctx, id: string) {
   const [row] = await query<Record<string, unknown>>(`select * from o_time_off_request where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (!row) throw notFound('Time off request');
   if (row.user_id !== ctx.user.id && !ctx.can('workforce.manage')) throw forbidden();
-  if (!['pending', 'approved'].includes(String(row.status))) throw badRequest('This request is already closed.');
+  if (!['pending', 'approved'].includes(String(row.status))) throw badRequest('This request can no longer be cancelled.');
   if (row.calendar_event_id) await query(`update o_calendar_event set deleted_at = $3 where id = $1 and agency_id = $2 and kind = 'out_of_office'`, [row.calendar_event_id, ctx.agency.id, now()]);
   return updateRecord(ctx, 'time_off_request', id, own({ status: 'cancelled', calendar_event_id: null }), SYS);
 }
@@ -793,13 +780,13 @@ export async function ensureStarterTemplates(agencyId: string): Promise<void> {
 }
 
 export async function startChecklist(ctx: Ctx, input: { userId: string; templateId: string; anchorDate: string; hrUserId?: string | null; itUserId?: string | null }) {
-  if (!ctx.can('workforce.manage')) throw forbidden('Starting a checklist needs the staff management permission.');
+  if (!ctx.can('workforce.manage')) throw forbidden('You need the staff management permission to start a checklist.');
   const [template] = await query<Record<string, unknown>>(`select * from o_staff_checklist_template where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, input.templateId]);
   if (!template) throw notFound('Checklist template');
   const person = (await loadStaff(ctx.agency.id)).find((s) => s.user_id === input.userId);
   if (!person) throw notFound('Person');
   const items = (Array.isArray(template.items) ? template.items : []) as ChecklistItem[];
-  if (!items.length) throw badRequest('This template has no steps yet. Add steps first.');
+  if (!items.length) throw badRequest('This template has no items. Add items first.');
   const owners: Record<string, string> = { new_hire: template.kind === 'offboarding' ? ctx.user.id : person.user_id, hr: input.hrUserId ?? ctx.user.id, it: input.itUserId ?? ctx.user.id, supervisor: person.supervisor_id ?? ctx.user.id };
   const run = await createRecord(ctx, 'staff_checklist_run', own({ user_id: person.user_id, subject_name: person.name, template_id: template.id, kind: template.kind, anchor_date: input.anchorDate, status: 'in_progress', started_by: ctx.user.id }), SYS);
   const taskIds: string[] = [];
@@ -824,7 +811,7 @@ export async function departureWarnings(ctx: Ctx, userId: string): Promise<strin
   const a = ctx.agency.id;
   const sup = await count(`select count(*)::int as n from o_supervision_assignment where agency_id = $1 and supervisor_id = $2 and deleted_at is null and (end_date is null or end_date >= $3::date)`, [a, userId, todayIn(ctx.agency.timezone)]);
   if (sup) out.push(`Supervisor of record for ${sup} ${sup === 1 ? 'person' : 'people'}. Name a new supervisor.`);
-  const reports = await count(`select count(*)::int as n from membership where agency_id = $1 and supervisor_user_id = $2 and status = 'active'`, [a, userId]);
+  const reports = await count(`select count(*)::int as n from staff_account where agency_id = $1 and supervisor_user_id = $2 and status = 'active'`, [a, userId]);
   if (reports) out.push(`${reports} ${reports === 1 ? 'person reports' : 'people report'} to them.`);
   if (getObject('task')) { const n = await count(`select count(*)::int as n from o_task where agency_id = $1 and assignee_id = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [a, userId]); if (n) out.push(`${n} open ${n === 1 ? 'task' : 'tasks'} to reassign.`); }
   if (getObject('member')) { const n = await count(`select count(*)::int as n from o_member where agency_id = $1 and care_manager_id = $2 and deleted_at is null and status = 'active'`, [a, userId]); if (n) out.push(`Lead care manager for ${n} active ${n === 1 ? 'member' : 'members'}.`); }
@@ -930,7 +917,7 @@ export async function staffProfile(ctx: Ctx, userId: string) {
 }
 
 export async function setPrograms(ctx: Ctx, userId: string, programIds: string[]) {
-  if (!ctx.can('workforce.manage')) throw forbidden('Changing a person’s programs needs the staff management permission.');
+  if (!ctx.can('workforce.manage')) throw forbidden('You need the staff management permission to change programs.');
   const [profile] = await query<{ id: string }>(`select id from o_staff_profile where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agency.id, userId]);
   if (!profile) throw notFound('Staff profile');
   const valid = programIds.length ? await query<{ id: string }>(`select id from o_program where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [ctx.agency.id, programIds]) : [];
@@ -992,7 +979,7 @@ export async function runWorkforceReminders(): Promise<number> {
       const step = left < 0 ? 0 : [...lead].sort((a, b) => a - b).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'credential', String(c.id), `${expiry}:${step}`))) continue;
       const title = left < 0 ? `Expired: ${String(c.name)}` : `Expires in ${left} days: ${String(c.name)}`;
-      for (const who of new Set([c.user_id, c.supervisor_id, c.item_owner_id].filter(Boolean) as string[])) { await tell(agency.id, who, title, `Expiry date ${expiry}. Upload the renewal when you have it.`, '/workforce/credentials'); sent += 1; }
+      for (const who of new Set([c.user_id, c.supervisor_id, c.item_owner_id].filter(Boolean) as string[])) { await tell(agency.id, who, title, `Expiration date ${expiry}. Upload the renewal.`, '/workforce/credentials'); sent += 1; }
     }
     const assigns = await query<Record<string, unknown>>(
       `select a.id, a.user_id, a.course_title, a.due_date, p.supervisor_id from o_training_assignment a left join o_staff_profile p on p.agency_id = a.agency_id and p.user_id = a.user_id and p.deleted_at is null
@@ -1003,7 +990,7 @@ export async function runWorkforceReminders(): Promise<number> {
       const step = left < 0 ? 0 : [...settings.trainingReminderDays].sort((x, y) => x - y).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'training', String(a.id), `${due}:${step}`))) continue;
       await tell(agency.id, String(a.user_id), left < 0 ? `Training overdue: ${String(a.course_title)}` : `Training due in ${left} days: ${String(a.course_title)}`, `Due ${due}.`, '/workforce/training'); sent += 1;
-      if (left < 0) { await tell(agency.id, a.supervisor_id as string | null, `Training overdue for someone you supervise`, `${String(a.course_title)}, due ${due}.`, '/workforce/training?tab=matrix'); }
+      if (left < 0) { await tell(agency.id, a.supervisor_id as string | null, `Training overdue for a staff member you supervise`, `${String(a.course_title)}, due ${due}.`, '/workforce/training?tab=matrix'); }
     }
     if (getObject('task')) {
       const follow = await query<Record<string, unknown>>(`select e.id, e.number, e.owner_id, e.created_by, e.follow_up_date, p.name as payer from o_payer_enrollment e left join o_payer p on p.id = e.payer_id where e.agency_id = $1 and e.deleted_at is null and e.follow_up_date is not null and e.follow_up_date <= $2 and e.status in ('not_started', 'submitted', 'in_process')`, [agency.id, addDays(today, 3)]);
@@ -1038,7 +1025,7 @@ export async function changeSettings(ctx: Ctx, body: Partial<WorkforceSettings> 
   const confirmations = { ...current.confirmations };
   for (const key of Object.keys(patch)) { delete confirmations[key]; const group = CONFIRMATION_KEYS[key]; if (group) delete confirmations[group]; }
   if (confirm) {
-    if (!(confirm.key in CONFIRMABLE)) throw forbidden('That setting cannot be confirmed.');
+    if (!(confirm.key in CONFIRMABLE)) throw forbidden('That setting can’t be confirmed.');
     confirmations[confirm.key] = { by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), source: confirm.source.trim() };
   }
   await saveWorkforceSettings(ctx.agency.id, { ...patch, confirmations });

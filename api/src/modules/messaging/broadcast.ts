@@ -120,7 +120,7 @@ export async function tickBroadcasts(tickSeconds: number): Promise<number> {
     const budget = Math.max(1, Math.ceil((Number(b.throttle_per_minute ?? 30) * tickSeconds) / 60));
     const pending = await query<{ id: string; person_id: string }>(`select id, person_id from msg_broadcast_recipient where broadcast_id = $1 and status = 'pending' order by name nulls last, id limit ${budget}`, [b.id]);
     const templates = await templatesFor(b.agency_id, null);
-    const [creator] = b.created_by ? await query<{ name: string; title: string | null }>(`select u.name, m.title from "user" u join membership m on m.user_id = u.id and m.agency_id = $1 where u.id = $2`, [b.agency_id, b.created_by]) : [];
+    const [creator] = b.created_by ? await query<{ name: string; title: string | null }>(`select u.name, m.title from "user" u join staff_account m on m.user_id = u.id and m.agency_id = $1 where u.id = $2`, [b.agency_id, b.created_by]) : [];
     for (const r of pending) {
       let e: Awaited<ReturnType<typeof evaluateOne>>;
       try { e = await evaluateOne(agency, templates, b.audience, r.person_id, { channel: b.channel, templateId: b.template_id, total: Math.max(2, Number(b.total_count ?? 2)) }, creator ?? null); }

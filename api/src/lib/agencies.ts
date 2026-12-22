@@ -1,3 +1,4 @@
+import { ensureProfiles } from '../modules/workforce/identity.js';
 import { seedFederalHolidays } from './us-holidays.js';
 import { query } from '../db/client.js';
 import { auth } from '../auth/auth.js';
@@ -38,10 +39,12 @@ export async function addUserToAgency(input: { agencyId: string; roleId: string;
   }
   const at = now();
   await query(
-    `insert into membership (agency_id, user_id, role_id, title, credentials, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$6)
+    `insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1,$2,$3,$4,$4)
      on conflict (agency_id, user_id) do update set role_id = excluded.role_id, status = 'active', updated_at = excluded.updated_at`,
-    [input.agencyId, user.id, input.roleId, input.title ?? null, input.credentials ?? null, at],
+    [input.agencyId, user.id, input.roleId, at],
   );
+  await ensureProfiles(input.agencyId);
+  if (input.title || input.credentials) await query(`update o_staff_profile set job_title = coalesce($3, job_title), credential_suffix = coalesce($4, credential_suffix) where agency_id = $1 and user_id = $2 and deleted_at is null`, [input.agencyId, user.id, input.title || null, input.credentials || null]);
   return user.id;
 }
 

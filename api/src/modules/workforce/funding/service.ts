@@ -14,7 +14,7 @@ import {
 } from './rules.js';
 
 export function assertFunding(ctx: Ctx, permission?: string): void {
-  if (ctx.role.key === 'trainee') throw forbidden('Funding screens are not part of a trainee’s access.');
+  if (ctx.role.key === 'trainee') throw forbidden('Trainees can’t access funding.');
   if (permission && !ctx.can(permission)) throw forbidden();
 }
 export const todayIn = (timezone: string, at: Date = now()): string => new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
@@ -75,13 +75,13 @@ export async function changeGrantStatus(ctx: Ctx, grantId: string, to: GrantStat
   const grant = await getRecord(ctx, 'grant', grantId);
   const from = String(grant.status) as GrantStatus;
   if (from === to) return grant;
-  if (!canMove(from, to)) throw badRequest(from === 'closed' ? 'A closed grant stays closed.' : `A grant that is ${from} cannot become ${to}.`);
-  if (['withdrawn', 'declined'].includes(to) && !reason?.trim()) throw badRequest('Write the reason.');
-  if (to === 'active' && from === 'closing' && !reason?.trim()) throw badRequest('Write why the grant is active again (for example a funder extension).');
+  if (!canMove(from, to)) throw badRequest(from === 'closed' ? 'A closed grant stays closed.' : `A grant can’t move from ${from} to ${to}.`);
+  if (['withdrawn', 'declined'].includes(to) && !reason?.trim()) throw badRequest('Reason is required.');
+  if (to === 'active' && from === 'closing' && !reason?.trim()) throw badRequest('Reason is required to reactivate a grant in close-out.');
   const patch: Record<string, unknown> = { status: to, status_reason: reason?.trim() || null };
   if (to === 'closed') {
     const problems = closeOutProblems({ deliverables: (await deliverablesOf(ctx, grantId)).map((d) => ({ status: String(d.status), waived_reason: d.waived_reason as string | null })), openReviewFlags: await openReviewFlags(ctx, grantId) });
-    if (problems.length) throw badRequest(`This grant cannot be closed yet. ${problems.join(' ')}`);
+    if (problems.length) throw badRequest(`This grant can’t be closed yet. ${problems.join(' ')}`);
     patch.closed_at = now().toISOString(); patch.closed_by = ctx.user.id;
   }
   if (to === 'active' && from === 'draft') {
@@ -116,19 +116,19 @@ export async function startClosingEndedGrants(ctx: Ctx): Promise<number> {
 async function deliverableAndGrant(ctx: Ctx, id: string) {
   const deliverable = await getRecord(ctx, 'grant_deliverable', id);
   const grant = await getRecord(ctx, 'grant', String(deliverable.grant_id));
-  if (grant.status === 'closed') throw badRequest('This grant is closed. Its records are kept as they were.');
+  if (grant.status === 'closed') throw badRequest('This grant is closed. Its records are read-only.');
   return { deliverable, grant };
 }
 
 export async function completeDeliverable(ctx: Ctx, id: string, input: { evidence?: string | null; evidence_document_id?: string | null; delivered_on?: string | null; delivery_method?: string | null }): Promise<RecordRow> {
   assertFunding(ctx, 'grants.manage');
   const { deliverable, grant } = await deliverableAndGrant(ctx, id);
-  if (deliverable.status !== 'open') throw badRequest('This deliverable is already finished.');
+  if (deliverable.status !== 'open') throw badRequest('This deliverable is already completed or waived.');
   if (!['active', 'closing'].includes(String(grant.status))) throw badRequest('Activate the grant before completing its deliverables.');
   const hasEvidence = Boolean(input.evidence?.trim() || input.evidence_document_id);
   const hasDelivery = Boolean(input.delivered_on && input.delivery_method?.trim());
-  if (!hasEvidence && !hasDelivery) throw badRequest('Say what shows this was done: describe or attach the evidence, or record the date and how it was delivered to the funder.');
-  if (input.delivered_on && input.delivered_on > today(ctx)) throw badRequest('The delivery date cannot be in the future.');
+  if (!hasEvidence && !hasDelivery) throw badRequest('Enter evidence, or a delivery date and delivery method.');
+  if (input.delivered_on && input.delivered_on > today(ctx)) throw badRequest('Delivery date can’t be in the future.');
   if (input.evidence_document_id) await getRecord(ctx, 'document', input.evidence_document_id);
   const saved = await sysUpdate(ctx, 'grant_deliverable', id, {
     status: 'completed', evidence: input.evidence?.trim() || null, evidence_document_id: input.evidence_document_id ?? null, delivered_on: input.delivered_on ?? today(ctx), delivery_method: input.delivery_method?.trim() || null,
@@ -150,8 +150,8 @@ export async function completeDeliverable(ctx: Ctx, id: string, input: { evidenc
 export async function waiveDeliverable(ctx: Ctx, id: string, reason: string): Promise<RecordRow> {
   assertFunding(ctx, 'grants.manage');
   const { deliverable } = await deliverableAndGrant(ctx, id);
-  if (deliverable.status !== 'open') throw badRequest('This deliverable is already finished.');
-  if (!reason.trim()) throw badRequest('Write why this deliverable is waived.');
+  if (deliverable.status !== 'open') throw badRequest('This deliverable is already completed or waived.');
+  if (!reason.trim()) throw badRequest('Reason is required.');
   const saved = await sysUpdate(ctx, 'grant_deliverable', id, { status: 'waived', waived_reason: reason.trim(), completed_by: ctx.user.id, history: stamp(ctx, deliverable.history, { action: 'waived', reason: reason.trim() }) }, reason);
   await closeDeliverableTask(ctx, id, 'cancelled');
   return saved;
@@ -161,7 +161,7 @@ export async function reopenDeliverable(ctx: Ctx, id: string, reason: string): P
   assertFunding(ctx, 'grants.manage');
   const { deliverable, grant } = await deliverableAndGrant(ctx, id);
   if (deliverable.status === 'open') return deliverable;
-  if (!reason.trim()) throw badRequest('Write why this deliverable is reopened.');
+  if (!reason.trim()) throw badRequest('Reason is required.');
   const saved = await sysUpdate(ctx, 'grant_deliverable', id, { status: 'open', waived_reason: null, completed_by: null, history: stamp(ctx, deliverable.history, { action: 'reopened', reason: reason.trim(), was: deliverable.status }) }, reason);
   await ensureDeliverableTask(ctx, saved, { id: grant.id, name: String(grant.name), status: String(grant.status) });
   return saved;
@@ -171,11 +171,11 @@ export async function reopenDeliverable(ctx: Ctx, id: string, reason: string): P
 export async function extendDeliverable(ctx: Ctx, id: string, input: { due_date: string; reason: string; approval: string }): Promise<RecordRow> {
   assertFunding(ctx, 'grants.manage');
   const { deliverable, grant } = await deliverableAndGrant(ctx, id);
-  if (deliverable.status !== 'open') throw badRequest('This deliverable is already finished.');
-  if (!input.reason.trim()) throw badRequest('Write why the date changed.');
-  if (!input.approval.trim()) throw badRequest('Record the funder’s approval of the new date (who approved it, when and how).');
+  if (deliverable.status !== 'open') throw badRequest('This deliverable is already completed or waived.');
+  if (!input.reason.trim()) throw badRequest('Reason is required.');
+  if (!input.approval.trim()) throw badRequest('Funder approval is required.');
   const was = String(deliverable.due_date).slice(0, 10);
-  if (was === input.due_date) throw badRequest('The new date is the same as the current one.');
+  if (was === input.due_date) throw badRequest('New due date must differ from the current due date.');
   const saved = await sysUpdate(ctx, 'grant_deliverable', id, {
     due_date: input.due_date, original_due_date: deliverable.original_due_date ?? was, extension_reason: input.reason.trim(), extension_approval: input.approval.trim(),
     history: stamp(ctx, deliverable.history, { action: 'date_changed', from: was, to: input.due_date, reason: input.reason.trim(), approval: input.approval.trim() }),
@@ -238,10 +238,10 @@ export async function allocateService(ctx: Ctx, grantId: string, input: { servic
   if (!allowed.ok) throw badRequest(allowed.reason);
   const dup = await query(`select 1 from o_grant_allocation where agency_id = $1 and grant_id = $2 and service_line_id = $3 and deleted_at is null and removed_at is null limit 1`, [ctx.agency.id, grantId, input.service_line_id]);
   if (dup.length) throw badRequest('This service is already linked to this grant.');
-  if (input.kind === 'charged_to' && !(Number(input.amount) > 0)) throw badRequest('Enter the amount charged to the grant.');
+  if (input.kind === 'charged_to' && !(Number(input.amount) > 0)) throw badRequest('Amount charged is required.');
   if (input.budget_line_id) {
     const ok = await query(`select 1 from o_grant_budget_line where id = $1 and agency_id = $2 and grant_id = $3 and deleted_at is null`, [input.budget_line_id, ctx.agency.id, grantId]);
-    if (!ok.length) throw badRequest('Choose a budget line of this grant.');
+    if (!ok.length) throw badRequest('Select a budget line of this grant.');
   }
   const allocation = await sysCreate(ctx, 'grant_allocation', {
     grant_id: grantId, service_line_id: input.service_line_id, kind: input.kind, amount: input.kind === 'charged_to' ? input.amount : null, budget_line_id: input.budget_line_id ?? null, note: input.note?.trim() || null,
@@ -262,8 +262,8 @@ export async function removeAllocation(ctx: Ctx, allocationId: string, reason: s
   assertFunding(ctx, 'grants.manage');
   const allocation = await getRecord(ctx, 'grant_allocation', allocationId);
   const grant = await getRecord(ctx, 'grant', String(allocation.grant_id));
-  if (grant.status === 'closed') throw badRequest('This grant is closed. Its records are kept as they were.');
-  if (!reason.trim()) throw badRequest('Write why this service is removed from the grant.');
+  if (grant.status === 'closed') throw badRequest('This grant is closed. Its records are read-only.');
+  if (!reason.trim()) throw badRequest('Reason is required.');
   const saved = await removeAllocationInternal(ctx, allocationId, reason);
   await checkDuplicateFunding(ctx, { allocationId });
   return saved;
@@ -274,7 +274,7 @@ export async function resolveFlag(ctx: Ctx, flagId: string, input: { resolution:
   const flag = await getRecord(ctx, 'funding_flag', flagId);
   if (flag.status !== 'open') throw badRequest('This flag is already resolved.');
   const grant = await getRecord(ctx, 'grant', String(flag.grant_id));
-  if (grant.status === 'closed') throw badRequest('This grant is closed. Its records are kept as they were.');
+  if (grant.status === 'closed') throw badRequest('This grant is closed. Its records are read-only.');
   const problem = resolutionProblem(input);
   if (problem) throw badRequest(problem);
   const at = now().toISOString();
@@ -283,7 +283,7 @@ export async function resolveFlag(ctx: Ctx, flagId: string, input: { resolution:
     const admins = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin'`, [ctx.agency.id]);
     for (const admin of admins) {
       if (admin.user_id === ctx.user.id) continue;
-      await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, admin.user_id, 'A funding item needs your review', 'A possible duplicate funding flag was escalated to you.', `/funding?tab=flags&flag=${flag.id}`, now()]);
+      await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, admin.user_id, 'Funding flag escalated to you', 'A duplicate funding flag needs your review.', `/funding?tab=flags&flag=${flag.id}`, now()]);
     }
     const saved = await sysUpdate(ctx, 'funding_flag', flagId, { level: 'review', history: stamp(ctx, flag.history, { action: 'escalated', note: input.note.trim() }) }, input.note);
     await log(ctx, 'funding_flag', saved, 'escalate', 'Possible duplicate funding flag escalated to the Agency Admin', input.note);
@@ -338,7 +338,7 @@ export async function grantSummary(ctx: Ctx, grantId: string) {
 
 export async function fundingOverview(ctx: Ctx) {
   assertFunding(ctx);
-  if (!ctx.can('grant.view')) throw forbidden('Your role does not allow you to see grants.');
+  if (!ctx.can('grant.view')) throw forbidden('You don’t have access to grants.');
   await startClosingEndedGrants(ctx);
   const t = today(ctx);
   const settings = settingsOf(ctx);
@@ -379,7 +379,7 @@ export async function fundingOverview(ctx: Ctx) {
 
 export async function listFlags(ctx: Ctx, filter: { status?: string; grantId?: string }) {
   assertFunding(ctx);
-  if (!ctx.can('funding_flag.view')) throw forbidden('Your role does not allow you to see funding flags.');
+  if (!ctx.can('funding_flag.view')) throw forbidden('You don’t have access to funding flags.');
   const where = ['f.agency_id = $1', 'f.deleted_at is null']; const params: unknown[] = [ctx.agency.id];
   if (filter.status && filter.status !== 'all') { params.push(filter.status); where.push(`f.status = $${params.length}`); }
   if (filter.grantId) { params.push(filter.grantId); where.push(`f.grant_id = $${params.length}`); }
@@ -398,7 +398,7 @@ export async function listFlags(ctx: Ctx, filter: { status?: string; grantId?: s
 export async function grantServices(ctx: Ctx, grantId: string) {
   assertFunding(ctx);
   await getRecord(ctx, 'grant', grantId);
-  if (!ctx.can('grant_allocation.view')) throw forbidden('Your role does not allow you to see services linked to grants.');
+  if (!ctx.can('grant_allocation.view')) throw forbidden('You don’t have access to services linked to grants.');
   const canSeeCharges = ctx.can('service_line.view');
   const rows = await query(
     `select a.id, a.kind, a.amount, a.note, a.service_date, a.removed_at, a.removed_reason, a.created_at, u.name as allocated_by_name, b.name as budget_line_name,
@@ -416,7 +416,7 @@ export async function grantServices(ctx: Ctx, grantId: string) {
 export async function importExpenses(ctx: Ctx, grantId: string, csv: string, commit: boolean) {
   assertFunding(ctx, 'grants.manage');
   const grant = await getRecord(ctx, 'grant', grantId);
-  if (grant.status === 'closed') throw badRequest('This grant is closed. Its records are kept as they were.');
+  if (grant.status === 'closed') throw badRequest('This grant is closed. Its records are read-only.');
   if (!ctx.can('grant_expense.create')) throw forbidden();
   const lines = await query<{ id: string; code: string | null }>(`select id, code from o_grant_budget_line where agency_id = $1 and grant_id = $2 and deleted_at is null`, [ctx.agency.id, grantId]);
   const parsed = readExpenseCsv(csv, lines);

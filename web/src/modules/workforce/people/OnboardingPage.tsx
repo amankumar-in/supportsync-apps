@@ -21,7 +21,7 @@ interface Run { id: string; number: string | null; user_id: string; name: string
 interface Step { title: string; owner: 'new_hire' | 'hr' | 'it' | 'supervisor'; due_days: number; access_removal?: boolean; details?: string }
 
 const OWNERS = [{ value: 'new_hire', label: 'New hire' }, { value: 'hr', label: 'HR' }, { value: 'it', label: 'IT' }, { value: 'supervisor', label: 'Supervisor' }];
-const TASK_STATUS: Record<string, { label: string; color?: string }> = { done: { label: 'Done', color: 'green' }, cancelled: { label: 'Cancelled' }, in_progress: { label: 'In progress', color: 'blue' }, open: { label: 'Open' }, todo: { label: 'To do' }, pending: { label: 'To do' } };
+const TASK_STATUS: Record<string, { label: string; color?: string }> = { done: { label: 'Done', color: 'green' }, cancelled: { label: 'Cancelled' }, in_progress: { label: 'In progress', color: 'blue' }, open: { label: 'To do' }, todo: { label: 'To do' }, pending: { label: 'To do' } };
 
 export function OnboardingPage() {
   const { can } = useMeta();
@@ -111,7 +111,7 @@ function StartDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
           <div className="wf-form-gap">
             {warnings.isLoading ? <Typography.Text type="secondary">Checking what depends on this person</Typography.Text> : warnings.error ? <Alert type="error" showIcon title={(warnings.error as Error).message} /> : warnings.data?.warnings.length
               ? <Alert type="warning" showIcon title="Before they leave" description={<ul className="wf-org">{warnings.data.warnings.map((w) => <li key={w}>{w}</li>)}</ul>} />
-              : <Alert type="success" showIcon title="Nothing open depends on this person" />}
+              : <Alert type="success" showIcon title="No open dependencies" />}
           </div>
         )}
         <Form.Item name="anchorDate" label={offboarding ? 'Last day' : 'Start date'} rules={[{ required: true, message: 'Date is required.' }]}><DatePicker format="MM/DD/YYYY" /></Form.Item>
@@ -173,7 +173,7 @@ function StepsDialog({ template, onClose, onDone }: { template: RecordRow; onClo
                 <div key={field.key} className="wf-step-row">
                   <Form.Item name={[field.name, 'title']} label="Item" rules={[{ required: true, whitespace: true, message: 'Item is required.' }]} className="wf-step-title"><Input maxLength={200} /></Form.Item>
                   <Form.Item name={[field.name, 'owner']} label="Owner" rules={[{ required: true, message: 'Owner is required.' }]}><Select options={OWNERS} /></Form.Item>
-                  <Form.Item name={[field.name, 'due_days']} label="Due (days from date)"><InputNumber min={-365} max={365} /></Form.Item>
+                  <Form.Item name={[field.name, 'due_days']} label="Due offset (days)"><InputNumber min={-365} max={365} /></Form.Item>
                   <Form.Item name={[field.name, 'access_removal']} valuePropName="checked" label="Access removal"><Checkbox /></Form.Item>
                   <Button type="text" aria-label="Remove item" icon={<MinusCircleOutlined />} onClick={() => remove(field.name)} />
                 </div>

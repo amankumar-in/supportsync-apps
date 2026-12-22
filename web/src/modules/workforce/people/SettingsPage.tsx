@@ -17,7 +17,7 @@ interface Settings {
 }
 interface Data { settings: Settings; confirmable: Record<string, string>; canEdit: boolean }
 
-const RULES: Array<{ value: Rule; label: string }> = [{ value: 'warn', label: 'Warn' }, { value: 'block_schedule', label: 'Block scheduling' }, { value: 'block_sign', label: 'Block signing' }, { value: 'block_both', label: 'Block both' }];
+const RULES: Array<{ value: Rule; label: string }> = [{ value: 'warn', label: 'Warn' }, { value: 'block_schedule', label: 'Block scheduling' }, { value: 'block_sign', label: 'Block signing' }, { value: 'block_both', label: 'Block scheduling and signing' }];
 
 export function SettingsPage() {
   const data = useWorkforce<Data>('settings');
@@ -76,12 +76,12 @@ function Body({ data }: { data: Data }) {
       </Card>
       <Card size="small" title="Training">
         {row('Reminder days before due date', <Select mode="tags" aria-label="Reminder days before due date" disabled={!canEdit} value={s.trainingReminderDays.map(String)} tokenSeparators={[',', ' ']} open={false} onChange={(v) => days('trainingReminderDays', v)} />, 'trainingReminderDays')}
-        {row('Days a pending certificate keeps access open', number('Days a pending certificate keeps access open', 'pendingCertificateGraceDays', s.pendingCertificateGraceDays, { min: 0, max: 365 }), 'pendingCertificateGraceDays')}
+        {row('Grace period for pending certificates (days)', number('Grace period for pending certificates (days)', 'pendingCertificateGraceDays', s.pendingCertificateGraceDays, { min: 0, max: 365 }), 'pendingCertificateGraceDays')}
         {row('Block member access for incomplete required training', <Switch aria-label="Block member access for incomplete required training" disabled={!canEdit} checked={s.trainingGateOn} onChange={(v) => void patch({ trainingGateOn: v })} />)}
       </Card>
       <Card size="small" title="Supervision and time off">
         {row('Hour categories that count as supervision', <Select mode="multiple" aria-label="Hour categories that count as supervision" disabled={!canEdit} value={s.supervisionCategories} options={options('wf_hours_category')} onChange={(v) => void patch({ supervisionCategories: v })} />)}
-        {row('Supervision hours per week', number('Supervision hours per week', 'minSupervisionHoursPerWeek', s.minSupervisionHoursPerWeek, { min: 0, max: 40, step: 0.25, nullable: true }), 'supervisionHours', s.minSupervisionHoursPerWeek != null || s.maxWorkHoursPerWeek != null)}
+        {row('Minimum supervision hours per week', number('Minimum supervision hours per week', 'minSupervisionHoursPerWeek', s.minSupervisionHoursPerWeek, { min: 0, max: 40, step: 0.25, nullable: true }), 'supervisionHours', s.minSupervisionHoursPerWeek != null || s.maxWorkHoursPerWeek != null)}
         {row('Maximum work hours per week', number('Maximum work hours per week', 'maxWorkHoursPerWeek', s.maxWorkHoursPerWeek, { min: 0, max: 100, step: 0.5, nullable: true }))}
         {row('Time off needs approval', <Switch aria-label="Time off needs approval" disabled={!canEdit} checked={s.timeOffNeedsApproval} onChange={(v) => void patch({ timeOffNeedsApproval: v })} />)}
       </Card>

@@ -116,7 +116,7 @@ await mstep('spending: add one entry', async () => {
   return await text(p.locator('.ant-table-tbody'));
 });
 await mstep('spending: import file with one bad row (check shows row errors), then import', async () => {
-  await p.getByRole('button', { name: 'Import file' }).click();
+  await p.getByRole('button', { name: 'Import spending' }).click();
   const csv = 'Budget line code,Date,Amount,Description,Period\nA1,02/01/2026,1000,ZZTEST import one,Q1\nZZ9,02/02/2026,50,ZZTEST bad code,Q1\nB2,not a date,10,ZZTEST bad date,Q1\nB2,03/01/2026,2500.25,ZZTEST import two,Q1\n';
   await dlg().getByLabel('File contents').fill(csv);
   await dlg().getByRole('button', { name: 'Check file' }).click(); await p.waitForTimeout(1200);
@@ -126,7 +126,7 @@ await mstep('spending: import file with one bad row (check shows row errors), th
   return `${checked.slice(0, 380)} || after: ${await text(p.locator('.ant-table-tbody'))}`;
 });
 await mstep('spending: refused empty import file', async () => {
-  await p.getByRole('button', { name: 'Import file' }).click();
+  await p.getByRole('button', { name: 'Import spending' }).click();
   await dlg().getByLabel('File contents').fill('Foo,Bar\n1,2\n'); await dlg().getByRole('button', { name: 'Check file' }).click(); await p.waitForTimeout(800);
   const r = await text(dlg()); await dlg().getByRole('button', { name: 'Cancel' }).click(); return r.slice(0, 250);
 });
@@ -187,7 +187,7 @@ await mstep('measures: add one', async () => {
 await mstep('documents: start checklist and edit one', async () => {
   await tab('Documents'); await p.getByRole('button', { name: 'Start checklist' }).click(); await p.waitForTimeout(1500);
   const rows = await p.locator('.ant-table-tbody tr').count();
-  await p.getByRole('button', { name: /Edit Project budget/ }).click(); await pick('Status', 'Being prepared'); await okButton('Save').click(); await p.waitForTimeout(1000);
+  await p.getByRole('button', { name: /Edit Project budget/ }).click(); await pick('Status', 'In progress'); await okButton('Save').click(); await p.waitForTimeout(1000);
   await shot('08-documents'); return `${rows} rows; ${await text(p.locator('tr', { hasText: 'Project budget' }).first())}`;
 });
 let linked = false;

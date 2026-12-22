@@ -13,7 +13,7 @@ registerModule({
   ],
   nav: [
     { key: 'setup-agency', label: 'Agency profile', path: '/setup/agency', group: 'setup', permission: 'setup.agency', order: 1 },
-    { key: 'setup-users', label: 'Users and teams', path: '/setup/users', group: 'setup', permission: 'setup.users', order: 2 },
+    { key: 'setup-teams', label: 'Teams', path: '/setup/teams', group: 'setup', permission: 'setup.users', order: 2 },
     { key: 'setup-roles', label: 'Roles and permissions', path: '/setup/roles', group: 'setup', permission: 'setup.roles', order: 3 },
     { key: 'setup-objects', label: 'Object manager', path: '/setup/objects', group: 'setup', permission: 'setup.customize', order: 4 },
     { key: 'setup-lists', label: 'Picklists', path: '/setup/lists', group: 'setup', permission: 'setup.customize', order: 5 },

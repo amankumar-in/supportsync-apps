@@ -4,7 +4,7 @@
 // Agencies can rename labels, add fields and change dropdown values for all of them in Setup.
 import { now } from '../../lib/clock.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
-import { profileToAccount } from './identity.js';
+import './identity.js';
 import { defineObject, definePicklist as list } from '../../platform/registry.js';
 import type { Ctx } from '../../lib/context.js';
 import { area, bool, date, datetime, email, json, multi, num, phone, pick, ref, tags, text, url, user } from '../../objects/helpers.js';
@@ -26,7 +26,8 @@ list('wf_role', 'Role', [
   c('billing_specialist', 'Billing Specialist'), c('privacy_officer', 'Privacy Officer'), c('trainee', 'Trainee'), c('auditor', 'Auditor (read-only)'), c('outreach_marketing', 'Community Relations'),
 ]);
 list('wf_employment_type', 'Employment type', ['Full time', 'Part time', 'Per diem', 'Contractor', 'Intern or trainee', 'Volunteer']);
-list('wf_staff_status', 'Employment status', [c('onboarding', 'Onboarding', 'blue'), c('active', 'Active', 'green'), c('on_leave', 'On leave', 'gold'), c('offboarding', 'Leaving', 'orange'), c('former', 'Former', 'default', true)]);
+list('wf_staff_classification', 'Staff classification', [c('clinical', 'Clinical'), c('non_clinical', 'Non-clinical')], true);
+list('wf_staff_status', 'Employment status', [c('onboarding', 'Onboarding', 'blue'), c('active', 'Active', 'green'), c('on_leave', 'On leave', 'gold'), c('offboarding', 'Offboarding', 'orange'), c('former', 'Inactive', 'default', true)]);
 list('wf_department', 'Department', ['Care management', 'Clinical', 'Intake', 'Outreach', 'Billing', 'Administration', 'Compliance']);
 list('wf_credential_type', 'Credential type', [
   c('professional_license', 'Professional license'), c('certification', 'Certification'), c('board_certification', 'Board certification'), c('dea', 'DEA registration'),
@@ -34,29 +35,29 @@ list('wf_credential_type', 'Credential type', [
   c('fingerprint_clearance', 'Fingerprint clearance'), c('tb_test', 'TB test'), c('immunization', 'Immunization'), c('cpr', 'CPR and first aid'),
   c('drivers_license', 'Driver’s license'), c('auto_insurance', 'Auto insurance'), c('motor_vehicle_record', 'Motor vehicle record'), c('other', 'Other'),
 ]);
-list('wf_credential_subject', 'Subject', [c('staff', 'A staff member'), c('agency', 'The agency'), c('site', 'A site')], true);
+list('wf_credential_subject', 'Subject', [c('staff', 'Staff member'), c('agency', 'Agency'), c('site', 'Site')], true);
 list('wf_verification_status', 'Verification', [c('not_verified', 'Not verified', 'default'), c('pending', 'Pending verification', 'gold'), c('verified', 'Verified', 'green')], true);
 list('wf_screening_list', 'List checked', [
   c('oig_leie', 'OIG exclusion list (LEIE)'), c('sam', 'SAM.gov exclusions'), c('medi_cal_suspended', 'Medi-Cal Suspended and Ineligible Provider List'),
   c('license_board', 'State license board'), c('npdb', 'National Practitioner Data Bank'), c('nppes', 'NPI registry (NPPES)'), c('other', 'Other'),
 ]);
-list('wf_screening_result', 'Result', [c('clear', 'No match found', 'green'), c('possible_match', 'Possible match: needs review', 'orange'), c('confirmed_match', 'Confirmed match', 'red'), c('not_a_match', 'Reviewed: not the same person', 'cyan')], true);
+list('wf_screening_result', 'Result', [c('clear', 'No match', 'green'), c('possible_match', 'Possible match', 'orange'), c('confirmed_match', 'Confirmed match', 'red'), c('not_a_match', 'Not a match', 'cyan')], true);
 list('wf_enrollment_status', 'Enrollment status', [c('not_started', 'Not started', 'default'), c('submitted', 'Submitted', 'blue'), c('in_process', 'In process', 'gold'), c('approved', 'Approved', 'green'), c('denied', 'Denied', 'red', true), c('ended', 'Ended', 'default', true)], true);
-list('wf_enrollment_kind', 'Enrollment type', [c('individual', 'One provider'), c('group', 'The agency (group or facility)'), c('site_addition', 'A new site on an existing enrollment')]);
+list('wf_enrollment_kind', 'Enrollment type', [c('individual', 'Individual'), c('group', 'Group'), c('site_addition', 'Site addition')]);
 list('wf_training_category', 'Training category', ['Platform basics', 'HIPAA privacy and security', 'Cultural competence', 'Mandated reporting', 'Harassment prevention', 'De-escalation and safety', 'Fraud, waste and abuse', 'Program and plan training', 'Clinical skills', 'Policy acknowledgment', 'Other']);
-list('wf_training_format', 'Format', [c('self_paced', 'Self-paced (video, PDF or module)'), c('instructor_led', 'Instructor-led session'), c('webinar', 'Live webinar'), c('external_link', 'On the issuer’s own website'), c('skills_checklist', 'Skills checklist'), c('policy_ack', 'Policy acknowledgment')]);
-list('wf_training_owner', 'Owner type', [c('internal', 'Our agency'), c('plan', 'A health plan'), c('law', 'Law or regulation'), c('other', 'Other')]);
+list('wf_training_format', 'Format', [c('self_paced', 'Self-paced (video, PDF or module)'), c('instructor_led', 'Instructor-led session'), c('webinar', 'Live webinar'), c('external_link', 'External link'), c('skills_checklist', 'Skills checklist'), c('policy_ack', 'Policy acknowledgment')]);
+list('wf_training_owner', 'Owner type', [c('internal', 'Agency'), c('plan', 'A health plan'), c('law', 'Law or regulation'), c('other', 'Other')]);
 list('wf_course_status', 'Course status', [c('active', 'Active', 'green'), c('draft', 'Draft', 'default'), c('retired', 'Retired', 'default', true)], true);
 list('wf_requirement_label', 'Requirement', [c('required', 'Required', 'red'), c('recommended', 'Recommended', 'blue'), c('ce', 'Continuing education (recorded only)', 'default')], true);
-list('wf_requirement_status', 'Source status', [c('confirmed', 'Confirmed', 'green'), c('to_confirm', 'To confirm', 'gold'), c('to_confirm_source_changed', 'To confirm (source changed)', 'orange'), c('not_required', 'Not a requirement', 'default')], true);
+list('wf_requirement_status', 'Source status', [c('confirmed', 'Confirmed', 'green'), c('to_confirm', 'To confirm', 'gold'), c('to_confirm_source_changed', 'To confirm (source changed)', 'orange'), c('not_required', 'Not required', 'default')], true);
 list('wf_source_type', 'Source type', [c('law', 'Law or regulation'), c('plan', 'Health plan'), c('agency_policy', 'Agency policy')], true);
 list('wf_assignment_status', 'Assignment status', [c('assigned', 'Assigned', 'blue'), c('in_progress', 'In progress', 'gold'), c('completed', 'Completed', 'green', true), c('no_longer_required', 'No longer required', 'default', true)], true);
-list('wf_proof_type', 'Proof', [c('attestation', 'Attestation by the person'), c('certificate', 'Certificate uploaded'), c('knowledge_check', 'Knowledge check score'), c('pass_fail', 'Pass or fail recorded'), c('plan_verified', 'Verified by plan data'), c('external_ce', 'Continuing education earned elsewhere')], true);
-list('wf_completion_status', 'Completion status', [c('verified', 'Verified', 'green'), c('pending_verification', 'Pending verification', 'gold'), c('rejected', 'Not accepted', 'red'), c('superseded', 'Corrected by a newer entry', 'default')], true);
+list('wf_proof_type', 'Proof', [c('attestation', 'Attestation'), c('certificate', 'Certificate'), c('knowledge_check', 'Knowledge check'), c('pass_fail', 'Pass or fail'), c('plan_verified', 'Plan verified'), c('external_ce', 'External CE')], true);
+list('wf_completion_status', 'Completion status', [c('verified', 'Verified', 'green'), c('pending_verification', 'Pending verification', 'gold'), c('rejected', 'Rejected', 'red'), c('superseded', 'Superseded', 'default')], true);
 list('wf_supervisee_type', 'Supervisee type', ['MFT trainee', 'Registered associate (AMFT, ASW, APCC)', 'Social work intern', 'Other student', 'Peer or CHW in training', 'Not a trainee']);
 list('wf_hours_category', 'Hours category', [c('direct_client', 'Direct client contact'), c('non_clinical', 'Non-clinical work'), c('individual_supervision', 'Individual or triadic supervision'), c('group_supervision', 'Group supervision'), c('training', 'Training and workshops'), c('other', 'Other')]);
-list('wf_hours_status', 'Hours status', [c('draft', 'Draft', 'default'), c('submitted', 'Sent for approval', 'blue'), c('approved', 'Approved', 'green', true), c('returned', 'Returned', 'orange')], true);
-list('wf_time_off_status', 'Request status', [c('pending', 'Pending decision', 'gold'), c('approved', 'Approved', 'green', true), c('declined', 'Declined', 'red', true), c('cancelled', 'Cancelled', 'default', true)], true);
+list('wf_hours_status', 'Hours status', [c('draft', 'Draft', 'default'), c('submitted', 'Submitted', 'blue'), c('approved', 'Approved', 'green', true), c('returned', 'Returned', 'orange')], true);
+list('wf_time_off_status', 'Request status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('declined', 'Denied', 'red', true), c('cancelled', 'Cancelled', 'default', true)], true);
 list('wf_checklist_kind', 'Checklist kind', [c('onboarding', 'Onboarding'), c('offboarding', 'Offboarding')], true);
 list('wf_checklist_status', 'Checklist status', [c('in_progress', 'In progress', 'blue'), c('completed', 'Completed', 'green', true), c('cancelled', 'Cancelled', 'default', true)], true);
 list('wf_checkin_type', 'Entry type', ['Check-in', 'Performance review', 'Goal setting', 'Recognition', 'Coaching', 'Corrective action']);
@@ -74,21 +75,22 @@ defineObject({
     text('job_title', 'Job title', { searchable: true }), pick('department', 'Department', 'wf_department'), ref('site_id', 'Site', 'site'),
     pick('employment_type', 'Employment type', 'wf_employment_type'), pick('status', 'Employment status', 'wf_staff_status', { default: 'active', required: true }),
     date('start_date', 'Start date'), date('end_date', 'End date'),
-    user('supervisor_id', 'Supervisor'), text('team_name', 'Team'), bool('can_supervise', 'Supervisor of record eligible', { help: 'Required before this person can be supervisor of record for a trainee.' }),
+    user('supervisor_id', 'Supervisor'), bool('can_supervise', 'Supervisor of record eligible', { help: 'Required to be a supervisor of record.' }),
     text('supervising_license', 'Supervising license'), text('can_supervise_set_by', 'Supervisor status set by', { readOnly: true }), datetime('can_supervise_set_at', 'Supervisor status date', { readOnly: true }),
     text('credential_suffix', 'Credential suffix', { }), text('npi', 'NPI', { format: 'npi' }), text('taxonomy_code', 'Taxonomy code', { maxLength: 20 }),
+    pick('staff_classification', 'Staff classification', 'wf_staff_classification'), bool('is_external', 'External'), text('external_organization', 'Organization', { visibleWhen: { field: 'is_external', in: [true] } }),
     multi('languages', 'Languages', 'language'), tags('specialties', 'Specialties'), tags('populations', 'Populations served'), text('availability_note', 'Availability'),
     json('program_ids', 'Programs', { readOnly: true }),
-    phone('work_phone', 'Work phone'), email('work_email', 'Work email'), url('photo_url', 'Photo URL'), area('about', 'About'),
+    phone('work_phone', 'Work phone'), text('work_phone_extension', 'Extension', { maxLength: 10 }), email('work_email', 'Work email'), url('photo_url', 'Photo URL'), area('about', 'About'),
     num('caseload_capacity', 'Caseload capacity', { min: 0, max: 1000 }), num('fte', 'FTE', { min: 0, max: 1 }),
     text('caqh_id', 'CAQH ID', { maxLength: 20 }), date('caqh_last_attested', 'CAQH last attested'), date('caqh_next_due', 'CAQH attestation due date', { }),
     date('recredential_due', 'Recredentialing due date'),
   ],
   sections: [
-    { key: 'main', label: 'Job', columns: 3, fields: ['user_id', 'legal_name', 'preferred_name', 'pronouns', 'job_title', 'department', 'site_id', 'employment_type', 'status', 'start_date', 'end_date', 'fte'] },
-    { key: 'team', label: 'Supervisor and team', columns: 3, fields: ['supervisor_id', 'team_name', 'can_supervise', 'supervising_license', 'caseload_capacity'] },
-    { key: 'skills', label: 'Credentials and languages', columns: 3, fields: ['credential_suffix', 'npi', 'taxonomy_code', 'languages', 'specialties', 'populations', 'availability_note'] },
-    { key: 'contact', label: 'Work contact', columns: 3, fields: ['work_phone', 'work_email', 'photo_url', 'about'] },
+    { key: 'main', label: 'Job', columns: 3, fields: ['user_id', 'legal_name', 'preferred_name', 'pronouns', 'job_title', 'department', 'site_id', 'employment_type', 'status', 'start_date', 'end_date', 'fte', 'is_external', 'external_organization'] },
+    { key: 'team', label: 'Supervisor and team', columns: 3, fields: ['supervisor_id', 'can_supervise', 'supervising_license', 'caseload_capacity'] },
+    { key: 'skills', label: 'Credentials and languages', columns: 3, fields: ['credential_suffix', 'staff_classification', 'npi', 'taxonomy_code', 'languages', 'specialties', 'populations', 'availability_note'] },
+    { key: 'contact', label: 'Work contact', columns: 3, fields: ['work_phone', 'work_phone_extension', 'work_email', 'photo_url', 'about'] },
     { key: 'caqh', label: 'CAQH profile', columns: 3, fields: ['caqh_id', 'caqh_last_attested', 'caqh_next_due', 'recredential_due'] },
   ],
   listColumns: ['display_name', 'job_title', 'department', 'status', 'supervisor_id', 'employment_type', 'start_date'],
@@ -107,13 +109,7 @@ defineObject({
       }
       if (next.can_supervise !== undefined && Boolean(next.can_supervise) !== Boolean(existing?.can_supervise)) { next.can_supervise_set_by = ctx.userName; next.can_supervise_set_at = now().toISOString(); }
     },
-    afterSave: async (ctx, saved, existing) => {
-      await profileToAccount(ctx.query, ctx.agencyId, saved, existing);
-      // The supervisor link is one fact: the account record follows the profile, so approvals and the org chart agree.
-      if ((saved.supervisor_id ?? null) !== (existing?.supervisor_id ?? null) || !existing) {
-        if (saved.supervisor_id || existing) await ctx.query(`update membership set supervisor_user_id = $3 where agency_id = $1 and user_id = $2`, [ctx.agencyId, saved.user_id, saved.supervisor_id ?? null]);
-      }
-    },
+    beforeDelete: () => { throw badRequest('A staff profile cannot be deleted. Deactivate the person on the Access tab.'); },
   },
 });
 
@@ -201,7 +197,7 @@ defineObject({
   description: 'Exclusion list screening',
   nameTemplate: '{number}',
   fields: [
-    user('user_id', 'Staff member', { required: true }), pick('list', 'List checked', 'wf_screening_list', { required: true }), date('checked_on', 'Checked on', { required: true, default: '$today' }),
+    user('user_id', 'Staff member', { required: true }), pick('list', 'List checked', 'wf_screening_list', { required: true }), date('checked_on', 'Date checked', { required: true, default: '$today' }),
     pick('result', 'Result', 'wf_screening_result', { required: true, default: 'clear' }), user('checked_by', 'Checked by', { default: '$me' }),
     text('evidence', 'Evidence', { }), ref('document_id', 'Document', 'document'),
     text('list_date', 'List date', { }), text('match_detail', 'Match details', { readOnly: true }), text('source', 'Source', { readOnly: true }),
@@ -304,7 +300,7 @@ defineObject({
     bool('candidate_required', 'Proposed requirement', { }),
     multi('roles', 'Roles', 'wf_role', { }), ref('program_id', 'Program', 'program'), ref('payer_id', 'Payer', 'payer'),
     num('due_days', 'Due after start (days)', { min: 0, max: 730 }), bool('due_before_first_contact', 'Due before first member contact'),
-    bool('gate_blocking', 'Blocks member record access', { help: 'Takes effect only after the row is confirmed and the Privacy Officer approves.' }),
+    bool('gate_blocking', 'Blocks member record access', { help: 'Needs a confirmed source and Privacy Officer approval.' }),
     user('gate_approved_by', 'Blocking approved by', { readOnly: true }), datetime('gate_approved_at', 'Blocking approval date', { readOnly: true }),
     pick('source_type', 'Source type', 'wf_source_type'), text('source_title', 'Source title'), text('source_section', 'Source section'), text('source_url', 'Source reference'),
     date('source_checked_on', 'Source check date'), user('source_checked_by', 'Source checked by'), user('source_verified_by', 'Source verified by', { readOnly: true }), date('source_verified_on', 'Source verification date', { readOnly: true }),
@@ -404,7 +400,7 @@ defineObject({
     user('supervisee_id', 'Supervisee', { required: true }), text('supervisee_name', 'Supervisee name', { readOnly: true, searchable: true }), user('supervisor_id', 'Supervisor', { required: true }),
     pick('supervisee_type', 'Supervisee type', 'wf_supervisee_type'), bool('is_primary', 'Primary supervisor', { default: true }),
     date('start_date', 'Start date', { required: true, default: '$today' }), date('end_date', 'End date', { }),
-    num('required_supervision_hours', 'Weekly supervision hours', { min: 0, max: 40, help: 'Informational. Confirm the rule with the licensing board or school.' }),
+    num('required_supervision_hours', 'Weekly supervision hours', { min: 0, max: 40, help: 'Confirm the requirement with the licensing board or school.' }),
     num('required_total_hours', 'Total hours target', { min: 0, max: 10000 }),
     text('supervisor_license_type', 'Supervisor license type'), text('supervisor_license_number', 'Supervisor license number'), date('board_form_filed_on', 'Board self-assessment filed date'),
     text('school_name', 'School'), text('school_program', 'School program'), ref('agreement_document_id', 'School agreement', 'document'), date('agreement_start', 'Agreement start'), date('agreement_end', 'Agreement end'),
@@ -474,7 +470,7 @@ defineObject({
   sections: [{ key: 'main', label: 'Time off', columns: 3, fields: ['number', 'user_id', 'type', 'start_date', 'end_date', 'hours', 'reason', 'status', 'decided_by', 'decided_at', 'decision_note', 'calendar_event_id'] }],
   listColumns: ['number', 'user_id', 'type', 'start_date', 'end_date', 'status', 'decided_by'],
   defaultSort: { field: 'start_date', dir: 'desc' },
-  rowFilter: (ctx, param) => (ctx.can('workforce.manage') || ctx.can('workforce.hr') || ctx.can('scheduling.manage_others') ? null : `(t.user_id = ${param(ctx.user.id)} or t.user_id in (select user_id from membership where agency_id = ${param(ctx.agency.id)} and supervisor_user_id = ${param(ctx.user.id)}))`),
+  rowFilter: (ctx, param) => (ctx.can('workforce.manage') || ctx.can('workforce.hr') || ctx.can('scheduling.manage_others') ? null : `(t.user_id = ${param(ctx.user.id)} or t.user_id in (select user_id from staff_account where agency_id = ${param(ctx.agency.id)} and supervisor_user_id = ${param(ctx.user.id)}))`),
   hooks: {
     beforeSave: (_ctx, next, existing) => {
       const own = takeInternal(next);
@@ -490,8 +486,8 @@ defineObject({
   description: 'Onboarding and offboarding checklist',
   nameField: 'name',
   fields: [
-    text('name', 'Template name', { required: true, searchable: true }), pick('kind', 'Kind', 'wf_checklist_kind', { required: true, default: 'onboarding' }), multi('roles', 'Roles', 'wf_role', { }),
-    json('items', 'Steps', { }),
+    text('name', 'Template name', { required: true, searchable: true }), pick('kind', 'Type', 'wf_checklist_kind', { required: true, default: 'onboarding' }), multi('roles', 'Roles', 'wf_role', { }),
+    json('items', 'Items', { }),
     bool('active', 'Active', { default: true }), area('description', 'Description'),
   ],
   sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'roles', 'active', 'description'] }],
@@ -504,8 +500,8 @@ defineObject({
   description: 'Checklist run',
   nameTemplate: '{number} {subject_name}',
   fields: [
-    user('user_id', 'Staff member', { required: true }), text('subject_name', 'Name', { readOnly: true, searchable: true }), ref('template_id', 'Template', 'staff_checklist_template'), pick('kind', 'Kind', 'wf_checklist_kind', { required: true }),
-    date('anchor_date', 'Anchor date', { required: true }), pick('status', 'Status', 'wf_checklist_status', { default: 'in_progress' }), json('task_ids', 'Tasks', { readOnly: true }),
+    user('user_id', 'Staff member', { required: true }), text('subject_name', 'Name', { readOnly: true, searchable: true }), ref('template_id', 'Template', 'staff_checklist_template'), pick('kind', 'Type', 'wf_checklist_kind', { required: true }),
+    date('anchor_date', 'Start date', { required: true }), pick('status', 'Status', 'wf_checklist_status', { default: 'in_progress' }), json('task_ids', 'Tasks', { readOnly: true }),
     user('started_by', 'Started by', { default: '$me', readOnly: true }), date('completed_on', 'Completion date', { readOnly: true }), text('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Checklist', columns: 3, fields: ['number', 'user_id', 'template_id', 'kind', 'anchor_date', 'status', 'started_by', 'completed_on', 'notes'] }],

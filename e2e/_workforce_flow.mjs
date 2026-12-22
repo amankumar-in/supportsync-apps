@@ -51,7 +51,7 @@ if (!live && invite.body?.token) {
 const cred = ok('2 add an essential license that expired 10 days ago', await call('POST', '/api/o/staff_credential', { subject: 'staff', user_id: myId, type: 'professional_license', name: `ZZTEST license ${stamp}`, identifier: `ZZ-${stamp}`, expiry_date: day(-10), essential: true }));
 const before = (await call('GET', '/api/workforce/settings')).body.settings.credentialRules;
 ok('2 set the rule for professional licenses to Block both', await call('PATCH', '/api/workforce/settings', { credentialRules: { ...before, professional_license: 'block_both' } }));
-refused('2 the provider cannot verify their own license', await call('POST', `/api/workforce/credentials/${cred.id}/verify`, { verified: true, source: 'ZZTEST board lookup' }), /Someone else/);
+refused('2 the provider cannot verify their own license', await call('POST', `/api/workforce/credentials/${cred.id}/verify`, { verified: true, source: 'ZZTEST board lookup' }), /Another staff member/);
 await p.goto(`${base}/workforce/staff/${myId}`); await p.waitForTimeout(3500);
 console.log('     2 staff profile shows:', flat(await p.locator('.wf-alerts').innerText().catch(() => '(no alert)'), 260));
 await p.screenshot({ path: `${dir}/flow-profile-blocked.png` });

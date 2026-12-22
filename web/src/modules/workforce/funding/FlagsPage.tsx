@@ -33,7 +33,7 @@ export function FlagsPage() {
   return (
     <FundingFrame title="Duplicate funding">
       <div className="wf-fund-toolbar">
-        <Segmented value={status} onChange={(v) => set({ status: v === 'open' ? undefined : String(v) })} options={[{ value: 'open', label: 'Open' }, { value: 'resolved', label: 'Resolved' }, { value: 'cleared', label: 'No longer applies' }, { value: 'all', label: 'All' }]} />
+        <Segmented value={status} onChange={(v) => set({ status: v === 'open' ? undefined : String(v) })} options={[{ value: 'open', label: 'Open' }, { value: 'resolved', label: 'Resolved' }, { value: 'cleared', label: 'Cleared' }, { value: 'all', label: 'All' }]} />
         <Input allowClear className="wf-fund-search" prefix={<SearchOutlined />} placeholder="Search flags" aria-label="Search flags" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Select allowClear className="wf-fund-filter" placeholder="Level" aria-label="Level" value={level} onChange={setLevel} options={(picklist('funding_flag_level')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         <Select
@@ -70,7 +70,7 @@ export function FlagsPage() {
                 { title: 'Service code', dataIndex: 'service_code', render: (v: string | null) => v ?? '—' },
                 { title: 'Payer', dataIndex: 'payer_name', render: (v: string | null) => v ?? '—' },
                 { title: 'Claim', key: 'claim', render: (_, f) => (f.claim_id ? <Link to={`/billing/claims/${f.claim_id}`}>{f.claim_number ?? 'Claim'}</Link> : <span className="ss-empty">No claim</span>) },
-                { title: 'Raised', dataIndex: 'raised_at', sorter: (a, b) => a.raised_at.localeCompare(b.raised_at), defaultSortOrder: 'descend', render: (v: string) => formatDate(v) },
+                { title: 'Raised date', dataIndex: 'raised_at', sorter: (a, b) => a.raised_at.localeCompare(b.raised_at), defaultSortOrder: 'descend', render: (v: string) => formatDate(v) },
                 { title: 'Resolution', key: 'resolution', render: (_, f) => (f.resolution ? <Space orientation="vertical" size={0}><span>{pickLabel('funding_flag_resolution', f.resolution)}</span><Typography.Text type="secondary">{f.resolved_by_name} · {formatDate(f.resolved_at)}</Typography.Text></Space> : <span className="ss-empty">—</span>) },
                 ...(data.can_review ? [{ title: 'Actions', key: 'actions', align: 'right' as const, render: (_: unknown, f: FlagRow) => (f.status === 'open' ? <Button size="small" type="primary" onClick={() => setResolving(f)}>Resolve</Button> : null) }] : []),
               ]}
@@ -107,7 +107,7 @@ function ResolveModal({ flag, onClose }: { flag: FlagRow | null; onClose: () => 
   return (
     <Modal open={Boolean(flag)} title={flag ? `Resolve flag ${flag.number ?? ''}` : 'Resolve flag'} okText={resolution === 'escalate' ? 'Escalate' : 'Resolve'} onOk={() => void submit()} onCancel={close} confirmLoading={busy} destroyOnHidden>
       {flag && <Typography.Paragraph>{flag.message} {flag.service_number ? `Charge ${flag.service_number}` : ''}{flag.service_code ? ` · ${flag.service_code}` : ''}{flag.claim_number ? ` · Claim ${flag.claim_number}` : ''}</Typography.Paragraph>}
-      {flag?.allows_payer_overlap && <Alert type="info" showIcon className="ss-gap-bottom" title={`This grant allows payer overlap: ${flag.overlap_clause ?? ''}`} />}
+      {flag?.allows_payer_overlap && <Alert type="info" showIcon className="ss-gap-bottom" title={`Payer overlap allowed: ${flag.overlap_clause ?? ''}`} />}
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
       <Form form={form} layout="vertical" requiredMark="optional">
         <Form.Item name="resolution" label="Resolution" rules={[{ required: true, message: 'Resolution is required.' }]}>

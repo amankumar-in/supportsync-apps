@@ -1,0 +1,207 @@
+// A staff member's access: adding a person (their details, role and invitation in one step), the invitation itself,
+// and what the Access tab of a staff profile shows. The staff record exists from the moment a person is added, so
+// they can be screened, credentialed and assigned training before their first day; the invitation only lets them in.
+//
+//   invited      added, has not accepted the invitation yet: a staff record, no way in
+//   active       may sign in
+//   deactivated  may not sign in; records and history stay
+import { randomBytes } from 'node:crypto';
+import { auth } from '../../auth/auth.js';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { assertCan, type Ctx } from '../../lib/context.js';
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { audit } from '../../platform/audit.js';
+import { createRecord, updateRecord } from '../../platform/engine.js';
+import { ensureProfiles } from './identity.js';
+import { INTERNAL } from './objects-people.js';
+
+const INVITATION_DAYS = 7;
+const own = (values: Record<string, unknown>) => ({ ...values, [INTERNAL]: true });
+const SYS = { system: true } as const;
+
+/**
+ * A role that can do something the person giving it cannot (an administrator role given by someone who only adds
+ * staff) needs the permission to manage roles. Otherwise anyone who may invite could make themselves an administrator.
+ */
+export async function assertMayGrantRole(ctx: Ctx, roleId: string): Promise<{ id: string; name: string }> {
+  const [role] = await query<{ id: string; name: string; permissions: string[] }>(`select id, name, permissions from role where id = $1 and agency_id = $2`, [roleId, ctx.agency.id]);
+  if (!role) throw badRequest('Select a role.');
+  if (!ctx.can('setup.roles') && role.permissions.some((p) => !ctx.can(p))) throw forbidden(`The ${role.name} role has permissions you do not have. Someone who can manage roles must assign it.`);
+  return role;
+}
+
+async function newInvitation(ctx: Ctx, email: string, name: string, roleId: string) {
+  const at = now();
+  await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [ctx.agency.id, email, at]);
+  const [row] = await query<{ id: string; token: string; expires_at: string }>(
+    `insert into invitation (agency_id, email, name, role_id, token, invited_by, expires_at, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id, token, expires_at`,
+    [ctx.agency.id, email, name, roleId, randomBytes(32).toString('base64url'), ctx.user.id, new Date(at.getTime() + INVITATION_DAYS * 86400_000), at]);
+  return row!;
+}
+
+export interface NewStaff {
+  name: string; email: string; roleId: string; teamId?: string | null;
+  profile?: { job_title?: string | null; department?: string | null; employment_type?: string | null; supervisor_id?: string | null; start_date?: string | null; work_phone?: string | null; credential_suffix?: string | null; npi?: string | null; staff_classification?: string | null; site_id?: string | null; is_external?: boolean; external_organization?: string | null };
+}
+
+export async function addStaffMember(ctx: Ctx, input: NewStaff) {
+  assertCan(ctx, 'setup.users');
+  const email = input.email.trim().toLowerCase();
+  const name = input.name.trim();
+  const role = await assertMayGrantRole(ctx, input.roleId);
+  if (input.teamId && !(await query(`select 1 from team where id = $1 and agency_id = $2`, [input.teamId, ctx.agency.id])).length) throw badRequest('Select a team.');
+  if (input.profile?.is_external && !input.profile.external_organization?.trim()) throw badRequest('Organization is required for an external person.');
+  const [existing] = await query<{ user_id: string; status: string }>(`select m.user_id, m.status from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and u.email = $2`, [ctx.agency.id, email]);
+  if (existing) throw conflict(existing.status === 'deactivated' ? 'This email belongs to an inactive staff member. Open their staff record and restore access on the Access tab.' : 'This email already belongs to a staff member.');
+  let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
+  if (!user) {
+    const created = await (await auth.$context).internalAdapter.createUser({ name, email, emailVerified: false }, { method: 'email-password' });
+    user = { id: created.id };
+  }
+  const at = now();
+  await query(`insert into membership (agency_id, user_id, role_id, team_id, status, created_at, updated_at) values ($1,$2,$3,$4,'invited',$5,$5)`, [ctx.agency.id, user.id, role.id, input.teamId ?? null, at]);
+  const { is_external: external, external_organization: organization, ...details } = input.profile ?? {};
+  try {
+    await createRecord(ctx, 'staff_profile', own({ ...details, user_id: user.id, status: 'active', is_external: Boolean(external), external_organization: external ? organization : null }), SYS);
+  } catch (error) {
+    // A detail was refused (an NPI that is not valid, for example): nothing of the person is left behind.
+    await query(`delete from membership where agency_id = $1 and user_id = $2 and status = 'invited'`, [ctx.agency.id, user.id]);
+    throw error;
+  }
+  const invitation = await newInvitation(ctx, email, name, role.id);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: user.id, recordLabel: name, summary: `Added ${name}${external ? ' (external)' : ''} as ${role.name} and created an invitation`, ip: ctx.ip });
+  return { ...invitation, user_id: user.id };
+}
+
+async function accountOf(ctx: Ctx, userId: string) {
+  const [row] = await query<{ id: string; user_id: string; name: string; email: string; status: string; role_id: string; role_name: string; team_id: string | null; two_factor: boolean; created_at: string }>(
+    `select m.id, m.user_id, u.name, u.email, m.status, m.role_id, r.name as role_name, m.team_id, coalesce(u.two_factor_enabled, false) as two_factor, m.created_at
+       from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, userId]);
+  if (!row) throw notFound('Staff member');
+  return row;
+}
+
+/** True when the person was invited and never accepted, so their access cannot simply be switched on. */
+export async function neverJoined(agencyId: string, email: string): Promise<boolean> {
+  const [row] = await query<{ invited: number; accepted: number }>(`select count(*)::int as invited, count(accepted_at)::int as accepted from invitation where agency_id = $1 and email = $2`, [agencyId, email]);
+  return row!.invited > 0 && row!.accepted === 0;
+}
+
+export async function staffAccess(ctx: Ctx, userId: string) {
+  assertCan(ctx, 'setup.users');
+  const account = await accountOf(ctx, userId);
+  const [open] = await query<{ id: string; token: string; expires_at: string; created_at: string; invited_by: string | null }>(
+    `select i.id, i.token, i.expires_at, i.created_at, u.name as invited_by from invitation i left join "user" u on u.id = i.invited_by where i.agency_id = $1 and i.email = $2 and i.accepted_at is null and i.revoked_at is null order by i.created_at desc limit 1`, [ctx.agency.id, account.email]);
+  const [accepted] = await query<{ accepted_at: string }>(`select accepted_at from invitation where agency_id = $1 and email = $2 and accepted_at is not null order by accepted_at desc limit 1`, [ctx.agency.id, account.email]);
+  const [seen] = await query<{ at: string | null }>(`select max(updated_at) as at from session where user_id = $1`, [userId]);
+  return {
+    membership_id: account.id, user_id: userId, name: account.name, email: account.email, status: account.status, role_id: account.role_id, role_name: account.role_name, team_id: account.team_id, two_factor: account.two_factor, added_at: account.created_at,
+    last_active: seen?.at ?? null, joined_at: accepted?.accepted_at ?? null, never_joined: await neverJoined(ctx.agency.id, account.email), self: userId === ctx.user.id, can_change_role: ctx.can('setup.roles'),
+    invitation: open ? { ...open, expired: new Date(open.expires_at) < now() } : null,
+  };
+}
+
+/** A new link for someone who has not joined: the first one expired, was lost or was cancelled. The earlier link stops working. */
+export async function renewInvitation(ctx: Ctx, userId: string) {
+  assertCan(ctx, 'setup.users');
+  const account = await accountOf(ctx, userId);
+  if (account.status === 'active') throw badRequest('This person already has access.');
+  if (!(await neverJoined(ctx.agency.id, account.email))) throw badRequest('This person has joined before. Activate their access.');
+  await assertMayGrantRole(ctx, account.role_id);
+  await query(`update membership set status = 'invited', updated_at = $2 where id = $1`, [account.id, now()]);
+  const invitation = await newInvitation(ctx, account.email, account.name, account.role_id);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: userId, recordLabel: account.name, summary: `Created a new invitation for ${account.name}`, ip: ctx.ip });
+  return invitation;
+}
+
+export async function cancelInvitation(ctx: Ctx, where: { userId?: string; invitationId?: string }) {
+  assertCan(ctx, 'setup.users');
+  const [invitation] = await query<{ id: string; email: string; name: string }>(
+    `select i.id, i.email, i.name from invitation i where i.agency_id = $1 and i.accepted_at is null and i.revoked_at is null and (i.id::text = $2 or i.email = (select email from "user" where id = $3)) order by i.created_at desc limit 1`,
+    [ctx.agency.id, where.invitationId ?? null, where.userId ?? null]);
+  if (!invitation) throw notFound('Invitation');
+  await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [ctx.agency.id, invitation.email, now()]);
+  await query(`update membership m set status = 'deactivated', updated_at = $3 from "user" u where m.agency_id = $1 and u.id = m.user_id and u.email = $2 and m.status = 'invited'`, [ctx.agency.id, invitation.email, now()]);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordLabel: invitation.name, summary: `Cancelled the invitation for ${invitation.name}`, ip: ctx.ip });
+}
+
+/** The sign-in email can be corrected only until the person joins; after that it is theirs. */
+export async function correctEmail(ctx: Ctx, userId: string, next: string): Promise<void> {
+  assertCan(ctx, 'setup.users');
+  const account = await accountOf(ctx, userId);
+  const email = next.trim().toLowerCase();
+  if (email === account.email) return;
+  if (!(await neverJoined(ctx.agency.id, account.email))) throw badRequest('This person has joined, so their sign-in email can no longer be changed here.');
+  if ((await query(`select 1 from membership where user_id = $1 and agency_id <> $2`, [userId, ctx.agency.id])).length || (await query(`select 1 from account where user_id = $1`, [userId])).length) throw badRequest('This email is already used to sign in elsewhere, so it cannot be changed here.');
+  if ((await query(`select 1 from "user" where email = $1`, [email])).length) throw conflict('Another person already uses this email.');
+  await query(`update "user" set email = $2, updated_at = $3 where id = $1`, [userId, email, now()]);
+  await query(`update invitation set email = $3 where agency_id = $1 and email = $2`, [ctx.agency.id, account.email, email]);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: userId, recordLabel: account.name, summary: `Changed the sign-in email of ${account.name} before they joined`, ip: ctx.ip });
+}
+
+interface OpenInvitation { id: string; email: string; name: string; agency_id: string; role_id: string; expires_at: string; accepted_at: string | null; revoked_at: string | null }
+
+/** Whether this email can already sign in (with this product, in any agency). */
+const hasPassword = async (email: string) => (await query(`select 1 from account a join "user" u on u.id = a.user_id where u.email = $1`, [email])).length > 0;
+
+export async function readInvitation(token: string) {
+  const [row] = await query<OpenInvitation & { agency: string; role: string }>(
+    `select i.*, a.name as agency, r.name as role from invitation i join agency a on a.id = i.agency_id
+       left join "user" u on u.email = i.email left join membership m on m.agency_id = i.agency_id and m.user_id = u.id
+       join role r on r.id = coalesce(m.role_id, i.role_id) where i.token = $1`, [token]);
+  if (!row || row.revoked_at || row.accepted_at || new Date(row.expires_at) < now()) throw notFound('Invitation');
+  return { email: row.email, name: row.name, agency: row.agency, role: row.role, hasAccount: await hasPassword(row.email) };
+}
+
+export async function acceptInvitation(token: string, input: { name?: string; password?: string }) {
+  const [found] = await query<OpenInvitation>(`select * from invitation where token = $1`, [token]);
+  if (!found || found.revoked_at || found.accepted_at || new Date(found.expires_at) < now()) throw notFound('Invitation');
+  const signsInAlready = await hasPassword(found.email);
+  if (!signsInAlready && !input.password) throw badRequest('Password is required.');
+  // Claimed first, in one statement: two clicks on the same link cannot both go through.
+  const at = now();
+  const [inv] = await query<OpenInvitation>(`update invitation set accepted_at = $2 where id = $1 and accepted_at is null and revoked_at is null returning *`, [found.id, at]);
+  if (!inv) throw notFound('Invitation');
+  let [user] = await query<{ id: string; name: string }>(`select id, name from "user" where email = $1`, [inv.email]);
+  try {
+    const signIn = await auth.$context;
+    if (!user) { const created = await signIn.internalAdapter.createUser({ name: input.name ?? inv.name, email: inv.email, emailVerified: false }, { method: 'email-password' }); user = { id: created.id, name: created.name }; }
+    if (!signsInAlready) {
+      await signIn.internalAdapter.createAccount({ userId: user.id, providerId: 'credential', accountId: user.id, password: await signIn.password.hash(input.password!) });
+      if (input.name && input.name.trim() !== user.name) await query(`update "user" set name = $2, updated_at = $3 where id = $1`, [user.id, input.name.trim(), at]);
+    }
+  } catch (error) {
+    await query(`update invitation set accepted_at = null where id = $1`, [inv.id]);
+    throw error;
+  }
+  // The role is the one on the person's account, which may have changed since the invitation was made.
+  await query(`insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1,$2,$3,$4,$4) on conflict (agency_id, user_id) do update set status = 'active', updated_at = excluded.updated_at`, [inv.agency_id, user.id, inv.role_id, at]);
+  await ensureProfiles(inv.agency_id);
+  await audit({ agencyId: inv.agency_id, userId: user.id, userName: input.name ?? user.name, action: 'setup', object: 'user', recordId: user.id, summary: 'Accepted invitation' });
+  return { ok: true, email: inv.email };
+}
+
+/** Changes facts on a person's staff profile from another screen (Admin, or their own settings), with its history. */
+export async function saveStaffFacts(ctx: Ctx, userId: string, facts: Record<string, unknown>): Promise<void> {
+  const patch = Object.fromEntries(Object.entries(facts).filter(([, v]) => v !== undefined));
+  if (!Object.keys(patch).length) return;
+  await ensureProfiles(ctx.agency.id);
+  const [profile] = await query<{ id: string }>(`select id from o_staff_profile where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agency.id, userId]);
+  if (!profile) throw notFound('Staff profile');
+  await updateRecord(ctx, 'staff_profile', profile.id, own(patch), SYS);
+}
+
+/** Invitations made before adding a person created their staff record: the record is made now. Runs at start-up. */
+export async function adoptOpenInvitations(): Promise<number> {
+  const open = await query<OpenInvitation>(
+    `select distinct on (i.agency_id, i.email) i.* from invitation i where i.accepted_at is null and i.revoked_at is null and i.expires_at > $1
+        and not exists (select 1 from membership m join "user" u on u.id = m.user_id where m.agency_id = i.agency_id and u.email = i.email) order by i.agency_id, i.email, i.created_at desc`, [now()]);
+  for (const inv of open) {
+    let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [inv.email]);
+    if (!user) user = { id: (await (await auth.$context).internalAdapter.createUser({ name: inv.name, email: inv.email, emailVerified: false }, { method: 'email-password' })).id };
+    await query(`insert into membership (agency_id, user_id, role_id, status, created_at, updated_at) values ($1,$2,$3,'invited',$4,$4) on conflict do nothing`, [inv.agency_id, user.id, inv.role_id, now()]);
+    await ensureProfiles(inv.agency_id);
+  }
+  return open.length;
+}

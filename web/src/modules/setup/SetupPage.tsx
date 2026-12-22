@@ -6,7 +6,7 @@ import { AuditTrail } from './AuditTrail';
 import { ListsSetup } from './ListsSetup';
 import { ObjectSetup, ObjectsSetup } from './ObjectsSetup';
 import { RolesSetup } from './RolesSetup';
-import { UsersSetup } from './UsersSetup';
+import { TeamsSetup } from './TeamsSetup';
 
 function Guard({ permission, children }: { permission: string; children: React.ReactNode }) {
   const { can } = useMeta();
@@ -16,12 +16,13 @@ function Guard({ permission, children }: { permission: string; children: React.R
 
 export function SetupPage() {
   const { can } = useMeta();
-  const first = can('setup.agency') ? 'agency' : can('setup.users') ? 'users' : can('setup.roles') ? 'roles' : can('setup.customize') ? 'objects' : 'audit';
+  const first = can('setup.agency') ? 'agency' : can('setup.users') ? 'teams' : can('setup.roles') ? 'roles' : can('setup.customize') ? 'objects' : 'audit';
   return (
     <Routes>
       <Route index element={<Navigate to={first} replace />} />
       <Route path="agency" element={<Guard permission="setup.agency"><AgencySetup /></Guard>} />
-      <Route path="users" element={<Guard permission="setup.users"><UsersSetup /></Guard>} />
+      <Route path="users" element={<Navigate to="/workforce/staff" replace />} />
+      <Route path="teams" element={<Guard permission="setup.users"><TeamsSetup /></Guard>} />
       <Route path="roles" element={<Guard permission="setup.roles"><RolesSetup /></Guard>} />
       <Route path="objects" element={<Guard permission="setup.customize"><ObjectsSetup /></Guard>} />
       <Route path="objects/:object" element={<Guard permission="setup.customize"><ObjectSetup /></Guard>} />

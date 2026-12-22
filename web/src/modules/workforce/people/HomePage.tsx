@@ -3,6 +3,7 @@
 import { Alert, Skeleton, Table, Typography } from 'antd';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
+import { usePick } from './helpers';
 import { StaffPageFrame, useWorkforce } from './shared';
 
 interface Home {
@@ -19,6 +20,7 @@ function Figure({ value, label, to, alert }: { value: number | null | undefined;
 export function StaffHomePage() {
   const home = useWorkforce<Home>('home');
   const h = home.data;
+  const pick = usePick();
   return (
     <StaffPageFrame title="Staff overview">
       {home.error ? <Alert type="error" showIcon title="Could not load the overview" description={(home.error as Error).message} /> : !h ? <Skeleton active paragraph={{ rows: 6 }} /> : (
@@ -44,7 +46,7 @@ export function StaffHomePage() {
             <Figure value={h.training.overdue ?? 0} label="Training overdue" to="/workforce/training" alert />
             <Figure value={h.training.due ?? 0} label="Training due" to="/workforce/training" />
             <Figure value={h.training.pending_verification ?? 0} label="Certificates to verify" to="/workforce/training" />
-            <Figure value={h.timeOff.toDecide} label="Time off requests to decide" to="/workforce/time-off" alert />
+            <Figure value={h.timeOff.toDecide} label="Pending time off requests" to="/workforce/time-off" alert />
           </section>
           {h.canManage && h.notConfirmed.length > 0 && <Alert type="warning" showIcon title="Settings not confirmed" description={<>{h.notConfirmed.join(', ')}. <Link to="/workforce/settings">Open settings</Link></>} />}
           <section aria-label="Upcoming time off">
@@ -52,7 +54,7 @@ export function StaffHomePage() {
             <Table size="small" rowKey="id" pagination={false} dataSource={h.timeOff.upcoming} locale={{ emptyText: 'No upcoming time off' }}
               columns={[
                 { title: 'Staff member', key: 'who', render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`}>{r.person ?? r.name ?? ''}</Link> },
-                { title: 'Type', dataIndex: 'type' },
+                { title: 'Type', key: 't', render: (_, r) => pick('time_off_type', r.type) },
                 { title: 'Start date', key: 's', render: (_, r) => formatDate(r.start_date) },
                 { title: 'End date', key: 'e', render: (_, r) => formatDate(r.end_date) },
               ]} />

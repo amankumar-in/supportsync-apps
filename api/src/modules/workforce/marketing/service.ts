@@ -17,8 +17,8 @@ import {
 } from './rules.js';
 
 export function assertMarketing(ctx: Ctx, permission?: string): void {
-  if (ctx.role.key === 'trainee') throw forbidden('Marketing screens are not part of a trainee’s access.');
-  if (!ctx.can('marketing_post.view')) throw forbidden('Your role does not include the marketing tools.');
+  if (ctx.role.key === 'trainee') throw forbidden('Trainees can’t access marketing.');
+  if (!ctx.can('marketing_post.view')) throw forbidden('You don’t have access to marketing.');
   if (permission && !ctx.can(permission)) throw forbidden();
 }
 const today = (ctx: Ctx) => todayIn(ctx.agency.timezone);
@@ -73,7 +73,7 @@ export async function saveBrand(ctx: Ctx, profile: BrandProfile, note?: string |
   const hits = scanIdentifiers(text);
   if (hits.length) throw badRequest(`The profile may contain information that identifies a person the agency serves (${[...new Set(hits.map((h) => h.kind))].join(', ')}). Remove it before saving.`);
   const unknown = profile.audiences.filter((a) => !(AUDIENCES as readonly string[]).includes(a));
-  if (unknown.length) throw badRequest('Choose audiences from the list. Other audiences, including prospective members, are not offered.');
+  if (unknown.length) throw badRequest('Select audiences from the list.');
   const current = await latestBrandRow(ctx.agency.id);
   const version = (current?.version ?? 0) + 1;
   await query(`insert into marketing_brand (agency_id, version, profile, note, saved_by, saved_by_name, saved_at) values ($1,$2,$3,$4,$5,$6,$7)`, [ctx.agency.id, version, JSON.stringify(profile), note?.trim() || null, ctx.user.id, ctx.user.name, now()]);
@@ -117,18 +117,18 @@ export async function checkText(ctx: Ctx, input: PostLike & { consent_id?: strin
 export async function submitPost(ctx: Ctx, postId: string) {
   assertMarketing(ctx, 'marketing.manage');
   const before = await getRecord(ctx, 'marketing_post', postId);
-  if (!['draft', 'needs_changes'].includes(String(before.status))) throw badRequest('Only a draft can be sent for approval.');
-  if (!String(before.body ?? '').trim()) throw badRequest('Write the post text first.');
-  if (!((before.channels as string[] | null) ?? []).length) throw badRequest('Choose where the post will appear.');
+  if (!['draft', 'needs_changes'].includes(String(before.status))) throw badRequest('Only a Draft or Needs changes post can be submitted for approval.');
+  if (!String(before.body ?? '').trim()) throw badRequest('Post text is required.');
+  if (!((before.channels as string[] | null) ?? []).length) throw badRequest('Channels is required.');
   const { post, findings } = await runCheck(ctx, postId);
   const blocks = openBlocks(findings);
-  if (blocks.length) throw badRequest(`This post cannot go for approval yet. Fix: ${blocks.map((b) => b.title).join('; ')}.`);
+  if (blocks.length) throw badRequest(`This post can’t be submitted yet. Fix: ${blocks.map((b) => b.title).join('; ')}.`);
   const status = openCounsel(findings).length ? 'counsel_review' : 'pending_approval';
   const saved = await sysUpdate(ctx, 'marketing_post', postId, { status, submitted_by: ctx.user.id, submitted_at: now().toISOString(), changes_requested: null, brand_version: await brandVersion(ctx.agency.id), history: stamp(ctx, post.history, { action: status === 'counsel_review' ? 'sent_for_counsel_review' : 'sent_for_approval' }) });
   const approvers = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'marketing.approve' = any(r.permissions)`, [ctx.agency.id]);
   for (const a of approvers) {
     if (a.user_id === ctx.user.id) continue;
-    await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, a.user_id, status === 'counsel_review' ? 'A post needs a counsel decision' : 'A post is waiting for your approval', String(saved.title ?? ''), `/marketing/posts/${postId}`, now()]);
+    await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, a.user_id, status === 'counsel_review' ? 'Post pending counsel decision' : 'Post pending your approval', String(saved.title ?? ''), `/marketing/posts/${postId}`, now()]);
   }
   return saved;
 }
@@ -137,8 +137,8 @@ export async function submitPost(ctx: Ctx, postId: string) {
 export async function decideFinding(ctx: Ctx, postId: string, key: string, input: { outcome: 'cleared' | 'change_required'; note: string }) {
   assertMarketing(ctx, 'marketing.approve');
   const post = await getRecord(ctx, 'marketing_post', postId);
-  if (['published', 'withdrawn'].includes(String(post.status))) throw badRequest('This post is kept as it was.');
-  if (!input.note.trim()) throw badRequest('Write who decided and why.');
+  if (['published', 'withdrawn'].includes(String(post.status))) throw badRequest('Published and withdrawn posts can’t be changed.');
+  if (!input.note.trim()) throw badRequest('Reason is required.');
   const findings = ((post.findings as Finding[] | null) ?? []).map((f) => ({ ...f }));
   const finding = findings.find((f) => f.key === key);
   if (!finding) throw notFound('Finding');
@@ -166,7 +166,7 @@ async function approvalState(ctx: Ctx, post: RecordRow) {
 
 export async function approvePost(ctx: Ctx, postId: string, confirm: boolean) {
   assertMarketing(ctx, 'marketing.approve');
-  if (!confirm) throw badRequest('Confirm that you have read the post and are responsible for it.');
+  if (!confirm) throw badRequest('Confirm that you reviewed this post.');
   const post = await getRecord(ctx, 'marketing_post', postId);
   const { problems } = await approvalState(ctx, post);
   if (problems.length) throw badRequest(problems.join(' '));
@@ -180,10 +180,10 @@ export async function approvePost(ctx: Ctx, postId: string, confirm: boolean) {
 export async function requestChanges(ctx: Ctx, postId: string, note: string) {
   assertMarketing(ctx, 'marketing.approve');
   const post = await getRecord(ctx, 'marketing_post', postId);
-  if (!['pending_approval', 'counsel_review', 'approved'].includes(String(post.status))) throw badRequest('This post is not waiting for approval.');
-  if (!note.trim()) throw badRequest('Say what needs to change.');
+  if (!['pending_approval', 'counsel_review', 'approved'].includes(String(post.status))) throw badRequest('This post is not pending approval.');
+  if (!note.trim()) throw badRequest('Comments is required.');
   const saved = await sysUpdate(ctx, 'marketing_post', postId, { status: 'needs_changes', changes_requested: note.trim().slice(0, 500), approved_by: null, approved_at: null, approval_hash: null, history: stamp(ctx, post.history, { action: 'changes_requested', note: note.trim() }) }, note);
-  if (post.drafted_by && post.drafted_by !== ctx.user.id) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, post.drafted_by, 'A post needs changes', String(saved.title ?? ''), `/marketing/posts/${postId}`, now()]);
+  if (post.drafted_by && post.drafted_by !== ctx.user.id) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, post.drafted_by, 'Post returned', String(saved.title ?? ''), `/marketing/posts/${postId}`, now()]);
   return saved;
 }
 
@@ -194,14 +194,14 @@ export async function markPublished(ctx: Ctx, postId: string, input: { link: str
   if (post.status !== 'approved') throw badRequest('Only an approved post can be marked published.');
   if (post.approval_hash !== hashOf(post)) throw badRequest('The post changed after it was approved. It needs approval again.');
   const settings = settingsOf(ctx);
-  if (approvalIsStale(post.approved_at as string | null, settings.approvalMaxAgeDays, now())) throw badRequest(`This approval is more than ${settings.approvalMaxAgeDays} days old. Ask the approver to confirm it again before posting.`);
+  if (approvalIsStale(post.approved_at as string | null, settings.approvalMaxAgeDays, now())) throw badRequest(`This approval is more than ${settings.approvalMaxAgeDays} days old. The approver must reconfirm it before posting.`);
   if (post.is_client_story === true || post.shows_real_person === true) {
     const problem = consentProblem(await consentOf(ctx, post.consent_id), (post.channels as string[] | null) ?? [], today(ctx));
     if (problem) throw badRequest(`This post cannot be published. ${problem}`);
   }
   let link: URL;
-  try { link = new URL(input.link); } catch { throw badRequest('Paste the full link to the post, starting with https://'); }
-  if (!['http:', 'https:'].includes(link.protocol)) throw badRequest('Paste the full link to the post, starting with https://');
+  try { link = new URL(input.link); } catch { throw badRequest('Enter a valid post link starting with https://'); }
+  if (!['http:', 'https:'].includes(link.protocol)) throw badRequest('Enter a valid post link starting with https://');
   const at = input.published_at ?? now().toISOString();
   const saved = await sysUpdate(ctx, 'marketing_post', postId, { status: 'published', published_at: at, published_by: ctx.user.id, published_link: link.toString(), publish_note: 'Published manually. Approved content; link provided by user.', history: stamp(ctx, post.history, { action: 'published_manually', link: link.toString() }) });
   await log(ctx, 'marketing_post', saved, 'publish', 'Post marked as published manually');
@@ -222,7 +222,7 @@ export async function withdrawPost(ctx: Ctx, postId: string, reason: string) {
   assertMarketing(ctx, 'marketing.manage');
   const post = await getRecord(ctx, 'marketing_post', postId);
   if (post.status === 'withdrawn') return post;
-  if (!reason.trim()) throw badRequest('Write why the post is withdrawn.');
+  if (!reason.trim()) throw badRequest('Reason is required.');
   const wasPublished = post.status === 'published';
   const saved = await sysUpdate(ctx, 'marketing_post', postId, { status: 'withdrawn', withdrawn_at: now().toISOString(), withdrawn_reason: reason.trim().slice(0, 500), history: stamp(ctx, post.history, { action: 'withdrawn', reason: reason.trim(), was: post.status }) }, reason);
   if (wasPublished) await takeDownTask(ctx, saved, 'This post was withdrawn after it was published.');
@@ -234,7 +234,7 @@ export async function copyPost(ctx: Ctx, postId: string) {
   assertMarketing(ctx, 'marketing.manage');
   const post = await getRecord(ctx, 'marketing_post', postId);
   const keep = ['body', 'audience', 'channels', 'language', 'content_type', 'campaign_id', 'asset_id', 'image_name', 'image_alt', 'is_client_story', 'shows_real_person', 'consent_id', 'uses_partner_logo', 'logo_permission_on_file'];
-  return createRecord(ctx, 'marketing_post', { title: `${String(post.title ?? 'Post')} (copy)`.slice(0, 160), ...Object.fromEntries(keep.map((k) => [k, post[k] ?? null])) });
+  return createRecord(ctx, 'marketing_post', { title: `${String(post.title ?? 'Post')} (clone)`.slice(0, 160), ...Object.fromEntries(keep.map((k) => [k, post[k] ?? null])) });
 }
 
 // ----- Library items and facts: approval by a named person -----
@@ -245,13 +245,13 @@ export async function decideItem(ctx: Ctx, object: 'marketing_asset' | 'marketin
   if (status === 'approved') {
     if (object === 'marketing_asset') {
       if (record.kind === 'image' && record.right_to_use_confirmed !== true) throw badRequest('Confirm the right to use this image first.');
-      if (record.kind === 'image' && !String(record.alt_text ?? '').trim()) throw badRequest('Add a description of the image first.');
+      if (record.kind === 'image' && !String(record.alt_text ?? '').trim()) throw badRequest('Alt text is required.');
       if (record.shows_real_person === true) {
         const problem = consentProblem(await consentOf(ctx, record.consent_id), null, today(ctx));
         if (problem && !problem.startsWith('The authorization does not cover')) throw badRequest(`A photo of a real person needs a recorded consent. ${problem}`);
       }
     } else {
-      if (record.expires_on && String(record.expires_on).slice(0, 10) < today(ctx)) throw badRequest('This fact is past its date. Update the date and the source first.');
+      if (record.expires_on && String(record.expires_on).slice(0, 10) < today(ctx)) throw badRequest('This fact is expired. Update the expiration date and source first.');
     }
   }
   return sysUpdate(ctx, object, id, { status, approved_by: status === 'approved' ? ctx.user.id : null, approved_on: status === 'approved' ? today(ctx) : null });
@@ -350,7 +350,7 @@ const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif
 export async function saveAssetFile(ctx: Ctx, assetId: string, input: { name: string; mime: string; base64: string; right_to_use_confirmed: boolean }) {
   assertMarketing(ctx, 'marketing.manage');
   const asset = await getRecord(ctx, 'marketing_asset', assetId);
-  if (!input.right_to_use_confirmed) throw badRequest('Confirm that the agency has the right to use this file.');
+  if (!input.right_to_use_confirmed) throw badRequest('Confirm the right to use this image.');
   if (!IMAGE_TYPES.has(input.mime)) throw badRequest('Upload a PNG, JPEG, WebP or GIF image.');
   const bytes = Buffer.from(input.base64, 'base64');
   if (!bytes.length) throw badRequest('The file is empty.');

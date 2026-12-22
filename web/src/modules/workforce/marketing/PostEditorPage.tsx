@@ -22,7 +22,7 @@ const EDITABLE_KEYS = ['title', 'audience', 'channels', 'language', 'content_typ
 type Values = Record<(typeof EDITABLE_KEYS)[number], unknown>;
 const CLASS_TAG: Record<Finding['class'], { label: string; color: string }> = { block: { label: 'Must fix', color: 'red' }, counsel: { label: 'Counsel decision', color: 'gold' }, advise: { label: 'Consider', color: 'blue' } };
 const ACTION_WORDS: Record<string, string> = {
-  sent_for_approval: 'Submitted for approval', sent_for_counsel_review: 'Submitted for counsel review', approved: 'Approved', approval_confirmed_again: 'Approval confirmed again', changes_requested: 'Returned for changes',
+  sent_for_approval: 'Submitted for approval', sent_for_counsel_review: 'Submitted for counsel review', approved: 'Approved', approval_confirmed_again: 'Approval reconfirmed', changes_requested: 'Returned',
   counsel_decision: 'Counsel decision recorded', published_manually: 'Marked as published', withdrawn: 'Withdrawn', held_consent_revoked: 'Held: consent revoked',
 };
 
@@ -132,11 +132,11 @@ function Editor({ detail }: { detail: PostDetail }) {
     title: 'Approve post', okText: 'Approve',
     intro: undefined,
     body: detail.approval.problems.length ? <Alert type="warning" showIcon className="ss-gap-bottom" title="Before this post can be approved" description={<ul className="wf-mkt-list">{detail.approval.problems.map((p) => <li key={p}>{p}</li>)}</ul>} /> : null,
-    fields: [{ name: 'confirm', label: 'I have read this post and I am responsible for it', kind: 'checkbox', required: true }],
+    fields: [{ name: 'confirm', label: 'I have reviewed this post', kind: 'checkbox', required: true }],
     onSubmit: async () => { await postAction(post.id, 'approve', { confirm: true }); refresh(); void message.success('Post approved'); },
   });
   const returnPost = () => setRequest({
-    title: 'Return post', okText: 'Return', fields: [{ name: 'note', label: 'Changes needed', kind: 'textarea', required: true }],
+    title: 'Return post', okText: 'Return', fields: [{ name: 'note', label: 'Comments', kind: 'textarea', required: true }],
     onSubmit: async (v) => { await postAction(post.id, 'request-changes', { note: String(v.note).trim() }); refresh(); void message.success('Post returned'); },
   });
   const publish = () => setRequest({
@@ -151,11 +151,11 @@ function Editor({ detail }: { detail: PostDetail }) {
     title: `Counsel decision: ${f.title}`, okText: 'Record decision',
     fields: [
       { name: 'outcome', label: 'Decision', kind: 'select', required: true, options: [{ value: 'cleared', label: 'May be used' }, { value: 'change_required', label: 'Must change' }] },
-      { name: 'note', label: 'Decided by and reason', kind: 'textarea', required: true },
+      { name: 'note', label: 'Reason', kind: 'textarea', required: true },
     ],
     onSubmit: async (v) => { await decideFinding(post.id, f.key, { outcome: v.outcome as 'cleared' | 'change_required', note: String(v.note).trim() }); refresh(); void message.success('Decision recorded'); },
   });
-  const copy = () => run('copy', async () => { const copy = await postAction<RecordRow>(post.id, 'copy'); navigate(mkt.post(copy.id)); }, 'Copied to a new draft');
+  const copy = () => run('copy', async () => { const copy = await postAction<RecordRow>(post.id, 'copy'); navigate(mkt.post(copy.id)); }, 'Post cloned');
 
   const canSubmit = access.manage && ['draft', 'needs_changes'].includes(status);
   const canApprove = access.approve && ['pending_approval', 'counsel_review', 'approved'].includes(status);
@@ -166,7 +166,7 @@ function Editor({ detail }: { detail: PostDetail }) {
   const history = ((Array.isArray(post.history) ? post.history : []) as HistoryEntry[]).slice().reverse();
   const menu = [
     ...(canWithdraw ? [{ key: 'withdraw', label: 'Withdraw', danger: true, onClick: withdraw }] : []),
-    ...(access.manage ? [{ key: 'copy', label: 'Copy as new post', icon: <CopyOutlined />, onClick: () => void copy() }] : []),
+    ...(access.manage ? [{ key: 'copy', label: 'Clone post', icon: <CopyOutlined />, onClick: () => void copy() }] : []),
   ];
 
   return (
@@ -181,7 +181,7 @@ function Editor({ detail }: { detail: PostDetail }) {
           {menu.length > 0 && <Dropdown menu={{ items: menu }} trigger={['click']}><Button icon={<EllipsisOutlined />} aria-label="More actions" /></Dropdown>}
         </Space>
         <Typography.Text type="secondary" className="wf-mkt-statusline">
-          {[post.number, personName(post.drafted_by) && `Author: ${personName(post.drafted_by)}`, post.scheduled_at ? `Planned ${formatDateTime(post.scheduled_at)}` : null, dirty ? 'Unsaved changes' : null].filter(Boolean).join(' · ')}
+          {[post.number, personName(post.drafted_by) && `Author: ${personName(post.drafted_by)}`, post.scheduled_at ? `Scheduled ${formatDateTime(post.scheduled_at)}` : null, dirty ? 'Unsaved changes' : null].filter(Boolean).join(' · ')}
         </Typography.Text>
       </div>
 
@@ -191,8 +191,8 @@ function Editor({ detail }: { detail: PostDetail }) {
         description={detail.approval.is_stale ? `This approval is more than ${detail.approval.max_age_days} days old. The approver confirms it again before the post goes out.` : undefined} />}
       {status === 'published' && <Alert type="success" showIcon className="ss-gap-bottom" title={`Published · ${formatDateTime(post.published_at)}`} description={post.published_link ? <a href={String(post.published_link)} target="_blank" rel="noreferrer noopener">{String(post.published_link)}</a> : undefined} />}
       {status === 'withdrawn' && <Alert type="info" showIcon className="ss-gap-bottom" title={`Withdrawn · ${formatDateTime(post.withdrawn_at)}`} description={post.withdrawn_reason ? String(post.withdrawn_reason) : undefined} />}
-      {!locked && ['approved', 'pending_approval', 'counsel_review'].includes(status) && <Alert type="info" showIcon className="ss-gap-bottom" title="Changing the text, image, channels or planned day returns this post to draft." />}
-      {!FINAL.includes(status) && !detail.can.edit && <Alert type="info" showIcon className="ss-gap-bottom" title="Your role can read this post but not change it" />}
+      {!locked && ['approved', 'pending_approval', 'counsel_review'].includes(status) && <Alert type="info" showIcon className="ss-gap-bottom" title="Changing the text, image, channels, or scheduled date returns this post to draft." />}
+      {!FINAL.includes(status) && !detail.can.edit && <Alert type="info" showIcon className="ss-gap-bottom" title="You can view this post but not change it." />}
 
       <div className="wf-mkt-columns">
         <Form form={form} layout="vertical" requiredMark="optional" disabled={locked} className="wf-mkt-form" initialValues={initial}>
@@ -205,7 +205,7 @@ function Editor({ detail }: { detail: PostDetail }) {
             <div className="wf-mkt-grid">
               <Form.Item name="audience" label="Audience" rules={[{ required: true, message: 'Audience is required.' }]}><PicklistInput picklist="marketing_audience" /></Form.Item>
               <Form.Item name="channels" label="Channel"><PicklistInput picklist="marketing_channel" multiple /></Form.Item>
-              <Form.Item name="scheduled_at" label="Planned date"><DateInput showTime /></Form.Item>
+              <Form.Item name="scheduled_at" label="Scheduled date"><DateInput showTime /></Form.Item>
               <Form.Item name="language" label="Language"><PicklistInput picklist="marketing_language" /></Form.Item>
               <Form.Item name="content_type" label="Content type"><PicklistInput picklist="marketing_content_type" /></Form.Item>
               <Form.Item name="machine_translated" valuePropName="checked" className="wf-mkt-check"><Checkbox>Machine translated</Checkbox></Form.Item>
@@ -213,7 +213,7 @@ function Editor({ detail }: { detail: PostDetail }) {
           </Card>
           <Card title="Image and people" size="small" className="wf-mkt-card">
             <Form.Item label="Image from library">
-              <Select aria-label="Image from library" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder={can('marketing_asset.view') ? 'Select an image' : 'Your role cannot open the library'} loading={assets.isLoading} disabled={locked || !can('marketing_asset.view')}
+              <Select aria-label="Image from library" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder={can('marketing_asset.view') ? 'Select an image' : 'No library access'} loading={assets.isLoading} disabled={locked || !can('marketing_asset.view')}
                 value={(values.asset_id as string) ?? undefined} notFoundContent="No images in the library"
                 options={assetList.map((a) => { const p = assetProblems(a, consentMap, today); return { value: a.id, disabled: p.length > 0 && a.id !== values.asset_id, label: `${String(a.name ?? '')}${p.length ? ` · ${p[0]}` : ''}` }; })}
                 onChange={(v) => {
@@ -225,7 +225,7 @@ function Editor({ detail }: { detail: PostDetail }) {
               <div className="wf-mkt-picked">
                 {(selectedAsset?.file_id || detail.asset?.file_id) && <AssetImage id={String(values.asset_id ?? post.asset_id)} alt={String(values.image_alt ?? '')} large />}
                 <div className="wf-mkt-picked-text">
-                  <Form.Item name="image_alt" label="Image description"><Input maxLength={300} /></Form.Item>
+                  <Form.Item name="image_alt" label="Image alt text"><Input maxLength={300} /></Form.Item>
                   {selectedProblems.length > 0 && <Alert type="warning" showIcon title="This image cannot be used" description={selectedProblems.join('. ')} />}
                   {!selectedAsset && detail.asset && detail.asset.status !== 'approved' && <Alert type="warning" showIcon title="This image cannot be used" description={detail.asset.status === 'retired' ? 'Retired' : 'Not approved yet'} />}
                 </div>
@@ -239,7 +239,7 @@ function Editor({ detail }: { detail: PostDetail }) {
             </div>
             {(values.is_client_story === true || values.shows_real_person === true) && (
               <Form.Item name="consent_id" label="Consent" rules={[{ required: true, message: 'Consent is required.' }]}>
-                <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder={can('marketing_consent.view') ? 'Select a consent' : 'Your role cannot open consents'} loading={consents.isLoading} disabled={locked || !can('marketing_consent.view')} notFoundContent="No consents"
+                <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder={can('marketing_consent.view') ? 'Select a consent' : 'No consent access'} loading={consents.isLoading} disabled={locked || !can('marketing_consent.view')} notFoundContent="No consents"
                   options={(consents.data?.records ?? []).map((c) => { const why = consentWhy(c, today); return { value: c.id, label: `${String(c.number ?? '')} ${String(c.request_reference ?? '')}${why ? ` · ${why}` : ` · ${pickLabel('marketing_consent_status', c.status)}`}`.trim() }; })} />
               </Form.Item>
             )}

@@ -186,7 +186,7 @@ export function SignDialog({ open, onClose, view, template, problems, cosign, fl
         )}
         {!view.can.sign && <Alert type="warning" showIcon title="Only the author can sign this note." />}
         {note.billable && !['clinical', 'non_clinical'].includes(String(meta.membership.preferences?.staff_classification ?? note.author_classification ?? '')) && (
-          <Alert type="warning" showIcon title="Staff type is not set" description="The charge stays on hold until an administrator sets your staff type under Setup, Users and teams." />
+          <Alert type="warning" showIcon title="Staff classification not set" description="The charge stays on hold until an administrator sets it on your staff profile." />
         )}
         {mayNotSign && view.can.sign && <Alert type="warning" showIcon title="Your role requires a co-signature to sign notes." />}
         <Typography.Text type="secondary">After signing, the note is locked. Changes are added as amendments.</Typography.Text>

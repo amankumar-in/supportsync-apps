@@ -117,7 +117,7 @@ export function LibraryPage() {
   const upload = (
     <Form.Item label="Image file" required={!editing} className="wf-mkt-upload">
       <Upload accept="image/png,image/jpeg,image/webp,image/gif" maxCount={1} beforeUpload={(f) => { setFile(f); return false; }} onRemove={() => setFile(null)} fileList={file ? [{ uid: 'file', name: file.name, status: 'done' as const }] : []}>
-        <Button icon={<UploadOutlined />}>{file ? 'Replace file' : 'Choose file'}</Button>
+        <Button icon={<UploadOutlined />}>{file ? 'Replace file' : 'Select file'}</Button>
       </Upload>
     </Form.Item>
   );
@@ -140,7 +140,7 @@ export function LibraryPage() {
         {() => (
           <Table<RecordRow> className="wf-mkt-table" size="middle" rowKey="id" dataSource={rows} columns={phone ? phoneColumns : columns} showHeader={!phone} scroll={phone ? undefined : { x: 1100 }}
             pagination={{ pageSize: 20, hideOnSinglePage: true, showSizeChanger: false, showTotal: (t) => count(t, 'item') }}
-            locale={{ emptyText: <NothingHere text={filters.q || filters.kind || filters.status || filters.audience || filters.usable ? 'No items match' : 'No items'} /> }} />
+            locale={{ emptyText: <NothingHere text={filters.q || filters.kind || filters.status || filters.audience || filters.usable ? 'No items' : 'No items'} /> }} />
         )}
       </Loaded>
       <FieldsModal object="marketing_asset" fields={ASSET_FIELDS} open={adding || Boolean(editing)} onClose={close} record={editing} title={editing ? 'Edit library item' : 'Add library item'} width={760}
@@ -154,7 +154,7 @@ export function LibraryPage() {
           </>
         )}
         check={(v) => {
-          if (v.kind === 'image' && !file && !editing?.file_id) return 'Choose the image file.';
+          if (v.kind === 'image' && !file && !editing?.file_id) return 'Image file is required.';
           if (file && file.size > MAX_BYTES) return 'The image is larger than 8 MB.';
           return null;
         }}

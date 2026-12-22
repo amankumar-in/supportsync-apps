@@ -159,20 +159,19 @@ export interface StaffFacts {
  * A staff member's facts for billing, as of a date of service. The staff type comes from their licenses and
  * certifications in Workforce when any are on file: an active, verified license of a clinical type means clinical;
  * a certification without a license means non-clinical; an expired or unverified license is a problem that holds
- * the charge (BILL-049, BILL-050). With nothing on file it falls back to the switch set under Users and teams.
+ * the charge (BILL-049, BILL-050). With nothing on file it falls back to the classification set on the staff profile.
  */
 export async function staffFacts(ctx: Ctx, userId: unknown, onDate?: string | null): Promise<StaffFacts | null> {
   if (typeof userId !== 'string' || !userId) return null;
   const found = await query<Row>(
-    `select u.name, m.npi, m.credentials, m.preferences, r.key as role_key from membership m join "user" u on u.id = m.user_id left join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`,
+    `select u.name, m.npi, m.credentials, m.staff_classification, m.taxonomy, r.key as role_key from staff_account m join "user" u on u.id = m.user_id left join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`,
     [ctx.agency.id, userId],
   );
   const row = found[0];
   if (!row) return null;
-  const prefs = (row.preferences ?? {}) as Row;
-  const cls = prefs.staff_classification;
+  const cls = row.staff_classification;
   const manual = cls === 'clinical' || cls === 'non_clinical' ? String(cls) : null;
-  const base = { name: row.name, npi: row.npi ?? null, credentials: row.credentials ?? null, taxonomy: typeof prefs.taxonomy === 'string' ? prefs.taxonomy : null, trainee: row.role_key === 'trainee' };
+  const base = { name: row.name, npi: row.npi ?? null, credentials: row.credentials ?? null, taxonomy: (row.taxonomy as string | null) || null, trainee: row.role_key === 'trainee' };
   const day = onDate ?? today(ctx);
   let creds: Row[] = [];
   try {

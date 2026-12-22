@@ -30,11 +30,14 @@ export interface Person {
   preferred_name: string | null; legal_name: string | null; job_title: string | null; department: string | null; site_id: string | null; employment_type: string | null; status: string | null; start_date: string | null; end_date: string | null;
   supervisor_id: string | null; supervisor_name?: string | null; can_supervise: boolean; credential_suffix: string | null; npi: string | null; languages: string[]; specialties: string[]; populations: string[];
   work_phone: string | null; work_email: string | null; photo_url: string | null; caseload_capacity: number | null; program_ids: string[]; availability_note: string | null; about: string | null; pronouns: string | null;
-  caseload?: number; direct_reports?: number;
+  caseload?: number; direct_reports?: number; is_external?: boolean; external_organization?: string | null; staff_classification?: string | null;
 }
 
+/** One status per person: whether they may sign in comes first, then where they are in their employment. */
+export const statusOf = (p: Pick<Person, 'account_status' | 'status'>) => (p.account_status === 'invited' ? 'invited' : p.account_status !== 'active' ? 'former' : p.status);
+
 export const STATUS: Record<string, { label: string; color?: string }> = {
-  active: { label: 'Active', color: 'green' }, onboarding: { label: 'Onboarding', color: 'blue' }, on_leave: { label: 'On leave', color: 'gold' }, offboarding: { label: 'Offboarding', color: 'orange' }, former: { label: 'Inactive' },
+  active: { label: 'Active', color: 'green' }, invited: { label: 'Invited', color: 'blue' }, onboarding: { label: 'Onboarding', color: 'blue' }, on_leave: { label: 'On leave', color: 'gold' }, offboarding: { label: 'Offboarding', color: 'orange' }, former: { label: 'Inactive' },
 };
 export const StatusTag = ({ status }: { status: string | null | undefined }) => { const s = STATUS[status ?? 'active'] ?? { label: status ?? '' }; return <Tag color={s.color} variant="filled">{s.label}</Tag>; };
 

@@ -12,11 +12,11 @@ const dayOf = (value: unknown) => (value instanceof Date ? value.toISOString().s
 
 export async function staffWork(ctx: Ctx, userId: string) {
   const [person] = await query<{ user_id: string; supervisor_id: string | null; caseload_capacity: number | null }>(
-    `select m.user_id, coalesce(p.supervisor_id, m.supervisor_user_id) as supervisor_id, p.caseload_capacity from membership m left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null where m.agency_id = $1 and m.user_id = $2`,
+    `select m.user_id, p.supervisor_id, p.caseload_capacity from membership m left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null where m.agency_id = $1 and m.user_id = $2`,
     [ctx.agency.id, userId]);
   if (!person) throw notFound('Person');
   // A person sees their own work; a supervisor sees the work of the people they supervise; staff managers see everyone's.
-  if (userId !== ctx.user.id && person.supervisor_id !== ctx.user.id && !ctx.can('workforce.manage')) throw forbidden('You can see your own work and that of people you supervise.');
+  if (userId !== ctx.user.id && person.supervisor_id !== ctx.user.id && !ctx.can('workforce.manage')) throw forbidden('You can view your own work and the work of staff you supervise.');
   const agency = ctx.agency.id;
   const at = now();
   const has = (object: string, permission: string) => Boolean(getObject(object)) && ctx.can(permission);
@@ -64,7 +64,7 @@ export async function assignable(ctx: Ctx, programId: string | null) {
   const today = now().toISOString().slice(0, 10);
   const away = await query<{ user_id: string; end_date: unknown }>(`select user_id, end_date from o_time_off_request where agency_id = $1 and deleted_at is null and status = 'approved' and start_date <= $2 and end_date >= $2`, [ctx.agency.id, today]).catch(() => []);
   const people = [];
-  for (const p of staff.filter((s) => isActive(s) && roles.has(s.role_key))) {
+  for (const p of staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_key))) {
     const [credential, training] = await Promise.all([credentialGate(ctx.agency.id, p.user_id, 'schedule'), trainingGate(ctx.agency.id, p.user_id, programId)]);
     const caseload = loads.get(p.user_id) ?? 0;
     const blocked = !credential.allowed ? credential.message : training.enforced && !training.allowed ? training.message : null;

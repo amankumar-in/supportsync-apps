@@ -29,7 +29,7 @@ export function TimeOffPage() {
   const d = data.data;
   const items = [
     { key: 'mine', label: 'My time off', children: <Loading query={data}>{(o) => <Mine overview={o} />}</Loading> },
-    ...(d && (d.toDecide.length > 0 || manage) ? [{ key: 'decide', label: <Badge count={d.toDecide.length} size="small" offset={[8, -2]}>To decide</Badge>, children: <Decide rows={d.toDecide} /> }] : []),
+    ...(d && (d.toDecide.length > 0 || manage) ? [{ key: 'decide', label: <Badge count={d.toDecide.length} size="small" offset={[8, -2]}>Pending requests</Badge>, children: <Decide rows={d.toDecide} /> }] : []),
     { key: 'calendar', label: 'Team calendar', children: <Loading query={data}>{(o) => <TeamCalendar overview={o} />}</Loading> },
     ...(manage ? [{ key: 'all', label: 'All requests', children: <Loading query={data}>{(o) => <AllRequests rows={o.all} />}</Loading> }] : []),
   ];
@@ -84,7 +84,7 @@ function RequestDialog({ manage, needsApproval, onClose, onDone }: { manage: boo
     <Modal open title="Request time off" okText={needsApproval ? 'Submit request' : 'Save'} confirmLoading={busy} onCancel={onClose} destroyOnHidden
       onOk={() => void form.validateFields().then(async (v) => {
         setBusy(true);
-        const ok = await act.save(() => api('/api/workforce/time-off', { json: { type: v.type, startDate: v.dates[0].format('YYYY-MM-DD'), endDate: v.dates[1].format('YYYY-MM-DD'), hours: oneDay ? v.hours ?? undefined : undefined, reason: v.reason?.trim() || undefined, userId: v.userId && v.userId !== meta.user.id ? v.userId : undefined } }), v.userId && v.userId !== meta.user.id ? 'Time off added' : needsApproval ? 'Request sent for approval' : 'Time off added');
+        const ok = await act.save(() => api('/api/workforce/time-off', { json: { type: v.type, startDate: v.dates[0].format('YYYY-MM-DD'), endDate: v.dates[1].format('YYYY-MM-DD'), hours: oneDay ? v.hours ?? undefined : undefined, reason: v.reason?.trim() || undefined, userId: v.userId && v.userId !== meta.user.id ? v.userId : undefined } }), v.userId && v.userId !== meta.user.id ? 'Time off added' : needsApproval ? 'Request submitted for approval' : 'Time off added');
         setBusy(false);
         if (ok) { onDone(); onClose(); }
       }).catch(() => null)}>
@@ -108,7 +108,7 @@ function Decide({ rows }: { rows: Request[] }) {
   const decide = (row: Request, approve: boolean, note?: string) => act.save(() => api(`/api/workforce/time-off/${row.id}/decide`, { json: { approve, note } }), approve ? 'Request approved' : 'Request denied').then((ok) => { if (ok) refresh(); return ok; });
   return (
     <>
-      <Table<Request> rowKey="id" size="middle" dataSource={rows} pagination={false} locale={{ emptyText: 'No requests to decide' }} scroll={{ x: 'max-content' }}
+      <Table<Request> rowKey="id" size="middle" dataSource={rows} pagination={false} locale={{ emptyText: 'No pending requests' }} scroll={{ x: 'max-content' }}
         columns={[
           { title: 'Staff member', dataIndex: 'person', sorter: (a, b) => a.person.localeCompare(b.person) },
           { title: 'Type', key: 't', render: (_, r) => pick('time_off_type', r.type) },
@@ -148,12 +148,12 @@ function TeamCalendar({ overview }: { overview: Overview }) {
   return (
     <div className="wf-stack">
       <Segmented value={weeks} onChange={(v) => setWeeks(Number(v))} options={[{ value: 2, label: '2 weeks' }, { value: 6, label: '6 weeks' }, { value: 12, label: '12 weeks' }]} />
-      {days.length === 0 ? <Typography.Text type="secondary">No one is out in the next {weeks} weeks</Typography.Text> : (
+      {days.length === 0 ? <Typography.Text type="secondary">No time off in the next {weeks} weeks</Typography.Text> : (
         <ul className="wf-agenda">
           {days.map((d) => (
             <li key={d.day} className={`wf-agenda-day${d.day === overview.today ? ' wf-agenda-today' : ''}`}>
               <span className="wf-agenda-date">{dayjs(d.day).format('ddd, MMM D')}</span>
-              <span className="wf-agenda-people">{d.people.map((p) => <Tag key={p.id} variant="filled">{p.person} · {pick('time_off_type', p.type)}{p.hours != null ? ` · ${p.hours} h` : ''}</Tag>)}</span>
+              <span className="wf-agenda-people">{d.people.map((p) => <Tag key={p.id} variant="filled">{p.person} · {pick('time_off_type', p.type)}{p.hours != null ? ` · ${p.hours} hours` : ''}</Tag>)}</span>
             </li>
           ))}
         </ul>

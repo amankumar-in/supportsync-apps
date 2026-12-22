@@ -288,7 +288,7 @@ export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: str
   const [type] = input.appointment_type_id ? await query<{ default_duration: number; allowed_staff: string[] | null }>(`select default_duration, allowed_staff from o_appointment_type where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, input.appointment_type_id]) : [];
   let staffIds = input.staff_ids?.length ? input.staff_ids : type?.allowed_staff?.length ? type.allowed_staff : [];
   const people = await query<{ user_id: string; name: string; languages: string[] }>(
-    `select m.user_id, u.name, m.languages from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' ${staffIds.length ? 'and m.user_id = any($2::text[])' : `and exists (select 1 from o_staff_availability a where a.agency_id = m.agency_id and a.staff_id = m.user_id and a.deleted_at is null)`} order by u.name`,
+    `select m.user_id, u.name, m.languages from staff_account m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' ${staffIds.length ? 'and m.user_id = any($2::text[])' : `and exists (select 1 from o_staff_availability a where a.agency_id = m.agency_id and a.staff_id = m.user_id and a.deleted_at is null)`} order by u.name`,
     staffIds.length ? [ctx.agency.id, staffIds] : [ctx.agency.id]);
   const language = input.language?.toLowerCase();
   // Staff who speak the member's language come first; when nobody lists it, everyone is offered and the answer says so.

@@ -61,7 +61,7 @@ export async function notify(ctx: Ctx, userId: string | null | undefined, title:
 
 /** The person's supervisor: the one set on their staff record, else the supervisor of the episode. */
 export async function supervisorOf(ctx: Ctx, userId: string, episodeId?: string | null): Promise<string | null> {
-  const rows = await query<{ supervisor_user_id: string | null }>(`select supervisor_user_id from membership where agency_id = $1 and user_id = $2`, [ctx.agency.id, userId]);
+  const rows = await query<{ supervisor_user_id: string | null }>(`select supervisor_user_id from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, userId]);
   if (rows[0]?.supervisor_user_id) return rows[0].supervisor_user_id;
   if (episodeId) {
     const episode = await query<{ supervisor_id: string | null }>(`select supervisor_id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, episodeId]);

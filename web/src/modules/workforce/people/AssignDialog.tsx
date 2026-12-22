@@ -20,7 +20,7 @@ export function AssignCareManager({ episode }: { episode: RecordRow }) {
   if (!can('episode.edit') || episode.stage === 'closed') return null;
   return (
     <>
-      <Button icon={<UserSwitchOutlined />} onClick={() => setOpen(true)}>{episode.care_manager_id ? 'Reassign' : 'Assign care manager'}</Button>
+      <Button icon={<UserSwitchOutlined />} onClick={() => setOpen(true)}>{episode.care_manager_id ? 'Reassign care manager' : 'Assign care manager'}</Button>
       {open && <AssignModal episode={episode} onClose={() => setOpen(false)} />}
     </>
   );
@@ -41,13 +41,13 @@ function AssignModal({ episode, onClose }: { episode: RecordRow; onClose: () => 
       invalidate('episode');
       void message.success(`Assigned to ${person.name}`);
       onClose();
-    } catch (e) { setProblem(e instanceof ApiError ? e.message : 'Could not assign the case.'); } finally { setBusy(null); }
+    } catch (e) { setProblem(e instanceof ApiError ? e.message : 'Could not assign care manager.'); } finally { setBusy(null); }
   };
   return (
-    <Modal open title="Assign lead care manager" footer={null} onCancel={onClose} width={860} destroyOnHidden>
+    <Modal open title="Assign care manager" footer={null} onCancel={onClose} width={860} destroyOnHidden>
       {problem && <Alert className="ss-gap-bottom" type="error" showIcon title={problem} />}
       {list.error ? <Alert type="error" showIcon title="Could not load staff" description={(list.error as Error).message} /> : !list.data ? <Skeleton active /> : (
-        <Table<Assignable> size="small" rowKey="user_id" dataSource={list.data.people} pagination={list.data.people.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No staff can be assigned' }} scroll={{ x: 'max-content' }}
+        <Table<Assignable> size="small" rowKey="user_id" dataSource={list.data.people} pagination={list.data.people.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Staff member', key: 'n', render: (_, p) => <><Link to={`/workforce/staff/${p.user_id}`} target="_blank">{p.name}</Link>{p.user_id === episode.care_manager_id ? <Tag variant="filled" className="wf-tag-gap">Current</Tag> : null}<br /><Typography.Text type="secondary">{p.title ?? p.role}</Typography.Text></> },
             { title: 'Caseload', key: 'c', align: 'right', sorter: (a, b) => a.caseload - b.caseload, render: (_, p) => <span className={p.over_capacity ? 'wf-late' : undefined}>{caseloadText(p.caseload, p.capacity)}</span> },

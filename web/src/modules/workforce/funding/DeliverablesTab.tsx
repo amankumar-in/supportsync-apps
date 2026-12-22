@@ -31,9 +31,9 @@ export function DeliverablesTab({ grantId, summary, closed }: { grantId: string;
   const complete = (r: RecordRow) => setAction({
     title: `Complete “${String(r.title)}”`, okText: 'Complete', reasonLabel: '',
     fields: [
-      { name: 'evidence', label: 'Evidence', kind: 'textarea', placeholder: 'What was delivered, or where the proof is' },
+      { name: 'evidence', label: 'Evidence', kind: 'textarea', },
       { name: 'delivered_on', label: 'Delivery date', kind: 'date' },
-      { name: 'delivery_method', label: 'Delivery method', kind: 'text', placeholder: 'For example portal upload or email' },
+      { name: 'delivery_method', label: 'Delivery method', kind: 'text' },
     ],
     onSubmit: async (v) => { await fundingPost(`/deliverables/${r.id}/complete`, { evidence: v.evidence || null, delivered_on: v.delivered_on || null, delivery_method: v.delivery_method || null }); done('Deliverable completed'); },
   });
@@ -41,7 +41,7 @@ export function DeliverablesTab({ grantId, summary, closed }: { grantId: string;
     title: `Change due date of “${String(r.title)}”`, okText: 'Change due date',
     fields: [
       { name: 'due_date', label: 'New due date', kind: 'date', required: true },
-      { name: 'approval', label: 'Funder approval', kind: 'text', required: true, placeholder: 'Who approved, when and how' },
+      { name: 'approval', label: 'Funder approval', kind: 'text', required: true },
     ],
     onSubmit: async (v) => { await fundingPost(`/deliverables/${r.id}/extend`, { due_date: v.due_date, reason: v.reason, approval: v.approval }); done('Due date changed'); },
   });
@@ -65,7 +65,7 @@ export function DeliverablesTab({ grantId, summary, closed }: { grantId: string;
         {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add deliverable</Button>}
       </div>
       <div className="wf-fund-toolbar">
-        <Segmented value={show} onChange={(v) => setShow(v as typeof show)} options={[{ value: 'open', label: 'Open' }, { value: 'finished', label: 'Finished' }, { value: 'all', label: 'All' }]} />
+        <Segmented value={show} onChange={(v) => setShow(v as typeof show)} options={[{ value: 'open', label: 'Open' }, { value: 'finished', label: 'Closed' }, { value: 'all', label: 'All' }]} />
       </div>
       <Loaded query={records} rows={4}>
         {(data) => {
@@ -73,7 +73,7 @@ export function DeliverablesTab({ grantId, summary, closed }: { grantId: string;
           return (
             <Table<RecordRow>
               size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-              locale={{ emptyText: <NothingHere text={data.records.length ? 'No deliverables match this filter' : 'No deliverables'} /> }}
+              locale={{ emptyText: <NothingHere text={data.records.length ? 'No deliverables' : 'No deliverables'} /> }}
               expandable={{
                 expandedRowRender: (r) => (
                   <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[

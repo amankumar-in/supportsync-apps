@@ -531,12 +531,13 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   // stops the booking or only warns.
   if (first.kind === 'appointment' && first.member_ids.length && staffIds.length) {
     const { credentialGate } = await import('../workforce/checks.js');
+    const { readableDay } = await import('../workforce/logic.js');
     const day = localDate(first.start, tz);
     for (const staff of first.staff_ids) {
       const gate = await credentialGate(agencyId, staff, 'schedule', day).catch(() => null);
       if (!gate) continue;
-      for (const issue of gate.blocks) out.push({ code: 'credential', message: `${names[staff] ?? 'This person'} cannot be scheduled on ${day}: ${issue.name} expired on ${issue.expiredOn}.`, subject_id: staff, subject_name: names[staff], blocking: true });
-      for (const issue of gate.warnings) out.push({ code: 'credential', message: `${names[staff] ?? 'This person'}: ${issue.name} expired on ${issue.expiredOn}.`, subject_id: staff, subject_name: names[staff] });
+      for (const issue of gate.blocks) out.push({ code: 'credential', message: `${names[staff] ?? 'This person'} cannot be scheduled on ${readableDay(day)}: ${issue.name} expired on ${readableDay(issue.expiredOn)}.`, subject_id: staff, subject_name: names[staff], blocking: true });
+      for (const issue of gate.warnings) out.push({ code: 'credential', message: `${names[staff] ?? 'This person'}: ${issue.name} expired on ${readableDay(issue.expiredOn)}.`, subject_id: staff, subject_name: names[staff] });
     }
   }
   return out;

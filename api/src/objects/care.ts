@@ -327,9 +327,10 @@ defineObject({
       // training the agency made a condition of member work, is not given a case. A person assigns; an import does not ask.
       if (!ctx.system && next.care_manager_id && next.care_manager_id !== existing?.care_manager_id) {
         const { credentialGate, trainingGate } = await import('../modules/workforce/checks.js');
+        const { readableDay } = await import('../modules/workforce/logic.js');
         const who = String(next.care_manager_id);
         const credential = await credentialGate(ctx.agencyId, who, 'schedule');
-        if (!credential.allowed) throw badRequest(`This person cannot be assigned the case: ${credential.blocks.map((b) => `${b.name} expired on ${b.expiredOn}`).join('; ')}.`);
+        if (!credential.allowed) throw badRequest(`This person cannot be assigned the case: ${credential.blocks.map((b) => `${b.name} expired on ${readableDay(b.expiredOn)}`).join('; ')}.`);
         const training = await trainingGate(ctx.agencyId, who, (next.program_id ?? existing?.program_id ?? null) as string | null);
         if (training.enforced && !training.allowed) throw badRequest(`This person cannot be assigned the case yet. ${training.message ?? ''}`.trim());
       }
@@ -453,7 +454,7 @@ async function stampNoteTiming(ctx: HookContext, next: Record<string, unknown>, 
   const enteredAt = existing?.entered_at ? new Date(existing.entered_at as string) : existing ? new Date(existing.created_at) : now();
   if (!existing) {
     next.entered_at = enteredAt.toISOString();
-    const who = await ctx.query<{ key: string; classification: string | null }>(`select r.key, m.preferences->>'staff_classification' as classification from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agencyId, ctx.userId]);
+    const who = await ctx.query<{ key: string; classification: string | null }>(`select r.key, m.staff_classification as classification from staff_account m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agencyId, ctx.userId]);
     if (who[0]) { next.author_role = who[0].key; next.author_classification = who[0].classification; }
   }
   const late = lateEntry(timing, enteredAt, timezone, settings.noteLateEntryHours);

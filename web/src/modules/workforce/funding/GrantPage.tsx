@@ -21,10 +21,12 @@ const MOVE_TEXT: Record<string, { label: string; title: string; reasonRequired: 
   active: { label: 'Activate', title: 'Activate grant', reasonRequired: false, reasonLabel: 'Reason' },
   closing: { label: 'Start close-out', title: 'Start close-out', reasonRequired: false, reasonLabel: 'Reason' },
   closed: { label: 'Close grant', title: 'Close grant', reasonRequired: false, reasonLabel: 'Reason' },
-  declined: { label: 'Mark declined', title: 'Mark grant declined', reasonRequired: true, reasonLabel: 'Reason' },
+  declined: { label: 'Decline', title: 'Decline grant', reasonRequired: true, reasonLabel: 'Reason' },
   withdrawn: { label: 'Withdraw', title: 'Withdraw grant', reasonRequired: true, reasonLabel: 'Reason', danger: true },
   draft: { label: 'Return to draft', title: 'Return grant to draft', reasonRequired: false, reasonLabel: 'Reason' },
 };
+
+const MOVE_DONE: Record<string, string> = { active: 'Grant activated', closing: 'Close-out started', closed: 'Grant closed', declined: 'Grant declined', withdrawn: 'Grant withdrawn', draft: 'Grant returned to draft' };
 
 export function GrantPage() {
   const { id = '' } = useParams();
@@ -57,8 +59,7 @@ function GrantBody({ summary, tab, onTab }: { summary: GrantSummary; tab: string
     const needsReason = text.reasonRequired || (status === 'closing' && to === 'active');
     setMove({
       title: text.title, okText: text.label, danger: text.danger, reasonLabel: status === 'closing' && to === 'active' ? 'Reason' : text.reasonLabel, reasonRequired: needsReason,
-      intro: status === 'closing' && to === 'active' ? 'Say why the grant is active again, for example a funder extension.' : undefined,
-      onSubmit: async (values) => { await fundingPost(`/grants/${g.id}/status`, { status: to, reason: values.reason || null }); message.success(`Grant ${(MOVE_TEXT[to]?.label ?? to).toLowerCase()}`); refresh(); },
+      onSubmit: async (values) => { await fundingPost(`/grants/${g.id}/status`, { status: to, reason: values.reason || null }); message.success(MOVE_DONE[to] ?? 'Grant updated'); refresh(); },
     });
   };
   const elapsed = elapsedPercent(g.period_start, g.period_end, summary.today);
@@ -130,11 +131,11 @@ function GrantBody({ summary, tab, onTab }: { summary: GrantSummary; tab: string
       <Typography.Text type="secondary" className="wf-fund-subhead">
         <Link to={fundingPaths.home}>All grants</Link> · {String(g._labels?.funder_id ?? '')}{g.number ? ` · ${String(g.number)}` : ''}
       </Typography.Text>
-      {closed && <Alert type="info" showIcon className="ss-gap-bottom" title="This grant is closed. Its records are read-only." />}
+      {closed && <Alert type="info" showIcon className="ss-gap-bottom" title="Closed grants are read-only." />}
       {summary.close_out_problems.length > 0 && (
         <Alert type="warning" showIcon className="ss-gap-bottom" title="Close-out is not complete" description={<ul className="wf-fund-list">{summary.close_out_problems.map((p) => <li key={p}>{p}</li>)}</ul>} />
       )}
-      {!summary.can.manage && !closed && <Alert type="info" showIcon className="ss-gap-bottom" title="Your role can view this grant but not change it" />}
+      {!summary.can.manage && !closed && <Alert type="info" showIcon className="ss-gap-bottom" title="You can view this grant but not change it." />}
       <Tabs className="wf-fund-tabs" activeKey={tabs.some((t) => t.key === tab) ? tab : 'overview'} onChange={onTab} items={tabs} destroyOnHidden />
       <RecordForm object="grant" record={g} open={editing} onClose={() => setEditing(false)} onSaved={() => refresh()} />
       <ActionModal request={move} onClose={() => setMove(null)} />

@@ -122,7 +122,7 @@ function PostList() {
       { title: 'Status', dataIndex: 'status', key: 'status', width: 170, sorter: true, sortOrder: order('status'), render: (v: unknown) => <PickTag list="marketing_post_status" value={v} /> },
       { title: 'Audience', dataIndex: 'audience', key: 'audience', width: 170, sorter: true, sortOrder: order('audience'), render: (v: unknown) => label('marketing_audience', v) || '—' },
       { title: 'Channels', dataIndex: 'channels', key: 'channels', render: (v: unknown) => <ChannelTags channels={v} /> },
-      { title: 'Planned date', dataIndex: 'scheduled_at', key: 'scheduled_at', width: 170, sorter: true, sortOrder: order('scheduled_at'), render: (v: unknown) => (v ? formatDateTime(v) : <span className="ss-empty">Not scheduled</span>) },
+      { title: 'Scheduled date', dataIndex: 'scheduled_at', key: 'scheduled_at', width: 170, sorter: true, sortOrder: order('scheduled_at'), render: (v: unknown) => (v ? formatDateTime(v) : <span className="ss-empty">Not scheduled</span>) },
       { title: 'Author', dataIndex: 'drafted_by', key: 'drafted_by', width: 150, render: (v: unknown) => personName(v) || '—' },
       { title: 'Approved by', dataIndex: 'approved_by', key: 'approved_by', width: 150, render: (v: unknown) => personName(v) || <span className="ss-empty">—</span> },
     ];
@@ -131,7 +131,7 @@ function PostList() {
       {(data) => (
         <Table<RecordRow> className="wf-mkt-table" size="middle" rowKey="id" dataSource={data.records} columns={columns} onChange={onChange} showHeader={!phone}
           pagination={{ current: page, pageSize: PAGE_SIZE, total: data.total, showSizeChanger: false, hideOnSinglePage: true, showTotal: (t) => count(t, 'post') }}
-          locale={{ emptyText: <NothingHere text={filters.q || toRecordFilters().length ? 'No posts match' : 'No posts'} /> }} />
+          locale={{ emptyText: <NothingHere text={filters.q || toRecordFilters().length ? 'No posts' : 'No posts'} /> }} />
       )}
     </Loaded>
   );

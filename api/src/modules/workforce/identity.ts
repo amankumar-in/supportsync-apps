@@ -1,54 +1,54 @@
-// One set of facts about a staff member. Two records hold them: the account in this agency (membership), which
-// billing, signatures, letters and the scheduler read, and the staff profile, which the Staff screens show and edit.
-// A change on either side is copied to the other, so an NPI typed on a profile is the NPI on the next claim.
+// Where the facts about a staff member are kept. The staff profile holds them, once: title, credentials, NPI,
+// taxonomy, work phone, languages, supervisor, classification. The account in an agency (membership) holds only
+// access: role, team and whether the person may sign in. Everything that needs both reads the staff_account view.
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { registerDdl } from '../../platform/ddl.js';
 
-type Row = Record<string, unknown>;
-type Run = <T = Row>(text: string, params?: unknown[]) => Promise<T[]>;
+const SYSTEM_EMAIL = '%@system.supportsync.invalid';
 
-/** staff_profile field -> account column */
-const SHARED: Record<string, string> = { npi: 'npi', credential_suffix: 'credentials', job_title: 'title', work_phone: 'phone', languages: 'languages' };
-const plain = (value: unknown) => JSON.stringify(Array.isArray(value) && !value.length ? null : value ?? null);
-const same = (a: unknown, b: unknown) => plain(a) === plain(b);
-
-/** After a profile is saved: what changed on it goes to the account. Runs inside the same transaction as the save. */
-export async function profileToAccount(run: Run, agencyId: string, saved: Row, existing: Row | null | undefined): Promise<void> {
-  const sets: string[] = [];
-  const params: unknown[] = [agencyId, saved.user_id, now()];
-  for (const [field, column] of Object.entries(SHARED)) {
-    if (same(saved[field], existing?.[field])) continue;
-    params.push(column === 'languages' ? saved[field] ?? [] : saved[field] ?? null);
-    sets.push(`${column} = $${params.length}${column === 'languages' ? '::text[]' : ''}`);
-  }
-  if (!same(saved.taxonomy_code, existing?.taxonomy_code)) {
-    params.push(JSON.stringify({ taxonomy: saved.taxonomy_code ?? null }));
-    sets.push(`preferences = coalesce(preferences, '{}'::jsonb) || $${params.length}::jsonb`);
-  }
-  if (sets.length) await run(`update membership set ${sets.join(', ')}, updated_at = $3 where agency_id = $1 and user_id = $2`, params);
-  // The preferred name and pronouns also show in the person's own settings.
-  if (!same(saved.preferred_name, existing?.preferred_name) || !same(saved.pronouns, existing?.pronouns)) {
-    await run(
-      `update membership set preferences = coalesce(preferences, '{}'::jsonb) || jsonb_build_object('profile', coalesce(preferences -> 'profile', '{}'::jsonb) || $3::jsonb) where agency_id = $1 and user_id = $2`,
-      [agencyId, saved.user_id, JSON.stringify({ preferred_name: saved.preferred_name ?? null, pronouns: saved.pronouns ?? null })]);
-  }
-}
-
-/** After an account is changed in Admin > Users and teams, or in a person's own settings: the profile follows. */
-export async function accountToProfile(agencyId: string, userId: string, own: { preferred_name?: string | null; pronouns?: string | null } = {}): Promise<void> {
+/** Every person with an account has a staff profile. Run when a person is added, and again before staff are listed. */
+export async function ensureProfiles(agencyId: string): Promise<void> {
+  const at = now();
   await query(
-    `update o_staff_profile p set npi = m.npi, credential_suffix = m.credentials, job_title = m.title, work_phone = m.phone, languages = m.languages, supervisor_id = m.supervisor_user_id, updated_at = $3
-       from membership m where p.agency_id = $1 and p.user_id = $2 and p.deleted_at is null and m.agency_id = p.agency_id and m.user_id = p.user_id`, [agencyId, userId, now()]);
-  if (own.preferred_name !== undefined) await query(`update o_staff_profile set preferred_name = $3 where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId, own.preferred_name]);
-  if (own.pronouns !== undefined) await query(`update o_staff_profile set pronouns = $3 where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId, own.pronouns]);
+    `insert into o_staff_profile (agency_id, user_id, display_name, status, created_at, updated_at)
+     select m.agency_id, m.user_id, u.name, case when m.status = 'deactivated' then 'former' else 'active' end, $2, $2
+       from membership m join "user" u on u.id = m.user_id
+      where m.agency_id = $1 and u.email not like '${SYSTEM_EMAIL}'
+        and not exists (select 1 from o_staff_profile p where p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null)
+     on conflict (agency_id, user_id) where deleted_at is null do nothing`, [agencyId, at]);
+  // The profile's name is the account's name, copied for lists and search.
+  await query(`update o_staff_profile p set display_name = u.name from "user" u where p.agency_id = $1 and u.id = p.user_id and p.deleted_at is null and p.display_name is distinct from u.name`, [agencyId]);
 }
 
-// Records saved before the two were kept together: where only one side has a value, the other takes it. Once both
-// sides move together these find nothing to do.
-const JOIN = 'm.agency_id = p.agency_id and m.user_id = p.user_id and p.deleted_at is null';
-const empty = (column: string, value: string) => (column === 'languages' ? `coalesce(cardinality(${value}), 0) = 0` : `coalesce(${value}, '') = ''`);
-for (const [field, column] of Object.entries(SHARED)) {
-  registerDdl(`update membership m set ${column} = p.${field} from o_staff_profile p where ${JOIN} and ${empty(column, `m.${column}`)} and not (${empty(column, `p.${field}`)})`);
-  registerDdl(`update o_staff_profile p set ${field} = m.${column} from membership m where ${JOIN} and ${empty(column, `p.${field}`)} and not (${empty(column, `m.${column}`)})`);
-}
+registerDdl(`create unique index if not exists staff_profile_one_per_person on o_staff_profile (agency_id, user_id) where deleted_at is null`);
+
+// The account used to hold its own copy of these facts. This moves what is there to the profile, never over a value
+// the profile already has, and clears the old place, so it has nothing left to do the next time the server starts.
+registerDdl(`do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'membership' and column_name = 'npi') then
+    insert into o_staff_profile (agency_id, user_id, display_name, status, created_at, updated_at)
+      select m.agency_id, m.user_id, u.name, case when m.status = 'deactivated' then 'former' else 'active' end, now(), now()
+        from membership m join "user" u on u.id = m.user_id
+       where u.email not like '${SYSTEM_EMAIL}' and not exists (select 1 from o_staff_profile p where p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null);
+    update o_staff_profile p set
+        npi = coalesce(nullif(p.npi, ''), m.npi), credential_suffix = coalesce(nullif(p.credential_suffix, ''), m.credentials), job_title = coalesce(nullif(p.job_title, ''), m.title),
+        work_phone = coalesce(nullif(p.work_phone, ''), m.phone, m.preferences -> 'profile' ->> 'phone'), work_phone_extension = coalesce(nullif(p.work_phone_extension, ''), m.preferences -> 'profile' ->> 'extension'),
+        languages = case when coalesce(cardinality(p.languages), 0) = 0 then m.languages else p.languages end, supervisor_id = coalesce(p.supervisor_id, m.supervisor_user_id),
+        preferred_name = coalesce(nullif(p.preferred_name, ''), m.preferences -> 'profile' ->> 'preferred_name'), pronouns = coalesce(nullif(p.pronouns, ''), m.preferences -> 'profile' ->> 'pronouns'),
+        staff_classification = coalesce(p.staff_classification, m.preferences ->> 'staff_classification'), taxonomy_code = coalesce(nullif(p.taxonomy_code, ''), m.preferences ->> 'taxonomy')
+      from membership m
+     where p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null
+       and (m.npi is not null or m.credentials is not null or m.title is not null or m.phone is not null or m.supervisor_user_id is not null or cardinality(m.languages) > 0 or m.preferences ?| array['profile', 'staff_classification', 'taxonomy']);
+    update membership m set npi = null, credentials = null, title = null, phone = null, supervisor_user_id = null, languages = '{}', preferences = m.preferences - 'profile' - 'staff_classification' - 'taxonomy'
+     where (m.npi is not null or m.credentials is not null or m.title is not null or m.phone is not null or m.supervisor_user_id is not null or cardinality(m.languages) > 0 or m.preferences ?| array['profile', 'staff_classification', 'taxonomy'])
+       and exists (select 1 from o_staff_profile p where p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null);
+  end if;
+end $$`);
+
+/** Access and staff facts side by side, for reading. Column names are the ones its readers have always used. */
+registerDdl(`create or replace view staff_account as
+  select m.id, m.agency_id, m.user_id, m.role_id, m.team_id, m.status, m.preferences, m.created_at, m.updated_at,
+         p.id as profile_id, p.supervisor_id as supervisor_user_id, p.job_title as title, p.credential_suffix as credentials, p.npi, p.work_phone as phone,
+         coalesce(p.languages, '{}'::text[]) as languages, p.staff_classification, p.taxonomy_code as taxonomy, coalesce(p.is_external, false) as is_external
+    from membership m left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null`);

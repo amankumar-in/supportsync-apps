@@ -1,6 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
-import { accountToProfile } from '../modules/workforce/identity.js';
+import { acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
@@ -61,9 +61,9 @@ export async function setupRoutes(app: FastifyInstance) {
     assertCan(ctx, 'setup.users');
     const users = await query(
       `select m.id, m.user_id, u.name, u.email, m.status, m.title, m.credentials, m.npi, m.phone, m.languages, m.role_id, r.name as role_name, m.team_id, t.name as team_name, m.supervisor_user_id, s.name as supervisor_name, m.created_at,
-              m.preferences->>'staff_classification' as staff_classification,
+              m.staff_classification, m.is_external,
               (select max(se.updated_at) from session se where se.user_id = m.user_id) as last_active
-         from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id left join team t on t.id = m.team_id left join "user" s on s.id = m.supervisor_user_id
+         from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id left join team t on t.id = m.team_id left join "user" s on s.id = m.supervisor_user_id
         where m.agency_id = $1 order by u.name`,
       [ctx.agency.id],
     );
@@ -77,17 +77,7 @@ export async function setupRoutes(app: FastifyInstance) {
   app.post('/api/setup/invitations', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
-    const body = z.object({ email: z.email(), name: z.string().min(1).max(120), roleId: z.string().uuid() }).parse(request.body);
-    const email = body.email.toLowerCase();
-    const role = await query(`select 1 from role where id = $1 and agency_id = $2`, [body.roleId, ctx.agency.id]);
-    if (!role.length) throw badRequest('Choose a role.');
-    const member = await query(`select 1 from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and u.email = $2`, [ctx.agency.id, email]);
-    if (member.length) throw conflict('This person already has access.');
-    await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [ctx.agency.id, email, now()]);
-    const token = randomBytes(32).toString('base64url');
-    const expires = new Date(now().getTime() + 7 * 86400_000);
-    const [row] = await query(`insert into invitation (agency_id, email, name, role_id, token, invited_by, expires_at, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id, token, expires_at`, [ctx.agency.id, email, body.name, body.roleId, token, ctx.user.id, expires, now()]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Invited ${email}`, ip: ctx.ip });
+    const row = await addStaffMember(ctx, z.object({ email: z.email(), name: z.string().min(1).max(120), roleId: z.string().uuid() }).parse(request.body));
     reply.code(201);
     return row;
   });
@@ -95,36 +85,14 @@ export async function setupRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>('/api/setup/invitations/:id', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
-    await query(`update invitation set revoked_at = $3 where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id, now()]);
+    await cancelInvitation(ctx, { invitationId: request.params.id });
     return reply.code(204).send();
   });
 
-  app.get<{ Params: { token: string } }>('/api/invitations/:token', async (request) => {
-    const [row] = await query<{ email: string; name: string; agency: string; role: string; expires_at: string; accepted_at: string | null; revoked_at: string | null; has_account: boolean }>(
-      `select i.email, i.name, a.name as agency, r.name as role, i.expires_at, i.accepted_at, i.revoked_at, exists(select 1 from "user" u where u.email = i.email) as has_account
-         from invitation i join agency a on a.id = i.agency_id join role r on r.id = i.role_id where i.token = $1`,
-      [request.params.token],
-    );
-    if (!row || row.revoked_at || row.accepted_at || new Date(row.expires_at) < now()) throw notFound('Invitation');
-    return { email: row.email, name: row.name, agency: row.agency, role: row.role, hasAccount: row.has_account };
-  });
+  app.get<{ Params: { token: string } }>('/api/invitations/:token', async (request) => readInvitation(request.params.token));
 
-  app.post<{ Params: { token: string } }>('/api/invitations/:token/accept', async (request) => {
-    const body = z.object({ name: z.string().min(1).max(120).optional(), password: z.string().min(12, 'Use at least 12 characters.').max(128).optional() }).parse(request.body ?? {});
-    const [inv] = await query<{ id: string; email: string; name: string; agency_id: string; role_id: string; expires_at: string; accepted_at: string | null; revoked_at: string | null }>(`select * from invitation where token = $1`, [request.params.token]);
-    if (!inv || inv.revoked_at || inv.accepted_at || new Date(inv.expires_at) < now()) throw notFound('Invitation');
-    let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [inv.email]);
-    if (!user) {
-      if (!body.password) throw badRequest('Choose a password.');
-      const created = await auth.api.signUpEmail({ body: { name: body.name ?? inv.name, email: inv.email, password: body.password } });
-      user = { id: created.user.id };
-    }
-    const at = now();
-    await query(`insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1,$2,$3,$4,$4) on conflict (agency_id, user_id) do update set status = 'active', role_id = excluded.role_id`, [inv.agency_id, user.id, inv.role_id, at]);
-    await query(`update invitation set accepted_at = $2 where id = $1`, [inv.id, at]);
-    await audit({ agencyId: inv.agency_id, userId: user.id, userName: body.name ?? inv.name, action: 'setup', summary: 'Accepted invitation' });
-    return { ok: true, email: inv.email };
-  });
+  app.post<{ Params: { token: string } }>('/api/invitations/:token/accept', async (request) =>
+    acceptInvitation(request.params.token, z.object({ name: z.string().min(1).max(120).optional(), password: z.string().min(12, 'Use at least 12 characters.').max(128).optional() }).parse(request.body ?? {})));
 
   // An administrator sends someone a password reset link (they choose the new password themselves).
   app.post<{ Params: { id: string } }>('/api/setup/users/:id/reset-password', async (request) => {
@@ -143,33 +111,34 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
     const body = z.object({
-      roleId: z.string().uuid().optional(), teamId: z.string().uuid().nullable().optional(), supervisorUserId: z.string().nullable().optional(), status: z.enum(['active', 'deactivated']).optional(),
+      roleId: z.string().uuid().optional(), teamId: z.string().uuid().nullable().optional(), supervisorUserId: z.string().nullable().optional(), status: z.enum(['active', 'deactivated']).optional(), email: z.email().optional(),
       title: z.string().max(120).nullable().optional(), credentials: z.string().max(120).nullable().optional(), npi: z.string().regex(/^\d{10}$/, 'Enter a 10-digit NPI.').nullable().optional(),
       phone: z.string().max(30).nullable().optional(), languages: z.array(z.string()).optional(), staffClassification: z.enum(['clinical', 'non_clinical']).nullable().optional(),
     }).parse(request.body);
-    const [target] = await query<{ id: string; user_id: string; role_id: string; status: string; title: string | null; credentials: string | null; npi: string | null; phone: string | null; team_id: string | null; supervisor_user_id: string | null; languages: string[]; preferences: Record<string, unknown> }>(`select * from membership where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
-    if (!target) throw notFound('Person');
+    const [target] = await query<{ id: string; user_id: string; email: string; role_id: string; status: string; team_id: string | null; npi: string | null }>(`select m.id, m.user_id, u.email, m.role_id, m.status, m.team_id, m.npi from staff_account m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
+    if (!target) throw notFound('Staff member');
     if (body.roleId) {
       assertCan(ctx, 'setup.roles');
       const role = await query(`select 1 from role where id = $1 and agency_id = $2`, [body.roleId, ctx.agency.id]);
-      if (!role.length) throw badRequest('Choose a role.');
+      if (!role.length) throw badRequest('Select a role.');
     }
+    if (body.teamId && !(await query(`select 1 from team where id = $1 and agency_id = $2`, [body.teamId, ctx.agency.id])).length) throw badRequest('Select a team.');
+    if (body.status === 'deactivated' && target.user_id === ctx.user.id) throw badRequest('You cannot deactivate your own access.');
+    if (body.status === 'active' && target.status !== 'active' && await neverJoined(ctx.agency.id, target.email)) throw badRequest('This person has not joined yet. Create a new invitation.');
     // An agency must always keep at least one active person who can manage users and roles.
     if ((body.status === 'deactivated' || body.roleId) && target.status === 'active') {
       const admins = await query<{ id: string }>(`select m.id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.permissions @> array['setup.users','setup.roles']`, [ctx.agency.id]);
       const stillAdmin = body.status !== 'deactivated' && (!body.roleId || (await query(`select 1 from role where id = $1 and permissions @> array['setup.users','setup.roles']`, [body.roleId])).length > 0);
       if (admins.length === 1 && admins[0]!.id === target.id && !stillAdmin) throw badRequest('This is the only person who can manage users and roles. Give that access to someone else first.');
     }
-    const preferences = body.staffClassification === undefined ? target.preferences : { ...target.preferences, staff_classification: body.staffClassification };
-    await query(
-      `update membership set role_id = $2, team_id = $3, supervisor_user_id = $4, status = $5, title = $6, credentials = $7, npi = $8, phone = $9, languages = $10, preferences = $11, updated_at = $12 where id = $1`,
-      [target.id, body.roleId ?? target.role_id, body.teamId === undefined ? target.team_id : body.teamId, body.supervisorUserId === undefined ? target.supervisor_user_id : body.supervisorUserId, body.status ?? target.status,
-        body.title === undefined ? target.title : body.title, body.credentials === undefined ? target.credentials : body.credentials, body.npi === undefined ? target.npi : body.npi, body.phone === undefined ? target.phone : body.phone,
-        body.languages ?? target.languages, JSON.stringify(preferences), now()],
-    );
-    await accountToProfile(ctx.agency.id, target.user_id);
+    if (body.email) await correctEmail(ctx, target.user_id, body.email);
+    await query(`update membership set role_id = $2, team_id = $3, status = $4, updated_at = $5 where id = $1`,
+      [target.id, body.roleId ?? target.role_id, body.teamId === undefined ? target.team_id : body.teamId, body.status ?? target.status, now()]);
+    // Everything else about the person is on their staff profile.
+    await saveStaffFacts(ctx, target.user_id, { supervisor_id: body.supervisorUserId, job_title: body.title, credential_suffix: body.credentials, npi: body.npi, work_phone: body.phone, languages: body.languages, staff_classification: body.staffClassification });
     if (body.status === 'deactivated') {
       await query(`delete from session where user_id = $1`, [target.user_id]);
+      await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [ctx.agency.id, target.email, now()]);
       await (await import('../modules/scheduling/interop.js')).revokeCalendarAccessOf(ctx.agency.id, String(target.user_id), { id: ctx.user.id, name: ctx.user.name, ip: ctx.ip });
     }
     // Charges held only because this person's staff type was missing are checked again now that it is known.
@@ -487,11 +456,10 @@ export async function setupRoutes(app: FastifyInstance) {
   // ----- The signed-in person's own profile (Settings › Profile) -----
   app.get('/api/me/profile', async (request) => {
     const ctx = await requireMember(request);
-    const profile = ((ctx.membership.preferences ?? {}) as { profile?: Record<string, unknown> }).profile ?? {};
+    const [profile] = await query<{ preferred_name: string | null; pronouns: string | null; phone: string | null; extension: string | null; languages: string[] | null }>(
+      `select preferred_name, pronouns, work_phone as phone, work_phone_extension as extension, languages from o_staff_profile where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agency.id, ctx.user.id]);
     return { name: ctx.user.name, email: ctx.user.email, title: ctx.membership.title, credentials: ctx.membership.credentials, role: ctx.role.name, agency: ctx.agency.name,
-      preferred_name: profile.preferred_name ?? null, pronouns: profile.pronouns ?? null, phone: profile.phone ?? null, extension: profile.extension ?? null,
-      // The same languages the scheduler matches when a member needs a language (membership.languages).
-      languages_spoken: (await query<{ languages: string[] | null }>(`select languages from membership where id = $1`, [ctx.membership.id]))[0]?.languages ?? [] };
+      preferred_name: profile?.preferred_name ?? null, pronouns: profile?.pronouns ?? null, phone: profile?.phone ?? null, extension: profile?.extension ?? null, languages_spoken: profile?.languages ?? [] };
   });
   app.patch('/api/me/profile', async (request) => {
     const ctx = await requireMember(request);
@@ -507,13 +475,7 @@ export async function setupRoutes(app: FastifyInstance) {
     }
     const { name: _name, languages_spoken, ...rest } = body;
     void _name;
-    if (languages_spoken) await query(`update membership set languages = $2::text[], updated_at = $3 where id = $1`, [ctx.membership.id, languages_spoken, now()]);
-    if (Object.keys(rest).length) {
-      const current = ((ctx.membership.preferences ?? {}) as { profile?: Record<string, unknown> }).profile ?? {};
-      await query(`update membership set preferences = preferences || jsonb_build_object('profile', $2::jsonb), updated_at = $3 where id = $1`, [ctx.membership.id, JSON.stringify({ ...current, ...rest }), now()]);
-      if (rest.phone !== undefined) await query(`update membership set phone = $2 where id = $1`, [ctx.membership.id, rest.phone]);
-    }
-    await accountToProfile(ctx.agency.id, ctx.user.id, { preferred_name: rest.preferred_name, pronouns: rest.pronouns });
+    await saveStaffFacts(ctx, ctx.user.id, { preferred_name: rest.preferred_name, pronouns: rest.pronouns, work_phone: rest.phone, work_phone_extension: rest.extension, languages: languages_spoken });
     return { ok: true };
   });
 

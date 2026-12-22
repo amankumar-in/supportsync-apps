@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { requireMember } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
+import { addStaffMember, cancelInvitation, renewInvitation, staffAccess } from './access.js';
 import * as people from './service.js';
 import { CONFIRMABLE, loadWorkforceSettings } from './settings.js';
 import { assignable, staffWork } from './work.js';
@@ -19,6 +20,20 @@ export async function peopleRoutes(app: FastifyInstance) {
   app.get('/api/workforce/home', async (request) => people.workforceHome(await requireMember(request)));
   app.get('/api/workforce/directory', async (request) => people.directory(await requireMember(request)));
   app.get('/api/workforce/org-chart', async (request) => people.orgChart(await requireMember(request)));
+
+  // Adding a person: their details, role and invitation together. Then their access, on the Access tab.
+  app.post('/api/workforce/staff', async (request, reply) => {
+    const ctx = await requireMember(request);
+    const optional = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
+    const body = z.object({
+      name: z.string().trim().min(2, 'Full name is required.').max(120), email: z.email('Enter a valid email address.'), roleId: z.string().uuid(), teamId: z.string().uuid().nullish(),
+      profile: z.object({ job_title: optional(120), department: optional(60), employment_type: optional(60), supervisor_id: optional(80), start_date: day.nullish(), work_phone: optional(30), credential_suffix: optional(120), npi: optional(10), staff_classification: z.enum(['clinical', 'non_clinical']).nullish(), site_id: z.string().uuid().nullish(), is_external: z.boolean().optional(), external_organization: optional(160) }).partial().strict().optional(),
+    }).strict().parse(request.body);
+    return reply.code(201).send(await addStaffMember(ctx, body));
+  });
+  app.get<{ Params: { userId: string } }>('/api/workforce/staff/:userId/access', async (request) => staffAccess(await requireMember(request), userParam.parse(request.params).userId));
+  app.post<{ Params: { userId: string } }>('/api/workforce/staff/:userId/invitation', async (request, reply) => reply.code(201).send(await renewInvitation(await requireMember(request), userParam.parse(request.params).userId)));
+  app.delete<{ Params: { userId: string } }>('/api/workforce/staff/:userId/invitation', async (request, reply) => { await cancelInvitation(await requireMember(request), { userId: userParam.parse(request.params).userId }); return reply.code(204).send(); });
 
   // One person: the profile, and the work that hangs off them elsewhere in the product.
   app.get<{ Params: { userId: string } }>('/api/workforce/staff/:userId', async (request) => people.staffProfile(await requireMember(request), userParam.parse(request.params).userId));
@@ -85,7 +100,7 @@ export async function peopleRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const data = await people.transcriptRows(ctx, userParam.parse(request.params).userId);
     if (request.query.format !== 'csv') return data;
-    const lines = [['Course', 'Version', 'Completed', 'Proof', 'Status', 'Score', 'Hours', 'Counts until', 'Provider', 'Certificate'], ...data.rows.map((r) => [r.title, String(r.version ?? ''), r.completed_on, String(r.proof_type ?? ''), r.status, r.score ?? '', r.hours ?? '', r.expires_on ?? '', String(r.provider_name ?? ''), String(r.certificate_ref ?? '')])];
+    const lines = [['Course', 'Version', 'Completion date', 'Proof', 'Status', 'Score', 'Hours', 'Valid until', 'Provider', 'Certificate'], ...data.rows.map((r) => [r.title, String(r.version ?? ''), r.completed_on, String(r.proof_type ?? ''), r.status, r.score ?? '', r.hours ?? '', r.expires_on ?? '', String(r.provider_name ?? ''), String(r.certificate_ref ?? '')])];
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.transcript_exported', object: 'staff_profile', recordId: null, recordLabel: data.person.name, summary: 'Exported a training transcript' });
     return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="training-transcript.csv"').send(people.toCsv(lines));
   });

@@ -34,7 +34,7 @@ export function SpendingTab({ grantId, summary, closed }: { grantId: string; sum
         <Typography.Title level={5}>Spending</Typography.Title>
         {canEdit && (
           <Space wrap>
-            <Button icon={<UploadOutlined />} onClick={() => setImporting(true)} disabled={!summary.budget.lines.length}>Import file</Button>
+            <Button icon={<UploadOutlined />} onClick={() => setImporting(true)} disabled={!summary.budget.lines.length}>Import spending</Button>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} disabled={!summary.budget.lines.length}>Add spending</Button>
           </Space>
         )}
@@ -52,7 +52,7 @@ export function SpendingTab({ grantId, summary, closed }: { grantId: string; sum
           return (
             <Table<RecordRow>
               size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-              locale={{ emptyText: <NothingHere text={data.records.length ? 'No spending matches these filters' : 'No spending'} /> }}
+              locale={{ emptyText: <NothingHere text={data.records.length ? 'No spending' : 'No spending'} /> }}
               columns={[
                 { title: 'Date', dataIndex: 'spent_on', sorter: (a, b) => String(a.spent_on ?? '').localeCompare(String(b.spent_on ?? '')), defaultSortOrder: 'descend', render: (v: string) => formatDate(v) },
                 { title: 'Budget line', key: 'line', sorter: (a, b) => String(a._labels?.budget_line_id ?? '').localeCompare(String(b._labels?.budget_line_id ?? '')), render: (_, r) => r._labels?.budget_line_id ?? '—' },
@@ -122,7 +122,7 @@ function ImportModal({ grantId, open, onClose }: { grantId: string; open: boolea
         </Space>
       )}
     >
-      <Typography.Paragraph type="secondary">The first row names the columns: Budget line code, Date, Amount. Description and Period are optional. Dates are MM/DD/YYYY.</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">Columns: Budget line code, Date, Amount, Description (optional), Period (optional). Date format: MM/DD/YYYY.</Typography.Paragraph>
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
       <Space orientation="vertical" className="ss-full">
         <Upload

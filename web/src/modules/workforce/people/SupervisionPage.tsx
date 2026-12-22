@@ -112,7 +112,7 @@ function HoursLog({ userId, overview, self }: { userId: string; overview: Overvi
               {state && <Tag color={STATUS_COLOR[state]} variant="filled">{pick('wf_hours_status', state)}</Tag>}
               <span className="wf-spacer" />
               {canAdd && <Button icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add hours</Button>}
-              {canAdd && <Button type="primary" disabled={!open.length} onClick={() => void act.save(() => api('/api/workforce/supervision/hours/submit', { json: { week } }), 'Week sent for approval').then((ok) => ok && refresh())}>Submit week</Button>}
+              {canAdd && <Button type="primary" disabled={!open.length} onClick={() => void act.save(() => api('/api/workforce/supervision/hours/submit', { json: { week } }), 'Week submitted for approval').then((ok) => ok && refresh())}>Submit week</Button>}
             </div>
             <section className="wf-figures" aria-label="Week totals">
               <div className="wf-figure"><span className="wf-figure-value">{total}</span><span className="wf-figure-label">{maximum != null ? `Total hours · limit ${maximum}` : 'Total hours'}</span></div>
@@ -162,7 +162,7 @@ function ApproveTab({ rows, loading, error }: { rows: RecordRow[]; loading: bool
   if (error) return <Loading query={{ error }}>{() => null}</Loading>;
   return (
     <div className="wf-stack">
-      <Table rowKey="key" size="middle" loading={loading} dataSource={weeks} pagination={false} locale={{ emptyText: 'No weeks to approve' }} scroll={{ x: 'max-content' }}
+      <Table rowKey="key" size="middle" loading={loading} dataSource={weeks} pagination={false} locale={{ emptyText: 'No pending weeks' }} scroll={{ x: 'max-content' }}
         columns={[
           { title: 'Supervisee', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, w) => <Link to={`/workforce/supervision?person=${w.userId}`}>{w.name}</Link> },
           { title: 'Week', key: 'w', defaultSortOrder: 'ascend', sorter: (a, b) => a.week.localeCompare(b.week), render: (_, w) => weekLabel(w.week) },

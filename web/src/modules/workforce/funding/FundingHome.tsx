@@ -2,7 +2,7 @@
 // and the Blackbaud Grantmaking grantee dashboard (award, payments, reports due): one table of grants with burn rate
 // against the time elapsed, the next deliverable and open duplicate-funding flags, and the deliverables due next.
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { Button, Input, Progress, Select, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
+import { Button, Input, Progress, Select, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -18,7 +18,7 @@ export function pace(g: Pick<OverviewGrant, 'award_amount' | 'actual' | 'percent
   const elapsed = elapsedPercent(g.period_start, g.period_end, today);
   const live = ['active', 'closing'].includes(g.status);
   let verdict: { text: string; color?: string } | null = null;
-  if (live && used !== null && elapsed !== null) verdict = used - elapsed > 10 ? { text: 'Ahead of time', color: 'red' } : elapsed - used > 25 ? { text: 'Behind time', color: 'blue' } : { text: 'On pace', color: 'green' };
+  if (live && used !== null && elapsed !== null) verdict = used - elapsed > 10 ? { text: 'Overspending', color: 'red' } : elapsed - used > 25 ? { text: 'Underspending', color: 'blue' } : { text: 'On pace', color: 'green' };
   return { used, elapsed, verdict };
 }
 
@@ -61,7 +61,7 @@ export function FundingHome() {
               </div>
               <Table<OverviewGrant>
                 size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} rowClassName="wf-fund-row"
-                locale={{ emptyText: <NothingHere text={data.grants.length ? 'No grants match these filters' : 'No grants'}>{data.can.create && !data.grants.length && <Button type="primary" onClick={() => setAdding(true)}>New grant</Button>}</NothingHere> }}
+                locale={{ emptyText: <NothingHere text={data.grants.length ? 'No grants' : 'No grants'}>{data.can.create && !data.grants.length && <Button type="primary" onClick={() => setAdding(true)}>New grant</Button>}</NothingHere> }}
                 columns={[
                   { title: 'Grant', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, g) => <div className="wf-fund-grant"><Link to={fundingPaths.grant(g.id)}>{g.name}</Link>{g.number && <Typography.Text type="secondary"> {g.number}</Typography.Text>}</div>, fixed: phone ? undefined : 'left' },
                   { title: 'Funder', key: 'funder', sorter: (a, b) => (a.funder_name ?? '').localeCompare(b.funder_name ?? ''), render: (_, g) => g.funder_name ?? '—' },
@@ -96,7 +96,7 @@ export function FundingHome() {
                 ]}
                 onRow={(g) => ({ onDoubleClick: () => navigate(fundingPaths.grant(g.id)) })}
               />
-              <Typography.Title level={5} className="wf-fund-section-title">Deliverables due next</Typography.Title>
+              <Typography.Title level={5} className="wf-fund-section-title">Upcoming deliverables</Typography.Title>
               <Table
                 size="small" rowKey="id" dataSource={data.upcoming} pagination={false} scroll={{ x: 'max-content' }}
                 locale={{ emptyText: <NothingHere text="No open deliverables" /> }}
@@ -109,7 +109,7 @@ export function FundingHome() {
                 ]}
               />
               {data.settings.budgetAlertPercent !== null && t.budget_alerts > 0 && (
-                <Tooltip title={`Grants with a budget line or total at ${data.settings.budgetAlertPercent}% or more of budget`}><Tag className="wf-fund-alert" color="orange" variant="filled">{t.budget_alerts} over the {data.settings.budgetAlertPercent}% budget alert</Tag></Tooltip>
+                <Tag className="wf-fund-alert" color="orange" variant="filled">{t.budget_alerts} over the {data.settings.budgetAlertPercent}% budget alert</Tag>
               )}
             </>
           );

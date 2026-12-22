@@ -46,7 +46,7 @@ export function ConsentsPage() {
 
   const revoke = async (r: RecordRow) => {
     let uses: ConsentUses | null = null;
-    try { uses = await getConsentUses(r.id); } catch (e) { modal.error({ title: 'Could not load where this consent is used', content: errorText(e) }); return; }
+    try { uses = await getConsentUses(r.id); } catch (e) { modal.error({ title: 'Could not load consent usage', content: errorText(e) }); return; }
     const used = uses.posts.length + uses.assets.length;
     setRequest({
       title: `Revoke ${String(r.number ?? 'consent')}`, okText: 'Revoke consent', danger: true,
@@ -86,7 +86,7 @@ export function ConsentsPage() {
     : [
       { title: 'Number', dataIndex: 'number', key: 'number', width: 110, sorter: true, sortOrder: order('number'), render: (_: unknown, r: RecordRow) => (access.editConsent && r.status !== 'revoked' ? <Button type="link" className="wf-mkt-link-button" onClick={() => setEditing(r)}>{String(r.number ?? '')}</Button> : String(r.number ?? '')) },
       { title: 'Type', dataIndex: 'kind', key: 'kind', width: 210, sorter: true, sortOrder: order('kind'), render: (v: unknown) => <PickTag list="marketing_consent_kind" value={v} /> },
-      { title: 'Request number', dataIndex: 'request_reference', key: 'request_reference', width: 170, sorter: true, sortOrder: order('request_reference'), render: (_: unknown, r: RecordRow) => who(r) },
+      { title: 'Subject', dataIndex: 'request_reference', key: 'request_reference', width: 170, sorter: true, sortOrder: order('request_reference'), render: (_: unknown, r: RecordRow) => who(r) },
       { title: 'Status', dataIndex: 'status', key: 'status', width: 130, sorter: true, sortOrder: order('status'), render: (_: unknown, r: RecordRow) => <PickTag list="marketing_consent_status" value={shownStatus(r)} /> },
       { title: 'Permitted use', dataIndex: 'scope', key: 'scope', render: (v: unknown) => <ChannelTags channels={v} /> },
       { title: 'Signed date', dataIndex: 'signed_on', key: 'signed_on', width: 130, sorter: true, sortOrder: order('signed_on'), render: (v: unknown) => formatDate(v) || <span className="ss-empty">—</span> },
@@ -112,7 +112,7 @@ export function ConsentsPage() {
           <Table<RecordRow> className="wf-mkt-table" size="middle" rowKey="id" dataSource={data.records} columns={columns} showHeader={!phone} scroll={phone ? undefined : { x: 960 }}
             onChange={(p, _f, s) => { const one = Array.isArray(s) ? s[0] : s; if (one?.order && one.field) setSort({ field: String(one.field), dir: one.order === 'ascend' ? 'asc' : 'desc' }); else setSort({ field: 'expires_on', dir: 'asc' }); setPage(p.current ?? 1); }}
             pagination={{ current: page, pageSize: PAGE_SIZE, total: data.total, showSizeChanger: false, hideOnSinglePage: true, showTotal: (t) => count(t, 'consent') }}
-            locale={{ emptyText: <NothingHere text={q || status || kind || expiry ? 'No consents match' : 'No consents'} /> }} />
+            locale={{ emptyText: <NothingHere text={q || status || kind || expiry ? 'No consents' : 'No consents'} /> }} />
         )}
       </Loaded>
       <FieldsModal object="marketing_consent" fields={CONSENT_FIELDS} open={adding || Boolean(editing)} onClose={() => { setAdding(false); setEditing(null); }} record={editing} title={editing ? `Edit ${String(editing.number ?? 'consent')}` : 'Add consent'}
