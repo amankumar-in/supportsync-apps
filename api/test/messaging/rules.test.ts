@@ -120,7 +120,7 @@ describe('templates', () => {
   it('leaves text that is not a merge field alone', () => expect(renderTemplate('Cost is {5} and {{not a field}}', data).text).toBe('Cost is {5} and {{not a field}}'));
 
   const family = [
-    { id: 'en', language: 'english', variant_of_id: null }, { id: 'es', language: 'spanish', variant_of_id: 'en' },
+    { id: 'en', language: 'english', variant_of_id: null }, { id: 'es', language: 'spanish', variant_of_id: 'en', approved: true },
     { id: 'vi', language: 'vietnamese', variant_of_id: 'en', active: false }, { id: 'other', language: 'english', variant_of_id: null },
   ];
   it('picks the version in the person’s language, whichever version staff chose', () => {
@@ -136,6 +136,9 @@ describe('templates', () => {
     expect(pickVariant(family, 'en', 'mixteco', 'spanish').template?.id).toBe('es');
   });
   it('uses the default language when the person has none on file', () => expect(pickVariant(family, 'es', null)).toEqual({ template: family[0], usedFallback: false }));
+  it('sends the original when the translation is not approved', () => {
+    for (const approved of [false, null]) expect(pickVariant([family[0]!, { ...family[1]!, approved }], 'en', 'spanish')).toEqual({ template: family[0], usedFallback: true });
+  });
   it('returns nothing for a template that no longer exists', () => expect(pickVariant(family, 'gone', 'english').template).toBeNull());
 });
 

@@ -60,7 +60,8 @@ export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<R
   const lists = await picklistLabels(ctx);
   const today = todayIn(ctx.agency.timezone);
   const address = ctx.agency.address ?? {};
-  const [staff] = await query<{ phone: string | null }>(`select phone from staff_account where id = $1`, [ctx.membership.id]);
+  // The system has no membership: a document it starts for a member carries no staff phone number.
+  const [staff] = ctx.membership.id ? await query<{ phone: string | null }>(`select phone from staff_account where id = $1`, [ctx.membership.id]) : [];
   const data: Record<string, unknown> = {
     today,
     agency: { name: ctx.agency.name, legal_name: ctx.agency.legal_name ?? ctx.agency.name, npi: ctx.agency.npi ?? '', tax_id: ctx.agency.tax_id ?? '', phone: ctx.agency.phone ?? '', street: address.street ?? '', unit: address.unit ?? '', city: address.city ?? '', state: address.state ?? '', zip: address.zip ?? '' },

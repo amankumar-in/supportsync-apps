@@ -5,15 +5,17 @@ import { query } from '../../db/client.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import { sys } from '../clinical/common.js';
+import { consentInForce } from '../clinical/consents.js';
 import { ascmiPermissionText, consentStatus, isAscmi, toDay } from '../clinical/rules.js';
 import { sendRequest } from '../documents/esign.js';
 import { allowed, followUp, logEvent, portalCtx, type View } from '../portal/service.js';
 import { agreementOf, agreementText, recordAgreement, withdrawAgreement } from './agreement.js';
-import { draftAllowed, getForm, wordingProblem, type FormLanguage } from './forms.js';
+import { allForms, draftAllowed, formTexts, getForm, wordingProblem, type ConsentForm, type FormLanguage } from './forms.js';
 import { makeRequest } from './send.js';
+import { CONSENT_NAMES_ES } from './standard.js';
 
 type Row = Record<string, unknown>;
-export interface MyConsent { id: string; type: string; name: string; status: string; signed_on: string | null; ends_on: string | null; ended_on: string | null; signed_by: string | null; answers: Array<{ question: string; answer: string }>; recipient: string | null; copy_id: string | null; can_stop: 'now' | 'sign' | null; revocation_waiting: boolean }
+export interface MyConsent { id: string; type: string; name: string; status: string; signed_on: string | null; ends_on: string | null; ended_on: string | null; signed_by: string | null; answers: Array<{ question: string; answer: string }>; recipient: string | null; copy_id: string | null; can_stop: 'now' | 'sign' | null; revocation_waiting: boolean; /** False when the form has no approved Spanish and is shown in English. */ translated: boolean }
 
 const own = (view: View) => { if (!view.self) throw notFound('Consent'); };
 const canSee = (view: View) => view.self && allowed(view, { scope: 'documents' }).allow;
@@ -22,18 +24,25 @@ const log = (view: View, action: string, detail: Row) => logEvent({ agencyId: vi
 
 export async function myConsents(view: View, language: FormLanguage) {
   if (!canSee(view)) throw notFound('Consent');
-  const [rows, names, waiting, agreement] = await Promise.all([
+  const [rows, names, waiting, agreement, forms] = await Promise.all([
     query<Row>(`select c.*, d.id as copy_id from o_consent c left join o_document d on d.id = c.document_id and d.deleted_at is null where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and c.signed_on is not null order by c.signed_on desc, c.created_at desc`, [view.agency.id, view.member.id]),
     import('../../platform/engine.js').then(({ picklistOptions }) => picklistOptions(view.agency.id, 'consent_type')).then((o) => new Map(o.map((x) => [x.value, x.label]))),
     query<{ id: string }>(`select payload->>'revokes' as id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') and payload->>'revokes' is not null`, [view.agency.id, view.member.id]),
-    agreementOf(view.agency, view.member.id),
+    agreementOf(view.agency, view.member.id), allForms(view.agency.id),
   ]);
+  const draftOk = draftAllowed(view.agency, view.member as never);
   const consents: MyConsent[] = rows.filter((r) => r.type !== 'electronic_records').map((r) => {
     const status = consentStatus(r as never, view.today); const live = ['active', 'expiring'].includes(status);
     const choices = (r.choices ?? {}) as Record<string, string>; const type = String(r.type);
+    const form = forms.find((f) => (isAscmi(type) ? f.key === type : f.template_id !== null && f.template_id === r.template_id));
+    const words = form && !wordingProblem(form, language, draftOk) ? formTexts(form, language) : null; const several = form?.questions.some((q) => q.consent_type);
+    const spanishName = (!several && words?.texts.title) || CONSENT_NAMES_ES[type];
     return {
-      id: String(r.id), type, name: String(r.title ?? '') || names.get(type) || type, status: live ? 'active' : status, signed_on: toDay(r.signed_on), ends_on: toDay(r.expires_on), ended_on: toDay(r.revocation_effective_on ?? r.superseded_on ?? r.ended_on), signed_by: (r.signer_name as string | null) ?? null,
-      answers: Object.entries(choices).map(([k, answer]) => ({ question: isAscmi(type) ? ascmiPermissionText[k as keyof typeof ascmiPermissionText] ?? k : k, answer })), recipient: (r.recipient_name as string | null) ?? null,
+      id: String(r.id), type, name: (language === 'spanish' ? spanishName : null) || (several ? null : String(r.title ?? '')) || names.get(type) || type, status: live ? 'active' : status, signed_on: toDay(r.signed_on), ends_on: toDay(r.expires_on), ended_on: toDay(r.revocation_effective_on ?? r.superseded_on ?? r.ended_on), signed_by: (r.signer_name as string | null) ?? null,
+      answers: Object.entries(choices).map(([k, answer]) => {
+        const index = form?.questions.findIndex((q) => (isAscmi(type) ? q.key === k : q.text === k)) ?? -1; const said = words?.questions[index];
+        return { question: said?.text ?? (isAscmi(type) ? ascmiPermissionText[k as keyof typeof ascmiPermissionText] ?? k : k), answer: said?.answers[form!.questions[index]!.answers.indexOf(answer)] ?? answer };
+      }), translated: language === 'english' || Boolean(spanishName && (words || !Object.keys(choices).length)), recipient: (r.recipient_name as string | null) ?? null,
       copy_id: (r.copy_id as string | null) ?? null, can_stop: !live || type === 'privacy_notice' ? null : isAscmi(type) ? 'sign' : 'now', revocation_waiting: waiting.some((w) => w.id === r.id),
     };
   });
@@ -41,22 +50,56 @@ export async function myConsents(view: View, language: FormLanguage) {
   return { consents, electronic: { on: agreement.state === 'given', since: agreement.state === 'given' ? agreement.on : null, terms: terms && { title: terms.title, body: terms.body } } };
 }
 
+/** A form the member opens from the member app and signs there and then. */
+async function startForMember(view: View, form: ConsentForm, words: FormLanguage, reads: FormLanguage, more: { revokes?: string } = {}) {
+  const ctx = ctxOf(view); const member = await getRecord(ctx, 'member', view.member.id, { audit: false, system: true });
+  const request = await makeRequest(ctx, member, form, words, [{ kind: 'member', name: String(member._name), member_id: view.member.id, email: (member.email as string | null) ?? null, phone: (member.phone as string | null) ?? null, language: reads === 'spanish' ? 'es' : 'en' }], { packet: randomUUID(), position: 1, fromMemberApp: true, ...more });
+  await sendRequest(ctx, request.id, { quiet: true, inPerson: true });
+  return request;
+}
+
+export type VisitConsent = 'telehealth_video' | 'telehealth_audio';
+/** The form a member can sign before a video or phone visit, with the language it can be given in. Null when the consent is on
+ *  file, or when the agency has no usable wording: staff then ask for it at the start of the visit. */
+export async function visitConsentForm(view: View, type: VisitConsent, language: FormLanguage): Promise<{ form: ConsentForm; language: FormLanguage } | null> {
+  if (!view.self || await consentInForce(view.agency.id, view.member.id, type, view.today)) return null;
+  const draftOk = draftAllowed(view.agency, view.member as never);
+  for (const form of await allForms(view.agency.id)) {
+    if (form.state || !(form.questions.some((q) => q.consent_type) ? form.questions.some((q) => q.consent_type === type) : form.consent_type === type)) continue;
+    const speaks = ([language, 'english'] as const).find((l) => !wordingProblem(form, l, draftOk));
+    if (speaks) return { form, language: speaks };
+  }
+  return null;
+}
+/** Opens that form for the member: the one staff already sent, or a new one. */
+export async function startVisitConsent(view: View, type: VisitConsent, language: FormLanguage): Promise<string> {
+  own(view); if (view.preview) throw badRequest('The preview is read-only.');
+  const found = await visitConsentForm(view, type, language);
+  if (!found) throw conflict('This consent is already on file.');
+  const [open] = await query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') and payload->>'form_key' = $3 order by created_at desc limit 1`, [view.agency.id, view.member.id, found.form.key]);
+  if (open) return open.id;
+  const request = await startForMember(view, found.form, found.language, language);
+  await log(view, 'visit_consent_started', { type });
+  return request.id;
+}
+
 /** Stops a consent. The state's form comes back as the state's revocation to sign; anything else stops now. */
-export async function stopConsent(view: View, id: string, language: FormLanguage): Promise<{ stopped: boolean; sign: boolean }> {
+export async function stopConsent(view: View, id: string, language: FormLanguage): Promise<{ stopped: boolean; sign: boolean; request_id?: string }> {
   own(view); if (view.preview) throw badRequest('The preview is read-only.');
   const mine = (await myConsents(view, language)).consents.find((c) => c.id === id);
   if (!mine) throw notFound('Consent');
   if (!mine.can_stop) throw conflict('This consent has already ended.');
   const ctx = ctxOf(view);
   if (mine.can_stop === 'sign') {
-    if (mine.revocation_waiting) return { stopped: false, sign: true };
+    if (mine.revocation_waiting) {
+      const [open] = await query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') and payload->>'revokes' = $3 order by created_at desc limit 1`, [view.agency.id, view.member.id, id]);
+      return { stopped: false, sign: true, request_id: open?.id };
+    }
     const form = await getForm(view.agency.id, 'ascmi_revocation');
     const speaks = wordingProblem(form, language, draftAllowed(view.agency, view.member as never)) ? 'english' as const : language;
-    const member = await getRecord(ctx, 'member', view.member.id, { audit: false, system: true });
-    const request = await makeRequest(ctx, member, form, speaks, [{ kind: 'member', name: String(member._name), member_id: view.member.id, email: (member.email as string | null) ?? null, phone: (member.phone as string | null) ?? null, language: language === 'spanish' ? 'es' : 'en' }], { packet: randomUUID(), position: 1, revokes: id, fromMemberApp: true });
-    await sendRequest(ctx, request.id, { quiet: true, inPerson: true });
+    const request = await startForMember(view, form, speaks, language, { revokes: id });
     await log(view, 'consent_revocation_started', { consent: id });
-    return { stopped: false, sign: true };
+    return { stopped: false, sign: true, request_id: request.id };
   }
   await updateRecord(ctx, 'consent', id, sys({ revocation_signed_on: view.today, revocation_received_on: view.today, revocation_method: 'electronic', notes: 'Taken back by the member in the member app.' }), { system: true, reason: 'Taken back in the member app' });
   await log(view, 'consent_stopped', { consent: id });

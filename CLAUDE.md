@@ -152,6 +152,16 @@ designer, subject line tests and tracked documents. Their rows say so in `docs/r
 A person's staff facts are on the staff profile (`staff_account`), the agency's on Agency profile, holidays in one list,
 languages, counties and plans in their lists. Another module reads them; it does not ask again.
 
+## Consents and languages
+Every consent goes through `modules/consents`: the form, its wording in each language, who approved it, sending, paper signatures and
+the consent record. Do not build a second signing or consent path. Wording that nobody approved is refused for real members
+(`wordingProblem`), and changed wording needs a new approval. State forms keep the state's words; their Spanish is only the state's own edition.
+Never write a translation of consent, safety or notice wording and mark it approved: a named translator or reviewer does that on the form.
+
+The member app sends its language as `x-language`; the server answers in it (`View.lang`) and says when something exists only in English,
+so that the screen can offer a call. Use `BirthDate`, `LanguageSwitch`, `ReadAloud` and `FormText` instead of new ones. A Spanish label is
+longer than its English one: look at each member screen in Spanish at 390 pixels.
+
 ## Agencies shape it
 Labels, fields, drop-down values, layouts, stages, workflows, forms, message templates and roles are configuration.
 Code depends on a value only when its list is marked `locked`. After writing setup directly, call `invalidateAgencySetup`.

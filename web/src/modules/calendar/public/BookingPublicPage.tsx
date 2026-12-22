@@ -5,17 +5,18 @@ import { ArrowLeftOutlined, CalendarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, ConfigProvider, Form, Input, Result, Select, Skeleton, Typography } from 'antd';
 import esES from 'antd/locale/es_ES';
-import dayjs from 'dayjs';
 import { useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { API_URL } from '../../../config';
 import { SlotPicker } from '../../../platform/SlotPicker';
 import { slotWords } from '../../../platform/slot-words';
-import { api, ApiError } from '../../../lib/api';
+import { api as call, ApiError } from '../../../lib/api';
+import { BirthDate } from '../../../platform/BirthDate';
 import { useDark } from '../../../lib/appearance';
 import { buildTheme } from '../../../theme';
 import { browserZone, clock, minuteOf, zoneName, zoneOptions } from '../time';
-import { PublicFrame } from './PublicFrame';
+import type { SpanishWords } from '../BookingSpanish';
+import { LanguageSwitch, PublicFrame } from './PublicFrame';
 
 type Lang = 'en' | 'es';
 interface Question { key: string; label: string; type: string; required: boolean; options?: string[]; before?: boolean }
@@ -24,7 +25,7 @@ interface PageInfo {
   page: {
     title: string; description: string | null; mode: 'instant' | 'request'; time_zone: string; questions: Question[]; window_days: number; allow_reschedule: boolean; allow_cancel: boolean;
     cancel_cutoff_hours: number; location_type: string | null; staff: string[]; personal_link: boolean; languages?: string[] | null;
-    translations?: Record<string, { title?: string; description?: string; confirmation_message?: string; questions?: Record<string, string> }> | null;
+    translations?: { es?: SpanishWords } | null;
     ask_date_of_birth?: boolean; ask_medi_cal_id?: boolean; ask_health_plan?: boolean; require_phone?: boolean; offer_text_consent?: boolean; screening?: boolean; ask_organization?: boolean; privacy_note?: string | null;
   };
   appointment_types: Array<{ id: string; name: string; description: string | null; color: string | null; duration_minutes: number; modalities: string[] | null }>;
@@ -54,8 +55,8 @@ const W = {
 const longDate = (iso: string, tz: string, lang: Lang) => new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(iso));
 
 /** One question the agency added, before the times or with the visitor's details. */
-function QuestionField({ q, label, needed }: { q: Question; label: string; needed: string }) {
-  const options = (q.options ?? []).map((o) => ({ value: o, label: o }));
+function QuestionField({ q, label, needed, words }: { q: Question; label: string; needed: string; /** The choices in Spanish. The English one is what is sent. */ words?: Record<string, string> }) {
+  const options = (q.options ?? []).map((o) => ({ value: o, label: words?.[o] || o }));
   return (
     <Form.Item name={q.key} label={q.type === 'checkbox' ? undefined : label} valuePropName={q.type === 'checkbox' ? 'checked' : 'value'} rules={q.required ? [{ required: true, message: needed }, ...(q.type === 'checkbox' ? [{ validator: (_: unknown, v: unknown) => (v ? Promise.resolve() : Promise.reject(new Error(needed))) }] : [])] : []}>
       {q.type === 'textarea' ? <Input.TextArea maxLength={2000} autoSize={{ minRows: 2, maxRows: 6 }} /> : q.type === 'dropdown' ? <Select options={options} />
@@ -79,6 +80,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   const offered = (info.data?.page.languages ?? []).filter((l): l is Lang => l === 'en' || l === 'es');
   const [lang, setLang] = useState<Lang>(() => (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'));
   const t = W[lang];
+  const api = <T,>(path: string, init?: { json?: unknown }) => call<T>(path, { ...init, headers: { 'x-language': lang } });
   const [loadedAt] = useState(() => Date.now());
   const started = useRef(loadedAt);
   const [typeId, setTypeId] = useState<string | null>(null);
@@ -104,6 +106,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   const tr = lang === 'es' ? page.translations?.es : undefined;
   const title = tr?.title || page.title;
   const description = tr?.description || page.description;
+  const privacy = tr?.privacy_note || (lang === 'es' && !page.privacy_note ? t.noHealth : page.privacy_note || t.noHealth); const typeName = (x: { id: string; name: string }) => tr?.types?.[x.id] || x.name;
   const qLabel = (q: Question) => tr?.questions?.[q.key] || q.label;
   const timeText = (iso: string) => clock(minuteOf(iso, tz), '12h');
 
@@ -177,7 +180,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
     main = (
       <Result
         status="success" title={booked.status === 'requested' ? t.requestSent : t.booked}
-        subTitle={<span>{booked.appointment_type} · {when({ start: booked.start, end: booked.end })}<br />{(lang === 'es' ? tr?.confirmation_message : null) ?? booked.confirmation_message ?? (booked.status === 'requested' ? t.willConfirm : t.confirmation)}</span>}
+        subTitle={<span>{booked.appointment_type} · {when({ start: booked.start, end: booked.end })}<br />{booked.confirmation_message ?? (booked.status === 'requested' ? t.willConfirm : t.confirmation)}</span>}
         extra={[
           <Button key="ics" href={booked.ics_url.startsWith('http') ? booked.ics_url : `${API_URL}${booked.ics_url}`} icon={<CalendarOutlined />}>{t.addCal}</Button>,
           <Button key="manage" type="primary" href={booked.manage_url}>{t.change}</Button>,
@@ -192,7 +195,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
         <h2>{t.start}</h2>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Form key="screen" layout="vertical" requiredMark="optional" onFinish={(v) => void screen(v)}>
-          {first.map((q) => <QuestionField key={q.key} q={q} label={qLabel(q)} needed={t.answer} />)}
+          {first.map((q) => <QuestionField key={q.key} q={q} label={qLabel(q)} needed={t.answer} words={tr?.options?.[q.key]} />)}
           <Button type="primary" htmlType="submit" size="large" block loading={busy}>{t.next}</Button>
         </Form>
       </div>
@@ -206,7 +209,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
           {who}
           {page.offer_text_consent !== false && <Form.Item name="ok_text" valuePropName="checked"><Checkbox>{t.okContact}</Checkbox></Form.Item>}
           <Form.Item name="website" className="calp-hp" aria-hidden><Input tabIndex={-1} autoComplete="off" /></Form.Item>
-          <Typography.Paragraph type="secondary" className="calp-note">{page.privacy_note || t.noHealth}</Typography.Paragraph>
+          <Typography.Paragraph type="secondary" className="calp-note">{privacy}</Typography.Paragraph>
           <Button type="primary" htmlType="submit" size="large" block loading={busy}>{t.sendContact}</Button>
         </Form>
       </div>
@@ -217,8 +220,8 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
         <h2>{t.what}</h2>
         {types.map((x) => (
           <button type="button" key={x.id} className="calp-type" onClick={() => { setTypeId(x.id); restart(); }}>
-            <strong>{x.name}</strong><span className="calp-type-meta">{x.duration_minutes} {t.minutes}</span>
-            {x.description && <span className="calp-type-desc">{x.description}</span>}
+            <strong>{typeName(x)}</strong><span className="calp-type-meta">{x.duration_minutes} {t.minutes}</span>
+            {x.description && <span className="calp-type-desc">{tr?.type_descriptions?.[x.id] || x.description}</span>}
           </button>
         ))}
         {types.length === 0 && <Typography.Text type="secondary">{t.nothing}</Typography.Text>}
@@ -233,22 +236,21 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Form layout="vertical" requiredMark="optional" onFinish={(v) => void submit(v)} initialValues={{ ok_text: false }}>
           {who}
-          {page.ask_date_of_birth && <Form.Item name="date_of_birth" label={t.dob}><Input type="date" max={dayjs().format('YYYY-MM-DD')} autoComplete="bday" /></Form.Item>}
+          {page.ask_date_of_birth && <Form.Item name="date_of_birth" label={t.dob}><BirthDate lang={lang} /></Form.Item>}
           {page.ask_medi_cal_id && <Form.Item name="cin" label={t.cin} extra={t.cinHelp} rules={[{ pattern: /^\d{8}[A-Za-z]$/, message: t.badCin }]}><Input maxLength={9} className="calp-cin" /></Form.Item>}
           {page.ask_health_plan && <Form.Item name="health_plan" label={t.plan}><Input maxLength={120} /></Form.Item>}
-          {later.map((q) => <QuestionField key={q.key} q={q} label={qLabel(q)} needed={t.answer} />)}
+          {later.map((q) => <QuestionField key={q.key} q={q} label={qLabel(q)} needed={t.answer} words={tr?.options?.[q.key]} />)}
           {page.offer_text_consent !== false && <Form.Item name="ok_text" valuePropName="checked"><Checkbox>{t.okText}</Checkbox></Form.Item>}
           <Form.Item name="website" className="calp-hp" aria-hidden><Input tabIndex={-1} autoComplete="off" /></Form.Item>
-          <Typography.Paragraph type="secondary" className="calp-note">{page.privacy_note || t.noHealth}</Typography.Paragraph>
+          <Typography.Paragraph type="secondary" className="calp-note">{privacy}</Typography.Paragraph>
           <Button type="primary" htmlType="submit" size="large" block loading={busy}>{page.mode === 'request' ? t.send : t.book}</Button>
         </Form>
       </div>
     );
   }
 
-  const other = offered.find((l) => l !== lang);
   const zone = !main && <Select variant="borderless" showSearch={{ optionFilterProp: 'label' }} value={tz} onChange={setTz} options={zoneOptions(lang)} labelRender={(o) => zoneName(String(o.value), lang)} popupMatchSelectWidth={false} placement="bottomRight" className="calb-zone" aria-label={t.zone} />;
-  const language = offered.length > 1 && other && <Button type="text" className="calb-lang" lang={other} aria-label={other === 'es' ? 'Español' : 'English'} onClick={() => setLang(other)}><span>{other === 'es' ? 'Español' : 'English'}</span><abbr>{other.toUpperCase()}</abbr></Button>;
+  const language = offered.length > 1 && <LanguageSwitch lang={lang} setLang={setLang} />;
   return (
     <ConfigProvider theme={buildTheme(org.branding?.primaryColor ?? undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
       <PublicFrame agency={org} own={Boolean(fixed)} embedded={embedded} lang={lang} tools={zone || language ? <>{language}{zone}</> : null}>

@@ -10,7 +10,7 @@ echo "$out" | grep -E "Test Files|Tests " | head -3
 if echo "$out" | grep -qE "FAIL| failed"; then echo "$out" | grep -E "FAIL|×" | head -10; echo "STOPPED: tests failed, nothing was committed or deployed"; exit 1; fi
 git commit -q -m "$1
 
-Co-Authored-By: Claude Code <noreply@anthropic.com>"
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 git push -q origin HEAD
 set -a; . ./.env; . ~/.config/secrets.env; set +a
 for u in $COOLIFY_API_APP_UUID $COOLIFY_WEB_APP_UUID; do curl -s -X POST -H "Authorization: Bearer $COOLIFY_API_TOKEN" "$COOLIFY_URL/api/v1/deploy?uuid=$u" >/dev/null; done

@@ -16,7 +16,7 @@ import { DataTable } from '../../platform/DataTable';
 import '../../styles/messaging.css';
 
 interface VariantDraft { variantOf: Row }
-type Row = RecordRow & { name: string; channel: string; purpose: Purpose; language: string; variant_of_id: string | null; folder: string | null; scope: string; subject: string | null; body: string; shortcut: string | null; approved: boolean | null; active: boolean | null; use_count: number | null };
+type Row = RecordRow & { name: string; channel: string; purpose: Purpose; language: string; variant_of_id: string | null; folder: string | null; scope: string; subject: string | null; body: string; shortcut: string | null; todo_kind: string | null; approved: boolean | null; active: boolean | null; use_count: number | null };
 
 export function TemplatesPage() {
   const { message } = App.useApp();
@@ -36,10 +36,12 @@ export function TemplatesPage() {
   const body = Form.useWatch('body', form) as string | undefined;
   const formChannel = Form.useWatch('channel', form) as string | undefined;
   const formPurpose = Form.useWatch('purpose', form) as Purpose | undefined;
+  const toDo = formChannel === 'todo'; const todoKind = Form.useWatch('todo_kind', form) as string | undefined;
+  const bodyLabel = !toDo ? 'Message' : todoKind === 'answer' ? 'Question' : todoKind === 'confirm' ? 'Confirmation' : todoKind === 'review' ? 'Text to read' : 'Details';
   const canEdit = can('message_template.edit');
   const canApprove = can('setup.customize');
   const all = useMemo(() => (list.data?.records ?? []) as Row[], [list.data]);
-  const roots = useMemo(() => all.filter((t) => !t.variant_of_id).filter((t) => (channel === 'all' || t.channel === channel || t.channel === 'any') && (!q || `${t.name} ${t.body} ${t.shortcut ?? ''}`.toLowerCase().includes(q.toLowerCase()))), [all, channel, q]);
+  const roots = useMemo(() => all.filter((t) => !t.variant_of_id).filter((t) => (channel === 'all' || t.channel === channel || (t.channel === 'any' && channel !== 'todo')) && (!q || `${t.name} ${t.body} ${t.shortcut ?? ''}`.toLowerCase().includes(q.toLowerCase()))), [all, channel, q]);
   const variantsOf = (id: string) => all.filter((t) => t.variant_of_id === id);
   const done = async () => { await list.refetch(); void refreshMessaging(); };
 
@@ -48,8 +50,8 @@ export function TemplatesPage() {
   const isDraft = (x: Row | 'new' | VariantDraft | null): x is VariantDraft => Boolean(x && x !== 'new' && 'variantOf' in x && typeof x.variantOf === 'object');
   const open = (item: Row | 'new' | VariantDraft) => {
     setEditing(item); setPreview(null); form.resetFields();
-    if (item === 'new') form.setFieldsValue({ channel: 'sms', purpose: 'operational', language: 'english', scope: 'team', active: true, body: '' });
-    else if (isDraft(item)) form.setFieldsValue({ name: item.variantOf.name, channel: item.variantOf.channel, purpose: item.variantOf.purpose, folder: item.variantOf.folder, scope: item.variantOf.scope, subject: item.variantOf.subject, body: item.variantOf.body, active: true, language: undefined });
+    if (item === 'new') form.setFieldsValue({ channel: channel === 'todo' ? 'todo' : 'sms', purpose: 'operational', language: 'english', scope: 'team', active: true, body: '' });
+    else if (isDraft(item)) form.setFieldsValue({ name: item.variantOf.name, channel: item.variantOf.channel, purpose: item.variantOf.purpose, todo_kind: item.variantOf.todo_kind, folder: item.variantOf.folder, scope: item.variantOf.scope, subject: item.variantOf.subject, body: item.variantOf.body, active: true, language: undefined });
     else form.setFieldsValue(item);
   };
   const submit = async (values: Record<string, unknown>) => {
@@ -60,7 +62,7 @@ export function TemplatesPage() {
     } catch (e) { message.error(errorText(e, 'Could not save the template.')); }
   };
   const approve = async (row: Row, approved: boolean) => {
-    try { await api(`/api/messaging/templates/${row.id}/approve`, { json: { approved } }); message.success(approved ? 'Approved for texts and email' : 'Approval withdrawn'); await done(); }
+    try { await api(`/api/messaging/templates/${row.id}/approve`, { json: { approved } }); message.success(approved ? 'Approved' : 'Approval withdrawn'); await done(); }
     catch (e) { message.error(errorText(e)); }
   };
   const insert = (key: string) => {
@@ -89,7 +91,7 @@ export function TemplatesPage() {
       {boot && !boot.settings.freeTextSms && <Alert type="info" showIcon className="ss-gap-bottom" title="Texts use approved templates only" description={can('setup.integrations') ? <Link to="/setup/messaging">Change in Setup</Link> : 'An administrator can change this in Setup.'} />}
       <Card>
         <div className="ss-list-toolbar">
-          <Segmented value={channel} onChange={(v) => setChannel(String(v))} options={[{ value: 'all', label: 'All' }, { value: 'sms', label: 'Texts' }, { value: 'email', label: 'Email' }, { value: 'secure', label: 'Secure messages' }]} />
+          <Segmented value={channel} onChange={(v) => setChannel(String(v))} options={[{ value: 'all', label: 'All' }, { value: 'sms', label: 'Texts' }, { value: 'email', label: 'Email' }, { value: 'secure', label: 'Secure messages' }, { value: 'todo', label: 'Member to-dos' }]} />
           <Input.Search allowClear placeholder="Search templates" onChange={(e) => setQ(e.target.value)} className="ss-list-search" aria-label="Search templates" />
         </div>
         <DataTable<Row> opens={{ run: (row) => open(row) }} rowKey="id" loading={list.isLoading} dataSource={roots} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
@@ -104,7 +106,7 @@ export function TemplatesPage() {
           columns={[
             { title: 'Template', dataIndex: 'name', render: (name: string, row) => <Space orientation="vertical" size={0}><Button type="link" className="msg-cell-link" onClick={() => open(row)}>{name}</Button>{row.shortcut ? <span className="msg-quiet">/{row.shortcut}</span> : null}</Space> },
             { title: 'Channel', dataIndex: 'channel', render: (v: string) => (v === 'any' ? 'Any' : <ChannelTag channel={v} />) },
-            { title: 'Purpose', dataIndex: 'purpose', render: (v: Purpose) => PURPOSE_LABELS[v] ?? v },
+            { title: 'Purpose', dataIndex: 'purpose', render: (v: Purpose, row) => (row.channel === 'todo' ? option('todo_kind', row.todo_kind ?? '')?.label : PURPOSE_LABELS[v] ?? v) },
             { title: 'Message', dataIndex: 'body', render: (v: string) => <span className="msg-cell-body">{v}</span> },
             { title: 'Languages', render: (_, row) => <Space size={4} wrap><Tag>{languageLabel(row.language)}</Tag>{variantsOf(row.id).map((v) => <Tag key={v.id} color={v.approved ? undefined : 'warning'}>{languageLabel(v.language)}</Tag>)}{canEdit && <Button size="small" type="link" onClick={() => open({ variantOf: row })}>Add language</Button>}</Space> },
             { title: 'Approved', dataIndex: 'approved', render: (v: boolean | null, row) => (v ? <Space><Tag color="success" icon={<CheckCircleOutlined />}>Approved</Tag>{canApprove && <Button size="small" type="link" onClick={() => void approve(row, false)}>Withdraw approval</Button>}</Space> : canApprove ? <Button size="small" onClick={() => void approve(row, true)}>Approve</Button> : <Tag>Not approved</Tag>) },
@@ -124,17 +126,18 @@ export function TemplatesPage() {
             <Form.Item name="folder" label="Folder"><PicklistInput picklist="template_folder" /></Form.Item>
             <Form.Item name="scope" label="Scope"><PicklistInput picklist="template_scope" /></Form.Item>
           </Space>
-          <Form.Item name="purpose" label="Purpose" extra={formPurpose ? PURPOSE_HELP[formPurpose] : undefined} rules={[{ required: true }]}><PicklistInput picklist="message_purpose" /></Form.Item>
+          {toDo ? <Form.Item name="todo_kind" label="Type" rules={[{ required: true, message: 'Type is required.' }]}><PicklistInput picklist="todo_kind" disabled={isDraft(editing) || Boolean(editingRow?.variant_of_id)} /></Form.Item> : <Form.Item name="purpose" label="Purpose" extra={formPurpose ? PURPOSE_HELP[formPurpose] : undefined} rules={[{ required: true }]}><PicklistInput picklist="message_purpose" /></Form.Item>}
+          {toDo && <Form.Item name="subject" label="Title" extra="Do not include a diagnosis or service name. The title can show on a lock screen." rules={[{ required: true, whitespace: true, message: 'Title is required.' }]}><Input maxLength={160} /></Form.Item>}
           {formChannel === 'email' || formChannel === 'any' ? <Form.Item name="subject" label="Email subject" extra="Keep it neutral. Subjects can show on a locked screen."><Input maxLength={200} /></Form.Item> : null}
-          <Form.Item label="Message" required extra={formChannel === 'sms' ? `${count.length} ${count.length === 1 ? 'character' : 'characters'}${count.segments > 1 ? ` · ${count.segments} parts` : ''} · Agency name and opt-out line are added` : 'Agency name and opt-out line are added.'}>
-            <Form.Item name="body" noStyle rules={[{ required: true, message: 'Message is required.' }]}><Input.TextArea ref={bodyRef as never} autoSize={{ minRows: 4, maxRows: 14 }} /></Form.Item>
-            <div className="msg-merge-fields"><span className="msg-quiet">Insert:</span>{(boot?.mergeFields ?? []).map((f) => <Button key={f.key} size="small" onClick={() => insert(f.key)}>{f.label}</Button>)}</div>
-            <Typography.Text type="secondary">Fallback format: {'{{person.preferred_name|there}}'}</Typography.Text>
+          <Form.Item label={bodyLabel} required extra={toDo ? undefined : formChannel === 'sms' ? `${count.length} ${count.length === 1 ? 'character' : 'characters'}${count.segments > 1 ? ` · ${count.segments} parts` : ''} · Agency name and opt-out line are added` : 'Agency name and opt-out line are added.'}>
+            <Form.Item name="body" noStyle rules={[{ required: true, message: `${bodyLabel} is required.` }]}><Input.TextArea ref={bodyRef as never} autoSize={{ minRows: 4, maxRows: 14 }} /></Form.Item>
+            {!toDo && <><div className="msg-merge-fields"><span className="msg-quiet">Insert:</span>{(boot?.mergeFields ?? []).map((f) => <Button key={f.key} size="small" onClick={() => insert(f.key)}>{f.label}</Button>)}</div>
+            <Typography.Text type="secondary">Fallback format: {'{{person.preferred_name|there}}'}</Typography.Text></>}
           </Form.Item>
-          <Form.Item name="shortcut" label="Shortcut"><Input maxLength={30} prefix="/" className="msg-form-select" /></Form.Item>
+          {!toDo && <Form.Item name="shortcut" label="Shortcut"><Input maxLength={30} prefix="/" className="msg-form-select" /></Form.Item>}
           <Form.Item name="active" label="In use" valuePropName="checked"><Switch /></Form.Item>
         </Form>
-        {editingRow && (
+        {editingRow && editingRow.channel !== 'todo' && (
           <Card size="small" title="Preview" className="ss-gap-top">
             <Space.Compact className="ss-full"><PersonPicker value={previewFor} onChange={setPreviewFor} placeholder="Select recipient" /><Button onClick={() => void runPreview()}>Preview</Button></Space.Compact>
             {preview && (

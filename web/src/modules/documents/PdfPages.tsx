@@ -30,13 +30,14 @@ function PageCanvas({ pdf, page, scale, label }: { pdf: PDFDocumentProxy; page: 
   return <canvas ref={ref} className="ss-pdf-canvas" role="img" aria-label={label} />;
 }
 
-export function PdfPages({ data, overlay, onLoaded, className, zoom = 1 }: {
+export function PdfPages({ data, overlay, onLoaded, className, zoom = 1, pageLabel }: {
   data: ArrayBuffer | null;
   /** SVG content for a page, in that page's own points. */
   overlay?: (page: PageInfo) => ReactNode;
   onLoaded?: (pages: PageInfo[]) => void;
   className?: string;
   zoom?: number;
+  pageLabel?: (page: number, of: number) => string;
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pages, setPages] = useState<PageInfo[]>([]);
@@ -75,7 +76,7 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom = 1 }: {
         <div key={page.number} className="ss-pdf-page" data-page={page.number}>
           <PageCanvas pdf={pdf} page={page} scale={scale} label={`Page ${page.number} of ${pages.length}`} />
           {overlay && <svg className="ss-pdf-overlay" viewBox={`0 0 ${page.width} ${page.height}`} preserveAspectRatio="none">{overlay(page)}</svg>}
-          <span className="ss-pdf-page-number">Page {page.number} of {pages.length}</span>
+          <span className="ss-pdf-page-number">{pageLabel ? pageLabel(page.number, pages.length) : `Page ${page.number} of ${pages.length}`}</span>
         </div>
       ))}
     </div>

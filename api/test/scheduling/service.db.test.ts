@@ -459,8 +459,11 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const input = { appointment_type_id: typeId, start: at(2, 10), first_name: 'Zztest', last_name: 'Caller', email: 'zztest.caller@example.test', phone: '805-555-0199', answers: { q1: 'Housing' } };
     await expect(booking.publicBook(agencySlug, 'intro-call', { ...input, answers: {} }, '203.0.113.9')).rejects.toThrow(/Please answer/);
     await expect(booking.publicBook(agencySlug, 'intro-call', { ...input, start: at(2, 10, 20) }, '203.0.113.9')).rejects.toThrow(/just taken/);
-    const booked = await booking.publicBook(agencySlug, 'intro-call', input, '203.0.113.9');
-    expect(booked).toMatchObject({ status: 'requested', appointment_type: 'Care plan visit' });
+    await db.query(`update o_booking_page set translations = $1 where slug = 'intro-call'`, [JSON.stringify({ es: { confirmation_message: 'Le esperamos.', types: { [typeId]: 'Visita del plan de cuidado' } } })]);
+    const booked = await booking.publicBook(agencySlug, 'intro-call', { ...input, language: 'es' }, '203.0.113.9');
+    expect(booked.confirmation_message).toBe('Le esperamos.');
+    expect((await booking.publicAppointmentView(booked.manage_token as string)).language).toBe('es');
+    expect(booked).toMatchObject({ status: 'requested', appointment_type: 'Visita del plan de cuidado' });
     expect(Object.keys(booked).sort()).toEqual(['appointment_type', 'confirmation_message', 'end', 'ics_url', 'intake_form', 'manage_token', 'manage_url', 'start', 'status', 'time_zone']);
     await expect(booking.publicBook(agencySlug, 'intro-call', input, '203.0.113.10')).rejects.toThrow(/just taken/);
     const [event] = await db.query<any>(`select * from o_calendar_event where confirm_token = $1`, [booked.manage_token]);

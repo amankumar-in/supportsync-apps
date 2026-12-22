@@ -57,11 +57,12 @@
   .calb-back.ant-btn { margin-top: -8px; }
   .calb-tools .ant-btn { padding-inline: 6px; }
   .calb-tools .calb-zone.ant-select { padding-inline-start: 4px; }
-  .calb-lang span { display: none; }
-  .calb-lang abbr { display: inline; text-decoration: none; }
+  .calb-tools:has(.calb-zone) .calb-lang span { display: none; }
+  .calb-tools:has(.calb-zone) .calb-lang abbr { display: inline; text-decoration: none; }
   .calb-intro h1 { font-size: 28px; }
   .calb-intro p { margin-top: 4px; font-size: 14px; }
   .sp-left > .calb-intro { margin-bottom: 20px; }
   .calb-two { grid-template-columns: 1fr; gap: 28px; }
   .calb-two h2 { font-size: 20px; margin-bottom: 16px; }
 }
+.calp-lang { display: flex; justify-content: flex-end; }

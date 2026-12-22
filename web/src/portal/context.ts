@@ -12,7 +12,9 @@ export function longDate(value: string | null | undefined, lang: Lang, timeZone?
   if (!value) return '';
   const plain = /^\d{4}-\d{2}-\d{2}$/.test(value);
   const date = plain ? new Date(`${value}T12:00:00`) : new Date(value);
-  return date.toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', ...(timeZone && !plain ? { timeZone } : {}) });
+  // The day of the week helps with a near date, not with a birthday or a consent signed years ago.
+  const near = Math.abs(date.getTime() - new Date().getTime()) < 300 * 86_400_000;
+  return date.toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { weekday: near ? 'long' : undefined, month: 'long', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', ...(timeZone && !plain ? { timeZone } : {}) });
 }
 export function clockTime(value: string, lang: Lang, timeZone?: string): string {
   return new Date(value).toLocaleTimeString(lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) });

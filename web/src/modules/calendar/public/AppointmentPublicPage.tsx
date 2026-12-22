@@ -3,23 +3,31 @@
 import { CalendarOutlined, CheckCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, ConfigProvider, Input, Modal, Result, Skeleton, Space, Tag, Typography } from 'antd';
+import esES from 'antd/locale/es_ES';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { API_URL } from '../../../config';
-import { api, ApiError } from '../../../lib/api';
+import { api as call, ApiError } from '../../../lib/api';
 import { useDark } from '../../../lib/appearance';
 import { buildTheme } from '../../../theme';
-import { browserZone, dayOf, longDate, zoneName } from '../time';
-import { slotWords } from '../../../platform/slot-words';
+import { formatPhone } from '../../../lib/format';
+import { browserZone, dayOf, zoneName } from '../time';
+import { longDay, slotWords } from '../../../platform/slot-words';
 import { SlotPicker, type Slot } from '../../../platform/SlotPicker';
-import { PublicFrame } from './PublicFrame';
+import { LanguageSwitch, PublicFrame } from './PublicFrame';
 
-interface Appt { agency: { name: string; phone: string | null; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; status: string; start: string; end: string; time_zone: string; location_type: string | null; confirmed: boolean; can_confirm: boolean; can_cancel: boolean; can_reschedule: boolean; late_cancel_hours: number }
+interface Appt { language: 'en' | 'es'; agency: { name: string; phone: string | null; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; status: string; start: string; end: string; time_zone: string; location_type: string | null; confirmed: boolean; can_confirm: boolean; can_cancel: boolean; can_reschedule: boolean; late_cancel_hours: number }
+
+const W = {
+  en: { gone: 'This link is not available', goneSub: 'It may have expired. Please call the agency.', wrong: 'Something went wrong. Please try again.', video: 'Video visit', phone: 'Phone call', changeTitle: 'Change your appointment', current: 'Current time', keepTime: 'Keep current time', change: 'Change time', title: 'Your appointment', cancelled: 'Cancelled', confirmed: 'Confirmed', notConfirmed: 'Not confirmed', yes: 'I’ll be there', cancel: 'Cancel appointment', add: 'Add to my calendar', call: 'To change this appointment, please call', agency: 'the agency', sure: 'Cancel this appointment?', keep: 'Keep appointment', late: (h: number) => `Cancelling less than ${h} hours before may count as a late cancellation.`, reason: 'Reason' },
+  es: { gone: 'Este enlace no está disponible', goneSub: 'Puede que haya vencido. Llame a la agencia.', wrong: 'Algo salió mal. Inténtelo de nuevo.', video: 'Visita por video', phone: 'Llamada telefónica', changeTitle: 'Cambie su cita', current: 'Hora actual', keepTime: 'Dejar la hora actual', change: 'Cambiar la hora', title: 'Su cita', cancelled: 'Cancelada', confirmed: 'Confirmada', notConfirmed: 'Sin confirmar', yes: 'Ahí estaré', cancel: 'Cancelar la cita', add: 'Agregar a mi calendario', call: 'Para cambiar esta cita, llame al', agency: 'la agencia', sure: '¿Cancelar esta cita?', keep: 'Conservar la cita', late: (h: number) => `Si cancela con menos de ${h} horas de anticipación, puede contar como cancelación tardía.`, reason: 'Motivo' },
+};
 
 export function AppointmentPublicPage() {
   const { token } = useParams();
   const base = `/api/public/appointment/${token}`;
-  const q = useQuery({ queryKey: ['public-appt', token], queryFn: () => api<Appt>(base), retry: false });
+  const [picked, setPicked] = useState<'en' | 'es' | null>(null);
+  const q = useQuery({ queryKey: ['public-appt', token], queryFn: () => call<Appt>(base), retry: false });
   const [data, setData] = useState<Appt | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -28,43 +36,45 @@ export function AppointmentPublicPage() {
   const [busy, setBusy] = useState(false);
   const tz = browserZone(); const dark = useDark();
   const a = data ?? q.data;
+  const lang = picked ?? a?.language ?? (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'); const t = W[lang];
+  const api = <T,>(path: string, init?: { json?: unknown }) => call<T>(path, { ...init, headers: { 'x-language': lang } });
   const [to, setTo] = useState<Slot | null>(null);
   if (q.isPending) return <div className="calb"><Skeleton active /></div>;
-  if (q.error || !a) return <div className="calb"><Result status="warning" title="This link is not available" subTitle="It may have expired. Please call the agency." /></div>;
-  const act = async (path: string, body?: unknown) => { setBusy(true); setProblem(null); try { setData(await api<Appt>(`${base}/${path}`, { json: body ?? {} })); return true; } catch (e) { setProblem(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.'); return false; } finally { setBusy(false); } };
+  if (q.error || !a) return <div className="calb"><Result status="warning" title={t.gone} subTitle={t.goneSub} /></div>;
+  const act = async (path: string, body?: unknown) => { setBusy(true); setProblem(null); try { setData(await api<Appt>(`${base}/${path}`, { json: body ?? {} })); return true; } catch (e) { setProblem(e instanceof ApiError ? e.message : t.wrong); return false; } finally { setBusy(false); } };
   const cancelled = a.status.startsWith('cancelled');
-  const { time } = slotWords(a, tz, 'en', '12h'); const day = longDate(dayOf(a.start, tz));
-  const how = a.location_type === 'telehealth' ? 'Video visit' : a.location_type === 'phone' ? 'Phone call' : null;
+  const { time } = slotWords(a, tz, lang, '12h'); const day = longDay(dayOf(a.start, tz), lang);
+  const how = a.location_type === 'telehealth' ? t.video : a.location_type === 'phone' ? t.phone : null;
   return (
-    <ConfigProvider theme={buildTheme(a.agency.branding?.primaryColor ?? undefined, dark, false)}>
-      <PublicFrame agency={a.agency} tools={<span className="calb-zone-text">{zoneName(tz)}</span>}>
+    <ConfigProvider theme={buildTheme(a.agency.branding?.primaryColor ?? undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
+      <PublicFrame agency={a.agency} lang={lang} tools={<><LanguageSwitch lang={lang} setLang={setPicked} /><span className="calb-zone-text">{zoneName(tz, lang)}</span></>}>
         {moving ? (
           <>
             {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
-            <SlotPicker queryKey={['public-appt-slots', token]} tz={tz} picked={to} onPick={setTo} disabled={busy} load={async (from, until) => (await api<{ slots: Slot[] }>(`${base}/slots?from=${from}&to=${until}`)).slots}
-              header={<div className="calb-intro"><h1>Change your appointment</h1><p className="calb-when"><span>Current time</span><strong>{time}</strong><span>{day}</span></p></div>}
-              action={<><Button size="large" disabled={busy} onClick={() => { setMoving(false); setProblem(null); }}>Keep current time</Button><Button type="primary" size="large" disabled={!to} loading={busy} onClick={() => void act('reschedule', { start: to!.start }).then((ok) => { if (ok) setMoving(false); else setTo(null); })}>Change time</Button></>} />
+            <SlotPicker queryKey={['public-appt-slots', token]} tz={tz} lang={lang} picked={to} onPick={setTo} disabled={busy} load={async (from, until) => (await api<{ slots: Slot[] }>(`${base}/slots?from=${from}&to=${until}`)).slots}
+              header={<div className="calb-intro"><h1>{t.changeTitle}</h1><p className="calb-when"><span>{t.current}</span><strong>{time}</strong><span>{day}</span></p></div>}
+              action={<><Button size="large" disabled={busy} onClick={() => { setMoving(false); setProblem(null); }}>{t.keepTime}</Button><Button type="primary" size="large" disabled={!to} loading={busy} onClick={() => void act('reschedule', { start: to!.start }).then((ok) => { if (ok) setMoving(false); else setTo(null); })}>{t.change}</Button></>} />
           </>
         ) : (
         <div className="calb-intro">
-          <h1>Your appointment</h1>
+          <h1>{t.title}</h1>
           <p className="calb-when"><strong>{time}</strong><span>{day}</span>{how && <span>{how}</span>}</p>
-          <div className="ss-gap-top">{cancelled ? <Tag color="red">Cancelled</Tag> : a.confirmed ? <Tag color="green" icon={<CheckCircleOutlined />}>Confirmed</Tag> : <Tag>Not confirmed</Tag>}</div>
+          <div className="ss-gap-top">{cancelled ? <Tag color="red">{t.cancelled}</Tag> : a.confirmed ? <Tag color="green" icon={<CheckCircleOutlined />}>{t.confirmed}</Tag> : <Tag>{t.notConfirmed}</Tag>}</div>
           {problem && <Alert type="error" showIcon title={problem} className="ss-gap-top" />}
           {!cancelled && (
             <Space wrap className="calp-actions">
-              {a.can_confirm && !a.confirmed && <Button type="primary" size="large" loading={busy} onClick={() => void act('confirm')}>I'll be there</Button>}
-              {a.can_reschedule && <Button size="large" onClick={() => { setMoving(true); setTo(null); }}>Change time</Button>}
-              {a.can_cancel && <Button size="large" danger onClick={() => setCancelOpen(true)}>Cancel appointment</Button>}
-              <Button size="large" href={`${API_URL}${base}/ics`} icon={<CalendarOutlined />}>Add to my calendar</Button>
+              {a.can_confirm && !a.confirmed && <Button type="primary" size="large" loading={busy} onClick={() => void act('confirm')}>{t.yes}</Button>}
+              {a.can_reschedule && <Button size="large" onClick={() => { setMoving(true); setTo(null); }}>{t.change}</Button>}
+              {a.can_cancel && <Button size="large" danger onClick={() => setCancelOpen(true)}>{t.cancel}</Button>}
+              <Button size="large" href={`${API_URL}${base}/ics`} icon={<CalendarOutlined />}>{t.add}</Button>
             </Space>
           )}
-          {!a.can_cancel && !cancelled && <Typography.Paragraph type="secondary" className="calp-note">To change this appointment, please call {a.agency.phone ? <a href={`tel:${a.agency.phone}`}>{a.agency.phone}</a> : 'the agency'}.</Typography.Paragraph>}
+          {!a.can_cancel && !cancelled && <Typography.Paragraph type="secondary" className="calp-note">{t.call} {a.agency.phone ? <a href={`tel:${a.agency.phone}`}>{formatPhone(a.agency.phone)}</a> : t.agency}.</Typography.Paragraph>}
         </div>
         )}
-        <Modal open={cancelOpen} title="Cancel this appointment?" okText="Cancel appointment" okButtonProps={{ danger: true, loading: busy }} cancelText="Keep appointment" onCancel={() => setCancelOpen(false)} onOk={() => { void act('cancel', { reason: reason || undefined }).then(() => setCancelOpen(false)); }}>
-          <Typography.Paragraph type="secondary">Cancelling less than {a.late_cancel_hours} hours before may count as a late cancellation.</Typography.Paragraph>
-          <Input.TextArea placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} autoSize={{ minRows: 2, maxRows: 4 }} aria-label="Reason" />
+        <Modal open={cancelOpen} title={t.sure} okText={t.cancel} okButtonProps={{ danger: true, loading: busy }} cancelText={t.keep} onCancel={() => setCancelOpen(false)} onOk={() => { void act('cancel', { reason: reason || undefined }).then(() => setCancelOpen(false)); }}>
+          <Typography.Paragraph type="secondary">{t.late(a.late_cancel_hours)}</Typography.Paragraph>
+          <Input.TextArea placeholder={t.reason} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} autoSize={{ minRows: 2, maxRows: 4 }} aria-label={t.reason} />
         </Modal>
       </PublicFrame>
     </ConfigProvider>

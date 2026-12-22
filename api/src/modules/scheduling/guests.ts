@@ -1,5 +1,6 @@
 // Messages to a person who booked online and is not a member: a prospect, a partner, someone asking for help. They get a
 // reminder before the visit, a follow-up after it, and a way to rebook when they missed it. Each goes out once.
+import { bookingWords } from '../../lib/booking-language.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
@@ -22,7 +23,7 @@ export function normalizeGuestReminders(raw: unknown): GuestReminder[] {
 interface GuestRow {
   id: string; status: string; start_at: Date; end_at: Date; created_at: Date; confirm_token: string; time_zone: string | null; telehealth_url: string | null; telehealth_room: string | null; location_type: string | null; type_name: string | null;
   booking_answers: { contact?: { first_name?: string; email?: string; phone?: string } | null; ok_text?: boolean; time_zone?: string | null; language?: string | null } | null;
-  page_slug: string; guest_reminders: GuestReminder[] | null; follow_up_message: string | null; follow_up_hours: number | null; no_show_message: string | null;
+  page_slug: string; guest_reminders: GuestReminder[] | null; follow_up_message: string | null; follow_up_hours: number | null; no_show_message: string | null; translations: unknown; appointment_type_id: string | null;
 }
 
 /** True the first time only, whichever server gets here first. */
@@ -33,7 +34,7 @@ async function claim(agencyId: string, row: GuestRow, what: string): Promise<boo
 export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): Promise<number> {
   const rows = await query<GuestRow>(
     `select e.id, e.status, e.start_at, e.end_at, e.created_at, e.confirm_token, e.time_zone, e.telehealth_url, e.telehealth_room, e.location_type, t.name as type_name, e.booking_answers,
-            p.slug as page_slug, p.guest_reminders, p.follow_up_message, p.follow_up_hours, p.no_show_message
+            p.slug as page_slug, p.guest_reminders, p.follow_up_message, p.follow_up_hours, p.no_show_message, p.translations, e.appointment_type_id
        from o_calendar_event e join o_booking_page p on p.id = e.booking_page_id left join o_appointment_type t on t.id = e.appointment_type_id
       where e.agency_id = $1 and e.deleted_at is null and e.booked_online and e.member_id is null and e.start_at < $2 and e.end_at > $3
         and (e.status in ('scheduled', 'confirmed') and e.start_at > $4 or e.status in ('completed', 'no_show'))`,
@@ -45,7 +46,8 @@ export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): 
     const es = row.booking_answers?.language === 'es';
     const tz = isValidTimeZone(row.booking_answers?.time_zone) ? row.booking_answers!.time_zone! : row.time_zone || agency.timezone;
     const when = formatWhen(row.start_at, tz, false, es ? 'es' : 'en', true);
-    const what = row.type_name ?? (es ? 'su cita' : 'your appointment');
+    const said = bookingWords(row.translations, es ? 'es' : 'en');
+    const what = said.types?.[row.appointment_type_id ?? ''] || row.type_name || (es ? 'su cita' : 'your appointment');
     const hello = es ? `Hola ${who.first_name ?? ''}:` : `Hello ${who.first_name ?? ''},`;
     const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
     const send = async (channel: 'email' | 'sms', kind: string, subject: string, lines: string[], short: string) => {
@@ -67,7 +69,7 @@ export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): 
       }
     } else {
       const missed = row.status === 'no_show';
-      const text = missed ? row.no_show_message : row.follow_up_message;
+      const text = missed ? said.no_show_message || row.no_show_message : said.follow_up_message || row.follow_up_message;
       if (!text?.trim() || row.end_at.getTime() + Number(row.follow_up_hours ?? 2) * 3_600_000 > at.getTime()) continue;
       if (!(await claim(agency.id, row, missed ? 'guest:no_show' : 'guest:follow_up'))) continue;
       const again = `${publicBaseUrl()}/book/${agency.slug}/${row.page_slug}`;

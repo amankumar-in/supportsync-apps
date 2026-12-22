@@ -89,6 +89,10 @@ The research already specifies the most important screens, and the live app does
 | Staff time (hours by activity and funding source) | New | Harvest week timesheet | A week grid with a row per activity and funding source, and the clocked total under it; one day at a time on a phone | `web/src/modules/time/StaffTime.tsx` |
 | Scan card (insurance and ID), review of the values | New | Tebra insurance card capture; Expensify receipt capture | Photo beside the values read from it; each value has a tick, what is on file, and a Check tag when the reading is doubtful; nothing is ticked in advance | `web/src/modules/cards/` |
 | Expenses and mileage | New | Expensify | A list by state; one form that can start from an appointment; approve in the panel | `web/src/modules/time/ExpensesPage.tsx` |
+| Signing on a phone | New | Docusign responsive signing | The words of the page at reading size, each question as a list of answers, the printed page one tap away | `web/src/modules/documents/sign/PublicSignPage.tsx` |
+| Consent forms (wording, translation, approval) | New | Docusign templates; Salesforce Translation Workbench | A list with the state of each language; the translation beside the English; approval recorded with a name | `web/src/modules/consents/` |
+| Member app: consents, my information, before a visit | New | MyChart | A card per consent with its copy and a way to stop it; a visit asks for its consent first | `web/src/portal/consents.tsx`, `profile.tsx` |
+| Booking page in Spanish | New | Calendly booking page languages | The Spanish words beside the English in the page editor; the visitor switches language | `web/src/modules/calendar/BookingSpanish.tsx` |
 | Member app: records and grievances | New | MyChart record request, health plan member site grievance form | Same | `web/src/portal/rights.tsx` |
 
 ## Limits

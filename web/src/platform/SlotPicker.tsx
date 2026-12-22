@@ -53,7 +53,9 @@ export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header,
     if (to) grid.current?.querySelector<HTMLElement>(`[data-day="${to}"]`)?.focus();
   };
 
-  const strips = t.parts.map((label, i) => { const list = slots.filter((s) => partOf(minuteOf(s.start, tz)) === i); return { label, list, marked: format === '12h' && i === 0 && list.some((s) => minuteOf(s.start, tz) < 360) }; }).filter((x) => x.list.length);
+  // Morning, afternoon and evening say which half of the day it is. Before 6 AM they do not, so then every time says it.
+  const marked = format === '12h' && slots.some((s) => minuteOf(s.start, tz) < 360);
+  const strips = t.parts.map((label, i) => { const list = slots.filter((s) => partOf(minuteOf(s.start, tz)) === i); return { label, list }; }).filter((x) => x.list.length);
   const cells = daysFrom(startOfWeek(month, 0), Math.ceil((daysInMonth(month) + new Date(`${month}T12:00:00Z`).getUTCDay()) / 7) * 7);
   const words = picked ? slotWords(picked, tz, lang, format) : null; const following = startOfMonth(addMonths(month, 1));
   return (
@@ -88,7 +90,7 @@ export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header,
                       <div key={x.label} className="sp-part">
                         <span className="sp-label" aria-hidden>{x.label}</span>
                         <div className="sp-strip" role="group" aria-label={x.label}>
-                          {x.list.map((s) => { const m = minuteOf(s.start, tz); return <button key={s.start} type="button" className="sp-time" aria-pressed={picked?.start === s.start} aria-label={format === '12h' ? `${hm(m, format)} ${half(m)}` : undefined} disabled={disabled} onClick={() => onPick(s)}>{hm(m, format)}{x.marked && <small>{half(m)}</small>}</button>; })}
+                          {x.list.map((s) => { const m = minuteOf(s.start, tz); return <button key={s.start} type="button" className="sp-time" aria-pressed={picked?.start === s.start} aria-label={format === '12h' ? `${hm(m, format)} ${half(m)}` : undefined} disabled={disabled} onClick={() => onPick(s)}>{hm(m, format)}{marked && <small>{half(m)}</small>}</button>; })}
                         </div>
                       </div>
                     ))}

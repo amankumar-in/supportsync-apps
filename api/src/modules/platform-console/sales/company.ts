@@ -58,11 +58,17 @@ const isCompany = (agency: { settings?: Record<string, unknown> | null }) => pla
 const DEMO_PAGE_ES = {
   title: 'Reserve una demostración', description: 'Conozca SupportSync con alguien de nuestro equipo.', confirmation_message: 'Su demostración está reservada. La invitación tiene el enlace de video.',
   questions: { c_visitor_kind: '¿Qué lo describe mejor?', c_staff_count: '¿Cuánto personal tiene?', c_programs: '¿Qué programas ofrece?', c_health_plans: '¿Con qué planes de salud trabaja?', c_current_system: '¿Qué usa hoy?', topics: '¿Qué le gustaría ver?' },
+  options: {
+    c_visitor_kind: Object.fromEntries(VISITOR_KINDS.map((k, i) => [k, ['Agencia de atención comunitaria', 'Plan de salud, condado o grupo de proveedores', 'Consultor o socio de tecnología', 'Miembro o familia que busca atención'][i]!])),
+    c_staff_count: Object.fromEntries(STAFF_SIZE_OPTIONS.map((o) => [o, o.replace('More than', 'Más de').replace(' to ', ' a ')])),
+  },
+  privacy_note: 'No incluya nombres ni información de salud de las personas que atiende.', contact_message: 'Gracias por comunicarse con SupportSync. Le responderemos en un día hábil. Si busca atención, comuníquese con su plan de salud o con una agencia de atención comunitaria cercana.',
+  follow_up_message: 'Gracias por asistir a la demostración. Responda a este correo si tiene preguntas.', no_show_message: 'Lamentamos no haber podido verle.',
 };
-/** Gives a demo page made before the Spanish wording its translation. A page that already has one is left alone. */
+/** Gives an older demo page the Spanish it lacks. What someone has already written is left alone. */
 export async function translateDemoPage(): Promise<void> {
   const agency = await companyAgency();
-  if (agency) await query(`update o_booking_page set translations = $3 where agency_id = $1 and slug = $2 and deleted_at is null and translations is null`, [agency.id, DEMO_PAGE_SLUG, JSON.stringify({ es: DEMO_PAGE_ES })]);
+  if (agency) await query(`update o_booking_page set translations = jsonb_build_object('es', $3::jsonb || coalesce(translations->'es', '{}'::jsonb)) where agency_id = $1 and slug = $2 and deleted_at is null and not coalesce(translations->'es', '{}'::jsonb) ? 'options'`, [agency.id, DEMO_PAGE_SLUG, JSON.stringify(DEMO_PAGE_ES)]);
 }
 
 export async function ensureCompanyWorkspace(operator: Operator): Promise<{ id: string; created: boolean }> {

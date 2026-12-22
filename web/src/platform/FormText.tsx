@@ -11,6 +11,7 @@ export function FormText({ text, className }: { text: string; className?: string
     const item = /^- (.+)$/.exec(line);
     if (item) { list.push(item[1]!); continue; }
     flush();
+    if (line.trim() === '---') { out.push(<hr key={out.length} />); continue; }
     const heading = /^#{1,4} (.+)$/.exec(line);
     if (heading) out.push(<h4 key={out.length}>{bold(heading[1]!)}</h4>);
     else if (line.trim()) out.push(<p key={out.length}>{bold(line)}</p>);

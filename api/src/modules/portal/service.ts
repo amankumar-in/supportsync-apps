@@ -10,7 +10,7 @@ import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import {
   decide, effectiveScopes, GRANT_BASES, inviteUsable, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos,
@@ -109,6 +109,8 @@ export interface View {
   actorName: string;
   ip: string;
   preview: boolean;
+  /** The language the screen is set to. */
+  lang: 'en' | 'es';
 }
 
 export async function grantsForAccount(agencyId: string, accountId: string): Promise<Array<{ grant: GrantRow; contact: ContactRow | null; member: MemberRow | null }>> {
@@ -153,7 +155,9 @@ export async function requireView(request: FastifyRequest): Promise<View> {
   }
 
   const wantedMember = request.headers['x-portal-member'];
-  const base = { agency, settings: portalSettings(agency), account, user, today, actorName: user.name, ip: request.ip, preview: false, people };
+  const screen = request.headers['x-language'];
+  const lang = screen === 'es' || screen === 'en' ? screen : account.lang === 'es' ? 'es' as const : 'en' as const;
+  const base = { agency, settings: portalSettings(agency), account, user, today, actorName: user.name, ip: request.ip, preview: false, people, lang };
   if (isUuid(wantedMember) && wantedMember !== own?.id) {
     const found = usable.get(wantedMember);
     // The same answer whether the grant ended, was taken back, is on hold or never existed.
@@ -205,13 +209,23 @@ const actorKind = (view: View): 'member' | 'helper' => (view.self ? 'member' : '
 const noPreview = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
 
 /** A follow-up for the care team. One task, assigned to the member's care manager when there is one. */
+/** What staff need before they dial: the number, the language, the hours the member set and whether a voicemail may be left. */
+async function callFacts(member: MemberRow): Promise<string> {
+  const [prefs] = await query<{ safe_number: string | null }>(`select p.safe_number from portal_prefs p join portal_account a on a.id = p.account_id where a.agency_id = $1 and a.member_id = $2 and a.status = 'active'`, [member.agency_id, member.id]);
+  const spoken = member.spoken_language ? (await picklistOptions(member.agency_id, 'language')).find((o) => o.value === member.spoken_language)?.label ?? member.spoken_language : 'Not recorded';
+  const quiet = member.quiet_start && member.quiet_end ? `Do not call between ${member.quiet_start.slice(0, 5)} and ${member.quiet_end.slice(0, 5)}` : 'No quiet hours set';
+  return [`Phone: ${prefs?.safe_number || member.phone || 'Not on file'}`, `Spoken language: ${spoken}`, `Hours: ${quiet}`, `Voicemail: ${member.ok_voicemail === true ? 'Allowed' : 'Do not leave one'}`].join('\n');
+}
+
 export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string): Promise<string | null> {
   try {
     const who = view.self ? 'the member' : `${view.actorName} (helper), for the member`;
+    if (key) { const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [view.agency.id, key]); if (open) return open.id; }
+    const facts = type === 'call' ? `\n\n${await callFacts(view.member)}` : '';
     const ctx = portalCtx(view.agency, view.self ? 'Member (member app)' : 'Helper (member app)', view.ip, view.member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: subject.slice(0, 200), type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? null,
-      due_date: view.agency ? todayIn(view.agency.timezone) : null, description: `${detail}\n\nEntered in the member app by ${who}. Member reported - not verified.`, source: 'Member app', ...(key ? { source_key: key } : {}),
+      due_date: view.agency ? todayIn(view.agency.timezone) : null, description: `${detail}${facts}\n\nEntered in the member app by ${who}. Member reported - not verified.`, source: 'Member app', ...(key ? { source_key: key } : {}),
     }, { system: true });
     return task.id;
   } catch (error) { console.error('Member app: could not create the follow-up task', error); return null; }
@@ -243,17 +257,18 @@ export async function flagOverdueTodos(): Promise<number> {
 
 export interface TodoRow {
   id: string; agency_id: string; member_id: string; kind: string; title: string; detail: string | null; question: string | null; due_on: string | null; status: string; only_member: boolean;
+  /** The approved Spanish of the template it was made from. Empty for wording staff typed. */ spanish: { title: string; question: string | null; detail: string | null } | null;
   response: { text?: string; choice?: string; file?: { name: string; mime: string; size: number; sha256: string; document_id?: string | null } } | null;
   responded_at: Date | null; responded_as: string | null; responded_name: string | null; verified_by_name: string | null; verified_at: Date | null; return_reason: string | null; cancel_reason: string | null;
   call_requested_at: Date | null; task_id: string | null; created_by_name: string; created_at: Date; updated_at: Date;
 }
-const TODO_COLUMNS = `id, agency_id, member_id, kind, title, detail, question, due_on::text as due_on, status, only_member, response, responded_at, responded_as, responded_name, verified_by_name, verified_at, return_reason, cancel_reason, call_requested_at, task_id, created_by_name, created_at, updated_at`;
+const TODO_COLUMNS = `id, agency_id, member_id, kind, title, detail, question, due_on::text as due_on, status, only_member, spanish, response, responded_at, responded_as, responded_name, verified_by_name, verified_at, return_reason, cancel_reason, call_requested_at, task_id, created_by_name, created_at, updated_at`;
 
 export const memberTodos = (agencyId: string, memberId: string) => query<TodoRow>(`select ${TODO_COLUMNS} from portal_todo where agency_id = $1 and member_id = $2 order by created_at desc`, [agencyId, memberId]);
 
 /** What a member or helper is shown of a to-do. Staff-only fields (who verified, task links) stay out. */
-const presentTodo = (todo: TodoRow) => ({
-  id: todo.id, source: 'todo' as const, kind: todo.kind, title: todo.title, detail: todo.detail, question: todo.question, due_on: todo.due_on, status: todo.status,
+const presentTodo = (lang: 'en' | 'es') => (todo: TodoRow) => ({
+  id: todo.id, source: 'todo' as const, kind: todo.kind, ...(lang === 'es' && todo.spanish ? todo.spanish : { title: todo.title, detail: todo.detail, question: todo.question }), not_translated: lang === 'es' && !todo.spanish, due_on: todo.due_on, status: todo.status,
   return_reason: todo.status === 'returned' ? todo.return_reason : null, only_you: todo.only_member,
   sent: todo.response ? { text: todo.response.text ?? null, choice: todo.response.choice ?? null, file_name: todo.response.file?.name ?? null, at: todo.responded_at, by: todo.responded_as } : null,
 });
@@ -262,9 +277,9 @@ export async function listTodos(view: View) {
   const todos = visibleTodos(view.viewer, view.member, await memberTodos(view.agency.id, view.member.id), view.today);
   const recent = now().getTime() - 30 * 86_400_000;
   return {
-    open: todos.filter(todoIsOpen).map(presentTodo),
-    waiting: todos.filter((t) => t.status === 'call_requested').map(presentTodo),
-    sent: todos.filter((t) => (t.status === 'reported' || t.status === 'verified' || t.status === 'done') && new Date(t.responded_at ?? t.updated_at).getTime() > recent).map(presentTodo),
+    open: todos.filter(todoIsOpen).map(presentTodo(view.lang)),
+    waiting: todos.filter((t) => t.status === 'call_requested').map(presentTodo(view.lang)),
+    sent: todos.filter((t) => (t.status === 'reported' || t.status === 'verified' || t.status === 'done') && new Date(t.responded_at ?? t.updated_at).getTime() > recent).map(presentTodo(view.lang)),
   };
 }
 
@@ -302,7 +317,7 @@ export async function callMeTodo(view: View, id: string) {
   const todo = await todoFor(view, id);
   if (!todoCanRespond(todo)) throw conflict('This was already sent. Your care team will check it.');
   if (todo.status === 'call_requested') return { ok: true };
-  const taskId = await followUp(view, `Call the member about “${todo.title}”`, `Reason: the member asked for a call instead.${view.member.spoken_language ? ` Spoken language on record: ${view.member.spoken_language}.` : ''}`, 'call');
+  const taskId = await followUp(view, `Call the member about “${todo.title}”`, 'Reason: the member asked for a call instead.', 'call');
   await query(`update portal_todo set status = 'call_requested', call_requested_at = $3, task_id = coalesce($4, task_id), updated_at = $3 where id = $1 and agency_id = $2`, [todo.id, view.agency.id, now(), taskId]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'todo_call_requested', detail: { id: todo.id } });
   return { ok: true };
@@ -351,6 +366,11 @@ export async function markMessagesRead(view: View) {
 
 const LANGUAGE_CODES: Record<string, string> = { en: 'english', es: 'spanish' };
 
+/** The languages a member can ask to be called in: the agency's own list. */
+export const languageChoices = async (agencyId: string) => (await picklistOptions(agencyId, 'language')).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+/** Reading in the app's language also sets what documents come in, unless the member reads another language on paper. */
+const readingWith = (lang: 'en' | 'es', now: string | null) => ([null, '', 'english', 'spanish'].includes(now) ? (lang === 'es' ? 'spanish' : 'english') : now);
+
 export async function getPrefs(view: View) {
   if (!view.self) throw neutral();
   const m = view.member;
@@ -361,7 +381,7 @@ export async function getPrefs(view: View) {
     reading_language: m.written_language ?? 'english', spoken_language: m.spoken_language ?? 'english', app_language: view.account?.lang ?? 'en',
     discreet: prefs?.discreet ?? false, unsafe_to_text: prefs?.unsafe_to_text ?? false, safe_number: prefs?.safe_number ?? null,
     phone_on_file: m.phone ? `•••-•••-${m.phone.replace(/\D/g, '').slice(-4)}` : null, email_on_file: m.email ? m.email.replace(/^(.).*(@.*)$/, '$1•••$2') : null,
-    safety_hold_note: null,
+    safety_hold_note: null, languages: await languageChoices(view.agency.id),
   };
 }
 
@@ -372,7 +392,7 @@ export async function savePrefs(view: View, input: PrefsInput) {
   noPreview(view);
   if (!view.self || !view.account) throw neutral();
   const time = (v: string | null | undefined) => (v === null ? null : v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined);
-  const patch: Record<string, unknown> = {};
+  const patch: Record<string, unknown> = {}; const m = view.member;
   if (typeof input.calls_voicemail === 'boolean') patch.ok_voicemail = input.calls_voicemail;
   if (typeof input.texts === 'boolean') patch.ok_text = input.unsafe_to_text ? false : input.texts;
   if (typeof input.email === 'boolean') patch.ok_email = input.email;
@@ -382,6 +402,7 @@ export async function savePrefs(view: View, input: PrefsInput) {
   if (input.reading_language && /^[a-z_]{2,40}$/.test(input.reading_language)) patch.written_language = input.reading_language;
   if (input.spoken_language && /^[a-z_]{2,40}$/.test(input.spoken_language)) patch.spoken_language = input.spoken_language;
   if (input.unsafe_to_text === true) patch.ok_text = false;
+  if ((input.app_language === 'en' || input.app_language === 'es') && !patch.written_language) patch.written_language = readingWith(input.app_language, m.written_language);
   if (Object.keys(patch).length) await updateRecord(portalCtx(view.agency, 'Member (member app)', view.ip, view.member.care_manager_id), 'member', view.member.id, patch, { system: true, reason: 'Changed by the member in the member app' });
   const lang = input.app_language && LANGUAGE_CODES[input.app_language] ? input.app_language : view.account.lang;
   if (lang !== view.account.lang) await query(`update portal_account set lang = $2 where id = $1`, [view.account.id, lang]);
@@ -511,10 +532,19 @@ async function inviteByToken(token: string): Promise<InviteRow & { agency: Agenc
 
 export async function inviteState(token: string) {
   const invite = await inviteByToken(token);
-  return { ok: true, kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_email: !invite.email, terms_version: portalSettings(invite.agency).terms_version, min_password: 12 };
+  return { ok: true, kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_email: !invite.email, terms_version: portalSettings(invite.agency).terms_version, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
 }
 
-export async function acceptInvite(token: string, input: { password?: string; email?: string | null; date_of_birth?: string | null; lang?: string; accept_terms?: boolean }, request: FastifyRequest) {
+/** "I would rather talk to someone": one call for staff, whatever happens with the link. */
+export async function inviteCall(token: string, ip: string) {
+  const invite = await inviteByToken(token); const member = await loadMember(invite.agency.id, invite.member_id);
+  if (!member) throw expiredLink();
+  const helper = Boolean(invite.contact_id);
+  await followUp({ agency: invite.agency, member, actorName: helper ? 'A helper' : 'Member', self: !helper, ip }, helper ? 'Call the member’s helper about the member app' : 'Call the member about the member app', `Reason: ${helper ? 'the helper' : 'the member'} asked to talk to someone instead of setting up the account.`, 'call', `portal_invite_call:${invite.id}`);
+  return { ok: true, message: 'We will call you.' };
+}
+
+export async function acceptInvite(token: string, input: { password?: string; email?: string | null; date_of_birth?: string | null; lang?: string; spoken_language?: string | null; accept_terms?: boolean }, request: FastifyRequest) {
   const invite = await inviteByToken(token);
   const agency = invite.agency;
   const member = await loadMember(agency.id, invite.member_id);
@@ -569,7 +599,11 @@ export async function acceptInvite(token: string, input: { password?: string; em
     accountId = row!.id;
   }
   if (contact) await query(`update portal_grant set account_id = $3, updated_at = $4 where agency_id = $1 and contact_id = $2 and revoked_at is null`, [agency.id, contact.id, accountId, at]);
-  else await setPortalFlag(agency, member.id, true, request.ip);
+  else {
+    await setPortalFlag(agency, member.id, true, request.ip);
+    const spoken = input.spoken_language && (await languageChoices(agency.id)).some((l) => l.value === input.spoken_language) ? input.spoken_language : null;
+    await updateRecord(portalCtx(agency, 'Member (member app)', request.ip, member.care_manager_id), 'member', member.id, { written_language: readingWith(lang, member.written_language), ...(spoken ? { spoken_language: spoken } : {}) }, { system: true, reason: 'Chosen by the member when setting up the member app' });
+  }
   await query(`update portal_invite set used_at = $2, used_account_id = $3 where id = $1`, [invite.id, at, accountId]);
   await logEvent({ agencyId: agency.id, memberId: member.id, accountId, actorKind: kind, actorName: name, action: 'enrolled', detail: { channel: invite.kind === 'assisted' ? 'in_person' : 'remote', terms_version: portalSettings(agency).terms_version, lang } });
   return { ok: true, email };
@@ -589,9 +623,12 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
     `select ${GRANT_COLUMNS}, pa.status as account_status, pa.last_seen_at as account_last_seen from portal_grant g left join portal_account pa on pa.id = g.account_id where g.agency_id = $1 and g.member_id = $2 order by g.created_at desc`, [ctx.agency.id, memberId]);
   const todos = await memberTodos(ctx.agency.id, memberId);
   const threads = await query<{ thread: string; unread: number; total: number; last_at: Date }>(`select thread, count(*) filter (where direction = 'in' and read_at is null)::int as unread, count(*)::int as total, max(created_at) as last_at from portal_message where agency_id = $1 and member_id = $2 group by thread order by max(created_at) desc`, [ctx.agency.id, memberId]);
+  const templates = await query<{ id: string; name: string; todo_kind: string | null; title: string; body: string; spanish: boolean }>(
+    `select t.id, t.name, t.todo_kind, t.subject as title, t.body, exists (select 1 from o_message_template v where v.variant_of_id = t.id and v.agency_id = t.agency_id and v.language = 'spanish' and v.approved and v.deleted_at is null and coalesce(v.active, true)) as spanish
+       from o_message_template t where t.agency_id = $1 and t.channel = 'todo' and t.variant_of_id is null and t.deleted_at is null and coalesce(t.active, true) and (coalesce(t.scope, 'team') = 'team' or t.owner_id = $2) order by t.name`, [ctx.agency.id, ctx.user.id]);
   const age = member.date_of_birth ? memberMayHaveAccount(member.date_of_birth, today, settings.min_member_age) : false;
   return {
-    member: { id: member.id, name: displayName(member), email: member.email, has_date_of_birth: Boolean(member.date_of_birth), old_enough: age, min_age: settings.min_member_age, safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent },
+    member: { id: member.id, name: displayName(member), email: member.email, has_date_of_birth: Boolean(member.date_of_birth), old_enough: age, min_age: settings.min_member_age, safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, reads_spanish: account?.status === 'active' ? account.lang === 'es' : member.written_language === 'spanish' },
     account: account ? { id: account.id, status: account.status, email: account.email, lang: account.lang, created_at: account.created_at, last_seen_at: account.last_seen_at, enrolled_channel: account.enrolled_channel, identity_method: account.identity_method, enrolled_by_name: account.enrolled_by_name, closed_at: account.closed_at, closed_reason: account.closed_reason } : null,
     invites: invites.map((i) => ({ ...i, state: i.used_at ? 'used' : i.revoked_at ? 'cancelled' : inviteUsable(i, now()) ? 'waiting' : 'expired' })),
     helpers: contacts.map((c) => {
@@ -604,7 +641,7 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
         past: mine.filter((g) => g.revoked_at).map((g) => ({ id: g.id, revoked_at: g.revoked_at, revoked_by_name: g.revoked_by_name, revoked_reason: g.revoked_reason })),
       };
     }),
-    todos, threads,
+    todos, threads, todo_templates: templates,
     settings: { ...settings, not_confirmed: ['invite_hours', 'assisted_minutes', 'min_member_age'] },
   };
 }
@@ -691,7 +728,18 @@ export async function revokeGrant(ctx: Ctx, grantId: string, reason: string) {
   return { ok: true };
 }
 
-export async function createTodo(ctx: Ctx, memberId: string, input: { kind: string; title: string; detail?: string | null; question?: string | null; due_on?: string | null; only_member?: boolean }) {
+/** The approved Spanish of a to-do template, but only while staff send its English words unchanged. */
+async function spanishOfTodo(ctx: Ctx, templateId: string, said: { kind: string; title: string; question: string | null; detail: string | null }): Promise<TodoRow['spanish']> {
+  const rows = await query<{ id: string; todo_kind: string | null; subject: string | null; body: string; language: string | null; approved: boolean | null }>(
+    `select id, todo_kind, subject, body, language, approved from o_message_template where agency_id = $1 and (id = $2 or variant_of_id = $2) and channel = 'todo' and deleted_at is null and coalesce(active, true)`, [ctx.agency.id, templateId]);
+  const english = rows.find((r) => r.id === templateId); const es = rows.find((r) => r.language === 'spanish' && r.approved === true);
+  if (!english || !es?.subject) return null;
+  const asks = said.kind === 'answer' || said.kind === 'confirm';
+  const same = said.kind === english.todo_kind && said.title === english.subject?.trim() && (asks ? said.question === english.body.trim() && !said.detail : said.detail === english.body.trim());
+  return same ? { title: es.subject.trim(), question: asks ? es.body.trim() : null, detail: asks ? null : es.body.trim() } : null;
+}
+
+export async function createTodo(ctx: Ctx, memberId: string, input: { kind: string; title: string; detail?: string | null; question?: string | null; due_on?: string | null; only_member?: boolean; template_id?: string | null }) {
   const member = await loadMember(ctx.agency.id, memberId);
   if (!member) throw notFound('Member');
   if (!['answer', 'upload', 'confirm', 'review'].includes(input.kind)) throw badRequest('Choose what kind of to-do this is.');
@@ -701,9 +749,10 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
   if ((input.kind === 'answer' || input.kind === 'confirm') && !question) throw badRequest(input.kind === 'answer' ? 'Write the question you want answered.' : 'Write what the member should confirm.');
   const detail = clip(input.detail, 2000) || null;
   if (input.kind === 'review' && !detail) throw badRequest('Write what the member should read.');
+  const spanish = input.template_id ? await spanishOfTodo(ctx, input.template_id, { kind: input.kind, title, question, detail }) : null;
   const at = now();
-  const [row] = await query<{ id: string }>(`insert into portal_todo (agency_id, member_id, kind, title, detail, question, due_on, only_member, created_by, created_by_name, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) returning id`,
-    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), input.only_member === true || member.is_minor_consent, ctx.user.id, ctx.user.name, at]);
+  const [row] = await query<{ id: string }>(`insert into portal_todo (agency_id, member_id, kind, title, detail, question, due_on, only_member, created_by, created_by_name, created_at, updated_at, spanish) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12) returning id`,
+    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), input.only_member === true || member.is_minor_consent, ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish)]);
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_created', detail: { id: row!.id, kind: input.kind } });
   return { ok: true, id: row!.id };
 }
@@ -774,7 +823,7 @@ export async function previewView(ctx: Ctx, memberId: string, grantId: string | 
   const member = await loadMember(ctx.agency.id, memberId);
   if (!member) throw notFound('Member');
   const today = todayIn(ctx.agency.timezone);
-  const base = { agency: ctx.agency, settings: portalSettings(ctx.agency), account: null, user: null, member, today, ip: ctx.ip, preview: true, people: [] as Person[] };
+  const base = { agency: ctx.agency, settings: portalSettings(ctx.agency), account: null, user: null, member, today, ip: ctx.ip, preview: true, people: [] as Person[], lang: 'en' as const };
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'previewed', detail: { as: grantId ? `grant:${grantId}` : 'member' } });
   if (!grantId) return { ...base, viewer: { kind: 'member', memberId }, self: true, scopes: [...SCOPES], actorName: displayName(member) };
   const [grant] = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g where g.agency_id = $1 and g.id = $2 and g.member_id = $3`, [ctx.agency.id, grantId, memberId]);

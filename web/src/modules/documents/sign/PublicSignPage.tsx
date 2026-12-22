@@ -2,7 +2,7 @@
 // Everything the signer does here is their own action: nothing is typed, drawn or ticked for them.
 import { CheckCircleFilled, DownloadOutlined, EditOutlined, MinusOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Checkbox, ConfigProvider, Input, Modal, Radio, Result, Segmented, Spin, Tabs, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, ConfigProvider, Grid, Input, Modal, Radio, Result, Segmented, Spin, Tabs, Typography } from 'antd';
 import { BrandLogo } from '../../../shell/Brand';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
@@ -18,6 +18,7 @@ import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
 
 interface SignField { id: string; type: 'signature' | 'initials' | 'date' | 'text' | 'checkbox'; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; choice: string | null }
+export interface Words { body: string; closing: string | null; questions: Array<{ text: string; answers: string[] }> }
 interface PublicState {
   agency: { name: string; phone: string | null; color: string | null; logo: string | null };
   signer: { name: string; kind: string; language: string };
@@ -27,7 +28,7 @@ interface PublicState {
   completed?: boolean; title?: string; can_download?: boolean;
   identity?: { method: string; sent_to: string | null; attempts_left: number };
   explanation?: { summary: string | null; what_it_means: string | null; question: string; options: string[]; tries_left: number } | null;
-  fields?: SignField[]; other_signers?: Array<{ name: string; status: string }>;
+  fields?: SignField[]; /** The words of the page, when this signer is the only one. */ words?: Words | null; other_signers?: Array<{ name: string; status: string }>;
   /** The agency's own approved agreement text, by language. Null shows the six points. */ terms?: { en: Terms | null; es: Terms | null } | null;
   /** The agreement holds for every document until it is taken back (members), not only for this request. */ lasting?: boolean;
   document_language?: 'english' | 'spanish' | null; reading?: string | null; wants_paper?: boolean; packet?: { position: number; of: number } | null;
@@ -257,7 +258,11 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper }: { token:
   const [focus, setFocus] = useState<string | null>(null);
   const [asking, setAsking] = useState<'paper' | 'call' | null>(null);
   const [called, setCalled] = useState(false);
+  const wide = Grid.useBreakpoint().md !== false;
+  const [view, setView] = useState<'text' | 'page' | null>(null);
   const written = documentLanguage(state, t);
+  // On a phone the printed page is too small to read, so the same words are laid out for the screen.
+  const words = state.words && (view ?? (wide ? 'page' : 'text')) === 'text' ? state.words : null;
   const canCall = !state.in_person && state.signer.kind !== 'staff';
 
   const isDone = (f: SignField) => (f.type === 'date' ? true : f.type === 'signature' ? Boolean(adopted) : f.type === 'checkbox' ? (f.choice ? fields.some((o) => o.choice === f.choice && values[o.id] === 'true') : values[f.id] === 'true') : Boolean(values[f.id]?.trim()));
@@ -320,17 +325,21 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper }: { token:
     <>
       <div className="ss-sign-doc-head">
         <div className="ss-sign-doc-title">{state.packet && <Typography.Text strong>{t.packet(state.packet.position, state.packet.of)}</Typography.Text>}<Typography.Title level={4} className="ss-tight">{state.title}</Typography.Title><Typography.Text type="secondary">{t.readAndSign}</Typography.Text></div>
-        <div className="ss-sign-zoom">
+        {!words && <div className="ss-sign-zoom">
           <Button icon={<MinusOutlined />} aria-label={t.zoomOut} disabled={zoom <= 1} onClick={() => setZoom((z) => (z === 2 ? 1.5 : 1))} />
           <Button icon={<PlusOutlined />} aria-label={t.zoomIn} disabled={zoom >= 2} onClick={() => setZoom((z) => (z === 1 ? 1.5 : 2))} />
-        </div>
+        </div>}
       </div>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" role="alert" closable={{ onClose: () => setProblem(null) }} />}
-      {state.document_language && written !== t.lang && !called && <Alert type="info" showIcon title={t.otherLanguage} className="ss-gap-bottom" action={canCall ? <Button loading={asking === 'call'} onClick={() => void ask('call')}>{t.callInMine}</Button> : undefined} />}
+      {state.document_language && written !== t.lang && !called && <Alert type="info" showIcon title={t.otherLanguage} className="ss-gap-bottom ss-notice-action" action={canCall ? <Button loading={asking === 'call'} onClick={() => void ask('call')}>{t.callInMine}</Button> : undefined} />}
       {called && <Alert type="success" showIcon title={t.callAsked(state.agency.name)} className="ss-gap-bottom" role="status" />}
-      {state.reading && <div className="ss-gap-bottom"><ReadAloud language={written} start={t.readAloud} stop={t.stopReading} text={state.reading} /></div>}
+      <div className="ss-sign-tools">
+        {state.reading && <ReadAloud language={written} start={t.readAloud} stop={t.stopReading} text={state.reading} />}
+        {state.words && !wide && <Button size="large" onClick={() => setView(words ? 'page' : 'text')}>{words ? t.viewPage : t.viewText}</Button>}
+      </div>
       <div className="ss-sign-doc">
-        {pdf ? <PdfPages data={pdf} overlay={overlay} zoom={zoom} /> : <div className="ss-center-block"><Spin /></div>}
+        {words ? <DocumentWords title={state.title ?? ''} words={words} fields={fields} values={values} adopted={adopted} focus={focus} onOpen={open} t={t} />
+          : pdf ? <PdfPages data={pdf} overlay={overlay} zoom={zoom} pageLabel={t.pageOf} /> : <div className="ss-center-block"><Spin /></div>}
       </div>
       <div className="ss-sign-after">
         {canCall && !called && <Button size="large" loading={asking === 'call'} onClick={() => void ask('call')}>{t.callMe}</Button>}
@@ -363,8 +372,44 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper }: { token:
   );
 }
 
+/** The words of the document laid out for a phone, with each question as a list of answers to tap. */
+function DocumentWords({ title, words, fields, values, adopted, focus, onOpen, t }: { title: string; words: Words; fields: SignField[]; values: Record<string, string>; adopted: Adopted | null; focus: string | null; onOpen: (f: SignField) => void; t: Strings }) {
+  const inQuestions = new Set(words.questions.map((q) => q.text));
+  const others = fields.filter((f) => f.type !== 'date' && !(f.choice && inQuestions.has(f.choice)));
+  return (
+    <article className="ss-sign-words">
+      <h2>{title}</h2>
+      <FormText text={words.body} />
+      {words.questions.map((q) => {
+        const boxes = fields.filter((f) => f.choice === q.text);
+        return (
+          <fieldset key={q.text} data-field={boxes[0]?.id} className={boxes.some((f) => f.id === focus) ? 'is-focus' : undefined}>
+            <legend>{q.text}</legend>
+            <Radio.Group value={boxes.find((f) => values[f.id] === 'true')?.id} onChange={(e) => { const f = boxes.find((b) => b.id === e.target.value); if (f) onOpen(f); }}>
+              {boxes.map((f) => <Radio key={f.id} value={f.id}>{f.label}</Radio>)}
+            </Radio.Group>
+          </fieldset>
+        );
+      })}
+      {words.closing && <FormText text={words.closing} />}
+      {others.map((f) => (
+        <div key={f.id} data-field={f.id} className={`ss-sign-words-field ${focus === f.id ? 'is-focus' : ''}`}>
+          {f.type === 'checkbox' ? <Checkbox checked={values[f.id] === 'true'} onChange={() => onOpen(f)}>{f.label || t.tickHere}</Checkbox> : (
+            <button type="button" className={(f.type === 'signature' ? adopted : values[f.id]) ? 'is-done' : undefined} onClick={() => onOpen(f)}>
+              {f.type === 'signature' && adopted?.image ? <img src={adopted.image} alt={t.signHere} />
+                : f.type === 'signature' && adopted?.typed ? <span className={`ss-sign-font-${adopted.style}`}>{adopted.typed}</span>
+                  : f.type !== 'signature' && values[f.id] ? values[f.id] : f.label || DEFAULT_LABEL(t, f.type)}
+            </button>
+          )}
+        </div>
+      ))}
+      {fields.some((f) => f.type === 'date') && <p className="ss-sign-words-date">{t.dateAuto}</p>}
+    </article>
+  );
+}
+
 /** Carried from one document of a set to the next, so nobody chooses their language or takes the device twice. */
-interface Carried { lang?: Lang; handed?: boolean }
+interface Carried { lang?: Lang; handed?: boolean; /** Where in the member app to go back to. */ back?: string }
 
 export function PublicSignPage() {
   const { token = '' } = useParams();
@@ -399,9 +444,11 @@ function SignSession({ token }: { token: string }) {
     catch (e) { setProblem(say(e, t)); } finally { setDownloading(false); }
   };
 
-  const openNext = (next: string) => { void navigate(location.pathname.replace(/[^/]+$/, encodeURIComponent(next)), { replace: true, state: { lang, handed: true } satisfies Carried }); };
+  const openNext = (next: string) => { void navigate(location.pathname.replace(/[^/]+$/, encodeURIComponent(next)), { replace: true, state: { lang, handed: true, back: carried.back } satisfies Carried }); };
+  // Opened from the member app: every end of the way leads back to it.
+  const back = location.pathname.startsWith('/my/') ? <Button key="back" size="large" block onClick={() => void navigate(carried.back ?? '/my')}>{t.backToApp}</Button> : null;
   const nextButton = (next: string) => <Button type="primary" size="large" block onClick={() => openNext(next)}>{t.nextDocument}</Button>;
-  if (declined) return frame(<Card className="ss-sign-card"><Result status="info" title={t.declinedTitle} subTitle={declined.next ? t.moreToSign : t.declinedText} extra={declined.next ? nextButton(declined.next) : undefined} /></Card>);
+  if (declined) return frame(<Card className="ss-sign-card"><Result status="info" title={t.declinedTitle} subTitle={declined.next ? t.moreToSign : t.declinedText} extra={declined.next ? nextButton(declined.next) : back} /></Card>);
   if (finished?.next) return frame(<Card className="ss-sign-card"><Result status="success" title={t.signedOne} subTitle={t.moreToSign} extra={nextButton(finished.next)} /></Card>);
   // On a staff device, or for staff signing from their own sign-in, the link stops working once they sign, so this screen is kept locally.
   if (finished && (finished.inPerson || finished.staff)) {
@@ -420,13 +467,14 @@ function SignSession({ token }: { token: string }) {
   }
   if (data.step === 'problem') {
     const key = data.problem ?? 'not_found';
-    return frame(<Card className="ss-sign-card"><Result status={key === 'not_your_turn' ? 'info' : 'warning'} title={t.problemTitle[key] ?? t.problemTitle.not_found} subTitle={<>{t.problemText[key] ?? data.message}<br />{t.callUs(data.agency.name, data.agency.phone)}</>} /></Card>);
+    return frame(<Card className="ss-sign-card"><Result status={key === 'not_your_turn' ? 'info' : 'warning'} title={t.problemTitle[key] ?? t.problemTitle.not_found} subTitle={<>{t.problemText[key] ?? data.message}<br />{t.callUs(data.agency.name, data.agency.phone)}</>} extra={back} /></Card>);
   }
   if (data.step === 'done') {
     return frame(
       <Card className="ss-sign-card">
         <Result status="success" title={t.doneTitle} subTitle={data.completed ? t.doneComplete : t.doneWaiting}
           extra={data.can_download && !data.in_person ? <Button type="primary" size="large" block icon={<DownloadOutlined />} loading={downloading} onClick={() => void download()}>{t.download}</Button> : undefined} />
+        {back}
         {problem && <Alert type="error" showIcon title={problem} role="alert" />}
       </Card>,
     );
@@ -440,7 +488,7 @@ function SignSession({ token }: { token: string }) {
   }
   if (data.step === 'identity') return frame(<Identity token={token} state={data} t={t} onDone={reload} />);
   if (data.wants_paper && !onScreen) {
-    return frame(<Card className="ss-sign-card"><Result status="info" title={t.paperAskedTitle} subTitle={<>{t.paperAskedText(data.agency.name)}<br />{t.callUs(data.agency.name, data.agency.phone)}</>} extra={<Button size="large" block onClick={() => setOnScreen(true)}>{t.signHereInstead}</Button>} /></Card>);
+    return frame(<Card className="ss-sign-card"><Result status="info" title={t.paperAskedTitle} subTitle={<>{t.paperAskedText(data.agency.name)}<br />{t.callUs(data.agency.name, data.agency.phone)}</>} extra={<Button size="large" block onClick={() => setOnScreen(true)}>{t.signHereInstead}</Button>} />{back}</Card>);
   }
   const askedPaper = () => { setOnScreen(false); reload(); };
   if (data.step === 'consent') return frame(<Consent token={token} state={data} t={t} onDone={reload} onPaper={askedPaper} />);

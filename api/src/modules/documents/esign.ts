@@ -52,7 +52,7 @@ export interface RequestRow extends RecordRow {
   number: string; title: string; status: RequestStatus; document_id: string; template_id: string | null; member_id: string | null; episode_id: string | null;
   related_object: string | null; related_id: string | null; order_mode: 'sequential' | 'parallel'; identity_check: 'none' | 'dob_phone' | 'code'; message: string | null;
   expires_at: string | null; remind_every_days: number | null; require_explanation: boolean | null; verbal_allowed: boolean | null; category: string | null;
-  explanation: { summary?: string; what_it_means?: string; question?: string; options?: string[]; answer?: string; verbal_script?: string; anchors?: SignatureAnchor[]; answers?: Array<{ page: number; x: number; y: number; w: number; h: number; question: string; answer: string }>; /** The words of the document, for reading aloud. */ reading?: string; language?: string } | null;
+  explanation: { summary?: string; what_it_means?: string; question?: string; options?: string[]; answer?: string; verbal_script?: string; /** The words of the page, for a screen too narrow to read the page itself. */ words?: { body: string; closing: string | null; questions: Array<{ text: string; answers: string[] }> }; anchors?: SignatureAnchor[]; answers?: Array<{ page: number; x: number; y: number; w: number; h: number; question: string; answer: string }>; /** The words of the document, for reading aloud. */ reading?: string; language?: string } | null;
   payload: Record<string, unknown> | null; source_sha256: string | null; signed_sha256: string | null; signed_document_id: string | null; sent_at: string | null; completed_at: string | null; last_reminded_at: string | null;
 }
 export interface SignerRow {
@@ -185,7 +185,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     const today = todayIn(ctx.agency.timezone);
     const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
     document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', category: template.category ?? 'consent', kind: 'generated', source: 'template', memberId: subject.memberId, links, documentDate: today, text: merged.text, signatureStatus: 'draft', description: `Made from the template “${template.name}” (version ${template.version ?? 1}) to be signed.` });
-    explanation = { summary: template.summary ?? undefined, what_it_means: template.what_it_means ?? undefined, question: template.check_question ?? undefined, options: template.check_options ?? undefined, answer: template.check_answer ?? undefined, verbal_script: template.verbal_script ?? undefined, anchors };
+    explanation = { summary: template.summary ?? undefined, what_it_means: template.what_it_means ?? undefined, question: template.check_question ?? undefined, options: template.check_options ?? undefined, answer: template.check_answer ?? undefined, verbal_script: template.verbal_script ?? undefined, anchors, words: { body: merged.text, closing: null, questions: [] } };
     await query(`update o_document_template set times_used = coalesce(times_used, 0) + 1 where id = $1 and agency_id = $2`, [template.id, ctx.agency.id]);
   } else if (input.text) {
     const page = input.text;
@@ -196,7 +196,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || input.text.title} ${today}.pdf`, mime: 'application/pdf', category: input.text.category ?? 'consent', kind: 'generated', source: 'system', memberId: subject.memberId, links, documentDate: today, text: input.text.body });
     const words = (text: string) => text.replace(/^#+\s*|^---$|\*\*/gm, '');
     explanation = {
-      ...page.explanation, anchors, language: page.language, reading: [page.title, words(page.body), ...(page.questions ?? []).flatMap((q) => [q.text, q.answers.join('. ')]), words(page.closing ?? '')].filter(Boolean).join('\n'),
+      ...page.explanation, anchors, language: page.language, words: { body: page.body, closing: page.closing ?? null, questions: (page.questions ?? []).map((q) => ({ text: q.text, answers: q.answers })) }, reading: [page.title, words(page.body), ...(page.questions ?? []).flatMap((q) => [q.text, q.answers.join('. ')]), words(page.closing ?? '')].filter(Boolean).join('\n'),
       answers: answers.map(({ key, answer, ...at }) => { const q = page.questions!.find((x) => x.key === key)!; return { ...at, question: q.text, answer: q.answers[answer]! }; }),
     };
   } else if (input.documentId) {
@@ -320,7 +320,7 @@ export async function requestDetail(ctx: Ctx, id: string) {
   const document = await getDocument(ctx, request.document_id, { viaRecord: true, deleted: true }).catch(() => null);
   let pages: Array<{ width: number; height: number }> = [];
   if (document) pages = await pageSizes(await readBlob(ctx.agency.id, document.sha256)).catch(() => []);
-  const { answer: _answer, reading: _reading, ...explanation } = request.explanation ?? {};
+  const { answer: _answer, reading: _reading, words: _words, ...explanation } = request.explanation ?? {};
   return {
     request: { ...request, explanation: { ...explanation, has_question: Boolean(request.explanation?.question) } },
     document: document ? { id: document.id, name: document.name, sha256: document.sha256, pages } : null,
@@ -652,7 +652,7 @@ export async function publicState(token: string) {
   const step = !signer.consent_at ? 'consent' : signer.staff_explain_needed ? 'staff_explain' : explanation && !signer.explained_at ? 'explain' : 'sign';
   return {
     ...base, step: step as 'consent' | 'staff_explain' | 'explain' | 'sign', title: request.title, message: request.message, number: request.number, expires_at: request.expires_at,
-    terms: terms && { en: terms.en && { title: terms.en.title, body: terms.en.body }, es: terms.es && { title: terms.es.title, body: terms.es.body } }, lasting: Boolean(member), document_language: request.explanation?.language ?? null, reading: request.explanation?.reading ?? null, wants_paper: Boolean(signer.wants_paper_at),
+    terms: terms && { en: terms.en && { title: terms.en.title, body: terms.en.body }, es: terms.es && { title: terms.es.title, body: terms.es.body } }, lasting: Boolean(member), document_language: request.explanation?.language ?? null, reading: request.explanation?.reading ?? null, words: s.signers.length === 1 ? request.explanation?.words ?? null : null, wants_paper: Boolean(signer.wants_paper_at),
     packet: await packetPlace(request), explanation, fields: fields.map((f) => ({ id: f.id, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label, choice: f.choice })),
     document_sha256: doc[0]?.sha256 ?? null, other_signers: s.signers.filter((o) => o.id !== signer.id).map((o) => ({ name: o.name, status: o.status })),
   };

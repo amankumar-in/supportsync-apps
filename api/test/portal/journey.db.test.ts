@@ -66,6 +66,10 @@ describe.skipIf(!url)('member app journey', () => {
     const token = start.split('/').pop()!;
     expect((await call('GET', '/api/portal/invite/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', {})).json().message).toMatch(/expired/i);
     expect((await call('GET', `/api/portal/invite/${token}`, {})).json()).toMatchObject({ ok: true, kind: 'link', needs_date_of_birth: true, min_password: 12 });
+    // "I'd rather talk to someone": one call, however often it is pressed, with what staff need before they dial.
+    for (let i = 0; i < 2; i++) expect((await call('POST', `/api/portal/invite/${token}/call-me`, { 'x-language': 'es' }, {})).json().message).toBe('Le llamaremos.');
+    const asked = await db.query<{ description: string }>(`select description from o_task where member_id = $1 and subject = 'Call the member about the member app'`, [memberId]);
+    expect(asked).toHaveLength(1); expect(asked[0]!.description).toMatch(/Phone: .*555.*Spoken language: English.*Voicemail: Do not leave one/s);
     const body = { password: 'zztest-Member-Pass-1!', date_of_birth: '1988-08-08', accept_terms: true };
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, accept_terms: false })).json().message).toMatch(/tick the box/);
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, date_of_birth: '1988-08-09' })).json().message).toMatch(/does not match/);
@@ -203,7 +207,7 @@ describe.skipIf(!url)('member app journey', () => {
 
   const act = (name: string, body: unknown, as = staff) => call('POST', `/api/actions/${name}`, as, body);
   type Field = { id: string; type: string; label: string | null; choice: string | null };
-  type State = { step: string; packet: { position: number; of: number } | null; fields: Field[]; terms: { es: unknown } | null; document_language: string | null; reading: string | null };
+  type State = { step: string; packet: { position: number; of: number } | null; fields: Field[]; terms: { es: unknown } | null; document_language: string | null; reading: string | null; words: { body: string; questions: Array<{ text: string; answers: string[] }> } | null };
   const signState = async (token: string) => (await call('GET', `/api/public/sign/${token}`, {})).json() as State;
   const openMine = async (title: RegExp) => {
     const mine = ((await call('GET', '/api/portal/sign', member)).json() as Array<{ id: string; title: string }>).find((w) => title.test(w.title))!;
@@ -286,6 +290,10 @@ describe.skipIf(!url)('member app journey', () => {
     const token = await openMine(/ZZTEST servicios/);
     // The agreement to electronic documents is already on file, so the page goes straight to the document.
     expect(await signState(token)).toMatchObject({ step: 'sign', packet: { position: 1, of: 2 }, document_language: 'spanish' });
+    // A phone shows the same words as the page, and every question on it has its boxes to mark.
+    const shown = await signState(token);
+    expect(shown.words!.body.length).toBeGreaterThan(40);
+    for (const q of shown.words!.questions) expect(shown.fields.filter((f) => f.choice === q.text).map((f) => f.label)).toEqual(q.answers);
     const first = (await (await signWith(token, ['Sí'], 'es')).sign()).json() as { next: string | null };
     expect(first.next).toMatch(/^[A-Za-z0-9_-]{20,}$/);
     const done = await (await signWith(first.next!, ['No', 'Yes'])).sign();
@@ -362,10 +370,54 @@ describe.skipIf(!url)('member app journey', () => {
     expect(await db.query(`select 1 from o_task where member_id = $1 and subject = 'Member app: asked for an appointment'`, [memberId])).toHaveLength(1);
     // The video visit is joined from the app with no second sign-in: a seat that waits to be let in.
     expect(of(video).video_here).toBe(true);
-    const seat = (await call('POST', `/api/portal/appointments/${video}/visit`, member, {})).json();
+    // The member stopped the video consent, so the visit offers it to sign first. Talking to staff first is always open.
+    expect((of(video) as { sign_first?: string }).sign_first).toBe('telehealth_video');
+    expect((await call('POST', `/api/portal/appointments/${video}/visit`, { ...member, 'x-language': 'es' }, {})).json().message).toMatch(/Lea y firme el consentimiento/);
+    const first = (await call('POST', `/api/portal/appointments/${video}/consent`, member, {})).json() as { path: string };
+    expect(first.path).toMatch(/^\/my\/sign\//);
+    const open = () => db.query(`select 1 from o_signature_request where member_id = $1 and status in ('sent','viewed') and payload->>'form_key' is not null`, [memberId]);
+    const waiting = (await open()).length; await call('POST', `/api/portal/appointments/${video}/consent`, member, {}); expect(await open()).toHaveLength(waiting);
+    const seat = (await call('POST', `/api/portal/appointments/${video}/visit`, member, { ask_staff: true })).json();
     expect(seat).toMatchObject({ role: 'member', name: 'Mila Zztestportal' });
     expect(seat.room).toMatch(/^[A-Za-z0-9_-]{12,}$/);
     expect((await call('POST', `/api/portal/appointments/${video}/visit`, staff, {})).statusCode).toBe(403);
+  });
+
+  it('shows a to-do in Spanish only from an approved translation of the words staff sent', async () => {
+    const template = async (values: Record<string, unknown>) => { const r = await call('POST', '/api/o/message_template', staff, { name: 'ZZTEST phone', channel: 'todo', purpose: 'operational', todo_kind: 'answer', scope: 'team', active: true, ...values }); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().id as string; };
+    const english = { subject: 'Your phone number', body: 'What is the best phone number for you?' };
+    const id = await template({ language: 'english', ...english });
+    const es = await template({ language: 'spanish', variant_of_id: id, subject: 'Su teléfono', body: '¿Cuál es el mejor teléfono para llamarle?' });
+    expect((await call('POST', '/api/o/message_template', staff, { name: 'x', channel: 'todo', purpose: 'operational', todo_kind: 'answer', language: 'english', body: 'No title' })).json().message).toMatch(/Title is required/);
+    const send = async (over: Record<string, unknown> = {}) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: english.subject, question: english.body, template_id: id, ...over })).json().id as string;
+    const shown = async (todo: string, lang = 'es') => ((await call('GET', '/api/portal/todos', { ...member, 'x-language': lang })).json().open as Array<{ id: string; title: string; question: string; not_translated: boolean }>).find((t) => t.id === todo);
+    expect(await shown(await send())).toMatchObject({ title: 'Your phone number', not_translated: true });
+    expect((await call('POST', `/api/messaging/templates/${es}/approve`, staff, { approved: true })).statusCode).toBe(200);
+    const sent = await send();
+    expect(await shown(sent)).toMatchObject({ title: 'Su teléfono', question: '¿Cuál es el mejor teléfono para llamarle?', not_translated: false });
+    expect(await shown(sent, 'en')).toMatchObject({ title: 'Your phone number', not_translated: false });
+    expect(await shown(await send({ question: 'Which number, please?' }))).toMatchObject({ title: 'Your phone number', not_translated: true });
+    // New English words need the Spanish checked again.
+    await app.inject({ method: 'PATCH', url: `/api/o/message_template/${id}`, headers: staff, payload: { body: 'What phone number should we use?' } });
+    expect((await db.query<{ approved: boolean }>(`select approved from o_message_template where id = $1`, [es]))[0]!.approved).toBe(false);
+  });
+
+  it('lets the member keep their own details up to date, and tells staff once what changed', async () => {
+    const profile = (await call('GET', '/api/portal/profile', member)).json();
+    expect(profile).toMatchObject({ name: 'Mila Zztestportal', emergency: null });
+    const put = (json: Record<string, unknown>, headers = member) => call('PUT', '/api/portal/profile', headers, json);
+    expect((await put({ phone: '555' }, { ...member, 'x-language': 'es' })).json().message).toBe('Escriba un teléfono de 10 números.');
+    expect((await put({ emergency: { first_name: 'Rosa', last_name: '', relationship: null, phone: '8055550161' } })).json().message).toMatch(/emergency contact/);
+    const change = { preferred_name: 'Mimi', phone: '(805) 555-0162', street: '100 Example St', city: 'Santa Maria', state: 'CA', zip: '93454', emergency: { first_name: 'Rosa', last_name: 'Zztestportal', relationship: 'sibling', phone: '805-555-0161' } };
+    const saved = await put(change); expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json()).toMatchObject({ preferred_name: 'Mimi', street: '100 Example St', emergency: { first_name: 'Rosa' } });
+    await put(change);
+    const tasks = await db.query<{ description: string }>(`select description from o_task where member_id = $1 and subject = 'Check the details the member changed'`, [memberId]);
+    expect(tasks).toHaveLength(1); expect(tasks[0]!.description).toMatch(/Preferred name, Phone, Home address, Emergency contact/);
+    // Naming someone else keeps the first person on file, without what they could do carried over.
+    await put({ emergency: { ...change.emergency, first_name: 'Luis' } });
+    expect(await db.query(`select first_name, is_emergency, may_sign from o_member_contact where member_id = $1 and last_name = 'Zztestportal' order by created_at`, [memberId])).toMatchObject([{ first_name: 'Rosa', is_emergency: false }, { first_name: 'Luis', is_emergency: true }]);
+    expect((await call('GET', '/api/portal/profile', staff)).statusCode).toBe(403);
   });
 
   it('makes one follow-up for a to-do that passes its due date, however often the check runs', async () => {

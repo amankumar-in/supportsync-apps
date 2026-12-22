@@ -1,0 +1,86 @@
+// The member's Consents page: what they agreed to, until when, the signed copy, taking it back, and whether documents come
+// here or on paper. Precedent: MyChart (Documents, Communication Preferences: paperless) and the state's own revocation form.
+import { DownloadOutlined, FileProtectOutlined } from '@ant-design/icons';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { App, Button, Checkbox, Tag } from 'antd';
+import { useState } from 'react';
+import { useNavigate } from 'react-router';
+import { FormText } from '../platform/FormText';
+import { ReadAloud } from '../platform/ReadAloud';
+import { papi, portalDownload, type MyConsent, type MyConsents } from './api';
+import { longDate, usePortal } from './context';
+import { Loading, Trouble } from './pages';
+import { Card } from './parts';
+import { say } from './say';
+
+function ConsentCard({ consent: c, onDone }: { consent: MyConsent; onDone: () => void }) {
+  const { t, lang } = usePortal(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const [busy, setBusy] = useState<'copy' | 'stop' | null>(null);
+  const active = c.status === 'active';
+  const stop = async () => {
+    setBusy('stop');
+    try {
+      const r = await papi<{ stopped: boolean; path: string | null }>(`/api/portal/consents/${c.id}/stop`, { json: { language: lang } });
+      if (r.path) { void navigate(r.path, { state: { lang, back: '/my/consents' } }); return; }
+      void message.success(t.stopped); onDone();
+    } catch (e) { void message.error(say(e, t)); } finally { setBusy(null); }
+  };
+  const copy = async () => { setBusy('copy'); try { await portalDownload(`/api/portal/documents/${c.copy_id}/download`); } catch (e) { void message.error(say(e, t)); } finally { setBusy(null); } };
+  const ask = () => modal.confirm({ title: t.stopConsentSure(c.name), content: c.can_stop === 'sign' ? t.stopConsentSign : t.stopConsentNow, okText: c.can_stop === 'sign' ? t.readForm : t.stopConsent, okButtonProps: { danger: c.can_stop === 'now' }, cancelText: t.cancel, onOk: stop });
+  return (
+    <Card title={c.name}>
+      <span>
+        <Tag color={active ? 'green' : 'default'} variant="filled">{t.consentStates[c.status] ?? t.consentStates.ended}</Tag>{!c.translated && <Tag variant="filled">{t.inEnglish}</Tag>}
+      </span>
+      <p className="pt-quiet">{[c.signed_on ? t.signedOn(longDate(c.signed_on, lang)) : null, active ? (c.ends_on ? t.endsOn(longDate(c.ends_on, lang)) : t.noEnd) : c.ended_on ?? c.ends_on ? t.endedOn(longDate(c.ended_on ?? c.ends_on, lang)) : null].filter(Boolean).join(' · ')}</p>
+      {(c.signed_by || c.recipient) && <p className="pt-quiet">{[c.signed_by ? t.signedByName(c.signed_by) : null, c.recipient ? t.sharedWith(c.recipient) : null].filter(Boolean).join(' · ')}</p>}
+      {c.answers.length > 0 && <details className="pt-more"><summary>{t.yourAnswers}</summary><dl className="pt-answers">{c.answers.map((a) => <div key={a.question}><dt>{a.question}</dt><dd>{a.answer}</dd></div>)}</dl></details>}
+      {c.revocation_waiting && <p>{t.stopStarted}</p>}
+      {(c.copy_id || c.can_stop) && (
+        <div className="pt-actions">
+          {c.revocation_waiting && <Button type="primary" size="large" loading={busy === 'stop'} onClick={() => void stop()}>{t.finishStopping}</Button>}
+          {c.copy_id && <Button size="large" icon={<DownloadOutlined />} loading={busy === 'copy'} onClick={() => void copy()}>{t.signedCopy}</Button>}
+          {c.can_stop && !c.revocation_waiting && <Button size="large" danger loading={busy === 'stop'} onClick={ask}>{t.stopConsent}</Button>}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Electronic({ electronic: e, onDone }: { electronic: MyConsents['electronic']; onDone: () => void }) {
+  const { t, lang } = usePortal(); const { message, modal } = App.useApp(); const [reading, setReading] = useState(false); const [agreed, setAgreed] = useState(false); const [busy, setBusy] = useState(false);
+  const set = async (on: boolean) => { setBusy(true); try { await papi('/api/portal/electronic-documents', { json: { on, language: lang } }); setReading(false); setAgreed(false); onDone(); } catch (x) { void message.error(say(x, t)); } finally { setBusy(false); } };
+  const terms = reading && e.terms && <><FormText text={e.terms.body} className="pt-terms" /><ReadAloud text={e.terms.body} language={lang} start={t.readAloud} stop={t.stopReading} /></>;
+  return (
+    <Card title={t.electronicDocs} icon={<FileProtectOutlined />}>
+      <p>{e.on ? t.electronicOn(longDate(e.since, lang)) : t.electronicOff}</p>
+      {terms}
+      {e.on ? (
+        <div className="pt-actions">
+          {e.terms && <Button size="large" onClick={() => setReading(!reading)}>{reading ? t.close : t.readTerms}</Button>}
+          <Button size="large" loading={busy} onClick={() => modal.confirm({ title: t.electronicOffSure, content: t.electronicOffNote, okText: t.electronicTurnOff, cancelText: t.cancel, onOk: () => set(false) })}>{t.electronicTurnOff}</Button>
+        </div>
+      ) : e.terms && (reading ? (
+        <>
+          <Checkbox checked={agreed} onChange={(x) => setAgreed(x.target.checked)}>{t.electronicAgree}</Checkbox>
+          <div className="pt-actions"><Button type="primary" size="large" disabled={!agreed} loading={busy} onClick={() => void set(true)}>{t.agree}</Button><Button size="large" onClick={() => { setReading(false); setAgreed(false); }}>{t.cancel}</Button></div>
+        </>
+      ) : <Button size="large" onClick={() => setReading(true)}>{t.electronicTurnOn}</Button>)}
+    </Card>
+  );
+}
+
+export function ConsentsPage() {
+  const { t, lang } = usePortal(); const queries = useQueryClient(); const navigate = useNavigate();
+  const q = useQuery({ queryKey: ['portal-consents', lang], queryFn: () => papi<MyConsents>(`/api/portal/consents?language=${lang}`) });
+  if (q.isLoading) return <Loading />;
+  if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
+  const done = () => { void q.refetch(); void queries.invalidateQueries({ queryKey: ['portal-home'] }); };
+  return (
+    <>
+      <Button type="link" className="pt-back" onClick={() => navigate(-1)}>{t.back}</Button>
+      <h1 className="pt-hello">{t.consents}</h1>
+      {q.data.consents.length === 0 ? <Card><p className="pt-quiet">{t.consentsNone}</p></Card> : q.data.consents.map((c) => <ConsentCard key={c.id} consent={c} onDone={done} />)}
+      {(q.data.electronic.on || q.data.electronic.terms) && <Electronic electronic={q.data.electronic} onDone={done} />}
+    </>
+  );
+}

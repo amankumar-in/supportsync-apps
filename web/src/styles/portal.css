@@ -38,6 +38,10 @@
 .pt-choices { display: grid; gap: 8px; }
 .pt-choices .ant-radio-wrapper { font-size: 17px; }
 .pt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Spanish labels are longer: a button wraps its label sooner than widen the page. */
+.pt-main { grid-template-columns: minmax(0, 1fr); }
+.pt-main .ant-btn { height: auto; white-space: normal; }
+.pt-main .ant-btn-lg { min-height: 42px; }
 .pt-ask { display: grid; gap: 8px; width: 100%; }
 .pt-list, .pt-steps, .pt-switches, .pt-thread { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 12px; }
 .pt-list li, .pt-switches li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #edf0f3; }
@@ -62,6 +66,7 @@
   /* Six or more pages: two rows, so that every name can be read in full. */
   .pt-tabs:has(.pt-tab:nth-child(6)) { position: static; flex-wrap: wrap; }
   .pt-tabs:has(.pt-tab:nth-child(6)) .pt-tab { flex: 1 1 24%; }
+  .pt-tabs:has(.pt-tab:nth-child(9)) .pt-tab { flex: 1 1 19%; }
   .pt-actions .ant-btn { flex: 1 1 100%; }
   .pt-card > .ant-btn-primary { width: 100%; }
   .pt-list li { flex-direction: column; align-items: flex-start; }
@@ -84,3 +89,28 @@
 .pt-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .pt-words { white-space: pre-line; overflow-wrap: anywhere; }
 .pt-app .pt-link.ant-btn { height: auto; white-space: normal; text-align: left; }
+
+/* Consents and the member's own details. */
+.pt-more { width: 100%; }
+.pt-more summary { cursor: pointer; font-weight: 600; color: var(--ant-color-primary); }
+.pt-answers { display: grid; gap: 12px; margin: 12px 0 0; }
+.pt-answers dt { font-size: 15px; color: #52606d; }
+.pt-answers dd { margin: 2px 0 0; font-weight: 600; }
+.pt-terms { width: 100%; max-height: 360px; overflow: auto; border: 1px solid #e1e5ea; border-radius: 8px; padding: 12px 14px; }
+.pt-form { display: grid; gap: 12px; }
+.pt-form .pt-card { justify-items: stretch; }
+.pt-form .ant-form-item { margin-bottom: 8px; }
+.pt-form .ant-form-item-label { padding: 0 0 4px; }
+.pt-form .ant-form-item-label > label { font-size: 16px; font-weight: 600; height: auto; }
+.pt-fields { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.pt-fields > .ant-form-item { flex: 1 1 110px; min-width: 0; }
+.pt-fields > .is-wide { flex: 3 1 240px; }
+.pt-fields > .is-half { flex: 1 1 200px; }
+.pt-emergency { background: #fff7e6; border-radius: 8px; padding: 10px 12px; font-size: 16px; }
+.pt-emergency a { font-weight: 700; white-space: nowrap; }
+.pt-select { width: 100%; max-width: 360px; }
+.pt-quiet-hours { display: grid; grid-template-columns: repeat(2, minmax(0, 170px)); gap: 8px; }
+
+/* Two long answers in a question: they stack with room between them. */
+.ant-modal-confirm-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.ant-modal-confirm-btns .ant-btn + .ant-btn { margin-inline-start: 0; }

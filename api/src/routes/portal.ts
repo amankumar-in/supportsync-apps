@@ -12,6 +12,7 @@ import { discard, receive } from '../modules/documents/storage.js';
 import * as rights from '../modules/compliance/member-app.js';
 import { askRefill, health, newResults } from '../modules/portal/health.js';
 import { myConsents, setElectronic, stopConsent } from '../modules/consents/portal.js';
+import { getProfile, PROFILE_FIELDS, saveProfile, type ProfileInput } from '../modules/portal/profile.js';
 import * as portal from '../modules/portal/service.js';
 import { memberCoverage, sendCard } from '../modules/portal/coverage.js';
 import { receiveCard } from '../modules/cards/receive.js';
@@ -59,7 +60,8 @@ export async function portalRoutes(app: FastifyInstance) {
   // ----- Setting up: the invitation link -----
   app.get<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.inviteState(token.parse(request.params).token));
   app.post<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.acceptInvite(token.parse(request.params).token,
-    z.object({ password: z.string().max(200).optional(), email: z.string().max(200).nullable().optional(), date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), lang: z.enum(['en', 'es']).optional(), accept_terms: z.boolean().optional() }).parse(request.body), request));
+    z.object({ password: z.string().max(200).optional(), email: z.string().max(200).nullable().optional(), date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), lang: z.enum(['en', 'es']).optional(), spoken_language: z.string().regex(/^[a-z_]{2,40}$/).nullable().optional(), accept_terms: z.boolean().optional() }).parse(request.body), request));
+  app.post<{ Params: { token: string } }>('/api/portal/invite/:token/call-me', async (request) => portal.inviteCall(token.parse(request.params).token, request.ip));
 
   // ----- The signed-in member or helper -----
   app.get('/api/portal/me', async (request) => portal.describeMe(request));
@@ -101,16 +103,27 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/confirm', async (request) => wired.confirmAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/arrive', async (request) => wired.arriveAtAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post('/api/portal/appointment-requests', async (request) => { const body = z.object({ reason: z.string().max(500).nullable().optional(), when: z.string().max(300).nullable().optional() }).parse(request.body ?? {}); return wired.requestAppointment(await portal.requireView(request), { reason: body.reason ?? null, when: body.when ?? null }); });
-  app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/visit', async (request) => wired.joinVisit(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), request.headers['user-agent']));
+  app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/visit', async (request) => wired.joinVisit(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), request.headers['user-agent'], z.object({ ask_staff: z.boolean().optional() }).parse(request.body ?? {}).ask_staff === true));
+  app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/consent', async (request) => wired.signVisitConsent(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/ask', async (request) => {
     const body = z.object({ ask: z.enum(['cancel', 'change', 'call']), note: z.string().max(1000).nullable().optional() }).parse(request.body);
     return wired.askAboutAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), body.ask, body.note ?? null);
   });
 
+  app.get('/api/portal/profile', async (request) => getProfile(await portal.requireView(request)));
+  app.put('/api/portal/profile', async (request) => saveProfile(await portal.requireView(request), z.object({
+    ...Object.fromEntries(PROFILE_FIELDS.map((k) => [k, z.string().max(200).nullable().optional()])),
+    emergency: z.object({ first_name: z.string().max(80), last_name: z.string().max(80), relationship: z.string().max(60).nullable(), phone: z.string().max(30) }).optional(),
+  }).parse(request.body) as ProfileInput));
+
   // Consents the member gave, taking one back, and electronic documents on or off. Only the member themselves.
   const language = (value: unknown) => (z.object({ language: z.enum(['en', 'es']).default('en') }).parse(value ?? {}).language === 'es' ? 'spanish' as const : 'english' as const);
   app.get('/api/portal/consents', async (request) => myConsents(await portal.requireView(request), language(request.query)));
-  app.post<{ Params: { id: string } }>('/api/portal/consents/:id/stop', async (request) => stopConsent(await portal.requireView(request), id.parse(request.params).id, language(request.body)));
+  app.post<{ Params: { id: string } }>('/api/portal/consents/:id/stop', async (request) => {
+    const view = await portal.requireView(request); const { request_id, ...result } = await stopConsent(view, id.parse(request.params).id, language(request.body));
+    // The state's revocation is signed there and then.
+    return { ...result, path: request_id ? (await wired.openRequest(view, request_id)).path : null };
+  });
   app.post('/api/portal/electronic-documents', async (request) => setElectronic(await portal.requireView(request), z.object({ on: z.boolean() }).parse(request.body).on, language(request.body)));
 
   app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));
@@ -179,7 +192,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string; grant: string } }>('/api/members/:id/portal/grants/:grant/revoke', async (request) => portal.revokeGrant(await staff(request, member(request), 'edit'), uuid.parse(request.params.grant), z.object({ reason: z.string().min(1).max(500) }).parse(request.body).reason));
 
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/todos', async (request, reply) => {
-    const body = z.object({ kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(500).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional() }).parse(request.body);
+    const body = z.object({ kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional() }).parse(request.body);
     reply.code(201);
     return portal.createTodo(await staff(request, member(request), 'edit'), member(request), body);
   });

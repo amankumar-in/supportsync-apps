@@ -13,6 +13,7 @@ import { DataTable } from '../../platform/DataTable';
 import { cal, errorText, useCalContext } from './api';
 import { CalPage, HoursEditor, hoursProblem, RecordSelect, StaffSelect, ZoneSelect } from './shared';
 import type { WeekHours } from './types';
+import { BookingSpanish, type SpanishWords } from './BookingSpanish';
 import { GuestReminders, RoutingEditor, type GuestReminder, type Routing } from './BookingRouting';
 
 interface PageRow { id: string; name: string; slug: string; mode: string; assignment: string; active: boolean; staff_ids: string[]; appointment_type_ids: string[]; url: string }
@@ -82,10 +83,12 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
   const [saving, setSaving] = useState(false);
   const [routing, setRouting] = useState<Routing | null>(null);
   const [reminders, setReminders] = useState<GuestReminder[] | null>(null);
+  const [spanish, setSpanish] = useState<SpanishWords | null>(null); const languages = Form.useWatch('languages', form) as string[] | undefined;
   const typeIds = Form.useWatch('appointment_type_ids', form) as string[] | undefined;
   const loaded = id ? record.data : {};
   const qs: Question[] = questions ?? ((loaded?.questions as Question[] | undefined) ?? []);
   const rules: Routing = routing ?? ((loaded?.routing as Routing | null | undefined) ?? { rules: [], otherwise: { to: 'any' } });
+  const words: SpanishWords = spanish ?? (loaded?.translations as { es?: SpanishWords } | null | undefined)?.es ?? {};
   const remind: GuestReminder[] = reminders ?? ((loaded?.guest_reminders as GuestReminder[] | null | undefined) ?? STANDARD_REMINDERS);
   const customHours: WeekHours | null = hours !== undefined ? hours : ((loaded?.custom_hours as WeekHours | null | undefined) && Object.keys(loaded!.custom_hours as object).length ? loaded!.custom_hours as WeekHours : null);
   const opts = (key: string) => (picklist(key)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
@@ -95,7 +98,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
     setSaving(true);
     try {
       // No special hours is stored as null, which means each person's working hours. An empty object would mean no open times at all.
-      const body = { ...v, questions: qs, custom_hours: customHours, routing: qs.some((q) => q.before) ? rules : null, guest_reminders: remind };
+      const body = { ...v, questions: qs, custom_hours: customHours, translations: { ...(loaded?.translations as object | null | undefined), es: words }, routing: qs.some((q) => q.before) ? rules : null, guest_reminders: remind };
       if (id) await api(`/api/o/booking_page/${id}`, { method: 'PATCH', json: body }); else await api('/api/o/booking_page', { json: body });
       invalidate(); void message.success('Booking page saved'); onSaved();
     } catch (e) { void message.error(errorText(e)); } finally { setSaving(false); }
@@ -106,7 +109,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
   return (
     <Drawer open onClose={onClose} size={760} title={id ? 'Edit booking page' : 'New booking page'} destroyOnHidden
       extra={<Space>{id && <Button danger icon={<DeleteOutlined />} onClick={remove}>Delete</Button>}<Button type="primary" loading={saving} onClick={() => void save()}>Save</Button></Space>}>
-      <Form form={form} layout="vertical" initialValues={initial} requiredMark="optional">
+      <Form form={form} layout="vertical" initialValues={initial}>
         <Row gutter={16}>
           <Col xs={24} md={14}><Form.Item name="name" label="Page title" rules={[{ required: true, message: 'Page title is required.' }]}><Input maxLength={120} placeholder="ECM intake visit" /></Form.Item></Col>
           <Col xs={24} md={10}><Form.Item name="slug" label="URL ending" rules={[{ required: true, message: 'URL ending is required.' }, { pattern: /^[a-z0-9-]{2,60}$/, message: 'Enter lowercase letters, numbers, and dashes.' }]}><Input maxLength={60} placeholder="ecm-intake" /></Form.Item></Col>
@@ -170,6 +173,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
           <Form.Item name="allow_cancel" valuePropName="checked" noStyle><Checkbox>Allow cancelling</Checkbox></Form.Item>
           <Form.Item name="show_staff_names" valuePropName="checked" noStyle><Checkbox>Show staff names</Checkbox></Form.Item>
         </Space>
+        {(languages ?? initial.languages).includes('es') && <BookingSpanish value={words} onChange={setSpanish} questions={qs} types={(boot?.appointment_types ?? []).filter((x) => typeIds?.includes(x.id))} />}
         <Form.Item name="cancel_cutoff_hours" label="Online change cutoff (hours before visit)" className="ss-gap-top"><InputNumber min={0} max={168} /></Form.Item>
         <Form.Item name="active" label="Active" valuePropName="checked"><Switch /></Form.Item>
       </Form>

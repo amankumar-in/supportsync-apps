@@ -316,7 +316,7 @@ export async function publicJoin(room: string, input: JoinInput, userAgent?: str
 }
 
 /** A member signed in to the member app joins their own appointment without a second sign-in. */
-export async function portalJoin(agency: AgencyRow, input: { eventRef: string; memberId: string; accountId: string; name: string; guestRole?: string | null; language?: string | null }, userAgent?: string | null) {
+export async function portalJoin(agency: AgencyRow, input: { eventRef: string; memberId: string; accountId: string; name: string; guestRole?: string | null; language?: string | null; /** The member chose to talk to staff before signing the consent. */ askedForStaff?: boolean }, userAgent?: string | null) {
   const { id, occurrence } = parseInstanceId(input.eventRef);
   const row = await loadEventRow(agency.id, id);
   const memberIds = Array.isArray(row?.member_ids) ? (row!.member_ids as string[]) : [];
@@ -333,7 +333,8 @@ export async function portalJoin(agency: AgencyRow, input: { eventRef: string; m
   const [mine] = await query<SeatRow>(`select * from visit_seat where visit_id = $1 and portal_account_id = $2 and state in ('waiting','admitted') order by joined_at desc limit 1`, [visit.id, input.accountId]);
   if (mine) return ticketOut(visit, mine);
   if (visit.locked) throw conflict('This visit is locked. Contact your care team.');
-  return ticketOut(visit, await newSeat(visit, { role: input.guestRole ? 'guest' : 'member', guestRole: input.guestRole ?? null, portalAccountId: input.accountId, name: input.name, language: input.language ?? null, device: deviceOf(userAgent), state: 'waiting' }));
+  return ticketOut(visit, await newSeat(visit, { role: input.guestRole ? 'guest' : 'member', guestRole: input.guestRole ?? null, portalAccountId: input.accountId, name: input.name, language: input.language ?? null, device: deviceOf(userAgent), state: 'waiting',
+    consent: input.askedForStaff ? { type: visit.modality === 'audio_only' ? 'telehealth_audio' : 'telehealth_video', accepted: false, askedForStaff: true, at: at.toISOString(), language: input.language ?? 'en' } : null }));
 }
 
 // ----- host actions that are not live in the room -----

@@ -64,7 +64,7 @@ Research screen IDs come from the research appendix A. "State today" is the hone
 | CM-S07 Eligibility and Coverage | Referrals and intake | `/eligibility` | Single-member form plus batches; needs the coverage worklist | `b_elig` |
 | CM-S08 Outreach Log and Quick Capture | Members and cases | `Outreach attempts on the episode` | Record list and form; no quick capture | `c_attempt`, `c_log` |
 | CM-S09 Authorizations | Members and cases | `/o/authorization` | Generic list and record | `e_packet`, `e_denrec`, `e_rec`, `e_period`, `l_start`, `l_check`, `l_rec` |
-| CM-S10 Consent Panel and ASCMI Capture | Clinical | `Consent wizard on the member` | Built (e-signature or uploaded paper scan) | `d_panel`, `d_crit`, `d_sign` |
+| CM-S10 Consent Panel and ASCMI Capture | Clinical | `Consent wizard on the member` | Built (sent, signed on this device, signed in the member app, or on paper; English and Spanish) | `d_panel`, `d_crit`, `d_sign` |
 | CM-S11 Assessment | Clinical | `/forms` | Form runner; instrument list needs a table | `f_assess` |
 | CM-S12 Screening Tool Runner | Clinical | `/forms` | Form runner | `f_tool` |
 | CM-S13 Care Plan | Clinical | `/care-plans/:id` | Built | `g_draft` |

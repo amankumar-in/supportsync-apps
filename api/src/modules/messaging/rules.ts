@@ -153,17 +153,18 @@ export function renderTemplate(template: string, data: MergeData): Rendered {
 
 export const mergeFieldsIn = (template: string): string[] => [...new Set([...template.matchAll(MERGE)].map((m) => `${m[1]!.toLowerCase()}.${m[2]!.toLowerCase()}`))];
 
-export interface TemplateVariant { id: string; language: string | null; variant_of_id: string | null; active?: boolean | null }
+export interface TemplateVariant { id: string; language: string | null; variant_of_id: string | null; active?: boolean | null; approved?: boolean | null }
 
 /**
  * The version of a template to use for a person: their language, else the agency's default language,
- * else English, else the original. `usedFallback` tells staff the person's language was not available.
+ * else English, else the original. A translation counts only once it is approved. `usedFallback` tells staff the person's
+ * language was not available.
  */
 export function pickVariant<T extends TemplateVariant>(all: T[], templateId: string, language: string | null | undefined, defaultLanguage = 'english'): { template: T | null; usedFallback: boolean } {
   const chosen = all.find((t) => t.id === templateId);
   if (!chosen) return { template: null, usedFallback: false };
   const rootId = chosen.variant_of_id ?? chosen.id;
-  const family = all.filter((t) => (t.id === rootId || t.variant_of_id === rootId) && t.active !== false);
+  const family = all.filter((t) => (t.id === rootId || (t.variant_of_id === rootId && t.approved === true)) && t.active !== false);
   const by = (lang: string | null | undefined) => (lang ? family.find((t) => (t.language ?? 'english') === lang) : undefined);
   const wanted = language || defaultLanguage;
   const exact = by(wanted);

@@ -12,6 +12,7 @@ import { createDocument } from '../documents/files.js';
 import { activeSigners, newToken, type SignerStatus } from '../documents/signing.js';
 import { checkFileType, cleanName, keepBlob, readBlob, type Received } from '../documents/storage.js';
 import { agencyHas } from '../platform-console/entitlements.js';
+import { startVisitConsent, visitConsentForm, type VisitConsent } from '../consents/portal.js';
 import { publicAppointmentAction } from '../scheduling/booking.js';
 import { expandRows, instanceId, loadEventRow, loadRows, parseInstanceId, type EventRow } from '../scheduling/events.js';
 import { allowed, assertAllowed, displayName, followUp, logEvent, NEUTRAL, portalCtx, type View } from './service.js';
@@ -42,7 +43,10 @@ export interface PortalAppointment {
   id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null;
   how: string | null; where: string | null; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
   can_confirm: boolean; can_ask: boolean; /** "I'm here": an in-person visit today, from an hour before it starts until it ends. */ can_check_in: boolean; arrived: boolean;
+  /** A video or phone visit whose consent the member can sign now. */ sign_first: VisitConsent | null;
 }
+
+const consentFor = (how: unknown): VisitConsent | null => (how === 'video' || how === 'telehealth' ? 'telehealth_video' : how === 'phone' ? 'telehealth_audio' : null);
 
 export async function listAppointments(view: View): Promise<{ available: boolean; upcoming: PortalAppointment[]; past: PortalAppointment[] }> {
   if (!has(view, 'scheduling')) return { available: false, upcoming: [], past: [] };
@@ -74,9 +78,16 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           response: row.confirmation_status === 'confirmed' || row.status === 'confirmed' ? 'confirmed' : row.confirmation_status === 'declined' ? 'declined' : 'no_reply',
           waiting_for_approval: row.status === 'requested', past,
           can_confirm: !past && oneOff && row.status === 'scheduled', can_ask: !past,
-          can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status),
+          can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status), sign_first: null,
         };
       });
+    const needed = new Map<VisitConsent, boolean>();
+    for (const a of all) {
+      const type = a.past ? null : consentFor(a.how);
+      if (!type || !has(view, 'documents')) continue;
+      if (!needed.has(type)) needed.set(type, Boolean(await visitConsentForm(view, type, view.lang === 'es' ? 'spanish' : 'english')));
+      if (needed.get(type)) a.sign_first = type;
+    }
     return { available: true, upcoming: all.filter((a) => !a.past), past: all.filter((a) => a.past).reverse().slice(0, 20) };
   });
 }
@@ -91,12 +102,14 @@ async function appointmentFor(view: View, id: string): Promise<{ row: EventRow; 
   return { row, occurrence };
 }
 /** Joins the video visit for the member's own appointment, from the member app, with no second sign-in. A helper joins under their own name, shown as a helper. */
-export async function joinVisit(view: View, id: string, userAgent?: string | null) {
+export async function joinVisit(view: View, id: string, userAgent?: string | null, askStaff = false) {
   noPreview(view);
   const { row } = await appointmentFor(view, id);
   const { portalJoin } = await import('../visits/service.js');
   const name = view.self ? `${String(view.member.preferred_name || view.member.first_name)} ${String(view.member.last_name)}` : view.actorName;
-  const seat = await portalJoin(view.agency, { eventRef: id, memberId: view.member.id, accountId: view.account!.id, name, guestRole: view.self ? null : 'Helper', language: null }, userAgent);
+  const unsigned = await visitConsentForm(view, 'telehealth_video', view.lang === 'es' ? 'spanish' : 'english');
+  if (unsigned && !askStaff) throw conflict('Read and sign the consent before you join, or choose to talk to staff first.');
+  const seat = await portalJoin(view.agency, { eventRef: id, memberId: view.member.id, accountId: view.account!.id, name, guestRole: view.self ? null : 'Helper', language: view.lang, askedForStaff: Boolean(unsigned) }, userAgent);
   return { ...seat, room: row.telehealth_room as string };
 }
 const whenText = (view: View, at: Date) => new Intl.DateTimeFormat('en-US', { timeZone: view.agency.timezone, dateStyle: 'full', timeStyle: 'short' }).format(at);
@@ -191,6 +204,20 @@ async function signerLines(view: View): Promise<SignerLine[]> {
 export async function listToSign(view: View) {
   if (!has(view, 'documents') || !allowed(view, { scope: 'todos' }).allow) return [];
   return safely('signing', [], async () => (await signerLines(view)).map((l) => ({ id: l.id, source: 'sign' as const, title: l.title, due_on: l.expires_at ? dayIn(view.agency.timezone, l.expires_at) : null, needs_staff: l.staff_explain_needed })));
+}
+
+/** Opens one request the member just started, such as taking a consent back. */
+export async function openRequest(view: View, requestId: string) {
+  const line = (await signerLines(view)).find((l) => l.request_id === requestId);
+  if (!line) throw neutral();
+  return openToSign(view, line.id);
+}
+/** "Read and sign" on a video or phone visit. */
+export async function signVisitConsent(view: View, id: string) {
+  noPreview(view);
+  const { row } = await appointmentFor(view, id); const type = consentFor(row.location_type);
+  if (!type) throw neutral();
+  return openRequest(view, await startVisitConsent(view, type, view.lang === 'es' ? 'spanish' : 'english'));
 }
 
 /** Opens the signing screen for the signed-in signer. The signing module still runs every one of its own checks. */

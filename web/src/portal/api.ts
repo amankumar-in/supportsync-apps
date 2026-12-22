@@ -7,6 +7,11 @@ export class PortalError extends Error {
   constructor(status: number, code: string, message: string) { super(message); this.status = status; this.code = code; }
 }
 
+/** The language the screen is set to. Every request says so, and the server answers in it. */
+let screenLanguage: 'en' | 'es' = 'en';
+export const setScreenLanguage = (lang: 'en' | 'es') => { screenLanguage = lang; };
+const standing = () => ({ 'x-language': screenLanguage, ...(actingMember ? { 'x-portal-member': actingMember } : {}) });
+
 let actingMember: string | null = sessionStorage.getItem('ss-portal-member');
 export const acting = { get: () => actingMember, set: (id: string | null) => { actingMember = id; if (id) sessionStorage.setItem('ss-portal-member', id); else sessionStorage.removeItem('ss-portal-member'); } };
 
@@ -15,7 +20,7 @@ export async function papi<T>(path: string, init: { method?: string; json?: unkn
   try {
     response = await fetch(`${API_URL}${path}`, {
       credentials: 'include', method: init.method ?? (init.json !== undefined || init.form ? 'POST' : 'GET'),
-      headers: { ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...(actingMember ? { 'x-portal-member': actingMember } : {}) },
+      headers: { ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...standing() },
       body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
     });
   } catch { throw new PortalError(0, 'offline', ''); }
@@ -25,7 +30,7 @@ export async function papi<T>(path: string, init: { method?: string; json?: unkn
 }
 
 export async function portalDownload(path: string): Promise<void> {
-  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', headers: actingMember ? { 'x-portal-member': actingMember } : {} });
+  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', headers: standing() });
   if (!response.ok) { const body = await response.json().catch(() => null); throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   const header = response.headers.get('content-disposition') ?? '';
   const name = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1];
@@ -41,16 +46,20 @@ export interface Me {
   agency?: { name: string; phone: string | null; color: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
   quick_exit_url?: string; response_time_text?: string; is_adult?: boolean | null; billing?: boolean;
 }
-export interface Todo { id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'review'; title: string; detail: string | null; question: string | null; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; at: string | null } | null }
+export interface Todo { id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; at: string | null } | null }
 export interface ToSign { id: string; source: 'sign'; title: string; due_on: string | null; needs_staff: boolean }
 export interface FormItem { id: string; source: 'form'; title: string; due_on: string | null; can_open: boolean }
-export interface Appointment { id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null; how: string | null; where: string | null; video_link: string | null; video_here?: boolean; can_check_in?: boolean; arrived?: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean; can_confirm: boolean; can_ask: boolean }
+export interface Appointment { id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null; how: string | null; where: string | null; video_link: string | null; video_here?: boolean; can_check_in?: boolean; arrived?: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; sign_first: 'telehealth_video' | 'telehealth_audio' | null; past: boolean; can_confirm: boolean; can_ask: boolean }
 export interface Home { todos: Todo[]; waiting: Todo[]; toSign: ToSign[]; forms: FormItem[]; nextAppointment: Appointment | null; appointmentsAvailable: boolean; unread: number; newResults: number }
 export interface Message { id: string; from_team: boolean; name: string; role: string | null; body: string; at: string; unread: boolean }
 export interface Doc { id: string; name: string; signed: boolean; date: string; size: number; is_new: boolean; only_you: boolean }
 export interface CarePlan { available: boolean; shared: boolean; summary?: string | null; in_your_words?: string | null; strengths?: string | null; review_due?: string | null; goals?: Array<{ id: string; goal: string; in_your_words: string | null; status: string | null; target_date: string | null; progress: number | null; actions: Array<{ what: string; who: string | null; how_often: string | null; due: string | null; status: string | null }> }> }
 export interface CareTeam { office: { name: string; phone: string | null } | null; people: Array<{ name: string; role: string | null; phone: string | null; lead: boolean }> }
-export interface Prefs { calls_voicemail: boolean; texts: boolean; email: boolean; mail: boolean; quiet_start: string | null; quiet_end: string | null; app_language: 'en' | 'es'; phone_on_file: string | null; email_on_file: string | null }
+export interface Choice { value: string; label: string }
+export interface MyConsent { id: string; type: string; name: string; status: string; signed_on: string | null; ends_on: string | null; ended_on: string | null; signed_by: string | null; answers: Array<{ question: string; answer: string }>; recipient: string | null; copy_id: string | null; can_stop: 'now' | 'sign' | null; revocation_waiting: boolean; translated: boolean }
+export interface MyConsents { consents: MyConsent[]; electronic: { on: boolean; since: string | null; terms: { title: string; body: string } | null } }
+export interface Profile { name: string; date_of_birth: string | null; preferred_name: string | null; pronouns: string | null; phone: string | null; email: string | null; street: string | null; unit: string | null; city: string | null; state: string | null; zip: string | null; mailing_street: string | null; mailing_unit: string | null; mailing_city: string | null; mailing_state: string | null; mailing_zip: string | null; emergency: { first_name: string; last_name: string; relationship: string | null; phone: string | null } | null; choices: { pronouns: Choice[]; relationships: Choice[] } }
+export interface Prefs { calls_voicemail: boolean; texts: boolean; email: boolean; mail: boolean; quiet_start: string | null; quiet_end: string | null; app_language: 'en' | 'es'; spoken_language: string; languages: Choice[]; phone_on_file: string | null; email_on_file: string | null }
 export interface Helper { id: string; name: string; relationship: string | null; can_see_words: string[]; ends_on: string | null }
 export interface RecordsRequest { id: string; number: string; kind: string; stage: string; requested_on: string; due_on: string | null; done_on: string | null; in_documents: boolean; some_withheld: boolean; second_review: 'can_ask' | 'asked' | 'decided' | null }
 export interface Grievance { id: string; number: string; appeal: boolean; filed_on: string; words: string; stage: string; answered_on: string | null; answer: string | null; can_appeal: boolean }

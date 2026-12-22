@@ -16,3 +16,7 @@ export function bookingLanguages(values: unknown): BookingLanguage[] {
   const set = new Set(list.map(bookingLanguage).filter((l): l is BookingLanguage => l !== null));
   return (['en', 'es'] as const).filter((l) => set.has(l));
 }
+
+/** What staff wrote in Spanish on a booking page. Anything left empty is shown in English. */
+export interface BookingWords { title?: string; description?: string; privacy_note?: string; confirmation_message?: string; contact_message?: string; follow_up_message?: string; no_show_message?: string; questions?: Record<string, string>; options?: Record<string, Record<string, string>>; types?: Record<string, string>; type_descriptions?: Record<string, string> }
+export const bookingWords = (translations: unknown, language: BookingLanguage | null): BookingWords => (language === 'es' ? (translations as { es?: BookingWords } | null)?.es ?? {} : {});

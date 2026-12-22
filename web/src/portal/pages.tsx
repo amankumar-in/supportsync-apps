@@ -1,7 +1,7 @@
 // The member app's screens: home (things to do first), messages, appointments, documents, care plan, and settings.
 import { CalendarOutlined, CheckCircleFilled, DownloadOutlined, ExperimentOutlined, FileTextOutlined, MessageOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Input, Progress, Radio, Skeleton, Switch, Tag } from 'antd';
+import { App, Button, Checkbox, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Card } from './parts';
@@ -9,6 +9,7 @@ import { GrievanceCard, RecordsCard } from './rights';
 import { say } from './say';
 import { papi, portalDownload, type Appointment, type CarePlan, type CareTeam, type Doc, type FormItem, type Helper, type Home, type Me, type Message, type Prefs, type Todo, type ToSign } from './api';
 import { clockTime, longDate, usePortal } from './context';
+import { LANGUAGE_NAMES } from './strings';
 
 
 export function Loading() { return <Card><Skeleton active paragraph={{ rows: 3 }} title={false} /></Card>; }
@@ -31,7 +32,7 @@ function TodoCard({ todo, onDone }: { todo: Todo; onDone: () => void }) {
   const respond = (body: Record<string, unknown>) => run(() => papi(`/api/portal/todos/${todo.id}/respond`, { json: body }));
   return (
     <Card tone="do" title={todo.title}>
-      {todo.only_you && <Tag variant="filled">{t.onlyYou}</Tag>}
+      {(todo.only_you || todo.not_translated) && <span>{todo.only_you && <Tag variant="filled">{t.onlyYou}</Tag>}{todo.not_translated && <Tag variant="filled">{t.inEnglish}</Tag>}</span>}
       {todo.due_on && <p className="pt-quiet">{t.due(longDate(todo.due_on, lang))}</p>}
       {todo.status === 'returned' && todo.return_reason && <p className="pt-returned"><strong>{t.sentBack}</strong> {todo.return_reason}</p>}
       {todo.detail && <p className="pt-detail">{todo.detail}</p>}
@@ -62,7 +63,7 @@ function TodoCard({ todo, onDone }: { todo: Todo; onDone: () => void }) {
           <Button type="primary" size="large" loading={busy} disabled={!picked} onClick={() => { const form = new FormData(); form.append('file', picked!, picked!.name); void run(() => papi(`/api/portal/todos/${todo.id}/upload`, { form })); }}>{t.sendFile}</Button>
         </>
       )}
-      <Button type="link" className="pt-link" disabled={busy} onClick={() => void run(() => papi(`/api/portal/todos/${todo.id}/call-me`, { json: {} }), t.callAsked)}>{t.callMe}</Button>
+      <Button type="link" className="pt-link" disabled={busy} onClick={() => void run(() => papi(`/api/portal/todos/${todo.id}/call-me`, { json: {} }), t.callAsked)}>{todo.not_translated ? t.callMyLanguage : t.callMe}</Button>
     </Card>
   );
 }
@@ -75,7 +76,7 @@ function SignCard({ item }: { item: ToSign }) {
   return (
     <Card tone="do" title={item.title}>
       {item.due_on && <p className="pt-quiet">{t.due(longDate(item.due_on, lang))}</p>}
-      {item.needs_staff ? <p className="pt-quiet">{t.needsStaff}</p> : <Button type="primary" size="large" loading={busy} onClick={() => { setBusy(true); papi<{ path: string }>(`/api/portal/sign/${item.id}/open`, { json: {} }).then((r) => navigate(r.path)).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); }}>{t.signThis}</Button>}
+      {item.needs_staff ? <p className="pt-quiet">{t.needsStaff}</p> : <Button type="primary" size="large" loading={busy} onClick={() => { setBusy(true); papi<{ path: string }>(`/api/portal/sign/${item.id}/open`, { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); }}>{t.signThis}</Button>}
     </Card>
   );
 }
@@ -92,6 +93,13 @@ function FormCard({ item, onDone }: { item: FormItem; onDone: () => void }) {
   );
 }
 
+/** The consent a video or phone visit needs, signed from here before the visit. */
+function VisitConsent({ a, back }: { a: Appointment; back: string }) {
+  const { t, lang } = usePortal(); const { message } = App.useApp(); const navigate = useNavigate(); const [busy, setBusy] = useState(false);
+  const open = () => { setBusy(true); papi<{ path: string }>(`/api/portal/appointments/${encodeURIComponent(a.id)}/consent`, { json: {} }).then((r) => navigate(r.path, { state: { lang, back } })).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
+  return <Button type="primary" size="large" loading={busy} onClick={open}>{t.signThis}</Button>;
+}
+
 /** How the visit happens, in words. */
 const howText = (how: string | null, t: ReturnType<typeof usePortal>['t']) => (how === 'telehealth' || how === 'video' ? t.howVideo : how === 'phone' ? t.howPhone : how === 'member_home' ? t.howHome : how === 'community' ? t.howCommunity : how === 'site' ? t.howSite : null);
 
@@ -106,19 +114,21 @@ function VisitLines({ a }: { a: Appointment }) {
 }
 
 export function HomePage({ me }: { me: Me }) {
-  const { t } = usePortal();
+  const { t, lang } = usePortal();
   const queries = useQueryClient();
   const home = useQuery({ queryKey: ['portal-home', me.acting?.member_id], queryFn: () => papi<Home>('/api/portal/home') });
   const refresh = () => void queries.invalidateQueries({ queryKey: ['portal-home'] });
   if (home.isLoading) return <Loading />;
   if (home.error || !home.data) return <Trouble error={home.error} retry={() => void home.refetch()} />;
   const d = home.data;
-  const count = d.todos.length + d.toSign.length + d.forms.length;
+  const visit = d.nextAppointment?.sign_first ? d.nextAppointment : null;
+  const count = d.todos.length + d.toSign.length + d.forms.length + (visit ? 1 : 0);
   return (
     <>
       <h1 className="pt-hello">{t.hello((me.acting?.self ? me.acting.name : me.name).split(' ')[0] ?? '')}</h1>
       <h2 className="pt-section">{t.todo}</h2>
       {count === 0 && <Card><p className="pt-ok"><CheckCircleFilled /> {t.todoNone}</p></Card>}
+      {visit && <Card tone="do" title={visit.sign_first === 'telehealth_audio' ? t.signBeforePhone : t.signBeforeVideo}><p className="pt-quiet">{longDate(visit.start, lang, visit.time_zone)}, {clockTime(visit.start, lang, visit.time_zone)}</p><VisitConsent a={visit} back="/my" /></Card>}
       {d.toSign.map((item) => <SignCard key={item.id} item={item} />)}
       {d.todos.map((todo) => <TodoCard key={todo.id} todo={todo} onDone={refresh} />)}
       {d.forms.map((item) => <FormCard key={item.id} item={item} onDone={refresh} />)}
@@ -158,6 +168,7 @@ export function MessagesPage({ me }: { me: Me }) {
   return (
     <>
       <h1 className="pt-hello">{t.messages}</h1>
+      <p className="pt-emergency">{t.emergency} <a href="tel:911">911</a>. {t.crisis} <a href="tel:988">988</a>. {t.notWatched}</p>
       <Card>
         {q.data.messages.length === 0 ? <p className="pt-quiet">{t.noMessages}</p> : (
           <ol className="pt-thread" aria-live="polite">
@@ -172,7 +183,7 @@ export function MessagesPage({ me }: { me: Me }) {
         <div ref={end} />
         <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} placeholder={t.writeMessage} aria-label={t.writeMessage} />
         <Button type="primary" size="large" loading={busy} disabled={!text.trim()} onClick={() => void send()}>{t.send}</Button>
-        <p className="pt-quiet">{[q.data.response_time_text, t.messageHint].filter(Boolean).join(' ')}</p>
+        {q.data.response_time_text && <p className="pt-quiet">{q.data.response_time_text}</p>}
       </Card>
     </>
   );
@@ -181,17 +192,17 @@ export function MessagesPage({ me }: { me: Me }) {
 // ---------- Appointments ----------
 
 function VisitCard({ a, onDone }: { a: Appointment; onDone: () => void }) {
-  const { t } = usePortal();
+  const { t, lang } = usePortal();
   const { message } = App.useApp();
   const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   // The seat is taken here, signed in, and handed to the visit page on this device, so the member is not asked who they are again.
-  const joinVisit = async () => {
+  const joinVisit = async (askStaff = false) => {
     setBusy(true);
     try {
-      const seat = await papi<{ ticket: string; room: string }>(`/api/portal/appointments/${encodeURIComponent(a.id)}/visit`, { json: {} });
-      try { sessionStorage.setItem(`supportsync.visit.seat:${seat.room}`, seat.ticket); } catch { /* private mode: the visit page asks for a name instead */ }
+      const seat = await papi<{ ticket: string; room: string }>(`/api/portal/appointments/${encodeURIComponent(a.id)}/visit`, { json: { ask_staff: askStaff } });
+      try { sessionStorage.setItem('supportsync.visit.lang', lang); sessionStorage.setItem(`supportsync.visit.seat:${seat.room}`, seat.ticket); } catch { /* private mode: the visit page asks for a name instead */ }
       window.location.assign(`/visit/${seat.room}`);
     } catch (e) { void message.error(say(e, t)); setBusy(false); }
   };
@@ -202,12 +213,14 @@ function VisitCard({ a, onDone }: { a: Appointment; onDone: () => void }) {
       {a.waiting_for_approval && <Tag color="gold" variant="filled">{t.waitingApproval}</Tag>}
       {a.response === 'confirmed' && <p className="pt-ok"><CheckCircleFilled /> {t.confirmed}</p>}
       {a.video_link && !a.past && <a className="pt-link" href={a.video_link} target="_blank" rel="noreferrer"><VideoCameraOutlined /> {t.videoLink}</a>}
-      {a.video_here && !a.past && <Button type="primary" size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
+      {a.sign_first && <><p>{t.signFirst}</p><VisitConsent a={a} back="/my/appointments" /></>}
+      {a.video_here && a.sign_first && <Button size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit(true)}>{t.talkFirst}</Button>}
+      {a.video_here && !a.past && !a.sign_first && <Button type="primary" size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
       {a.arrived && <p className="pt-ok"><CheckCircleFilled /> {t.arrived}</p>}
       {a.can_check_in && !a.arrived && <Button type="primary" size="large" block loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/arrive`, { json: {} }), t.arrived)}>{t.imHere}</Button>}
       {!a.past && (
         <div className="pt-actions">
-          {a.can_confirm && a.response !== 'confirmed' && <Button type="primary" size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }), t.confirmed)}>{t.confirm}</Button>}
+          {a.can_confirm && a.response !== 'confirmed' && <Button type={a.sign_first || a.video_here ? 'default' : 'primary'} size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }), t.confirmed)}>{t.confirm}</Button>}
           {a.can_ask && <Button size="large" onClick={() => setAsking('change')}>{t.askChange}</Button>}
           {a.can_ask && <Button size="large" onClick={() => setAsking('cancel')}>{t.askCancel}</Button>}
           {a.can_ask && <Button size="large" icon={<PhoneOutlined />} onClick={() => setAsking('call')}>{t.askCall}</Button>}
@@ -271,7 +284,7 @@ function AskForVisit() {
 
 // ---------- Documents ----------
 
-export function DocumentsPage() {
+export function DocumentsPage({ self }: { self: boolean }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
   const q = useQuery({ queryKey: ['portal-documents'], queryFn: () => papi<{ available: boolean; documents: Doc[] }>('/api/portal/documents') });
@@ -280,6 +293,7 @@ export function DocumentsPage() {
   return (
     <>
       <h1 className="pt-hello">{t.documents}</h1>
+      {self && <Link to="/my/consents" className="pt-link">{t.consentsLink}</Link>}
       {!q.data.available ? <Card><p className="pt-quiet">{t.docsOff}</p></Card> : q.data.documents.length === 0 ? <Card><p className="pt-quiet">{t.docsNone}</p></Card> : (
         <Card>
           <ul className="pt-list">
@@ -341,6 +355,8 @@ export function CarePlanPage() {
 
 // ---------- Settings ----------
 
+const HALF_HOURS = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+
 export function SettingsPage({ me }: { me: Me }) {
   const { t, lang, setLang } = usePortal();
   const { message, modal } = App.useApp();
@@ -352,7 +368,8 @@ export function SettingsPage({ me }: { me: Me }) {
   return (
     <>
       <h1 className="pt-hello">{t.settings}</h1>
-      <Card title={t.language}>
+      {self && <Card title={t.profile}><Link to="/my/profile" className="pt-link">{t.profileEdit}</Link></Card>}
+      <Card title={t.readLanguage}>
         <Radio.Group value={lang} onChange={(e) => { setLang(e.target.value as 'en' | 'es'); if (self) void papi('/api/portal/prefs', { method: 'PUT', json: { app_language: e.target.value } }).catch(() => undefined); }} options={[{ value: 'en', label: t.english }, { value: 'es', label: t.spanish }]} className="pt-choices" />
       </Card>
       {self && (prefs.isLoading ? <Loading /> : p && (
@@ -362,6 +379,12 @@ export function SettingsPage({ me }: { me: Me }) {
               <li key={key}><span id={`pt-${key}`}>{label}</span><Switch aria-labelledby={`pt-${key}`} checked={p[key]} onChange={(checked) => void save({ [key]: checked })} /></li>
             ))}
           </ul>
+          <label className="pt-label" htmlFor="pt-spoken">{t.callLanguage}</label>
+          <Select id="pt-spoken" size="large" className="pt-select" value={p.spoken_language} showSearch={{ optionFilterProp: 'label' }} onChange={(spoken_language: string) => void save({ spoken_language })} options={p.languages.map((l) => ({ value: l.value, label: LANGUAGE_NAMES[l.value] ?? l.label }))} />
+          <span className="pt-label" id="pt-quiet-label">{t.quiet}</span>
+          <div className="pt-quiet-hours" role="group" aria-labelledby="pt-quiet-label">
+            {(['quiet_start', 'quiet_end'] as const).map((key, i) => <Select key={key} size="large" allowClear placeholder={t.quietNone} aria-label={`${t.quiet} ${i + 1}`} value={p[key] ?? undefined} onChange={(v?: string) => void save(v ? { [key]: v } : { quiet_start: null, quiet_end: null })} options={HALF_HOURS.map((h) => ({ value: h, label: clockTime(`2020-01-01T${h}:00`, lang) }))} />)}
+          </div>
           <p className="pt-quiet">{[p.phone_on_file ? `${t.phoneOnFile}: ${p.phone_on_file}` : null, p.email_on_file ? `${t.emailOnFile}: ${p.email_on_file}` : null].filter(Boolean).join(' · ')}</p>
         </Card>
       ))}
@@ -380,6 +403,7 @@ export function SettingsPage({ me }: { me: Me }) {
           <Button type="link" className="pt-link" onClick={() => void papi('/api/portal/helpers/ask', { json: {} }).then(() => message.success(t.askHelperDone)).catch((e: unknown) => void message.error(say(e, t)))}>{t.askHelper}</Button>
         </Card>
       )}
+      {self && <Card title={t.consents}><Link to="/my/consents" className="pt-link">{t.consentsLink}</Link></Card>}
       {me.acting?.scopes.includes('documents') && <RecordsCard />}
       {self && <GrievanceCard />}
       <Card>

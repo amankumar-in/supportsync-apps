@@ -1,0 +1,7 @@
+/* Month, day and year side by side. */
+.bd { display: flex; gap: 8px; }
+.bd label { display: grid; gap: 4px; font-size: 14px; min-width: 0; }
+.bd-month { flex: 2 1 0; }
+.bd-day { flex: 1 1 0; }
+.bd-year { flex: 1.3 1 0; }
+.bd .ant-select { width: 100%; }

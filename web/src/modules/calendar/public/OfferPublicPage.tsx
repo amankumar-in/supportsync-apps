@@ -4,40 +4,50 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Card, ConfigProvider, Result, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
 import { useParams } from 'react-router';
-import { api, ApiError } from '../../../lib/api';
+import { api as call, ApiError } from '../../../lib/api';
 import { buildTheme } from '../../../theme';
-import { browserZone, clock, dayOf, longDate, minuteOf, zoneCity } from '../time';
+import { longDay } from '../../../platform/slot-words';
+import { browserZone, clock, dayOf, minuteOf, zoneName } from '../time';
+import { LanguageSwitch } from './PublicFrame';
 import '../../../styles/calendar-public.css';
 
-interface Offer { agency: { name: string; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; start: string; end: string; time_zone: string; status: 'offered' | 'accepted' | 'filled' | 'expired' }
+interface Offer { language: 'en' | 'es'; agency: { name: string; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; start: string; end: string; time_zone: string; status: 'offered' | 'accepted' | 'filled' | 'expired' }
+
+const W = {
+  en: { gone: 'This offer is not available', goneSub: 'It may have expired. Please call the agency.', wrong: 'Something went wrong. Please try again.', yours: 'It’s yours', onWay: 'A confirmation is on its way.', filled: 'Someone else took this time', filledSub: 'You are still on the waiting list, and we will let you know about the next opening.', expired: 'This offer has expired', expiredSub: 'You are still on the waiting list.', title: 'An earlier time is open', firstGets: 'The first person to accept gets it.', take: 'Take this time' },
+  es: { gone: 'Esta oferta no está disponible', goneSub: 'Puede que haya vencido. Llame a la agencia.', wrong: 'Algo salió mal. Inténtelo de nuevo.', yours: 'La cita es suya', onWay: 'Le enviaremos una confirmación.', filled: 'Otra persona tomó este horario', filledSub: 'Usted sigue en la lista de espera. Le avisaremos cuando haya otro horario.', expired: 'Esta oferta venció', expiredSub: 'Usted sigue en la lista de espera.', title: 'Hay un horario más temprano', firstGets: 'Lo obtiene la primera persona que lo acepte.', take: 'Tomar este horario' },
+};
 
 export function OfferPublicPage() {
   const { token } = useParams();
-  const q = useQuery({ queryKey: ['public-offer', token], queryFn: () => api<Offer>(`/api/public/offer/${token}`), retry: false });
+  const [picked, setPicked] = useState<'en' | 'es' | null>(null);
+  const q = useQuery({ queryKey: ['public-offer', token], queryFn: () => call<Offer>(`/api/public/offer/${token}`), retry: false });
   const [data, setData] = useState<Offer | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const tz = browserZone();
   const o = data ?? q.data;
+  const lang = picked ?? o?.language ?? (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'); const t = W[lang];
   if (q.isPending) return <div className="calp-shell"><Card className="calp-card calp-narrow"><Skeleton active /></Card></div>;
-  if (q.error || !o) return <div className="calp-shell"><Result status="warning" title="This offer is not available" subTitle="It may have expired. Please call the agency." /></div>;
-  const when = `${longDate(dayOf(o.start, tz))}, ${clock(minuteOf(o.start, tz), '12h')} – ${clock(minuteOf(o.end, tz), '12h')}`;
-  const accept = async () => { setBusy(true); setProblem(null); try { setData(await api<Offer>(`/api/public/offer/${token}/accept`, { json: {} })); } catch (e) { setProblem(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.'); } finally { setBusy(false); } };
+  if (q.error || !o) return <div className="calp-shell"><Result status="warning" title={t.gone} subTitle={t.goneSub} /></div>;
+  const when = `${longDay(dayOf(o.start, tz), lang)}, ${clock(minuteOf(o.start, tz), '12h')} – ${clock(minuteOf(o.end, tz), '12h')}`;
+  const accept = async () => { setBusy(true); setProblem(null); try { setData(await call<Offer>(`/api/public/offer/${token}/accept`, { json: {}, headers: { 'x-language': lang } })); } catch (e) { setProblem(e instanceof ApiError ? e.message : t.wrong); } finally { setBusy(false); } };
   return (
     <ConfigProvider theme={buildTheme(o.agency.branding?.primaryColor ?? undefined, false, false)}>
-      <div className="calp-shell">
+      <div className="calp-shell" lang={lang}>
         <Card className="calp-card calp-narrow">
-          {o.status === 'accepted' ? <Result status="success" title="It's yours" subTitle={`${when} (${zoneCity(tz)} time). A confirmation is on its way.`} />
-            : o.status === 'filled' ? <Result status="info" title="Someone else took this time" subTitle="You are still on the waiting list, and we will let you know about the next opening." />
-            : o.status === 'expired' ? <Result status="warning" title="This offer has expired" subTitle="You are still on the waiting list." />
+          <div className="calp-lang"><LanguageSwitch lang={lang} setLang={setPicked} /></div>
+          {o.status === 'accepted' ? <Result status="success" title={t.yours} subTitle={`${when} (${zoneName(tz, lang)}). ${t.onWay}`} />
+            : o.status === 'filled' ? <Result status="info" title={t.filled} subTitle={t.filledSub} />
+            : o.status === 'expired' ? <Result status="warning" title={t.expired} subTitle={t.expiredSub} />
             : (
               <>
                 <Typography.Text type="secondary">{o.agency.name}</Typography.Text>
-                <Typography.Title level={3} className="calp-title">An earlier time is open</Typography.Title>
+                <Typography.Title level={3} className="calp-title">{t.title}</Typography.Title>
                 <Typography.Paragraph className="calp-when"><CalendarOutlined /> {when}</Typography.Paragraph>
-                <Typography.Text type="secondary">{zoneCity(tz)} time. The first person to accept gets it.</Typography.Text>
+                <Typography.Text type="secondary">{zoneName(tz, lang)}. {t.firstGets}</Typography.Text>
                 {problem && <Alert type="error" showIcon title={problem} className="ss-gap-top" />}
-                <Button type="primary" size="large" block className="ss-gap-top" loading={busy} onClick={() => void accept()}>Take this time</Button>
+                <Button type="primary" size="large" block className="ss-gap-top" loading={busy} onClick={() => void accept()}>{t.take}</Button>
               </>
             )}
         </Card>

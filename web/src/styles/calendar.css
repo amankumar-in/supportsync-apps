@@ -581,3 +581,10 @@
 .calf-reminder-unit { width: 110px; }
 
 .calf-staff.ant-select { width: 260px; }
+
+/* A booking page's Spanish beside its English. */
+.calf-spanish { margin-top: 16px; }
+.calf-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.calf-pair p { margin: 2px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+.calf-pair .ant-tag { margin-top: 6px; }
+@media (max-width: 600px) { .calf-pair { grid-template-columns: minmax(0, 1fr); gap: 8px; } }

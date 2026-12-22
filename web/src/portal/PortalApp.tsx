@@ -5,16 +5,20 @@
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { CalendarOutlined, DollarOutlined, FileTextOutlined, HeartOutlined, HomeOutlined, IdcardOutlined, LogoutOutlined, MedicineBoxOutlined, MessageOutlined, SettingOutlined } from '@ant-design/icons';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Result, Select, Skeleton } from 'antd';
+import { Alert, Button, ConfigProvider, Result, Select, Skeleton } from 'antd';
+import enUS from 'antd/locale/en_US';
+import esES from 'antd/locale/es_ES';
 import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useNavigate } from 'react-router';
 import { formatPhone } from '../lib/format';
 import '../styles/portal.css';
-import { acting, papi, PortalError, type Me } from './api';
+import { acting, papi, PortalError, setScreenLanguage, type Me } from './api';
+import { ConsentsPage } from './consents';
 import { PortalContext, usePortal } from './context';
 import { InsurancePage } from './insurance';
 import { HealthPage } from './health';
 import { AppointmentsPage, BillsPage, CarePlanPage, DocumentsPage, HomePage, MessagesPage, SettingsPage } from './pages';
+import { ProfilePage } from './profile';
 import { SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
@@ -86,7 +90,9 @@ function SignedIn() {
         <Route index element={<HomePage me={data} />} />
         <Route path="messages" element={<MessagesPage me={data} />} />
         <Route path="appointments" element={<AppointmentsPage />} />
-        <Route path="documents" element={<DocumentsPage />} />
+        <Route path="documents" element={<DocumentsPage self={Boolean(data.acting?.self)} />} />
+        {data.acting?.self && <Route path="consents" element={<ConsentsPage />} />}
+        {data.acting?.self && <Route path="profile" element={<ProfilePage />} />}
         <Route path="care-plan" element={<CarePlanPage />} />
         <Route path="health" element={<HealthPage />} />
         <Route path="insurance" element={<InsurancePage />} />
@@ -99,12 +105,17 @@ function SignedIn() {
 }
 
 export function PortalApp() {
-  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem('ss-portal-lang') === 'es' || (!localStorage.getItem('ss-portal-lang') && navigator.language.toLowerCase().startsWith('es')) ? 'es' : 'en'));
-  const value = useMemo(() => ({ lang, t: STRINGS[lang], setLang: (next: Lang) => { localStorage.setItem('ss-portal-lang', next); setLangState(next); } }), [lang]);
+  const [lang, setLangState] = useState<Lang>(() => {
+    const first: Lang = (localStorage.getItem('ss-portal-lang') === 'es' || (!localStorage.getItem('ss-portal-lang') && navigator.language.toLowerCase().startsWith('es'))) ? 'es' : 'en';
+    setScreenLanguage(first);
+    return first;
+  });
+  const value = useMemo(() => ({ lang, t: STRINGS[lang], setLang: (next: Lang) => { localStorage.setItem('ss-portal-lang', next); setScreenLanguage(next); setLangState(next); void client.invalidateQueries(); } }), [lang]);
   useEffect(() => { document.documentElement.lang = lang; return () => { document.documentElement.lang = 'en'; }; }, [lang]);
   return (
     <QueryClientProvider client={client}>
       <PortalContext.Provider value={value}>
+        <ConfigProvider locale={lang === 'es' ? esES : enUS}>
         <Routes>
           <Route path="start/:token" element={<StartPage />} />
           <Route path="sign-in" element={<SignInPage />} />
@@ -112,6 +123,7 @@ export function PortalApp() {
           <Route path="sign/:token" element={<PublicSignPage />} />
           <Route path="*" element={<SignedIn />} />
         </Routes>
+        </ConfigProvider>
       </PortalContext.Provider>
     </QueryClientProvider>
   );

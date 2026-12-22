@@ -1,6 +1,7 @@
 // Communications: conversations (the shared inbox), team queues, message templates and broadcasts.
 // The messages themselves, staff chat and the delivery queue live in tables owned by
 // modules/messaging (they are not edited as ordinary records).
+import { now } from '../lib/clock.js';
 import { badRequest } from '../lib/errors.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
 import { area, bool, datetime, json, num, pick, ref, tags, text, user } from './helpers.js';
@@ -13,7 +14,8 @@ list('message_channel', 'Message channel', [c('secure', 'Secure message', 'green
 list('message_purpose', 'Message purpose', [
   c('operational', 'Operational notice', 'blue'), c('action_prompt', 'Action prompt', 'cyan'), c('secure_prompt', 'Secure message prompt', 'green'), c('sensitive', 'Sensitive', 'red'),
 ], true);
-list('template_channel', 'Template channel', [c('any', 'Any channel'), c('secure', 'Secure message'), c('sms', 'Text message'), c('email', 'Email')], true);
+list('template_channel', 'Template channel', [c('any', 'Any channel'), c('secure', 'Secure message'), c('sms', 'Text message'), c('email', 'Email'), c('todo', 'Member to-do')], true);
+list('todo_kind', 'To-do type', [c('answer', 'Question'), c('upload', 'Upload'), c('confirm', 'Confirmation'), c('review', 'Information to read')], true);
 list('template_scope', 'Visibility', [c('team', 'Everyone at the agency'), c('personal', 'Private')], true);
 list('queue_assignment', 'Assignment method', [c('manual', 'Manual'), c('round_robin', 'Round robin'), c('least_busy', 'Least busy')], true);
 list('broadcast_status', 'Broadcast status', [c('draft', 'Draft', 'default'), c('scheduled', 'Scheduled', 'gold'), c('sending', 'Sending', 'blue'), c('sent', 'Sent', 'green', true), c('cancelled', 'Cancelled', 'default', true)], true);
@@ -73,12 +75,12 @@ defineObject({
     pick('purpose', 'Purpose', 'message_purpose', { default: 'operational', required: true }),
     pick('language', 'Language', 'language', { default: 'english', required: true }), ref('variant_of_id', 'Language variant of', 'message_template'),
     pick('folder', 'Folder', 'template_folder'), pick('scope', 'Visibility', 'template_scope', { default: 'team' }),
-    text('subject', 'Email subject', { maxLength: 200 }), area('body', 'Message', { required: true, searchable: true }),
+    pick('todo_kind', 'To-do type', 'todo_kind', { help: 'For member to-dos.' }), text('subject', 'Subject or title', { maxLength: 200 }), area('body', 'Message', { required: true, searchable: true }),
     text('shortcut', 'Shortcut', { maxLength: 30 }),
     bool('approved', 'Approved for external sending', { default: false, readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }),
     bool('active', 'Active', { default: true }), num('use_count', 'Use count', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'channel', 'purpose', 'language', 'variant_of_id', 'folder', 'scope', 'shortcut', 'subject', 'body', 'approved', 'active'] }],
+  sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'channel', 'purpose', 'language', 'variant_of_id', 'folder', 'scope', 'shortcut', 'todo_kind', 'subject', 'body', 'approved', 'active'] }],
   listColumns: ['name', 'channel', 'purpose', 'language', 'folder', 'approved', 'active'],
   hooks: {
     beforeSave: (_ctx, next, existing) => {
@@ -91,6 +93,17 @@ defineObject({
       if (['secure_prompt', 'sensitive'].includes(String(next.purpose ?? existing?.purpose)) && /\{\{\s*(member|record)\.(?!first_name|preferred_name)/.test(body)) {
         throw badRequest('This kind of template cannot include details about the person. Use only their first name, your agency name and the link.');
       }
+      if ((next.channel ?? existing?.channel) === 'todo') {
+        const title = String(next.subject ?? existing?.subject ?? '').trim();
+        if (!title) throw badRequest('Title is required for a member to-do.');
+        if (!(next.todo_kind ?? existing?.todo_kind)) throw badRequest('To-do type is required for a member to-do.');
+        if (/\{\{/.test(title + body)) throw badRequest('A member to-do cannot use merge fields.');
+      }
+    },
+    afterSave: async (ctx, saved, existing) => {
+      // A translation is approved against the original's words. New words in the original need a new translation check.
+      if (!existing || saved.variant_of_id || (saved.body === existing.body && (saved.subject ?? null) === (existing.subject ?? null))) return;
+      await ctx.query(`update o_message_template set approved = false, approved_by = null, updated_at = $3 where agency_id = $1 and variant_of_id = $2 and approved = true and deleted_at is null`, [ctx.agencyId, saved.id, now()]);
     },
   },
 });
