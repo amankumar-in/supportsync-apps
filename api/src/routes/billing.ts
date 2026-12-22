@@ -62,6 +62,12 @@ export async function billingRoutes(app: FastifyInstance) {
     return { fixes: rows };
   });
 
+  /** The codes to offer when someone records a service: for Community Supports, only the contracted service's rows. */
+  app.get('/api/billing/code-options', async (request) => {
+    const q = z.object({ program_id: z.string().uuid().optional(), episode_id: z.string().uuid().optional(), payer_id: z.string().uuid().optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(request.query);
+    return lines.codeOptions(await requireMember(request), { programId: q.program_id, episodeId: q.episode_id, payerId: q.payer_id, date: q.date });
+  });
+
   // ----- National code tables, kept by edition -----
   app.get('/api/billing/code-sets', async (request) => listCodeSets(await requireMember(request)));
   app.get<{ Params: { set: string } }>('/api/billing/code-sets/:set/codes', async (request) => {

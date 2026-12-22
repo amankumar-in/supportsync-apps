@@ -8,7 +8,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { agencyPicklists, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { checkLine, codeStatus, selectCode, selectRate, timesOverlap, overridableCodes, type CodeRow, type LineFacts, type RateFacts } from './checks.js';
+import { checkLine, codeStatus, csOptionsClash, csServiceOf, selectCode, selectRate, timesOverlap, overridableCodes, type CodeRow, type LineFacts, type RateFacts } from './checks.js';
 import { filingStatus, filingTerms } from './deadlines.js';
 import { DHCS_CODE_SOURCE, dhcsServiceCodes } from './reference.js';
 import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, staffFacts, today, update, type Row } from './store.js';
@@ -34,6 +34,7 @@ export async function loadCodes(ctx: Ctx): Promise<CodeRow[]> {
   return list.map((r) => ({
     code: r.code, modifiers: [r.modifier_1, r.modifier_2].filter(Boolean), staff_classification: r.staff_classification ?? null, telehealth: Boolean(r.telehealth), outreach: Boolean(r.outreach),
     auto_select: Boolean(r.auto_select), unit_rule: r.unit_rule ?? null, program_type: r.program_type ?? null, active: r.status !== 'inactive',
+    name: r.name ?? null, unit_basis: r.unit_basis ?? null, amount_required: Boolean(r.amount_required), standard: Boolean(r.standard), variation_payer_id: r.variation_payer_id ?? null, variation_confirmed: Boolean(r.variation_payer_id && String(r.variation_confirmation ?? '').trim()),
   }));
 }
 
@@ -199,6 +200,30 @@ export async function repriceLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   }, `Priced again: ${units} ${units === 1 ? 'unit' : 'units'} at the contract rate`);
 }
 
+/**
+ * The codes to offer for a service in a program (BILL-068). For Community Supports only the rows of the contracted
+ * service: the program's own service, and only the options a contract in force on the date has a rate for.
+ */
+export async function codeOptions(ctx: Ctx, input: { programId?: string | null; episodeId?: string | null; payerId?: string | null; date: string }) {
+  const episode = input.episodeId ? await find(ctx, 'episode', input.episodeId) : null;
+  const program = await find(ctx, 'program', input.programId ?? (episode?.program_id as string) ?? null);
+  const codes = (await loadCodes(ctx)).filter((c) => c.active);
+  const show = (c: CodeRow) => ({ code: c.code, modifiers: c.modifiers, name: c.name ?? '', unit: c.unit_basis ?? '', amount_required: Boolean(c.amount_required) });
+  if (!program) return { program_type: null, restricted: false, options: codes.map(show), note: null };
+  const ofType = codes.filter((c) => !c.program_type || c.program_type === program.type);
+  if (program.type !== 'cs') return { program_type: String(program.type), restricted: false, options: ofType.map(show), note: null };
+  const service = csServiceOf(String(program.name));
+  const forService = ofType.filter((c) => c.program_type === 'cs' && (csServiceOf(c.name) === service || c.outreach));
+  const contracts = (await rows(ctx, 'payer_contract', `t.status = 'active' and t.effective_from <= $2 and (t.effective_to is null or t.effective_to >= $2) and (t.program_id = $3 or t.program_id is null) and ($4::uuid is null or t.payer_id = $4)`, [input.date, program.id, input.payerId ?? null]));
+  const rates = (await Promise.all(contracts.map((c) => contractRates(ctx, String(c.id))))).flat().filter((r) => r.effective_from <= input.date && (!r.effective_to || r.effective_to >= input.date));
+  const contracted = forService.filter((c) => rates.some((r) => r.service_code === c.code && sameModifiers(r.modifiers, c.modifiers)));
+  const note = !forService.some((c) => !c.outreach) ? `DHCS has published no procedure code for ${program.name}. The contact is still recorded; billing holds it until a code is published or the plan confirms one in writing.`
+    : !contracted.length ? `No code for ${program.name} has a rate on a contract in force on this date. Leave the code empty; billing adds the rate under Payer contracts and rates.` : null;
+  return { program_type: 'cs', restricted: true, options: contracted.map(show), note };
+}
+
+const sameModifiers = (a: string[], b: string[]) => a.length === b.length && a.every((m) => b.includes(m));
+
 export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> {
   let line = await get(ctx, 'service_line', lineId);
   if (!OPEN.includes(String(line.status)) || line.claim_id) return line;
@@ -285,7 +310,24 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
 
   const filing = filingStatus(date, filingTerms(contract, payer), today(ctx), settings.filingWarnDays);
   const diagnoses = [line.diagnosis_1, line.diagnosis_2, line.diagnosis_3, line.diagnosis_4].filter(Boolean) as string[];
+  // Community Supports: the DHCS table's own rules for these services.
+  const program = await find(ctx, 'program', line.program_id);
+  let cs: LineFacts['cs'] = null;
+  if (program?.type === 'cs') {
+    const service = csServiceOf(String(program.name));
+    const listed = codes.some((c) => c.active && c.program_type === 'cs' && csServiceOf(c.name) === service);
+    const rowOf = (o: Row) => codes.find((c) => c.code === o.service_code && sameModifiers(c.modifiers, modifiersOf(o))) ?? null;
+    const isStandard = Boolean(codeRow?.standard) || dhcsServiceCodes.some((d) => d.code === line.service_code && sameModifiers([d.modifier_1, d.modifier_2].filter(Boolean) as string[], modifiers));
+    cs = {
+      noPublishedCode: !line.service_code && Boolean(service) && !listed, service: String(program.name),
+      amountRequired: Boolean(codeRow?.amount_required), amountEntered: manualPrice && n(line.charge) > 0,
+      otherOption: codeRow ? sameDay.filter((o) => { const other = rowOf(o); return Boolean(other && csOptionsClash(codeRow, other)) && (Boolean(o.claim_id) || new Date(o.created_at) < new Date(line.created_at as string) || (String(o.created_at) === String(line.created_at) && String(o.number) < String(line.number))); }).map((o) => String(o.number)) : [],
+      telehealthModifier: modifiers.some((m) => ['GQ', 'GT', '95', '93'].includes(m)) && !codeRow?.outreach,
+      variation: !line.service_code || isStandard ? 'none' : codeRow?.variation_confirmed ? (codeRow.variation_payer_id === line.payer_id ? 'none' : 'other_payer') : 'unconfirmed',
+    };
+  }
   const facts: LineFacts = {
+    cs,
     placeOfService: (line.place_of_service as string) ?? null,
     line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) ?? null, modifiers, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
       start_time: (line.start_time as string) ?? null, end_time: (line.end_time as string) ?? null, overrides, is_outreach: Boolean(line.is_outreach), has_note: Boolean(line.note_id) },

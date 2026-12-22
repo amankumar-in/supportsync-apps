@@ -1091,6 +1091,69 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(ready.missing.map((m) => m.item)).not.toContain('Route');
   });
 
+  it('Community Supports: only the contracted service’s codes are offered, spent amounts are required, one unit option a day, no code for Transitional Rent, and a plan’s variation needs its confirmation', async () => {
+    const mk = async (name: string) => make('program', { name, code: `CS${serial++}${Date.now() % 10000}`, type: 'cs', status: 'active' });
+    const tenancy = await mk('Housing Tenancy and Sustaining Services');
+    const deposits = await mk('Housing Deposits');
+    const rent = await mk('Transitional Rent');
+    const csContract = async (programId: string, rates: Array<[string, string, string, number]>) => {
+      const c = await make('payer_contract', { name: `ZZTEST CS contract ${serial++}`, payer_id: payer.id, program_id: programId, billing_provider_id: provider.id, effective_from: '2026-01-01', unit_rule: 'per_15_any', auth_required: false, claim_form: '837p', terms_confirmed: true, filing_rule: 'months_after_service_month', filing_months: 6, claim_grouping: 'member_month', status: 'active' });
+      for (const [code, m1, basis, amount] of rates) await make('rate', { contract_id: c.id, service_code: code, modifier_1: m1, payment_basis: basis, amount, effective_from: '2026-01-01', contract_clause: 'Fictional rate for tests' });
+      return c;
+    };
+    await csContract(tenancy.id, [['T2040', 'U6', 'per_unit', 20], ['T2050', 'U6', 'per_diem', 90]]);
+    await csContract(deposits.id, [['H0044', 'U2', 'per_unit', 1]]);
+    await csContract(rent.id, []);
+    // Offered: only the tenancy rows the contract has a rate for (T2041 and T2051 are in the table but not contracted), plus nothing from other services.
+    const offered = await lines.codeOptions(ctx, { programId: tenancy.id, date: '2026-11-05' });
+    expect(offered.restricted).toBe(true);
+    expect(offered.options.map((o) => o.code).sort()).toEqual(['T2040', 'T2050']);
+    expect((await lines.codeOptions(ctx, { programId: rent.id, date: '2026-11-05' })).note).toMatch(/no procedure code for Transitional Rent/);
+    expect((await lines.codeOptions(ctx, { programId: program.id, date: '2026-11-05' })).restricted).toBe(false);
+
+    const note = (memberId: string, programId: string, over: Record<string, unknown>) => signedNote(memberId, { program_id: programId, service_date: '2026-11-05', ...over });
+    const m = await member({ auth: false });
+    // The 15-minute option, then the per-day option of the same service on the same day: the second is refused.
+    const first = (await note(m.member.id, tenancy.id, { service_code: 'T2040', modifiers: 'U6', start_time: '09:00', end_time: '09:30', duration_minutes: 30 })).line!;
+    expect(findings(first)).not.toContain('cs_both_options');
+    const second = (await note(m.member.id, tenancy.id, { service_code: 'T2050', modifiers: 'U6', start_time: '13:00', end_time: '14:00', duration_minutes: 60 })).line!;
+    expect(findings(second)).toContain('cs_both_options');
+    expect(second.status).toBe('held');
+    expect(findings(await lines.recheckLine(ctx, first.id))).not.toContain('cs_both_options');
+    // A telehealth modifier on a Community Supports service is a warning, not a stop.
+    const tele = await claims.correctLine(ctx, first.id, { modifier_2: 'GQ' }, 'ZZTEST: trying a telehealth modifier');
+    expect(((tele.check_results as any).findings as any[]).find((f) => f.code === 'cs_telehealth_modifier')).toMatchObject({ level: 'warning' });
+
+    // Housing deposits are billed for what was spent: no amount, no charge.
+    const m2 = await member({ auth: false });
+    const deposit = (await note(m2.member.id, deposits.id, { service_code: 'H0044', modifiers: 'U2' })).line!;
+    expect(findings(deposit)).toContain('amount_missing');
+    const withAmount = await claims.correctLine(ctx, deposit.id, { charge: 1850 }, 'ZZTEST: deposit paid to the landlord, receipt on file');
+    expect(findings(withAmount)).not.toContain('amount_missing');
+    expect(n2(withAmount.charge)).toBe(1850);
+
+    // Transitional Rent: no published code, so the charge is kept and held with that reason.
+    const m3 = await member({ auth: false });
+    const rentLine = (await note(m3.member.id, rent.id, {})).line!;
+    expect(rentLine).toMatchObject({ status: 'held', service_code: null, hold_reason: 'no_published_code' });
+
+    // A plan's own variation: held until the plan and its written confirmation are recorded, and then only for that plan.
+    await make('rate', { contract_id: (await sql(`select id from o_payer_contract where program_id = $1`, [deposits.id]))[0]!.id, service_code: 'H0044', modifier_1: 'U9', payment_basis: 'per_unit', amount: 1, effective_from: '2026-01-01', contract_clause: 'Fictional rate for tests' });
+    const variation = await make('service_code', { code: 'H0044', modifier_1: 'U9', name: 'Housing Deposits', program_type: 'cs', unit_basis: 'per month', amount_required: true, status: 'active' });
+    const m4 = await member({ auth: false });
+    const varied = (await note(m4.member.id, deposits.id, { service_code: 'H0044', modifiers: 'U9' })).line!;
+    expect(findings(varied)).toContain('plan_variation_unconfirmed');
+    await engine.updateRecord(ctx, 'service_code', variation.id, { variation_payer_id: payer.id, variation_confirmation: 'ZZTEST plan letter, Documents DOC-1', variation_confirmed_on: '2026-10-01' });
+    expect(findings(await lines.recheckLine(ctx, varied.id))).not.toContain('plan_variation_unconfirmed');
+    await engine.updateRecord(ctx, 'service_code', variation.id, { variation_payer_id: payer2.id });
+    expect(findings(await lines.recheckLine(ctx, varied.id))).toContain('plan_variation_other_payer');
+
+    // A referral to a Community Supports provider is a referral, not a service: it makes no charge.
+    const before = (await sql(`select count(*)::int as n from o_service_line where member_id = $1`, [m4.member.id]))[0]!.n;
+    await make('referral_out', { member_id: m4.member.id, service: 'medically_tailored_meals', consent_basis: 'none', organization_name: 'ZZTEST Meals Provider' });
+    expect((await sql(`select count(*)::int as n from o_service_line where member_id = $1`, [m4.member.id]))[0]!.n).toBe(before);
+  });
+
   it('code tables by edition: a new release takes effect on its date, earlier editions never change, and a licensed set needs its license', async () => {
     const sets = await import('../../src/modules/billing/code-sets.js');
     const builtIn = (await sets.searchCodes(ctx, 'carc', '45', '2026-12-01')).codes.find((c) => c.code === '45')!;

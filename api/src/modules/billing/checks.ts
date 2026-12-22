@@ -26,7 +26,33 @@ export interface RateFacts {
   effective_from: string; effective_to: string | null;
 }
 
-export interface CodeRow { code: string; modifiers: string[]; staff_classification: string | null; telehealth: boolean; outreach: boolean; auto_select: boolean; unit_rule: string | null; program_type: string | null; active: boolean }
+export interface CodeRow {
+  code: string; modifiers: string[]; staff_classification: string | null; telehealth: boolean; outreach: boolean; auto_select: boolean; unit_rule: string | null; program_type: string | null; active: boolean;
+  /** The service the row belongs to, how the table states its unit, and (for a plan's own variation) which plan and whether its written confirmation is on file. */
+  name?: string | null; unit_basis?: string | null; amount_required?: boolean; standard?: boolean; variation_payer_id?: string | null; variation_confirmed?: boolean;
+}
+
+/** Facts for the Community Supports rules (DHCS coding guidance; BILL-068 to BILL-071). */
+export interface CommunitySupportsFacts {
+  /** The service the program delivers has no code in the agency's code library (Transitional Rent, until DHCS publishes one). */
+  noPublishedCode: boolean; service: string | null;
+  /** The code is one of those billed for what was actually spent, and whether a person has entered that amount. */
+  amountRequired: boolean; amountEntered: boolean;
+  /** Other charges for the same member and day that use the other unit (15 minutes against per day) of the same service. */
+  otherOption: string[];
+  telehealthModifier: boolean;
+  variation: 'none' | 'unconfirmed' | 'other_payer';
+}
+
+/** The Community Supports service a row belongs to: the table's name up to its first colon ("Assisted Living Facility Transitions: ..."). */
+export const csServiceOf = (name: string | null | undefined) => String(name ?? '').split(':')[0]!.replace(/\s*\(.*\)\s*$/, '').trim().toLowerCase();
+const dayOrTime = (basis: string | null | undefined): 'time' | 'day' | null => (/15\s*min/i.test(String(basis ?? '')) ? 'time' : /per diem|per day/i.test(String(basis ?? '')) ? 'day' : null);
+/** Are these two rows the 15-minute and the per-day option of one Community Supports service? DHCS allows one of them a day, not both. */
+export function csOptionsClash(a: Pick<CodeRow, 'name' | 'unit_basis' | 'program_type'>, b: Pick<CodeRow, 'name' | 'unit_basis' | 'program_type'>): boolean {
+  if (a.program_type !== 'cs' || b.program_type !== 'cs') return false;
+  const [x, y] = [dayOrTime(a.unit_basis), dayOrTime(b.unit_basis)];
+  return Boolean(x && y && x !== y && csServiceOf(a.name) && csServiceOf(a.name) === csServiceOf(b.name));
+}
 
 export interface CodingFacts { date: string; classification: string | null; telehealth: boolean; outreach: boolean; code?: string | null; modifiers?: string[] | null; programType?: string | null }
 
@@ -105,6 +131,8 @@ export interface LineFacts {
   chargeSource?: string | null;
   /** The rendering staff member's type on the date of service, from their license or certification, or set by hand. */
   staff?: { source: string | null; problem: string | null; classification: string | null; trainee?: boolean } | null;
+  /** Present only for a charge in a Community Supports program. */
+  cs?: CommunitySupportsFacts | null;
 }
 
 export interface LineCheckResult {
@@ -131,10 +159,19 @@ export function checkLine(f: LineFacts): LineCheckResult {
   const L = f.line;
   let authCounted = false;
 
-  if (!L.service_code) add('no_code', 'hold', 'other', 'No procedure code could be chosen for this service. Put the code on the charge or add a matching rate to the contract.', 'Billing specialist');
+  const cs = f.cs ?? null;
+  if (!L.service_code && cs?.noPublishedCode) add('no_published_code', 'hold', 'no_published_code', `DHCS has published no procedure code for ${cs.service ?? 'this service'}, so the charge waits and nothing is sent. Ask the plan how it wants the service reported; when a code is published or the plan confirms one in writing, add it under Service codes and this charge picks it up.`, 'Billing specialist');
+  else if (!L.service_code) add('no_code', 'hold', 'other', 'No procedure code could be chosen for this service. Put the code on the charge or add a matching rate to the contract.', 'Billing specialist');
   else if (f.code === 'unknown_code') add('unknown_code', 'refuse', 'other', `Procedure code ${L.service_code} is not in the agency’s code library. Add it under Service codes if it is a real code for this program.`, 'Billing specialist');
   else if (f.code === 'unlisted_modifiers') add('unlisted_modifiers', 'refuse', 'other', `${L.service_code} with ${L.modifiers.length ? `modifiers ${L.modifiers.join(', ')}` : 'no modifier'} is not a listed combination in the code library.`, 'Billing specialist');
 
+  if (cs && L.service_code) {
+    if (cs.amountRequired && !cs.amountEntered) add('amount_missing', 'refuse', 'other', `${L.service_code} is billed for what was actually spent. Enter the amount on the charge, with the receipt or invoice in the member’s documents.`, 'Billing specialist');
+    if (cs.otherOption.length) add('cs_both_options', 'refuse', 'other', `This service was already billed for this member on ${L.service_date} in its other unit (${cs.otherOption.join(', ')}). DHCS allows the 15-minute code or the per-day code on one day, not both. Keep one of the two charges.`, 'Billing specialist');
+    if (cs.telehealthModifier) add('cs_telehealth_modifier', 'warning', 'other', 'This Community Supports charge carries a telehealth modifier. The DHCS table lists it only for housing outreach by phone; check that the service was one that can be given remotely.', 'Billing specialist');
+    if (cs.variation === 'unconfirmed') add('plan_variation_unconfirmed', 'hold', 'plan_variation_unconfirmed', `${L.service_code} ${L.modifiers.join(' ')} is not a combination in the DHCS table. It can be billed only as one plan’s own variation, with that plan’s written confirmation on file. Record the plan and where its confirmation is kept under Service codes.`.replace('  ', ' '), 'Agency administrator');
+    if (cs.variation === 'other_payer') add('plan_variation_other_payer', 'refuse', 'other', `${L.service_code} ${L.modifiers.join(' ')} is a variation confirmed for a different plan. Use the DHCS table’s code for this plan.`.replace('  ', ' '), 'Billing specialist');
+  }
   if (L.has_note && !['signed', 'amended'].includes(f.noteStatus ?? '')) add('note_not_signed', 'hold', 'note_not_signed', 'The note for this service is not signed yet.', 'Staff member who wrote the note');
   if (f.chargeSource === 'fee_schedule_missing') add('fee_schedule_missing', 'warning', 'other', `The agency bills its own fee schedule, but it has no charge for ${L.service_code ?? 'this code'} on ${L.service_date}. The contract’s charge was used. Add the code to the fee schedule in Billing setup.`, 'Billing specialist');
   // A trainee's service waits until a billing specialist applies the agency's approved trainee rule, recorded as an override with its reason.

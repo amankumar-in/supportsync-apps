@@ -24,7 +24,8 @@ await m.locator('textarea').fill('Code,Description\n12,ZZTEST Home (wording of a
 await m.getByRole('button', { name: 'Check the file' }).click(); await p.waitForTimeout(2000);
 console.log('[good]', (await m.locator('.ant-alert').last().innerText()).replace(/\n+/g, ' | ').slice(0, 300));
 await p.screenshot({ path: shot(2) });
-await m.getByRole('button', { name: 'Load this edition' }).click(); await p.waitForTimeout(3000);
+// On live the file is only checked: a one-code edition would make every other code unusable from its date.
+if (!live) { await m.getByRole('button', { name: 'Load this edition' }).click(); await p.waitForTimeout(3000); } else { await m.getByRole('button', { name: 'Cancel' }).click(); await p.waitForTimeout(500); }
 console.log('[after]', (await p.locator('.ant-drawer:visible').innerText()).replace(/\n+/g, ' | ').slice(0, 500));
 await p.screenshot({ path: shot(3) });
 console.log('errors', [...new Set(errs)].join(' | ') || 'none'); await b.close();

@@ -106,6 +106,13 @@ export function BillingSection({ note, set, disabled, marks }: { note: NoteRow; 
   const status = note.encounter_status ?? 'completed';
   const notHappened = !['completed', 'attempted'].includes(status);
   const attempt = status === 'attempted';
+  // The codes to offer: for Community Supports, only the contracted service's rows.
+  const where = note.episode_id ? `episode_id=${note.episode_id}` : note.program_id ? `program_id=${note.program_id}` : '';
+  const day = String(note.service_date ?? '').slice(0, 10);
+  const codes = useQuery({
+    queryKey: ['billing', 'code-options', where, day], enabled: note.billable === true && /^\d{4}-\d{2}-\d{2}$/.test(day), staleTime: 5 * 60_000,
+    queryFn: () => api<{ restricted: boolean; note: string | null; options: Array<{ code: string; modifiers: string[]; name: string; unit: string; amount_required: boolean }> }>(`/api/billing/code-options?date=${day}${where ? `&${where}` : ''}`),
+  });
   return (
     <div className="cl-stack-sm">
       <div className="cln-switch-row">
@@ -116,7 +123,12 @@ export function BillingSection({ note, set, disabled, marks }: { note: NoteRow; 
       {attempt && note.billable && <Alert type="info" showIcon title="Billed as an outreach attempt" description={note.type === 'outreach' ? 'An attempt that reached no one is billed as outreach (code with modifier U8), as DHCS allows for ECM.' : 'An attempt that reached no one can be billed only as outreach. Use an outreach note, or turn billing off.'} />}
       {note.billable && (
         <div className="cln-grid">
-          <Field label="Procedure code" id="cln-code" mark={marks.service_code} hint="For example G9008."><Input id="cln-code" disabled={disabled} maxLength={10} value={note.service_code ?? ''} onChange={(e) => set({ service_code: e.target.value.toUpperCase() || null })} /></Field>
+          <Field label="Procedure code" id="cln-code" mark={marks.service_code} hint={codes.data?.note ?? (codes.data?.restricted ? 'Only the codes contracted for this service are offered.' : 'Leave empty to let billing choose it from the contact. For example G9008.')}>
+            <AutoComplete id="cln-code" className="ss-full" disabled={disabled} maxLength={10} value={note.service_code ?? ''} popupMatchSelectWidth={420}
+              options={(codes.data?.options ?? []).filter((o) => !note.service_code || `${o.code} ${o.name}`.toLowerCase().includes(note.service_code.toLowerCase())).map((o) => ({ value: `${o.code}|${o.modifiers.join(' ')}`, label: <span><strong>{[o.code, ...o.modifiers].join(' ')}</strong> {o.name}{o.unit ? `, ${o.unit}` : ''}</span> }))}
+              onSelect={(v) => { const [code, modifiers] = String(v).split('|'); set({ service_code: code || null, modifiers: modifiers || null }); }}
+              onChange={(v) => { if (!String(v).includes('|')) set({ service_code: String(v).toUpperCase() || null }); }} />
+          </Field>
           <Field label="Modifiers" id="cln-mod" mark={marks.modifiers} hint="Separate with spaces, such as U1 GQ."><Input id="cln-mod" disabled={disabled} maxLength={20} value={note.modifiers ?? ''} onChange={(e) => set({ modifiers: e.target.value.toUpperCase() || null })} /></Field>
           <Field label="Units" id="cln-units" hint="Typed by you. Billing checks it against the plan’s unit rule."><InputNumber id="cln-units" className="ss-full" disabled={disabled} min={0} max={999} value={note.units} onChange={(v) => set({ units: v })} /></Field>
           <Field label="Diagnosis code (ICD-10)" id="cln-dx" mark={marks.diagnosis_code}><DiagnosisInput id="cln-dx" disabled={disabled} value={note.diagnosis_code} onChange={(v) => set({ diagnosis_code: v })} /></Field>
