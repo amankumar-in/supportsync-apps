@@ -14,7 +14,7 @@ import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
-import { agencyObjects, agencyPicklists, nameExpr, relativeRange, restrictedSql, type ResolvedObject } from '../../platform/engine.js';
+import { GROUP_FIELD, listRecords, agencyObjects, agencyPicklists, nameExpr, relativeRange, restrictedSql, type ResolvedObject } from '../../platform/engine.js';
 import { careTeamClause } from '../../platform/care-access.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
 import { compileSql, evaluate, formulaRefs, parseFormula, type Node, type Scalar, type ValueType } from './formula.js';
@@ -42,6 +42,8 @@ interface Val {
 }
 
 export interface RunOptions {
+  /** Member ids of each member group the report filters by, filled in when it runs. */
+  groups?: Map<string, string[]>;
   extraFilters?: ReportFilter[];
   dashboard?: DashboardFilters | null;
   /** Detail rows to return: a page, or false for none. */
@@ -107,6 +109,12 @@ function columnExpr(field: FieldDef, alias: string): string {
     case 'multipicklist': case 'tags': return `array(select jsonb_array_elements_text(coalesce(${alias}.custom->'${field.key}', '[]'::jsonb)))`;
     default: return raw;
   }
+}
+
+async function groupsIn(ctx: Ctx, filters: ReportFilter[]): Promise<Map<string, string[]>> {
+  const ids = new Set(filters.filter((f) => f.field.split('.').at(-1) === GROUP_FIELD).flatMap((f) => [f.value].flat().map(String))); const out = new Map<string, string[]>();
+  for (const id of ids) out.set(id, (await listRecords(ctx, 'member', { filters: [{ field: GROUP_FIELD, op: 'in', value: [id] }], pageSize: 10_000 })).records.map((r) => r.id));
+  return out;
 }
 
 class Builder {
@@ -288,7 +296,17 @@ class Builder {
     return val.kind === 'datetime' ? `((${val.sql}) at time zone ${this.p(this.ctx.agency.timezone)})::date` : val.sql;
   }
 
+  /** Members of the groups a report filters by, found before the report is written (see groupsIn). */
+  private groupFilter(filter: ReportFilter): string {
+    const path = filter.field.split('.').slice(0, -1); let object = this.root.base.key;
+    for (const key of path) object = this.objects.get(object)?.fieldMap.get(key)?.ref ?? '';
+    const to = object === 'member' ? path.join('.') : [...path, 'member_id'].join('.');
+    const col = to ? this.ref(to).sql : 't."id"'; const ids = [filter.value].flat().flatMap((id) => this.options.groups?.get(String(id)) ?? []);
+    return filter.op === 'not_in' ? `(${col} is null or not (${col} = any(${this.p(ids)}::uuid[])))` : `${col} = any(${this.p(ids)}::uuid[])`;
+  }
+
   filter(filter: ReportFilter): string {
+    if (filter.field.split('.').at(-1) === GROUP_FIELD) return this.groupFilter(filter);
     const val = this.ref(filter.field);
     const col = val.sql;
     const isArray = val.kind === 'array';
@@ -594,6 +612,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
 
   try {
     // ----- Summary -----
+    options = { ...options, groups: await groupsIn(ctx, [...(def.filters ?? []), ...(options.extraFilters ?? []), ...(def.measures ?? []).flatMap((m) => m.filters ?? [])]) };
     const builder = new Builder(ctx, objects, root, def, options);
     const dashFilters = dashboardFilterList(builder, options.dashboard, result.notApplied);
     const extra = builder.filters(dashFilters);

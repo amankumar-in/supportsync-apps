@@ -122,3 +122,5 @@
 .ap-table td:first-child { white-space: nowrap; }
 .ap-text { white-space: pre-line; overflow-wrap: anywhere; }
 @media (max-width: 767px) { .fs-facts { grid-template-columns: 1fr; } .fs-facts > div { grid-template-columns: 1fr; gap: 0; } .fs-top { flex-direction: column; } .fs-table { font-size: 12px; } }
+
+.mb-back { display: inline-block; font-size: 13px; margin-bottom: 2px; }

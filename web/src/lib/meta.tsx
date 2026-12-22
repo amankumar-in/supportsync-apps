@@ -18,6 +18,8 @@ interface MetaContextValue {
 const MetaContext = createContext<MetaContextValue | null>(null);
 
 export const SYSTEM_FIELDS: Record<string, FieldDef> = {
+  /** Not a stored field: filters members, or records about a member, by member group. */
+  member_group: { key: 'member_group', label: 'Member group', type: 'lookup', ref: 'member_group' } as FieldDef,
   owner_id: { key: 'owner_id', label: 'Owner', type: 'user' },
   created_at: { key: 'created_at', label: 'Created', type: 'datetime', readOnly: true },
   updated_at: { key: 'updated_at', label: 'Last changed', type: 'datetime', readOnly: true },

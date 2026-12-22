@@ -162,6 +162,11 @@ designer, subject line tests and tracked documents. Their rows say so in `docs/r
 A person's staff facts are on the staff profile (`staff_account`), the agency's on Agency profile, holidays in one list,
 languages, counties and plans in their lists. Another module reads them; it does not ask again.
 
+## Member groups and quality measures
+A list filter on the field `member_group` works on members and on every record type with `member_id`; code that builds its own list
+of members should pass that filter to `listRecords` instead of reading `member_group_item`. A quality measure is one entry in
+`modules/quality/measures.ts` with its source, what counts and its limits in words. It reads the chart; staff only record what the chart cannot show.
+
 ## Consents and languages
 Every consent goes through `modules/consents`: the form, its wording in each language, who approved it, sending, paper signatures and
 the consent record. Do not build a second signing or consent path. Wording that nobody approved is refused for real members

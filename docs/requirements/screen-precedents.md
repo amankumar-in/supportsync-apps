@@ -114,6 +114,8 @@ The research already specifies the most important screens, and the live app does
 | Member: photo and sticky notes | New | Epic Storyboard and sticky note | Photo menu; notes for all staff or only the writer, with a last day | `web/src/modules/members/ChartNotes.tsx` |
 | Member: History | New | Epic History activity | Surgeries and procedures, family, social | `web/src/modules/clinical/chart/HistoryTab.tsx` |
 | Member: Face sheet; Print activity | New | Hospital face sheet | One page for paper; activity by kind and date, print or CSV | `web/src/modules/members/FaceSheetPage.tsx` |
+| Reports: Quality measures | New | athenaOne Quality Management; Azara DRVS | Rate, target, last year and gaps per measure; members behind each; record what closes a gap | `web/src/modules/quality/` |
+| Members: Groups | New | Salesforce list views and campaign members | Picked or by rules; tasks, letters, message, export for the whole group | `web/src/modules/members/GroupsPage.tsx` |
 | Members: Emergency access | New | Epic Break-the-Glass | Find the exact person, reason, record opens under a banner for 24 hours, supervisor review under Compliance | `web/src/modules/security/EmergencyAccess.tsx` |
 | Admin: Security policy | Rebuilt | Okta password policy; Salesforce login hours | Sign-in and passwords; access hours by day with a reason or no access | `web/src/modules/setup/SecurityPolicy.tsx` |
 | Billing: Month close | New | athenaCollector close checklist; QuickBooks "close the books" | Months on the left; open items with a link to where each is worked; Close and Reopen | `web/src/modules/billing/MonthClose.tsx` |

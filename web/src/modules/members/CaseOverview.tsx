@@ -13,6 +13,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
+import { CareGaps } from '../quality/CareGaps';
 import { FormHoldsCard } from '../planforms/FormHoldsCard';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import { AuthorizationCard } from './AuthorizationCard';
@@ -110,6 +111,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
             </div>
           </section>
           <section className="cs-col" aria-label="Consent, coverage and team">
+            <CareGaps memberId={String(member.id)} />
             <div className="cs-card">
               <Typography.Title level={5}>Consent</Typography.Title>
               {d.consent.ascmi ? <div><Tag color={['active', 'expiring'].includes(d.consent.ascmi.status) ? 'green' : d.consent.ascmi.status === 'declined' ? 'orange' : 'default'} variant="filled">{label('consent_status', d.consent.ascmi.status)}</Tag> ASCMI{d.consent.ascmi.signed_on ? `, signed ${formatDate(d.consent.ascmi.signed_on)}` : ''}{d.consent.ascmi.expires_on ? `, expires ${formatDate(d.consent.ascmi.expires_on)}` : ''}</div> : <Typography.Text type="warning">No ASCMI consent on file.</Typography.Text>}

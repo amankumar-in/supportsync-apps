@@ -28,7 +28,8 @@ export function opKind(field: FieldDef): keyof typeof OPS {
 }
 
 export function filterableFields(def: ObjectDef): FieldDef[] {
-  return [...def.fields.filter((f) => f.type !== 'json' && !f.sensitive), SYSTEM_FIELDS.owner_id!, SYSTEM_FIELDS.created_at!, SYSTEM_FIELDS.updated_at!, SYSTEM_FIELDS.created_by!];
+  return [...def.fields.filter((f) => f.type !== 'json' && !f.sensitive), SYSTEM_FIELDS.owner_id!, SYSTEM_FIELDS.created_at!, SYSTEM_FIELDS.updated_at!, SYSTEM_FIELDS.created_by!,
+    ...(def.key === 'member' || def.fields.some((f) => f.key === 'member_id' && f.ref === 'member') ? [SYSTEM_FIELDS.member_group!] : [])];
 }
 
 function ValueInput({ field, filter, onChange }: { field: FieldDef; filter: Filter; onChange: (value: unknown) => void }) {

@@ -25,7 +25,7 @@ const STATUS: Record<string, { label: string; color: string }> = { draft: { labe
 const RECIPIENT: Record<string, { label: string; color: string }> = { pending: { label: 'Pending', color: 'default' }, queued: { label: 'Queued', color: 'processing' }, sent: { label: 'Sent', color: 'success' }, skipped: { label: 'Skipped', color: 'warning' }, failed: { label: 'Not delivered', color: 'error' } };
 const AUDIENCE: Record<string, string> = { member: 'Members', contact: 'Contacts', lead: 'Leads' };
 
-function Wizard({ open, onClose, onStarted }: { open: boolean; onClose: () => void; onStarted: (id: string) => void }) {
+function Wizard({ open, group, onClose, onStarted }: { open: boolean; /** A member group to start with. */ group?: string | null; onClose: () => void; onStarted: (id: string) => void }) {
   const { message } = App.useApp();
   const { can } = useMeta();
   const { data: boot } = useBootstrap();
@@ -41,7 +41,7 @@ function Wizard({ open, onClose, onStarted }: { open: boolean; onClose: () => vo
   const [when, setWhen] = useState<Dayjs | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setStep(0); setFilters([]); setQ(''); setTemplateId(undefined); setName(''); setReport(null); setWhen(null); setThrottle(30); } }, [open]);
+  useEffect(() => { if (open) { setStep(0); setAudience('member'); setFilters(group ? [{ field: 'member_group', op: 'in', value: [group] }] : []); setQ(''); setTemplateId(undefined); setName(''); setReport(null); setWhen(null); setThrottle(30); } }, [open, group]);
   const templates = (boot?.templates ?? []).filter((t) => !t.variant_of_id && t.purpose === 'operational' && (t.channel === 'any' || t.channel === channel));
   const payload = () => ({ name: name || undefined, audience, channel, templateId, filters: filters.filter(filterIsComplete), match, q: q || undefined, throttlePerMinute: throttle, scheduledAt: when ? when.toISOString() : null });
   const check = async () => {
@@ -150,7 +150,7 @@ function Results({ id, onClose }: { id: string | null; onClose: () => void }) {
 export function BroadcastsPage() {
   const { can } = useMeta();
   const [params, setParams] = useSearchParams();
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(Boolean(params.get('group')));
   const openId = params.get('b');
   const list = useQuery({ queryKey: ['messaging', 'broadcasts'], queryFn: () => api<{ broadcasts: Broadcast[] }>('/api/messaging/broadcasts'), refetchInterval: 10_000, enabled: can('broadcast.view') });
   if (!can('broadcast.view')) return <Result status="403" title="You don’t have access to broadcasts" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
@@ -173,7 +173,7 @@ export function BroadcastsPage() {
             { title: 'Created by', dataIndex: 'created_by_name' }, { title: 'Created', dataIndex: 'created_at', render: (v: string) => formatDateTime(v) },
           ]} />
       </Card>
-      <Wizard open={creating} onClose={() => setCreating(false)} onStarted={(id) => { void list.refetch(); open(id); }} />
+      <Wizard open={creating} group={params.get('group')} onClose={() => setCreating(false)} onStarted={(id) => { void list.refetch(); open(id); }} />
       <Results id={openId} onClose={() => open(null)} />
     </div>
   );

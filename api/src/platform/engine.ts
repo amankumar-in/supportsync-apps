@@ -219,7 +219,36 @@ class Sql {
   }
 }
 
+/** A filter on member groups, for members and for every record about a member. Loaded before the SQL is written (withGroups). */
+interface GroupRow { id: string; kind: string; filters: ListOptions['filters'] | null; match: 'and' | 'or' | null }
+type GroupFilter = Filter & { groups?: GroupRow[]; member?: ResolvedObject };
+export const GROUP_FIELD = 'member_group';
+export async function withGroups<T extends { filters?: ListOptions['filters'] }>(ctx: Ctx, options: T, system = false): Promise<T> {
+  if (!options.filters?.some((f) => f.field === GROUP_FIELD)) return options;
+  const member = await resolveObject(ctx.agency.id, 'member');
+  const filters = await Promise.all(options.filters.map(async (f) => {
+    if (f.field !== GROUP_FIELD) return f;
+    const ids = (Array.isArray(f.value) ? f.value : [f.value]).filter(isUuid);
+    const groups = await query<GroupRow>(`select id, kind, filters, match from o_member_group where agency_id = $1 and deleted_at is null and id = any($2::uuid[]) and ($3 or shared or created_by = $4)`, [ctx.agency.id, ids, system, ctx.user.id]);
+    if (groups.length < new Set(ids).size) throw badRequest('This member group was deleted or is not shared with you.');
+    return { ...f, groups, member };
+  }));
+  return { ...options, filters };
+}
+function groupSql(object: ResolvedObject, filter: GroupFilter, sql: Sql, ctx: Ctx): string {
+  const column = object.key === 'member' ? 't.id' : object.fieldMap.get('member_id')?.ref === 'member' ? 't.member_id' : null;
+  if (!column) throw badRequest(`${object.plural} cannot be filtered by member group.`);
+  if (!filter.groups?.length) return 'true';
+  const parts = filter.groups.map((g) => {
+    if (g.kind !== 'rules') return `${column} in (select i.member_id from member_group_item i where i.group_id = ${sql.p(g.id)}::uuid)`;
+    const rules = (g.filters ?? []).filter((f) => f.field !== GROUP_FIELD).map((f) => filterSql(filter.member!, f, sql, ctx));
+    return `${column} in (select t.id from o_member t where t.agency_id = ${sql.p(ctx.agency.id)}::uuid and t.deleted_at is null and (${rules.join(g.match === 'or' ? ' or ' : ' and ') || 'false'}))`;
+  });
+  return filter.op === 'not_in' ? `not (${parts.join(' or ')})` : `(${parts.join(' or ')})`;
+}
+
 function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] | 'relative' }, sql: Sql, ctx: Ctx): string {
+  if (filter.field === GROUP_FIELD) return groupSql(object, filter as GroupFilter, sql, ctx);
   const field = fieldFor(object, filter.field);
   const col = columnExpr(field);
   const isArray = field.type === 'multipicklist' || field.type === 'tags';
@@ -433,6 +462,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
 export async function listRecords(ctx: Ctx, key: string, options: ListOptions = {}) {
   const object = await resolveObject(ctx.agency.id, key);
   if (!options.system) assertObjectPermission(ctx, object, 'view');
+  options = await withGroups(ctx, options, options.system);
   if (options.deleted && !options.system && !ctx.can('data.restore')) throw forbidden();
   const page = Math.max(1, Math.floor(options.page ?? 1));
   const pageSize = Math.min(Math.max(1, Math.floor(options.pageSize ?? 25)), 10000);
@@ -481,8 +511,9 @@ export async function getRecord(ctx: Ctx, key: string, id: string, options: { sy
 export async function lookupSearch(ctx: Ctx, key: string, q: string, limit = 20, filters: ListOptions['filters'] = [], system = true) {
   const object = await resolveObject(ctx.agency.id, key);
   // Choosing a linked record only needs its name, so "view" on the target is not required beyond being a member.
+  if (key === GROUP_FIELD) system = false; // A private group's name is not offered to others.
   const sql = new Sql();
-  const where = whereSql(ctx, object, { q, filters, system }, sql);
+  const where = whereSql(ctx, object, await withGroups(ctx, { q, filters, system }, system), sql);
   // A second line that tells similar names apart: record number and date of birth when the record has them.
   const extras = ['number', 'date_of_birth'].filter((k) => object.fieldMap.has(k));
   const rows = await query<{ id: string; name: string | null; number?: string | null; date_of_birth?: string | Date | null }>(
@@ -497,7 +528,7 @@ export async function aggregate(ctx: Ctx, key: string, options: ListOptions & { 
   const object = await resolveObject(ctx.agency.id, key);
   if (!options.system) assertObjectPermission(ctx, object, 'view');
   const sql = new Sql();
-  const where = whereSql(ctx, object, options, sql);
+  const where = whereSql(ctx, object, await withGroups(ctx, options, options.system), sql);
   const groups = (options.groupBy ?? []).map((g, i) => {
     const field = fieldFor(object, g);
     let expr = columnExpr(field);

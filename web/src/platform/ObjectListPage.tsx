@@ -1,13 +1,13 @@
 import { DataTable } from './DataTable';
 import {
   AppstoreOutlined, ColumnHeightOutlined, DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined, FilterOutlined, PlusOutlined, ReloadOutlined,
-  SaveOutlined, SearchOutlined, SettingOutlined, TableOutlined, UploadOutlined, UserSwitchOutlined,
+  SaveOutlined, SearchOutlined, SettingOutlined, TableOutlined, UploadOutlined, UsergroupAddOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Badge, Button, Checkbox, Dropdown, Empty, Form, Grid, Input, Modal, Popover, Segmented, Select, Space, Tabs, Tooltip, Typography } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { listActionFor } from '../modules/registry';
 import { api, download } from '../lib/api';
@@ -24,6 +24,8 @@ import { RecordForm } from './RecordForm';
 const fieldOf = (def: ObjectDef, key: string): FieldDef | undefined => def.fields.find((f) => f.key === key) ?? SYSTEM_FIELDS[key];
 
 /** Built-in views every list has, before any saved ones. */
+const AddToGroup = lazy(() => import('../modules/members/GroupsPage').then((m) => ({ default: m.AddToGroup })));
+
 function standardViews(def: ObjectDef): Array<{ id: string; name: string; config: ViewConfig }> {
   const views: Array<{ id: string; name: string; config: ViewConfig }> = [{ id: 'all', name: `All ${def.plural.toLowerCase()}`, config: {} }];
   views.push({ id: 'mine', name: `My ${def.plural.toLowerCase()}`, config: { filters: [{ field: 'owner_id', op: 'in', value: ['me'] }] } });
@@ -131,6 +133,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<RecordRow | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [grouping, setGrouping] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [saveViewOpen, setSaveViewOpen] = useState(false);
   const [ownerOpen, setOwnerOpen] = useState(false);
@@ -327,6 +330,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const bulkBar = selected.length > 0 && (
     <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records">
       <Typography.Text strong>{selected.length} selected</Typography.Text>
+      {object === 'member' && <Button size="small" icon={<UsergroupAddOutlined />} onClick={() => setGrouping(true)}>Add to group</Button>}
       {can('data.bulk_edit') && canEdit && <Button size="small" icon={<UserSwitchOutlined />} onClick={() => setOwnerOpen(true)}>Change owner</Button>}
       {can('data.bulk_edit') && canEdit && <Button size="small" icon={<EditOutlined />} onClick={() => setBulkOpen(true)}>Edit field</Button>}
       {can('data.bulk_edit') && canDelete && <Button size="small" danger icon={<DeleteOutlined />} onClick={() => confirmDelete(selected)}>Delete</Button>}
@@ -367,7 +371,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           onChange={onTableChange}
           scroll={{ x: 'max-content' }}
           showSorterTooltip={false}
-          rowSelection={embedded || !can('data.bulk_edit') ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
+          rowSelection={embedded || (!can('data.bulk_edit') && object !== 'member') ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
           pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${total.toLocaleString('en-US')}`, hideOnSinglePage: embedded }}
           opens={{ to: (record) => recordPath(object, record.id) }}
           locale={{
@@ -384,6 +388,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       )}
 
       <RecordForm object={object} open={formOpen} record={editing} defaults={defaults} defaultLabels={defaultLabels} onClose={() => setFormOpen(false)} onSaved={(saved) => { if (!editing && (openCreated || !embedded)) navigate(recordPath(object, saved.id)); }} />
+      {grouping && <Suspense fallback={null}><AddToGroup ids={selected} onClose={(done) => { setGrouping(false); if (done) setSelected([]); }} /></Suspense>}
       <BulkEdit def={def} open={bulkOpen} ids={selected} onClose={(changed) => { setBulkOpen(false); if (changed) { setSelected([]); invalidate(object); } }} />
       <ImportWizard object={object} open={importOpen} onClose={() => { setImportOpen(false); invalidate(object); }} />
       <Modal title={`Change owner of ${selected.length} ${selected.length === 1 ? def.label.toLowerCase() : def.plural.toLowerCase()}`} open={ownerOpen} onCancel={() => setOwnerOpen(false)} okText="Change owner" okButtonProps={{ disabled: !newOwner }} onOk={async () => { await runBulk('update', { owner_id: newOwner }); setOwnerOpen(false); setNewOwner(null); }} destroyOnHidden>
