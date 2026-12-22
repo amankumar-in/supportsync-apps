@@ -220,6 +220,31 @@ describe.skipIf(!url)('workforce: people', () => {
     expect(Array.isArray((await engine.listRecords(own, 'member', {})).records)).toBe(true);
   });
 
+  it('keeps the account and the staff profile as one set of facts, in both directions', async () => {
+    const { accountToProfile } = await import('../../src/modules/workforce/identity.js');
+    const { staffFacts } = await import('../../src/modules/billing/store.js');
+    const account = async () => (await db.query<Record<string, unknown>>(`select npi, credentials, title, phone, languages, preferences from membership where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]))[0]!;
+    const profileId = (await people.directory(admin)).people.find((p) => p.user_id === cara.user.id)!.profile_id!;
+    // Profile to account: billing reads the account.
+    await engine.updateRecord(admin, 'staff_profile', profileId, { npi: '1245319599', credential_suffix: 'LCSW', work_phone: '+18055550142', languages: ['spanish'], taxonomy_code: '1041C0700X', pronouns: 'she/her' });
+    expect(await account()).toMatchObject({ npi: '1245319599', credentials: 'LCSW', title: 'Lead Care Manager', phone: '+18055550142', languages: ['spanish'], preferences: { taxonomy: '1041C0700X', profile: { pronouns: 'she/her' } } });
+    expect(await staffFacts(admin, cara.user.id)).toMatchObject({ npi: '1245319599', credentials: 'LCSW', taxonomy: '1041C0700X' });
+    // Saving something else leaves the shared facts alone.
+    await db.query(`update membership set title = 'Changed in Admin' where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id]);
+    await engine.updateRecord(admin, 'staff_profile', profileId, { about: 'ZZTEST' });
+    expect((await account()).title).toBe('Changed in Admin');
+    // Account to profile, as Admin > Users and teams does after a save.
+    await accountToProfile(admin.agency.id, cara.user.id);
+    expect((await people.staffProfile(admin, cara.user.id)).person).toMatchObject({ job_title: 'Changed in Admin', npi: '1245319599', pronouns: 'she/her' });
+    // Clearing it on the profile clears it on the account.
+    await engine.updateRecord(admin, 'staff_profile', profileId, { npi: null });
+    expect((await account()).npi).toBeNull();
+    // An older pair where only the profile has a value is made whole at start-up.
+    await db.query(`update o_staff_profile set npi = '1245319599' where id = $1`, [profileId]);
+    await (await import('../../src/platform/ddl.js')).syncObjectTables();
+    expect((await account()).npi).toBe('1245319599');
+  });
+
   it('shows a person their work, and refuses someone who neither supervises nor manages them', async () => {
     const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Workload', date_of_birth: '1980-01-01', care_manager_id: cara.user.id });
     await engine.createRecord(admin, 'task', { subject: 'ZZTEST call the member', assignee_id: cara.user.id, member_id: member.id, due_date: plus(1) });

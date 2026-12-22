@@ -190,7 +190,7 @@ export function StaffPage() {
 
   return (
     <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<StatusTag status={person.account_status !== 'active' ? 'former' : person.status} />}
-      actions={(p.canManage || p.self) && person.profile_id ? <Button icon={<EditOutlined />} onClick={() => setEditing(true)}>Edit profile</Button> : null}>
+      actions={can('staff_profile.edit') && person.profile_id ? <Button icon={<EditOutlined />} onClick={() => setEditing(true)}>Edit profile</Button> : null}>
       {(blocked.length > 0 || warned.length > 0 || (p.gates.training.enforced && !p.gates.training.allowed)) && (
         <div className="wf-alerts">
           {blocked.map((g) => <Alert key={g.message} type="error" showIcon title={g.message} />)}

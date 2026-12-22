@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { accountToProfile } from '../modules/workforce/identity.js';
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
@@ -166,12 +167,13 @@ export async function setupRoutes(app: FastifyInstance) {
         body.title === undefined ? target.title : body.title, body.credentials === undefined ? target.credentials : body.credentials, body.npi === undefined ? target.npi : body.npi, body.phone === undefined ? target.phone : body.phone,
         body.languages ?? target.languages, JSON.stringify(preferences), now()],
     );
+    await accountToProfile(ctx.agency.id, target.user_id);
     if (body.status === 'deactivated') {
       await query(`delete from session where user_id = $1`, [target.user_id]);
       await (await import('../modules/scheduling/interop.js')).revokeCalendarAccessOf(ctx.agency.id, String(target.user_id), { id: ctx.user.id, name: ctx.user.name, ip: ctx.ip });
     }
     // Charges held only because this person's staff type was missing are checked again now that it is known.
-    if (body.staffClassification !== undefined) await recheckWhere(ctx, "t.rendering_user_id = $2 and t.status = 'held'", [target.user_id]);
+    if (body.staffClassification !== undefined || (body.npi !== undefined && body.npi !== target.npi)) await recheckWhere(ctx, "t.rendering_user_id = $2 and t.status = 'held'", [target.user_id]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: target.user_id, summary: `Changed a person’s access: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
     return { ok: true };
   });
@@ -509,7 +511,9 @@ export async function setupRoutes(app: FastifyInstance) {
     if (Object.keys(rest).length) {
       const current = ((ctx.membership.preferences ?? {}) as { profile?: Record<string, unknown> }).profile ?? {};
       await query(`update membership set preferences = preferences || jsonb_build_object('profile', $2::jsonb), updated_at = $3 where id = $1`, [ctx.membership.id, JSON.stringify({ ...current, ...rest }), now()]);
+      if (rest.phone !== undefined) await query(`update membership set phone = $2 where id = $1`, [ctx.membership.id, rest.phone]);
     }
+    await accountToProfile(ctx.agency.id, ctx.user.id, { preferred_name: rest.preferred_name, pronouns: rest.pronouns });
     return { ok: true };
   });
 

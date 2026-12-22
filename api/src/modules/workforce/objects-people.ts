@@ -4,6 +4,7 @@
 // Agencies can rename labels, add fields and change dropdown values for all of them in Setup.
 import { now } from '../../lib/clock.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
+import { profileToAccount } from './identity.js';
 import { defineObject, definePicklist as list } from '../../platform/registry.js';
 import type { Ctx } from '../../lib/context.js';
 import { area, bool, date, datetime, email, json, multi, num, phone, pick, ref, tags, text, url, user } from '../../objects/helpers.js';
@@ -107,6 +108,7 @@ defineObject({
       if (next.can_supervise !== undefined && Boolean(next.can_supervise) !== Boolean(existing?.can_supervise)) { next.can_supervise_set_by = ctx.userName; next.can_supervise_set_at = now().toISOString(); }
     },
     afterSave: async (ctx, saved, existing) => {
+      await profileToAccount(ctx.query, ctx.agencyId, saved, existing);
       // The supervisor link is one fact: the account record follows the profile, so approvals and the org chart agree.
       if ((saved.supervisor_id ?? null) !== (existing?.supervisor_id ?? null) || !existing) {
         if (saved.supervisor_id || existing) await ctx.query(`update membership set supervisor_user_id = $3 where agency_id = $1 and user_id = $2`, [ctx.agencyId, saved.user_id, saved.supervisor_id ?? null]);
