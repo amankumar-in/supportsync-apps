@@ -24,6 +24,7 @@ import {
 } from './api';
 import { reportFields } from './fields';
 import { DrillDrawer, isChart, MissingModule, ReportVisual, type DrillTarget } from './ResultView';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 const ROW_HEIGHT = 56;
 const MARGIN = 16;
@@ -45,7 +46,7 @@ export function DashboardFilterBar({ value, onChange }: { value: DashboardFilter
       />
       {custom && (
         <DatePicker.RangePicker
-          className="ss-dash-filter-wide" allowEmpty={[true, true]} format="MM/DD/YYYY" aria-label="Custom dates"
+          className="ss-dash-filter-wide" allowEmpty={[true, true]} format={DATE_FORMATS} aria-label="Custom dates"
           value={[(value.date as [string | null, string | null])[0] ? dayjs((value.date as [string, string])[0]) : null, (value.date as [string | null, string | null])[1] ? dayjs((value.date as [string, string])[1]) : null]}
           onChange={(range) => set({ date: [range?.[0]?.format('YYYY-MM-DD') ?? null, range?.[1]?.format('YYYY-MM-DD') ?? null] })}
         />

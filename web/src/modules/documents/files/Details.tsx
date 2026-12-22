@@ -15,6 +15,7 @@ import { documentsKey, fileTypeLabel, needsReason, useRefreshDocuments, type Sco
 import { FileIcon } from './FileIcon';
 import { folderTree } from './MoveDialog';
 import { useReasonPrompt } from './reason';
+import { DATE_FORMATS } from '../../../lib/dates-input';
 
 const ACTIONS: Record<string, string> = {
   document_view: 'Opened', document_download: 'Downloaded', document_print: 'Printed', document_upload: 'Uploaded', document_new_version: 'New version uploaded', document_restore_version: 'Version restored',
@@ -80,8 +81,8 @@ export function Details({ id, onClose, folders, recordScope }: { id: string; onC
         <Form.Item name="description" label="Description"><Input.TextArea maxLength={4000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
         <Form.Item name="tags" label="Tags"><Select mode="tags" tokenSeparators={[',']} placeholder="Add tags" maxCount={30} /></Form.Item>
         <div className="dx-two">
-          <Form.Item name="document_date" label="Document date"><DatePicker format="MM/DD/YYYY" className="dx-wide" /></Form.Item>
-          <Form.Item name="expires_on" label="Expiration date"><DatePicker format="MM/DD/YYYY" className="dx-wide" /></Form.Item>
+          <Form.Item name="document_date" label="Document date"><DatePicker format={DATE_FORMATS} className="dx-wide" /></Form.Item>
+          <Form.Item name="expires_on" label="Expiration date"><DatePicker format={DATE_FORMATS} className="dx-wide" /></Form.Item>
         </div>
         <Form.Item name="sensitive" label="Sensitive" valuePropName="checked" extra="A reason is required to open a sensitive document, and it is recorded."><Switch disabled={!editable || !can('phi.sensitive')} /></Form.Item>
         {editable && <Button type="primary" htmlType="submit" loading={busy}>Save</Button>}

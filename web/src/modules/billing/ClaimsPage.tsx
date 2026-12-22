@@ -15,6 +15,7 @@ import { AgeTag, BillingPage, count, DeadlineTag, errorText, label, LoadError, M
 import type { Batch, Claim } from './types';
 import { RebillModal } from './Rebill';
 import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 type Show = 'draft' | 'approved' | 'submitted' | 'rejected' | 'no_response' | 'adjudicated' | 'balance' | 'closed' | 'all';
 const SHOWS: Show[] = ['draft', 'approved', 'submitted', 'rejected', 'no_response', 'adjudicated', 'balance', 'closed', 'all'];
@@ -238,7 +239,7 @@ export function ClaimsPage() {
         <Select allowClear className="bl-filter" placeholder="Claim type" aria-label="Claim type" value={frequency} onChange={(v) => { update({ frequency: v }); resetPage(); }} options={[{ value: '1', label: 'Original (1)' }, { value: '7', label: 'Replacement (7)' }, { value: '8', label: 'Void (8)' }]} />
         <Select allowClear className="bl-filter" placeholder="Prepared by" aria-label="Prepared by" value={preparedBy} onChange={(v) => { update({ prepared: v }); resetPage(); }} showSearch={{ optionFilterProp: 'label' }} options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} />
         <DatePicker.RangePicker
-          aria-label="Service dates" format="MM/DD/YYYY" placeholder={['Service from', 'Service to']} value={from && to ? [dayjs(from), dayjs(to)] : null}
+          aria-label="Service dates" format={DATE_FORMATS} placeholder={['Service from', 'Service to']} value={from && to ? [dayjs(from), dayjs(to)] : null}
           onChange={(dates) => { update({ from: dates?.[0]?.format('YYYY-MM-DD') ?? null, to: dates?.[1]?.format('YYYY-MM-DD') ?? null }); resetPage(); }}
         />
         <InputNumber className="bl-filter" min={0} prefix="$" placeholder="Minimum balance" aria-label="Minimum balance" value={minBalance} onChange={(v) => { setMinBalance(v); resetPage(); }} />

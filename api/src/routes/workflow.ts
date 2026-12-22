@@ -15,7 +15,7 @@ import { addCalendarDays, dateInZone } from '../modules/workflow/calendar.js';
 import { applyVersion, checkBody, createDefinition, diffBodies, discardDraft, ensureDraft, getDefinition, getVersion, listDefinitions, listVersions, patchDraft, publishDraft, saveDraft, startForExisting, updateDefinition } from '../modules/workflow/definitions.js';
 import { initWorkflowModule } from '../modules/workflow/index.js';
 import { runJobsOnce, startJobs } from '../modules/workflow/jobs.js';
-import { actorOf, idle, progress, Run, startInstance, stepView, subjectLabels, userNames, withInstance, type InstanceRow, type StepRow } from '../modules/workflow/runtime.js';
+import { actorOf, idle, progress, Run, startInstance, stepView, taskTargets, subjectLabels, userNames, withInstance, type InstanceRow, type StepRow } from '../modules/workflow/runtime.js';
 import { agencyPeople, agencySetup, saveAgencySetup } from '../modules/workflow/store.js';
 import { getTemplate, templates, templateSummary } from '../modules/workflow/templates/index.js';
 import { clockSchema, clockUnits, conditionOps, labelDefinitions, ruleBodySchema, sourceLabels, stepKinds, stepSchema, stepStatuses, type RuleBody, type WorkflowBody } from '../modules/workflow/types.js';
@@ -392,7 +392,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       const { row: fresh, def } = run.step(row.step_key);
       const names = await userNames([fresh.owner_id, fresh.completed_by]);
       const events = await query(`select id, type, actor_id, actor_name, at, detail from wf_event where instance_id = $1 and step_key = $2 order by at desc, id desc limit 100`, [inst.id, row.step_key]);
-      return { step: stepView(run, fresh, def, names, dateInZone(now(), ctx.agency.timezone), true), events, sources: Object.fromEntries(def.source.sources.map((code) => [code, run.body.sources?.[code] ?? null])), canOverride: await run.canOverride(ctx) };
+      return { step: stepView(run, fresh, def, names, dateInZone(now(), ctx.agency.timezone), true, await taskTargets([fresh])), events, sources: Object.fromEntries(def.source.sources.map((code) => [code, run.body.sources?.[code] ?? null])), canOverride: await run.canOverride(ctx) };
     });
   });
 

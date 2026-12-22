@@ -15,6 +15,7 @@ import { useEligibilityOptions } from './data';
 import { errorText, StatusTag } from './shared';
 import type { Check } from './types';
 import { DataTable } from '../../platform/DataTable';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 export type HistoryPreset = 'changes' | 'unanswered' | 'problems' | null;
 const UNANSWERED = ['payer_unavailable', 'error', 'rejected'];
@@ -83,7 +84,7 @@ export function HistoryTab({ preset, onOpenCheck }: { preset: HistoryPreset; onO
           options={(options.data?.statuses ?? []).map((s) => ({ value: s.value, label: s.label }))}
         />
         <DatePicker.RangePicker
-          className="elig-filter-range" format="MM/DD/YYYY" aria-label="Date checked" allowClear placeholder={['From', 'To']}
+          className="elig-filter-range" format={DATE_FORMATS} aria-label="Date checked" allowClear placeholder={['From', 'To']}
           value={range ? [dayjs(range[0]), dayjs(range[1])] : null}
           onChange={(dates) => change(setRange)(dates?.[0] && dates[1] ? [dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD')] : null)}
           presets={[

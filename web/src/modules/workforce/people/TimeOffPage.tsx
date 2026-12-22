@@ -12,6 +12,7 @@ import { useMeta } from '../../../lib/meta';
 import { Loading, addDays, useActions, usePick } from './helpers';
 import { count, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { DATE_FORMATS } from '../../../lib/dates-input';
 
 interface Request { id: string; number: string | null; user_id: string; person: string; type: string; start_date: string; end_date: string; hours: number | null; reason: string | null; status: string; decided_by: string | null; decision_note: string | null; days: number; can_decide: boolean }
 interface Overview { today: string; needsApproval: boolean; mine: Request[]; toDecide: Request[]; upcoming: Request[]; all: Request[]; takenThisYear: Record<string, number> }
@@ -92,7 +93,7 @@ function RequestDialog({ manage, needsApproval, onClose, onDone }: { manage: boo
       <Form form={form} layout="vertical" initialValues={{ userId: meta.user.id }}>
         {manage && <Form.Item name="userId" label="Staff member"><Select showSearch optionFilterProp="label" options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
         <Form.Item name="type" label="Type" rules={[{ required: true, message: 'Type is required.' }]}><Select options={(picklist('time_off_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-        <Form.Item name="dates" label="Dates" rules={[{ required: true, message: 'Dates is required.' }]}><DatePicker.RangePicker format="MM/DD/YYYY" disabledDate={(d) => d.isBefore(dayjs(agencyToday()).subtract(30, 'day'), 'day')} /></Form.Item>
+        <Form.Item name="dates" label="Dates" rules={[{ required: true, message: 'Dates is required.' }]}><DatePicker.RangePicker format={DATE_FORMATS} disabledDate={(d) => d.isBefore(dayjs(agencyToday()).subtract(30, 'day'), 'day')} /></Form.Item>
         {oneDay && <Form.Item name="hours" label="Hours"><InputNumber min={0.25} max={24} step={0.25} /></Form.Item>}
         <Form.Item name="reason" label="Reason"><Input.TextArea rows={2} maxLength={600} /></Form.Item>
       </Form>

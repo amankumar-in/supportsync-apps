@@ -374,6 +374,27 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     }
     expect((await forms.start(intake, { formId: 'FORM-B', referralId: referral.id })).created).toBe(true);
   });
+  it('asks the member for exactly one answer to each permission on the AB 133 form', async () => {
+    const esign = await import('../../src/modules/documents/esign.js');
+    const { member, referral } = await adultCase({ member: { ok_text: true } });
+    const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: cencal.id, referral_id: referral.id, stage: 'outreach', ab133_managed_care: true, ab133_bh_services: false, ab133_ji_prerelease: false }, { system: true });
+    const id = (await forms.start(intake, { formId: 'ASCMI-AB133', episodeId: episode.id })).id;
+    const set = maps.formSet('dhcs_ascmi')!.forms.find((f) => f.id === 'ASCMI-AB133')!;
+    await forms.save(intake, id, { checks: { [set.choices!.contact!.control]: set.choices!.contact!.yes!, [set.choices!.contactHow!.control]: 'Text only' } });
+    const { requestId } = await forms.startSigning(intake, id);
+    const fields = await db.query<{ id: string; type: string; label: string; choice: string | null }>(`select id, type, label, choice from sig_field where request_id = $1`, [requestId]);
+    const boxes = fields.filter((f) => f.choice);
+    expect(new Set(boxes.map((f) => f.choice))).toEqual(new Set(['Housing information', 'Substance use disorder treatment information']));
+    await esign.sendRequest(intake, requestId);
+    const [signer] = await db.query<{ id: string }>(`select id from sig_signer where request_id = $1`, [requestId]);
+    const { token } = await esign.startInPerson(intake, requestId, signer!.id);
+    await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
+    const name = `Nora ${String(member.last_name)}`; const text = { [fields.find((f) => f.type === 'text')!.id]: name };
+    const sign = (ticked: typeof boxes) => esign.publicSign(token, { method: 'type', typed: name, values: { ...text, ...Object.fromEntries(ticked.map((f) => [f.id, 'true'])) } }, '', 'test');
+    await expect(sign([])).rejects.toThrow(/Choose one answer/);
+    await expect(sign(boxes)).rejects.toThrow(/Choose one answer/);
+    await expect(sign(boxes.filter((f) => f.label.endsWith('Yes')))).resolves.toMatchObject({ completed: true });
+  });
   it('sends the state’s form for electronic signature and records the consent as electronic, only for the version that was signed', async () => {
     const esign = await import('../../src/modules/documents/esign.js');
     const { member, referral } = await adultCase({ member: { ok_text: true, written_language: 'spanish' } });

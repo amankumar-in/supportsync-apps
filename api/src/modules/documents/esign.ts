@@ -59,10 +59,10 @@ export interface SignerRow {
   viewed_at: Date | null; signed_at: Date | null; method: string | null; signature_image: Buffer | null; signature_text: string | null; signature_sha256: string | null; ip: string | null; user_agent: string | null;
   decline_reason: string | null; verbal: { by: string; by_name: string; witness: string; recording_reference: string | null; note: string | null } | null; last_notified_at: Date | null;
 }
-export interface FieldRow { id: string; request_id: string; signer_id: string; type: 'signature' | 'initials' | 'date' | 'text' | 'checkbox'; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; value: string | null }
+export interface FieldRow { id: string; request_id: string; signer_id: string; type: 'signature' | 'initials' | 'date' | 'text' | 'checkbox'; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; value: string | null; choice: string | null }
 
 const loadSigners = (agencyId: string, requestId: string, q: typeof query = query) => q<SignerRow>(`select * from sig_signer where agency_id = $1 and request_id = $2 order by position, created_at, id`, [agencyId, requestId]);
-const loadFields = (agencyId: string, requestId: string, q: typeof query = query) => q<FieldRow>(`select id, request_id, signer_id, type, page, x::float8 as x, y::float8 as y, w::float8 as w, h::float8 as h, required, label, value from sig_field where agency_id = $1 and request_id = $2 order by page, y, x`, [agencyId, requestId]);
+const loadFields = (agencyId: string, requestId: string, q: typeof query = query) => q<FieldRow>(`select id, request_id, signer_id, type, page, x::float8 as x, y::float8 as y, w::float8 as w, h::float8 as h, required, label, value, choice from sig_field where agency_id = $1 and request_id = $2 order by page, y, x`, [agencyId, requestId]);
 const turns = (signers: SignerRow[]): SignerTurn[] => signers.map((s) => ({ id: s.id, position: s.position, status: s.status }));
 
 export const getRequest = async (ctx: Ctx, id: string) => (await getRecord(ctx, 'signature_request', id)) as RequestRow;
@@ -144,7 +144,7 @@ function helperProblem(helper: { may_sign: boolean | null; valid_until: string |
 // ---------- Building a request ----------
 
 export interface SignerInput { key?: string; kind: SignerRow['kind']; name: string; email?: string | null; phone?: string | null; member_id?: string | null; contact_id?: string | null; user_id?: string | null; relationship?: string | null; position?: number; language?: string }
-export interface FieldInput { signer: string | number; type: FieldRow['type']; page: number; x: number; y: number; w: number; h: number; required?: boolean; label?: string | null }
+export interface FieldInput { signer: string | number; type: FieldRow['type']; page: number; x: number; y: number; w: number; h: number; required?: boolean; label?: string | null; choice?: string | null }
 export interface CreateInput { /** A page written for this one request: title, body and footer. Signature lines are added for each signer. */ text?: { title: string; body: string; footer: string; category?: string }; /** Kept with the request for whoever asked for it (for example the consent it will record). */ payload?: Record<string, unknown> | null; documentId?: string; templateId?: string; title?: string; memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; signers?: SignerInput[] }
 
 async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentRow> {
@@ -269,8 +269,8 @@ export async function saveSetup(ctx: Ctx, id: string, input: SetupInput): Promis
 }
 
 const insertField = (agencyId: string, requestId: string, signerId: string, f: FieldInput) => query(
-  `insert into sig_field (agency_id, request_id, signer_id, type, page, x, y, w, h, required, label) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-  [agencyId, requestId, signerId, f.type, f.page, f.x, f.y, f.w, f.h, f.required !== false, f.label?.trim() || null]);
+  `insert into sig_field (agency_id, request_id, signer_id, type, page, x, y, w, h, required, label, choice) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+  [agencyId, requestId, signerId, f.type, f.page, f.x, f.y, f.w, f.h, f.required !== false, f.label?.trim() || null, f.choice?.trim() || null]);
 
 async function replaceFields(ctx: Ctx, request: RequestRow, fields: FieldInput[], idByKey: Map<string, string>): Promise<void> {
   if (fields.length > 200) throw badRequest('A request can have up to 200 fields.');
@@ -620,7 +620,7 @@ export async function publicState(token: string) {
   const step = !signer.consent_at ? 'consent' : signer.staff_explain_needed ? 'staff_explain' : explanation && !signer.explained_at ? 'explain' : 'sign';
   return {
     ...base, step: step as 'consent' | 'staff_explain' | 'explain' | 'sign', title: request.title, message: request.message, number: request.number, expires_at: request.expires_at,
-    explanation, fields: fields.map((f) => ({ id: f.id, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label })),
+    explanation, fields: fields.map((f) => ({ id: f.id, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label, choice: f.choice })),
     document_sha256: doc[0]?.sha256 ?? null, other_signers: s.signers.filter((o) => o.id !== signer.id).map((o) => ({ name: o.name, status: o.status })),
   };
 }
@@ -768,8 +768,13 @@ export async function publicSign(token: string, input: SignInput, ip: string, us
     else if (field.type === 'date') value = dateText;
     else if (field.type === 'checkbox') value = given === 'true' ? 'true' : '';
     else value = given.slice(0, field.type === 'initials' ? 6 : 500);
-    if (field.required && !value) throw badRequest(field.type === 'checkbox' ? `Tick the box${field.label ? ` “${field.label}”` : ''} to continue.` : field.type === 'initials' ? 'Type your initials where they are asked for.' : `Fill in ${field.label ? `“${field.label}”` : 'every required box'}.`);
+    if (field.required && !value && !field.choice) throw badRequest(field.type === 'checkbox' ? `Tick the box${field.label ? ` “${field.label}”` : ''} to continue.` : field.type === 'initials' ? 'Type your initials where they are asked for.' : `Fill in ${field.label ? `“${field.label}”` : 'every required box'}.`);
     values.set(field.id, value);
+  }
+  // Boxes that answer one question: exactly one is ticked, or none when the question may be left open.
+  for (const choice of new Set(fields.flatMap((f) => (f.choice ? [f.choice] : [])))) {
+    const boxes = fields.filter((f) => f.choice === choice); const ticked = boxes.filter((f) => values.get(f.id) === 'true').length;
+    if (ticked > 1 || (!ticked && boxes.some((f) => f.required))) throw badRequest(`Choose one answer for “${choice}”.`);
   }
   const host = signer.in_person_host ? (await query<{ name: string }>(`select name from "user" where id = $1`, [signer.in_person_host]))[0]?.name ?? 'a staff member' : null;
   const method = `${signer.in_person_host ? 'in_person_' : ''}${input.method}`;

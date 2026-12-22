@@ -15,6 +15,7 @@ import { depositWords, plbWords, sum } from './remitShared';
 import { BillingPage, LoadError, Money, NoAccess, NothingHere, PickTag, copyText, count, errorText, label, money, paths, today, usePickLabel } from './shared';
 import type { LedgerEntry, Remittance, RemittanceDetail } from './types';
 import { DataTable } from '../../platform/DataTable';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 function DepositCard({ remittance, canPost }: { remittance: Remittance; canPost: boolean }) {
   const { message } = App.useApp();
@@ -45,7 +46,7 @@ function DepositCard({ remittance, canPost }: { remittance: Remittance; canPost:
         >
           {error && <Alert type="error" showIcon className="ss-gap-bottom bl-rem-header-wide" title={error} />}
           <Form.Item name="date" label="Deposit date" rules={[{ required: true, message: 'Deposit date is required.' }]} getValueProps={(v: string | undefined) => ({ value: v ? dayjs(v) : null })} normalize={(v: dayjs.Dayjs | null) => (v ? v.format('YYYY-MM-DD') : undefined)}>
-            <DatePicker className="ss-full" format={{ format: 'MM/DD/YYYY', type: 'mask' }} />
+            <DatePicker className="ss-full" format={DATE_FORMATS} />
           </Form.Item>
           <Form.Item
             name="amount" label="Deposit amount" rules={[{ required: true, message: 'Deposit amount is required.' }]}

@@ -13,6 +13,7 @@ import { count, errorText, LoadError, Money, NotConfirmedTag, NothingHere, saveC
 import { createRecord, hasAmount, patchRecord, pendingOf, periodOf, PERIOD_LABEL, type Contract, type Period, type Rate } from './setupData';
 import { RATE_CSV_HEADER, rateCsvRow, SetupRatesImport } from './SetupRatesImport';
 import { DataTable } from '../../platform/DataTable';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 const NEW = '__new';
 const mods = (r: Rate) => [r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4].filter(Boolean).join(' ');
@@ -57,7 +58,7 @@ function CopyToNewPeriod({ open, onClose, rates, contract }: { open: boolean; on
     <Modal open={open} title="Copy rates" okText={busy ? `Copying ${done} of ${source.length}` : `Copy ${count(source.length, 'rate')}`} okButtonProps={{ disabled: !source.length || !amendment.trim(), loading: busy }} onOk={() => void run()} onCancel={close} destroyOnHidden>
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
       <label htmlFor="rates-new-start" className="bl-set-row-label">New period start date</label>
-      <DatePicker id="rates-new-start" className="ss-full" value={start} onChange={setStart} format={{ format: 'MM/DD/YYYY', type: 'mask' }} />
+      <DatePicker id="rates-new-start" className="ss-full" value={start} onChange={setStart} format={DATE_FORMATS} />
       <label htmlFor="rates-new-source" className="bl-set-row-label ss-gap-top">Source document</label>
       <Input id="rates-new-source" value={amendment} onChange={(e) => setAmendment(e.target.value)} maxLength={200} placeholder="Document and page" />
       {day && (

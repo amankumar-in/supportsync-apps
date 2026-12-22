@@ -13,6 +13,7 @@ import { bytes, errorText, fixLink, NotConfirmed, period, plural, ProblemIcon, S
 import type { ColumnInfo, DataRow, FileRow, FileView, Options, Schemas } from './types';
 import { BillingCompare } from './BillingCompare';
 import { DataTable } from '../../platform/DataTable';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 type Go = (params: Record<string, string | null>) => void;
 const STEP_OF: Record<string, number> = { draft: 1, awaiting_approval: 2, approved: 3, generated: 4, sent: 5, acknowledged: 5, replaced: 5, cancelled: 1 };
@@ -46,7 +47,7 @@ function StartForm({ options, go, initial }: { options: Options; go: Go; initial
         <div className="exch-row ss-gap-bottom">
           <Form.Item label="File type"><Select value={kind} onChange={setKind} options={outbound.map((f) => ({ value: f.id, label: f.name }))} /></Form.Item>
           <Form.Item label="Health plan"><Select value={payer} onChange={setPayer} placeholder="Select health plan" showSearch={{ optionFilterProp: 'label' }} options={options.payers.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
-          <Form.Item label="Reporting period"><DatePicker.RangePicker className="exch-wide" allowClear={false} value={range} format="MM/DD/YYYY" onChange={(v) => { if (v?.[0] && v[1]) setRange([v[0], v[1]]); }} presets={[{ label: 'Last month', value: [lastMonth.startOf('month'), lastMonth.endOf('month')] }, { label: 'This month', value: [dayjs(options.today).startOf('month'), dayjs(options.today).endOf('month')] }]} /></Form.Item>
+          <Form.Item label="Reporting period"><DatePicker.RangePicker className="exch-wide" allowClear={false} value={range} format={DATE_FORMATS} onChange={(v) => { if (v?.[0] && v[1]) setRange([v[0], v[1]]); }} presets={[{ label: 'Last month', value: [lastMonth.startOf('month'), lastMonth.endOf('month')] }, { label: 'This month', value: [dayjs(options.today).startOf('month'), dayjs(options.today).endOf('month')] }]} /></Form.Item>
         </div>
       </Form>
       {payer && !profile && <Alert type="warning" showIcon className="ss-gap-bottom" title="No file setup for this plan" description="Starts as a copy of the statewide layout." action={<Button onClick={() => go({ tab: 'setup', file: null, newFor: payer })}>Create setup</Button>} />}
@@ -390,7 +391,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
               <Form layout="vertical">
                 <div className="exch-row">
                   <Form.Item label="Confirmation number"><Input value={planRef} onChange={(e) => setPlanRef(e.target.value)} maxLength={250} /></Form.Item>
-                  <Form.Item label="Acknowledgment date"><DatePicker className="exch-wide" allowClear={false} value={planDate} format="MM/DD/YYYY" onChange={(v) => v && setPlanDate(v)} /></Form.Item>
+                  <Form.Item label="Acknowledgment date"><DatePicker className="exch-wide" allowClear={false} value={planDate} format={DATE_FORMATS} onChange={(v) => v && setPlanDate(v)} /></Form.Item>
                   <Form.Item label="Notes (optional)"><Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></Form.Item>
                 </div>
               </Form>

@@ -1,0 +1,19 @@
+// After anything is changed, every panel on the page reloads, so none shows what was true before. Requests that only
+// read, or that save a draft while someone types, are left out.
+import type { QueryClient } from '@tanstack/react-query';
+
+const CHANGED = 'supportsync:changed';
+const READS = /\/(query|aggregate|lookup|check|preview|options|read|presence|typing|draft|entries|run|test|ecm-summary|signal|heartbeat)$|^\/api\/auth\//;
+
+export function announceChange(path: string, method: string) {
+  if (method === 'GET' || READS.test(path.split('?')[0]!)) return;
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+export function refreshOnChange(client: QueryClient) {
+  let timer: number | undefined;
+  window.addEventListener(CHANGED, () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void client.invalidateQueries(), 150);
+  });
+}

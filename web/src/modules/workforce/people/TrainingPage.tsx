@@ -18,6 +18,7 @@ import { downloadDocument, uploadFile } from '../../documents/api';
 import { Loading, errorText, useActions, usePick, useRefreshOnSave } from './helpers';
 import { count, PersonCell, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { DATE_FORMATS } from '../../../lib/dates-input';
 
 interface Course { id: string; title: string; issuer: string | null; link: string | null; hours: number | null; version: string | null; format: string | null; category: string | null; recurrence_months: number | null; note: string | null; pass_mark: number | null; attestation_text: string | null; has_quiz: boolean }
 interface Cell { status: string; label: string; dueDate: string | null; completedOn: string | null; expiresOn: string | null; blocking: boolean }
@@ -155,7 +156,7 @@ function CompletionDialog({ userId, self, manage, items, initial, onClose, onDon
       <Form form={form} layout="vertical" initialValues={{ courseId: initial.courseId, proofType: proofs[0], completedOn: dayjs(agencyToday()) }}>
         {!initial.external && <Form.Item name="courseId" label="Course" rules={[{ required: true, message: 'Course is required.' }]}><Select showSearch optionFilterProp="label" options={items.map((i) => ({ value: i.course.id, label: i.course.title }))} /></Form.Item>}
         {initial.external && <Form.Item name="title" label="Course title" rules={[{ required: true, whitespace: true, message: 'Course title is required.' }]}><Input maxLength={200} /></Form.Item>}
-        <Form.Item name="completedOn" label="Completion date" rules={[{ required: true, message: 'Completion date is required.' }]}><DatePicker format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
+        <Form.Item name="completedOn" label="Completion date" rules={[{ required: true, message: 'Completion date is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
         <Form.Item name="proofType" label="Proof type" hidden={proofs.length === 1} rules={[{ required: true, message: 'Proof type is required.' }]}><Select options={proofs.map((p) => ({ value: p, label: pick('wf_proof_type', p) }))} /></Form.Item>
         {proof === 'attestation' && (
           <Form.Item name="attest" valuePropName="checked" rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error('Confirm the statement to continue.'))) }]}>
@@ -198,7 +199,7 @@ function CorrectDialog({ row, onClose, onDone }: { row: TranscriptRow; onClose: 
         if (ok) { onDone(); onClose(); }
       }).catch(() => null)}>
       <Form form={form} layout="vertical" initialValues={{ completedOn: dayjs(row.completed_on.slice(0, 10)), score: row.score, hours: row.hours, certificateRef: row.certificate_ref }}>
-        <Form.Item name="completedOn" label="Completion date"><DatePicker format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
+        <Form.Item name="completedOn" label="Completion date"><DatePicker format={DATE_FORMATS} disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
         <Form.Item name="score" label="Score (%)"><InputNumber min={0} max={100} /></Form.Item>
         <Form.Item name="hours" label="Hours"><InputNumber min={0} max={1000} step={0.25} /></Form.Item>
         <Form.Item name="certificateRef" label="Certificate reference"><Input maxLength={200} /></Form.Item>

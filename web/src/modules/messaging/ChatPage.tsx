@@ -12,6 +12,7 @@ import { useMeta } from '../../lib/meta';
 import { LookupInput, UserInput } from '../../platform/FieldInput';
 import { Attachments, BodyText } from './Bits';
 import { type Attachment, dayLabel, encodeMentions, errorText, fileSize, fullWhen, uploadFile } from './data';
+import { setPageTitle } from '../../lib/title';
 import '../../styles/messaging.css';
 
 interface Channel { id: string; kind: 'channel' | 'dm'; name: string | null; topic: string | null; team_id: string | null; program_id: string | null; is_private: boolean; archived_at: string | null; created_by: string | null; joined: boolean; muted: boolean; unread: number; mentions: number; members: string[] }
@@ -132,7 +133,7 @@ export function ChatPage() {
   const reload = () => client.invalidateQueries({ queryKey: ['chat', 'channels'] });
   const titleOf = (c: Channel) => (c.kind === 'dm' ? c.members.filter((u) => u !== me).map((u) => personName(u)).join(', ') || 'Just you' : c.name ?? 'channel');
   const totalUnread = all.reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
-  useEffect(() => { const previous = document.title.replace(/^\(\d+\) /, '').replace(/^(Inbox|Staff chat)$/, 'SupportSync'); document.title = `${totalUnread ? `(${totalUnread}) ` : ''}Staff chat`; return () => { document.title = previous; }; }, [totalUnread]);
+  useEffect(() => { setPageTitle(`${totalUnread ? `(${totalUnread}) ` : ''}Staff chat`); }, [totalUnread]);
 
   const createChannel = async (v: Record<string, unknown>) => {
     try { const c = await api<Channel>('/api/chat/channels', { json: v }); setDialog(null); await reload(); open(c.id); }

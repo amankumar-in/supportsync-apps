@@ -347,6 +347,12 @@ defineObject({
         const { assertAssignable } = await import('../modules/workforce/checks.js');
         await assertAssignable(ctx.agencyId, String(next.care_manager_id), (next.program_id ?? existing?.program_id ?? null) as string | null);
       }
+      // The lead's own supervisor (staff profile) supervises the case unless someone names another.
+      const lead = next.care_manager_id ?? existing?.care_manager_id;
+      if (lead && (next.care_manager_id !== undefined || !existing) && next.supervisor_id === undefined && !existing?.supervisor_id) {
+        const [staff] = await ctx.query<{ id: string | null }>(`select supervisor_user_id as id from staff_account where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agencyId, lead]);
+        if (staff?.id && staff.id !== lead) next.supervisor_id = staff.id;
+      }
       if (next.populations_confirmed !== undefined) await confirmPopulations(ctx, next, existing);
       const stage = (next.stage ?? existing?.stage) as string;
       const reason = next.closure_reason === undefined ? existing?.closure_reason : next.closure_reason;

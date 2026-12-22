@@ -15,6 +15,7 @@ import { recordPath } from '../../platform/FieldValue';
 import { StepDrawer } from '../workflow/runtime/StepDrawer';
 import { useStepActions } from '../workflow/runtime/StepActions';
 import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow } from './taskUtils';
+import { dateFormats } from '../../lib/dates-input';
 
 interface ChecklistItem { id: string; text: string; done: boolean }
 interface ActivityEntry { id: string; type: string; subject: string | null; body: string | null; user_name: string | null; occurred_at: string }
@@ -145,7 +146,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             <div><dt>Queue</dt><dd><LookupSelect object="task_queue" value={(t.queue_id as string | null) ?? null} label={labels.queue_id} placeholder="No queue" disabled={!editable} onChange={(v) => void save(v ? { queue_id: v } : { queue_id: null }, v ? 'Queue set' : 'Queue cleared')} ariaLabel="Queue" /></dd></div>
             <div><dt>Backup</dt><dd><Select size="small" showSearch={{ optionFilterProp: 'label' }} allowClear value={t.backup_assignee_id ?? undefined} placeholder="No backup" onChange={(v) => void save({ backup_assignee_id: v ?? null })} options={people} className="tk-field" disabled={!editable} aria-label="Backup" /></dd></div>
             <div><dt>Followers</dt><dd><Select size="small" mode="multiple" showSearch={{ optionFilterProp: 'label' }} value={t.watcher_ids ?? []} placeholder="None" onChange={(v) => void save({ watcher_ids: v })} options={people} className="tk-field" disabled={!editable} aria-label="Followers" maxTagCount="responsive" /></dd></div>
-            <div><dt>Start</dt><dd><DatePicker size="small" value={t.start_date ? dayjs(t.start_date) : null} onChange={(d) => void save({ start_date: d ? d.format('YYYY-MM-DD') : null })} format="ddd, MMM D, YYYY" disabled={!editable} aria-label="Start date" placeholder="No start date" className="tk-date" /></dd></div>
+            <div><dt>Start</dt><dd><DatePicker size="small" value={t.start_date ? dayjs(t.start_date) : null} onChange={(d) => void save({ start_date: d ? d.format('YYYY-MM-DD') : null })} format={dateFormats('ddd, MMM D, YYYY')} disabled={!editable} aria-label="Start date" placeholder="No start date" className="tk-date" /></dd></div>
             <div><dt>Estimate</dt><dd><InputNumber size="small" min={0} max={2400} step={15} value={t.estimate_minutes ?? null} onChange={(v) => void save({ estimate_minutes: v ?? null })} suffix="min" disabled={!editable} aria-label="Estimated minutes" className="tk-number" /></dd></div>
             <div><dt>Labels</dt><dd><Select size="small" mode="tags" value={t.labels ?? []} onChange={(v) => void save({ labels: v })} placeholder="Add labels" className="tk-field" disabled={!editable} aria-label="Labels" tokenSeparators={[',']} /></dd></div>
             <div><dt>Member</dt><dd><LookupSelect object="member" value={t.member_id} label={labels.member_id} placeholder="No member" disabled={!editable || fromWorkflow} onChange={(v) => void save({ member_id: v })} ariaLabel="Member" link /></dd></div>

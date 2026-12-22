@@ -78,7 +78,7 @@ function StepCard({ step, timeline, actions, canEdit, onOpen, phaseTitle }: { st
       </div>
       <dl className="wf-step-facts">
         <div><dt>Owner</dt><dd>{step.owner?.name ?? <span className="ss-empty">Unassigned</span>}{step.roleLabel && <Typography.Text type="secondary"> · {step.roleLabel}</Typography.Text>}</dd></div>
-        <div><dt>Due</dt><dd><DueCell dueDate={step.dueDate} daysLeft={step.daysLeft} overdue={step.overdue} deadline={step.deadline} /></dd></div>
+        <div><dt>Due</dt><dd><DueCell target={step.target} dueDate={step.dueDate} daysLeft={step.daysLeft} overdue={step.overdue} deadline={step.deadline} /></dd></div>
         {phaseTitle && <div><dt>Phase</dt><dd>{phaseTitle}</dd></div>}
       </dl>
       {step.blockedReason && <Alert type="error" showIcon title={step.blockedReason} className="wf-step-note" />}

@@ -5,7 +5,7 @@ import { Tag, Tooltip, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { formatDate } from '../../../lib/format';
 import { useInvalidateRecords } from '../../../lib/records';
-import { SOURCE_LABELS, type DeadlineView, type SourceLabel, type StepStatus, type WorkflowEvent } from '../types';
+import { SOURCE_LABELS, type DeadlineView, type SourceLabel, type StepStatus, type StepView, type WorkflowEvent } from '../types';
 
 /** After anything changes on a workflow: reload timelines, work lists, approvals, and the records and tasks they touch. */
 export function useWorkflowRefresh() {
@@ -76,13 +76,23 @@ export function countdown(daysLeft: number | null | undefined, overdue?: boolean
 export const daysBetween = (today: string, date: string) => Math.round((Date.parse(`${date.slice(0, 10)}T00:00:00Z`) - Date.parse(`${today.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
 
 /** The due date of a step. A deadline nobody has confirmed is never shown as a due date. */
-export function DueCell({ dueDate, daysLeft, overdue, deadline, compact }: { dueDate: string | null; daysLeft?: number | null; overdue?: boolean; deadline: Partial<DeadlineView> | null; compact?: boolean }) {
+export function DueCell({ dueDate, daysLeft, overdue, deadline, target, compact }: { target?: StepView['target']; dueDate: string | null; daysLeft?: number | null; overdue?: boolean; deadline: Partial<DeadlineView> | null; compact?: boolean }) {
   if (deadline && (deadline.display === 'not_confirmed' || deadline.confirmed === false)) {
     return (
       <span className="wf-due">
         <NotConfirmedTag />
         {deadline.date && <Typography.Text type="secondary" className="wf-due-note">Suggested date {formatDate(deadline.date)}. Not a deadline.</Typography.Text>}
         {!compact && deadline.text && <Typography.Text type="secondary" className="wf-due-note">{deadline.text}</Typography.Text>}
+      </span>
+    );
+  }
+  if (!dueDate && target) {
+    const left = countdown(target.daysLeft, target.overdue);
+    return (
+      <span className="wf-due">
+        <span className={target.overdue ? 'wf-due-date wf-overdue' : 'wf-due-date'}><ClockCircleOutlined /> {formatDate(target.date)}</span>
+        {left && <Tag color={left.tone === 'danger' ? 'error' : left.tone === 'warning' ? 'warning' : undefined} variant="filled">{left.text}</Tag>}
+        {target.basis && <Typography.Text type="secondary" className="wf-due-note">{target.basis}</Typography.Text>}
       </span>
     );
   }

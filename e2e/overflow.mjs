@@ -1,0 +1,28 @@
+// Finds pages that scroll sideways and tables wider than their frame, at the widths people use.
+// Local: node --env-file=api/.env e2e/overflow.mjs   Live: node --env-file=.env e2e/overflow.mjs --live   One page: PAGES=/billing
+import { chromium } from 'playwright';
+const live = process.argv.includes('--live'); const base = live ? process.env.LIVE_WEB_URL : 'http://localhost:5183';
+const widths = (process.env.WIDTHS ?? '1531,1024,768,390').split(',').map(Number);
+const PAGES = process.env.PAGES?.split(',') ?? ['/', '/inbox', '/tasks', '/calendar', '/day', '/o/member', '/referrals', '/referrals-out', '/leads', '/o/episode', '/o/authorization', '/outreach', '/caseload', '/transitions', '/assessments', '/care-plans', '/notes', '/o/note', '/visits', '/visits/history', '/billing', '/billing/charges', '/billing/claims', '/billing/remittances', '/billing/denials', '/billing/batches', '/billing/eligibility', '/billing/statements', '/documents', '/documents/signing', '/reports', '/reports/new', '/staff', '/staff/assignment', '/staff/credentials', '/partners', '/notifications', '/settings', '/admin', '/admin/forms', '/admin/todo', '/admin/exchange', '/o/coverage', '/o/service_line', '/o/claim', '/o/task', '/o/program', '/o/payer'];
+const b = await chromium.launch(); const p = await (await b.newContext({ viewport: { width: 1531, height: 950 } })).newPage();
+await p.goto(`${base}/sign-in`); await p.getByLabel('Work email').fill(live ? process.env.LIVE_ADMIN_EMAIL : process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password').fill(live ? process.env.LIVE_ADMIN_PASSWORD : process.env.SEED_ADMIN_PASSWORD);
+await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'));
+// The sidebar's own links and the section tabs are added, so a page is not missed because it is not on the list above.
+const seen = new Set(PAGES); if (!process.env.PAGES) for (const start of ['/', '/billing', '/admin', '/clinical', '/reports', '/documents', '/staff', '/referrals', '/partners', '/calendar', '/members']) { await p.goto(`${base}${start}`); await p.waitForTimeout(1500); for (const h of await p.$$eval('a[href^="/"]', (as) => as.map((a) => a.getAttribute('href')))) if (!/[0-9a-f]{8}-|sign/.test(h)) seen.add(h.split('#')[0]); }
+let bad = 0;
+for (const path of seen) {
+  const out = [];
+  for (const w of widths) {
+    await p.setViewportSize({ width: w, height: 950 }); if (w === widths[0]) { await p.goto(`${base}${path}`).catch(() => {}); await p.waitForTimeout(1700); } else await p.waitForTimeout(500);
+    const r = await p.evaluate(() => {
+      const main = document.querySelector('main') ?? document.body; const pageOver = Math.max(document.documentElement.scrollWidth - innerWidth, main.scrollWidth - main.clientWidth);
+      const tables = [...document.querySelectorAll('.ant-table-content, .ant-table-body, .ant-table-container')].map((t) => Math.round(t.scrollWidth - t.clientWidth)).filter((x) => x > 2);
+      const cut = [...document.querySelectorAll('.ant-table table')].map((t) => { const f = t.closest('.ant-table-wrapper').parentElement.getBoundingClientRect(); return Math.round(t.getBoundingClientRect().right - f.right); }).filter((x) => x > 2);
+      return { pageOver, inside: Math.max(0, ...tables), cut: Math.max(0, ...cut), missing: /Page not found/.test(document.body.innerText) };
+    });
+    if (r.missing) { out.length = 0; out.push('not a page'); break; }
+    if (r.pageOver > 2) out.push(`${w}: page +${r.pageOver}`); else if (r.inside || r.cut) out.push(`${w}: table +${Math.max(r.inside, r.cut)}`);
+  }
+  if (out.length && out[0] !== 'not a page') { bad += 1; console.log(path, '|', out.join(' · ')); } else if (out[0]) console.log(path, '| not a page');
+}
+console.log(`${seen.size} pages, ${bad} with overflow`); await b.close();

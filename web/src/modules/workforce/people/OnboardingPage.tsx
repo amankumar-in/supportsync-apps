@@ -16,6 +16,7 @@ import { RecordForm } from '../../../platform/RecordForm';
 import { Loading, useActions, usePick, useRefreshOnSave } from './helpers';
 import { StaffPageFrame, useWorkforce, useWorkforceRefresh, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { DATE_FORMATS } from '../../../lib/dates-input';
 
 interface Task { id: string; subject: string; status: string; due_date: string | null; assignee: string | null; access_removal: boolean }
 interface Run { id: string; number: string | null; user_id: string; name: string; kind: string; template: string | null; anchor_date: string; status: string; total: number; done: number; tasks: Task[] }
@@ -114,7 +115,7 @@ function StartDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
               : <Alert type="success" showIcon title="No open dependencies" />}
           </div>
         )}
-        <Form.Item name="anchorDate" label={offboarding ? 'Last day' : 'Start date'} rules={[{ required: true, message: 'Date is required.' }]}><DatePicker format="MM/DD/YYYY" /></Form.Item>
+        <Form.Item name="anchorDate" label={offboarding ? 'Last day' : 'Start date'} rules={[{ required: true, message: 'Date is required.' }]}><DatePicker format={DATE_FORMATS} /></Form.Item>
         <Form.Item name="hrUserId" label="HR owner"><Select showSearch optionFilterProp="label" options={people} /></Form.Item>
         <Form.Item name="itUserId" label="IT owner"><Select showSearch optionFilterProp="label" options={people} /></Form.Item>
       </Form>

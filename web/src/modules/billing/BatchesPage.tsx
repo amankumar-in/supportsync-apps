@@ -15,6 +15,7 @@ import { billingPost, useAll, useBillingRefresh, useSettings } from './data';
 import { AgeTag, BillingPage, count, errorText, label, LoadError, Money, NoAccess, FilterFold, NothingHere, paths, PickTag, TestModeTag, usePhone } from './shared';
 import type { Batch, Claim } from './types';
 import { DataTable } from '../../platform/DataTable';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 type Show = 'prepared' | 'waiting' | 'acknowledged' | 'problems' | 'all';
 const SHOWS: Show[] = ['prepared', 'waiting', 'acknowledged', 'problems', 'all'];
@@ -100,7 +101,7 @@ export function BatchesPage() {
         <Input allowClear className="bl-search" prefix={<SearchOutlined />} placeholder="Batch or file name" aria-label="Search batches" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         <FilterFold active={[payerId, range].filter(Boolean).length}>
         <Select allowClear className="bl-filter" placeholder="Payer" aria-label="Payer" value={payerId} onChange={(v) => { setPayerId(v); setPage(1); }} showSearch={{ optionFilterProp: 'label' }} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
-        <DatePicker.RangePicker aria-label="Prepared between" format="MM/DD/YYYY" placeholder={['Prepared from', 'Prepared to']} value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(d) => { setRange(d?.[0] && d[1] ? [d[0].format('YYYY-MM-DD'), d[1].format('YYYY-MM-DD')] : null); setPage(1); }} />
+        <DatePicker.RangePicker aria-label="Prepared between" format={DATE_FORMATS} placeholder={['Prepared from', 'Prepared to']} value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(d) => { setRange(d?.[0] && d[1] ? [d[0].format('YYYY-MM-DD'), d[1].format('YYYY-MM-DD')] : null); setPage(1); }} />
         </FilterFold>
         <Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => void list.refetch()} />
         {filtered && <Button type="link" onClick={() => { setSearch(''); setPayerId(undefined); setRange(null); }}>Clear filters</Button>}

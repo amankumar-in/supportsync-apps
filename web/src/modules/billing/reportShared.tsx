@@ -5,6 +5,7 @@ import { Button, Card, DatePicker, Select, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 export const REPORT_TABS = ['aging', 'denials', 'appeals', 'unbilled', 'payments', 'authorizations', 'productivity', 'holds'] as const;
 export type ReportTab = typeof REPORT_TABS[number];
@@ -51,7 +52,7 @@ export function PeriodPicker({ from, to, onChange }: { from: string; to: string;
         onChange={(key) => { if (key !== 'custom') onChange(...presetRange(key)); }}
       />
       <DatePicker.RangePicker
-        aria-label="Date range" allowClear={false} format="MM/DD/YYYY" value={[dayjs(from), dayjs(to)]}
+        aria-label="Date range" allowClear={false} format={DATE_FORMATS} value={[dayjs(from), dayjs(to)]}
         onChange={(range) => { if (range?.[0] && range[1]) onChange(range[0].format(DAY), range[1].format(DAY)); }}
       />
     </div>

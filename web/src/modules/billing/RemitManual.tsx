@@ -10,6 +10,7 @@ import { billingGet, billingPost, useAll, useBillingRefresh, useReference } from
 import { sum } from './remitShared';
 import { Money, codeText, count, errorText, groupWords, label, money, paths, today, usePhone } from './shared';
 import type { Claim, ClaimDetail, Remittance } from './types';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 interface AdjustmentDraft { key: number; group: string; reason: string; amount: number | null }
 interface LineDraft { serviceLineId: string; number: string; date: string; code: string; billed: number; paid: number | null; allowed: number | null; adjustments: AdjustmentDraft[]; denied: boolean; remarks: string }
@@ -135,7 +136,7 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
           <Select showSearch={{ optionFilterProp: 'label' }} placeholder="Select payer" loading={payers.isLoading} disabled={claims.length > 0} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
         </Form.Item>
         <Form.Item name="paymentDate" label="Remittance date" rules={[{ required: true, message: 'Remittance date is required.' }]} getValueProps={(v: string | undefined) => ({ value: v ? dayjs(v) : null })} normalize={(v: dayjs.Dayjs | null) => (v ? v.format('YYYY-MM-DD') : undefined)}>
-          <DatePicker className="ss-full" format={{ format: 'MM/DD/YYYY', type: 'mask' }} />
+          <DatePicker className="ss-full" format={DATE_FORMATS} />
         </Form.Item>
         <Form.Item name="reference" label="Check or trace number"><Input maxLength={80} placeholder="As printed" /></Form.Item>
         <Form.Item name="method" label="Payment method"><Select allowClear options={(picklist('payment_method')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>

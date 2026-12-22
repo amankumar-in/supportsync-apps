@@ -2,8 +2,9 @@ import { ArrowLeftOutlined, CopyOutlined, DeleteOutlined, DownOutlined, EditOutl
 import { useQuery } from '@tanstack/react-query';
 import { App, Badge, Breadcrumb, Button, Card, Col, Collapse, Descriptions, Dropdown, Empty, Result, Row, Skeleton, Steps, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { DataTable } from './DataTable';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
+import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
@@ -169,6 +170,9 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const setEditOpen = (open: boolean) => { const next = new URLSearchParams(searchParams); if (open) next.set('edit', '1'); else next.delete('edit'); setSearchParams(next, { replace: true }); };
   const [cloneOpen, setCloneOpen] = useState(false);
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
+
+  const kind = def?.label; const number = record?.number ? String(record.number) : '';
+  useEffect(() => { if (kind) setPageTitle([kind, number].filter(Boolean).join(' ')); }, [kind, number]);
 
   if (!def) return <Result status="404" title="Record type not found" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
   if (isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;

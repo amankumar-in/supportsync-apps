@@ -7,6 +7,7 @@ import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 interface Entry { id: number; at: string; user_name: string | null; action: string; object: string | null; record_id: string | null; record_label: string | null; summary: string | null; reason: string | null; ip: string | null; changes: Record<string, unknown> | null }
 const ACTIONS: Record<string, string> = { view: 'Viewed', create: 'Created', update: 'Changed', delete: 'Deleted', restore: 'Restored', export: 'Exported', import: 'Imported', setup: 'Setup change', activity: 'Timeline entry', sign: 'Signed', submit: 'Submitted', eligibility: 'Eligibility check' };
@@ -27,7 +28,7 @@ export function AuditTrail() {
           <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="User" className="ss-filter-field" onChange={(userId) => set({ userId })} options={meta.people.map((p) => ({ value: p.id, label: p.name }))} />
           <Select allowClear placeholder="Action" className="ss-filter-op" onChange={(action) => set({ action })} options={Object.entries(ACTIONS).map(([value, label]) => ({ value, label }))} />
           <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Record type" className="ss-filter-field" onChange={(object) => set({ object })} options={meta.objects.map((o) => ({ value: o.key, label: o.label }))} />
-          <DatePicker.RangePicker format="MM/DD/YYYY" onChange={(range) => set({ range: range as [Dayjs, Dayjs] | null })} />
+          <DatePicker.RangePicker format={DATE_FORMATS} onChange={(range) => set({ range: range as [Dayjs, Dayjs] | null })} />
         </Space>
         <DataTable<Entry> opens={null} rowKey="id" size="small" loading={isFetching} dataSource={data?.entries ?? []} scroll={{ x: 'max-content' }}
           pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, showTotal: (t) => `${t.toLocaleString('en-US')} ${t === 1 ? 'entry' : 'entries'}` }}

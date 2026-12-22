@@ -16,7 +16,7 @@ import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
 
 interface DraftSigner extends SignerInput { local: string }
-interface DraftField { local: string; signer: string; type: FieldType; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string }
+interface DraftField { local: string; signer: string; type: FieldType; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string; choice?: string | null }
 
 const FIELD_LABEL: Record<FieldType, string> = { signature: 'Signature', initials: 'Initials', date: 'Date signed', text: 'Text', checkbox: 'Checkbox' };
 const FIELD_SIZE: Record<FieldType, [number, number]> = { signature: [0.34, 0.055], initials: [0.09, 0.04], date: [0.18, 0.032], text: [0.28, 0.032], checkbox: [0.028, 0.022] };
@@ -53,7 +53,7 @@ function Builder({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
   const [explain, setExplain] = useState(Boolean(request.require_explanation));
   const [verbal, setVerbal] = useState(Boolean(request.verbal_allowed));
   const [signers, setSigners] = useState<DraftSigner[]>(() => detail.signers.map((s) => ({ local: s.id, key: s.id, kind: s.kind, name: s.name, email: s.email, phone: s.phone, member_id: s.member_id, contact_id: s.contact_id, user_id: s.user_id, relationship: s.relationship, position: s.position, language: s.language })));
-  const [fields, setFields] = useState<DraftField[]>(() => detail.fields.map((f) => ({ local: f.id, signer: f.signer_id, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label ?? '' })));
+  const [fields, setFields] = useState<DraftField[]>(() => detail.fields.map((f) => ({ local: f.id, choice: f.choice, signer: f.signer_id, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label ?? '' })));
   const [who, setWho] = useState<string | null>(detail.signers[0]?.id ?? null);
   const [tool, setTool] = useState<FieldType | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -136,7 +136,7 @@ function Builder({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
     title: title.trim() || request.title, order_mode: order, identity_check: identity, message: note.trim() || null, expires_at: expires ? expires.toISOString() : null, remind_every_days: remind ?? 0,
     ...(request.explanation.has_question ? { require_explanation: explain } : {}), ...(detail.settings.verbal_consent_allowed ? { verbal_allowed: verbal } : {}),
     signers: signers.map((s, index) => ({ ...(s.key ? { key: s.key } : {}), kind: s.kind, name: s.name, email: s.email || null, phone: s.phone || null, member_id: s.member_id ?? null, contact_id: s.contact_id ?? null, user_id: s.user_id ?? null, relationship: s.relationship || null, position: s.position ?? index + 1, language: s.language ?? 'en' })),
-    fields: fields.map((f) => ({ signer: signers.findIndex((s) => s.local === f.signer), type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label.trim() || null })),
+    fields: fields.map((f) => ({ signer: signers.findIndex((s) => s.local === f.signer), choice: f.choice, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label.trim() || null })),
   });
   const save = async (): Promise<boolean> => {
     setProblem(null);

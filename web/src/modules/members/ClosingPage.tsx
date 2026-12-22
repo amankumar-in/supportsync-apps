@@ -12,6 +12,7 @@ import { api } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { UserInput } from '../../platform/FieldInput';
+import { dateFormats } from '../../lib/dates-input';
 import '../../styles/members.css';
 
 interface Closing {
@@ -166,7 +167,7 @@ export function ClosingPage() {
               <Form.Item name="discussed" rules={[{ required: true, message: 'Select an answer.' }]}><Radio.Group options={[{ value: true, label: 'Discussed with member' }, { value: false, label: 'Not discussed' }]} /></Form.Item>
               {talked === undefined ? null : talked ? (
                 <div className="cz-two">
-                  <Form.Item name="on" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DatePicker className="cs-wide" format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
+                  <Form.Item name="on" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DatePicker className="cs-wide" format={dateFormats('MMM D, YYYY')} disabledDate={(x) => x.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
                   <Form.Item name="note" label="Discussion notes" rules={[{ required: true, min: 10, message: 'Discussion notes are required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
                 </div>
               ) : <Form.Item name="whyNot" label="Reason" rules={[{ required: true, min: 10, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>}
@@ -180,7 +181,7 @@ export function ClosingPage() {
               <div className="cz-two">
                 <Form.Item name="receivingService" label="Receiving service"><Input maxLength={300} /></Form.Item>
                 <Form.Item name="levelOfCare" label="Level of care"><Input maxLength={300} /></Form.Item>
-                <Form.Item name="endDate" label="Services end date" rules={[{ required: true, message: 'Services end date is required.' }]} extra="The case closes on or after this date."><DatePicker className="cs-wide" format="MMM D, YYYY" /></Form.Item>
+                <Form.Item name="endDate" label="Services end date" rules={[{ required: true, message: 'Services end date is required.' }]} extra="The case closes on or after this date."><DatePicker className="cs-wide" format={dateFormats('MMM D, YYYY')} /></Form.Item>
                 <Form.Item name="note" label="Handoff notes"><Input.TextArea autoSize={{ minRows: 1 }} maxLength={2000} /></Form.Item>
               </div>
               {!locked && <Button htmlType="submit" loading={busy === 'hand'}>Save</Button>}
@@ -259,7 +260,7 @@ export function ClosingPage() {
                 onFinish={(v: { response: string; on: dayjs.Dayjs; source: string; note?: string }) => void run('plan', () => api(at('plan-response'), { json: { response: v.response, on: v.on.format('YYYY-MM-DD'), source: v.source, note: v.note || null } }), 'Response recorded')}>
                 <div className="cz-two">
                   <Form.Item name="response" label="Response" rules={[{ required: true, message: 'Response is required.' }]}><Select options={[{ value: 'accepted', label: 'Accepted' }, { value: 'asked_for_more', label: 'More information requested' }, { value: 'not_accepted', label: 'Not accepted' }]} /></Form.Item>
-                  <Form.Item name="on" label="Response date" rules={[{ required: true, message: 'Response date is required.' }]}><DatePicker className="cs-wide" format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
+                  <Form.Item name="on" label="Response date" rules={[{ required: true, message: 'Response date is required.' }]}><DatePicker className="cs-wide" format={dateFormats('MMM D, YYYY')} disabledDate={(x) => x.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
                   <Form.Item name="source" label="Source" rules={[{ required: true, min: 3, message: 'Source is required.' }]}><Input maxLength={300} /></Form.Item>
                   <Form.Item name="note" label="Note"><Input maxLength={2000} /></Form.Item>
                 </div>

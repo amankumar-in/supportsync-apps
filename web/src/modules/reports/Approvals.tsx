@@ -8,6 +8,7 @@ import { api } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { Release } from './api';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 const STATUS: Record<string, { color: string; label: string }> = { requested: { color: 'gold', label: 'Pending approval' }, approved: { color: 'green', label: 'Approved' }, declined: { color: 'red', label: 'Denied' }, withdrawn: { color: 'default', label: 'Withdrawn' }, expired: { color: 'default', label: 'Expired' } };
 
@@ -70,7 +71,7 @@ export function ReportReleases() {
         <Form form={form} layout="vertical" onFinish={(v) => void decide(v)}>
           {deciding?.approve && <Typography.Paragraph>Approval applies to this version of the report only.</Typography.Paragraph>}
           <Form.Item name="note" label={deciding?.approve ? 'Comments' : 'Reason'} rules={deciding?.approve ? [] : [{ required: true, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
-          {deciding?.approve && <Form.Item name="expiresOn" label="Expiration date"><DatePicker format="MM/DD/YYYY" /></Form.Item>}
+          {deciding?.approve && <Form.Item name="expiresOn" label="Expiration date"><DatePicker format={DATE_FORMATS} /></Form.Item>}
         </Form>
       </Modal>
     </div>

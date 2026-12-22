@@ -43,6 +43,8 @@ const SECTIONS: Array<{ key: string; label: string; fields: string[] }> = [
   { key: 'comments', label: 'Comments', fields: ['notes'] },
 ];
 const OPEN = ['new', 'in_review', 'waiting'];
+// Who referred the member can still be completed after acceptance: the plan's referral form prints it.
+const AFTER = ['source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'plan_reference'];
 
 export function ReferralPage() {
   const { id = '' } = useParams();
@@ -68,6 +70,7 @@ export function ReferralPage() {
   const r = q.data?.referral;
   useEffect(() => { if (r) { form.setFieldsValue(r); setDirty(false); } }, [r, form]);
   const editable = Boolean(r && OPEN.includes(String(r.status)) && can('referral.edit'));
+  const accepted = Boolean(r && r.status === 'converted' && can('referral.edit'));
   const missing = useMemo(() => new Set((q.data?.missing ?? []).map((m) => m.key)), [q.data]);
   const refresh = () => client.invalidateQueries({ queryKey: ['intake'] });
 
@@ -129,7 +132,7 @@ export function ReferralPage() {
 
       <div className="ri-columns">
         <div className="ri-left">
-        <Form form={form} layout="vertical" className="ri-form" disabled={!editable} onValuesChange={() => setDirty(true)} requiredMark={false}>
+        <Form form={form} layout="vertical" className="ri-form" disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
           {d.missing.length > 0 && editable && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${d.missing.length} required ${d.missing.length === 1 ? 'element' : 'elements'} missing`} description={d.missing.map((m) => m.label).join(' · ')} />}
           {SECTIONS.map((s) => {
             const gaps = d.missing.filter((m) => m.section === s.key).length;
@@ -144,7 +147,7 @@ export function ReferralPage() {
                     return (
                       <Form.Item key={key} name={key} className={missing.has(key) ? 'ri-missing' : ''} label={<span>{f.label}{missing.has(key) && <Tag color="orange" variant="outlined" className="ri-chip">Missing</Tag>}{r.origin === 'plan_assignment_file' && Boolean(r[key]) && (planned === undefined || String(planned) === String(r[key])) && ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'populations'].includes(key) && <Tag color="blue" variant="outlined" className="ri-chip">From plan</Tag>}</span>}
                         extra={f.help}>
-                        <FieldInput field={f} />
+                        <FieldInput field={f} disabled={!editable && !(accepted && AFTER.includes(key))} />
                       </Form.Item>
                     );
                   })}
@@ -152,7 +155,7 @@ export function ReferralPage() {
               </section>
             );
           })}
-          {editable && (
+          {(editable || accepted) && (
             <div className="ri-save">
               <Button type="primary" disabled={!dirty} loading={saving} onClick={() => void save()}>Save</Button>
               {dirty && <Typography.Text type="secondary">Unsaved changes</Typography.Text>}

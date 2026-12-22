@@ -14,6 +14,7 @@ import { hoursSummary, blocksText, Loading, Failed } from './settings/common';
 import { addDays, longDate, today as todayIn, whenText, instantAt, type Day } from './time';
 import { BlockLimits } from './BlockLimits';
 import type { AvailabilityResult, AvailabilitySchedule, CalEvent, HoursBlock, WeekHours } from './types';
+import { dateFormats } from '../../lib/dates-input';
 import './_parts/settings.css';
 
 const STANDARD: WeekHours = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [d, [{ start: '09:00', end: '12:00' }, { start: '13:00', end: '17:00' }]]));
@@ -129,7 +130,7 @@ function Overrides({ result, format, onSave, onDelete, staffId }: { result: Avai
       )}
       <Modal open={Boolean(day)} title="Date exception" okText="Save" onCancel={() => setDay(null)} destroyOnHidden onOk={async () => { if (!day) return; await onSave({ staff_id: staffId, date: day, blocks, reason: reason || null }); setDay(null); }}>
         <Space orientation="vertical" className="ss-full">
-          <DatePicker value={day ? dayjs(day) : null} onChange={(d) => setDay(d ? d.format('YYYY-MM-DD') : null)} format="ddd, MMM D, YYYY" className="ss-full" />
+          <DatePicker value={day ? dayjs(day) : null} onChange={(d) => setDay(d ? d.format('YYYY-MM-DD') : null)} format={dateFormats('ddd, MMM D, YYYY')} className="ss-full" />
           {blocks.length ? <BlocksEditor blocks={blocks} onChange={setBlocks} format={format} /> : <Typography.Text type="secondary">Not working</Typography.Text>}
           <Space><Button size="small" icon={<PlusOutlined />} onClick={() => setBlocks([...blocks, { start: '13:00', end: '17:00' }])}>Add hours</Button><Button size="small" onClick={() => setBlocks([])}>Not working</Button></Space>
           <Input placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} aria-label="Reason" />

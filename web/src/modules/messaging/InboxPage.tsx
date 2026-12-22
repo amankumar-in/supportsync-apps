@@ -15,6 +15,7 @@ import { Conversation, type ConversationHandle } from './Conversation';
 import { ComposeWindow } from './ComposeWindow';
 import { ShortcutsDialog, SnoozeDialog } from './Dialogs';
 import { errorText, shortWhen, type Thread, useBootstrap, useRefreshMessaging, type View, VIEW_LABELS } from './data';
+import { setPageTitle } from '../../lib/title';
 import '../../styles/messaging.css';
 
 const VIEW_ORDER: View[] = ['mine', 'unassigned', 'team', 'all', 'waiting', 'snoozed', 'mentions', 'closed'];
@@ -87,7 +88,7 @@ export function InboxPage() {
   const setView = (v: View) => { setPage(1); setSelected([]); setCursor(0); go({ view: v, ...(phone || !wide ? { c: null } : {}) }); };
   const open = (id: string | null) => go({ c: id });
 
-  useEffect(() => { const previous = document.title.replace(/^\(\d+\) /, '').replace(/^(Inbox|Staff chat)$/, 'SupportSync'); document.title = `${boot?.counts.unread ? `(${boot.counts.unread}) ` : ''}Inbox`; return () => { document.title = previous; }; }, [boot?.counts.unread]);
+  useEffect(() => { setPageTitle(`${boot?.counts.unread ? `(${boot.counts.unread}) ` : ''}Inbox`); }, [boot?.counts.unread]);
   useEffect(() => { setSelected((s) => s.filter((id) => threads.some((t) => t.id === id))); if (cursor >= threads.length) setCursor(Math.max(0, threads.length - 1)); }, [threads]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const bulk = async (patch: Record<string, unknown>, done: string, ids = selected) => {

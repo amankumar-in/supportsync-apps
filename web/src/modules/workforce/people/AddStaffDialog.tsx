@@ -9,6 +9,7 @@ import { api, ApiError } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { InvitationLink, useAccessRefresh, useRoles } from './access';
+import { DATE_FORMATS } from '../../../lib/dates-input';
 
 interface Values {
   name: string; email: string; roleId: string; teamId?: string; external?: boolean; external_organization?: string; job_title?: string; department?: string; employment_type?: string; supervisor_id?: string;
@@ -68,7 +69,7 @@ export function AddStaffDialog({ onClose }: { onClose: () => void }) {
           <Form.Item name="supervisor_id" label="Supervisor"><Select allowClear showSearch={{ optionFilterProp: 'label' }} options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
           <Form.Item name="department" label="Department"><Select allowClear options={options('wf_department')} /></Form.Item>
           {!external && <Form.Item name="employment_type" label="Employment type"><Select allowClear options={options('wf_employment_type')} /></Form.Item>}
-          <Form.Item name="start_date" label="Start date"><DatePicker format="MM/DD/YYYY" className="wf-full" /></Form.Item>
+          <Form.Item name="start_date" label="Start date"><DatePicker format={DATE_FORMATS} className="wf-full" /></Form.Item>
           <Form.Item name="work_phone" label="Work phone"><Input inputMode="tel" maxLength={30} /></Form.Item>
         </div>
         <Typography.Title level={5}>Billing and credentials</Typography.Title>

@@ -10,6 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { listRecords } from '../../lib/records';
 import { RecordSelect } from '../calendar/shared';
 import { todayIso } from './taskUtils';
+import { dateFormats } from '../../lib/dates-input';
 
 interface Template { id: string; name: string; subject: string; type: string | null; priority: string | null; due_in_days: number | null; description: string | null; checklist: unknown; queue_id: string | null }
 
@@ -66,7 +67,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
           <Form.Item label="Category" name="type"><Select allowClear placeholder="To-do" options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
           <Form.Item label="Status" name="status"><Select options={statusOptions} /></Form.Item>
           <Form.Item label="Priority" name="priority"><Select options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-          <Form.Item label="Due" name="due"><DatePicker format="ddd, MMM D, YYYY" className="tk-create-date" /></Form.Item>
+          <Form.Item label="Due" name="due"><DatePicker format={dateFormats('ddd, MMM D, YYYY')} className="tk-create-date" /></Form.Item>
           <Form.Item label="Team queue" name="queue_id" ><Select allowClear placeholder="None" options={(queues.data?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
           <Form.Item label="Assigned to" name="assignee_id" ><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder={queue ? 'Unassigned' : 'Me'} options={people} /></Form.Item>
         </div>

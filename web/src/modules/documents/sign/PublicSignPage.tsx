@@ -15,7 +15,7 @@ import { STRINGS, type Lang, type Strings } from './strings';
 import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
 
-interface SignField { id: string; type: 'signature' | 'initials' | 'date' | 'text' | 'checkbox'; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null }
+interface SignField { id: string; type: 'signature' | 'initials' | 'date' | 'text' | 'checkbox'; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; choice: string | null }
 interface PublicState {
   agency: { name: string; phone: string | null; color: string | null; logo: string | null };
   signer: { name: string; kind: string; language: string };
@@ -245,15 +245,15 @@ function SignStep({ token, state, t, onFinished, onDeclined }: { token: string; 
   const [reason, setReason] = useState('');
   const [focus, setFocus] = useState<string | null>(null);
 
-  const isDone = (f: SignField) => (f.type === 'date' ? true : f.type === 'signature' ? Boolean(adopted) : f.type === 'checkbox' ? values[f.id] === 'true' : Boolean(values[f.id]?.trim()));
-  const todo = fields.filter((f) => f.type !== 'date' && f.required);
+  const isDone = (f: SignField) => (f.type === 'date' ? true : f.type === 'signature' ? Boolean(adopted) : f.type === 'checkbox' ? (f.choice ? fields.some((o) => o.choice === f.choice && values[o.id] === 'true') : values[f.id] === 'true') : Boolean(values[f.id]?.trim()));
+  const todo = fields.filter((f, i) => f.type !== 'date' && f.required && (!f.choice || fields.findIndex((o) => o.choice === f.choice) === i));
   const doneCount = todo.filter(isDone).length;
   const nextField = todo.find((f) => !isDone(f)) ?? null;
 
   const open = (f: SignField) => {
     setFocus(f.id);
     if (f.type === 'signature') setAdoptOpen(true);
-    else if (f.type === 'checkbox') setValues((v) => ({ ...v, [f.id]: v[f.id] === 'true' ? '' : 'true' }));
+    else if (f.type === 'checkbox') setValues((v) => ({ ...v, ...Object.fromEntries(f.choice ? fields.filter((o) => o.choice === f.choice).map((o) => [o.id, '']) : []), [f.id]: v[f.id] === 'true' ? '' : 'true' }));
     else if (f.type !== 'date') { setDraft(values[f.id] ?? ''); setEditing(f); }
   };
   const goTo = (f: SignField, andOpen: boolean) => {
@@ -283,7 +283,7 @@ function SignStep({ token, state, t, onFinished, onDeclined }: { token: string; 
     const interactive = f.type !== 'date';
     return (
       <g key={f.id} data-field={f.id} className={`ss-sign-field ${done ? 'ss-sign-field-done' : f.required && interactive ? 'ss-sign-field-todo' : 'ss-sign-field-idle'} ${focus === f.id ? 'ss-sign-field-focus' : ''}`}
-        {...(interactive ? { role: f.type === 'checkbox' ? 'checkbox' : 'button', 'aria-checked': f.type === 'checkbox' ? values[f.id] === 'true' : undefined, tabIndex: 0, 'aria-label': `${label}${f.required ? '' : ` (${t.optional})`}`, onClick: () => open(f), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(f); } } } : { 'aria-label': label })}>
+        {...(interactive ? { role: f.type === 'checkbox' ? (f.choice ? 'radio' : 'checkbox') : 'button', 'aria-checked': f.type === 'checkbox' ? values[f.id] === 'true' : undefined, tabIndex: 0, 'aria-label': `${label}${f.required ? '' : ` (${t.optional})`}`, onClick: () => open(f), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(f); } } } : { 'aria-label': label })}>
         {/* A larger invisible target so small boxes are easy to tap. */}
         {interactive && <rect className="ss-sign-field-hit" x={x - 4} y={y - 4} width={w + 8} height={h + 8} />}
         <rect className="ss-sign-field-box" x={x} y={y} width={w} height={h} rx={2} />

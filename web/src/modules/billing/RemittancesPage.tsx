@@ -16,6 +16,7 @@ import { MatchTag } from './remitShared';
 import { BillingPage, LoadError, Money, NoAccess, NothingHere, PickTag, count, errorText, label, paths, saveCsv, usePhone, usePickLabel } from './shared';
 import type { RemitLine, Remittance } from './types';
 import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 type Show = 'all' | 'to-post' | 'unreconciled' | 'unmatched' | 'deposits';
 const SHOWS: Show[] = ['all', 'to-post', 'unreconciled', 'unmatched', 'deposits'];
@@ -171,7 +172,7 @@ export function RemittancesPage() {
             <Select allowClear className="bl-filter" placeholder="Payer" aria-label="Payer" value={payerId} onChange={(v) => { setPayerId(v); reset(); }} showSearch={{ optionFilterProp: 'label' }} loading={payers.isLoading} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
             <Select allowClear className="bl-filter" placeholder="Status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); reset(); }} options={(picklist('remit_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
             <DatePicker.RangePicker
-              aria-label="Payment date" format="MM/DD/YYYY" placeholder={['Paid from', 'Paid to']} value={range ? [dayjs(range[0]), dayjs(range[1])] : null}
+              aria-label="Payment date" format={DATE_FORMATS} placeholder={['Paid from', 'Paid to']} value={range ? [dayjs(range[0]), dayjs(range[1])] : null}
               onChange={(dates) => { setRange(dates?.[0] && dates[1] ? [dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD')] : null); reset(); }}
             />
             <Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => void list.refetch()} />

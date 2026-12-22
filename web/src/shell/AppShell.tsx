@@ -2,8 +2,9 @@ import { RouteBoundary } from './ErrorBoundary';
 import { ArrowLeftOutlined, BellOutlined, BulbOutlined, CheckOutlined, ControlOutlined, LogoutOutlined, MenuOutlined, PlusOutlined, SearchOutlined, SettingOutlined, SwapOutlined, UserOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AutoComplete, Avatar, Badge, Button, Drawer, Dropdown, Empty, Grid, Input, Layout, List, Menu, Popover, Result, Spin, Tabs, Tooltip, Typography } from 'antd';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { setPageTitle } from '../lib/title';
 import type { Appearance } from '../App';
 import { activeAgency, api } from '../lib/api';
 import { AppearanceContext } from '../lib/appearance';
@@ -105,6 +106,9 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const adminGroups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
   const admin = isAdmin(can);
   const where = locate(location.pathname, areas, adminGroups, admin);
+  // Set before the page's own effects run, so a page that names itself (a record, the inbox) wins.
+  const place = where.kind === 'settings' ? 'Settings' : where.page?.label ?? where.area?.label ?? where.group?.label ?? (location.pathname === '/admin' ? 'Admin' : 'Home');
+  useLayoutEffect(() => { setPageTitle(place); }, [place, location.pathname]);
   const [quickFind, setQuickFind] = useState('');
   useEffect(() => { setDrawer(false); }, [location.pathname]);
 

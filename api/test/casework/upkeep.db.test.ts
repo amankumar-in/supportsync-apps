@@ -94,4 +94,15 @@ describe.skipIf(!url)('defaults and upkeep', () => {
     expect((await read('referral', imported.id)).member_aware).toBeNull();
     expect((await read('referral', answered.id)).member_aware).toBe('yes');
   });
+
+  it('names the supervisor on the lead’s staff profile as the case’s supervisor, and keeps one a person chose', async () => {
+    await db.query(`update o_staff_profile set supervisor_id = $3 where agency_id = $1 and user_id = $2`, [admin.agency.id, lead, supervisor]);
+    const member = await make('member', { first_name: 'Zztest', last_name: 'Supervised', date_of_birth: '1980-01-01' });
+    const ecm = await make('program', { name: 'ZZTEST ECM two', type: 'ecm' });
+    const episode = await make('episode', { member_id: member.id, program_id: ecm.id, stage: 'outreach', care_manager_id: lead });
+    expect(episode.supervisor_id).toBe(supervisor);
+    await db.query(`update o_episode set supervisor_id = null where id = $1`, [episode.id]);
+    await upkeep.keepRecordsInStep(admin.agency.id);
+    expect((await read('episode', episode.id)).supervisor_id).toBe(supervisor);
+  });
 });

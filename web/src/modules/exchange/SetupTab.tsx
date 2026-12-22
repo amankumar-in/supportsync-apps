@@ -11,6 +11,7 @@ import { useExchangeRefresh, useProfile, useSchemas } from './data';
 import { errorText, plural, ProfileTag } from './shared';
 import type { Cadence, ExtraColumn, FileKind, FilePackaging, Options, ProfileDetail, SchemaColumn, Schemas } from './types';
 import { DataTable } from '../../platform/DataTable';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 type Go = (params: Record<string, string | null>) => void;
 const KINDS: FileKind[] = ['MIF', 'ECM_RTF', 'OUTREACH', 'CS_AUTH', 'CS_RTF'];
@@ -148,7 +149,7 @@ function ConfirmModal({ detail, onClose }: { detail: ProfileDetail; onClose: (do
       <Typography.Paragraph>Record this only when the plan has confirmed in writing the file type, headers, column order, dates, file names, timing, and route. Changing the layout later marks it unconfirmed.</Typography.Paragraph>
       <Form layout="vertical">
         <Form.Item label="Confirmation reference" required extra="Who confirmed, and where the document is kept"><Input.TextArea value={ref} onChange={(e) => setRef(e.target.value)} rows={3} maxLength={250} /></Form.Item>
-        <Form.Item label="Confirmation date"><DatePicker allowClear={false} value={on} format="MM/DD/YYYY" onChange={(v) => v && setOn(v)} /></Form.Item>
+        <Form.Item label="Confirmation date"><DatePicker allowClear={false} value={on} format={DATE_FORMATS} onChange={(v) => v && setOn(v)} /></Form.Item>
       </Form>
     </Modal>
   );

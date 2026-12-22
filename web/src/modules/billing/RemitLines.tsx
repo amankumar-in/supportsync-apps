@@ -12,6 +12,7 @@ import { DecisionTag, LineStateTag, MatchTag, isMatched, lineState, sum } from '
 import { AdjustmentLine, Money, NothingHere, ReasonModal, codeText, count, errorText, money, paths, usePhone, type ReasonRequest } from './shared';
 import type { Charge, RemitLine, Remittance } from './types';
 import { DataTable } from '../../platform/DataTable';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 interface PostResult { posted: number; unmatched: number; denials: number; underpayments: number }
 
@@ -176,7 +177,7 @@ export function RemitLines({ remittance, lines, unmatched, canPost, only }: { re
           <span className="bl-grow">{count(waiting.length, 'line')} unposted{phone ? '' : ` · ${selectedWaiting.length} selected`}</span>
           <span className="bl-hint">Posting date</span>
           <DatePicker
-            className="bl-rem-postdate" aria-label="Posting date" placeholder="Today" format="MM/DD/YYYY" value={postingDate ? dayjs(postingDate) : null} maxDate={agencyDay()}
+            className="bl-rem-postdate" aria-label="Posting date" placeholder="Today" format={DATE_FORMATS} value={postingDate ? dayjs(postingDate) : null} maxDate={agencyDay()}
             onChange={(d) => setPostingDate(d ? d.format('YYYY-MM-DD') : null)}
           />
           {!phone && <Button icon={<CheckOutlined />} disabled={!selectedWaiting.length} loading={busy === 'selected'} onClick={() => void post(selectedWaiting, 'selected')}>Post selected ({selectedWaiting.length})</Button>}

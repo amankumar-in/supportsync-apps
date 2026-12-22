@@ -10,6 +10,7 @@ import { formatDateTime, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useFilterOptions, type ReportResult } from './api';
 import { SummaryTable } from './ResultView';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 interface Summary { label: string; note: string; period: { from: string; to: string; text: string }; asOf: string; sections: Array<{ title: string; help: string; result: ReportResult | null; error: string | null }> }
 const QUICK = [['last_month', 'Last month'], ['this_month', 'This month'], ['last_quarter', 'Last quarter'], ['this_year', 'This year']] as const;
@@ -48,7 +49,7 @@ export function EcmSummaryPage() {
       </header>
       <Alert className="ss-gap-bottom" type="warning" showIcon title="Internal summary, not an official DHCS or health plan submission format." />
       <div className="ss-dash-filters ss-gap-bottom ss-no-print">
-        <DatePicker.RangePicker className="ss-dash-filter-wide" allowClear={false} format="MM/DD/YYYY" aria-label="Period" value={[dayjs(range[0]), dayjs(range[1])]} onChange={(next) => next?.[0] && next[1] && setRange([next[0].format('YYYY-MM-DD'), next[1].format('YYYY-MM-DD')])} />
+        <DatePicker.RangePicker className="ss-dash-filter-wide" allowClear={false} format={DATE_FORMATS} aria-label="Period" value={[dayjs(range[0]), dayjs(range[1])]} onChange={(next) => next?.[0] && next[1] && setRange([next[0].format('YYYY-MM-DD'), next[1].format('YYYY-MM-DD')])} />
         <Space.Compact>{QUICK.map(([key, label]) => <Button key={key} onClick={() => quick(key)}>{label}</Button>)}</Space.Compact>
         <Select className="ss-dash-filter" allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgramId} options={(options.data?.programs ?? []).map((p) => ({ value: p.id, label: p.name }))} />
         <Select className="ss-dash-filter" allowClear placeholder="Payer" aria-label="Payer" value={payerId} onChange={setPayerId} options={(options.data?.payers ?? []).map((p) => ({ value: p.id, label: p.name }))} />

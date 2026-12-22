@@ -13,6 +13,7 @@ import { DateInput, LookupInput, PicklistInput, TimeInput, UserInput } from '../
 import { cPost, errorText, useClinical, useRefreshClinical } from '../api';
 import { Blank, Facts, Loadable, LoadError, MemberLink, PickTag, StatLine } from '../shared';
 import { DataTable } from '../../../platform/DataTable';
+import { DATE_FORMATS } from '../../../lib/dates-input';
 
 interface CaseDiscussed { member_id?: string | null; member_name?: string | null; discussed?: string; decided?: string }
 interface ActionItem { what?: string; who?: string | null; due?: string | null; done?: boolean }
@@ -173,7 +174,7 @@ function SessionDrawer({ session, creating, onClose }: { session: RecordRow | nu
                   <div key={field.key} className="cls-list-card cls-action-card">
                     <Form.Item name={[field.name, 'what']} label="Action" className="cls-form-wide" rules={[{ required: true, message: 'Action is required.' }]}><Input /></Form.Item>
                     <Form.Item name={[field.name, 'who']} label="Owner"><UserInput /></Form.Item>
-                    <Form.Item name={[field.name, 'due']} label="Due" getValueProps={(v: string | null) => ({ value: v ? dayjs(v) : null })} normalize={(v: dayjs.Dayjs | null) => (v ? v.format('YYYY-MM-DD') : null)}><DatePicker className="ss-full" format="MM/DD/YYYY" /></Form.Item>
+                    <Form.Item name={[field.name, 'due']} label="Due" getValueProps={(v: string | null) => ({ value: v ? dayjs(v) : null })} normalize={(v: dayjs.Dayjs | null) => (v ? v.format('YYYY-MM-DD') : null)}><DatePicker className="ss-full" format={DATE_FORMATS} /></Form.Item>
                     <Form.Item name={[field.name, 'done']} valuePropName="checked" label="Done"><Checkbox aria-label="Done" /></Form.Item>
                     <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove action item" onClick={() => remove(field.name)} />
                   </div>
@@ -216,7 +217,7 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
   return (
     <div className="cl-stack">
       <div className="cl-toolbar">
-        <DatePicker.RangePicker aria-label="Dates" format="MM/DD/YYYY" allowClear value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(v) => setRange(v?.[0] && v[1] ? [v[0].format('YYYY-MM-DD'), v[1].format('YYYY-MM-DD')] : null)} />
+        <DatePicker.RangePicker aria-label="Dates" format={DATE_FORMATS} allowClear value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(v) => setRange(v?.[0] && v[1] ? [v[0].format('YYYY-MM-DD'), v[1].format('YYYY-MM-DD')] : null)} />
       </div>
       <Loadable query={query} rows={3}>
         {(data) => (

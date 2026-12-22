@@ -17,6 +17,7 @@ import { BillingPage, codeText, count, DeadlineTag, errorText, label, LoadError,
 import type { RecordRow } from '../../lib/types';
 import type { Charge } from './types';
 import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 type Show = 'ready' | 'held' | 'encounter_only' | 'deadline' | 'on_claim' | 'non_billable' | 'billed' | 'all' | 'batches';
 const SHOWS: Show[] = ['ready', 'held', 'encounter_only', 'deadline', 'on_claim', 'non_billable', 'billed', 'all', 'batches'];
@@ -260,7 +261,7 @@ export function ChargesPage() {
         {show === 'all' && <Select allowClear className="bl-filter" placeholder="Status" aria-label="Status" value={statusFilter} onChange={(v) => { update({ state: v }); resetPage(); }} options={(picklist('line_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />}
         {show !== 'held' && <Select allowClear className="bl-filter" placeholder="Hold reason" aria-label="Hold reason" value={hold} onChange={(v) => { update({ hold: v }); resetPage(); }} options={(picklist('hold_reason')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />}
         <DatePicker.RangePicker
-          aria-label="Date of service" format="MM/DD/YYYY" placeholder={['Service from', 'Service to']} value={from && to ? [dayjs(from), dayjs(to)] : null}
+          aria-label="Date of service" format={DATE_FORMATS} placeholder={['Service from', 'Service to']} value={from && to ? [dayjs(from), dayjs(to)] : null}
           onChange={(dates) => { update({ from: dates?.[0]?.format('YYYY-MM-DD') ?? null, to: dates?.[1]?.format('YYYY-MM-DD') ?? null }); resetPage(); }}
         />
         </FilterFold>

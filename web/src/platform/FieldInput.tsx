@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
 import type { FieldDef, Filter } from '../lib/types';
+import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
 
 interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean }
 
@@ -21,7 +22,7 @@ export function DateInput({ value, onChange, id, disabled, showTime }: InputProp
       disabled={disabled}
       className="ss-full"
       showTime={showTime ? { format: 'h:mm A', minuteStep: 5, use12Hours: true } : false}
-      format={showTime ? 'MMM D, YYYY h:mm A' : { format: 'MM/DD/YYYY', type: 'mask' }}
+      format={showTime ? DATETIME_FORMATS : DATE_FORMATS}
       value={shown}
       showNow={false}
       showToday={false}

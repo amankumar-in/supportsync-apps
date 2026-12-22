@@ -8,6 +8,7 @@ import { Link } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { billingPost, saveSettings, useAll, useBillingRefresh, useSettings } from './data';
 import { count, errorText } from './shared';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 export function UnbilledEligibilityButton() {
   const { can } = useMeta();
@@ -56,7 +57,7 @@ function UnbilledEligibilityModal({ open, onClose }: { open: boolean; onClose: (
         ) : (
           <>
             <Radio.Group value={scope} onChange={(e) => setScope(e.target.value as 'all' | 'range')} options={[{ value: 'all', label: 'All members with unbilled charges' }, { value: 'range', label: 'Date of service range' }]} />
-            {scope === 'range' && <DatePicker.RangePicker format="MM/DD/YYYY" aria-label="Service dates" value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(d) => setRange(d?.[0] && d[1] ? [d[0].format('YYYY-MM-DD'), d[1].format('YYYY-MM-DD')] : null)} />}
+            {scope === 'range' && <DatePicker.RangePicker format={DATE_FORMATS} aria-label="Service dates" value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(d) => setRange(d?.[0] && d[1] ? [d[0].format('YYYY-MM-DD'), d[1].format('YYYY-MM-DD')] : null)} />}
             <Select allowClear className="bl-filter-wide" placeholder="Payer" aria-label="Payer" value={payerId} onChange={setPayerId} showSearch={{ optionFilterProp: 'label' }} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
           </>
         )}

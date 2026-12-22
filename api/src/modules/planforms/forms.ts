@@ -528,7 +528,7 @@ function signatureFields(form: FormDef, kinds: string[]) {
   });
   for (const [index, pair] of (form.tied?.permissions ?? []).entries()) {
     const boxes = form.controls.filter((c) => c.name === form.tied!.control).sort((a, b) => a.page - b.page || a.x - b.x).slice(index * 2, index * 2 + 2);
-    boxes.forEach((c, n) => out.push({ signer: 0, type: 'checkbox', label: `${PERMISSION[pair] ?? pair}: ${n === 0 ? 'Yes' : 'No or does not apply'}`, required: false, ...at(c.page, c.x, c.y, c.w, c.h) }));
+    boxes.forEach((c, n) => out.push({ signer: 0, type: 'checkbox', label: `${PERMISSION[pair] ?? pair}: ${n === 0 ? 'Yes' : 'No or does not apply'}`, choice: PERMISSION[pair] ?? pair, required: true, ...at(c.page, c.x, c.y, c.w, c.h) }));
   }
   return out;
 }

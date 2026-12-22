@@ -12,6 +12,7 @@ import { useRecord } from '../../lib/records';
 import { RecordForm } from '../../platform/RecordForm';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { DeadlineTag, errorText, label, LoadError, Money, money, paths, PickTag } from './shared';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 const OPEN = ['open', 'confirmed', 'notice_sent'];
 
@@ -94,7 +95,7 @@ export function OverpaymentCaseDrawer({ caseId, onClose }: { caseId: string | nu
                 onFinish={(v) => void run('return', () => billingPost(`/overpayments/${c.id}/return`, { method: v.method, on: v.on.format('YYYY-MM-DD'), proof: v.proof }), 'Return recorded')}>
                 <div className="bl-fu-fields">
                   <Form.Item name="method" label="Return method" rules={[{ required: true, message: 'Return method is required.' }]}><Select options={['Check', 'EFT', 'Payer portal', 'Offset against payer'].map((m) => ({ value: m, label: m }))} /></Form.Item>
-                  <Form.Item name="on" label="Date returned" rules={[{ required: true, message: 'Date returned is required.' }]}><DatePicker className="ss-full" format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
+                  <Form.Item name="on" label="Date returned" rules={[{ required: true, message: 'Date returned is required.' }]}><DatePicker className="ss-full" format={DATE_FORMATS} disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
                 </div>
                 <Form.Item name="proof" label="Proof of return" rules={[{ required: true, whitespace: true, message: 'Proof of return is required.' }]}><Input maxLength={250} /></Form.Item>
                 <Button type="primary" htmlType="submit" loading={busy === 'return'}>Record return</Button>

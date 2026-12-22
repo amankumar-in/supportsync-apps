@@ -611,6 +611,7 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
     case 'date': {
       const value = String(raw).slice(0, 10);
       if (!patterns.date.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) return fail('enter a valid date.');
+      if (value < '1880-01-01' || value > '2200-01-01') return fail('check the year.');
       return value;
     }
     case 'datetime': {

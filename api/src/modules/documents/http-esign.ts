@@ -22,7 +22,7 @@ const signer = z.object({
 });
 const field = z.object({
   signer: z.union([z.string(), z.number()]), type: z.enum(['signature', 'initials', 'date', 'text', 'checkbox']), page: z.number().int().min(1), x: z.number(), y: z.number(), w: z.number(), h: z.number(),
-  required: z.boolean().optional(), label: z.string().max(120).nullable().optional(),
+  required: z.boolean().optional(), label: z.string().max(120).nullable().optional(), choice: z.string().max(120).nullable().optional(),
 });
 
 // A small guard against guessing on the public signing routes: at most 60 calls a minute from one address.

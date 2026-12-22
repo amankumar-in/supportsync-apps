@@ -25,6 +25,14 @@ async function carryCareTeams(agencyId?: string): Promise<void> {
         and ((one.lead is not null and m.care_manager_id is null) or (one.backup is not null and m.backup_care_manager_id is null))`, agencyId ? [agencyId] : []);
 }
 
+/** An open case without a supervisor takes the one on its lead's staff profile. */
+async function carrySupervisors(agencyId?: string): Promise<void> {
+  await query(
+    `update o_episode e set supervisor_id = s.supervisor_user_id from staff_account s
+      where s.agency_id = e.agency_id and s.user_id = e.care_manager_id and s.status = 'active' and s.supervisor_user_id is not null and s.supervisor_user_id <> e.care_manager_id
+        and e.supervisor_id is null and e.deleted_at is null and coalesce(e.stage, 'referral') <> 'closed' ${agencyId ? 'and e.agency_id = $1' : ''}`, agencyId ? [agencyId] : []);
+}
+
 /** An appointment on another person's own calendar goes to the calendar of the person who gives it. */
 async function appointmentsToTheirStaff(agencyId?: string): Promise<void> {
   await query(
@@ -41,7 +49,7 @@ async function removeUnreportedAwareness(agencyId?: string): Promise<void> {
 }
 
 export async function keepRecordsInStep(agencyId?: string): Promise<void> {
-  for (const [what, part] of Object.entries({ startHolidayLists, carryCareTeams, appointmentsToTheirStaff, removeUnreportedAwareness, fillMissingDates, fillTaskGaps, restoreSeparateContacts })) {
+  for (const [what, part] of Object.entries({ startHolidayLists, carryCareTeams, carrySupervisors, appointmentsToTheirStaff, removeUnreportedAwareness, fillMissingDates, fillTaskGaps, restoreSeparateContacts })) {
     try { await part(agencyId); } catch (error) { console.error(`Upkeep: ${what} failed`, error); }
   }
 }

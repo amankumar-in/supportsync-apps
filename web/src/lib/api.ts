@@ -1,5 +1,6 @@
 import { API_URL } from '../config';
 import { activityHeader, signInUrl } from './activity';
+import { announceChange } from './refresh';
 
 const AGENCY_KEY = 'supportsync.agencyId';
 export const activeAgency = {
@@ -37,6 +38,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   } catch {
     throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
+  if (response.ok) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {

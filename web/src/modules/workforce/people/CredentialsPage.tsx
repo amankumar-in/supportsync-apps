@@ -14,6 +14,7 @@ import { RecordForm } from '../../../platform/RecordForm';
 import { usePick } from './helpers';
 import { count, CREDENTIAL_STATE, CredentialTag, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { DATE_FORMATS } from '../../../lib/dates-input';
 
 interface Credential { id: string; number: string | null; subject: string; user_id: string | null; person: string | null; type: string | null; name: string; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; verification_status: string | null; verified_on: string | null; lookup_url: string | null; state: string; days_left: number | null; rule: string }
 interface Dashboard { today: string; leadDays: number[]; counts: { total: number; expired: number; due_30: number; due_60: number; due_90: number; missing_evidence: number; pending_verification: number; current: number }; attention: Credential[]; all: Credential[]; types: string[]; rules: Record<string, string>; caqh: Array<{ user_id: string; name: string; last_attested: string | null; due: string | null; label: string; status: string }>; recredential: Array<{ user_id: string; name: string; due: string | null; label: string; status: string }> }
@@ -172,7 +173,7 @@ function ScreeningTab({ manage }: { manage: boolean }) {
         <Form form={roundForm} layout="vertical">
           <Typography.Paragraph>{picked.length} staff · Result: No match</Typography.Paragraph>
           <Form.Item name="list" label="List" rules={[{ required: true }]}><Select options={d.lists.map((l) => ({ value: l, label: LISTS[l] ?? l }))} /></Form.Item>
-          <Form.Item name="checkedOn" label="Date checked" rules={[{ required: true, message: 'Date checked is required.' }]}><DatePicker format="MM/DD/YYYY" /></Form.Item>
+          <Form.Item name="checkedOn" label="Date checked" rules={[{ required: true, message: 'Date checked is required.' }]}><DatePicker format={DATE_FORMATS} /></Form.Item>
           <Form.Item name="evidence" label="Evidence" rules={[{ required: true, whitespace: true, message: 'Evidence is required.' }]}><Input.TextArea rows={2} maxLength={600} /></Form.Item>
         </Form>
       </Modal>

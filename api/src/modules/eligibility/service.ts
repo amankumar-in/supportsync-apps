@@ -230,7 +230,9 @@ async function raiseChange(ctx: Ctx, prepared: Prepared, check: RecordRow, chang
   );
   if (open[0]) return open[0].id;
 
-  const candidates = [str(member.care_manager_id), str(member.backup_care_manager_id), str(settings.fallbackAssigneeId), ctx.user.id].filter(Boolean);
+  // Before anyone leads the member's care, the person working their referral follows up.
+  const [referral] = await query<{ owner_id: string | null }>(`select owner_id from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null and owner_id is not null order by received_at desc limit 1`, [ctx.agency.id, memberId]);
+  const candidates = [str(member.care_manager_id), str(member.backup_care_manager_id), str(referral?.owner_id), str(settings.fallbackAssigneeId), ctx.user.id].filter(Boolean);
   const people = await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' and user_id = any($2::text[])`, [ctx.agency.id, candidates]);
   const assignee = candidates.find((id) => people.some((p) => p.user_id === id)) ?? null;
   const urgent = important.some((c) => ['lost_coverage', 'not_active', 'not_found'].includes(c.type));

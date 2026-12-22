@@ -9,6 +9,7 @@ import { useMeta } from '../../lib/meta';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { count, errorText, money, paths } from './shared';
 import type { WorkItem } from './types';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 export interface Way { key: 'correct' | 'dispute' | 'appeal'; label: string; deadline: string | null; daysLeft: number | null; state: 'no_rule' | 'open' | 'due_soon' | 'past'; basis: string }
 export interface Step {
@@ -146,7 +147,7 @@ export function StepModal({ open, item, work, preset, onClose }: { open: boolean
             title={way.deadline ? `Deadline: ${formatDate(way.deadline)}` : 'No deadline'} description={way.basis}
           />
         )}
-        <Form.Item name="sent" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DatePicker className="ss-full" format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
+        <Form.Item name="sent" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DatePicker className="ss-full" format={DATE_FORMATS} disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
         <Form.Item name="method" label="Submission method"><Select allowClear options={['Provider portal', 'Mail', 'Certified mail', 'Fax', 'Secure email'].map((m) => ({ value: m, label: m }))} /></Form.Item>
         <Form.Item name="reference" label="Payer reference number"><Input maxLength={80} /></Form.Item>
         <Form.Item name="note" label="Notes"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
@@ -164,7 +165,7 @@ export function AckModal({ step, onClose }: { step: Step | null; onClose: () => 
       onOk={async () => { const v = await form.validateFields(); await run(() => billingPost(`/follow-up/steps/${step!.id}/acknowledged`, { on: v.on.format('YYYY-MM-DD') }), 'Acknowledgment recorded'); }}
     >
       <Form form={form} layout="vertical" initialValues={{ on: dayjs(agencyToday()) }}>
-        <Form.Item name="on" label="Acknowledgment date" rules={[{ required: true, message: 'Acknowledgment date is required.' }]}><DatePicker className="ss-full" format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day') || Boolean(step && d.isBefore(dayjs(step.sent_on), 'day'))} /></Form.Item>
+        <Form.Item name="on" label="Acknowledgment date" rules={[{ required: true, message: 'Acknowledgment date is required.' }]}><DatePicker className="ss-full" format={DATE_FORMATS} disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day') || Boolean(step && d.isBefore(dayjs(step.sent_on), 'day'))} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -187,7 +188,7 @@ export function DecisionModal({ step, item, onClose }: { step: Step | null; item
         <Form.Item name="decision" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}>
           <Radio.Group className="bl-radio-stack" options={(Object.keys(DECISION) as Array<NonNullable<Step['decision']>>).map((d) => ({ value: d, label: DECISION[d] }))} onChange={(e) => { if (e.target.value === 'overturned_full') form.setFieldValue('amount', item.amount ?? undefined); }} />
         </Form.Item>
-        <Form.Item name="on" label="Decision date" rules={[{ required: true, message: 'Decision date is required.' }]}><DatePicker className="ss-full" format="MM/DD/YYYY" disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
+        <Form.Item name="on" label="Decision date" rules={[{ required: true, message: 'Decision date is required.' }]}><DatePicker className="ss-full" format={DATE_FORMATS} disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
         {overturned && (
           <Form.Item name="amount" label="Overturned amount" rules={[{ required: true, message: 'Overturned amount is required.' }]} extra="The item stays open until payment is posted.">
             <InputNumber className="ss-full" min={0.01} max={item.amount ?? undefined} precision={2} prefix="$" />

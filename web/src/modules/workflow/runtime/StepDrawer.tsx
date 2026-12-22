@@ -79,7 +79,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, definitions, rec
             items={[
               { key: 'who', label: 'Role', children: <>{step.roleLabel ?? 'Unassigned'}<Typography.Text type="secondary" className="wf-block">{step.laneName}</Typography.Text></> },
               { key: 'owner', label: 'Owner', children: step.owner?.name ?? <span className="ss-empty">Unassigned</span> },
-              { key: 'due', label: 'Due', children: <DueCell dueDate={step.dueDate} daysLeft={step.daysLeft} overdue={step.overdue} deadline={step.deadline} /> },
+              { key: 'due', label: 'Due', children: <DueCell target={step.target} dueDate={step.dueDate} daysLeft={step.daysLeft} overdue={step.overdue} deadline={step.deadline} /> },
               { key: 'done', label: 'Completion', children: <>{COMPLETION_TEXT[step.completionMode] ?? step.completionMode}{step.completionMode !== 'manual' && step.allowManual ? ' · Manual completion allowed' : ''}{step.waitingFor && <Typography.Text type="secondary" className="wf-block">Pending: {step.waitingFor}</Typography.Text>}</> },
               ...(recordLink ? [{ key: 'record', label: 'Record', children: <Link to={recordLink.to}>{recordLink.label}</Link> }] : []),
               ...(step.taskId ? [{ key: 'task', label: 'Task', children: <Link to={`/tasks?task=${step.taskId}`}>Open task</Link> }] : []),

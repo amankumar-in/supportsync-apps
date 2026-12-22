@@ -1207,12 +1207,23 @@ function openLink(run: Run, def: StepDef): { label: string; path: string } | nul
   return missing ? null : { label: open.label, path };
 }
 
-export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string, string>, today: string, full = false) {
+interface TaskTarget { date: string; basis: string | null }
+/** The due date on each step's open task: an agency target where the step itself has no deadline. */
+export async function taskTargets(rows: StepRow[]): Promise<Map<string, TaskTarget>> {
+  const ids = rows.filter((r) => isOpen(r) && !r.due_date && r.task_id).map((r) => r.task_id);
+  if (!ids.length) return new Map();
+  const tasks = await query<{ id: string; due_date: string; due_date_basis: string | null }>(`select id, due_date::text as due_date, due_date_basis from o_task where id = any($1::uuid[]) and due_date is not null and deleted_at is null`, [ids]);
+  return new Map(tasks.map((t) => [t.id, { date: t.due_date, basis: t.due_date_basis }]));
+}
+
+export function stepView(run: Run, row: StepRow, def: StepDef, names: Map<string, string>, today: string, full = false, targets?: Map<string, TaskTarget>) {
   const lane = run.body.lanes.find((l) => l.key === def.lane);
   const role = run.body.responsibilities.find((r) => r.key === def.role);
   const deadline = row.deadline && (row.deadline.date || row.deadline.clock) ? row.deadline : null;
   const person = (id: string | null) => (id ? { id, name: names.get(id) ?? (id === SYSTEM_USER_ID ? SYSTEM_USER_NAME : 'Someone') } : null);
+  const target = !row.due_date && row.task_id ? targets?.get(row.task_id) ?? null : null;
   return {
+    target: target && { ...target, daysLeft: calendarDaysBetween(today, target.date), overdue: target.date < today },
     id: row.id, key: def.key, phase: def.phase, title: def.title, kind: def.kind, lane: def.lane, laneName: lane?.name ?? def.lane, laneType: lane?.type ?? 'agency',
     role: def.role ?? null, roleLabel: def.roleLabel ?? role?.label ?? null, status: row.status, iteration: row.iteration, outcome: row.outcome,
     outcomes: def.kind === 'decision' || def.exclusive ? def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label!) : [],
@@ -1240,7 +1251,8 @@ export async function progress(run: Run, definition: { name: string; published_v
   const today = options.today!;
   const rows = [...run.rows.values()];
   const names = await userNames(rows.flatMap((r) => [r.owner_id, r.completed_by]));
-  const views = new Map(rows.map((row) => { const def = run.def.steps.get(row.step_key); return [row.step_key, def ? stepView(run, row, def, names, today) : null] as const; }));
+  const targets = await taskTargets(rows);
+  const views = new Map(rows.map((row) => { const def = run.def.steps.get(row.step_key); return [row.step_key, def ? stepView(run, row, def, names, today, false, targets) : null] as const; }));
   const phases = run.body.phases.map((phase) => {
     const steps = run.body.steps.filter((s) => s.phase === phase.key).map((s) => views.get(s.key)).filter((v): v is NonNullable<typeof v> => Boolean(v));
     const counted = steps.filter((s) => !s.informational);
