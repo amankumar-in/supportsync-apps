@@ -13,15 +13,15 @@ interface RoleTemplate {
   groups: Record<string, Level>; objects?: Record<string, Level>; special: string[];
 }
 
-const clinicalGroups = { crm: 'edit', care: 'edit', work: 'full', clinical: 'edit', scheduling: 'full', documents: 'edit', billing: 'none', compliance: 'edit', workforce: 'view', setup: 'view', exchange: 'none', messaging: 'full', reports: 'view' } as const;
+const clinicalGroups = { crm: 'edit', care: 'edit', work: 'full', clinical: 'edit', scheduling: 'full', documents: 'edit', billing: 'none', compliance: 'edit', workforce: 'view', setup: 'view', exchange: 'none', messaging: 'full', reports: 'view', foster: 'edit' } as const;
 
 export const roleTemplates: RoleTemplate[] = [
   { key: 'agency_admin', name: 'Agency Admin', description: 'Manages users, roles, settings, payers and customisation. Sees everything.', recordAccess: 'all',
-    groups: { crm: 'full', care: 'full', work: 'full', clinical: 'full', scheduling: 'full', documents: 'full', billing: 'full', compliance: 'full', workforce: 'full', setup: 'full', exchange: 'full', messaging: 'full', reports: 'full' },
+    groups: { crm: 'full', care: 'full', work: 'full', clinical: 'full', scheduling: 'full', documents: 'full', billing: 'full', compliance: 'full', workforce: 'full', setup: 'full', exchange: 'full', messaging: 'full', reports: 'full', foster: 'full' },
     special: specialPermissions.map((p) => p.key) },
   { key: 'supervisor', name: 'Supervisor', description: 'Assigns work, reviews and approves assessments, care plans and closures, co-signs notes.', recordAccess: 'all',
-    groups: { ...clinicalGroups, care: 'full', clinical: 'full', workforce: 'edit', billing: 'view', exchange: 'edit' }, objects: { exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' },
-    special: ['scheduling.override_conflicts', 'scheduling.manage_others', 'phi.sensitive', 'phi.break_glass', 'data.export', 'data.bulk_edit', 'data.restore', 'notes.sign', 'notes.cosign', 'notes.amend_signed', 'eligibility.run', 'reports.view', 'reports.build', 'audit.view', 'safety.lift_hold'] },
+    groups: { ...clinicalGroups, care: 'full', clinical: 'full', workforce: 'edit', billing: 'view', exchange: 'edit', foster: 'full' }, objects: { exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' },
+    special: ['scheduling.override_conflicts', 'scheduling.manage_others', 'phi.sensitive', 'phi.break_glass', 'data.export', 'data.bulk_edit', 'data.restore', 'notes.sign', 'notes.cosign', 'notes.amend_signed', 'eligibility.run', 'reports.view', 'reports.build', 'audit.view', 'safety.lift_hold', 'foster.manage'] },
   { key: 'care_manager', name: 'Care Manager', description: 'Owns cases: outreach, assessment, care plan, notes, tasks, referrals out and closure requests.', recordAccess: 'team',
     groups: clinicalGroups, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit' }, special: ['notes.sign', 'notes.amend_signed', 'eligibility.run', 'reports.view'] },
   { key: 'intake_coordinator', name: 'Intake Coordinator', description: 'Receives referrals, checks for duplicates and eligibility, opens cases and collects first consents.', recordAccess: 'all',
@@ -29,15 +29,15 @@ export const roleTemplates: RoleTemplate[] = [
   { key: 'clinician', name: 'Clinician', description: 'Clinical parts of assessments, screening tools, care plan review. Holds access to sensitive records by default.', recordAccess: 'team',
     groups: { ...clinicalGroups, clinical: 'full' }, objects: { payer: 'view', coverage: 'view' }, special: ['phi.sensitive', 'notes.sign', 'notes.cosign', 'notes.amend_signed', 'reports.view', 'compliance.review_withheld'] },
   { key: 'billing_specialist', name: 'Billing Specialist', description: 'Prepares, checks and sends claims, posts payments, works denials. Sees billing facts, not clinical narrative.', recordAccess: 'all',
-    groups: { crm: 'view', care: 'view', work: 'full', clinical: 'none', scheduling: 'view', documents: 'view', billing: 'full', compliance: 'none', workforce: 'view', setup: 'view', exchange: 'edit', messaging: 'edit', reports: 'view' },
-    objects: { note: 'none', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', member_contact: 'none' }, special: ['billing.submit', 'billing.post', 'eligibility.run', 'data.export', 'reports.view', 'reports.build'] },
+    groups: { crm: 'view', care: 'view', work: 'full', clinical: 'none', scheduling: 'view', documents: 'view', billing: 'full', compliance: 'none', workforce: 'view', setup: 'view', exchange: 'edit', messaging: 'edit', reports: 'view', foster: 'none' },
+    objects: { foster_rate: 'full', foster_statement: 'edit', foster_placement: 'view', foster_absence: 'view', foster_home: 'view', note: 'none', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', member_contact: 'none' }, special: ['foster.pay', 'billing.submit', 'billing.post', 'eligibility.run', 'data.export', 'reports.view', 'reports.build'] },
   { key: 'privacy_officer', name: 'Privacy Officer', description: 'Approves sensitive access and helper grants, handles records requests, disclosures and incidents, reviews the audit trail.', recordAccess: 'all',
-    groups: { crm: 'view', care: 'view', work: 'full', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'none', compliance: 'full', workforce: 'view', setup: 'view', exchange: 'none', messaging: 'edit', reports: 'view' },
+    groups: { crm: 'view', care: 'view', work: 'full', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'none', compliance: 'full', workforce: 'view', setup: 'view', exchange: 'none', messaging: 'edit', reports: 'view', foster: 'view' },
     objects: { member_contact: 'full' }, special: ['phi.sensitive', 'phi.break_glass', 'audit.view', 'data.export', 'data.restore', 'reports.view', 'compliance.manage', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold'] },
   { key: 'trainee', name: 'Trainee', description: 'Supervised. Works only assigned members; every note waits for a supervisor’s co-signature. No export or billing.', recordAccess: 'own',
     groups: { crm: 'view', care: 'edit', work: 'edit', clinical: 'edit', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'view', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'none' }, objects: { grievance: 'edit', incident_report: 'edit' }, special: [] },
   { key: 'auditor', name: 'Auditor (read-only)', description: 'Time-limited read-only access for outside reviewers.', recordAccess: 'all',
-    groups: { crm: 'view', care: 'view', work: 'view', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'view', compliance: 'view', workforce: 'view', setup: 'view', exchange: 'view', messaging: 'none', reports: 'view' }, special: ['audit.view', 'reports.view'] },
+    groups: { crm: 'view', care: 'view', work: 'view', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'view', compliance: 'view', workforce: 'view', setup: 'view', exchange: 'view', messaging: 'none', reports: 'view', foster: 'view' }, special: ['audit.view', 'reports.view'] },
   { key: 'outreach_marketing', name: 'Community Relations', description: 'Builds referral partnerships: organizations, contacts, leads, opportunities and campaigns. No member records.', recordAccess: 'all',
     groups: { crm: 'full', care: 'none', work: 'full', clinical: 'none', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'none', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'view' },
     objects: { program: 'view', referral: 'view' }, special: ['data.import', 'data.export', 'reports.view', 'reports.build', 'marketing.manage'] },

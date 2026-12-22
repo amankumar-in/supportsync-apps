@@ -54,11 +54,13 @@ export function sourceLabel(source: string | null | undefined): string | null {
   return SOURCE_NAMES[key] ?? SOURCE_NAMES[key.replace(/\s+/g, '_')] ?? source.charAt(0).toUpperCase() + source.slice(1);
 }
 
-/** Where a compliance task is worked. The task names the item by its number and holds no link to the member. */
-const ITEM_PAGES: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', policy: '/o/policy' };
+/** Where a compliance or foster care task is worked. The task names the item by its number. */
+const ITEM_PAGES: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', policy: '/o/policy',
+  foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_plan: '/o/foster_plan', foster_absence: '/o/foster_absence', foster_requirement: '/foster-care/requirement' };
 export function complianceTarget(sourceKey: string | null | undefined): string | null {
   const [kind, id] = (sourceKey ?? '').split(':');
   if (kind === 'safety_hold') return '/compliance?tab=safety';
+  if (kind === 'foster_log') return '/foster-care?tab=reports';
   return kind && id && ITEM_PAGES[kind] ? `${ITEM_PAGES[kind]}/${id}` : null;
 }
 

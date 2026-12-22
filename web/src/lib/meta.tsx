@@ -39,13 +39,15 @@ export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNo
     const picklists = new Map(meta.picklists.map((p) => [p.key, p]));
     const people = new Map(meta.people.map((p) => [p.id, p.name]));
     const permissions = new Set(meta.permissions);
+    const fosterOn = (meta.agency.settings.foster as { on?: boolean } | undefined)?.on === true;
     return {
       meta,
       object: (key) => objects.get(key),
       field: (object, key) => objects.get(object)?.fields.find((f) => f.key === key) ?? SYSTEM_FIELDS[key],
       picklist: (key) => (key ? picklists.get(key) : undefined),
       option: (key, value) => (key ? picklists.get(key)?.options.find((o) => o.value === value) : undefined),
-      can: (permission) => permissions.has(permission),
+      // Foster care shows only at an agency that turned it on, and to roles that work with it.
+      can: (permission) => (permission === 'feature.foster_care' ? fosterOn && (permissions.has('foster_home.view') || permissions.has('foster_placement.view')) : permissions.has(permission)),
       personName: (id) => (typeof id === 'string' ? people.get(id) ?? 'Unknown person' : ''),
       refresh,
     };

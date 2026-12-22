@@ -1,7 +1,7 @@
 import type { FieldDef, RecordRow } from '../../lib/types';
 
 export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action';
-export interface Ask extends FieldDef { initial?: unknown; rows?: number }
+export interface Ask extends FieldDef { initial?: unknown; rows?: number; /** Choices that are not a picklist of the agency. */ options?: Array<{ value: string; label: string }> }
 export interface OpenStep { key: string; label: string; primary: boolean; danger: boolean; warning: string | null; asks: Ask[] }
 export interface StepLine { at: string; by_name: string; step: string; label: string; note?: string | null }
 export interface Affected { id: string; member_id: string; number: string; name: string; found_by: string; method: string | null; sent_on: string | null; sent_by_name: string | null; document_id: string | null; safety_hold: boolean; is_minor_consent: boolean }

@@ -8,6 +8,7 @@ import './workflow';
 import './tasks';
 import './billing';
 import './compliance'; import './workforce';
+import './foster';
 import './clinical';
 import './calendar';
 import './visits';

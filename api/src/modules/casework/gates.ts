@@ -19,11 +19,20 @@ export async function firstEcmService(query: Q, agencyId: string, episodeId: str
   return first ?? null;
 }
 
+export async function isFosterCase(query: Q, agencyId: string, programId: unknown): Promise<boolean> {
+  return Boolean(programId) && (await query(`select 1 from o_program where id = $1 and agency_id = $2 and type = 'foster'`, [programId, agencyId])).length > 0;
+}
+
 /** What still stands between an episode and Enrolled. Empty when it may be enrolled. */
 export async function enrollmentGaps(query: Q, agencyId: string, episode: Record<string, unknown>, on: string): Promise<string[]> {
   const gaps: string[] = [];
   const memberId = String(episode.member_id ?? '');
   if (!memberId) return ['the episode has no member'];
+  // A child in foster care is enrolled by the start of a placement. ECM's agreement, sharing consent and first service do not apply.
+  if (await isFosterCase(query, agencyId, episode.program_id)) {
+    const placed = await query(`select 1 from o_foster_placement where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'placed' limit 1`, [agencyId, memberId]);
+    return placed.length ? [] : ['no placement has started'];
+  }
   if (episode.engagement_status !== 'accepted') gaps.push('the member has not agreed to ECM yet (engagement status Accepted)');
   // ASCMI: either signed and current, or the member's refusal recorded (p4 d_sign or d_nosign). Sharing consent is
   // optional for ECM, but the choice must be on file before services start.

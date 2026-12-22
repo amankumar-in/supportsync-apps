@@ -153,8 +153,8 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   if (own && params.id) return <Navigate to={`${own}/${params.id}`} replace />;
   return <RecordPageInner {...props} />;
 }
-/** Compliance items open on their case page. */
-const CASE_PAGES: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records' };
+/** Compliance and foster care items open on their case page. */
+const CASE_PAGES: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_statement: '/foster-care/statements' };
 
 function RecordPageInner({ object: objectProp, extras }: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
   const params = useParams();

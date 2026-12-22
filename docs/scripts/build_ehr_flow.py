@@ -43,6 +43,8 @@ MODULES = {
     'documents': ('Documents and signing', 'Files, signature requests, ASCMI and consent forms (/documents)'),
     'work': ('Work and tasks', 'My Work, Tasks, clocks, supervisor dashboard, workflow engine (/, /tasks, /setup/workflows)'),
     'billing': ('Billing', 'Charges, claims, 837P, acknowledgments, remittances, denials, overpayments, month-end (/billing)'),
+    'compliance': ('Compliance', 'Grievances, incidents, privacy incidents, records requests, policies (/compliance)'),
+    'foster': ('Foster care', 'Resource family homes, placement requests, placements, statements; on for licensed agencies only (/foster-care)'),
     'referrals_out': ('Closed-loop referrals', 'Referrals to other services and their loop status (/referrals-out)'),
     'messaging': ('Inbox', 'Secure messages, texts, email, member contact (/inbox)'),
     'setup': ('Setup', 'Program settings, payer setups, roles, rules (/setup, /admin)'),

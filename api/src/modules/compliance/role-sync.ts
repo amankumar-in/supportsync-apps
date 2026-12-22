@@ -7,6 +7,7 @@ import { roleTemplates } from '../../platform/default-roles.js';
 export const MODULE_SPECIAL_PERMISSIONS = [
   'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold',
   'workforce.manage', 'workforce.hr', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review', 'marketing.manage', 'marketing.approve',
+  'foster.manage', 'foster.pay',
 ];
 
 /** Which of the new permissions each standard role should gain. Pure, so it can be tested without a database. */

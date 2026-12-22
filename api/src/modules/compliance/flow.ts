@@ -16,14 +16,15 @@ import type { ComplianceSettings } from './rules.js';
 
 export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action';
 export interface Ask extends FieldDef { initial?: unknown; rows?: number }
-export interface Step {
+/** One step of an item worked through fixed steps. `S` is the settings of the module that owns it (foster care uses the same flow). */
+export interface Step<S = ComplianceSettings> {
   key: string; label: string; primary?: boolean | ((r: RecordRow) => boolean); danger?: boolean;
   /** What the step asks for. */
-  asks?: (r: RecordRow, ctx: Ctx, s: ComplianceSettings) => Ask[] | Promise<Ask[]>;
+  asks?: (r: RecordRow, ctx: Ctx, s: S) => Ask[] | Promise<Ask[]>;
   /** Shown under the title when the step cannot be undone or reaches someone outside. */
   warning?: string;
-  open: (r: RecordRow, ctx: Ctx, s: ComplianceSettings) => boolean;
-  run: (ctx: Ctx, r: RecordRow, v: Record<string, unknown>, s: ComplianceSettings) => Promise<{ patch?: Record<string, unknown>; note?: string | null; go?: string } | void>;
+  open: (r: RecordRow, ctx: Ctx, s: S) => boolean;
+  run: (ctx: Ctx, r: RecordRow, v: Record<string, unknown>, s: S) => Promise<{ patch?: Record<string, unknown>; note?: string | null; go?: string } | void>;
 }
 
 export const manages = (ctx: Ctx) => ctx.can('compliance.manage');
@@ -64,9 +65,9 @@ export async function readAnswers(ctx: Ctx, asks: Ask[], raw: Record<string, unk
 }
 
 export interface StepLine { at: string; by: string; by_name: string; step: string; label: string; note?: string | null }
-export async function runStep(ctx: Ctx, object: Register, steps: Step[], id: string, key: string, raw: Record<string, unknown>): Promise<{ record: RecordRow; go?: string }> {
+export const runStep = async (ctx: Ctx, object: Register, steps: Step[], id: string, key: string, raw: Record<string, unknown>) => takeStep(ctx, object, steps, id, key, raw, await settingsFor(ctx.agency.id));
+export async function takeStep<S>(ctx: Ctx, object: string, steps: Step<S>[], id: string, key: string, raw: Record<string, unknown>, s: S): Promise<{ record: RecordRow; go?: string }> {
   const r = await getRecord(ctx, object, id);
-  const s = await settingsFor(ctx.agency.id);
   const step = steps.find((x) => x.key === key);
   if (!step) throw badRequest('This step does not exist.');
   if (r.subject_user_id && r.subject_user_id === ctx.user.id) throw forbidden('You cannot work on an item about yourself.');
@@ -79,8 +80,8 @@ export async function runStep(ctx: Ctx, object: Register, steps: Step[], id: str
   return { record, go: result.go };
 }
 
-export async function openSteps(ctx: Ctx, steps: Step[], r: RecordRow) {
-  const s = await settingsFor(ctx.agency.id);
+export const openSteps = async (ctx: Ctx, steps: Step[], r: RecordRow) => listSteps(ctx, steps, r, await settingsFor(ctx.agency.id));
+export async function listSteps<S>(ctx: Ctx, steps: Step<S>[], r: RecordRow, s: S) {
   if (r.subject_user_id && r.subject_user_id === ctx.user.id) return [];
   const out = [];
   for (const x of steps) if (x.open(r, ctx, s)) out.push({ key: x.key, label: x.label, primary: typeof x.primary === 'function' ? x.primary(r) : x.primary === true, danger: x.danger === true, warning: x.warning ?? null, asks: x.asks ? await x.asks(r, ctx, s) : [] });

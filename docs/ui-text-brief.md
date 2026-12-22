@@ -46,6 +46,7 @@ His verdict: nobody in the industry writes like this. Product UI copy must read 
 ## Glossary (old wording, then the standard term)
 - Complaint → Grievance; asking again after its result → Appeal; event report → Incident report; data breach report → Privacy incident
 - Records of a member given to the member or someone else → Records request; the finished file → Records packet; the day it left → Date released
+- Foster home, caregiver home → Home (resource family in full titles); placement search → Placement request; county worker → Placement worker; county → Placement agency
 - What happened → Outcome
 - How (contact) → Contact method
 - When → Date and time

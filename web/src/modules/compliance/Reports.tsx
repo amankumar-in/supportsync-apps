@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
+import { saveCsv } from '../../lib/csv';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
@@ -12,11 +13,6 @@ import { DateInput } from '../../platform/FieldInput';
 type Row = Record<string, string | number | null>;
 interface Data { grievances: Row[]; incidents: Row[]; privacy: Row[]; requests: Row[] }
 type Column = [title: string, key: string, list?: string];
-
-const cell = (v: unknown) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${/^[=+\-@]/.test(s) ? "'" : ''}${s.replace(/"/g, '""')}"` : s; };
-function save(name: string, columns: string[], rows: unknown[][]) {
-  const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([[columns, ...rows].map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv' })); link.download = `${name}.csv`; link.click(); URL.revokeObjectURL(link.href);
-}
 
 export function Reports() {
   const { option } = useMeta(); const today = agencyToday(); const year = Number(today.slice(0, 4));
@@ -27,7 +23,7 @@ export function Reports() {
     const read = (r: Row, [, key, list]: Column) => (list ? option(list, r[key])?.label ?? r[key] : key.endsWith('_on') || key.endsWith('_notice') ? formatDate(r[key]) : r[key]);
     return (
       <section className="cp-part">
-        <div className="cp-report-head"><Typography.Title level={5}>{title}</Typography.Title><Space>{extra}<Button size="small" icon={<DownloadOutlined />} disabled={!rows?.length} onClick={() => save(title, columns.map((c) => c[0]), (rows ?? []).map((r) => columns.map((c) => read(r, c))))}>Export</Button></Space></div>
+        <div className="cp-report-head"><Typography.Title level={5}>{title}</Typography.Title><Space>{extra}<Button size="small" icon={<DownloadOutlined />} disabled={!rows?.length} onClick={() => saveCsv(title, columns.map((c) => c[0]), (rows ?? []).map((r) => columns.map((c) => read(r, c))))}>Export</Button></Space></div>
         <DataTable<Row> size="small" rowKey={(r) => JSON.stringify(r)} loading={loading} pagination={{ pageSize: 25, hideOnSinglePage: true }} dataSource={rows ?? []} opens={null} scroll={{ x: 'max-content' }} locale={{ emptyText: `No ${title.toLowerCase()}` }} columns={columns.map((c) => ({ title: c[0], render: (_: unknown, r: Row) => read(r, c) }))} />
       </section>
     );

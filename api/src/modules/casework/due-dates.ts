@@ -4,6 +4,7 @@
 // a case is enrolled, the dates follow as soon as an approved decision has a date. The number of days is read from the
 // plan's published workflow, where an agency can change it, and never assumed for a plan that has none.
 import { query } from '../../db/client.js';
+import { isFosterCase } from './gates.js';
 import type { Ctx } from '../../lib/context.js';
 import type { RecordRow } from '../../platform/types.js';
 
@@ -56,6 +57,8 @@ export async function dueDatesFor(ctx: Ctx, episode: RecordRow): Promise<DueDate
 /** What to write on the case: a date that is missing, or both again when the decision date itself was corrected. Work already done keeps its date. */
 export async function dueDatePatch(ctx: Ctx, episode: RecordRow, decisionChanged = false): Promise<Record<string, unknown>> {
   if (String(episode.stage) === 'closed') return {};
+  // A placement has its own needs and services plan with its own due date.
+  if (await isFosterCase(query, ctx.agency.id, episode.program_id)) return {};
   const wanted = ([['assessment_due', 'assessment_done'], ['care_plan_due', 'care_plan_done']] as const).filter(([due, done]) => !episode[done] && (decisionChanged || !episode[due]));
   if (!wanted.length) return {};
   const { dates } = await dueDatesFor(ctx, episode);

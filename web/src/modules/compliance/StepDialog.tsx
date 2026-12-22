@@ -1,6 +1,6 @@
 // The dialog of one step: the server says what the step asks for. A few short answers are a dialog; a letter or a long
 // review is a drawer, as everywhere else in the product.
-import { Alert, App, Button, Drawer, Form, Modal, Space } from 'antd';
+import { Alert, App, Button, Drawer, Form, Modal, Select, Space } from 'antd';
 import { useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { FieldInput } from '../../platform/FieldInput';
@@ -32,7 +32,7 @@ export function StepDialog({ step, onClose }: { step: Dialog; onClose: () => voi
       {shown.map((a) => (
         <Form.Item key={a.key} name={a.key} label={a.label} extra={a.help} className={(a.rows ?? 0) > 5 ? 'cp-letter' : undefined}
           rules={[{ required: a.required, message: `${a.label} is required.` }]}>
-          <FieldInput field={a} />
+          {a.options ? <Select options={a.options} /> : <FieldInput field={a} />}
         </Form.Item>
       ))}
     </Form>

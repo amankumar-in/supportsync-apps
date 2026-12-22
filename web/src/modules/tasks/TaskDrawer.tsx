@@ -134,7 +134,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           {fromWorkflow && step.data?.stepId && (
             <Alert type="info" showIcon className="tk-step-alert" title="Workflow step" action={<Button size="small" onClick={() => setStepOpen(true)}>Open step</Button>} />
           )}
-          {complianceTarget(t.source_key) && <Alert type="info" showIcon className="tk-step-alert" title="Compliance" action={<Link to={complianceTarget(t.source_key)!}><Button size="small">Open item</Button></Link>} />}
+          {complianceTarget(t.source_key) && <Alert type="info" showIcon className="tk-step-alert" title={t.source === 'Foster care' ? 'Foster care' : 'Compliance'} action={<Link to={complianceTarget(t.source_key)!}><Button size="small">Open item</Button></Link>} />}
           <dl className="tk-fields">
             <div><dt>Status</dt><dd><Select size="small" value={t.status_detail ? `detail:${String(t.status_detail)}` : t.status} onChange={(v: string) => changeStatus(v)} options={statusOptions} className="tk-field" disabled={!editable} aria-label="Status" />
               {t.status === 'cancelled' && t.cancel_reason ? <Typography.Text type="secondary" className="tk-cancel-reason">Cancelled: {String(t.cancel_reason)}</Typography.Text> : null}</dd></div>

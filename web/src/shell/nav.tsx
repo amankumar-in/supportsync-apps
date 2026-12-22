@@ -8,6 +8,7 @@ export const GROUPS: Array<{ key: string; label: string; icon: ReactNode }> = [
   { key: 'work', label: 'My work', icon: <Icons.CheckSquareOutlined /> },
   { key: 'crm', label: 'Relationships', icon: <Icons.ContactsOutlined /> },
   { key: 'care', label: 'Members and care', icon: <Icons.TeamOutlined /> },
+  { key: 'foster', label: 'Foster care', icon: <Icons.HomeOutlined /> },
   { key: 'scheduling', label: 'Scheduling', icon: <Icons.CalendarOutlined /> },
   { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined /> },
   { key: 'messaging', label: 'Messages', icon: <Icons.MessageOutlined /> },
@@ -36,7 +37,7 @@ const AREAS: AreaDef[] = [
     { label: 'Calendar', path: '/calendar', permission: 'calendar_event.view' }, { label: 'Day sheet', path: '/calendar/day-sheet' }, { label: 'Room board', path: '/calendar/room-board', keywords: 'where members are locator rooms waiting area' }, { label: 'Video visits', path: '/visits', permission: 'calendar_event.view' }, { label: 'Video session history', path: '/visits/history', permission: 'calendar_event.view' }, { label: 'Waitlist', path: '/calendar/waitlist' },
     { label: 'Recall list', object: 'recall' }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' },
   ] },
-  { key: 'members', label: 'Members', icon: <Icons.TeamOutlined />, pages: [{ label: 'Members', object: 'member' }, { label: 'Episodes', object: 'episode' }, { label: 'Authorizations', object: 'authorization' }, { label: 'Health plan files', path: '/exchange', object: 'exchange_file' }, { label: 'Compliance', path: '/compliance', keywords: 'grievances appeals incidents privacy breach records requests policies' }] },
+  { key: 'members', label: 'Members', icon: <Icons.TeamOutlined />, pages: [{ label: 'Members', object: 'member' }, { label: 'Episodes', object: 'episode' }, { label: 'Authorizations', object: 'authorization' }, { label: 'Health plan files', path: '/exchange', object: 'exchange_file' }, { label: 'Foster care', path: '/foster-care', permission: 'feature.foster_care', keywords: 'resource family homes placements matching licensing' }, { label: 'Compliance', path: '/compliance', keywords: 'grievances appeals incidents privacy breach records requests policies' }] },
   { key: 'referrals', label: 'Referrals', icon: <Icons.ShareAltOutlined />, pages: [
     { label: 'Incoming', path: '/referrals', object: 'referral' }, { label: 'Outgoing', path: '/referrals-out', object: 'referral_out' }, { label: 'Leads', object: 'lead' }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', keywords: 'lead capture website forms' },
   ] },
@@ -72,7 +73,7 @@ const AREAS: AreaDef[] = [
 const ADMIN: AdminGroupDef[] = [
   { key: 'organization', label: 'Organization', icon: <Icons.BankOutlined />, description: 'Agency profile, programs, sites, teams, roles', pages: [
     { label: 'Agency profile', path: '/setup/agency', keywords: 'NPI tax ID EIN address logo branding name time zone' }, { label: 'Programs', object: 'program', keywords: 'ECM Community Supports service lines queues' }, { label: 'Sites', object: 'site', keywords: 'locations offices addresses' }, { label: 'Teams', path: '/setup/teams', keywords: 'teams team lead groups' }, { label: 'Roles and permissions', path: '/setup/roles', keywords: 'access security profiles permission sets RBAC' },
-    { label: 'Getting started', path: '/getting-started', permission: 'setup.agency', keywords: 'onboarding plan questionnaire implementation' }, { label: 'Health plans and go-live', path: '/readiness', permission: 'setup.agency', keywords: 'readiness contract portal users checklist approval lawyer consent notice' },
+    { label: 'Getting started', path: '/getting-started', permission: 'setup.agency', keywords: 'onboarding plan questionnaire implementation' }, { label: 'Foster care settings', path: '/admin/foster-care', keywords: 'foster family agency license resource family requirements rates' }, { label: 'Health plans and go-live', path: '/readiness', permission: 'setup.agency', keywords: 'readiness contract portal users checklist approval lawyer consent notice' },
   ] },
   { key: 'scheduling', label: 'Scheduling', icon: <Icons.CalendarOutlined />, description: 'Scheduling rules, appointment types, rooms, holidays, calendars', pages: [
     { label: 'Scheduling rules', path: '/admin/scheduling', keywords: 'reminders cancellation policy booking rules no-show late cancel' }, { label: 'Video visits', path: '/admin/video-visits', keywords: 'telehealth video waiting room consent join link guests screen share' }, { label: 'Appointment types', object: 'appointment_type', keywords: 'visit types services durations' }, { label: 'Rooms and resources', object: 'schedule_resource', keywords: 'equipment vehicles locations' }, { label: 'Holidays', object: 'agency_holiday', keywords: 'closures days off federal holidays' }, { label: 'Calendars', path: '/o/calendar', object: 'calendar', keywords: 'shared calendars team calendars' },

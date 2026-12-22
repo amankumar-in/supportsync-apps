@@ -26,6 +26,8 @@ Markers: **SIGN** a person signs (software never signs); **TO VERIFY** not confi
 | Documents and signing | Files, signature requests, ASCMI and consent forms (/documents) | 0 | `d_sign`, `e_packet`, `f_assess`, `g_draft`, `n_hand` |
 | Work and tasks | My Work, Tasks, clocks, supervisor dashboard, workflow engine (/, /tasks, /setup/workflows) | 7 | `b_hold`, `c_clock`, `h_tasks`, `h_clock` |
 | Billing | Charges, claims, 837P, acknowledgments, remittances, denials, overpayments, month-end (/billing) | 19 |  |
+| Compliance | Grievances, incidents, privacy incidents, records requests, policies (/compliance) | 0 |  |
+| Foster care | Resource family homes, placement requests, placements, statements; on for licensed agencies only (/foster-care) | 0 |  |
 | Closed-loop referrals | Referrals to other services and their loop status (/referrals-out) | 12 |  |
 | Inbox | Secure messages, texts, email, member contact (/inbox) | 0 | `c_attempt`, `c_log`, `h_contact` |
 | Setup | Program settings, payer setups, roles, rules (/setup, /admin) | 1 |  |

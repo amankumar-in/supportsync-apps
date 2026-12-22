@@ -40,6 +40,8 @@ export const specialPermissions = [
   { key: 'workforce.hr', group: 'Staff', label: 'See HR-only information (emergency contacts, check-in notes)' },
   { key: 'credentialing.manage', group: 'Staff', label: 'Manage licenses, certifications, exclusion screening and payer enrollment' },
   { key: 'training.manage', group: 'Staff', label: 'Manage courses, training requirements and completions' },
+  { key: 'foster.manage', group: 'Foster care', label: 'Approve homes, supervise placements and see every home' },
+  { key: 'foster.pay', group: 'Foster care', label: 'Manage placement rates, county statements and family payments' },
   { key: 'grants.manage', group: 'Funding', label: 'Manage grants, budgets and deliverables' },
   { key: 'grants.flag_review', group: 'Funding', label: 'Resolve possible duplicate funding flags' },
   { key: 'marketing.manage', group: 'Marketing', label: 'Manage the brand profile, content library and posts' },
