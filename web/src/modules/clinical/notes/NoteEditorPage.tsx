@@ -11,6 +11,7 @@ import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput, PicklistInput, TimeInput } from '../../../platform/FieldInput';
 import { cPatch, cPost, errorText, useClinical, useClinicalSettings, useMemberEpisodes, useRefreshClinical, useToday } from '../api';
+import { ASSISTANT_MARK, useAssistantAnswers } from '../../assistant/filled';
 import { PhraseArea, Phrases } from './phrases';
 import { FormRenderer, focusFormField, useFormEvaluation } from '../FormRenderer';
 import type { Answers } from '../forms-eval';
@@ -167,8 +168,9 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
 
   const copied = note.copied_fields?.fields ?? [];
   const copyMark = `Copied from note ${note.copied_fields?.from_number ?? ''}${note.copied_fields?.from_service_date ? ` (${formatDate(note.copied_fields.from_service_date)})` : ''}`;
-  const marks: Record<string, ReactNode> = Object.fromEntries(copied.map((f) => [f, copyMark]));
-  const contentMarks = copied.includes('content') ? Object.fromEntries(Object.keys(view.note.content ?? {}).map((k) => [k, copyMark])) : undefined;
+  const written = useAssistantAnswers('note', note.status === 'draft' ? note.id : undefined, server.updated_at as string);
+  const marks: Record<string, ReactNode> = { ...Object.fromEntries(copied.map((f) => [f, copyMark])), ...Object.fromEntries([...written].map((f) => [f, ASSISTANT_MARK])) };
+  const contentMarks = { ...(copied.includes('content') ? Object.fromEntries(Object.keys(view.note.content ?? {}).map((k) => [k, copyMark])) : {}), ...Object.fromEntries([...written].map((k) => [k, ASSISTANT_MARK])) };
   const aging = agingText(view.aging);
   const timesWrong = note.start_time && note.end_time && minutesBetween(note.start_time.slice(0, 5), note.end_time.slice(0, 5)) === null;
   const expected = minutesBetween(note.start_time?.slice(0, 5), note.end_time?.slice(0, 5));

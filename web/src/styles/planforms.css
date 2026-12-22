@@ -75,3 +75,5 @@ input.pf-input { white-space: nowrap; }
 .pf-hold-main { display: grid; gap: 2px; min-width: 0; }
 .pf-holds-past .ant-collapse-header { padding-inline: 0 !important; }
 .pf-holds-past .ant-collapse-content-box { padding-inline: 0 !important; }
+
+.pf-box.is-assistant { border: 1.4px dotted var(--ant-color-warning); }

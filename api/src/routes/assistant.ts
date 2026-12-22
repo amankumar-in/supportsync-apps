@@ -5,6 +5,7 @@ import { query } from '../db/client.js';
 import { AGENCY_HEADER, requireMember } from '../lib/context.js';
 import { now } from '../lib/clock.js';
 import '../modules/assistant/activity.js';
+import '../modules/assistant/filled.js';
 import { decide, isRunning, publicStep, say, stopRun, type Event } from '../modules/assistant/run.js';
 import { assertAssistant, assistantProblem } from '../modules/assistant/settings.js';
 import { conversationOf, shownOf, type Conversation, type Step } from '../modules/assistant/store.js';

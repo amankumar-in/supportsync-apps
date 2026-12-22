@@ -9,6 +9,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { cGet, cPatch, cPost, errorText, useClinical, useClinicalReference, useRefreshClinical, type ResponseView, type ScorePoint } from '../api';
+import { ASSISTANT_MARK, useAssistantAnswers } from '../../assistant/filled';
 import { Phrases } from '../notes/phrases';
 import { FormRenderer, focusFormField, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
 import { tr, type Answers, type Lang } from '../forms-eval';
@@ -137,6 +138,8 @@ function ResponseScreen({ initial }: { initial: ResponseView }) {
     await act('decide', async () => { await cPost(`/responses/${r.id}/review`, { decision, comment }); return cGet<ResponseView>(`/responses/${r.id}`); }, decision === 'approved' ? 'Approved' : 'Returned');
   };
 
+  const written = useAssistantAnswers('form_response', r.status === 'signed' ? undefined : r.id, r.updated_at as string);
+  const marks = Object.fromEntries([...written].map((k) => [k, ASSISTANT_MARK]));
   const isMemberReported = r.fill_source === 'member' && !r.verified && r.status !== 'draft';
   const actions = (
     <Space wrap>
@@ -185,7 +188,7 @@ function ResponseScreen({ initial }: { initial: ResponseView }) {
           )}
           {editable && evaluation && <Progress percent={evaluation.progress.percent} size="small" format={() => `${evaluation.progress.answered} of ${evaluation.progress.total} answered`} className="cl-response-progress" />}
           <Card className="cl-response-card">
-            <Phrases memberId={editable ? r.member_id : null}><FormRenderer def={def} answers={answers} onChange={editable ? onChange : undefined} evaluation={evaluation} ctx={ctx} lang={lang} readOnly={!editable} showErrors={showErrors} pageKey={editable && reachable.length > 1 ? page?.key : undefined} staffNotes /></Phrases>
+            <Phrases memberId={editable ? r.member_id : null}><FormRenderer def={def} answers={answers} onChange={editable ? onChange : undefined} evaluation={evaluation} ctx={ctx} lang={lang} readOnly={!editable} showErrors={showErrors} pageKey={editable && reachable.length > 1 ? page?.key : undefined} staffNotes marks={marks} /></Phrases>
             {editable && reachable.length > 1 && (
               <div className="cl-response-nav">
                 <Button disabled={pageIndex === 0} onClick={() => { setPageIndex(pageIndex - 1); window.scrollTo({ top: 0 }); }}>Back</Button>

@@ -3,6 +3,7 @@
 // and links to the record to fix; the rest are typed or ticked here. Signature lines are never filled. Beside the form:
 // what is still needed, then the steps to the plan's confirmation (finalize, send, confirm) and the version history.
 // Precedent: fill-on-the-document form completion (Adobe Acrobat Fill & Sign, DocuSign prefilled forms).
+import { useAssistantAnswers } from '../assistant/filled';
 import { ArrowLeftOutlined, CheckCircleFilled, ExclamationCircleFilled, FileDoneOutlined, PrinterOutlined, SendOutlined, SignatureOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Progress, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
@@ -98,10 +99,11 @@ export function PlanFormPage() {
   const editable = Boolean(v?.can.edit) && !v?.refusal;
   const needed = useMemo(() => new Set((v?.todo ?? []).map((t) => t.control)), [v?.todo]);
 
+  const written = useAssistantAnswers('plan_form', v?.status === 'draft' ? id : undefined, String(version));
   const overlay = useCallback((page: PageInfo) => (byPage.get(page.number) ?? []).map((c) => {
     const box = { x: c.x, y: page.height - c.y - c.h, width: c.w, height: c.h };
     const name = clean(c.label) || c.name;
-    const on = focus === c.key ? ' is-focus' : '';
+    const on = `${focus === c.key ? ' is-focus' : ''}${written.has(c.name) && (c.type !== 'check' || c.on === checks[c.name]) ? ' is-assistant' : ''}`;
     if (c.mode === 'never') {
       return <foreignObject key={c.key} {...box}><Tooltip title={c.why}><div className="pf-box pf-never" data-control={c.key} aria-label={`${name}: left for a pen on the printed form`}>{c.type === 'check' ? '' : 'By hand'}</div></Tooltip></foreignObject>;
     }
@@ -132,7 +134,7 @@ export function PlanFormPage() {
         </Tooltip>
       </foreignObject>
     );
-  }), [byPage, checks, editable, flush, focus, needed, queue, v?.limits, version]);
+  }), [byPage, checks, editable, flush, focus, needed, queue, v?.limits, version, written]);
 
   if (q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 14 }} /></div>;
   if (q.error || !v) return <div className="ss-page"><Alert type="error" showIcon title="Form could not be opened" description={errorText(q.error)} action={<Button onClick={() => navigate(-1)}>Back</Button>} /></div>;
@@ -244,7 +246,7 @@ export function PlanFormPage() {
       <div className="pf-columns">
         <section className="pf-doc" aria-label="Form">
           <div className="pf-tools">
-            <Typography.Text type="secondary">{v.form.pages} pages{v.status === 'draft' ? ' · Shaded boxes are filled from records and change there.' : ''}</Typography.Text>
+            <Typography.Text type="secondary">{v.form.pages} pages{v.status === 'draft' ? ' · Shaded boxes are filled from records and change there.' : ''}{written.size > 0 ? ' Dotted boxes were filled in by the assistant. Check them.' : ''}</Typography.Text>
             <Segmented size="small" value={zoom} onChange={(value) => setZoom(Number(value))} options={[{ label: '100%', value: 1 }, { label: '125%', value: 1.25 }, { label: '150%', value: 1.5 }, { label: '200%', value: 2 }]} aria-label="Zoom" />
           </div>
           <div className="pf-scroll">
