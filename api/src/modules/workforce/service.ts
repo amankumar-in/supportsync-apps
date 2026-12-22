@@ -11,7 +11,7 @@ import { createRecord, updateRecord } from '../../platform/engine.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { requirementRows, toCompletion, toRequirement } from './checks.js';
-import {
+import { readableDay,
   addDays, addMonths, blocksAccess, buildOrgTree, credentialState, currentCompletion, dayOf, daysBetween, expiryStatus, matchLeie, matrixCell, nextDue, normalizeLeadDays, parseLeie,
   requirementApplies, requirementStatus, supervisionWeeks, weekStart, type CredentialState, type MatrixCell, type OrgNode, type RequirementLike,
 } from './logic.js';
@@ -615,7 +615,7 @@ export async function submitHours(ctx: Ctx, input: { userId?: string; week: stri
   if (!rows.length) throw badRequest('No hours to submit for that week.');
   for (const r of rows) await updateRecord(ctx, 'supervision_hours', r.id, own({ status: 'submitted', return_note: null }), SYS);
   const sups = await query<{ supervisor_id: string }>(`select supervisor_id from o_supervision_assignment where agency_id = $1 and supervisee_id = $2 and deleted_at is null and start_date <= $3 and (end_date is null or end_date >= $3)`, [ctx.agency.id, userId, to]);
-  for (const s of sups) await tell(ctx.agency.id, s.supervisor_id, 'Hours pending your approval', `${ctx.user.name}, week of ${from}`, '/workforce/supervision');
+  for (const s of sups) await tell(ctx.agency.id, s.supervisor_id, 'Hours pending your approval', `${ctx.user.name}, week of ${readableDay(from)}`, '/workforce/supervision');
   return { submitted: rows.length, week: from };
 }
 

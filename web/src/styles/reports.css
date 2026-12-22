@@ -111,8 +111,8 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
 .ss-rb-side.ant-card { position: sticky; top: 76px; max-height: calc(100vh - 92px); display: flex; flex-direction: column; }
 .ss-rb-side > .ant-card-body { overflow-y: auto; min-height: 0; padding: 10px; }
 .ss-rb-side-right > .ant-card-body { padding: 4px 6px 10px; }
-.ss-rb-center { display: grid; gap: 12px; min-width: 0; }
-.ss-rb-preview { display: grid; gap: 12px; min-width: 0; transition: opacity 0.2s; }
+.ss-rb-center { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.ss-rb-preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; transition: opacity 0.2s; }
 .ss-rb-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .ss-rb-asof { font-size: 12px; }
 .ss-rb-filters { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--ant-color-border-secondary); display: grid; gap: 10px; }

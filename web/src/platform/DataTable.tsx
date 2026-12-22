@@ -9,7 +9,7 @@
 // `opens` is required so that no table is left undecided. `to` or `run` may answer null for a row that has nothing
 // to open. Cmd, Ctrl or middle click opens a page in a new tab, Enter opens the focused row, and selecting text
 // opens nothing. Ant's own Table is not to be imported anywhere else (eslint.config.js).
-import { Table, type TableProps } from 'antd';
+import { Grid, Table, type TableProps } from 'antd';
 import type { HTMLAttributes, KeyboardEvent, MouseEvent } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -70,10 +70,13 @@ export function useRowOpens<T>() {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
 export function DataTable<T = any>({ opens, onRow, ...props }: DataTableProps<T>) {
-  const rowOpens = useRowOpens<T>();
+  const rowOpens = useRowOpens<T>(); const wide = Boolean(Grid.useBreakpoint().md);
+  // A table that scrolls sideways keeps its first column, the name of the row, in view. On a phone it would take half the screen.
+  const [first, ...rest] = props.columns ?? []; const pin = wide && props.scroll?.x && first && rest.length > 3 && !props.columns!.some((c) => c.fixed);
   return (
     <Table<T>
       {...props}
+      columns={pin ? [{ ...first, fixed: 'left' }, ...rest] : props.columns}
       onRow={(record, index) => {
         const own = onRow?.(record, index) ?? {};
         const open = rowOpens(record, opens);

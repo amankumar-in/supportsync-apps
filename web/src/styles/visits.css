@@ -7,7 +7,7 @@
 .vv-muted { color: var(--ant-color-text-quaternary); }
 .vv-gap { margin-bottom: 12px; }
 .vv-h.ant-typography { margin: 0 0 4px; }
-.vv-stack { display: grid; gap: 10px; }
+.vv-stack { display: grid; gap: 10px;  grid-template-columns: minmax(0, 1fr); }
 .vv-stack-tight { display: grid; gap: 2px; }
 .vv-wide { width: 100%; }
 .vv-help.ant-typography { margin: 16px 0 0; }

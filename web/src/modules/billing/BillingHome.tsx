@@ -11,6 +11,7 @@
 // - Due-soon and overdue counts beside the age: Waystar's denial worklist shows the appeal deadline next to the age.
 // - A thin row of revenue-cycle measures and the A/R aging by payer as a table (0–30 … over 120 days):
 //   the aging buckets every practice-management system uses (AdvancedMD, Tebra, Waystar analytics). No success banner.
+import { formatDate } from '../../lib/format';
 import { ReloadOutlined } from '@ant-design/icons';
 import { Button, Card, Col, Row, Skeleton, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -104,7 +105,7 @@ export function BillingHome() {
   return (
     <BillingPage
       title="Work queues" wide tag={d ? <TestModeTag mode={d.ediMode} /> : null}
-      about={queues.data ? `${count(open.length, 'queue')} with work · ${usd(atStake)} at stake · As of ${queues.data.asOf}` : undefined}
+      about={queues.data ? `${count(open.length, 'queue')} with work · ${usd(atStake)} at stake · As of ${formatDate(queues.data.asOf)}` : undefined}
       actions={<Button icon={<ReloadOutlined />} onClick={() => { void queues.refetch(); void dash.refetch(); void aging.refetch(); }}>Refresh</Button>}
     >
       <div className="bl-toolbar">

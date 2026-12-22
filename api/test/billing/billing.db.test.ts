@@ -1956,4 +1956,13 @@ describe.skipIf(!url)('billing with a database', () => {
     const entries = await sql(`select amount::float as amount, reason_text from o_billing_transaction where reference = $1 order by amount`, [t.reference]); expect(entries.map((e: any) => e.amount)).toEqual([-15, 15]); expect(JSON.stringify(entries)).not.toContain(String(a.member.last_name));
     await expect(act('transfer_member_credit', { from_member_id: a.member.id, to_member_id: a.member.id, amount: 1, reason: 'ZZTEST' })).rejects.toThrow('different member');
   }, 60_000);
+
+  it('never gives a real agency an answer from a stand-in for the plan', async () => {
+    const authMod = await import('../../src/modules/billing/auth-request.js'); const status = await import('../../src/modules/billing/status-inquiry.js'); const elig = await import('../../src/modules/eligibility/service.js'); const { isFictionalOnly } = await import('../../src/modules/platform-console/tenant-info.js');
+    const settings = { ...(ctx.agency.settings as object), platform: { kind: 'production', baaReference: 'ZZTEST-BAA' } }; const real = { ...ctx, agency: { ...ctx.agency, settings } } as Ctx; expect(isFictionalOnly(real.agency)).toBe(false);
+    const m = await member({ auth: false }); const draft = await make('authorization', { member_id: m.member.id, payer_id: payer.id, program_id: program.id, status: 'draft', diagnosis_code: 'Z59.00' }); const day = '2026-12-01';
+    await expect(authMod.requestAuthorization(real, { authorizationId: draft.id, units: 60, startDate: day, endDate: '2027-05-31' })).rejects.toThrow('nothing was sent'); expect((await read('authorization', draft.id)).status).toBe('draft');
+    const { claim } = await sentClaim() as any; if (claim) await expect(status.inquireStatus(real, [claim.id])).rejects.toThrow('nothing was sent');
+    expect(elig.transportFor({ eligibility_transport: 'simulator' }, elig.eligibilitySettings(real))).toBe('manual'); expect(elig.transportFor({ eligibility_transport: 'simulator' }, elig.eligibilitySettings(ctx))).toBe('simulator');
+  });
 });

@@ -621,3 +621,6 @@ h1.ant-typography, h2.ant-typography { font-weight: 700; }
 /* The row's own record is the bold name. A link to anything else reads as a link: colored, underlined. */
 .ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link):not(.ant-btn) { color: var(--ant-color-link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
 .ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link):not(.ant-btn):hover { text-decoration-color: currentColor; }
+
+/* A strip of choices wider than the screen scrolls by itself, not the page. */
+.ss-app .ant-segmented { max-width: 100%; overflow-x: auto; }

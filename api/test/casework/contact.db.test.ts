@@ -46,7 +46,7 @@ describe.skipIf(!url)('one contact log', () => {
 
   it('shows how to reach the member safely and what was tried, then logs an attempt on the case', async () => {
     const before = await contact.contactContext(admin, memberId);
-    expect(before.member).toMatchObject({ ok_voicemail: false, ok_text: true, best_time: 'Mornings', language: 'spanish' });
+    expect(before.member).toMatchObject({ ok_voicemail: null, ok_text: true, best_time: 'Mornings', language: 'spanish' });
     expect(before.helpers[0]).toMatchObject({ first_name: 'Hilda', may_discuss: false });
     expect(before.episode).toMatchObject({ stage: 'outreach', attempts: 0 });
     expect(before.attempts).toEqual([]);

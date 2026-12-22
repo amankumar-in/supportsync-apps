@@ -240,7 +240,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       )}
 
       <DataTable<BrowserRow> opens={{ run: openRow }}
-        className="dx-table" size={compact ? 'small' : 'middle'} rowKey="id" columns={columns} dataSource={rows} loading={list.isLoading || (list.isFetching && !rows.length)}
+        className="dx-table" scroll={{ x: 'max-content' }} size={compact ? 'small' : 'middle'} rowKey="id" columns={columns} dataSource={rows} loading={list.isLoading || (list.isFetching && !rows.length)}
         onChange={onTable} showSorterTooltip={false}
         rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)), getCheckboxProps: (row) => ({ disabled: row.rowType === 'folder', 'aria-label': `Select ${row.name}` }) }}
         pagination={(list.data?.total ?? 0) > pageSize || page > 1 ? { current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: !compact, pageSizeOptions: [20, 50, 100, 200], showTotal: (total) => `${total} ${total === 1 ? 'document' : 'documents'} · ${formatBytes(list.data?.totalSize)}` } : false}

@@ -159,12 +159,20 @@ function columnExpr(field: FieldDef, alias = 't'): string {
   }
 }
 
+/** One field inside a record's name, as people read it: the label of a list value, a plain date, the name of a linked record. */
+function namePart(def: ObjectDef, key: string, alias: string): string {
+  const field = def.fields.find((f) => f.key === key); const col = `${alias}."${key}"`; const quote = (v: string) => `'${v.replace(/'/g, "''")}'`;
+  if (field?.type === 'picklist') { const options = getPicklist(field.picklist!)?.options ?? []; const plain = `upper(left(${col}, 1)) || replace(substr(${col}, 2), '_', ' ')`; const named = options.filter((o) => o.value !== o.label); return named.length && named.length <= 80 ? `case ${col} ${named.map((o) => `when ${quote(o.value)} then ${quote(o.label)}`).join(' ')} else ${plain} end` : plain; }
+  if (field?.type === 'date') return `to_char(${col}, 'Mon FMDD, YYYY')`; if (field?.type === 'datetime') return `to_char(agency_day(${alias}.agency_id, ${col}), 'Mon FMDD, YYYY')`;
+  const linked = field?.type === 'lookup' && field.ref ? getObject(field.ref) : undefined; if (linked && alias === 't') return `(select ${nameExpr(linked, 'nm')} from ${tableOf(linked)} nm where nm.id = ${col})`;
+  return `${col}::text`;
+}
 /** SQL for a record's display name. */
 export function nameExpr(def: ObjectDef, alias = 't'): string {
   if (def.nameTemplate) {
     const parts = def.nameTemplate.split(/(\{[a-z0-9_]+\})/).filter(Boolean).map((part) => {
       const match = /^\{([a-z0-9_]+)\}$/.exec(part);
-      return match ? `coalesce(${alias}."${match[1]}"::text, '')` : `'${part.replace(/'/g, "''")}'`;
+      return match ? `coalesce(${namePart(def, match[1]!, alias)}, '')` : `'${part.replace(/'/g, "''")}'`;
     });
     return `nullif(btrim(concat(${parts.join(', ')}), ' ,-·'), '')`;
   }

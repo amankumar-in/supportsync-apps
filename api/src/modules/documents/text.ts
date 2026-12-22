@@ -1,29 +1,19 @@
-// Pulls searchable text out of a stored file. PDFs use the `pdftotext` program when the server has
-// it; when it does not, PDFs are simply not searchable by their contents (names, descriptions and
-// tags still are). Plain text and CSV files are read directly.
-import { execFile } from 'node:child_process';
+// Pulls the text out of a stored file, for search and for reading aloud to the assistant. PDFs are read with PDF.js (unpdf);
+// a scan has no text and stays findable by its name, description and tags. Plain text and CSV files are read directly.
 import { readFile } from 'node:fs/promises';
-import { promisify } from 'node:util';
+import { extractText as pdfText, getDocumentProxy } from 'unpdf';
 
-const run = promisify(execFile);
 const LIMIT = 400_000;
-let pdftotext: Promise<boolean> | null = null;
 
-/** Whether the server can read text out of PDFs. Checked once. */
-export function canReadPdfText(): Promise<boolean> {
-  pdftotext ??= run('pdftotext', ['-v'], { timeout: 5000 }).then(() => true, (error: { code?: unknown }) => error?.code !== 'ENOENT' && typeof error?.code === 'number');
-  return pdftotext;
-}
+/** PDFs can be read on every server. Kept for the upload screen, which says so. */
+export const canReadPdfText = async (): Promise<boolean> => true;
 
 export async function extractText(filePath: string, mime: string): Promise<{ text: string; with: string } | null> {
   try {
-    if (mime === 'text/plain' || mime === 'text/csv') {
-      const data = await readFile(filePath);
-      return { text: data.subarray(0, LIMIT).toString('utf8'), with: 'text' };
-    }
-    if (mime === 'application/pdf' && (await canReadPdfText())) {
-      const { stdout } = await run('pdftotext', ['-q', '-enc', 'UTF-8', filePath, '-'], { timeout: 30_000, maxBuffer: 20 * 1024 * 1024 });
-      return { text: stdout.slice(0, LIMIT), with: 'pdftotext' };
+    if (mime === 'text/plain' || mime === 'text/csv') { const data = await readFile(filePath); return { text: data.subarray(0, LIMIT).toString('utf8'), with: 'text' }; }
+    if (mime === 'application/pdf') {
+      const pdf = await getDocumentProxy(new Uint8Array(await readFile(filePath)));
+      try { const { text } = await pdfText(pdf, { mergePages: true }); return { text: text.slice(0, LIMIT), with: 'pdf.js' }; } finally { await pdf.loadingTask.destroy(); }
     }
   } catch {
     // A file that cannot be read for text is still stored and found by its name.

@@ -51,6 +51,8 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       if (field.listOf) return <ListNames listOf={field.listOf} value={value} />;
       return compact ? <span className="ss-empty">…</span> : <pre className="ss-json">{JSON.stringify(value, null, 2)}</pre>;
     default:
+      // A value the software set from a code (for example the author's role) is shown as words.
+      if (field.readOnly && typeof value === 'string' && /^[a-z]+(_[a-z]+)+$/.test(value)) return <>{value[0]!.toUpperCase() + value.slice(1).replace(/_/g, ' ')}</>;
       return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <>{String(value)}</>;
   }
 }

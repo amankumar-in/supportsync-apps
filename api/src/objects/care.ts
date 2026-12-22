@@ -99,7 +99,8 @@ defineObject({
     text('ssn', 'Social Security number', { format: 'ssn', sensitive: true }), text('plan_member_id', 'Health plan member ID', { searchable: true }), text('mrn', 'External record number'),
     phone('phone', 'Main phone', { searchable: true }), phone('phone_alt', 'Alternate phone'), email('email', 'Email', { searchable: true }),
     pick('preferred_contact', 'Preferred contact method', 'contact_method'), text('best_time', 'Best time to contact'),
-    bool('ok_voicemail', 'OK to leave voicemail', { default: false }), bool('ok_text', 'OK to text', { default: false }), bool('ok_email', 'OK to email', { default: false }), bool('ok_mail', 'OK to mail', { default: false }),
+    /* No default: empty means nobody has asked, which is not the same as no. Sending needs a yes either way. */
+    bool('ok_voicemail', 'OK to leave voicemail'), bool('ok_text', 'OK to text'), bool('ok_email', 'OK to email'), bool('ok_mail', 'OK to mail'),
     pick('reminder_channel', 'Reminder channel', 'reminder_channel', { }), bool('reminders_exempt', 'Reminders off', { default: false }),
     time('quiet_start', 'Quiet hours start'), time('quiet_end', 'Quiet hours end'),
     pick('spoken_language', 'Spoken language', 'language', { default: 'english' }), pick('written_language', 'Written language', 'language', { default: 'english' }), bool('interpreter_needed', 'Interpreter needed'),

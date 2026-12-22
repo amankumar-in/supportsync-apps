@@ -1,5 +1,6 @@
 // Day route: one staff member's in-person visits for a day, in order, with the drive between them. Precedent: the field
 // visit route in home care scheduling (a stop list with travel between stops). An address shows only to people who may see it.
+import { readableDay } from '../workforce/logic.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
@@ -68,7 +69,7 @@ export async function dayRoute(ctx: Ctx, input: { date: string; staff_id?: strin
     if (leg) Object.assign(stop, { drive_minutes: leg.minutes, drive_miles: leg.miles, drive_source: 'map' }); else if (entered) Object.assign(stop, { drive_minutes: entered, drive_source: 'entered' });
     if (stop.drive_minutes !== null && stop.drive_minutes > stop.gap_minutes) stop.short_by = stop.drive_minutes - stop.gap_minutes;
   }
-  if (stops.some((s) => s.address && s.member_id)) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'calendar_event', recordId: null, summary: `Day route for ${input.date}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  if (stops.some((s) => s.address && s.member_id)) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'calendar_event', recordId: null, summary: `Day route for ${readableDay(input.date)}`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { date: input.date, staff_id: staffId, time_zone: tz, map_connected: driveTimeConnected(), map_links: schedulingSettings(ctx.agency).map_links, problem, stops };
 }
 

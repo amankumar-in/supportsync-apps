@@ -80,7 +80,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
     member: {
       id: member.id, name: [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' '), phone: member.phone ?? null, phone_alt: member.phone_alt ?? null, email: member.email ?? null,
       language: member.spoken_language ?? null, best_time: member.best_time ?? null, preferred_contact: member.preferred_contact ?? null,
-      ok_voicemail: member.ok_voicemail === true, ok_text: member.ok_text === true, ok_email: member.ok_email === true, ok_mail: member.ok_mail === true,
+      ok_voicemail: (member.ok_voicemail as boolean | null) ?? null, ok_text: (member.ok_text as boolean | null) ?? null, ok_email: (member.ok_email as boolean | null) ?? null, ok_mail: (member.ok_mail as boolean | null) ?? null,
       quiet_start: member.quiet_start ?? null, quiet_end: member.quiet_end ?? null, no_fixed_address: member.no_fixed_address === true, location_notes: member.location_notes ?? null, safety_hold: member.safety_hold === true,
     },
     cautions, helpers,

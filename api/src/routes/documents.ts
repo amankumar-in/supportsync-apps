@@ -1,5 +1,6 @@
 // Documents and e-signature: files and folders, templates and filled forms, signature requests
 // (staff and signer sides) and the ledger of what was sent. The logic lives in modules/documents.
+import '../modules/documents/read-action.js';
 import type { FastifyInstance } from 'fastify';
 import { env } from '../env.js';
 import { esignRoutes } from '../modules/documents/http-esign.js';

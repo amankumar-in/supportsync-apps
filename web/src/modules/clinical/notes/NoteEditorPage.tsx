@@ -29,10 +29,10 @@ function SaveIndicator({ state, savedAt, error, onRetry }: { state: SaveState; s
   let body: ReactNode;
   if (state === 'saving') body = <><CloudSyncOutlined spin /> Saving…</>;
   else if (state === 'dirty') body = <><EditOutlined /> Unsaved changes</>;
-  else if (state === 'error' || state === 'conflict') body = <><ExclamationCircleFilled /> Could not save. <Button type="link" size="small" className="cln-link-button" onClick={onRetry}>{state === 'conflict' ? 'Load latest version' : 'Retry'}</Button></>;
+  else if (state === 'error' || state === 'conflict') body = <><ExclamationCircleFilled /> Could not save{error ? `: ${error.replace(/\.$/, '')}` : ''}. <Button type="link" size="small" className="cln-link-button" onClick={onRetry}>{state === 'conflict' ? 'Load latest version' : 'Retry'}</Button></>;
   else if (savedAt) body = <><CheckCircleFilled /> Saved {formatDateTime(savedAt).split(' ').slice(-2).join(' ')}</>;
   else body = <><CheckCircleFilled /> No changes</>;
-  return <Tooltip title={state === 'error' || state === 'conflict' ? error : 'Ctrl+S or ⌘S saves now'}><span className={`cln-save cln-save-${state}`} role="status" aria-live="polite">{body}</span></Tooltip>;
+  return <Tooltip title={state === 'error' || state === 'conflict' ? undefined : 'Ctrl+S or ⌘S saves now'}><span className={`cln-save cln-save-${state}`} role="status" aria-live="polite">{body}</span></Tooltip>;
 }
 
 function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
@@ -175,7 +175,8 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
   const timesWrong = note.start_time && note.end_time && minutesBetween(note.start_time.slice(0, 5), note.end_time.slice(0, 5)) === null;
   const expected = minutesBetween(note.start_time?.slice(0, 5), note.end_time?.slice(0, 5));
   const links = note.goal_links ?? [];
-  const signTip = !view.can.sign ? 'Only the author can sign this note.' : !can('notes.sign') && !cosign.required ? 'Your role needs a co-signature to sign notes.' : 'Ctrl+Enter or ⌘Enter';
+  const unsaved = saveState === 'error' || saveState === 'conflict';
+  const signTip = unsaved ? 'Save the note first.' : !view.can.sign ? 'Only the author can sign this note.' : !can('notes.sign') && !cosign.required ? 'Your role needs a co-signature to sign notes.' : 'Ctrl+Enter or ⌘Enter';
 
   return (
     <div className="ss-page cln-editor">
@@ -295,7 +296,7 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
         <SaveIndicator state={saveState} savedAt={savedAt} error={saveError} onRetry={retry} />
         <span className="cl-grow" />
         {problems.length > 0 && showErrors && <span className="cln-bar-problems">{problems.length} incomplete item{problems.length === 1 ? '' : 's'}</span>}
-        <Tooltip title={signTip}><Button type="primary" size="large" icon={<SafetyCertificateOutlined />} disabled={!view.can.sign} onClick={openSign}>Sign note</Button></Tooltip>
+        <Tooltip title={signTip}><Button type="primary" size="large" icon={<SafetyCertificateOutlined />} disabled={!view.can.sign || unsaved} onClick={openSign}>Sign note</Button></Tooltip>
       </div>
 
       <SignDialog open={signOpen} onClose={() => setSignOpen(false)} view={{ ...view, note }} template={template} problems={problems} cosign={cosign} flush={(extra) => save(false, extra)} onSigned={() => { setSignOpen(false); afterServerChange(); }} />

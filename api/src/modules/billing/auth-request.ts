@@ -6,7 +6,8 @@
 import { count } from '../../lib/words.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, conflict } from '../../lib/errors.js';
+import { noSimulator } from '../platform-console/tenant-info.js';
 import type { RecordRow } from '../../platform/types.js';
 import { envelope } from './claims.js';
 import { create, find, get, isoDate, logBilling, rows, today, update, type Row } from './store.js';
@@ -112,16 +113,18 @@ export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): P
     member: { lastName: String(member.last_name ?? ''), firstName: String(member.first_name ?? ''), memberId: String(coverage?.member_number_text ?? member.cin ?? ''), dob: isoDate(member.date_of_birth), sex: (member.sex_at_birth as string) ?? null },
     diagnosis, serviceCode, modifiers, units: input.units, startDate: input.startDate, endDate: input.endDate, trace,
   }, env);
-  await update(ctx, 'authorization', String(auth.id), { status: 'submitted', requested_on: today(ctx), units_requested: input.units, submitted_via: 'Electronic request (278)', ...(diagnosis && !auth.diagnosis_code ? { diagnosis_code: diagnosis } : {}) });
+  const submitted = () => update(ctx, 'authorization', String(auth.id), { status: 'submitted', requested_on: today(ctx), units_requested: input.units, submitted_via: 'Electronic request (278)', ...(diagnosis && !auth.diagnosis_code ? { diagnosis_code: diagnosis } : {}) });
   // The payer's trading partner connection carries the request (docs/research/edi-direct-connections.md). A real-time
   // connection answers at once; a file connection's answer arrives later in the payer's folder (see applyAnswer278).
   // With no connection set up, a simulator answers and says so.
   const { partnerFor, readiness, sendFile } = await import('../edi/adapter.js');
   const partner = await partnerFor(ctx, String(payer.id), '278');
-  const requestType = auth.status === 'approved' ? 'Renewal' : 'Initial';
-  if (partner && !readiness(partner, '278').length) {
+  const requestType = auth.status === 'approved' ? 'Renewal' : 'Initial'; const connected = Boolean(partner && !readiness(partner, '278').length);
+  if (!connected) { const why = noSimulator(ctx.agency, String(payer.name), 'authorization requests'); if (why) throw conflict(why); }
+  if (partner && connected) {
     const sent = await sendFile(ctx, String(payer.id), '278', { name: `278_${trace}.x12`, text: request });
-    if (!sent.ok) throw badRequest(sent.message);
+    // Submitted only once it has left: a failed send leaves the authorization as it was.
+    if (!sent.ok) throw badRequest(sent.message); await submitted();
     const replyText = (sent.response as { payload?: string } | undefined)?.payload ?? null;
     const record = await create(ctx, 'authorization_request', {
       authorization_id: auth.id, member_id: auth.member_id, payer_id: auth.payer_id, source: sent.route, sent_at: now().toISOString(), request_type: requestType,
@@ -130,7 +133,7 @@ export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): P
     if (replyText && replyText.includes('ST*278')) return applyAnswer278(ctx, replyText, { note: input.note ?? null });
     return { request: record, authorization: await get(ctx, 'authorization', String(auth.id)), summary: `Sent to ${String(payer.name)} (${sent.route}). The plan’s answer is read when it arrives.` };
   }
-  const response = simulate278({ trace, units: input.units, startDate: input.startDate, endDate: input.endDate, diagnosis, today: today(ctx) });
+  await submitted(); const response = simulate278({ trace, units: input.units, startDate: input.startDate, endDate: input.endDate, diagnosis, today: today(ctx) });
   await create(ctx, 'authorization_request', {
     authorization_id: auth.id, member_id: auth.member_id, payer_id: auth.payer_id, source: 'simulator', sent_at: now().toISOString(), request_type: requestType,
     decision: 'pended', units_requested: input.units, start_date: input.startDate, end_date: input.endDate, summary: 'Simulated: no connection is set up for this payer.', request_x12: request,

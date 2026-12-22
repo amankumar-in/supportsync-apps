@@ -5,7 +5,8 @@
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, conflict } from '../../lib/errors.js';
+import { noSimulator } from '../platform-console/tenant-info.js';
 import type { RecordRow } from '../../platform/types.js';
 import { buildClaimDoc, envelope } from './claims.js';
 import type { ClaimDoc, InterchangeOptions } from './edi837.js';
@@ -118,6 +119,7 @@ export async function inquireStatus(ctx: Ctx, claimIds: string[]): Promise<{ res
   if (unsent.length) throw badRequest(`Claim ${unsent[0]!.number} has not been sent, so the payer has nothing to report on it.`);
   if (new Set(claims.map((c) => c.payer_id)).size > 1) throw badRequest('Ask one payer at a time: these claims went to different payers.');
   const payer = (await find(ctx, 'payer', claims[0]!.payer_id))!;
+  const why = noSimulator(ctx.agency, String(payer.name), 'claim status'); if (why) throw conflict(why);
   const settings = billingSettings(ctx);
   const docs: ClaimDoc[] = [];
   for (const c of claims) docs.push(await buildClaimDoc(ctx, c));

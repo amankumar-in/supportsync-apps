@@ -1,6 +1,7 @@
 // Eligibility checks from end to end: find the member's coverage, build the 270, send it by the
 // payer's connection, read the 271, store both with who asked and when, update the coverage, and
 // tell the care manager when something changed. Also batches and the monthly re-check.
+import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query, transaction } from '../../db/client.js';
@@ -45,6 +46,8 @@ export interface EligibilitySettings {
   /** Who gets the follow-up task when a member has no care manager: the person who ran the check, or a named user. */
   fallbackAssigneeId: string | null;
   submitterId: string | null;
+  /** The built-in stand-in for a payer answers only where every record is fictional. */
+  simulatorAllowed: boolean;
 }
 
 /** Agencies change these in Setup (agency settings, key "eligibility"). Anything missing falls back to the server default. */
@@ -61,12 +64,14 @@ export function eligibilitySettings(ctx: Pick<Ctx, 'agency'>, env: Record<string
     defaultServiceTypes: types.length ? types : ['30'],
     fallbackAssigneeId: typeof raw?.fallbackAssigneeId === 'string' ? raw.fallbackAssigneeId : null,
     submitterId: typeof raw?.submitterId === 'string' && raw.submitterId.trim() ? raw.submitterId.trim() : null,
+    simulatorAllowed: isFictionalOnly(ctx.agency),
   };
 }
 
 export function transportFor(payer: Row, settings: EligibilitySettings): TransportName {
   const chosen = str(payer.eligibility_transport);
-  return isTransportName(chosen) ? chosen : settings.transport;
+  const name = isTransportName(chosen) ? chosen : settings.transport;
+  return name === 'simulator' && !settings.simulatorAllowed ? 'manual' : name;
 }
 
 // ---------- One check ----------

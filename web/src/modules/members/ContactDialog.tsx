@@ -16,7 +16,7 @@ import { dateFormats } from '../../lib/dates-input';
 import '../../styles/members.css';
 
 export interface ContactContext {
-  member: { id: string; name: string; phone: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean; ok_text: boolean; ok_email: boolean; ok_mail: boolean; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; safety_hold: boolean };
+  member: { id: string; name: string; phone: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; safety_hold: boolean };
   cautions: string[]; helpers: Array<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null }>;
   episode: null | { id: string; number: string; stage: string; attempts: number; required: number | null; in_person: number; minimum_met: boolean; started: string | null; last_contact_on: string | null; engagement_status: string | null };
   referralId: string | null; nextAttemptOn: string | null; today: string; canLog: boolean;
@@ -78,7 +78,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
     ...(d.member.email ? [{ value: d.member.email, label: `${d.member.email} · email` }] : []),
     ...d.helpers.filter((h) => h.phone).map((h) => ({ value: formatPhone(h.phone), label: `${formatPhone(h.phone)} · ${[h.first_name, h.last_name].filter(Boolean).join(' ')}${h.relationship ? `, ${label('relationship', h.relationship)}` : ''}` })),
   ] : [];
-  const flag = (ok: boolean, yes: string, no: string) => <Tag key={yes} color={ok ? 'green' : 'default'} variant="filled" icon={ok ? <CheckCircleFilled /> : <StopOutlined />}>{ok ? yes : no}</Tag>;
+  const flag = (ok: boolean | null, yes: string, no: string, unasked: string) => <Tag key={yes} color={ok ? 'green' : 'default'} variant="filled" icon={ok ? <CheckCircleFilled /> : ok === false ? <StopOutlined /> : undefined}>{ok ? yes : ok === false ? no : unasked}</Tag>;
   const blocked = chosenMethod === 'text' && d && !d.member.ok_text ? 'Member has not agreed to texting.' : chosenMethod === 'email' && d && !d.member.ok_email ? 'Member has not agreed to email.' : null;
 
   return (
@@ -99,7 +99,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               {d.member.quiet_start && d.member.quiet_end && <><dt>Quiet hours</dt><dd>{formatTime(d.member.quiet_start)} to {formatTime(d.member.quiet_end)}</dd></>}
               {(d.member.no_fixed_address || d.member.location_notes) && <><dt>Location notes</dt><dd>{d.member.location_notes || 'No fixed address'}</dd></>}
             </dl>
-            <div className="cs-contact-flags">{flag(d.member.ok_voicemail, 'Voicemail OK', 'No voicemail')}{flag(d.member.ok_text, 'Texting OK', 'No texting')}{flag(d.member.ok_email, 'Email OK', 'No email')}{flag(d.member.ok_mail, 'Mail OK', 'No mail')}</div>
+            <div className="cs-contact-flags">{flag(d.member.ok_voicemail, 'Voicemail OK', 'No voicemail', 'Voicemail: not asked')}{flag(d.member.ok_text, 'Texting OK', 'No texting', 'Texting: not asked')}{flag(d.member.ok_email, 'Email OK', 'No email', 'Email: not asked')}{flag(d.member.ok_mail, 'Mail OK', 'No mail', 'Mail: not asked')}</div>
             {d.helpers.length > 0 && (
               <>
                 <Typography.Title level={5}>Family and helpers</Typography.Title>

@@ -34,6 +34,7 @@
     "sharp": "^0.35.6",
     "ssh2-sftp-client": "^13.0.1",
     "tesseract.js": "^7.0.0",
+    "unpdf": "^3.1.0",
     "zod": "^4.6.7",
     "zxing-wasm": "^3.1.9"
   },
@@ -47,5 +48,11 @@
     "tsx": "^4.23.16",
     "typescript": "~6.0.3",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "unzipper": "^0.12.5",
+    "exceljs": {
+      "uuid": "^11.1.1"
+    }
   }
 }

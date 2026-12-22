@@ -33,6 +33,9 @@ export function platformInfo(agency: AgencyLike): PlatformInfo {
 /** Only a production agency with a recorded BAA may hold real member records. Everything else is fictional (names start ZZTEST). */
 export const isFictionalOnly = (agency: AgencyLike): boolean => { const info = platformInfo(agency); return info.kind !== 'production' || !info.baaReference; };
 
+/** A built-in stand-in for a payer may answer only where every record is fictional. A real agency gets this sentence instead of a made-up answer. */
+export function noSimulator(agency: AgencyLike, payer: string, what: string): string | null { return isFictionalOnly(agency) ? null : `No electronic connection for ${what} is set up with ${payer}, so nothing was sent. Use the plan’s portal or phone, and record the answer here.`; }
+
 /**
  * The same rule, for the parts of the product that refuse real data and hold back messages. It applies once an agency has
  * been given a kind in the console; an agency made before that keeps working as it did.
