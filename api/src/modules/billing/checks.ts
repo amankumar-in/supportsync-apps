@@ -133,6 +133,8 @@ export interface LineFacts {
   staff?: { source: string | null; problem: string | null; classification: string | null; trainee?: boolean } | null;
   /** Present only for a charge in a Community Supports program. */
   cs?: CommunitySupportsFacts | null;
+  /** The rendering staff member's credentials and payer enrollment on the date of service, from Workforce. */
+  workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null } | null;
   /** Present only for a Medicare Part B charge. */
   medicare?: import('./medicare.js').MedicareFacts | null;
   /** Present only for a monthly CHI or PIN charge. */
@@ -164,6 +166,13 @@ export function checkLine(f: LineFacts): LineCheckResult {
   };
   const L = f.line;
   let authCounted = false;
+  // Workforce: an expired credential the agency chose to block on stops the charge; any other expired essential
+  // credential is a warning. A provider whose enrollment with this payer is on file but not active on the date is held.
+  if (f.workforce) {
+    for (const b of f.workforce.credential.blocks) add('provider_credential_expired', 'hold', 'provider_credential_expired', `The rendering provider’s ${b.name} expired on ${b.expiredOn}, before this date of service. Renew it in Workforce, under Credentials.`, 'Credentialing');
+    for (const w of f.workforce.credential.warnings) add('provider_credential_warning', 'warning', 'other', `The rendering provider’s ${w.name} expired on ${w.expiredOn}, before this date of service.`, 'Credentialing');
+    if (f.workforce.enrollment?.known && !f.workforce.enrollment.active) add('provider_not_enrolled', 'hold', 'provider_not_enrolled', `The rendering provider’s enrollment with this payer is not active on ${L.service_date}. Check Workforce, under Payer enrollment.`, 'Credentialing');
+  }
 
   const cs = f.cs ?? null;
   if (!L.service_code && cs?.noPublishedCode) add('no_published_code', 'hold', 'no_published_code', `DHCS has published no procedure code for ${cs.service ?? 'this service'}, so the charge waits and nothing is sent. Ask the plan how it wants the service reported; when a code is published or the plan confirms one in writing, add it under Service codes and this charge picks it up.`, 'Billing specialist');

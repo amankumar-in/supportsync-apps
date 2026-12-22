@@ -350,8 +350,16 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     const partB = await medicareCoverageOn(ctx, line.member_id, date);
     if (partB) medicareFirst = String(partB.payer_name);
   }
+  // The rendering person's credentials and payer enrollment on the date, as Workforce holds them.
+  let workforce: LineFacts['workforce'] = null;
+  if (line.rendering_user_id) {
+    const { credentialGate } = await import('../workforce/checks.js');
+    const { enrollmentActive } = await import('../workforce/service.js');
+    const gate = await credentialGate(ctx.agency.id, String(line.rendering_user_id), 'sign', date);
+    workforce = { credential: { blocks: gate.blocks, warnings: gate.warnings }, enrollment: payer ? await enrollmentActive(ctx.agency.id, String(line.rendering_user_id), String(payer.id), date) : null };
+  }
   const facts: LineFacts = {
-    cs, medicare, medicareFirst, monthly: await monthlyFacts(ctx, line),
+    cs, medicare, medicareFirst, workforce, monthly: await monthlyFacts(ctx, line),
     placeOfService: (line.place_of_service as string) ?? null,
     line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) ?? null, modifiers: coding, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
       start_time: (line.start_time as string) ?? null, end_time: (line.end_time as string) ?? null, overrides, is_outreach: Boolean(line.is_outreach), has_note: Boolean(line.note_id) },
@@ -542,6 +550,8 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
     service_date: date, minutes, service_code: code, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
     units: unitResult && !unitResult.needsMinutes ? unitResult.units : n(note.units), unit_rule_used: unitResult ? unitResult.explanation.slice(0, 250) : null,
     place_of_service: pos, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
+    // The supervisor of record on the date of service, from Workforce, for a person who works under supervision.
+    supervising_user_id: await supervisorOfRecord(ctx.agency.id, staffId, date),
     status: 'held', hold_detail: code ? 'Being checked.' : 'No procedure code yet.', is_outreach: outreach, telehealth, contact_method: (note.contact_method as string) ?? null, start_time: note.start_time ?? null, end_time: note.end_time ?? null,
     paid: 0, adjusted: 0, owner_id: null,
   });
@@ -791,4 +801,13 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
       break;
     default: break;
   }
+}
+
+/** The primary supervisor of record for a person on a date, from Workforce (supervision assignments). Null when the person is not under supervision. */
+export async function supervisorOfRecord(agencyId: string, userId: string | null | undefined, date: string): Promise<string | null> {
+  if (!userId) return null;
+  const rows = await query<{ supervisor_id: string }>(
+    `select supervisor_id from o_supervision_assignment where agency_id = $1 and supervisee_id = $2 and deleted_at is null and supervisor_id is not null and start_date <= $3 and (end_date is null or end_date >= $3)
+      order by is_primary desc nulls last, start_date desc limit 1`, [agencyId, userId, date]).catch(() => []);
+  return rows[0]?.supervisor_id ?? null;
 }

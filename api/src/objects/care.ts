@@ -323,6 +323,16 @@ defineObject({
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       if (!existing || next.member_id !== undefined) await fillEpisode(ctx, next, existing);
+      // Workforce: a person whose essential credential has expired under a blocking rule, or who has not finished a
+      // training the agency made a condition of member work, is not given a case. A person assigns; an import does not ask.
+      if (!ctx.system && next.care_manager_id && next.care_manager_id !== existing?.care_manager_id) {
+        const { credentialGate, trainingGate } = await import('../modules/workforce/checks.js');
+        const who = String(next.care_manager_id);
+        const credential = await credentialGate(ctx.agencyId, who, 'schedule');
+        if (!credential.allowed) throw badRequest(`This person cannot be assigned the case: ${credential.blocks.map((b) => `${b.name} expired on ${b.expiredOn}`).join('; ')}.`);
+        const training = await trainingGate(ctx.agencyId, who, (next.program_id ?? existing?.program_id ?? null) as string | null);
+        if (training.enforced && !training.allowed) throw badRequest(`This person cannot be assigned the case yet. ${training.message ?? ''}`.trim());
+      }
       const stage = (next.stage ?? existing?.stage) as string;
       const reason = next.closure_reason === undefined ? existing?.closure_reason : next.closure_reason;
       if (stage === 'closed' && !reason) throw badRequest('Choose the reason services ended before closing the episode.');

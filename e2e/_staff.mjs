@@ -1,0 +1,35 @@
+// The Staff screens in a browser: overview, directory, org chart, and one person's profile with their work.
+import { chromium } from 'playwright';
+const live = process.argv.includes('--live');
+const base = live ? process.env.LIVE_WEB_URL : 'http://localhost:5183';
+const dir = '/private/tmp/claude-501/s/963864299358/scratchpad/staff';
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 1440, height: 950 } });
+p.setDefaultTimeout(20000);
+const errs = [];
+p.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
+p.on('response', (r) => { if (r.status() >= 400 && !/sign-in|session/.test(r.url())) errs.push(`${r.status()} ${new URL(r.url()).pathname.slice(0, 100)}`); });
+const flat = (s, max) => s.split('\n').map((l) => l.trim()).filter(Boolean).join(' | ').slice(0, max);
+await p.goto(`${base}/sign-in`);
+await p.getByLabel('Work email').fill(live ? process.env.LIVE_ADMIN_EMAIL : process.env.SEED_ADMIN_EMAIL);
+await p.getByLabel('Password').fill(live ? process.env.LIVE_ADMIN_PASSWORD : process.env.SEED_ADMIN_PASSWORD);
+await p.getByRole('button', { name: 'Sign in' }).click();
+await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'));
+await p.goto(`${base}/workforce`); await p.waitForTimeout(3500);
+console.log('[overview]', flat(await p.locator('#ss-main').innerText(), 700));
+await p.screenshot({ path: `${dir}/overview.png` });
+await p.goto(`${base}/workforce/staff`); await p.waitForTimeout(3500);
+console.log('[directory]', flat(await p.locator('#ss-main').innerText(), 900));
+await p.screenshot({ path: `${dir}/directory.png` });
+await p.getByText('Org chart').click(); await p.waitForTimeout(1500);
+console.log('[org chart]', flat(await p.locator('.wf-org').first().innerText(), 300));
+await p.getByText('List', { exact: true }).click(); await p.waitForTimeout(800);
+await p.locator('.ant-table-tbody tr.ant-table-row a').first().click(); await p.waitForTimeout(4000);
+console.log('[profile]', flat(await p.locator('#ss-main').innerText(), 1500));
+await p.screenshot({ path: `${dir}/profile.png`, fullPage: true });
+for (const tab of ['Credentials', 'Training', 'Supervision', 'HR']) { await p.getByRole('tab', { name: tab }).click(); await p.waitForTimeout(2000); console.log(`[${tab}]`, flat(await p.getByRole('tabpanel').first().innerText(), 500)); }
+await p.screenshot({ path: `${dir}/profile-hr.png`, fullPage: true });
+await p.setViewportSize({ width: 390, height: 800 }); await p.getByRole('tab', { name: 'Work' }).click(); await p.waitForTimeout(1500);
+await p.screenshot({ path: `${dir}/profile-phone.png` });
+console.log('errors', errs.length ? errs : 'none');
+await b.close();

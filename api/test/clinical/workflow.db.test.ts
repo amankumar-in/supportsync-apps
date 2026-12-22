@@ -228,6 +228,27 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await notes.signNote(manager, note.id)).note.status).toBe('signed');
     });
 
+    it('workforce rules reach clinical work: an expired credential under a blocking rule stops a signature and a case assignment', async () => {
+      const { saveWorkforceSettings } = await import('../../src/modules/workforce/settings.js');
+      const cred = await engine.createRecord(admin, 'staff_credential', { subject: 'staff', user_id: manager.user.id, type: 'professional_license', name: 'ZZTEST license', expiry_date: '2020-01-01', essential: true }, { system: true });
+      const { note } = await notes.createNote(manager, draft({ narrative: 'ZZTEST workforce rule' }));
+      // With no rule the expired credential only warns: the note can be signed and the case assigned.
+      const other = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Assignrule', date_of_birth: '1971-01-01' });
+      const ep = await engine.createRecord(admin, 'episode', { member_id: other.id, program_id: program.id, stage: 'referral' });
+      await engine.updateRecord(admin, 'episode', String(ep.id), { care_manager_id: manager.user.id });
+      await engine.updateRecord(admin, 'episode', String(ep.id), { care_manager_id: null });
+      await saveWorkforceSettings(admin.agency.id, { credentialRules: { professional_license: 'block_both' } });
+      expect((await error(() => notes.signNote(manager, note.id))).message).toMatch(/You cannot sign a note.*ZZTEST license expired on 2020-01-01/);
+      expect((await error(() => engine.updateRecord(admin, 'episode', String(ep.id), { care_manager_id: manager.user.id }))).message).toMatch(/cannot be assigned the case: ZZTEST license expired/);
+      // Renewed: both go through.
+      await engine.updateRecord(admin, 'staff_credential', String(cred.id), { expiry_date: '2099-01-01' }, { system: true });
+      await engine.updateRecord(admin, 'episode', String(ep.id), { care_manager_id: manager.user.id });
+      expect((await notes.signNote(manager, note.id)).note.status).toBe('signed');
+      await saveWorkforceSettings(admin.agency.id, { credentialRules: {} });
+      await engine.deleteRecord(admin, 'staff_credential', String(cred.id));
+      await engine.updateRecord(admin, 'episode', String(ep.id), { care_manager_id: null });
+    });
+
     it('signs, locks, and takes amendments without changing the signed text', async () => {
       const { note } = await notes.createNote(manager, draft());
       expect(note).toMatchObject({ status: 'draft', late_entry: false, author_role: 'care_manager' });

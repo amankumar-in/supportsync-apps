@@ -220,6 +220,9 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   // People whose notes always go to a supervisor sign as the author even when their role cannot sign notes on its own.
   if (!ctx.can('notes.sign') && !decision.required) throw forbidden('Your role does not allow you to sign notes.');
   const problems = signingProblems(note, { billableAttempt: await outreachAttempt(ctx, note) });
+  // Workforce: an expired essential credential stops the signature only when the agency set that rule for its type.
+  const signGate = await (await import('../workforce/checks.js')).credentialGate(ctx.agency.id, ctx.user.id, 'sign', note.service_date instanceof Date ? note.service_date.toISOString().slice(0, 10) : note.service_date ? String(note.service_date).slice(0, 10) : todayOf(ctx));
+  if (!signGate.allowed && signGate.message) problems.push(signGate.message.replace('This person cannot sign', 'You cannot sign a note'));
   const template = await templateOf(ctx, note);
   if (template) {
     const evaluation = evaluateForm(template.def, (note.content ?? {}) as Answers, { today: todayOf(ctx) });

@@ -6,6 +6,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
+import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { requirementRows, toCompletion, toRequirement } from './checks.js';
 import {
@@ -48,7 +49,7 @@ export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
   const rows = await query<Record<string, unknown>>(
     `select m.user_id, u.name, u.email, u.image, r.key as role_key, r.name as role_name, m.team_id, t.name as team_name, m.status as account_status,
             (select max(s.created_at) from session s where s.user_id = m.user_id) as last_sign_in,
-            p.id as profile_id, p.preferred_name, p.legal_name, p.job_title, p.department, p.site_id, p.employment_type, p.status, p.start_date, p.end_date, p.supervisor_id, p.can_supervise,
+            p.id as profile_id, p.preferred_name, p.legal_name, p.job_title, p.department, p.site_id, p.employment_type, p.status, p.start_date, p.end_date, coalesce(m.supervisor_user_id, p.supervisor_id) as supervisor_id, p.can_supervise,
             p.credential_suffix, p.npi, p.languages, p.specialties, p.populations, p.work_phone, p.work_email, p.photo_url, p.caseload_capacity, p.program_ids, p.caqh_id, p.caqh_last_attested,
             p.caqh_next_due, p.recredential_due, p.availability_note, p.about, p.pronouns
        from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id left join team t on t.id = m.team_id
@@ -961,6 +962,9 @@ export async function tell(agencyId: string, userId: string | null | undefined, 
     await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'info',$3,$4,$5,$6)`, [agencyId, userId, title.slice(0, 300), body, link, now()]);
   } catch (error) { console.error('Workforce notification failed', error); }
 }
+
+// One row per reminder already sent, so a daily run never sends the same reminder twice.
+registerDdl(`create table if not exists workforce_reminder_log (agency_id uuid not null, kind text not null, record_id text not null, marker text not null, sent_at timestamptz not null, primary key (agency_id, kind, record_id, marker))`);
 
 async function once(agencyId: string, kind: string, recordId: string, marker: string): Promise<boolean> {
   const rows = await query(`insert into workforce_reminder_log (agency_id, kind, record_id, marker, sent_at) values ($1,$2,$3,$4,$5) on conflict do nothing returning 1`, [agencyId, kind, recordId, marker, now()]);

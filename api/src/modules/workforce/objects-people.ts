@@ -3,7 +3,7 @@
 // of record and hour logs, time off, onboarding and offboarding checklists, check-in notes and targets.
 // Agencies can rename labels, add fields and change dropdown values for all of them in Setup.
 import { now } from '../../lib/clock.js';
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineObject, definePicklist as list } from '../../platform/registry.js';
 import type { Ctx } from '../../lib/context.js';
 import { area, bool, date, datetime, email, json, multi, num, phone, pick, ref, tags, text, url, user } from '../../objects/helpers.js';
@@ -160,10 +160,19 @@ defineObject({
   ],
   listColumns: ['name', 'type', 'user_id', 'identifier', 'state', 'expiry_date', 'verification_status', 'essential'],
   defaultSort: { field: 'expiry_date', dir: 'asc' },
+  // A person sees their own items and those of the people they supervise. Background and health checks are among
+  // them, so the whole list is for the people who manage credentialing or staff records.
+  rowFilter: (ctx, param) => (ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr') ? null
+    : `(t.user_id = ${param(ctx.user.id)} or t.user_id in (select p.user_id from o_staff_profile p where p.agency_id = t.agency_id and p.supervisor_id = ${param(ctx.user.id)} and p.deleted_at is null))`),
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       const own = takeInternal(next);
       const value = merged(next, existing);
+      // Anyone may add or renew their own item. Someone else's, or a site's, is for the people who manage credentialing.
+      if (!own && !ctx.system && (value('subject') !== 'staff' || value('user_id') !== ctx.userId || (existing && existing.user_id !== ctx.userId))) {
+        const [role] = await ctx.query<{ permissions: string[] }>(`select r.permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agencyId, ctx.userId]);
+        if (!role?.permissions.some((p) => p === 'credentialing.manage' || p === 'workforce.manage')) throw forbidden('You can add and renew your own credentials. Someone else’s needs the credentialing permission.');
+      }
       if (value('subject') === 'staff' && !value('user_id')) throw badRequest('Choose the staff member this credential belongs to.');
       if (value('subject') === 'site' && !value('site_id')) throw badRequest('Choose the site this item belongs to.');
       if (value('issue_date') && value('expiry_date') && String(value('expiry_date')) < String(value('issue_date'))) throw badRequest('The expiry date cannot be before the issue date.');

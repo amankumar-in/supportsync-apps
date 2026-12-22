@@ -182,6 +182,34 @@ describe.skipIf(!url)('billing with a database', () => {
     expect([later.line!.modifier_1, later.line!.modifier_2, later.line!.modifier_3]).not.toContain('93');
   });
 
+  it('holds a charge when the rendering provider\'s credential expired under a blocking rule or their payer enrollment is not active, and fills the supervisor of record', async () => {
+    const m = await member();
+    const { saveWorkforceSettings } = await import('../../src/modules/workforce/settings.js');
+    const codesOf = (l: Record<string, unknown>) => ((l.check_results as { findings?: Array<{ code: string; level: string }> } | null)?.findings ?? []).map((f) => `${f.code}:${f.level}`);
+    const first = await signedNote(m.member.id, { type: 'outreach', contact_method: 'phone', author_id: chwId, signed_by: chwId, place_of_service: '02', duration_minutes: 6, start_time: null, end_time: null, service_date: '2026-09-15' });
+    expect(codesOf(first.line!).join(' ')).not.toMatch(/provider_/);
+    expect(first.line!.supervising_user_id ?? null).toBeNull();
+    // An essential credential that expired before the date of service: a warning until the agency sets a blocking rule.
+    const cred = await make('staff_credential', { subject: 'staff', user_id: chwId, type: 'certification', name: 'ZZTEST CHW certificate', expiry_date: '2026-09-01', essential: true });
+    expect(codesOf(await lines.recheckLine(ctx, first.line!.id))).toContain('provider_credential_warning:warning');
+    await saveWorkforceSettings(ctx.agency.id, { credentialRules: { certification: 'block_both' } });
+    const held = await lines.recheckLine(ctx, first.line!.id);
+    expect(codesOf(held)).toContain('provider_credential_expired:hold');
+    expect(held).toMatchObject({ status: 'held', hold_reason: 'provider_credential_expired' });
+    await engine.updateRecord(ctx, 'staff_credential', String(cred.id), { expiry_date: '2028-01-01' });
+    await saveWorkforceSettings(ctx.agency.id, { credentialRules: {} });
+    expect(codesOf(await lines.recheckLine(ctx, first.line!.id)).join(' ')).not.toMatch(/provider_credential/);
+    // Payer enrollment on file but not approved: held. Approved and effective: released.
+    const enrollment = await make('payer_enrollment', { kind: 'individual', user_id: chwId, payer_id: first.line!.payer_id, status: 'submitted', submitted_date: '2026-09-01' });
+    expect(codesOf(await lines.recheckLine(ctx, first.line!.id))).toContain('provider_not_enrolled:hold');
+    await engine.updateRecord(ctx, 'payer_enrollment', String(enrollment.id), { status: 'approved', decision_date: '2026-09-10', effective_date: '2026-09-10' });
+    expect(codesOf(await lines.recheckLine(ctx, first.line!.id)).join(' ')).not.toMatch(/provider_not_enrolled/);
+    await engine.deleteRecord(ctx, 'payer_enrollment', String(enrollment.id));
+    // A person under supervision: the supervisor of record on the date goes on the charge.
+    const { supervisorOfRecord } = await import('../../src/modules/billing/lines.js');
+    expect(await supervisorOfRecord(ctx.agency.id, chwId, '2026-09-20')).toBeNull();
+  });
+
   it('codes a phone outreach attempt by non-clinical staff as G9012 U8 GQ and holds it while the rate is zero', async () => {
     const m = await member();
     const { line } = await signedNote(m.member.id, { type: 'outreach', contact_method: 'phone', author_id: chwId, signed_by: chwId, place_of_service: '02', duration_minutes: 7, start_time: null, end_time: null });

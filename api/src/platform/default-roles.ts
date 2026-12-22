@@ -43,12 +43,19 @@ export const roleTemplates: RoleTemplate[] = [
     objects: { program: 'view', referral: 'view' }, special: ['data.import', 'data.export', 'reports.view', 'reports.build', 'marketing.manage'] },
 ];
 
+/** What every staff member does for themselves, whatever their role: log their own hours, ask for time off, keep
+ *  their emergency contact, and add their own license or certificate (verifying it is someone else's job). Each of
+ *  these record types shows a person only their own rows unless they manage staff. */
+export const STAFF_SELF_SERVICE = ['supervision_hours', 'time_off_request', 'staff_emergency_contact', 'staff_credential'].flatMap((o) => [`${o}.view`, `${o}.create`, `${o}.edit`]);
+const STAFF_ROLES = ['agency_admin', 'supervisor', 'care_manager', 'intake_coordinator', 'clinician', 'billing_specialist', 'privacy_officer', 'trainee', 'outreach_marketing'];
+
 export function permissionsFor(template: RoleTemplate): string[] {
   const out = new Set<string>(template.special);
   for (const object of allObjects()) {
     const level = template.objects?.[object.key] ?? template.groups[object.group] ?? 'none';
     for (const action of actionsFor[level]) out.add(`${object.key}.${action}`);
   }
+  if (template.key !== 'auditor') for (const permission of STAFF_SELF_SERVICE) out.add(permission);
   return [...out];
 }
 
@@ -58,4 +65,7 @@ export const roleGrants: Array<{ version: number; role: string; permissions: str
   { version: 1, role: 'intake_coordinator', permissions: ['exchange_file.view', 'exchange_file.create', 'exchange_file.edit', 'exchange_profile.view', 'exchange_connection.view', 'exchange_mapping.view'], why: 'Intake staff receive and apply the plan’s member files.' },
   { version: 1, role: 'supervisor', permissions: ['exchange_file.create', 'exchange_file.edit'], why: 'Supervisors approve the monthly return file as the second person.' },
   { version: 2, role: 'agency_admin', permissions: ['billing.write_off_large'], why: 'The agency admin approves write-offs above the agency’s limit.' },
+  ...STAFF_ROLES.map((role) => ({ version: 3, role, permissions: STAFF_SELF_SERVICE, why: 'Every staff member logs their own hours, asks for time off, and keeps their own emergency contact and credentials.' })),
+  { version: 3, role: 'agency_admin', permissions: ['workforce.manage', 'workforce.hr', 'credentialing.manage', 'training.manage'], why: 'The agency admin manages staff records, credentialing and training.' },
+  { version: 3, role: 'supervisor', permissions: ['training.manage'], why: 'Supervisors verify the training of the people they supervise.' },
 ];

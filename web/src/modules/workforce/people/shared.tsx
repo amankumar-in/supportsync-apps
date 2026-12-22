@@ -1,0 +1,59 @@
+// Shared by the Staff screens: the page frame, the data calls and the labels for states.
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Avatar, Tag, Typography } from 'antd';
+import type { ReactNode } from 'react';
+import { Link } from 'react-router';
+import { api } from '../../../lib/api';
+import { initials } from '../../../lib/format';
+import '../../../styles/workforce.css';
+
+export function StaffPageFrame({ title, actions, children, tag }: { title: ReactNode; actions?: ReactNode; children: ReactNode; tag?: ReactNode }) {
+  return (
+    <div className="ss-page wf-page">
+      <header className="ss-page-head">
+        <Typography.Title level={3} className="ss-page-title">{title} {tag}</Typography.Title>
+        {actions && <div className="wf-head-actions">{actions}</div>}
+      </header>
+      {children}
+    </div>
+  );
+}
+
+export const useWorkforce = <T,>(path: string, enabled = true) => useQuery({ queryKey: ['workforce', path], queryFn: () => api<T>(`/api/workforce/${path}`), enabled });
+export function useWorkforceRefresh() {
+  const client = useQueryClient();
+  return () => { void client.invalidateQueries({ queryKey: ['workforce'] }); void client.invalidateQueries({ queryKey: ['records'] }); };
+}
+
+export interface Person {
+  user_id: string; name: string; email: string; image: string | null; role_key: string; role_name: string; team_name: string | null; account_status: string; last_sign_in?: string | null; profile_id: string | null;
+  preferred_name: string | null; legal_name: string | null; job_title: string | null; department: string | null; site_id: string | null; employment_type: string | null; status: string | null; start_date: string | null; end_date: string | null;
+  supervisor_id: string | null; supervisor_name?: string | null; can_supervise: boolean; credential_suffix: string | null; npi: string | null; languages: string[]; specialties: string[]; populations: string[];
+  work_phone: string | null; work_email: string | null; photo_url: string | null; caseload_capacity: number | null; program_ids: string[]; availability_note: string | null; about: string | null; pronouns: string | null;
+  caseload?: number; direct_reports?: number;
+}
+
+export const STATUS: Record<string, { label: string; color?: string }> = {
+  active: { label: 'Active', color: 'green' }, onboarding: { label: 'Onboarding', color: 'blue' }, on_leave: { label: 'On leave', color: 'gold' }, offboarding: { label: 'Offboarding', color: 'orange' }, former: { label: 'Inactive' },
+};
+export const StatusTag = ({ status }: { status: string | null | undefined }) => { const s = STATUS[status ?? 'active'] ?? { label: status ?? '' }; return <Tag color={s.color} variant="filled">{s.label}</Tag>; };
+
+export const CREDENTIAL_STATE: Record<string, { label: string; color?: string }> = {
+  expired: { label: 'Expired', color: 'red' }, due_30: { label: 'Expires within 30 days', color: 'volcano' }, due_60: { label: 'Expires within 60 days', color: 'orange' }, due_90: { label: 'Expires within 90 days', color: 'gold' },
+  missing_evidence: { label: 'Missing proof', color: 'magenta' }, pending_verification: { label: 'Pending verification', color: 'blue' }, current: { label: 'Current', color: 'green' }, no_expiry: { label: 'No expiration', color: 'green' },
+};
+export const CredentialTag = ({ state }: { state: string | null | undefined }) => { const s = CREDENTIAL_STATE[state ?? ''] ?? { label: state ?? '' }; return <Tag color={s.color} variant="filled">{s.label}</Tag>; };
+
+export function PersonCell({ person, sub }: { person: { user_id: string; name: string; image?: string | null; photo_url?: string | null; credential_suffix?: string | null }; sub?: ReactNode }) {
+  return (
+    <span className="wf-person">
+      <Avatar size={32} src={person.photo_url ?? person.image ?? undefined}>{initials(person.name)}</Avatar>
+      <span className="wf-person-text">
+        <Link to={`/workforce/staff/${person.user_id}`}>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</Link>
+        {sub ? <Typography.Text type="secondary">{sub}</Typography.Text> : null}
+      </span>
+    </span>
+  );
+}
+
+export const caseloadText = (caseload: number, capacity: number | null | undefined) => (capacity == null ? String(caseload) : `${caseload} of ${capacity}`);

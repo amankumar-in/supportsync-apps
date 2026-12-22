@@ -1,0 +1,204 @@
+// The people side of Workforce against a real database: every overview and action runs at least once, with the
+// rules that matter (nobody verifies their own credential, only a supervisor of record approves hours, an expired
+// credential answers the gate). Everyone here is fictional.
+//   TEST_DATABASE_URL=postgres://localhost:5432/supportsync_test_main npx vitest run test/workforce/people
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Ctx } from '../../src/lib/context.js';
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)('workforce: people', () => {
+  let db: typeof import('../../src/db/client.js');
+  let engine: typeof import('../../src/platform/engine.js');
+  let people: typeof import('../../src/modules/workforce/service.js');
+  let checks: typeof import('../../src/modules/workforce/checks.js');
+  let work: typeof import('../../src/modules/workforce/work.js');
+  let settingsOf: typeof import('../../src/modules/workforce/settings.js');
+  let admin: Ctx; let sam: Ctx; let cara: Ctx; let tia: Ctx;
+  const error = async (run: () => Promise<unknown>) => { try { await run(); } catch (e) { return e as { statusCode?: number; message: string }; } throw new Error('expected an error'); };
+  let today = '';
+  const plus = (days: number) => new Date(Date.parse(`${today}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', PUBLIC_WEB_URL: 'https://app.example.test', CALENDAR_TOKEN_KEY: 'zztest-only-calendar-token-key-0123456789' });
+    await import('../../src/objects/index.js');
+    db = await import('../../src/db/client.js');
+    engine = await import('../../src/platform/engine.js');
+    const { runMigrations } = await import('../../src/db/migrate.js');
+    const { syncObjectTables } = await import('../../src/platform/ddl.js');
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
+    people = await import('../../src/modules/workforce/service.js');
+    checks = await import('../../src/modules/workforce/checks.js');
+    work = await import('../../src/modules/workforce/work.js');
+    settingsOf = await import('../../src/modules/workforce/settings.js');
+    await import('../../src/modules/workforce/routes-people.js');
+    await runMigrations(); await syncObjectTables();
+    const slug = `zztest-wf-${Date.now()}`;
+    const agency = await createAgency({ name: 'ZZTEST Workforce Agency', slug, timezone: 'America/Los_Angeles' });
+    const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
+    const person = async (name: string, roleKey: string): Promise<Ctx> => {
+      const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[roleKey]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'zztest-Password-1!' });
+      const [role] = await db.query<{ permissions: string[] }>(`select permissions from role where id = $1`, [agency.roles[roleKey]]);
+      const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
+      const permissions = new Set(role!.permissions);
+      return { user: { id, name, email: `${id}@x.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles[roleKey]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[roleKey]!, key: roleKey, name: roleKey, record_access: 'all' }, permissions, can: (p: string) => permissions.has(p), ip: 'test', userAgent: 'test' };
+    };
+    admin = await person('Avery Admin', 'agency_admin'); sam = await person('Sam Supervisor', 'supervisor'); cara = await person('Cara Manager', 'care_manager'); tia = await person('Tia Trainee', 'trainee');
+    today = settingsOf.todayIn('America/Los_Angeles');
+  });
+  afterAll(async () => { await db?.pool.end(); });
+
+  it('gives every person a staff profile and lists them in the directory and org chart', async () => {
+    const dir = await people.directory(admin);
+    expect(dir.people.map((p) => p.name).sort()).toEqual(['Avery Admin', 'Cara Manager', 'Sam Supervisor', 'Tia Trainee']);
+    expect(dir.people.every((p) => p.profile_id)).toBe(true);
+    const cm = dir.people.find((p) => p.name === 'Cara Manager')!;
+    await engine.updateRecord(admin, 'staff_profile', cm.profile_id!, { supervisor_id: sam.user.id, job_title: 'Lead Care Manager', caseload_capacity: 2 });
+    const chart = await people.orgChart(admin);
+    expect(chart.count).toBe(4);
+    const profile = await people.staffProfile(admin, cara.user.id);
+    expect(profile.person).toMatchObject({ supervisor_name: 'Sam Supervisor', job_title: 'Lead Care Manager', caseload: 0 });
+    expect((await people.staffProfile(sam, sam.user.id)).reports.map((r) => r.name)).toEqual(['Cara Manager']);
+  });
+
+  it('tracks a credential from missing proof to verified to expired, and nobody verifies their own', async () => {
+    const cred = await engine.createRecord(admin, 'staff_credential', { subject: 'staff', user_id: cara.user.id, type: 'professional_license', name: 'ZZTEST LCSW license', identifier: 'ZZ-0001', expiry_date: plus(45), essential: true });
+    let board = await people.credentialDashboard(admin);
+    expect(board.all.find((c) => c.id === cred.id)).toMatchObject({ person: 'Cara Manager', essential: true });
+    expect(board.counts.total).toBe(1);
+    expect((await error(() => people.verifyCredential(cara, String(cred.id), { verified: true, source: 'Board lookup' }))).message).toMatch(/credentialing permission|Someone else/);
+    expect((await error(() => people.verifyCredential(admin, String(cred.id), { verified: true, source: ' ' }))).message).toMatch(/where you checked/);
+    await people.verifyCredential(admin, String(cred.id), { verified: true, source: 'ZZTEST board public lookup' });
+    board = await people.credentialDashboard(admin);
+    expect(board.all.find((c) => c.id === cred.id)).toMatchObject({ verification_status: 'verified', state: 'due_60' });
+    // The gate: with a rule that blocks scheduling, an expired essential credential says so.
+    await settingsOf.saveWorkforceSettings(admin.agency.id, { credentialRules: { professional_license: 'block_both' } });
+    expect((await checks.credentialGate(admin.agency.id, cara.user.id, 'schedule', today)).allowed).toBe(true);
+    await engine.updateRecord(admin, 'staff_credential', String(cred.id), { expiry_date: plus(-3) });
+    const gate = await checks.credentialGate(admin.agency.id, cara.user.id, 'schedule', today);
+    expect(gate.allowed).toBe(false);
+    expect(JSON.stringify(gate)).toContain('ZZTEST LCSW license');
+    expect((await people.credentialDashboard(admin)).counts.expired).toBe(1);
+    expect((await people.staffProfile(admin, cara.user.id)).gates.schedule.allowed).toBe(false);
+    await engine.updateRecord(admin, 'staff_credential', String(cred.id), { expiry_date: plus(400) });
+    // A person adds their own item; someone else's needs the credentialing permission, and the list shows only their own.
+    const mine = await engine.createRecord(tia, 'staff_credential', { subject: 'staff', user_id: tia.user.id, type: 'cpr', name: 'ZZTEST CPR card', expiry_date: plus(200) });
+    expect((await error(() => engine.createRecord(tia, 'staff_credential', { subject: 'staff', user_id: cara.user.id, type: 'cpr', name: 'ZZTEST not mine' }))).statusCode).toBe(403);
+    expect((await error(() => engine.updateRecord(tia, 'staff_credential', String(cred.id), { name: 'ZZTEST changed' }))).statusCode).toBeGreaterThanOrEqual(403);
+    const seen = await engine.listRecords(tia, 'staff_credential', {});
+    expect(seen.records.map((r: { id: unknown }) => r.id)).toEqual([mine.id]);
+    await engine.deleteRecord(admin, 'staff_credential', String(mine.id));
+  });
+
+  it('records exclusion checks, reads an uploaded exclusion file and has a second person review a possible match', async () => {
+    const before = await people.screeningOverview(admin);
+    expect(before.dueCount).toBe(4);
+    expect((await error(() => people.recordScreeningRound(admin, { userIds: [cara.user.id], list: 'sam', evidence: ' ' }))).message).toMatch(/proof/);
+    expect(await people.recordScreeningRound(admin, { userIds: [cara.user.id, tia.user.id], list: 'sam', evidence: 'ZZTEST search results saved' })).toEqual({ created: 2 });
+    const csv = 'LASTNAME,FIRSTNAME,MIDNAME,BUSNAME,GENERAL,SPECIALTY,UPIN,NPI,DOB,ADDRESS,CITY,STATE,ZIP,EXCLTYPE,EXCLDATE,REINDATE,WAIVERDATE,WVRSTATE\nTRAINEE,TIA,,,,,,0000000000,19900101,1 ZZTEST RD,NOWHERE,CA,93454,1128a1,20200101,00000000,00000000,\nNOBODY,NED,,,,,,0000000000,19800101,2 ZZTEST RD,NOWHERE,NV,89000,1128b4,20190101,00000000,00000000,';
+    const preview = await people.importLeie(admin, { csv, fileName: 'ZZTEST.csv', record: false });
+    expect(preview).toMatchObject({ rows: 2, staffChecked: 4, recorded: 0 });
+    expect(preview.matches.map((m) => m.name)).toEqual(['Tia Trainee']);
+    expect((await people.importLeie(admin, { csv, fileName: 'ZZTEST.csv', record: true })).recorded).toBe(4);
+    const after = await people.screeningOverview(admin);
+    expect(after.openMatches).toHaveLength(1);
+    const match = after.openMatches[0] as unknown as { id: string };
+    expect((await error(() => people.reviewScreening(admin, match.id, { result: 'not_a_match', note: '' }))).message).toMatch(/how you decided/);
+    await people.reviewScreening(admin, match.id, { result: 'not_a_match', note: 'ZZTEST: different date of birth and state' });
+    expect((await people.screeningOverview(admin)).openMatches).toHaveLength(0);
+  });
+
+  it('shows payer enrollment, and answers whether a provider is enrolled with a payer on a date', async () => {
+    const payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Health Plan', type: 'medi_cal_mcp' });
+    expect(await people.enrollmentActive(admin.agency.id, cara.user.id, String(payer.id), today)).toEqual({ active: false, known: false });
+    await engine.createRecord(admin, 'payer_enrollment', { kind: 'individual', user_id: cara.user.id, payer_id: payer.id, status: 'submitted', submitted_date: plus(-20), follow_up_date: plus(-2) });
+    let board = await people.enrollmentDashboard(admin);
+    expect(board.counts).toMatchObject({ pending: 1, active: 0, follow_up_overdue: 1 });
+    expect(board.list[0]).toMatchObject({ person: 'Cara Manager', payer: 'ZZTEST Health Plan', days_pending: 20 });
+    expect(await people.enrollmentActive(admin.agency.id, cara.user.id, String(payer.id), today)).toEqual({ active: false, known: true });
+    await engine.updateRecord(admin, 'payer_enrollment', board.list[0]!.id, { status: 'approved', decision_date: plus(-1), effective_date: plus(-1) });
+    board = await people.enrollmentDashboard(admin);
+    expect(board.counts).toMatchObject({ pending: 0, active: 1 });
+    expect(board.medianTurnaroundDays).toBe(19);
+    expect(await people.enrollmentActive(admin.agency.id, cara.user.id, String(payer.id), today)).toEqual({ active: true, known: true });
+    expect((await people.enrollmentActive(admin.agency.id, cara.user.id, String(payer.id), plus(-10))).active).toBe(false);
+  });
+
+  it('assigns training from requirements, records a completion and verifies it, and exports the reports', async () => {
+    const course = await engine.createRecord(admin, 'training_course', { title: 'ZZTEST Privacy basics', status: 'active', hours: 1, recurrence_months: 12 });
+    await engine.createRecord(admin, 'training_requirement', { course_id: course.id, label: 'required', roles: ['care_manager', 'trainee'], due_days: 30, active: true, source_type: 'agency_policy', source_title: 'ZZTEST policy 1', source_section: '2', source_url: 'ZZTEST policy binder, page 4', source_checked_on: today, source_checked_by: admin.user.id });
+    const sync = await people.syncAssignments(admin);
+    expect(sync.created).toBeGreaterThanOrEqual(2);
+    const matrix = await people.trainingMatrix(admin);
+    expect(matrix.courses.map((c) => c.title)).toContain('ZZTEST Privacy basics');
+    expect(matrix.rows.find((r) => r.name === 'Cara Manager')!.cells[String(course.id)]!.status).not.toBe('not_required');
+    const mine = await people.myTraining(cara, cara.user.id);
+    expect(mine.items.map((i) => i.course.title)).toContain('ZZTEST Privacy basics');
+    expect((await error(() => people.myTraining(cara, tia.user.id))).statusCode).toBe(403);
+    await people.recordCompletion(cara, { userId: cara.user.id, courseId: String(course.id), proofType: 'attestation', attest: true, completedOn: today });
+    const transcript = await people.transcriptRows(admin, cara.user.id);
+    expect(transcript.rows.map((r) => r.title)).toContain('ZZTEST Privacy basics');
+    const row = transcript.rows.find((r) => r.title === 'ZZTEST Privacy basics')!;
+    if (row.status === 'pending_verification') await people.verifyCompletion(admin, row.id, { accept: true });
+    expect((await people.trainingMatrix(admin)).rows.find((r) => r.name === 'Cara Manager')!.cells[String(course.id)]!.status).toBe('complete');
+    const report = await people.complianceReport(admin);
+    expect(report[0]).toEqual(['Person', 'Role', 'Course', 'Version', 'Status', 'Due', 'Completed', 'Counts until']);
+    expect(report.some((l) => l[0] === 'Cara Manager' && l[2] === 'ZZTEST Privacy basics')).toBe(true);
+    expect(people.toCsv(report)).toContain('ZZTEST Privacy basics');
+    expect((await checks.trainingGate(admin.agency.id, cara.user.id)).allowed).toBe(true);
+    expect((await people.installPack(admin, 'cencal_ecm'))).toBeTruthy();
+  });
+
+  it('logs supervision hours, and only the supervisor of record approves a week', async () => {
+    const samProfile = (await people.directory(admin)).people.find((p) => p.name === 'Sam Supervisor')!;
+    await engine.updateRecord(admin, 'staff_profile', samProfile.profile_id!, { can_supervise: true });
+    await engine.createRecord(admin, 'supervision_assignment', { supervisee_id: tia.user.id, supervisor_id: sam.user.id, supervisee_type: 'mft_trainee', is_primary: true, start_date: plus(-60) });
+    await engine.createRecord(tia, 'supervision_hours', { user_id: tia.user.id, date: today, category: 'direct_client', hours: 6 });
+    await engine.createRecord(tia, 'supervision_hours', { user_id: tia.user.id, date: today, category: 'individual_supervision', hours: 1, supervisor_id: sam.user.id });
+    await people.submitHours(tia, { week: today });
+    expect((await error(() => people.decideHours(tia, { userId: tia.user.id, week: today, approve: true }))).message).toMatch(/your own hours/);
+    expect((await error(() => people.decideHours(cara, { userId: tia.user.id, week: today, approve: true }))).statusCode).toBe(403);
+    expect((await error(() => people.decideHours(sam, { userId: tia.user.id, week: today, approve: false }))).message).toMatch(/what needs to change/);
+    await people.decideHours(sam, { userId: tia.user.id, week: today, approve: true });
+    const log = await people.hoursLog(sam, tia.user.id);
+    expect(JSON.stringify(log)).toContain('approved');
+    const overview = await people.supervisionOverview(sam);
+    expect(JSON.stringify(overview)).toContain('Tia Trainee');
+  });
+
+  it('takes a time off request through approval and cancelling', async () => {
+    const made = await people.requestTimeOff(cara, { type: 'vacation', startDate: plus(20), endDate: plus(22), reason: 'ZZTEST' }) as { id: string };
+    let board = await people.timeOffOverview(sam);
+    expect(board.toDecide.length).toBe(1);
+    expect((await error(() => people.decideTimeOffRequest(cara, made.id, { approve: true }))).statusCode).toBeGreaterThanOrEqual(400);
+    await people.decideTimeOffRequest(sam, made.id, { approve: true });
+    board = await people.timeOffOverview(admin);
+    expect(board.toDecide.length).toBe(0);
+    expect(JSON.stringify(board.upcoming)).toContain('Cara Manager');
+    await people.cancelTimeOff(cara, made.id);
+  });
+
+  it('starts an onboarding checklist, lists it, warns before a departure, and reports productivity and the home figures', async () => {
+    await people.ensureStarterTemplates(admin.agency.id);
+    const [template] = await db.query<{ id: string }>(`select id from o_staff_checklist_template where agency_id = $1 and kind = 'onboarding' and deleted_at is null limit 1`, [admin.agency.id]);
+    expect(template).toBeTruthy();
+    await people.startChecklist(admin, { userId: tia.user.id, templateId: template!.id, anchorDate: today });
+    expect(JSON.stringify(await people.checklistRuns(admin))).toContain('Tia Trainee');
+    expect(Array.isArray(await people.departureWarnings(admin, cara.user.id))).toBe(true);
+    expect(await people.productivity(admin)).toBeTruthy();
+    const home = await people.workforceHome(admin);
+    expect(home.staff).toMatchObject({ active: 4 });
+    expect(home.credentials).toMatchObject({ total: 1 });
+    expect(await people.runWorkforceReminders()).toBeGreaterThanOrEqual(0);
+  });
+
+  it('shows a person their work, and refuses someone who neither supervises nor manages them', async () => {
+    const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Workload', date_of_birth: '1980-01-01', care_manager_id: cara.user.id });
+    await engine.createRecord(admin, 'task', { subject: 'ZZTEST call the member', assignee_id: cara.user.id, member_id: member.id, due_date: plus(1) });
+    const mine = await work.staffWork(cara, cara.user.id);
+    expect(mine.tasks.map((t) => (t as { subject?: string }).subject)).toContain('ZZTEST call the member');
+    expect(mine.caseload).toMatchObject({ capacity: 2 });
+    expect((await work.staffWork(sam, cara.user.id)).tasks.length).toBeGreaterThan(0);
+    expect((await error(() => work.staffWork(tia, cara.user.id))).statusCode).toBe(403);
+  });
+});
