@@ -1,5 +1,6 @@
 // On a member's (or episode's) record: the next appointment at a glance, and every appointment
 // across staff and sites the person may see, with booking from the record.
+import { SessionList } from '../visits/HistoryPage';
 import { CalendarOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Empty, Segmented, Skeleton, Space, Table, Typography } from 'antd';
@@ -64,6 +65,12 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
           { title: '', key: 'act', width: 120, render: (_, e: CalEvent) => <RowActions event={e} get={get} label={e.title} /> },
         ]}
       />
+      {!episode && (
+        <section aria-label="Video sessions">
+          <Typography.Title level={5}>Video sessions</Typography.Title>
+          <SessionList memberId={memberId} compact />
+        </section>
+      )}
       {reschedule.dialog}
     </div>
   );

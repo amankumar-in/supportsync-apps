@@ -13,7 +13,7 @@ import { ApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import '../../styles/visits.css';
-import { correctLog, getVisit, logFallback, makeGuestLink, OUTCOMES, saveChecks, sendInvite, setLock, setModality, setOutcome, setPasscode, takeSeat, type LogEntry, type Seat, type VisitView } from './api';
+import { correctLog, getVisit, logFallback, makeGuestLink, noteStatusLabel, OUTCOMES, saveChecks, saveStaffNotes, sendInvite, setLock, setModality, setOutcome, setPasscode, startVisitNote, takeSeat, type LogEntry, type Seat, type VisitView } from './api';
 import { useLocalMedia, type LocalMedia } from './devices';
 import { Precall } from './parts';
 import { RoomView, type SideTab } from './RoomView';
@@ -121,10 +121,15 @@ export function StaffVisitPage() {
       {ended && (
         <div className="vv-ready">
           <section className="vv-card vv-card-wide">
-            {v.outcome
-              ? <Result status="success" title={`Outcome: ${v.outcome.label}`} subTitle={`Chosen by ${v.outcome.by ?? 'staff'} on ${formatDateTime(v.outcome.at)}.${v.outcome.note ? ` ${v.outcome.note}` : ''} An outcome never creates a charge: the signed note is what records a service.`}
-                extra={v.member ? <Button type="primary" icon={<FileTextOutlined />} onClick={() => navigate(`/notes/new?member=${v.member!.id}`)}>Write the note</Button> : null} />
-              : <Result status="info" title="This visit has ended" subTitle="Choose what happened. Nothing is assumed: a visit with no outcome stays open on your list." extra={v.can.host ? <Button type="primary" onClick={() => setOutcomeOpen(true)}>Choose the outcome</Button> : null} />}
+            <Descriptions size="small" column={1} items={[
+              { key: 'outcome', label: 'Outcome', children: v.outcome ? <>{v.outcome.label} · {v.outcome.by ?? 'Staff'} · {formatDateTime(v.outcome.at)}{v.outcome.note ? <Typography.Text type="secondary"> · {v.outcome.note}</Typography.Text> : null}</> : <Tag color="orange" variant="filled">Not set</Tag> },
+              { key: 'note', label: 'Note', children: <NoteStatus v={v} /> },
+            ]} />
+            <Space wrap>
+              {!v.outcome && v.can.host && <Button type="primary" onClick={() => setOutcomeOpen(true)}>Set outcome</Button>}
+              {v.outcome && v.can.host && <Button onClick={() => setOutcomeOpen(true)}>Change outcome</Button>}
+              <NoteButton {...tools} primary={Boolean(v.outcome)} />
+            </Space>
             <VisitLog {...tools} />
           </section>
           <aside className="vv-ready-side"><ChecksPanel {...tools} readOnly /></aside>
@@ -158,6 +163,7 @@ function LiveVisit({ seat, media, v, set, refresh, run, busy, now, onDone }: Too
   const todo = [!v.checks.consent.onFile && !v.checks.consent.noted, v.checks.identity.required > 0 && !v.checks.identity.done, !v.checks.location, !v.checks.callback].filter(Boolean).length;
   const tabs: SideTab[] = [
     { key: 'checks', label: 'Start-of-visit checks', icon: <SafetyOutlined />, badge: todo, content: <ChecksPanel {...tools} bare />, inBar: true },
+    { key: 'notes', label: 'Notes', icon: <FileTextOutlined />, inBar: true, content: <NotesPanel {...tools} beside /> },
     { key: 'member', label: 'Member and safety', icon: <UserOutlined />, inBar: true, content: <MemberPanel {...tools} /> },
     { key: 'invite', label: 'Link, guests and lock', icon: <UserAddOutlined />, content: <LinkCard {...tools} bare onLocked={(on) => room.actions.tellLocked(on)} /> },
     { key: 'log', label: 'Visit log', icon: <HistoryOutlined />, content: <VisitLog {...tools} /> },
@@ -240,11 +246,12 @@ function ChecksPanel({ v, set, run, busy, bare, readOnly }: Tools & { bare?: boo
       </Item>
       <Item ok={Boolean(c.location)} title="Where the member is right now">
         {c.location ? <>
-          <Typography.Text>{c.location.description}, {c.location.state}</Typography.Text>{done(c.location)}
+          <Typography.Text>{c.location.description}, {c.location.state}{c.location.atHome ? ' · At home' : ''}</Typography.Text>{done(c.location)}
           {c.location.state !== 'CA' && <Alert type="warning" showIcon title="The member is outside California" description="Your agency’s licensing rule may apply. This product does not decide whether the visit may go on." />}
         </> : can ? <>
           {v.member?.lastKnownPlace && <Typography.Text type="secondary">On file: {v.member.lastKnownPlace}. Ask; do not assume.</Typography.Text>}
-          <Space.Compact className="vv-wide"><Form.Item name="place" noStyle><Input placeholder="Address or description" maxLength={300} aria-label="Where the member is" /></Form.Item><Form.Item name="state" noStyle initialValue="CA"><Select className="vv-state" showSearch options={STATES.map((s) => ({ value: s, label: s }))} aria-label="State" /></Form.Item><Button disabled={busy} onClick={() => save({ location: { description: String(form.getFieldValue('place') ?? ''), state: String(form.getFieldValue('state') ?? 'CA') } }, 'Location confirmed')}>Confirm</Button></Space.Compact>
+          <Space.Compact className="vv-wide"><Form.Item name="place" noStyle><Input placeholder="Address or description" maxLength={300} aria-label="Where the member is" /></Form.Item><Form.Item name="state" noStyle initialValue="CA"><Select className="vv-state" showSearch options={STATES.map((s) => ({ value: s, label: s }))} aria-label="State" /></Form.Item><Button disabled={busy} onClick={() => save({ location: { description: String(form.getFieldValue('place') ?? ''), state: String(form.getFieldValue('state') ?? 'CA'), atHome: Boolean(form.getFieldValue('atHome')) } }, 'Location confirmed')}>Confirm</Button></Space.Compact>
+          <Form.Item name="atHome" valuePropName="checked" noStyle><Checkbox>Member is at home</Checkbox></Form.Item>
         </> : <Typography.Text type="secondary">Not confirmed.</Typography.Text>}
       </Item>
       <Item ok={Boolean(c.callback)} title="Number to call if the visit drops">
@@ -277,10 +284,8 @@ function MemberPanel({ v }: Tools) {
           {m.safetyHold && <Alert type="warning" showIcon title="This member is on a safety hold" description="Contact is limited. Check the chart before calling or sending anything." />}
           <Space wrap>
             <Button icon={<UserOutlined />} href={`/o/member/${m.id}`} target="_blank" rel="noreferrer">Open the chart</Button>
-            <Button icon={<FileTextOutlined />} onClick={() => window.open(`/notes/new?member=${m.id}`, 'visit-note', 'popup,width=760,height=900')}>Write the note beside the visit</Button>
             <Button icon={<SafetyOutlined />} href={`/o/member/${m.id}?group=record`} target="_blank" rel="noreferrer">Safety hold</Button>
           </Space>
-          <Typography.Text type="secondary">Time on the call is not a service by itself. The note you sign records the service, with the times you enter.</Typography.Text>
         </>
       )}
     </div>
@@ -316,5 +321,53 @@ function OutcomeDialog({ open, onClose, v, set, run, busy }: Tools & { open: boo
       </Form>
       {chosen === 'completed' && <Alert type="info" showIcon title="Write and sign the note next" description="The signed note records the service, its times and how it was delivered." />}
     </Modal>
+  );
+}
+
+// ----- The visit note -----
+
+function NoteStatus({ v }: { v: VisitView }) {
+  const label = noteStatusLabel(v.note);
+  if (!v.note) return <Tag variant="filled">{label}</Tag>;
+  return <><Tag color={label === 'Signed' ? 'green' : 'gold'} variant="filled">{label}</Tag> <Link to={`/notes/${v.note.id}`}>{v.note.number}</Link>{v.note.signedAt ? ` · ${formatDateTime(v.note.signedAt)}` : ''}</>;
+}
+
+/** Starts the note from the visit (or opens it). During a live visit it opens in its own window so the call goes on. */
+function NoteButton({ v, refresh, beside, primary }: Tools & { beside?: boolean; primary?: boolean }) {
+  const { message } = App.useApp();
+  const { can } = useMeta();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  if (!v.member || (!v.note && !can('note.create'))) return null;
+  const go = (id: string) => (beside ? void window.open(`/notes/${id}`, 'visit-note', 'popup,width=820,height=900') : navigate(`/notes/${id}`));
+  const open = async () => {
+    if (v.note) { go(v.note.id); return; }
+    setBusy(true);
+    try { const note = await startVisitNote(v.id); refresh(); go(note.id); } catch (e) { void message.error(e instanceof Error ? e.message : 'The note could not be started.'); } finally { setBusy(false); }
+  };
+  return <Button type={primary ? 'primary' : 'default'} icon={<FileTextOutlined />} loading={busy} onClick={() => void open()}>{v.note ? 'Open note' : 'Write note'}</Button>;
+}
+
+/** Notes typed during the call. They are saved as you type and become the narrative of the visit note. */
+function NotesPanel({ v, set, refresh, run, busy, beside }: Tools & { beside?: boolean }) {
+  const [text, setText] = useState(v.staffNotes.text);
+  const [saved, setSaved] = useState<string | null>(v.staffNotes.at);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (v.note || text === v.staffNotes.text) return undefined;
+    const timer = window.setTimeout(() => { saveStaffNotes(v.id, text).then((r) => { setSaved(r.at); setFailed(false); }, () => setFailed(true)); }, 900);
+    return () => window.clearTimeout(timer);
+  }, [text, v.id, v.note, v.staffNotes.text]);
+  return (
+    <div className="vv-stack">
+      <div className="vv-note-head"><span>Note</span><NoteStatus v={v} /></div>
+      {!v.note && (
+        <>
+          <Input.TextArea aria-label="Visit notes" autoSize={{ minRows: 10, maxRows: 22 }} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Visit notes" />
+          <Typography.Text type={failed ? 'danger' : 'secondary'}>{failed ? 'Not saved. Check your connection.' : saved ? `Saved ${formatDateTime(saved)}` : ''}</Typography.Text>
+        </>
+      )}
+      <NoteButton v={v} set={set} refresh={refresh} run={run} busy={busy} beside={beside} primary />
+    </div>
   );
 }

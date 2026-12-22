@@ -62,6 +62,11 @@ console.log('join page names the member:', /Rivera|ZZTEST|check-in/i.test(pageTe
 await m.screenshot({ path: 'shots/_visit_join.png' });
 await m.getByRole('button', { name: 'Continue' }).click();
 await m.getByRole('button', { name: 'Turn on camera and microphone' }).click(); await m.getByText('Your camera works.').waitFor({ timeout: 15000 });
+// Background blur on the member's side, before joining: it starts, stays on, and reports no failure.
+if (await m.getByLabel('Blur background').count()) {
+  await m.getByLabel('Blur background').check(); await m.waitForTimeout(6000);
+  console.log('blur: on =', await m.getByLabel('Blur background').isChecked(), '| failure shown =', await m.getByText('background blur is not working').count());
+} else console.log('blur: the control is not offered on this screen');
 await m.screenshot({ path: 'shots/_visit_precall_m.png', fullPage: true });
 await m.getByRole('button', { name: 'Join the visit' }).click();
 await m.getByText('You are in the waiting room').waitFor({ timeout: 15000 });

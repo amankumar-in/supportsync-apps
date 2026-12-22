@@ -10,7 +10,7 @@ import { agencyPicklists, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { checkLine, codeStatus, csOptionsClash, csServiceOf, selectCode, selectRate, timesOverlap, overridableCodes, type CodeRow, type LineFacts, type RateFacts } from './checks.js';
 import { filingStatus, filingTerms } from './deadlines.js';
-import { medicareCoverageOn, medicareFacts } from './medicare.js';
+import { medicareCoverageOn, medicareFacts, payerRule } from './medicare.js';
 import { familyOf, monthlyFacts, syncMonth } from './monthly-codes.js';
 import { DHCS_CODE_SOURCE, dhcsServiceCodes } from './reference.js';
 import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, staffFacts, today, update, type Row } from './store.js';
@@ -337,6 +337,13 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     if (add.length && coding.length + add.length <= 4) { coding = [...coding, ...add]; coding.forEach((m, i) => { patch[`modifier_${i + 1}`] = m; }); }
     if (medicare.telehealth.pos && line.place_of_service !== medicare.telehealth.pos) { patch.place_of_service = medicare.telehealth.pos; line = { ...line, place_of_service: medicare.telehealth.pos }; }
     if (add.length) medicare = await medicareFacts(ctx, { line, payer, coverage, contract, modifiers: coding, date });
+  }
+  // Any other payer with a telehealth coding rule on file gets the same treatment (for example modifier 95 for video and 93 for audio only).
+  if (!medicare && payer && line.telehealth && !overrides.includes('manual_coding')) {
+    const rule = await payerRule(ctx, payer.id, ['phone', 'text', 'email'].includes(String(line.contact_method ?? '')) ? 'telehealth_audio' : 'telehealth_video', date);
+    const add = String(rule?.modifiers ?? '').split(/\s+/).filter((m) => m && !coding.includes(m));
+    if (rule && add.length && coding.length + add.length <= 4) { coding = [...coding, ...add]; coding.forEach((m, i) => { patch[`modifier_${i + 1}`] = m; }); }
+    if (rule?.place_of_service && line.place_of_service !== rule.place_of_service) { patch.place_of_service = rule.place_of_service; line = { ...line, place_of_service: rule.place_of_service }; }
   }
   let medicareFirst: string | null = null;
   if (payer && ['medi_cal_mcp', 'medi_cal_ffs'].includes(String(payer.type)) && !['ecm', 'cs'].includes(String(program?.type ?? ''))) {

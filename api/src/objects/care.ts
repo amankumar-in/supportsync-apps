@@ -465,6 +465,7 @@ defineObject({
     user('cosigner_id', 'Co-signer'), datetime('cosigned_at', 'Co-signed', { readOnly: true }), datetime('entered_late_at', 'Entered late', { readOnly: true }),
     { key: 'amendments', label: 'Amendments', type: 'json', readOnly: true },
     ref('service_line_id', 'Charge', 'service_line', { readOnly: true }),
+    text('visit_id', 'Video visit', { readOnly: true }), { key: 'visit_facts', label: 'Video visit details', type: 'json', readOnly: true },
     // Clinical documentation workflow (modules/clinical/notes.ts).
     pick('encounter_status', 'Did the contact happen?', 'encounter_status', { default: 'completed' }),
     ref('template_form_id', 'Template', 'form_definition'), num('template_version', 'Template version', { readOnly: true }), { key: 'content', label: 'Template answers', type: 'json' },

@@ -174,3 +174,11 @@
 .vv-breakout-head { margin-top: 6px; }
 .vv-breakout-room { border-top: 1px solid var(--ant-color-border-secondary); padding-top: 8px; display: grid; gap: 4px; }
 .vv-breakout-say { display: flex; margin-top: 6px; }
+
+/* Session history and the notes panel. */
+.vv-filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.vv-filter-grow { flex: 1 1 240px; }
+.vv-filter.ant-select { min-width: 150px; }
+.vv-filter-row > .ant-select { min-width: 170px; }
+.vv-filter-date { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.vv-note-head { display: flex; align-items: center; gap: 8px; font-weight: 600; }

@@ -94,5 +94,11 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
       `select d.id, d.created_at as at, u.name as by, d.number, d.name, d.category, d.sensitive from o_document d left join "user" u on u.id = d.created_by where d.agency_id = $1 and d.deleted_at is null and d.member_id = $2 and coalesce(d.kind, '') <> 'form_draft' order by d.created_at desc limit 100`))
       push('document', r.by ? 'filed a document' : 'A document was filed', r, r.sensitive ? `${r.number} (restricted)` : `${r.number} ${r.name}`, `/o/document/${r.id}`);
   }
+  // Video visits that ended with an outcome: the outcome and length, opening the visit.
+  for (const r of await read<Found & { outcome: string | null; modality: string; started_at: Date | null; ended_at: Date | null }>('calendar_event.view',
+    `select t.id, coalesce(t.outcome_at, t.ended_at) as at, u.name as by, t.outcome, t.modality, t.started_at, t.ended_at from video_visit t left join "user" u on u.id = coalesce(t.outcome_by, t.host_id) where t.agency_id = $1 and t.outcome is not null and ${object === 'member' ? 't.member_id = $2' : '(t.episode_id = $3::uuid or (t.episode_id is null and t.member_id = $2 and t.created_at >= $4))'}`)) {
+    const minutes = r.started_at && r.ended_at ? Math.round((new Date(r.ended_at).getTime() - new Date(r.started_at).getTime()) / 60_000) : null;
+    push('video_visit', 'held a video visit', r, `${r.modality === 'audio_only' ? 'Audio-only visit' : 'Video visit'}: ${String(r.outcome).replace(/_/g, ' ')}${minutes ? `, ${minutes} min` : ''}`, `/visits/${r.id}`);
+  }
   return out;
 }

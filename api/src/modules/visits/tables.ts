@@ -24,4 +24,10 @@ registerDdl(
      id bigserial primary key, visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, at timestamptz not null,
      kind text not null, seat_id uuid, label text, role text, user_id text, how text, device text, detail jsonb, correction_of bigint)`,
   `create index if not exists visit_log_visit_idx on visit_log (visit_id, at)`,
+  // The care side: the note written from the visit, and what staff type during it.
+  `alter table video_visit add column if not exists note_id uuid`,
+  `alter table video_visit add column if not exists staff_notes text`,
+  `alter table video_visit add column if not exists staff_notes_at timestamptz`,
+  `alter table video_visit add column if not exists staff_notes_by text`,
+  `create index if not exists video_visit_member_idx on video_visit (agency_id, member_id, created_at desc)`,
 );

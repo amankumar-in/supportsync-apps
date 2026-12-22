@@ -1,4 +1,5 @@
 // Video visits: the staff screens, the public join page and the live room connection.
+import * as care from '../modules/visits/care.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -29,6 +30,12 @@ export async function visitRoutes(app: FastifyInstance) {
   // Staff
   app.get('/api/visits/queue', async (request) => visits.queue(await requireMember(request)));
   app.post('/api/visits/for-event', async (request) => visits.openForEvent(await requireMember(request), z.object({ event: z.string().min(36).max(60) }).parse(request.body).event));
+  app.get('/api/visits/history', async (request) => {
+    const q = z.object({ member: z.string().uuid().optional(), staff: z.string().max(80).optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), outcome: z.string().max(30).optional(), note: z.enum(['none', 'draft', 'signed']).optional(), q: z.string().max(80).optional() }).parse(request.query);
+    return care.sessionHistory(await requireMember(request), { memberId: q.member, staffId: q.staff, from: q.from, to: q.to, outcome: q.outcome, noteStatus: q.note, q: q.q });
+  });
+  app.post<{ Params: { id: string } }>('/api/visits/:id/staff-notes', async (request) => care.saveStaffNotes(await requireMember(request), id.parse(request.params).id, z.object({ text: z.string().max(20000) }).parse(request.body).text));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/note', async (request) => care.startVisitNote(await requireMember(request), id.parse(request.params).id));
   app.get<{ Params: { id: string } }>('/api/visits/:id', async (request) => visits.visitView(await requireMember(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/visits/:id/seat', async (request) => visits.staffSeat(await requireMember(request), id.parse(request.params).id, request.headers['user-agent']));
   app.post<{ Params: { id: string } }>('/api/visits/:id/lock', async (request) => visits.setLock(await requireMember(request), id.parse(request.params).id, z.object({ locked: z.boolean() }).parse(request.body).locked));
@@ -36,7 +43,7 @@ export async function visitRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/visits/:id/guest-links', async (request) => visits.guestLink(await requireMember(request), id.parse(request.params).id, z.object({ role: z.string().min(1).max(60) }).parse(request.body).role));
   app.post<{ Params: { id: string } }>('/api/visits/:id/checks', async (request) => visits.saveChecks(await requireMember(request), id.parse(request.params).id, z.object({
     identity: z.object({ identifiers: z.array(z.string().max(200)).max(20) }).nullable().optional(),
-    location: z.object({ description: z.string().max(300), state: z.string().max(2) }).nullable().optional(),
+    location: z.object({ description: z.string().max(300), state: z.string().max(2), atHome: z.boolean().optional() }).nullable().optional(),
     callback: z.object({ phone: z.string().max(40), confirmed: z.boolean() }).nullable().optional(),
     consent: z.object({ note: z.string().max(500) }).nullable().optional(),
   }).parse(request.body)));

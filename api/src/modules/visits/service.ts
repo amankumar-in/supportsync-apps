@@ -139,14 +139,14 @@ async function mayOpen(ctx: Ctx, row: EventRow): Promise<boolean> {
 }
 const involved = (row: EventRow, userId: string) => row.staff_id === userId || row.organizer_id === userId || (row.attendees ?? []).some((a) => (a as { user_id?: string }).user_id === userId);
 
-async function staffVisit(ctx: Ctx, id: string): Promise<{ visit: VisitRow; slot: Slot }> {
+export async function staffVisit(ctx: Ctx, id: string): Promise<{ visit: VisitRow; slot: Slot }> {
   const visit = await loadVisit(ctx.agency.id, id);
   const slot = await slotOfVisit(ctx.agency, visit);
   if (!(await mayOpen(ctx, slot.row))) throw notFound('Video visit');
   return { visit, slot };
 }
 
-const seatsOf = (visitId: string) => query<SeatRow>(`select * from visit_seat where visit_id = $1 order by joined_at`, [visitId]);
+export const seatsOf = (visitId: string) => query<SeatRow>(`select * from visit_seat where visit_id = $1 order by joined_at`, [visitId]);
 const publicSeat = (s: SeatRow) => ({ id: s.id, name: s.name, role: s.role, guestRole: s.guest_role, state: s.state, how: s.how, device: s.device, joinedAt: s.joined_at, admittedAt: s.admitted_at, leftAt: s.left_at, signedIn: Boolean(s.user_id || s.portal_account_id) });
 
 /** Everything the staff visit screen shows. */
@@ -184,6 +184,7 @@ export async function visitView(ctx: Ctx, id: string) {
     outcome: visit.outcome ? { value: visit.outcome, label: OUTCOMES[visit.outcome], by: names.get(String(visit.outcome_by)) ?? null, at: visit.outcome_at, note: visit.outcome_note } : null,
     late: !visit.outcome && visit.status !== 'ended' && at.getTime() > slot.start.getTime() + settings.lateAfterMinutes * 60_000 && !seats.some((s) => s.role === 'member'),
     seats: seats.map(publicSeat), log,
+    note: await (await import('./care.js')).noteOf(ctx, visit), staffNotes: { text: (visit as VisitRow & { staff_notes?: string | null }).staff_notes ?? '', at: (visit as VisitRow & { staff_notes_at?: Date | null }).staff_notes_at ?? null },
     media: { provider: provider.key, label: provider.label, topology: provider.topology, maxParticipants: provider.maxParticipants, relay: provider.clientConfig('x', at.getTime()).relayConfigured, checkServers: provider.clientConfig('check', at.getTime()).iceServers.filter((s) => !s.credential) },
     settings: { quickReplies: settings.quickReplies, features: settings.features, endWarningMinutes: settings.endWarningMinutes, lateAfterMinutes: settings.lateAfterMinutes, identifiersRequired: settings.identifiersRequired },
     can: { host: involved(slot.row, ctx.user.id) || canManageOthers(ctx), cosign: ctx.can('notes.cosign') },
@@ -347,7 +348,7 @@ export async function setPasscode(ctx: Ctx, id: string, code: string | null) {
   await auditAction(ctx, visit, 'passcode', clean ? 'Passcode set' : 'Passcode removed');
   return { hasPasscode: Boolean(clean) };
 }
-async function hostVisit(ctx: Ctx, id: string) {
+export async function hostVisit(ctx: Ctx, id: string) {
   const found = await staffVisit(ctx, id);
   if (!involved(found.slot.row, ctx.user.id) && !canManageOthers(ctx)) throw forbidden('Only the staff on this appointment can do this.');
   return found;
@@ -395,7 +396,7 @@ export async function sendInvite(ctx: Ctx, id: string, channel: 'sms' | 'email')
 
 export interface ChecksInput {
   identity?: { identifiers: string[] } | null;
-  location?: { description: string; state: string } | null;
+  location?: { description: string; state: string; atHome?: boolean } | null;
   callback?: { phone: string; confirmed: boolean } | null;
   consent?: { note: string } | null;
 }
@@ -414,7 +415,7 @@ export async function saveChecks(ctx: Ctx, id: string, input: ChecksInput) {
   if (input.location) {
     const description = input.location.description.trim().slice(0, 300); const state = input.location.state.trim().toUpperCase().slice(0, 2);
     if (!description || !/^[A-Z]{2}$/.test(state)) throw badRequest('Enter where the member is right now, and the state.');
-    await query(`update video_visit set location_check = $2 where id = $1`, [visit.id, JSON.stringify({ description, state, ...stamp })]);
+    await query(`update video_visit set location_check = $2 where id = $1`, [visit.id, JSON.stringify({ description, state, atHome: input.location.atHome === true, ...stamp })]);
     await writeLog(visit, { kind: 'location_confirmed', label: ctx.user.name, userId: ctx.user.id, detail: { state, outsideCalifornia: state !== 'CA' } });
   }
   if (input.callback) {
@@ -459,6 +460,7 @@ export async function setOutcome(ctx: Ctx, id: string, input: { outcome: Outcome
   await query(`update video_visit set outcome = $2, outcome_by = $3, outcome_at = $4, outcome_note = $5, status = 'ended', ended_at = coalesce(ended_at, $4), ended_by = coalesce(ended_by, $3) where id = $1`, [visit.id, input.outcome, ctx.user.id, now(), note]);
   await writeLog(visit, { kind: visit.outcome ? 'outcome_changed' : 'outcome_set', label: ctx.user.name, userId: ctx.user.id, detail: { outcome: input.outcome, ...(visit.outcome ? { was: visit.outcome } : {}), note } });
   await auditAction(ctx, visit, 'outcome', `Outcome: ${OUTCOMES[input.outcome]}`);
+  await (await import('./care.js')).followUpAfterOutcome(ctx, visit, input.outcome);
   return visitView(ctx, id);
 }
 

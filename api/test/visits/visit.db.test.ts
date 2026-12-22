@@ -254,6 +254,51 @@ describe.skipIf(!url)('video visits', () => {
     expect(v.log.map((l) => l.kind)).toEqual(expect.arrayContaining(['identity_confirmed', 'callback_confirmed', 'modality_changed', 'fallback', 'outcome_set', 'outcome_changed']));
   });
 
+  it('the care side: notes typed during the visit, one note filled from the visit and linked both ways, the follow-up task and the history', async () => {
+    const care = await import('../../src/modules/visits/care.js');
+    setNow('2027-04-12T17:00:00Z');
+    const eventId = await video(ana, '2027-04-12T17:05:00Z');
+    const { id } = await visits.openForEvent(ana, eventId);
+    // Two seats that were in the visit together from 17:06 to 17:31: 25 minutes.
+    const seat = (role: string, name: string, from: string, to: string, guest: string | null = null) => db.query(
+      `insert into visit_seat (visit_id, agency_id, ticket, role, user_id, name, guest_role, state, how, admitted_at, left_at) values ($1,$2,$3,$4,$5,$6,$7,'left','video',$8,$9)`,
+      [id, ana.agency.id, `zz-${role}-${name}-${Date.now()}-${Math.random()}`, role, role === 'host' ? ana.user.id : null, name, guest, from, to]);
+    await seat('host', 'Ana Ortiz', '2027-04-12T17:04:00Z', '2027-04-12T17:31:00Z');
+    await seat('member', 'Zed R.', '2027-04-12T17:06:00Z', '2027-04-12T17:32:00Z');
+    await seat('guest', 'Luz Interpreter', '2027-04-12T17:07:00Z', '2027-04-12T17:30:00Z', 'Interpreter');
+    await visits.saveChecks(ana, id, { location: { description: '12 Elm St, Santa Maria', state: 'CA', atHome: true }, identity: { identifiers: ['Full name', 'Date of birth'] }, consent: { note: 'Verbal consent given at the start' } });
+    expect((await care.saveStaffNotes(ana, id, 'Reviewed blood sugar log. Wants help with pharmacy pickup.')).at).toBeTruthy();
+    let v = await visits.visitView(ana, id);
+    expect(v.note).toBeNull();
+    expect(v.staffNotes.text).toMatch(/pharmacy pickup/);
+    await visits.setOutcome(ana, id, { outcome: 'completed' });
+    const started = await care.startVisitNote(ana, id);
+    expect(started).toMatchObject({ status: 'draft', number: expect.stringMatching(/^N-/) });
+    // Asking again returns the same note: one note per visit.
+    expect((await care.startVisitNote(ana, id)).id).toBe(started.id);
+    const note = await engine.getRecord(ana, 'note', started.id);
+    expect(note).toMatchObject({ member_id: memberId, contact_method: 'video', place_of_service: '10', duration_minutes: 25, encounter_status: 'completed', visit_id: id, narrative: 'Reviewed blood sugar log. Wants help with pharmacy pickup.' });
+    expect(String(note.start_time).slice(0, 5)).toBe('10:06');
+    expect(String(note.end_time).slice(0, 5)).toBe('10:31');
+    expect(String(note.participants)).toMatch(/Luz Interpreter \(Interpreter\)/);
+    expect((note.visit_facts as any).checks).toMatchObject({ consent: 'Verbal consent given at the start', location: { at_home: true, state: 'CA' } });
+    v = await visits.visitView(ana, id);
+    expect(v.note).toMatchObject({ id: started.id, status: 'draft' });
+    await expect(care.saveStaffNotes(ana, id, 'more')).rejects.toThrow(/Write in the note/);
+    // The history finds it by member, outcome and note status; someone with no access to the member does not see it.
+    const found = await care.sessionHistory(ana, { memberId, outcome: 'completed', noteStatus: 'draft' });
+    expect(found.sessions.find((x) => x.id === id)).toMatchObject({ minutes: 25, attendees: 3, outcome_label: 'Completed', note: { number: started.number } });
+    expect((await care.sessionHistory(ana, { memberId, noteStatus: 'signed' })).sessions.find((x) => x.id === id)).toBeUndefined();
+    // A visit that was interrupted makes one task to reschedule, and only one.
+    const second = await video(ana, '2027-04-13T17:05:00Z');
+    const other = await visits.openForEvent(ana, second);
+    await visits.setOutcome(ana, other.id, { outcome: 'interrupted' });
+    await visits.setOutcome(ana, other.id, { outcome: 'technical_failure', note: 'It was the connection.' });
+    const tasks = await db.query<{ subject: string; assignee_id: string }>(`select subject, assignee_id from o_task where agency_id = $1 and source_key = $2`, [ana.agency.id, `visit:${other.id}:follow_up`]);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ subject: 'Reschedule video visit: interrupted', assignee_id: ana.user.id });
+  });
+
   it('sends the link only when the member’s contact rules allow it', async () => {
     setNow('2027-03-08T17:00:00Z');
     const eventId = await video(ana, '2027-03-08T17:12:00Z');

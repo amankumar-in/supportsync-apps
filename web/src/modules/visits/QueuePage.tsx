@@ -48,7 +48,8 @@ export function VisitQueuePage() {
         </div>
         <Space wrap>
           <Segmented value={scope} onChange={(v) => setScope(v as 'mine' | 'all')} options={[{ value: 'mine', label: 'Mine' }, { value: 'all', label: 'Everyone I can see' }]} aria-label="Whose visits" />
-          <Button onClick={() => navigate('/calendar')}>Open the calendar</Button>
+          <Button onClick={() => navigate('/visits/history')}>Session history</Button>
+          <Button onClick={() => navigate('/calendar')}>Calendar</Button>
         </Space>
       </header>
       {q.error && <Alert type="error" showIcon title="The list could not be loaded" description={q.error instanceof ApiError ? q.error.message : undefined} className="vv-gap" />}

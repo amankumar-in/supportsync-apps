@@ -1,5 +1,6 @@
 // Pieces shared by the notes screens: status tags and the read-only rendering of a note
 // (used for the locked view, the "what you are signing" dialog, the side panel and printing).
+import { Link } from 'react-router';
 import { ClockCircleOutlined, LockOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { Tag, Tooltip, Typography } from 'antd';
 import { formatDate, formatDateTime, formatTime } from '../../../lib/format';
@@ -141,6 +142,22 @@ export function NoteDocument({ note, template, goals, billing = true, signatures
               </li>
             ))}
           </ul>
+        </section>
+      )}
+      {note.visit_id && (
+        <section>
+          <Typography.Title level={5} className="cln-doc-heading">Video visit</Typography.Title>
+          <Facts
+            columns={4}
+            items={[
+              { label: 'Visit', value: <Link to={`/visits/${note.visit_id}`}>Open visit</Link> },
+              { label: 'Modality', value: note.visit_facts?.modality === 'audio_only' ? 'Audio only' : 'Video' },
+              { label: 'Attendees', value: (note.visit_facts?.attendees ?? []).map((a) => `${a.name} (${a.role})`).join(', ') },
+              { label: 'Member location', value: note.visit_facts?.checks?.location ? `${note.visit_facts.checks.location.description ?? ''}, ${note.visit_facts.checks.location.state ?? ''}${note.visit_facts.checks.location.at_home ? ' · At home' : ''}` : null },
+              { label: 'Identity verified', value: note.visit_facts?.checks?.identity ? note.visit_facts.checks.identity.join(', ') : null },
+              { label: 'Telehealth consent', value: note.visit_facts?.checks?.consent ?? null },
+            ]}
+          />
         </section>
       )}
       {billing && hasBilling && (

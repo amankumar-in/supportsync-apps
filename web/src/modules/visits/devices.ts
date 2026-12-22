@@ -65,7 +65,7 @@ export function useLocalMedia(): LocalMedia {
   const endBlur = useCallback(() => { pipeline.current?.stop(); pipeline.current = null; }, []);
   /**
    * Takes a stream straight from the camera and returns the one to send: the same stream, or with the picture blurred.
-   * If blur is wanted and cannot start, the camera is switched off instead of sending the room unblurred.
+   * If blur is wanted and cannot start, the picture is sent without it and a notice says so.
    */
   const dress = useCallback(async (fromCamera: MediaStream): Promise<MediaStream> => {
     endBlur();
@@ -78,14 +78,17 @@ export function useLocalMedia(): LocalMedia {
     setBlurStarting(true);
     try {
       const made = await startBlur(camera, (why) => {
-        // Blur stopped mid-visit: the camera goes off, and the person is told why.
-        flags.current.cam = false; setCamOn(false); camera.enabled = false; ref.current?.getVideoTracks().forEach((t) => { t.enabled = false; });
-        setBlurProblem(why);
+        // Blur stopped mid-visit. A clinical visit keeps its picture: the camera stays on without blur, and the person is told.
+        blurWanted.current = false; setBlurOn(false); setBlurProblem(why);
+        const current = ref.current;
+        pipeline.current?.stop(); pipeline.current = null;
+        if (current) { const next = new MediaStream([...current.getAudioTracks(), camera]); for (const t of next.getVideoTracks()) t.enabled = flags.current.cam; ref.current = next; setStream(next); }
       });
       pipeline.current = made; setBlurProblem(null);
       return new MediaStream([...fromCamera.getAudioTracks(), made.track]);
     } catch (e) {
-      flags.current.cam = false; setCamOn(false);
+      // Blur could not start: the picture goes out without it, and the person is told.
+      blurWanted.current = false; setBlurOn(false);
       setBlurProblem(e instanceof Error ? e.message : 'Background blur could not start.');
       return fromCamera;
     } finally { setBlurStarting(false); }

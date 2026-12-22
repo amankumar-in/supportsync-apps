@@ -19,15 +19,18 @@ export interface VisitView {
   checks: {
     consent: { type: 'telehealth_video' | 'telehealth_audio'; onFile: { id: string; signedOn: string | null; method: string | null } | null; noted: (Stamp & { note: string }) | null };
     identity: { required: number; options: string[]; done: (Stamp & { identifiers: string[] }) | null };
-    location: (Stamp & { description: string; state: string }) | null; callback: (Stamp & { phone: string }) | null;
+    location: (Stamp & { description: string; state: string; atHome?: boolean }) | null; callback: (Stamp & { phone: string }) | null;
   };
   outcome: { value: string; label: string; by: string | null; at: string; note: string | null } | null; late: boolean;
+  note: VisitNote | null; staffNotes: { text: string; at: string | null };
   seats: Array<{ id: string; name: string; role: string; guestRole: string | null; state: string; how: string; device: string | null; joinedAt: string; admittedAt: string | null; leftAt: string | null; signedIn: boolean }>;
   log: LogEntry[];
   media: { provider: string; label: string; topology: string; maxParticipants: number; relay: boolean; checkServers: IceServer[] };
   settings: { quickReplies: string[]; features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean }; endWarningMinutes: number; lateAfterMinutes: number; identifiersRequired: number };
   can: { host: boolean; cosign: boolean };
 }
+export interface VisitNote { id: string; number: string; status: string; signedAt: string | null; author: string | null }
+export interface Session { id: string; title: string; scheduled: string; started_at: string | null; ended_at: string | null; status: string; modality: string; outcome: string | null; outcome_label: string | null; member: { id: string; name: string; number: string } | null; staff: string | null; attendees: number; minutes: number; note: { id: string; number: string; status: string } | null }
 export interface QueueVisit { eventRef: string; visitId: string | null; title: string; start: string; end: string; mine: boolean; memberName: string | null; status: string; outcome: string | null; waiting: Array<{ id: string; name: string; role: string; since: string }>; inVisit: number; window: 'early' | 'open' | 'expired'; joinFrom: string }
 export const OUTCOMES: Array<{ value: string; label: string; help: string }> = [
   { value: 'completed', label: 'Completed', help: 'The visit took place.' },
@@ -53,3 +56,8 @@ export const correctLog = (id: string, entryId: number, reason: string, correcti
 export const sendInvite = (id: string, channel: 'sms' | 'email') => api<{ sent: boolean; heldUntil: string | null; reasons: string[] }>(`/api/visits/${id}/invite`, { json: { channel } });
 export const publicInfo = (room: string, guest: string | null) => api<PublicInfo>(`/api/public/visit/${room}${guest ? `?g=${encodeURIComponent(guest)}` : ''}`);
 export const publicJoin = (room: string, body: Record<string, unknown>) => api<Seat>(`/api/public/visit/${room}/join`, { json: body });
+export const saveStaffNotes = (id: string, text: string) => api<{ at: string }>(`/api/visits/${id}/staff-notes`, { json: { text } });
+export const startVisitNote = (id: string) => api<VisitNote>(`/api/visits/${id}/note`, { json: {} });
+export const getSessions = (query: string) => api<{ outcomes: Array<{ value: string; label: string }>; sessions: Session[] }>(`/api/visits/history${query ? `?${query}` : ''}`);
+/** How a note's status reads on the visit: Not started, Draft, Pending co-signature or Signed. */
+export const noteStatusLabel = (note: { status: string } | null) => (!note ? 'Not started' : note.status === 'draft' ? 'Draft' : note.status === 'pending_cosign' ? 'Pending co-signature' : 'Signed');
