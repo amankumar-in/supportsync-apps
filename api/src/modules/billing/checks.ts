@@ -23,7 +23,8 @@ export interface Finding {
 }
 
 export interface RateFacts {
-  id: string; service_code: string; modifiers: string[]; staff_classification: string | null; telehealth: boolean; outreach: boolean;
+  /** What the rate is found by: its procedure code, or its revenue code when a facility service has no procedure code. */
+  id: string; service_code: string; revenue_code?: string | null; modifiers: string[]; staff_classification: string | null; telehealth: boolean; outreach: boolean;
   amount: number | null; charge_amount: number | null; payment_basis: string; max_units_per_day: number | null; max_units_per_month: number | null;
   effective_from: string; effective_to: string | null;
 }
@@ -99,6 +100,11 @@ export function selectCode(codes: CodeRow[], f: CodingFacts): CodeRow | null {
 }
 
 const describeChoice = (f: CodingFacts) => `${f.classification === 'clinical' ? 'Clinical' : 'Non-clinical'} staff, ${f.telehealth ? 'by phone or telehealth' : 'in person'}, ${f.outreach ? 'outreach attempt' : 'enrolled service'}.`;
+
+/** A charge is known by its procedure code, or by its four-digit revenue code when a facility service has none. */
+export const lineCode = (line: Record<string, unknown>): string | null => (line.service_code as string) || (line.revenue_code as string) || null;
+/** The two code fields from the one code a rate or person gave. */
+export const codeFields = (code: string | null): { service_code: string | null; revenue_code?: string } => (code && /^\d{4}$/.test(code) ? { service_code: null, revenue_code: code } : { service_code: code });
 
 /** Is this code and modifier combination in the agency's code library? */
 export function codeStatus(codes: CodeRow[], code: string, modifiers: string[]): 'known' | 'unknown_code' | 'unlisted_modifiers' {

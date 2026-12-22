@@ -1,34 +1,37 @@
-// The same claim drawn as each output: the CMS-1500 boxes, the 837P file, the payer-website worksheet and the DHCS invoice.
+// The same claim drawn as each output: the CMS-1500 or UB-04 fields, the 837 file, the payer-website worksheet and the DHCS invoice.
 import { CopyOutlined, DownloadOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Segmented, Skeleton, Space, Tag, Typography } from 'antd';
 import { Fragment, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { useBilling } from './data';
-import { copyText, count, LoadError, saveText, usePhone } from './shared';
+import { copyText, count, LoadError, paths, saveText, usePhone } from './shared';
 import type { Claim } from './types';
 import { DataTable } from '../../platform/DataTable';
 
 interface FormBox { box: string; label: string; value: string | null; note?: string }
 interface Line24 { line: number; '24A_from': string; '24A_to': string; '24B_place_of_service': string; '24D_procedure': string; '24D_modifiers': string[]; '24E_diagnosis_pointer': string; '24F_charges': string; '24G_units': string; '24J_rendering_npi': string }
 interface Cms1500 { form: string; carrier: { name: string; address: string | null }; boxes: FormBox[]; lines: Line24[]; pages: number }
-interface Worksheet { claimNumber: string; payer: string; notice: string; fields: Array<{ item: string; label: string; value: string | null }>; lines: Line24[]; total: string }
+interface Worksheet { claimNumber: string; payer: string; notice: string; fields: Array<{ item: string; label: string; value: string | null }>; lines: Line24[] | Ub04Line[]; total: string }
 interface Preview { text: string; valid: boolean; errors: string[]; note: string }
 type Invoice = Record<string, unknown> & { layout?: string; sent?: boolean };
 
-type View = 'cms1500' | '837p' | 'worksheet' | 'invoice' | 'correction';
+type View = 'cms1500' | 'ub04' | '837p' | 'worksheet' | 'invoice' | 'correction';
 
 /** Which outputs fit the claim: everything electronic shows the 837P; portal, paper and invoice routes show their own sheet first. */
 export function ClaimForms({ claim, route }: { claim: Claim; route: string | null }) {
   const correction = claim.frequency === '7' || claim.frequency === '8';
-  const first: View = correction && route === 'portal' ? 'correction' : route === 'portal' ? 'worksheet' : route === 'invoice' || claim.form === 'invoice' ? 'invoice' : route === 'paper' ? 'cms1500' : '837p';
+  const first: View = correction && route === 'portal' ? 'correction' : route === 'portal' ? 'worksheet' : route === 'invoice' || claim.form === 'invoice' ? 'invoice' : route === 'paper' ? (claim.form === '837i' ? 'ub04' : 'cms1500') : '837p';
+  const facility = claim.form === '837i';
   const [view, setView] = useState<View>(first);
   const phone = usePhone();
   return (
     <div className="bl-stack">
       <Segmented
         block={!phone} vertical={phone} value={view} onChange={(v) => setView(v as View)} aria-label="Form"
-        options={[...(correction ? [{ value: 'correction', label: 'Payer correction form' }] : []), { value: '837p', label: 'Electronic claim (837P)' }, { value: 'cms1500', label: 'CMS-1500' }, { value: 'worksheet', label: 'Portal worksheet' }, { value: 'invoice', label: 'DHCS invoice' }]}
+        options={[...(correction ? [{ value: 'correction', label: 'Payer correction form' }] : []), { value: '837p', label: `Electronic claim (${facility ? '837I' : '837P'})` }, facility ? { value: 'ub04', label: 'UB-04' } : { value: 'cms1500', label: 'CMS-1500' }, { value: 'worksheet', label: 'Portal worksheet' }, { value: 'invoice', label: 'DHCS invoice' }]}
       />
       {view === 'cms1500' && <Cms1500View claim={claim} />}
+      {view === 'ub04' && <Ub04View claim={claim} />}
       {view === '837p' && <EdiView claim={claim} />}
       {view === 'worksheet' && <WorksheetView claim={claim} />}
       {view === 'invoice' && <InvoiceView claim={claim} />}
@@ -78,19 +81,62 @@ function Cms1500View({ claim }: { claim: Claim }) {
   );
 }
 
+interface Ub04Line { line: number; '42_revenue_code': string; '43_description': string; '44_hcpcs': string; '45_service_date': string; '46_units': string; '47_total_charges': string; '48_non_covered': string }
+interface Ub04 { form: string; boxes: FormBox[]; lines: Ub04Line[]; pages: number }
+const ub04Columns = [
+  { title: '42 Revenue code', key: '42', render: (_: unknown, l: Ub04Line) => <span className="bl-code">{l['42_revenue_code'] || '—'}</span> },
+  { title: '43 Description', key: '43', render: (_: unknown, l: Ub04Line) => l['43_description'] || '—' },
+  { title: '44 HCPCS or rate', key: '44', render: (_: unknown, l: Ub04Line) => <span className="bl-code">{l['44_hcpcs'] || '—'}</span> },
+  { title: '45 Service date', key: '45', render: (_: unknown, l: Ub04Line) => l['45_service_date'] },
+  { title: '46 Units', key: '46', align: 'right' as const, render: (_: unknown, l: Ub04Line) => l['46_units'] },
+  { title: '47 Total charges', key: '47', align: 'right' as const, render: (_: unknown, l: Ub04Line) => `$${l['47_total_charges']}` },
+  { title: '48 Non-covered', key: '48', align: 'right' as const, render: (_: unknown, l: Ub04Line) => (l['48_non_covered'] ? `$${l['48_non_covered']}` : '—') },
+];
+
+function Ub04View({ claim }: { claim: Claim }) {
+  const query = useBilling<Ub04>(['claim-ub04', claim.id, claim.updated_at], `/claims/${claim.id}/ub04`);
+  const navigate = useNavigate();
+  const [showEmpty, setShowEmpty] = useState(false);
+  if (query.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
+  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load UB-04" />;
+  const form = query.data;
+  return (
+    <div className="bl-stack">
+      <div className="bl-row-spread">
+        <Typography.Text strong>{form.form}{form.pages > 1 ? ` · ${form.pages} pages` : ''}</Typography.Text>
+        <Space wrap>
+          <Button size="small" onClick={() => setShowEmpty(!showEmpty)}>{showEmpty ? 'Hide empty fields' : 'Show all fields'}</Button>
+          <Button size="small" icon={<PrinterOutlined />} onClick={() => void navigate(`${paths.claims}/print?ids=${claim.id}`)}>Print</Button>
+        </Space>
+      </div>
+      <DataTable opens={null}
+        className="bl-table" size="small" rowKey="box" pagination={false} dataSource={showEmpty ? form.boxes : form.boxes.filter((b) => b.value !== null)}
+        columns={[
+          { title: 'Field', dataIndex: 'box', width: 80 },
+          { title: 'Item', dataIndex: 'label' },
+          { title: 'Value', key: 'value', render: (_, b) => (b.value ? <span className="bl-mono">{b.value}</span> : <span className="ss-empty">Blank</span>) },
+        ]}
+      />
+      <Typography.Text strong>Service lines</Typography.Text>
+      <DataTable opens={null} className="bl-table" size="small" rowKey="line" pagination={false} dataSource={form.lines} columns={ub04Columns} scroll={{ x: 'max-content' }} />
+    </div>
+  );
+}
+
 function EdiView({ claim }: { claim: Claim }) {
   const query = useBilling<Preview>(['claim-837', claim.id, claim.updated_at], `/claims/${claim.id}/837`);
   const { message } = App.useApp();
   if (query.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
-  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load 837P" />;
+  if (query.error || !query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load the electronic claim" />;
   const p = query.data;
+  const kind = claim.form === '837i' ? '837I' : '837P';
   const segments = p.text.split(/~\s*/).filter(Boolean);
   return (
     <div className="bl-stack">
-      {p.valid ? <Alert type="success" showIcon title="Passed 837P validation (005010X222A1)" description={p.note} /> : <Alert type="error" showIcon title="Failed 837P validation" description={<ul className="bl-plain-list">{p.errors.map((e) => <li key={e}>{e}</li>)}</ul>} />}
+      {p.valid ? <Alert type="success" showIcon title={`Passed ${kind} validation (${kind === '837I' ? '005010X223A2' : '005010X222A1'})`} description={p.note} /> : <Alert type="error" showIcon title={`Failed ${kind} validation`} description={<ul className="bl-plain-list">{p.errors.map((e) => <li key={e}>{e}</li>)}</ul>} />}
       <Space wrap>
         <Button size="small" icon={<CopyOutlined />} onClick={() => void copyText(p.text).then((ok) => (ok ? message.success('Copied') : message.error('Could not copy')))}>Copy</Button>
-        <Button size="small" icon={<DownloadOutlined />} onClick={() => saveText(`${claim.number}-preview-837P.edi`, p.text)}>Download preview</Button>
+        <Button size="small" icon={<DownloadOutlined />} onClick={() => saveText(`${claim.number}-preview-${kind}.edi`, p.text)}>Download preview</Button>
       </Space>
       <ol className="bl-segments" aria-label="Segments of the electronic claim">
         {segments.map((s, i) => { const id = s.split('*')[0]; return <li key={`${i}-${id}`}><Tag className="bl-code">{id}</Tag><span className="bl-mono">{s}~</span></li>; })}
@@ -119,7 +165,7 @@ function WorksheetView({ claim }: { claim: Claim }) {
           { title: '', key: 'copy', width: 120, render: (_, f) => <Button size="small" icon={<CopyOutlined />} type={copied.includes(f.item) ? 'default' : 'primary'} ghost={!copied.includes(f.item)} onClick={() => void copy(f.item, f.value)}>{copied.includes(f.item) ? 'Copied' : 'Copy'}</Button> },
         ]}
       />
-      <DataTable opens={null} className="bl-table" size="small" rowKey="line" pagination={false} dataSource={w.lines} columns={lineColumns} scroll={{ x: 'max-content' }} />
+      <DataTable opens={null} className="bl-table" size="small" rowKey="line" pagination={false} dataSource={w.lines as Line24[]} columns={(claim.form === '837i' ? ub04Columns : lineColumns) as typeof lineColumns} scroll={{ x: 'max-content' }} />
       <Typography.Text strong>Total charge: ${w.total}</Typography.Text>
     </div>
   );

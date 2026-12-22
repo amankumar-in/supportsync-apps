@@ -12,16 +12,17 @@ import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { DateInput } from '../../platform/FieldInput';
 import { CorrectChargeModal, diagnosesOf } from './chargeShared';
 import { ClaimForms } from './ClaimForms';
+import { FacilityTab } from './FacilityTab';
 import { ApproveModal, ClaimTags, DeliveryLevels } from './claimShared';
-import { billingPost, fetchText, useBillingRefresh, useClaim, useClaimFiling } from './data';
+import { billingPatch, billingPost, fetchText, useBillingRefresh, useClaim, useClaimFiling } from './data';
 import { AdjustmentLine, BillingPage, codeText, count, DeadlineTag, errorText, label, Loaded, LoadError, Money, NoAccess, NotConfirmedTag, paths, PickTag, ReasonModal, saveText, shortHash, usePhone, type ReasonRequest } from './shared';
 import type { RecordRow } from '../../lib/types';
 import type { Charge, Claim, ClaimDetail, LedgerEntry, RemitLine, Submission, WorkItem } from './types';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
 import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
-type Tab = 'lines' | 'checks' | 'forms' | 'submissions' | 'status' | 'payments' | 'follow-up' | 'related' | 'history';
-const TABS: Tab[] = ['lines', 'checks', 'forms', 'submissions', 'status', 'payments', 'follow-up', 'related', 'history'];
+type Tab = 'lines' | 'facility' | 'checks' | 'forms' | 'submissions' | 'status' | 'payments' | 'follow-up' | 'related' | 'history';
+const TABS: Tab[] = ['lines', 'facility', 'checks', 'forms', 'submissions', 'status', 'payments', 'follow-up', 'related', 'history'];
 const SENT = ['submitted', 'accepted', 'adjudicated', 'closed'];
 const RELATION: Record<string, string> = { original: 'Original claim', replacement: 'Replacement claim', void: 'Void claim', earlier_payer: 'Primary claim', later_payer: 'Secondary claim' };
 
@@ -38,14 +39,14 @@ export function ClaimPage() {
 }
 
 function ClaimView({ detail }: { detail: ClaimDetail }) {
-  const { claim, lines, submissions, ledger, workItems, remittanceLines, related, difference } = detail;
+  const { claim, lines, facility, submissions, ledger, workItems, remittanceLines, related, difference } = detail;
   const { can } = useMeta();
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
   const phone = usePhone();
   const refresh = useBillingRefresh();
   const [params, setParams] = useSearchParams();
-  const tab: Tab = TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'lines';
+  const tab: Tab = TABS.includes(params.get('tab') as Tab) && (facility || params.get('tab') !== 'facility') ? (params.get('tab') as Tab) : 'lines';
   const setTab = (next: Tab) => setParams((p) => { const n = new URLSearchParams(p); if (next === 'lines') n.delete('tab'); else n.set('tab', next); return n; }, { replace: true });
   const payer = useRecord('payer', claim.payer_id);
   // A correction (7 or 8) goes electronically only to a payer confirmed to accept electronic corrections (BILL-125).
@@ -145,7 +146,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   if (['adjudicated'].includes(claim.status) && Number(claim.balance ?? 0) > 0 && can('billing.post')) primary.push(<Button key="wo" icon={<DollarOutlined />} onClick={() => setWriteOff({ claimId: claim.id, label: `claim ${claim.number}`, balance: claim.balance })}>Write off balance</Button>);
   if (['submitted', 'accepted', 'adjudicated', 'rejected'].includes(claim.status) && claim.frequency !== '8') primary.push(<Button key="inquire" icon={<FileSearchOutlined />} loading={busy === 'inquire'} onClick={() => void run('inquire', async () => { await billingPost('/status-inquiry', { claimIds: [claim.id] }); setTab('status'); }, 'Claim status received')}>Check claim status</Button>);
   if (['submitted', 'accepted'].includes(claim.status)) more.push({ key: 'status', icon: <FileSearchOutlined />, label: 'Log status check', onClick: () => setStatusCheck(true) });
-  more.push({ key: 'print', icon: <PrinterOutlined />, label: 'Print CMS-1500', onClick: () => navigate(`${paths.claims}/print?ids=${claim.id}`) });
+  more.push({ key: 'print', icon: <PrinterOutlined />, label: facility ? 'Print UB-04' : 'Print CMS-1500', onClick: () => navigate(`${paths.claims}/print?ids=${claim.id}`) });
   more.push({ key: 'record', icon: <ExclamationCircleOutlined />, label: 'Open full record', onClick: () => navigate(paths.record('claim', claim.id)) });
 
   // A replacement's charges keep what the payer paid on the claim it replaced; that money is on the earlier claim's ledger.
@@ -214,7 +215,8 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
       <Tabs
         activeKey={tab} onChange={(k) => setTab(k as Tab)}
         items={[
-          { key: 'lines', label: `Lines (${lines.length})`, children: <LinesTab claim={claim} lines={lines} remits={remittanceLines} canEdit={draft && can('service_line.edit')} onCorrect={setCorrecting} onRemove={draft && can('claim.edit') && lines.length > 1 ? removeLine : undefined} onSplit={draft && can('claim.edit') && !isVoid && claim.frequency !== '7' && !claim.primary_claim_id ? split : undefined} onCombine={draft && can('claim.edit') && !isVoid && claim.frequency !== '7' && !claim.primary_claim_id ? combine : undefined} /> },
+          { key: 'lines', label: `Lines (${lines.length})`, children: <LinesTab claim={claim} revenue={facility ? new Map(detail.document.lines.map((l) => [l.serviceLineId, l.revenueCode ?? null])) : null} lines={lines} remits={remittanceLines} canEdit={draft && can('service_line.edit')} onCorrect={setCorrecting} onRemove={draft && can('claim.edit') && lines.length > 1 ? removeLine : undefined} onSplit={draft && can('claim.edit') && !isVoid && claim.frequency !== '7' && !claim.primary_claim_id ? split : undefined} onCombine={draft && can('claim.edit') && !isVoid && claim.frequency !== '7' && !claim.primary_claim_id ? combine : undefined} /> },
+          ...(facility ? [{ key: 'facility', label: 'Institutional details', children: <FacilityTab claim={claim} form={facility} document={detail.document} canEdit={draft && can('claim.edit') && !isVoid} /> }] : []),
           { key: 'checks', label: 'Scrub', children: <ChecksTab claim={claim} onScrub={draft ? () => void scrub() : undefined} busy={busy === 'scrub'} /> },
           { key: 'forms', label: 'Claim form', children: <ClaimForms claim={claim} route={route} /> },
           { key: 'submissions', label: `Submissions (${submissions.length})`, children: <SubmissionsTab submissions={submissions} canDownload={can('billing.submit')} /> },
@@ -268,7 +270,7 @@ function ClaimTagEditor({ claim }: { claim: Claim }) {
 }
 
 // ----- Tabs -----
-function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove, onSplit, onCombine }: { claim: Claim; lines: Charge[]; remits: RemitLine[]; canEdit: boolean; onCorrect: (c: Charge) => void; onRemove?: (c: Charge) => void; onSplit?: (input: { lineIds?: string[]; by?: 'date' | 'staff' }) => void; onCombine?: (lineIds?: string[]) => void }) {
+function LinesTab({ claim, revenue, lines: raw, remits, canEdit, onCorrect, onRemove, onSplit, onCombine }: { claim: Claim; revenue: Map<string, string | null> | null; lines: Charge[]; remits: RemitLine[]; canEdit: boolean; onCorrect: (c: Charge) => void; onRemove?: (c: Charge) => void; onSplit?: (input: { lineIds?: string[]; by?: 'date' | 'staff' }) => void; onCombine?: (lineIds?: string[]) => void }) {
   const opens: RowOpens<Charge> = { to: (l) => `${paths.charges}?charge=${l.id}` };
   const rowOpens = useRowOpens<Charge>();
   const card = (r: Charge, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
@@ -295,7 +297,7 @@ function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove, onS
         {lines.map((l, i) => (
           <div key={l.id} {...card(l, 'bl-card-item')}>
             <div className="bl-card-item-head"><span><strong>{i + 1}.</strong> <span className="bl-code">{codeText(l)}</span></span><Money value={l.charge} strong /></div>
-            <span>{formatDate(l.service_date)} · {count(Number(l.units ?? 0), 'unit')} · Dx pointer {pointer(l) || '—'}</span>
+            <span>{formatDate(l.service_date)} · {count(Number(l.units ?? 0), 'unit')} · {revenue ? `Revenue code ${revenue.get(l.id) ?? 'none'}` : `Dx pointer ${pointer(l) || '—'}`}</span>
             <span className="bl-row"><PickTag list="line_status" value={l.status} />{l.result && <Tag variant="filled">{l.result}</Tag>}<span className="bl-hint">Balance <Money value={l.balance} /></span></span>
             <span className="bl-row"><Link to={`${paths.charges}?charge=${l.id}`} className="ss-row-link">Open charge</Link>{canEdit && <Button size="small" onClick={() => onCorrect(l)}>Correct</Button>}{onRemove && <Button size="small" onClick={() => onRemove(l)}>Remove</Button>}</span>
           </div>
@@ -314,10 +316,13 @@ function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove, onS
         { title: '#', key: 'n', render: (_, __, i) => i + 1, width: 40 },
         { title: 'Charge', key: 'charge', render: (_, l) => <span className="bl-stack-tight"><Link to={`${paths.charges}?charge=${l.id}`} className="ss-row-link">{l.number}</Link>{l.note_id ? <Link to={paths.record('note', l.note_id)} className="bl-hint">Signed note</Link> : <span className="bl-hint">Manual entry</span>}</span> },
         { title: 'Date of service', key: 'date', render: (_, l) => <span className="bl-nowrap">{formatDate(l.service_date)}</span> },
-        { title: 'Code and modifiers', key: 'code', render: (_, l) => <span className="bl-code bl-nowrap">{codeText(l)}</span> },
+        ...(revenue ? [{ title: 'Revenue code', key: 'rev', render: (_: unknown, l: Charge) => (revenue.get(l.id) ? <span className="bl-code">{revenue.get(l.id)}</span> : <Typography.Text type="warning">None</Typography.Text>) }] : []),
+        { title: revenue ? 'Procedure code' : 'Code and modifiers', key: 'code', render: (_, l) => (revenue && !l.service_code) ? <span className="ss-empty">—</span> : <span className="bl-code bl-nowrap">{codeText(l)}</span> },
         { title: 'Units', key: 'units', align: 'right', render: (_, l) => l.units },
-        { title: 'Dx pointer', key: 'dx', render: (_, l) => pointer(l) || <Typography.Text type="warning">None</Typography.Text> },
-        { title: 'Place of service', key: 'pos', render: (_, l) => l.place_of_service ?? '—' },
+        ...(revenue ? [] : [
+          { title: 'Dx pointer', key: 'dx', render: (_: unknown, l: Charge) => pointer(l) || <Typography.Text type="warning">None</Typography.Text> },
+          { title: 'Place of service', key: 'pos', render: (_: unknown, l: Charge) => l.place_of_service ?? '—' },
+        ]),
         { title: 'Rendering provider', key: 'staff', render: (_, l) => label(l, 'rendering_user_id') },
         { title: 'Authorization', key: 'auth', render: (_, l) => (l.authorization_id ? <Link to={paths.record('authorization', l.authorization_id)}>{label(l, 'authorization_id', 'Open')}</Link> : <span className="ss-empty">—</span>) },
         { title: 'Charge', key: 'amt', align: 'right', render: (_, l) => <Money value={l.charge} /> },
@@ -329,7 +334,7 @@ function LinesTab({ claim, lines: raw, remits, canEdit, onCorrect, onRemove, onS
       ]}
       summary={() => (
         <DataTable.Summary.Row>
-          <DataTable.Summary.Cell index={0} colSpan={10 + (tools ? 1 : 0)}><strong>Total</strong></DataTable.Summary.Cell>
+          <DataTable.Summary.Cell index={0} colSpan={(revenue ? 9 : 10) + (tools ? 1 : 0)}><strong>Total</strong></DataTable.Summary.Cell>
           <DataTable.Summary.Cell index={1} align="right"><Money value={claim.total_charge} strong /></DataTable.Summary.Cell>
           <DataTable.Summary.Cell index={2} align="right"><Money value={claim.total_expected} /></DataTable.Summary.Cell>
           <DataTable.Summary.Cell index={3} align="right"><Money value={Math.round(lines.reduce((sum, l) => sum + Number(l.paid ?? 0), 0) * 100) / 100} /></DataTable.Summary.Cell>
@@ -548,7 +553,7 @@ function RecordSubmissionModal({ open, claim, route, onClose }: { open: boolean;
     <Modal open={open} title={`Record submission: ${claim.number}`} okText="Record submission" onOk={() => void submit()} okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden>
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
       <Form form={form} layout="vertical" requiredMark="optional">
-        <Form.Item name="route" label="Submission method" rules={[{ required: true }]}><Select options={[{ value: 'portal', label: 'Payer portal' }, { value: 'paper', label: 'Paper CMS-1500' }, { value: 'invoice', label: 'Invoice' }]} /></Form.Item>
+        <Form.Item name="route" label="Submission method" rules={[{ required: true }]}><Select options={[{ value: 'portal', label: 'Payer portal' }, { value: 'paper', label: claim.form === '837i' ? 'Paper UB-04' : 'Paper CMS-1500' }, { value: 'invoice', label: 'Invoice' }]} /></Form.Item>
         <Form.Item name="sentAt" label="Date submitted"><DateInput showTime /></Form.Item>
         <Form.Item name="payerClaimNumber" label="Payer claim number"><Input maxLength={50} className="bl-mono" /></Form.Item>
         <Form.Item name="confirmation" label="Confirmation number"><Input maxLength={120} /></Form.Item>
@@ -558,23 +563,30 @@ function RecordSubmissionModal({ open, claim, route, onClose }: { open: boolean;
 }
 
 function EditClaimModal({ open, claim, onClose }: { open: boolean; claim: Claim; onClose: () => void }) {
-  const [form] = Form.useForm<{ delay_reason?: string | null; notes?: string | null }>();
+  const [form] = Form.useForm<{ form?: '837p' | '837i'; delay_reason?: string | null; notes?: string | null }>();
+  const { picklist } = useMeta();
+  const chosen = Form.useWatch('form', form);
+  const canSwitch = claim.form !== 'invoice' && claim.frequency !== '7';
   const save = useSaveRecord('claim');
   const refresh = useBillingRefresh();
   const { message } = App.useApp();
-  useEffect(() => { if (open) form.setFieldsValue({ delay_reason: claim.delay_reason, notes: claim.notes }); }, [open, claim, form]);
+  useEffect(() => { if (open) form.setFieldsValue({ form: (claim.form ?? '837p') as '837p' | '837i', delay_reason: claim.delay_reason, notes: claim.notes }); }, [open, claim, form]);
   const submit = async () => {
     const v = await form.validateFields();
-    try { await save.mutateAsync({ id: claim.id, values: { delay_reason: v.delay_reason || null, notes: v.notes || null } }); message.success('Saved'); refresh(); onClose(); }
+    try {
+      await save.mutateAsync({ id: claim.id, values: { delay_reason: v.delay_reason || null, notes: v.notes || null } });
+      if (canSwitch && v.form && v.form !== claim.form) await billingPatch(`/claims/${claim.id}/facility`, { form: v.form });
+      message.success('Saved'); refresh(); onClose(); }
     catch (e) { message.error(errorText(e)); }
   };
   return (
     <Modal open={open} title={`Edit claim ${claim.number}`} okText="Save" onOk={() => void submit()} okButtonProps={{ loading: save.isPending }} onCancel={onClose} destroyOnHidden>
       <Form form={form} layout="vertical" requiredMark="optional">
+        {canSwitch && <Form.Item name="form" label="Billing type"><Select options={(picklist('claim_form')?.options ?? []).filter((o) => o.value !== 'invoice').map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
         <Form.Item name="delay_reason" label="Delay reason code">
           <Select allowClear options={[['1', 'Proof of eligibility unknown or unavailable'], ['3', 'Authorization delays'], ['4', 'Delay in certifying provider'], ['7', 'Third-party processing delay'], ['8', 'Delay in eligibility determination'], ['9', 'Original claim rejected or denied for a reason unrelated to the billing limitation rules'], ['10', 'Administration delay in the prior approval process'], ['11', 'Other'], ['15', 'Natural disaster']].map(([v, l]) => ({ value: v, label: `${v}: ${l}` }))} />
         </Form.Item>
-        <Form.Item name="notes" label="Notes (printed in box 19 of the CMS-1500)"><Input.TextArea rows={3} maxLength={2000} showCount /></Form.Item>
+        <Form.Item name="notes" label={`Notes (printed in ${chosen === '837i' ? 'form locator 80 of the UB-04' : 'box 19 of the CMS-1500'})`}><Input.TextArea rows={3} maxLength={2000} showCount /></Form.Item>
       </Form>
     </Modal>
   );

@@ -39,11 +39,36 @@ const HEADER: Array<[string, string, (d: ClaimDoc) => string | null]> = [
   ['totalCharge', 'Total charge', (d) => money(d.totalCharge)],
   ['delayReason', 'Delay reason', (d) => text(d.delayReason)],
   ['note', 'Claim note', (d) => text(d.note)],
+  ['facility.billType', 'Type of bill', (d) => text(d.facility ? `${d.facility.billType}${d.facility.billFrequency}` : null)],
+  ['facility.statement', 'Statement period', (d) => text(d.facility ? `${d.facility.statementFrom} to ${d.facility.statementTo}` : null)],
+  ['facility.admission', 'Admission', (d) => text([d.facility?.admissionDate, d.facility?.admissionHour].filter(Boolean).join(' '))],
+  ['facility.admissionType', 'Admission type', (d) => text(d.facility?.admissionType)],
+  ['facility.pointOfOrigin', 'Point of origin', (d) => text(d.facility?.pointOfOrigin)],
+  ['facility.dischargeHour', 'Discharge hour', (d) => text(d.facility?.dischargeHour)],
+  ['facility.dischargeStatus', 'Patient discharge status', (d) => text(d.facility?.dischargeStatus)],
+  ['facility.medicalRecordNumber', 'Medical record number', (d) => text(d.facility?.medicalRecordNumber)],
+  ['facility.conditionCodes', 'Condition codes', (d) => text(d.facility?.conditionCodes)],
+  ['facility.occurrences', 'Occurrence codes', (d) => text(d.facility?.occurrences.map((o) => `${o.code} ${o.date}`))],
+  ['facility.occurrenceSpans', 'Occurrence span codes', (d) => text(d.facility?.occurrenceSpans.map((o) => `${o.code} ${o.from} to ${o.to}`))],
+  ['facility.values', 'Value codes', (d) => text(d.facility?.values.map((v) => `${v.code} ${money(v.amount)}`))],
+  ['facility.accidentState', 'Accident state', (d) => text(d.facility?.accidentState)],
+  ['facility.admittingDiagnosis', 'Admitting diagnosis', (d) => text(d.facility?.admittingDiagnosis)],
+  ['facility.visitReasons', 'Reason for visit', (d) => text(d.facility?.visitReasons)],
+  ['facility.externalCauses', 'External causes', (d) => text(d.facility?.externalCauses)],
+  ['facility.presentOnAdmission', 'Present on admission', (d) => text(Object.entries(d.facility?.presentOnAdmission ?? {}).sort().map(([c, v]) => `${c} ${v}`))],
+  ['facility.drg', 'DRG', (d) => text(d.facility?.drg)],
+  ['facility.procedures', 'Procedures', (d) => text([d.facility?.principalProcedure, ...(d.facility?.otherProcedures ?? [])].filter(Boolean).map((p) => `${p!.code} ${p!.date}`))],
+  ['facility.attending', 'Attending provider', (d) => person(d.facility?.attending)],
+  ['facility.operating', 'Operating provider', (d) => person(d.facility?.operating)],
+  ['facility.otherOperating', 'Other operating provider', (d) => person(d.facility?.otherOperating)],
+  ['facility.referring', 'Referring provider', (d) => person(d.facility?.referring)],
 ];
 
 const LINE: Array<[string, string, (l: ClaimLineDoc) => string | null]> = [
   ['serviceDate', 'Date of service', (l) => text(l.serviceDate)],
   ['code', 'Code', (l) => text(l.code)],
+  ['revenueCode', 'Revenue code', (l) => text(l.revenueCode)],
+  ['nonCovered', 'Non-covered charge', (l) => money(l.nonCovered)],
   ['modifiers', 'Modifiers', (l) => text(l.modifiers)],
   ['units', 'Units', (l) => text(l.units)],
   ['charge', 'Charge', (l) => money(l.charge)],
@@ -54,7 +79,7 @@ const LINE: Array<[string, string, (l: ClaimLineDoc) => string | null]> = [
 ];
 
 const lineKey = (l: ClaimLineDoc) => l.serviceLineId ?? l.controlNumber;
-const describe = (l: ClaimLineDoc) => `${l.serviceDate} ${l.code}${l.modifiers.length ? ` ${l.modifiers.join(' ')}` : ''} × ${l.units}, ${money(l.charge)}`;
+const describe = (l: ClaimLineDoc) => `${l.serviceDate} ${l.code || l.revenueCode || ''}${l.modifiers.length ? ` ${l.modifiers.join(' ')}` : ''} × ${l.units}, ${money(l.charge)}`;
 
 export function diffClaimDocs(before: ClaimDoc, after: ClaimDoc): ClaimDifference[] {
   const out: ClaimDifference[] = [];

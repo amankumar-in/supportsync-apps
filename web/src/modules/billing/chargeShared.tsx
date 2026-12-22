@@ -198,7 +198,7 @@ function ChargeFacts({ charge }: { charge: Charge }) {
         <Descriptions.Item label="Date of service">{formatDate(charge.service_date)}</Descriptions.Item>
         <Descriptions.Item label="Procedure code and modifiers"><span className="bl-code">{codeText(charge) || '—'}</span></Descriptions.Item>
         <Descriptions.Item label="Units">{charge.units}{charge.unit_rule_used ? <span className="bl-hint"> ({charge.unit_rule_used})</span> : null}</Descriptions.Item>
-        <Descriptions.Item label="Duration (minutes)">{charge.minutes ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="Minutes">{charge.minutes ?? '—'}</Descriptions.Item>
         <Descriptions.Item label="Diagnoses">{dx.length ? dx.map((d, i) => <Tag key={d} className="bl-code">{String.fromCharCode(65 + i)}. {d}</Tag>) : <Typography.Text type="warning">None</Typography.Text>}</Descriptions.Item>
         <Descriptions.Item label="Place of service"><PickTag list="place_of_service" value={charge.place_of_service} /></Descriptions.Item>
         <Descriptions.Item label="Service type">{[charge.telehealth ? 'Telehealth' : 'In person', charge.is_outreach ? 'Outreach attempt' : null, charge.encounter_only ? 'Reported only (case rate)' : null].filter(Boolean).join(' · ')}</Descriptions.Item>
@@ -252,9 +252,12 @@ const NON_BILLABLE = ['Mass communication (not outreach)', 'Entered in error', '
 
 // ----- Correct a charge -----
 interface CorrectValues {
-  service_date: string; service_code: string; modifier_1?: string | null; modifier_2?: string | null; modifier_3?: string | null; modifier_4?: string | null; units: number; minutes?: number | null; charge?: number | null;
+  service_date: string; service_code?: string | null; revenue_code?: string | null; non_covered?: number | null; modifier_1?: string | null; modifier_2?: string | null; modifier_3?: string | null; modifier_4?: string | null; units: number; minutes?: number | null; charge?: number | null;
   place_of_service?: string | null; diagnosis_1?: string | null; diagnosis_2?: string | null; diagnosis_3?: string | null; diagnosis_4?: string | null; supervising_user_id?: string | null; authorization_id?: string | null; reason: string;
 }
+/** A procedure code, unless the charge has a revenue code alone (institutional billing). */
+const codeRule = (revenue: () => unknown) => ({ validator: async (_: unknown, v?: string | null) => { if (v ? !/^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/.test(v) : !revenue()) throw new Error('Enter a 5-character code.'); } });
+const revenueRule = { pattern: /^\d{4}$/, message: 'Enter 4 digits.' };
 const MOD = /^[A-Za-z0-9]{2}$/;
 const DX = /^[A-TV-Za-tv-z][0-9][0-9A-Za-z](\.?[0-9A-Za-z]{1,4})?$/;
 
@@ -268,7 +271,7 @@ export function CorrectChargeModal({ charge, onClose }: { charge: Charge | null;
   useEffect(() => {
     if (!charge) return;
     form.setFieldsValue({
-      service_date: charge.service_date?.slice(0, 10), service_code: charge.service_code, modifier_1: charge.modifier_1, modifier_2: charge.modifier_2, modifier_3: charge.modifier_3, modifier_4: charge.modifier_4,
+      service_date: charge.service_date?.slice(0, 10), service_code: charge.service_code, revenue_code: charge.revenue_code ?? null, non_covered: charge.non_covered ?? null, modifier_1: charge.modifier_1, modifier_2: charge.modifier_2, modifier_3: charge.modifier_3, modifier_4: charge.modifier_4,
       units: Number(charge.units ?? 0), minutes: charge.minutes, charge: charge.charge, place_of_service: charge.place_of_service, diagnosis_1: charge.diagnosis_1, diagnosis_2: charge.diagnosis_2, diagnosis_3: charge.diagnosis_3, diagnosis_4: charge.diagnosis_4,
       authorization_id: charge.authorization_id, supervising_user_id: charge.supervising_user_id ?? null, reason: '',
     });
@@ -300,9 +303,9 @@ export function CorrectChargeModal({ charge, onClose }: { charge: Charge | null;
       <Form form={form} layout="vertical" requiredMark="optional">
         <Row gutter={12}>
           <Col xs={24} sm={8}><Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput /></Form.Item></Col>
-          <Col xs={24} sm={8}><Form.Item name="service_code" label="Procedure code" rules={[{ required: true, pattern: /^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, message: 'Enter a 5-character code.' }]}><Input maxLength={5} className="bl-mono" /></Form.Item></Col>
+          <Col xs={24} sm={8}><Form.Item name="service_code" label="Procedure code" dependencies={['revenue_code']} rules={[codeRule(() => form.getFieldValue('revenue_code'))]}><Input maxLength={5} className="bl-mono" /></Form.Item></Col>
           <Col xs={12} sm={4}><Form.Item name="units" label="Units" rules={[{ required: true, message: 'Units is required.' }]}><InputNumber min={0} max={999} className="ss-full" /></Form.Item></Col>
-          <Col xs={12} sm={4}><Form.Item name="minutes" label="Duration (minutes)"><InputNumber min={0} max={1440} className="ss-full" /></Form.Item></Col>
+          <Col xs={12} sm={4}><Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={1440} className="ss-full" /></Form.Item></Col>
         </Row>
         <Row gutter={12}>
           {(['modifier_1', 'modifier_2', 'modifier_3', 'modifier_4'] as const).map((key, i) => <Col xs={6} key={key}><Form.Item name={key} label={`Modifier ${i + 1}`} rules={[modRule]}><Input maxLength={2} className="bl-mono" /></Form.Item></Col>)}
@@ -314,7 +317,9 @@ export function CorrectChargeModal({ charge, onClose }: { charge: Charge | null;
           <Col xs={24} sm={8}><Form.Item name="place_of_service" label="Place of service"><PicklistInput picklist="place_of_service" /></Form.Item></Col>
           <Col xs={24} sm={8}><Form.Item name="supervising_user_id" label="Supervising provider"><UserInput /></Form.Item></Col>
           <Col xs={24} sm={8}><Form.Item name="charge" label="Charge amount"><InputNumber min={0} step={0.01} prefix="$" className="ss-full" /></Form.Item></Col>
-          <Col xs={24} sm={8}><Form.Item name="authorization_id" label="Authorization"><LookupInput object="authorization" initialLabel={charge ? label(charge, 'authorization_id', undefined) : undefined} filters={charge ? [{ field: 'member_id', op: 'eq', value: charge.member_id }] : undefined} placeholder="Search authorizations" /></Form.Item></Col>
+          <Col xs={12} sm={6}><Form.Item name="revenue_code" label="Revenue code" rules={[revenueRule]}><Input maxLength={4} className="bl-mono" /></Form.Item></Col>
+          <Col xs={12} sm={6}><Form.Item name="non_covered" label="Non-covered"><InputNumber min={0} step={0.01} prefix="$" className="ss-full" /></Form.Item></Col>
+          <Col xs={24} sm={12}><Form.Item name="authorization_id" label="Authorization"><LookupInput object="authorization" initialLabel={charge ? label(charge, 'authorization_id', undefined) : undefined} filters={charge ? [{ field: 'member_id', op: 'eq', value: charge.member_id }] : undefined} placeholder="Search authorizations" /></Form.Item></Col>
         </Row>
         <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 3, message: 'Reason is required.' }]}><Input.TextArea rows={2} maxLength={500} showCount /></Form.Item>
       </Form>
@@ -324,7 +329,7 @@ export function CorrectChargeModal({ charge, onClose }: { charge: Charge | null;
 
 // ----- Enter a charge by hand -----
 interface NewValues {
-  member_id: string; service_date: string; service_code: string; modifiers: string[]; units?: number | null; minutes?: number | null; start_time?: string | null; end_time?: string | null;
+  member_id: string; service_date: string; service_code?: string | null; revenue_code?: string | null; modifiers: string[]; units?: number | null; minutes?: number | null; start_time?: string | null; end_time?: string | null;
   payer_id?: string | null; program_id?: string | null; episode_id?: string | null; place_of_service?: string | null; diagnoses: string[]; rendering_user_id?: string | null; charge?: number | null;
   telehealth?: boolean; is_outreach?: boolean; another?: boolean;
 }
@@ -384,7 +389,7 @@ export function NewChargeDrawer({ open, onClose, memberId, onCreated }: { open: 
     setBusy(true); setError(null);
     try {
       const body = {
-        member_id: values.member_id, service_date: values.service_date, service_code: values.service_code.toUpperCase(), modifiers: (values.modifiers ?? []).map((m) => m.toUpperCase()).filter(Boolean).slice(0, 4),
+        member_id: values.member_id, service_date: values.service_date, service_code: values.service_code?.toUpperCase() || null, revenue_code: values.revenue_code || null, modifiers: (values.modifiers ?? []).map((m) => m.toUpperCase()).filter(Boolean).slice(0, 4),
         ...(values.units !== null && values.units !== undefined ? { units: values.units } : {}), minutes: values.minutes ?? null, payer_id: values.payer_id ?? null, program_id: values.program_id ?? null, episode_id: values.episode_id ?? null,
         place_of_service: values.place_of_service ?? null, diagnoses: (values.diagnoses ?? []).map((d) => d.toUpperCase()).slice(0, 4), rendering_user_id: values.rendering_user_id ?? null,
         ...(values.charge !== null && values.charge !== undefined ? { charge: values.charge } : {}), telehealth: Boolean(values.telehealth), is_outreach: Boolean(values.is_outreach), start_time: values.start_time ?? null, end_time: values.end_time ?? null,
@@ -393,7 +398,7 @@ export function NewChargeDrawer({ open, onClose, memberId, onCreated }: { open: 
       message.success(`Charge ${charge.number} saved · ${charge.status === 'held' ? 'On hold' : 'Ready to bill'}`);
       refresh();
       onCreated?.(charge);
-      if (values.another) form.setFieldsValue({ service_code: undefined as unknown as string, modifiers: [], units: null, minutes: null, charge: null, start_time: null, end_time: null } as Partial<NewValues>);
+      if (values.another) form.setFieldsValue({ service_code: undefined, revenue_code: undefined, modifiers: [], units: null, minutes: null, charge: null, start_time: null, end_time: null } as Partial<NewValues>);
       else onClose();
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
@@ -414,17 +419,17 @@ export function NewChargeDrawer({ open, onClose, memberId, onCreated }: { open: 
           <Col xs={24} sm={16}><Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" placeholder="Member name or ID" /></Form.Item></Col>
           <Col xs={24} sm={8}><Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput /></Form.Item></Col>
         </Row>
-        <Form.Item label="Procedure code and modifiers" required>
+        <Form.Item label="Procedure code and modifiers">
           <Select
             showSearch={{ filterOption: false, onSearch: setCodeSearch }} placeholder="Code or description" aria-label="Procedure code" options={codeOptions} notFoundContent="No matching codes. Add codes in Billing setup, under Service codes."
             onChange={(value: string) => { const [code, mods] = value.split('|'); form.setFieldsValue({ service_code: code, modifiers: (mods ?? '').split(/\s+/).filter(Boolean) }); }}
           />
         </Form.Item>
         <Row gutter={12}>
-          <Col xs={12} sm={6}><Form.Item name="service_code" label="Code" rules={[{ required: true, pattern: /^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, message: 'Enter a 5-character code.' }]}><Input maxLength={5} className="bl-mono" /></Form.Item></Col>
+          <Col xs={12} sm={6}><Form.Item name="service_code" label="Code" dependencies={['revenue_code']} rules={[codeRule(() => form.getFieldValue('revenue_code'))]}><Input maxLength={5} className="bl-mono" /></Form.Item></Col>
           <Col xs={12} sm={10}><Form.Item name="modifiers" label="Modifiers" rules={[{ validator: async (_, v: string[] = []) => { if (v.length > 4) throw new Error('Enter up to 4 modifiers.'); if (v.some((m) => !MOD.test(m))) throw new Error('Enter 2 letters or numbers per modifier.'); } }]}><Select mode="tags" tokenSeparators={[' ', ',']} open={false} className="bl-mono" placeholder="U1 GQ" /></Form.Item></Col>
           <Col xs={12} sm={4}><Form.Item name="units" label="Units"><InputNumber min={0} max={999} className="ss-full" /></Form.Item></Col>
-          <Col xs={12} sm={4}><Form.Item name="minutes" label="Duration (minutes)"><InputNumber min={0} max={1440} className="ss-full" /></Form.Item></Col>
+          <Col xs={12} sm={4}><Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={1440} className="ss-full" /></Form.Item></Col>
         </Row>
         <Row gutter={12}>
           <Col xs={12} sm={6}><Form.Item name="start_time" label="Start time"><TimeInput /></Form.Item></Col>
@@ -438,7 +443,8 @@ export function NewChargeDrawer({ open, onClose, memberId, onCreated }: { open: 
           <Col xs={24} sm={12}><Form.Item name="payer_id" label="Payer"><LookupInput object="payer" /></Form.Item></Col>
           <Col xs={24} sm={12}><Form.Item name="program_id" label="Program"><LookupInput object="program" /></Form.Item></Col>
           <Col xs={24} sm={12}><Form.Item name="episode_id" label="Episode"><LookupInput object="episode" filters={memberValue ? [{ field: 'member_id', op: 'eq', value: memberValue }] : undefined} placeholder="Search episodes" /></Form.Item></Col>
-          <Col xs={24} sm={12}><Form.Item name="charge" label="Charge amount"><InputNumber min={0} step={0.01} prefix="$" className="ss-full" /></Form.Item></Col>
+          <Col xs={12} sm={12}><Form.Item name="revenue_code" label="Revenue code" rules={[revenueRule]}><Input maxLength={4} className="bl-mono" /></Form.Item></Col>
+          <Col xs={12} sm={12}><Form.Item name="charge" label="Charge amount"><InputNumber min={0} step={0.01} prefix="$" className="ss-full" /></Form.Item></Col>
         </Row>
         <Space wrap>
           <Form.Item name="telehealth" valuePropName="checked" noStyle><Checkbox>Telehealth</Checkbox></Form.Item>

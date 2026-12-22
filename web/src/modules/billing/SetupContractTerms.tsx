@@ -10,12 +10,13 @@ import type { FieldDef } from '../../lib/types';
 import { DateInput, FieldInput } from '../../platform/FieldInput';
 import { billingPost, useBillingRefresh } from './data';
 import { errorText, NotConfirmedTag } from './shared';
+import { FacilityDefaults } from './facilityShared';
 import { filingSentence, patchRecord, pendingOf, type Contract, type Tier, type UnitPreview } from './setupData';
 
 const KEYS = ['name', 'payer_id', 'program_id', 'billing_provider_id', 'billing_owner_id', 'billing_backup_id', 'contract_reference', 'effective_from', 'effective_to', 'status', 'claim_form', 'unit_rule', 'filing_rule', 'filing_months', 'timely_filing_days', 'reduction_tiers',
-  'correction_days', 'dispute_days', 'expected_payment_days', 'claim_grouping', 'max_lines_per_claim', 'auth_required', 'auth_exempt_outreach', 'claim_filing_indicator', 'default_diagnosis', 'terms_confirmed', 'confirmation_reference', 'notes'] as const;
+  'correction_days', 'dispute_days', 'expected_payment_days', 'claim_grouping', 'max_lines_per_claim', 'facility_defaults', 'auth_required', 'auth_exempt_outreach', 'claim_filing_indicator', 'default_diagnosis', 'terms_confirmed', 'confirmation_reference', 'notes'] as const;
 // Terms that decide what is billed or paid: a change to these goes for a second person's approval with its source (the server keeps the same list).
-const CONTROLLED: readonly string[] = ['unit_rule', 'filing_rule', 'filing_months', 'timely_filing_days', 'reduction_tiers', 'terms_confirmed', 'auth_required', 'auth_exempt_outreach', 'claim_grouping', 'max_lines_per_claim', 'claim_form', 'default_diagnosis', 'effective_from', 'effective_to', 'billing_provider_id', 'claim_filing_indicator', 'correction_days', 'dispute_days'];
+const CONTROLLED: readonly string[] = ['unit_rule', 'filing_rule', 'filing_months', 'timely_filing_days', 'reduction_tiers', 'terms_confirmed', 'auth_required', 'auth_exempt_outreach', 'claim_grouping', 'max_lines_per_claim', 'claim_form', 'facility_defaults', 'default_diagnosis', 'effective_from', 'effective_to', 'billing_provider_id', 'claim_filing_indicator', 'correction_days', 'dispute_days'];
 const SAMPLES = [5, 8, 15, 16, 23, 38, 60];
 
 /** How a few sample contacts would be counted under the chosen rule, before it is saved. */
@@ -71,6 +72,7 @@ export function SetupContractTerms({ contract, canEdit }: { contract: Contract; 
   const tiers = Form.useWatch('reduction_tiers', form) as Tier[] | undefined;
   const confirmed = Boolean(Form.useWatch('terms_confirmed', form));
   const authRequired = Boolean(Form.useWatch('auth_required', form));
+  const claimForm = Form.useWatch('claim_form', form) as string | undefined;
   const byMonths = filingRule === 'months_after_service_month';
   const unit = byMonths ? 'month' : 'day';
 
@@ -179,11 +181,17 @@ export function SetupContractTerms({ contract, canEdit }: { contract: Contract; 
 
       <Card size="small" title={<span className="bl-row">Claim building {unsure}</span>}>
         <div className="bl-set-form-grid">
-          {item('claim_grouping')}{item('max_lines_per_claim', { help: 'Empty uses the agency limit (maximum 50).' })}{item('auth_required')}
+          {item('claim_grouping')}{item('max_lines_per_claim', { help: 'Empty uses the agency limit.' })}{item('auth_required')}
           {authRequired && item('auth_exempt_outreach')}
           {item('claim_filing_indicator')}{item('default_diagnosis')}
         </div>
       </Card>
+
+      {claimForm === '837i' && (
+        <Card size="small" title={<span className="bl-row">Institutional claim defaults {unsure}</span>}>
+          <Form.Item name="facility_defaults" noStyle><FacilityDefaults disabled={!canEdit} /></Form.Item>
+        </Card>
+      )}
 
       <Card size="small" title="Confirmation">
         <div className="bl-set-form-grid">

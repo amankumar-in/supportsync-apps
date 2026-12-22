@@ -459,3 +459,12 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-money-filter.ant-input-number { width: 150px; }
 
 .bl-quote { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--ant-color-border); background: var(--ant-color-fill-quaternary); }
+
+/* Institutional claim details */
+.bl-fac-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)) auto; gap: 0 12px; align-items: end; }
+.bl-fac-row .ant-form-item { margin-bottom: 8px; }
+.bl-fac-row > .ant-btn { margin-bottom: 8px; }
+.bl-fac-provider { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.bl-fac-source { margin-inline-end: 0; }
+.bl-link-flat.ant-btn { padding-inline: 0; }
+.bl-fac-facts table { table-layout: fixed; }

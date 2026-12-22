@@ -9,7 +9,7 @@ import { getRecord } from '../platform/engine.js';
 import { collect, partnerFor, readiness, type EdiTransaction } from '../modules/edi/adapter.js';
 import { import834 } from '../modules/edi/enrollment834.js';
 
-const TRANSACTIONS: EdiTransaction[] = ['270', '276', '278', '837p', 'ack', '835', '834', 'mif', 'rtf'];
+const TRANSACTIONS: EdiTransaction[] = ['270', '276', '278', '837p', '837i', 'ack', '835', '834', 'mif', 'rtf'];
 const id = z.object({ id: z.string().uuid() });
 
 export async function ediRoutes(app: FastifyInstance) {

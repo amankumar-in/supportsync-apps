@@ -5,6 +5,7 @@ import { useMeta } from '../../lib/meta';
 import { formatDateTime } from '../../lib/format';
 import { billingPost, saveSettings, useBillingRefresh, useReference, useSettings } from './data';
 import { errorText, Loaded, ReasonModal, type ReasonRequest } from './shared';
+import { FacilityDefaults } from './facilityShared';
 import type { BillingSettings, SinglePersonException } from './types';
 
 type Flat = Omit<BillingSettings, 'edi'>;
@@ -186,7 +187,7 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
       </Card>
 
       <Card size="small" title="Claim submission">
-        <Row id="s-lines" label="Maximum lines per claim" help="The 837P limit is 50. A contract can set a lower limit.">
+        <Row id="s-lines" label="Maximum lines per claim" help="The 837P limit is 50. A contract can set its own limit.">
           <InputNumber id="s-lines" disabled={!canEdit} min={1} max={50} precision={0} suffix="lines" value={values.maxLinesPerClaim} onChange={number('maxLinesPerClaim', 50)} />
         </Row>
         <Row id="s-batch" label="Maximum claims per batch">
@@ -198,6 +199,10 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
         <Row id="s-secondary" label="Create secondary claims">
           <Switch id="s-secondary" disabled={!canEdit} checked={values.autoSecondary} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('autoSecondary', v)} />
         </Row>
+      </Card>
+
+      <Card size="small" title="Institutional claim defaults">
+        <FacilityDefaults disabled={!canEdit} value={values.facility ?? {}} onChange={(v) => set('facility', v ?? {})} />
       </Card>
 
       <Card size="small" title="Charge amounts">

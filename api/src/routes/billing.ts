@@ -21,6 +21,8 @@ import { filingStatus, filingTerms } from '../modules/billing/deadlines.js';
 import { parse277CA, parse999 } from '../modules/billing/edi-acks.js';
 import { parse835 } from '../modules/billing/edi835.js';
 import { cms1500, invoicePayload, portalWorksheet } from '../modules/billing/forms.js';
+import { facilityInput, revenueCode } from '../modules/billing/facility-input.js';
+import { ub04 } from '../modules/billing/ub04.js';
 import { detectKind, importEdi } from '../modules/billing/inbound.js';
 import * as lines from '../modules/billing/lines.js';
 import * as posting from '../modules/billing/posting.js';
@@ -258,7 +260,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.patch('/api/billing/settings', async (request) => {
     const ctx = await member(request, 'setup.agency');
     const body = z.object({
-      separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
+      facility: facilityInput.transform(claims.facilityDefaults), separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
       eligibilityWindow: z.enum(['same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
       contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), chargePolicy: z.enum(['contract', 'fee_schedule']), denialCategoryMap: z.record(z.string().regex(/^[A-Z0-9]{1,4}$/), z.enum(['eligibility', 'authorization', 'coding', 'duplicate', 'timely_filing', 'missing_information', 'provider_enrollment', 'coordination_of_benefits', 'medical_necessity', 'payer_error', 'other'])).refine((m) => Object.keys(m).length <= 200, 'At most 200 codes.'), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
       noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(), followUpWarnDays: z.number().int().min(1).max(120), writeOffSeniorAbove: z.number().min(0).max(1_000_000).nullable(),
@@ -294,7 +296,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post('/api/billing/charges', async (request, reply) => {
     const ctx = await member(request, 'service_line.create');
     const body = z.object({
-      member_id: id, service_date: date, service_code: z.string().regex(/^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, 'Enter a 5-character procedure code.'), modifiers: z.array(z.string().regex(/^[A-Za-z0-9]{2}$/)).max(4).optional(), units: z.number().min(0).optional(),
+      member_id: id, service_date: date, service_code: z.string().regex(/^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, 'Enter a 5-character procedure code.').nullable().optional(), revenue_code: revenueCode.nullable().optional(), modifiers: z.array(z.string().regex(/^[A-Za-z0-9]{2}$/)).max(4).optional(), units: z.number().min(0).optional(),
       minutes: z.number().min(0).max(1440).nullable().optional(), payer_id: id.nullable().optional(), program_id: id.nullable().optional(), episode_id: id.nullable().optional(), place_of_service: z.string().max(2).nullable().optional(),
       diagnoses: z.array(z.string().max(8)).max(4).optional(), rendering_user_id: z.string().nullable().optional(), charge: z.number().min(0).nullable().optional(), is_outreach: z.boolean().optional(), telehealth: z.boolean().optional(),
       start_time: z.string().nullable().optional(), end_time: z.string().nullable().optional(),
@@ -345,9 +347,9 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'service_line.edit');
     const mod = z.string().regex(/^[A-Za-z0-9]{2}$/).transform((v) => v.toUpperCase()).nullable().optional();
     const body = z.object({
-      reason, service_date: date.optional(), service_code: z.string().regex(/^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/).transform((v) => v.toUpperCase()).optional(), modifier_1: mod, modifier_2: mod, modifier_3: mod, modifier_4: mod,
+      reason, service_date: date.optional(), service_code: z.string().regex(/^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/).transform((v) => v.toUpperCase()).nullable().optional(), revenue_code: revenueCode.nullable().optional(), non_covered: z.number().min(0).nullable().optional(), modifier_1: mod, modifier_2: mod, modifier_3: mod, modifier_4: mod,
       units: z.number().min(0).optional(), minutes: z.number().min(0).max(1440).nullable().optional(), charge: z.number().min(0).optional(), place_of_service: z.string().max(2).optional(),
-      diagnosis_1: z.string().max(8).nullable().optional(), diagnosis_2: z.string().max(8).nullable().optional(), diagnosis_3: z.string().max(8).nullable().optional(), diagnosis_4: z.string().max(8).nullable().optional(), authorization_id: id.nullable().optional(),
+      diagnosis_1: z.string().max(8).nullable().optional(), diagnosis_2: z.string().max(8).nullable().optional(), diagnosis_3: z.string().max(8).nullable().optional(), diagnosis_4: z.string().max(8).nullable().optional(), authorization_id: id.nullable().optional(), supervising_user_id: z.string().max(64).nullable().optional(),
     }).parse(request.body);
     const { reason: why, ...patch } = body;
     return { charge: await claims.correctLine(ctx, params(request), patch, why) };
@@ -444,8 +446,28 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/837', async (request, reply) => {
     const ctx = await member(request, 'claim.view');
     const preview = await claims.preview837(ctx, params(request));
-    if ((request.query as Row)?.download) return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', 'attachment; filename="claim-preview-837P.edi"').send(preview.text);
+    if ((request.query as Row)?.download) return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', `attachment; filename="claim-preview-${preview.kind}.edi"`).send(preview.text);
     return { ...preview, note: 'This is a preview with placeholder control numbers. The file that is sent is made when the claim goes into a batch.' };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/billing/claims/:id/ub04', async (request) => {
+    const ctx = await member(request, 'claim.view');
+    const doc = await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request)));
+    if (!doc.facility) throw badRequest('This is a professional claim. Its paper form is the CMS-1500.');
+    return ub04(doc);
+  });
+
+  /** The claim's own paper form with every value placed on it, for the print page. */
+  app.get<{ Params: { id: string } }>('/api/billing/claims/:id/print', async (request) => {
+    const ctx = await member(request, 'claim.view');
+    const doc = await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request)));
+    return doc.facility ? { kind: 'ub04', account: doc.claimNumber, data: { sheets: ub04(doc).sheets } } : { kind: 'cms1500', data: cms1500(doc) };
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/billing/claims/:id/facility', async (request) => {
+    const ctx = await member(request, 'claim.edit');
+    const body = z.object({ form: z.enum(['837p', '837i']).optional(), facility: facilityInput.optional(), reset: z.boolean().optional() }).strict().parse(request.body);
+    return { claim: await claims.saveFacility(ctx, params(request), body) };
   });
 
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/cms1500', async (request) => {

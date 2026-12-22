@@ -118,6 +118,9 @@ Each finding in `check_results.findings` is `{ code, level, reason, message, own
 | `POST /claims/:id/secondary` | | `{ claim, message }`: the claim to the member's next payer, carrying the first payer's decision |
 | `GET /claims/:id/837` | `?download=1` for the text | `{ text, valid, errors[], note }` (preview with placeholder control numbers) |
 | `GET /claims/:id/cms1500` | | `{ form, carrier, boxes: [{ box, label, value, note? }], lines[], pages }`, all 33 boxes; signature boxes are left empty |
+| `GET /claims/:id/ub04` | | `{ form, boxes, lines[], pages, sheets }` for an institutional claim; `sheets` are the print cells of each page |
+| `GET /claims/:id/print` | | `{ kind: 'ub04' | 'cms1500', data }`, the form this claim prints on |
+| `PATCH /claims/:id/facility` | `{ form?, facility?, reset? }` | `{ claim }`: billing type and institutional details of a draft. Only values that differ from the standing ones are stored; `reset` clears them |
 | `GET /claims/:id/worksheet` | | `{ claimNumber, payer, notice, fields: [{ item, label, value }], lines[], total }` for typing into a payer portal |
 | `GET /claims/:id/invoice` | | DHCS minimum data elements under their printed labels (`provider`, `member`, `services[]`, `Invoice Amount`, `administrative`) plus `print` for a printable invoice |
 | `POST /claims/:id/record-submission` | `{ route: 'portal'|'paper'|'invoice', payerClaimNumber?, sentAt?, confirmation? }` | `201 { claim, submission }`. Stores what was entered or mailed with its SHA-256 |

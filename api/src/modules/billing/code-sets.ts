@@ -23,6 +23,7 @@ registerDdl(
 );
 
 export interface CodeSet { key: string; label: string; about: string; builtIn: Record<string, string> | null; license?: string; pattern: RegExp }
+const UB_LICENSE = 'The UB-04 codes are licensed by the American Hospital Association for the National Uniform Billing Committee. Record the agency’s license before loading them.';
 export const CODE_SETS: CodeSet[] = [
   { key: 'carc', label: 'Claim adjustment reason codes (CARC)', about: 'Why a payer paid less than billed.', builtIn: CARC, pattern: /^[A-Z]?\d{1,3}$/ },
   { key: 'rarc', label: 'Remittance advice remark codes (RARC)', about: 'Extra detail a payer adds to a reason code.', builtIn: RARC, pattern: /^[A-Z]{1,2}\d{1,4}$/ },
@@ -30,9 +31,16 @@ export const CODE_SETS: CodeSet[] = [
   { key: 'claim_status_category', label: 'Claim status category codes', about: 'The broad result of an acknowledgment.', builtIn: CLAIM_STATUS_CATEGORY, pattern: /^[A-Z]\d{1,2}[A-Z]?$/ },
   { key: 'place_of_service', label: 'Place of service codes', about: 'Where the service took place.', builtIn: PLACE_OF_SERVICE, pattern: /^\d{2}$/ },
   { key: 'modifier', label: 'Modifiers', about: 'Two-character additions to a procedure code.', builtIn: null, pattern: /^[A-Z0-9]{2}$/ },
-  { key: 'type_of_bill', label: 'Type of bill codes', about: 'Institutional claims: the kind of facility and bill.', builtIn: null, pattern: /^0?\d{3}$/ },
+  { key: 'type_of_bill', label: 'Type of bill codes', about: 'Institutional claims: the kind of facility and bill.', builtIn: null, license: UB_LICENSE, pattern: /^0\d{2}[0-9A-Z]$/ },
+  { key: 'admission_type', label: 'Admission type codes', about: 'Institutional claims: priority of the admission or visit.', builtIn: null, license: UB_LICENSE, pattern: /^\d$/ },
+  { key: 'point_of_origin', label: 'Point of origin codes', about: 'Institutional claims: where the member came from.', builtIn: null, license: UB_LICENSE, pattern: /^[0-9A-Z]$/ },
+  { key: 'discharge_status', label: 'Patient discharge status codes', about: 'Institutional claims: where the member went, or still a patient.', builtIn: null, license: UB_LICENSE, pattern: /^\d{2}$/ },
+  { key: 'condition_code', label: 'Condition codes', about: 'Institutional claims: facts that affect payment.', builtIn: null, license: UB_LICENSE, pattern: /^[0-9A-Z]{2}$/ },
+  { key: 'occurrence_code', label: 'Occurrence codes', about: 'Institutional claims: events with a date.', builtIn: null, license: UB_LICENSE, pattern: /^[0-9A-Z]{2}$/ },
+  { key: 'occurrence_span_code', label: 'Occurrence span codes', about: 'Institutional claims: events with a period.', builtIn: null, license: UB_LICENSE, pattern: /^[0-9A-Z]{2}$/ },
+  { key: 'value_code', label: 'Value codes', about: 'Institutional claims: amounts and counts.', builtIn: null, license: UB_LICENSE, pattern: /^[0-9A-Z]{2}$/ },
   { key: 'hcpcs', label: 'HCPCS Level II procedure codes', about: 'Public procedure codes such as G9008 and T1016.', builtIn: null, pattern: /^[A-V]\d{4}$/ },
-  { key: 'revenue_code', label: 'Revenue codes', about: 'Institutional claims: the kind of service on each line.', builtIn: null, pattern: /^\d{4}$/ },
+  { key: 'revenue_code', label: 'Revenue codes', about: 'Institutional claims: the kind of service on each line.', builtIn: null, license: UB_LICENSE, pattern: /^\d{4}$/ },
   { key: 'cpt', label: 'CPT procedure codes', about: 'Procedure codes owned by the American Medical Association.', builtIn: null, license: 'CPT is licensed by the American Medical Association. Record the agency’s license before loading it.', pattern: /^\d{4}[0-9A-Z]$/ },
 ];
 const setOf = (key: string) => { const s = CODE_SETS.find((x) => x.key === key); if (!s) throw badRequest('That is not one of the code tables.'); return s; };
@@ -77,6 +85,12 @@ export function codeInForce(agencyId: string, setKey: string, code: string, on?:
   if (!edition) return Boolean(setOf(setKey).builtIn?.[code]);
   const row = edition.rows.get(code);
   return Boolean(row && !(row.end && row.end < day) && !(row.start && row.start > day));
+}
+
+/** Is a code in the edition the agency loaded? Null when no edition is loaded for that date, so nothing can be said. */
+export function codeListed(agencyId: string, setKey: string, code: string, on?: string | null): boolean | null {
+  const day = on ?? dayIn(DEFAULT_ZONE);
+  return (cache.get(agencyId)?.get(setKey) ?? []).some((e) => e.effective_from <= day) ? codeInForce(agencyId, setKey, code, day) : null;
 }
 
 /** Every table with its editions, newest first, and which one is in force today. */

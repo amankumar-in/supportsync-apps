@@ -1,5 +1,6 @@
 // Remittances: recording what a payer paid and decided, matching it to claims and charges, posting
 // it to the ledger, and opening follow-up for denials, underpayments and money taken back.
+import { lineCode } from './checks.js';
 import { codeMeaning, primeCodeSets } from './code-sets.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -243,7 +244,7 @@ export async function createManualRemittance(ctx: Ctx, input: ManualRemittance) 
       if (Math.abs(n(line.charge) - adjusted - paidShares[t]!) > 0.005 && !entry.reversal) problems.push(`${claim.number} charge ${line.number}: billed ${n(line.charge).toFixed(2)} less adjustments ${adjusted.toFixed(2)} is not the paid amount ${paidShares[t]!.toFixed(2)}. The difference stays on the charge’s balance.`);
       await create(ctx, 'remittance_line', {
         remittance_id: remit.id, claim_id: claim.id, service_line_id: line.id, member_id: claim.member_id, payer_claim_number: entry.payerClaimNumber ?? claim.payer_claim_number ?? null, claim_status_code: entry.denied ? '4' : entry.reversal ? '22' : '1',
-        service_date: line.service_date, service_code: line.service_code, modifiers: modifiersOf(line).join(' '), billed: n(line.charge), allowed: entry.allowed ?? null, paid: paidShares[t], adjustments: mine, adjustment_summary: summary(mine),
+        service_date: line.service_date, service_code: lineCode(line), modifiers: modifiersOf(line).join(' '), billed: n(line.charge), allowed: entry.allowed ?? null, paid: paidShares[t], adjustments: mine, adjustment_summary: summary(mine),
         remark_codes: (entry.remarkCodes ?? []).join(' ') || null, posted: false, is_reversal: Boolean(entry.reversal), claim_number_on_file: claim.number,
       });
     }
@@ -331,7 +332,7 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
       const weights = claimLines.map((l) => n(l.charge));
       const paid = allocate(c.paid, weights);
       const shares = c.adjustments.map((a) => allocate(a.amount, weights));
-      services = claimLines.map((l, i) => ({ code: String(l.service_code), modifiers: modifiersOf(l), charge: n(l.charge), paid: paid[i]!, unitsPaid: null, unitsBilled: null, serviceDate: String(l.service_date), serviceDateTo: null, adjustments: c.adjustments.map((a, k) => ({ ...a, amount: shares[k]![i]! })).filter((a) => a.amount !== 0), lineControl: String(l.number), allowed: null, remarks: [...c.remarks] }));
+      services = claimLines.map((l, i) => ({ code: String(lineCode(l) ?? ''), modifiers: modifiersOf(l), charge: n(l.charge), paid: paid[i]!, unitsPaid: null, unitsBilled: null, serviceDate: String(l.service_date), serviceDateTo: null, adjustments: c.adjustments.map((a, k) => ({ ...a, amount: shares[k]![i]! })).filter((a) => a.amount !== 0), lineControl: String(l.number), allowed: null, remarks: [...c.remarks] }));
       note = claimLines.length > 1 ? 'The payer gave one amount for the whole claim; it was split across the charges by their size.' : null;
     } else if (services.length && c.adjustments.length) {
       services[0]!.adjustments = [...services[0]!.adjustments, ...c.adjustments];
@@ -342,9 +343,9 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
       const free = claimLines.filter((l) => !used.has(l.id));
       const sameMods = (l: Row) => modifiersOf(l).sort().join(',') === [...s.modifiers].sort().join(',');
       const line = (s.lineControl ? claimLines.find((l) => String(l.number) === s.lineControl) : null)
-        ?? free.find((l) => l.service_code === s.code && String(l.service_date) === s.serviceDate && sameMods(l))
-        ?? free.find((l) => l.service_code === s.code && String(l.service_date) === s.serviceDate)
-        ?? (free.filter((l) => l.service_code === s.code).length === 1 ? free.find((l) => l.service_code === s.code)! : null)
+        ?? free.find((l) => lineCode(l) === s.code && String(l.service_date) === s.serviceDate && sameMods(l))
+        ?? free.find((l) => lineCode(l) === s.code && String(l.service_date) === s.serviceDate)
+        ?? (free.filter((l) => lineCode(l) === s.code).length === 1 ? free.find((l) => lineCode(l) === s.code)! : null)
         ?? (services.length === 1 && claimLines.length === 1 ? claimLines[0]! : null);
       if (line) used.add(line.id); else unmatched++;
       const why = !claim ? `No claim on record matches claim number ${c.patientControlNumber || '(none)'}${c.payerClaimNumber ? ` or payer claim number ${c.payerClaimNumber}` : ''}.` : !line ? `Claim ${claim.number} was found, but none of its charges match ${s.code} on ${s.serviceDate ?? 'this date'}.` : note;
@@ -468,7 +469,7 @@ export async function memberStatement(ctx: Ctx, memberId: string) {
   return {
     member: { id: member.id, number: member.number, name: `${member.first_name} ${member.last_name}`, address, mailAllowed: Boolean(member.ok_mail) && !member.confidential_address },
     statementDate: today(ctx), balance: round2(owed - paid), owed, paid,
-    lines: lines.map((l) => ({ chargeId: l.id, number: l.number, serviceDate: l.service_date, code: l.service_code, charge: n(l.charge), payerPaid: n(l.paid), adjusted: n(l.adjusted), memberOwes: n(l.patient_responsibility) })),
+    lines: lines.map((l) => ({ chargeId: l.id, number: l.number, serviceDate: l.service_date, code: lineCode(l), charge: n(l.charge), payerPaid: n(l.paid), adjusted: n(l.adjusted), memberOwes: n(l.patient_responsibility) })),
     payments: payments.map((p) => ({ id: p.id, date: p.posted_on, type: p.type, amount: n(p.amount), reference: p.reference ?? null })),
     notice: 'Members with Medi-Cal cannot be billed for covered services. Check the member’s coverage before sending any statement.',
   };

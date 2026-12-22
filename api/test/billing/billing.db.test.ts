@@ -1803,4 +1803,50 @@ describe.skipIf(!url)('billing with a database', () => {
     await lines.setNonBillable(ctx, line!.id, 'Test record for the encounter rule');
   });
 
+  it('institutional billing: revenue-coded charges become an 837I and UB-04, with standing values, checks, a replacement and a payment', async () => {
+    const plan = await make('payer', { name: 'ZZTEST Facility Plan', type: 'commercial', status: 'active', payer_id: 'ZZ837', edi_receiver_id: '953865999', claim_route: 'edi_837p', correction_method: 'electronic_replacement' });
+    await useRoute(plan.id, 'direct_edi');
+    const agreement = await make('payer_contract', { name: 'ZZTEST facility contract', payer_id: plan.id, program_id: null, billing_provider_id: provider.id, effective_from: '2026-01-01', unit_rule: 'per_day', auth_required: false, claim_form: '837i', terms_confirmed: true, claim_grouping: 'member_month', facility_defaults: { bill_type: '861', admission_type: '3', point_of_origin: '1' } });
+    expect((await read('payer_contract', agreement.id)).facility_defaults).toMatchObject({ bill_type: '0861' });
+    await expect(make('payer_contract', { name: 'ZZTEST bad', payer_id: plan.id, effective_from: '2027-01-01', facility_defaults: { revenue_code: '90' } })).rejects.toThrow(/revenue code has 4 digits/i);
+    await expect(make('rate', { contract_id: agreement.id, payment_basis: 'per_unit', amount: 10, effective_from: '2026-01-01' })).rejects.toThrow(/procedure code or a revenue code/);
+    await make('rate', { contract_id: agreement.id, revenue_code: '1001', description: 'ZZTEST day', payment_basis: 'per_unit', amount: 300, effective_from: '2026-01-01' });
+    const m = await make('member', { first_name: 'Alma', last_name: 'Zztestfacility', date_of_birth: '1961-03-14', sex_at_birth: 'F', status: 'active', street: '200 Sample Ave', city: 'Santa Maria', state: 'CA', zip: '93454' });
+    await make('coverage', { member_id: m.id, payer_id: plan.id, member_number_text: 'ZZF1', effective_date: '2026-01-01', rank: 1, status: 'active', last_verified_on: '2026-11-01', last_verified_result: 'active' });
+    const charge = await lines.createCharge(ctx, { member_id: m.id, service_date: '2026-11-03', revenue_code: '1001', units: 2, payer_id: plan.id, diagnoses: ['F32.9'], place_of_service: '11', rendering_user_id: clinicianId } as any);
+    expect(charge).toMatchObject({ service_code: null, revenue_code: '1001' });
+    expect(findings(charge as RecordRow)).toEqual([]);
+    expect(n2(charge.charge)).toBe(600);
+
+    const claim = (await claims.buildClaims(ctx, { lineIds: [charge.id] })).claims[0]!;
+    expect(claim.form).toBe('837i');
+    const missing = (await claims.scrub(ctx, claim.id)).errors.map((e: any) => e.code);
+    expect(missing).toEqual(expect.arrayContaining(['admission_date', 'discharge_status', 'attending_provider', 'admitting_diagnosis']));
+    // Filled-in values show where they came from; an entry on the claim wins over them.
+    const before = (await claims.facilityForm(ctx, claim))!;
+    expect(before.sources).toMatchObject({ bill_type: 'contract', statement_from: 'charges', medical_record_number: 'member' });
+    await claims.saveFacility(ctx, claim.id, { facility: { ...before.values, admission_date: '2026-11-03', admission_hour: '09', discharge_status: '30', admitting_diagnosis: 'F32.9', attending: { user_id: clinicianId }, occurrences: [{ code: '11', date: '2026-11-01' }] } });
+    const saved = await read('claim', claim.id);
+    expect(Object.keys(saved.facility as object)).not.toContain('bill_type');
+    expect((saved.scrub_results as any).errors).toEqual([]);
+    await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST checked' });
+    await expect(claims.saveFacility(ctx, claim.id, { facility: { drg: '885' } })).rejects.toThrow(/draft/);
+    const batch = await claims.createBatch(approver, { claimIds: [claim.id] });
+    expect(String(batch.file_name)).toMatch(/-837I\.edi$/);
+    expect(String(batch.file_content)).toContain('005010X223A2');
+    expect(String(batch.file_content)).toContain('SV2*1001**600*UN*2~');
+    await claims.transmitBatch(approver, batch.id);
+
+    // The payer answers by revenue code (NU), and the payment finds its line.
+    await inbound.importEdi(ctx, remit(`FAC${Date.now()}`, 600, [`CLP*${claim.number}*1*600*600**12*PCNFAC*86*1~`, 'NM1*QC*1*ZZTESTFACILITY*ALMA****MI*ZZF1~', 'SVC*NU:1001*600*600**2~', 'DTM*472*20261103~', 'AMT*B6*600~']).replace('REF*2U*95386~', 'REF*2U*ZZ837~'), { post: true } as any);
+    expect(n2((await read('service_line', charge.id)).paid)).toBe(600);
+
+    const next = await claims.replaceClaim(approver, claim.id, 'ZZTEST: wrong discharge status') as any;
+    const replacement = next.claim ?? next;
+    expect(replacement).toMatchObject({ form: '837i', frequency: '7' });
+    expect((await claims.facilityForm(ctx, replacement))!.values.admission_date).toBe('2026-11-03');
+    await expect(claims.saveFacility(ctx, replacement.id, { form: '837p' })).rejects.toThrow(/same billing type/);
+    expect((await claims.preview837(ctx, replacement.id)).text).toContain('CLM*' + replacement.number + '*600***86:A:7*');
+  });
+
 });

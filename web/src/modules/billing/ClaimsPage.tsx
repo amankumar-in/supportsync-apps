@@ -63,6 +63,7 @@ export function ClaimsPage() {
   const payerId = params.get('payer') ?? undefined;
   const preparedBy = params.get('prepared') ?? undefined;
   const frequency = params.get('frequency') ?? undefined;
+  const billingType = params.get('form') ?? undefined;
   const batch = params.get('batch') ?? undefined;
   const statusFilter = params.get('state') ?? undefined;
   const tagFilter = params.get('tag') ?? undefined;
@@ -91,6 +92,7 @@ export function ClaimsPage() {
     ...(payerId ? [{ field: 'payer_id', op: 'eq' as const, value: payerId }] : []),
     ...(preparedBy ? [{ field: 'prepared_by', op: 'eq' as const, value: preparedBy }] : []),
     ...(frequency ? [{ field: 'frequency', op: 'eq' as const, value: frequency }] : []),
+    ...(billingType ? [{ field: 'form', op: 'eq' as const, value: billingType }] : []),
     ...(batch ? [{ field: 'batch_id', op: 'eq' as const, value: batch }] : []),
     ...(tagFilter ? [{ field: 'tags', op: 'contains' as const, value: tagFilter }] : []),
     ...(workedFilter === 'yes' ? [{ field: 'worked', op: 'eq' as const, value: true }] : workedFilter === 'no' ? [{ field: 'worked', op: 'ne' as const, value: true }] : []),
@@ -98,7 +100,7 @@ export function ClaimsPage() {
     ...(from && to ? [{ field: 'service_from', op: 'between' as const, value: [from, to] }] : []),
     ...(minBalance ? [{ field: 'balance', op: 'gte' as const, value: minBalance }] : []),
     ...(filingRisk ? [{ field: 'filing_deadline', op: 'lte' as const, value: agencyDay().add(warnDays, 'day').format('YYYY-MM-DD') }, { field: 'status', op: 'in' as const, value: ['draft', 'approved', 'rejected'] }] : []),
-  ], [tagFilter, workedFilter, show, noResponseDays, memberId, payerId, preparedBy, frequency, batch, statusFilter, from, to, minBalance, filingRisk, warnDays]);
+  ], [tagFilter, workedFilter, show, noResponseDays, memberId, payerId, preparedBy, frequency, billingType, batch, statusFilter, from, to, minBalance, filingRisk, warnDays]);
   const sortField = show === 'draft' || show === 'approved' ? 'created_at' : show === 'adjudicated' || show === 'balance' ? 'adjudicated_at' : 'submitted_at';
   const listParams = { q: search || undefined, filters, sort: [{ field: sortField, dir: (show === 'no_response' ? 'asc' : 'desc') as 'asc' | 'desc' }, { field: 'number', dir: 'desc' as const }] };
   const list = useRecords('claim', { ...listParams, page, pageSize }, canView);
@@ -113,7 +115,7 @@ export function ClaimsPage() {
   const chosen = rows.filter((r) => selected.includes(r.id));
   const drafts = chosen.filter((r) => r.status === 'draft');
   const approved = chosen.filter((r) => r.status === 'approved' && r.form !== 'invoice' && !r.batch_id);
-  const filtered = Boolean(tagFilter || workedFilter || statusFilter || search || memberId || payerId || preparedBy || frequency || batch || (from && to) || minBalance || filingRisk);
+  const filtered = Boolean(tagFilter || workedFilter || statusFilter || search || memberId || payerId || preparedBy || frequency || billingType || batch || (from && to) || minBalance || filingRisk);
   const resetPage = () => { setPage(1); setSelected([]); };
   const countOf = (status: string) => queue.data?.claims.find((c) => c.status === status)?.count;
 
@@ -155,7 +157,7 @@ export function ClaimsPage() {
   const makeBatches = async (claims: Claim[]) => {
     setBusy('batch');
     const byPayer = new Map<string, Claim[]>();
-    for (const c of claims) { const list2 = byPayer.get(c.payer_id) ?? []; list2.push(c); byPayer.set(c.payer_id, list2); }
+    for (const c of claims) { const key = `${c.payer_id}|${c.form === '837i' ? '837i' : '837p'}`; const list2 = byPayer.get(key) ?? []; list2.push(c); byPayer.set(key, list2); }
     const made: Batch[] = [];
     try {
       for (const group of byPayer.values()) made.push((await billingPost<{ batch: Batch }>('/batches', { claimIds: group.map((c) => c.id) })).batch);
@@ -171,8 +173,8 @@ export function ClaimsPage() {
     try {
       const all = await listAll<Claim>('claim', listParams, 10000);
       saveCsv(`claims-${agencyToday()}.csv`,
-        ['Claim', 'Type', 'Status', 'Member', 'Payer', 'Payer claim number', 'Service from', 'Service to', 'Lines', 'Total charge', 'Expected', 'Paid', 'Adjusted', 'Member responsibility', 'Written off', 'Balance', 'Batch', 'Submitted', 'Adjudicated', 'Filing deadline', 'Prepared by', 'Approved by'],
-        all.map((r) => [r.number, pick('claim_frequency', r.frequency), pick('claim_status', r.status), label(r, 'member_id', ''), label(r, 'payer_id', ''), r.payer_claim_number, r.service_from, r.service_to, r.line_count, r.total_charge, r.total_expected, r.total_paid, r.total_adjusted, r.patient_responsibility, r.written_off, r.balance, r.batch_id, r.submitted_at, r.adjudicated_at, r.filing_deadline, label(r, 'prepared_by', ''), label(r, 'approved_by', '')]));
+        ['Claim', 'Type', 'Billing type', 'Status', 'Member', 'Payer', 'Payer claim number', 'Service from', 'Service to', 'Lines', 'Total charge', 'Expected', 'Paid', 'Adjusted', 'Member responsibility', 'Written off', 'Balance', 'Batch', 'Submitted', 'Adjudicated', 'Filing deadline', 'Prepared by', 'Approved by'],
+        all.map((r) => [r.number, pick('claim_frequency', r.frequency), pick('claim_form', r.form), pick('claim_status', r.status), label(r, 'member_id', ''), label(r, 'payer_id', ''), r.payer_claim_number, r.service_from, r.service_to, r.line_count, r.total_charge, r.total_expected, r.total_paid, r.total_adjusted, r.patient_responsibility, r.written_off, r.balance, r.batch_id, r.submitted_at, r.adjudicated_at, r.filing_deadline, label(r, 'prepared_by', ''), label(r, 'approved_by', '')]));
       message.success(`Exported ${count(all.length, 'claim')}`);
     } catch (e) { message.error(errorText(e, 'Export failed.')); }
     finally { setBusy(null); }
@@ -184,6 +186,7 @@ export function ClaimsPage() {
     { title: 'Tags', key: 'tags', render: (_, r) => <ClaimTagList claim={r} /> },
     { title: 'Member', key: 'member', render: (_, r) => <Link to={paths.record('member', r.member_id)}>{label(r, 'member_id')}</Link> },
     { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id') },
+    ...(rows.some((r) => r.form === '837i') ? [{ title: 'Billing type', key: 'form', render: (_: unknown, r: Claim) => (r.form === '837i' ? 'Institutional' : r.form === 'invoice' ? 'Invoice' : 'Professional') }] : []),
     { title: 'Service dates', key: 'dates', render: (_, r) => <span className="bl-nowrap">{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` – ${formatDate(r.service_to)}` : ''}</span> },
     { title: 'Lines', key: 'lines', align: 'right', render: (_, r) => r.line_count ?? 0 },
     { title: 'Total charge', key: 'charge', align: 'right', render: (_, r) => <Money value={r.total_charge} /> },
@@ -232,11 +235,12 @@ export function ClaimsPage() {
       <div className="bl-toolbar">
         <Input allowClear className="bl-search" prefix={<SearchOutlined />} placeholder="Claim, payer claim number, or member" aria-label="Search claims" value={search} onChange={(e) => { setSearch(e.target.value); resetPage(); }} />
         <Select allowClear className="bl-filter" placeholder="Payer" aria-label="Payer" value={payerId} onChange={(v) => { update({ payer: v }); resetPage(); }} showSearch={{ optionFilterProp: 'label' }} loading={payers.isLoading} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
-        <FilterFold active={[statusFilter, payerId, frequency, preparedBy, from, minBalance, filingRisk].filter(Boolean).length}>
+        <FilterFold active={[statusFilter, payerId, frequency, billingType, preparedBy, from, minBalance, filingRisk].filter(Boolean).length}>
         {show === 'all' && <Select allowClear className="bl-filter" placeholder="Status" aria-label="Status" value={statusFilter} onChange={(v) => { update({ state: v }); resetPage(); }} options={(picklist('claim_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />}
         <Select allowClear className="bl-filter" placeholder="Tag" aria-label="Tag" value={tagFilter} onChange={(v) => { update({ tag: v }); resetPage(); }} options={(picklist('claim_tag')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
         <Select allowClear className="bl-filter" placeholder="Worked" aria-label="Worked" value={workedFilter} onChange={(v) => { update({ worked: v }); resetPage(); }} options={[{ value: 'no', label: 'Not worked' }, { value: 'yes', label: 'Worked' }]} />
         <Select allowClear className="bl-filter" placeholder="Claim type" aria-label="Claim type" value={frequency} onChange={(v) => { update({ frequency: v }); resetPage(); }} options={[{ value: '1', label: 'Original (1)' }, { value: '7', label: 'Replacement (7)' }, { value: '8', label: 'Void (8)' }]} />
+        <Select allowClear className="bl-filter" placeholder="Billing type" aria-label="Billing type" value={billingType} onChange={(v) => { update({ form: v }); resetPage(); }} options={(picklist('claim_form')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         <Select allowClear className="bl-filter" placeholder="Prepared by" aria-label="Prepared by" value={preparedBy} onChange={(v) => { update({ prepared: v }); resetPage(); }} showSearch={{ optionFilterProp: 'label' }} options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} />
         <DatePicker.RangePicker
           aria-label="Service dates" format={DATE_FORMATS} placeholder={['Service from', 'Service to']} value={from && to ? [dayjs(from), dayjs(to)] : null}
@@ -246,7 +250,7 @@ export function ClaimsPage() {
         <Space><Switch size="small" checked={filingRisk} onChange={(v) => { setFilingRisk(v); resetPage(); }} aria-label="Near timely filing limit" /><span>Near timely filing limit</span></Space>
         </FilterFold>
         <Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => { void list.refetch(); void queue.refetch(); }} />
-        {filtered && <Button type="link" onClick={() => { setSearch(''); setMinBalance(null); setFilingRisk(false); update({ tag: null, worked: null, state: null, member: null, payer: null, prepared: null, frequency: null, batch: null, from: null, to: null, q: null }); resetPage(); }}>Clear filters</Button>}
+        {filtered && <Button type="link" onClick={() => { setSearch(''); setMinBalance(null); setFilingRisk(false); update({ tag: null, worked: null, state: null, member: null, payer: null, prepared: null, frequency: null, form: null, batch: null, from: null, to: null, q: null }); resetPage(); }}>Clear filters</Button>}
       </div>
       {(memberId || batch) && <Alert type="info" showIcon className="ss-gap-bottom" title={<>Filtered by {memberId ? 'member' : `batch ${batch}`} <Button type="link" size="small" onClick={() => update({ member: null, batch: null })}>Clear filter</Button></>} />}
 
@@ -257,7 +261,7 @@ export function ClaimsPage() {
             <Button icon={<SafetyCertificateOutlined />} disabled={!drafts.length} loading={busy === 'scrub'} onClick={() => void scrubMany(drafts)}>Scrub{drafts.length !== selected.length ? ` ${drafts.length} drafts` : ''}</Button>
             {canSubmit && <Button icon={<CheckOutlined />} disabled={!drafts.length} onClick={() => setApproving(drafts)}>Approve{drafts.length !== selected.length ? ` ${drafts.length} drafts` : ''}</Button>}
             <Button icon={<SearchOutlined />} disabled={!chosen.some((c) => ['submitted', 'accepted', 'adjudicated', 'rejected'].includes(c.status))} loading={busy === 'status'} onClick={() => void askStatus(chosen.filter((c) => ['submitted', 'accepted', 'adjudicated', 'rejected'].includes(c.status)))}>Check claim status</Button>
-            {canSubmit && <Button type="primary" icon={<SendOutlined />} disabled={!approved.length} loading={busy === 'batch'} onClick={() => void makeBatches(approved)}>Create {approved.length > 1 && new Set(approved.map((c) => c.payer_id)).size > 1 ? 'batches (one per payer)' : 'batch'}</Button>}
+            {canSubmit && <Button type="primary" icon={<SendOutlined />} disabled={!approved.length} loading={busy === 'batch'} onClick={() => void makeBatches(approved)}>Create {approved.length > 1 && new Set(approved.map((c) => `${c.payer_id}|${c.form === '837i'}`)).size > 1 ? 'batches (one per payer and billing type)' : 'batch'}</Button>}
             {canSubmit && <Button icon={<RedoOutlined />} disabled={!chosen.some((c) => !['draft', 'voided', 'superseded'].includes(c.status))} onClick={() => setRebilling(chosen.filter((c) => !['draft', 'voided', 'superseded'].includes(c.status)))}>Rebill</Button>}
             {canEdit && (
               <Dropdown trigger={['click']} menu={{ items: [
@@ -267,7 +271,7 @@ export function ClaimsPage() {
               ] }}><Button icon={<TagsOutlined />} loading={busy === 'tags'}>Tags</Button></Dropdown>
             )}
             {canEdit && <Button icon={<CheckSquareOutlined />} loading={busy === 'worked'} onClick={() => void markWorked(chosen, !chosen.every((c) => c.worked))}>{chosen.every((c) => c.worked) ? 'Mark not worked' : 'Mark worked'}</Button>}
-            <Button icon={<PrinterOutlined />} onClick={() => navigate(`${paths.claims}/print?ids=${chosen.map((c) => c.id).join(',')}`)}>Print CMS-1500</Button>
+            <Button icon={<PrinterOutlined />} onClick={() => navigate(`${paths.claims}/print?ids=${chosen.map((c) => c.id).join(',')}`)}>Print claim forms</Button>
             <Button type="link" onClick={() => setSelected([])}>Clear selection</Button>
           </Space>
         </div>

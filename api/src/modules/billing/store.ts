@@ -10,6 +10,7 @@ import { notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import type { FacilityInput } from './facility.js';
 import { defaultContractualCarcs } from './reference.js';
 
 export type Row = Record<string, any>;
@@ -68,6 +69,8 @@ export interface BillingSettings {
   writeOffSeniorAbove: number | null;
   /** Who gets new follow-up items and billing hold tasks with no other owner. Empty: the first billing specialist. */
   followUpOwnerId: string | null;
+  /** Standing values for facility claims (type of bill, revenue code and so on), used when neither the contract nor the site has one (CUST-019). */
+  facility: FacilityInput;
   edi: {
     senderId: string | null; senderQualifier: string; submitterName: string | null; submitterId: string | null;
     contactName: string | null; contactPhone: string | null; contactEmail: string | null;
@@ -81,7 +84,7 @@ export const defaultSettings: BillingSettings = {
   separationOfDuty: true, documenterCannotApprove: false, singlePersonException: EXCEPTION_OFF, denialCategoryMap: {}, chargePolicy: 'contract',
   telehealthMethods: ['phone', 'video', 'text', 'email'], outreachNoteTypes: ['outreach'], eligibilityWindow: 'same_month', billUnreachedAttempts: false,
   filingWarnDays: 30, maxLinesPerClaim: 50, underpaymentTolerance: 0.01, contractualCarcs: defaultContractualCarcs, caseRateCarcs: [],
-  autoPost: true, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null, followUpOwnerId: null, followUpWarnDays: 14, writeOffSeniorAbove: null, posByContactMethod: { phone: '02', video: '02', text: '02', email: '02', street: '27', home: '12', in_person_home: '12' },
+  autoPost: true, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null, followUpOwnerId: null, followUpWarnDays: 14, writeOffSeniorAbove: null, facility: {}, posByContactMethod: { phone: '02', video: '02', text: '02', email: '02', street: '27', home: '12', in_person_home: '12' },
   edi: { senderId: null, senderQualifier: 'ZZ', submitterName: null, submitterId: null, contactName: null, contactPhone: null, contactEmail: null, usageIndicator: 'T', transport: 'download' },
 };
 

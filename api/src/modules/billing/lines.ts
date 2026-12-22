@@ -10,7 +10,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { agencyPicklists, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { checkLine, codeStatus, csOptionsClash, csServiceOf, selectCode, selectRate, timesOverlap, overridableCodes, type CodeRow, type LineFacts, type RateFacts } from './checks.js';
+import { checkLine, codeStatus, csOptionsClash, csServiceOf, selectCode, selectRate, timesOverlap, overridableCodes, type CodeRow, type LineFacts, type RateFacts, codeFields, lineCode } from './checks.js';
 import { filingStatus, filingTerms } from './deadlines.js';
 import { medicareCoverageOn, medicareFacts, payerRule } from './medicare.js';
 import { familyOf, monthlyFacts, syncMonth } from './monthly-codes.js';
@@ -43,7 +43,7 @@ export async function loadCodes(ctx: Ctx): Promise<CodeRow[]> {
 }
 
 const toRate = (r: Row): RateFacts => ({
-  id: r.id, service_code: r.service_code, modifiers: modifiersOf(r), staff_classification: r.staff_classification ?? null, telehealth: Boolean(r.telehealth), outreach: Boolean(r.outreach),
+  id: r.id, service_code: r.service_code || r.revenue_code || '', revenue_code: r.revenue_code ?? null, modifiers: modifiersOf(r), staff_classification: r.staff_classification ?? null, telehealth: Boolean(r.telehealth), outreach: Boolean(r.outreach),
   amount: r.amount === null || r.amount === undefined ? null : Number(r.amount), charge_amount: r.charge_amount === null || r.charge_amount === undefined ? null : Number(r.charge_amount),
   payment_basis: r.payment_basis ?? 'per_unit', max_units_per_day: r.max_units_per_day ?? null, max_units_per_month: r.max_units_per_month ?? null, effective_from: r.effective_from, effective_to: r.effective_to ?? null,
 });
@@ -138,7 +138,7 @@ async function recodeFromNote(ctx: Ctx, line: RecordRow): Promise<RecordRow> {
   const { rule } = unitRuleFor(contract, chosen.rate, codeRow);
   const unitResult = rule ? computeUnits(rule, minutes) : null;
   await update(ctx, 'service_line', String(line.id), {
-    service_code: code, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null, rate_id: chosen.rate?.id ?? null, contract_id: contract?.id ?? null,
+    ...codeFields(code), modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null, rate_id: chosen.rate?.id ?? null, contract_id: contract?.id ?? null,
     staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null, ...(unitResult && !unitResult.needsMinutes ? { units: unitResult.units, unit_rule_used: unitResult.explanation.slice(0, 250) } : {}),
   }, `Coded once the staff type was known: ${[code, ...modifiers].join(' ')}`);
   return get(ctx, 'service_line', String(line.id));
@@ -157,7 +157,7 @@ async function recodeOutreach(ctx: Ctx, line: RecordRow): Promise<RecordRow> {
   const code = chosen.rate?.service_code ?? codeRow?.code ?? null;
   if (!code) return line;
   const modifiers = chosen.rate?.modifiers ?? codeRow?.modifiers ?? [];
-  await update(ctx, 'service_line', String(line.id), { service_code: code, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null, rate_id: chosen.rate?.id ?? null, staff_classification: staff.classification }, `Coded once the staff type was known: ${[code, ...modifiers].join(' ')}`);
+  await update(ctx, 'service_line', String(line.id), { ...codeFields(code), modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null, rate_id: chosen.rate?.id ?? null, staff_classification: staff.classification }, `Coded once the staff type was known: ${[code, ...modifiers].join(' ')}`);
   return get(ctx, 'service_line', String(line.id));
 }
 
@@ -188,13 +188,14 @@ async function chargeRateFor(ctx: Ctx, line: Row, rate: Row, date: string): Prom
 export async function repriceLine(ctx: Ctx, lineId: string): Promise<RecordRow> {
   const line = await get(ctx, 'service_line', lineId);
   const overrides: string[] = Array.isArray(line.overrides) ? (line.overrides as Row[]).map((o) => (typeof o === 'string' ? o : String(o.code))) : [];
-  if (overrides.includes('manual_price') || !line.service_code) return line;
+  const keyCode = lineCode(line);
+  if (overrides.includes('manual_price') || !keyCode) return line;
   const date = String(line.service_date);
   const contract = (await find(ctx, 'payer_contract', line.contract_id)) ?? (line.payer_id ? await resolveContract(ctx, String(line.payer_id), (line.program_id as string) ?? null, date) : null);
   if (!contract) return line;
   const rates = await contractRates(ctx, contract.id);
   const modifiers = modifiersOf(line);
-  const rate = selectRate(rates, { date, code: String(line.service_code), modifiers, classification: (line.staff_classification as string) ?? null, telehealth: Boolean(line.telehealth), outreach: Boolean(line.is_outreach) }).rate;
+  const rate = selectRate(rates, { date, code: String(keyCode), modifiers, classification: (line.staff_classification as string) ?? null, telehealth: Boolean(line.telehealth), outreach: Boolean(line.is_outreach) }).rate;
   if (!rate) return update(ctx, 'service_line', lineId, { rate_id: null, charge: null, expected: null, balance: null }, 'No contract rate matches the corrected code');
   const units = n(line.units);
   const counted = CASE_RATES.includes(rate.payment_basis) ? await caseRateCounted(ctx, line, contract.id, rate.payment_basis) : false;
@@ -233,8 +234,9 @@ const sameModifiers = (a: string[], b: string[]) => a.length === b.length && a.e
 export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> {
   let line = await get(ctx, 'service_line', lineId);
   if (!OPEN.includes(String(line.status)) || line.claim_id) return line;
-  if (!line.service_code && line.note_id) line = await recodeFromNote(ctx, line);
-  else if (!line.service_code && line.outreach_attempt_id) line = await recodeOutreach(ctx, line);
+  if (!lineCode(line) && line.note_id) line = await recodeFromNote(ctx, line);
+  else if (!lineCode(line) && line.outreach_attempt_id) line = await recodeOutreach(ctx, line);
+  const keyCode = lineCode(line);
   const settings = billingSettings(ctx);
   const date = String(line.service_date);
   const codes = await loadCodes(ctx);
@@ -248,7 +250,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const modifiers = modifiersOf(line);
   const rates = contract ? await contractRates(ctx, contract.id) : [];
   let rate = rates.find((r) => r.id === line.rate_id && r.effective_from <= date && (!r.effective_to || r.effective_to >= date)) ?? null;
-  if (!rate && line.service_code) rate = selectRate(rates, { date, code: String(line.service_code), modifiers, classification: (line.staff_classification as string) ?? null, telehealth: Boolean(line.telehealth), outreach: Boolean(line.is_outreach) }).rate;
+  if (!rate && keyCode) rate = selectRate(rates, { date, code: String(keyCode), modifiers, classification: (line.staff_classification as string) ?? null, telehealth: Boolean(line.telehealth), outreach: Boolean(line.is_outreach) }).rate;
   const codeRow = line.service_code ? codes.find((c) => c.code === line.service_code && c.modifiers.length === modifiers.length && c.modifiers.every((m) => modifiers.includes(m))) ?? null : null;
 
   // Units and price are worked out again so a contract or rate fixed after capture takes effect.
@@ -307,14 +309,14 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const anyAuth = chosen ?? auths[0] ?? null;
 
   const sameDay = await rows(ctx, 'service_line', `t.member_id = $2 and t.service_date = $3 and t.id <> $4 and t.status <> 'non_billable'`, [line.member_id, date, line.id]);
-  const sameCode = (o: Row) => o.service_code === line.service_code && modifiersOf(o).sort().join(',') === [...modifiers].sort().join(',');
+  const sameCode = (o: Row) => lineCode(o) === keyCode && modifiersOf(o).sort().join(',') === [...modifiers].sort().join(',');
   // The later of two identical charges is the one held; the first stays as it is.
   const duplicates = sameDay.filter(sameCode).filter((o) => o.claim_id || new Date(o.created_at) < new Date(line.created_at as string) || (String(o.created_at) === String(line.created_at) && String(o.number) < String(line.number))).map((o) => String(o.number));
   const overlaps = sameDay.filter((o) => o.program_id && line.program_id && o.program_id !== line.program_id && timesOverlap((line.start_time as string) ?? null, (line.end_time as string) ?? null, o.start_time ?? null, o.end_time ?? null)).map((o) => String(o.number));
   const otherUnitsSameDay = sameDay.filter(sameCode).reduce((sum, o) => sum + n(o.units), 0);
   const monthRows = rate?.max_units_per_month != null ? await query<{ used: number }>(
-    `select coalesce(sum(units), 0)::float as used from o_service_line where agency_id = $1 and deleted_at is null and member_id = $2 and service_code = $3 and to_char(service_date, 'YYYY-MM') = $4 and id <> $5 and status <> 'non_billable'`,
-    [ctx.agency.id, line.member_id, line.service_code, date.slice(0, 7), line.id]) : [{ used: 0 }];
+    `select coalesce(sum(units), 0)::float as used from o_service_line where agency_id = $1 and deleted_at is null and member_id = $2 and coalesce(service_code, revenue_code) = $3 and to_char(service_date, 'YYYY-MM') = $4 and id <> $5 and status <> 'non_billable'`,
+    [ctx.agency.id, line.member_id, keyCode, date.slice(0, 7), line.id]) : [{ used: 0 }];
 
   const filing = filingStatus(date, filingTerms(contract, payer), today(ctx), settings.filingWarnDays);
   const diagnoses = [line.diagnosis_1, line.diagnosis_2, line.diagnosis_3, line.diagnosis_4].filter(Boolean) as string[];
@@ -365,13 +367,15 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     workforce = { credential: { blocks: gate.blocks, warnings: gate.warnings }, enrollment: payer ? await enrollmentActive(ctx.agency.id, String(line.rendering_user_id), String(payer.id), date) : null };
   }
   const onCase = line.episode_id ? await find(ctx, 'episode', line.episode_id) : null;
+  // On a facility contract a charge may have only its revenue code; on any other it still needs a procedure code.
+  const facilityCode = !line.service_code && contract?.claim_form === '837i' ? keyCode : null;
   const facts: LineFacts = {
     notEnrolled: program?.type === 'ecm' && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),
     cs, medicare, medicareFirst, workforce, monthly: await monthlyFacts(ctx, line),
     placeOfService: (line.place_of_service as string) ?? null,
-    line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) ?? null, modifiers: coding, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
+    line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) || facilityCode, modifiers: coding, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
       start_time: (line.start_time as string) ?? null, end_time: (line.end_time as string) ?? null, overrides, is_outreach: Boolean(line.is_outreach), has_note: Boolean(line.note_id) },
-    code: line.service_code ? codeStatus(codes, String(line.service_code), modifiers) : 'unknown_code',
+    code: line.service_code ? codeStatus(codes, String(line.service_code), modifiers) : facilityCode ? 'known' : 'unknown_code',
     noteStatus: note ? String(note.status) : null,
     payerFound: Boolean(payer),
     contract: { found: Boolean(contract), auth_required: Boolean(contract?.auth_required), auth_exempt_outreach: Boolean(contract?.auth_exempt_outreach), terms_confirmed: Boolean(contract?.terms_confirmed), unit_rule: contract?.unit_rule ?? null },
@@ -555,7 +559,7 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   const diagnosis = (note.diagnosis_code as string) ?? (authorization?.diagnosis_code as string) ?? (contract?.default_diagnosis as string) ?? null;
   const line = await create(ctx, 'service_line', {
     member_id: memberId, episode_id: note.episode_id ?? null, note_id: noteId, payer_id: payerId, coverage_id: coverage?.id ?? null, contract_id: contract?.id ?? null, rate_id: chosen.rate?.id ?? null, program_id: programId,
-    service_date: date, minutes, service_code: code, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
+    service_date: date, minutes, ...codeFields(code), modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
     units: unitResult && !unitResult.needsMinutes ? unitResult.units : n(note.units), unit_rule_used: unitResult ? unitResult.explanation.slice(0, 250) : null,
     place_of_service: pos, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
     // The supervisor of record on the date of service, from Workforce, for a person who works under supervision.
@@ -676,7 +680,7 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
   const time = String(attempt.attempted_at ?? '').match(/T(\d{2}:\d{2})/)?.[1] ?? null;
   const line = await create(ctx, 'service_line', {
     member_id: memberId, episode_id: attempt.episode_id ?? null, outreach_attempt_id: attemptId, payer_id: payerId, coverage_id: coverage?.id ?? null, contract_id: contract?.id ?? null, rate_id: chosen.rate?.id ?? null, program_id: programId,
-    service_date: date, minutes, service_code: code, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
+    service_date: date, minutes, ...codeFields(code), modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
     units: unitResult && !unitResult.needsMinutes ? unitResult.units : 1, unit_rule_used: unitResult ? unitResult.explanation.slice(0, 250) : null,
     place_of_service: (attempt.place_of_service as string) ?? settings.posByContactMethod[method] ?? null, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
     status: 'held', hold_detail: code ? 'Being checked.' : 'No procedure code yet.', is_outreach: true, telehealth, contact_method: method || null, start_time: time, paid: 0, adjusted: 0, owner_id: null,
@@ -686,7 +690,7 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
 }
 
 export interface ManualCharge {
-  member_id: string; service_date: string; service_code: string; modifiers?: string[]; units?: number; minutes?: number | null; payer_id?: string | null; program_id?: string | null; episode_id?: string | null;
+  member_id: string; service_date: string; service_code?: string | null; revenue_code?: string | null; modifiers?: string[]; units?: number; minutes?: number | null; payer_id?: string | null; program_id?: string | null; episode_id?: string | null;
   place_of_service?: string | null; diagnoses?: string[]; rendering_user_id?: string | null; charge?: number | null; is_outreach?: boolean; telehealth?: boolean; start_time?: string | null; end_time?: string | null;
 }
 
@@ -729,7 +733,8 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   let input = given;
   const codes = await loadCodes(ctx);
   const modifiers = (input.modifiers ?? []).map((m) => m.toUpperCase());
-  const status = codeStatus(codes, input.service_code.toUpperCase(), modifiers);
+  if (!input.service_code && !input.revenue_code) throw badRequest('Enter a procedure code, or a revenue code for an institutional charge.');
+  const status = input.service_code ? codeStatus(codes, input.service_code.toUpperCase(), modifiers) : 'known';
   if (status === 'unknown_code') throw badRequest(`Procedure code ${input.service_code} is not in the code library. Add it under Service codes first.`);
   if (status === 'unlisted_modifiers') throw badRequest(`${input.service_code} with ${modifiers.length ? `modifiers ${modifiers.join(', ')}` : 'no modifier'} is not a listed combination in the code library.`);
   // With no program or episode chosen, the member's one open episode on the date supplies them, and its payer (BILL-074).
@@ -747,7 +752,7 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   if (typeof input.units === 'number' && (input.minutes === null || input.minutes === undefined)) overrides.push({ code: 'manual_units', by: ctx.user.id, at: now().toISOString(), reason: 'Units entered by hand' });
   const line = await create(ctx, 'service_line', {
     member_id: input.member_id, episode_id: input.episode_id ?? null, payer_id: input.payer_id ?? (coverage?.payer_id as string) ?? null, coverage_id: coverage?.id ?? null, program_id: input.program_id ?? null,
-    service_date: input.service_date, minutes: input.minutes ?? null, service_code: input.service_code.toUpperCase(), modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
+    service_date: input.service_date, minutes: input.minutes ?? null, service_code: input.service_code?.toUpperCase() || null, revenue_code: input.revenue_code || null, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
     units: input.units ?? 0, place_of_service: input.place_of_service ?? null, diagnosis_1: input.diagnoses?.[0] ?? null, diagnosis_2: input.diagnoses?.[1] ?? null, diagnosis_3: input.diagnoses?.[2] ?? null, diagnosis_4: input.diagnoses?.[3] ?? null,
     rendering_user_id: staffId, staff_classification: staff?.classification ?? null, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
     charge: input.charge ?? null, balance: input.charge ?? null, expected: null, paid: 0, adjusted: 0, status: 'held', hold_detail: 'Being checked.', is_outreach: Boolean(input.is_outreach), telehealth: Boolean(input.telehealth),
@@ -827,7 +832,7 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
       break;
     }
     case 'rate':
-      if (record.contract_id) await recheckWhere(ctx, `t.contract_id = $2 and t.service_code = $3`, [record.contract_id, record.service_code]);
+      if (record.contract_id) await recheckWhere(ctx, `t.contract_id = $2 and coalesce(t.service_code, t.revenue_code) = $3`, [record.contract_id, record.service_code || record.revenue_code]);
       break;
     case 'payer_contract':
       await recheckWhere(ctx, `(t.contract_id = $2 or (t.contract_id is null and t.payer_id = $3))`, [record.id, record.payer_id]);

@@ -32,7 +32,7 @@ list('campaign_status', 'Campaign status', [c('planned', 'Planned'), c('active',
 list('program_type', 'Program type', [c('ecm', 'Enhanced Care Management (ECM)'), c('cs', 'Community Supports'), c('chw', 'Community Health Worker'), c('doula', 'Doula'), c('asthma', 'Asthma remediation and education'), c('tcs', 'Transitional Care Services'), c('ccm', 'Complex Care Management'), c('reentry', 'Justice-involved reentry'), c('street', 'Street medicine'), c('bh', 'Behavioral health'), c('capts', 'Parenting classes (CAPTS)'), c('foster', 'Foster care'), c('grant', 'Grant-funded program'), c('other', 'Other')]);
 list('payer_type', 'Payer type', [c('medi_cal_mcp', 'Medi-Cal managed care plan'), c('medi_cal_ffs', 'Medi-Cal fee-for-service'), c('medicare_b', 'Medicare Part B'), c('medicare_advantage', 'Medicare Advantage'), c('county', 'County'), c('commercial', 'Commercial'), c('grant', 'Grant'), c('self_pay', 'Self-pay')], true);
 list('correction_method', 'Correction method', [c('electronic_replacement', 'Electronic replacement and void (837P frequency 7 and 8)'), c('payer_portal', 'Payer portal'), c('paper_form', 'Payer correction form'), c('not_confirmed', 'Not confirmed', 'orange')], true);
-list('claim_route', 'Claim submission method', [c('edi_837p', 'Electronic claim (837P)'), c('portal', 'Payer portal entry'), c('invoice', 'Invoice'), c('paper', 'Paper CMS-1500')], true);
+list('claim_route', 'Claim submission method', [c('edi_837p', 'Electronic claim (837)'), c('portal', 'Payer portal entry'), c('invoice', 'Invoice'), c('paper', 'Paper claim form')], true);
 list('active_status', 'Status', [c('active', 'Active', 'green'), c('inactive', 'Inactive', 'default')]);
 
 // ----- Members -----

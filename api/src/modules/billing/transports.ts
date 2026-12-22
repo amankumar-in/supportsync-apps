@@ -28,6 +28,10 @@ export const downloadTransport: Transport = {
 
 export const STEDI_CLAIMS_URL = 'https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/professionalclaims/v3/raw-x12-submission';
 
+export const STEDI_INSTITUTIONAL_URL = 'https://healthcare.us.stedi.com/2024-04-01/change/medicalnetwork/institutionalclaims/v1/raw-x12-submission';
+/** Facility claims go to their own address; the file's version says which kind it holds. */
+const stediUrl = (text: string) => (text.includes('005010X223') ? STEDI_INSTITUTIONAL_URL : STEDI_CLAIMS_URL);
+
 /**
  * Stedi clearinghouse, raw X12 claim submission. One claim per request. The file's SHA-256 is sent
  * as the Idempotency-Key so a retry of the same file can never create a second claim.
@@ -40,7 +44,7 @@ export function stediTransport(apiKey: string | undefined = process.env.STEDI_AP
       if (!apiKey) return { ok: false, reference: null, message: 'The Stedi connection is not set up on this server.' };
       let response: Response;
       try {
-        response = await fetchImpl(STEDI_CLAIMS_URL, {
+        response = await fetchImpl(stediUrl(file.text), {
           method: 'POST', headers: { Authorization: apiKey, 'Content-Type': 'application/json', 'Idempotency-Key': file.sha256 },
           body: JSON.stringify({ x12: file.text }), signal: AbortSignal.timeout(60_000),
         });

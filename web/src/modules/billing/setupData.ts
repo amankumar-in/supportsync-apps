@@ -6,12 +6,12 @@ import type { RecordRow } from '../../lib/types';
 export interface Contract extends RecordRow {
   number: string; name: string; payer_id: string; program_id: string | null; billing_provider_id: string | null; contract_reference: string | null; effective_from: string; effective_to: string | null; status: string | null;
   unit_rule: string | null; timely_filing_days: number | null; correction_days: number | null; dispute_days: number | null; expected_payment_days: number | null; auth_required: boolean | null; default_diagnosis: string | null;
-  claim_form: string | null; filing_rule: string | null; filing_months: number | null; reduction_tiers: Tier[] | null; claim_grouping: string | null; max_lines_per_claim: number | null; auth_exempt_outreach: boolean | null;
+  claim_form: string | null; filing_rule: string | null; filing_months: number | null; reduction_tiers: Tier[] | null; claim_grouping: string | null; max_lines_per_claim: number | null; facility_defaults?: Record<string, unknown> | null; auth_exempt_outreach: boolean | null;
   claim_filing_indicator: string | null; terms_confirmed: boolean | null; confirmation_reference: string | null; notes: string | null;
 }
 export interface Tier { through: number; reduce_percent: number }
 export interface Rate extends RecordRow {
-  contract_id: string; service_code: string; modifier_1: string | null; modifier_2: string | null; modifier_3: string | null; modifier_4: string | null; description: string | null; staff_classification: string | null;
+  contract_id: string; service_code: string | null; revenue_code?: string | null; modifier_1: string | null; modifier_2: string | null; modifier_3: string | null; modifier_4: string | null; description: string | null; staff_classification: string | null;
   payment_basis: string; amount: number | null; charge_amount: number | null; max_units_per_day: number | null; max_units_per_month: number | null; effective_from: string; effective_to: string | null;
   telehealth: boolean | null; outreach: boolean | null; contract_clause: string | null;
 }

@@ -3,6 +3,7 @@
 import { count } from '../../lib/words.js';
 import type { ClaimDoc } from './edi837.js';
 import { PLACE_OF_SERVICE } from './data/pos.js';
+import { isStay, needsAdmissionDate, typeOfBill, type FacilityDoc } from './facility.js';
 
 export interface ScrubIssue { code: string; message: string; field?: string; line?: number; /** The staff member a warning is about, so the screen can open their credentials. */ staff_user_id?: string }
 export interface ScrubResult { passed: boolean; errors: ScrubIssue[]; warnings: ScrubIssue[]; checked_at?: string }
@@ -23,6 +24,8 @@ export interface ScrubFacts {
   /** Another claim that is not voided or replaced already bills one of these charges. */
   duplicateOf: string | null;
   payerActive: boolean;
+  /** Facility codes: is this code in the table the agency loaded? Null when no table is loaded. */
+  listed?: (set: string, code: string) => boolean | null;
 }
 
 const icd10 = /^[A-TV-Z]\d[0-9A-Z](\.?[0-9A-Z]{1,4})?$/;
@@ -37,6 +40,57 @@ export function validNpi(npi: string | null | undefined): boolean {
     sum += d;
   }
   return sum % 10 === 0;
+}
+
+type Say = (code: string, message: string, field?: string, line?: number) => void;
+
+/** What a facility claim (837I, UB-04) needs and a professional one does not. */
+function checkFacility(doc: ClaimDoc, d: FacilityDoc, f: ScrubFacts, err: Say, warn: Say): void {
+  const at = 'facility';
+  const unlisted = (set: string, code: string | null, what: string) => { if (code && f.listed?.(set, code) === false) err('facility_code_unlisted', `${what} ${code} is not in the code table in force.`, at); };
+  const bill = typeOfBill(doc);
+  if (!d.billType) err('type_of_bill', 'Type of bill is required.', at);
+  else {
+    if (doc.frequency === '1' && ['7', '8'].includes(d.billFrequency)) err('type_of_bill', `Type of bill ${bill} says this is a ${d.billFrequency === '7' ? 'replacement' : 'void'}. Use Replace or Void on the original claim.`, at);
+    unlisted('type_of_bill', bill, 'Type of bill');
+  }
+  if (!d.statementFrom || !d.statementTo) err('statement_dates', 'The statement period is required.', at);
+  else {
+    if (d.statementTo < d.statementFrom) err('statement_dates', 'The statement period ends before it starts.', at);
+    if (d.statementTo > f.today) err('statement_dates', 'The statement period ends in the future.', at);
+    const outside = doc.lines.findIndex((l) => l.serviceDate && (l.serviceDate < d.statementFrom || l.serviceDate > d.statementTo));
+    if (outside >= 0) err('statement_dates', `Line ${outside + 1}: the date of service is outside the statement period.`, at, outside + 1);
+  }
+  const stay = isStay(d.billType);
+  if (needsAdmissionDate(d.billType) && !d.admissionDate) err('admission_date', 'Admission or start of care date is required for this type of bill.', at);
+  if (d.admissionDate && d.statementTo && d.admissionDate > d.statementTo) err('admission_date', 'The admission date is after the statement period.', at);
+  if (stay && !d.admissionHour) warn('admission_hour', 'The admission hour is empty. Many payers require it for a stay.', at);
+  if (!d.admissionType) err('admission_type', 'Admission type is required.', at);
+  if (!d.pointOfOrigin && d.billType !== '014') err('point_of_origin', 'Point of origin is required.', at);
+  if (!d.dischargeStatus) err('discharge_status', 'Patient discharge status is required.', at);
+  if (stay && !d.admittingDiagnosis) err('admitting_diagnosis', 'Admitting diagnosis is required for a stay.', at);
+  if (d.dischargeHour && !d.admissionDate) err('admission_date', 'A discharge hour needs an admission date.', at);
+  unlisted('admission_type', d.admissionType, 'Admission type'); unlisted('point_of_origin', d.pointOfOrigin, 'Point of origin'); unlisted('discharge_status', d.dischargeStatus, 'Patient discharge status');
+  for (const c of d.conditionCodes) unlisted('condition_code', c, 'Condition code');
+  for (const o of d.occurrences) { unlisted('occurrence_code', o.code, 'Occurrence code'); if (!o.date) err('occurrence_date', `Occurrence code ${o.code} needs a date.`, at); }
+  for (const o of d.occurrenceSpans) { unlisted('occurrence_span_code', o.code, 'Occurrence span code'); if (!o.from || !o.to) err('occurrence_date', `Occurrence span code ${o.code} needs a first and last date.`, at); else if (o.to < o.from) err('occurrence_date', `Occurrence span code ${o.code} ends before it starts.`, at); }
+  for (const v of d.values) unlisted('value_code', v.code, 'Value code');
+  for (const c of [d.admittingDiagnosis, ...d.visitReasons, ...d.externalCauses]) if (c && !icd10.test(c)) err('diagnosis_format', `${c} is not a valid ICD-10 code.`, at);
+  if (!d.attending) err('attending_provider', 'Attending provider is required.', at);
+  for (const [who, p] of [['attending', d.attending], ['operating', d.operating], ['other operating', d.otherOperating], ['referring', d.referring]] as const) {
+    if (p && !validNpi(p.npi)) err(`${who.replace(' ', '_')}_npi`, `The ${who} provider’s NPI is missing or not valid.`, at);
+    else if (p && p.npi === doc.billingProvider.npi) err(`${who.replace(' ', '_')}_npi`, `The ${who} provider has the organization’s NPI. A person’s own NPI is needed.`, at);
+  }
+  if ((d.principalProcedure || d.otherProcedures.length) && !d.operating) warn('operating_provider', 'The claim has a procedure and no operating provider.', at);
+  if (d.otherProcedures.length && !d.principalProcedure) err('principal_procedure', 'Other procedures need a principal procedure.', at);
+  if (f.route === 'paper' && d.occurrences.length > 8) warn('ub04_overflow', 'The UB-04 holds 8 occurrence codes. The rest are not printed.', at);
+  doc.lines.forEach((l, i) => {
+    const n = i + 1;
+    if (!/^\d{4}$/.test(l.revenueCode ?? '')) err('line_revenue_code', `Line ${n}: revenue code is required.`, 'revenue_code', n);
+    else if (l.revenueCode === '0001') err('line_revenue_code', `Line ${n}: revenue code 0001 is the total line, which is added when the claim is printed.`, 'revenue_code', n);
+    else if (f.listed?.('revenue_code', l.revenueCode!) === false) err('line_revenue_code', `Line ${n}: revenue code ${l.revenueCode} is not in the code table in force.`, 'revenue_code', n);
+    if ((l.nonCovered ?? 0) > l.charge) err('line_non_covered', `Line ${n}: the non-covered charge is more than the charge.`, 'non_covered', n);
+  });
 }
 
 export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
@@ -69,10 +123,11 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
   if (!doc.lines.length) err('no_lines', 'The claim has no charges.');
   if (doc.lines.length > f.maxLines) err('too_many_lines', `The claim has ${count(doc.lines.length, 'charge')}; the most allowed is ${f.maxLines}. Split it into more than one claim.`);
   if (!doc.diagnoses.length) err('no_diagnosis', 'The claim needs at least one diagnosis code.', 'diagnosis_codes');
-  if (doc.diagnoses.length > 12) err('too_many_diagnoses', 'A claim holds at most 12 diagnosis codes.', 'diagnosis_codes');
+  if (doc.diagnoses.length > (doc.facility ? 25 : 12)) err('too_many_diagnoses', `A claim holds at most ${doc.facility ? 25 : 12} diagnosis codes.`, 'diagnosis_codes');
   for (const d of doc.diagnoses) if (!icd10.test(d)) err('diagnosis_format', `${d} is not a valid ICD-10 code.`, 'diagnosis_codes');
   if (new Set(doc.diagnoses.map((d) => d.replace('.', ''))).size !== doc.diagnoses.length) err('diagnosis_repeated', 'A diagnosis code appears twice on the claim.', 'diagnosis_codes');
-  if (!doc.placeOfService) err('place_of_service', 'The place of service is missing.', 'place_of_service');
+  if (doc.facility) checkFacility(doc, doc.facility, f, err, warn);
+  else if (!doc.placeOfService) err('place_of_service', 'The place of service is missing.', 'place_of_service');
   else if (!(f.knownPlace ? f.knownPlace(doc.placeOfService) : PLACE_OF_SERVICE[doc.placeOfService])) err('place_of_service', `${doc.placeOfService} is not a place of service code.`, 'place_of_service');
 
   if (f.authorizationRequired && !doc.authorizationNumber && doc.lines.some((l) => !l.authorizationNumber)) err('authorization_number', 'The contract requires an authorization number and one or more charges have none.', 'authorization_number');
@@ -82,7 +137,7 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
   doc.lines.forEach((l, i) => {
     const n = i + 1;
     total += l.charge;
-    if (!/^[A-Z0-9]\d{3}[A-Z0-9]$/.test(l.code)) err('line_code', `Line ${n}: the procedure code is missing or not valid.`, 'service_code', n);
+    if (doc.facility ? l.code && !/^[A-Z0-9]\d{3}[A-Z0-9]$/.test(l.code) : !/^[A-Z0-9]\d{3}[A-Z0-9]$/.test(l.code)) err('line_code', `Line ${n}: the procedure code is missing or not valid.`, 'service_code', n);
     if (l.modifiers.some((m) => !/^[A-Z0-9]{2}$/.test(m))) err('line_modifier', `Line ${n}: each modifier must be 2 characters.`, 'modifiers', n);
     if (new Set(l.modifiers).size !== l.modifiers.length) err('line_modifier_repeated', `Line ${n}: a modifier appears twice.`, 'modifiers', n);
     if (!(l.units > 0)) err('line_units', `Line ${n}: units must be more than zero.`, 'units', n);
@@ -91,18 +146,19 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
     if (!l.serviceDate) err('line_date', `Line ${n}: the date of service is missing.`, 'service_date', n);
     else if (l.serviceDate > f.today) err('line_future', `Line ${n}: the date of service is in the future.`, 'service_date', n);
     else if (s.dob && l.serviceDate < s.dob) err('line_before_birth', `Line ${n}: the date of service is before the member was born.`, 'service_date', n);
-    if (!l.pointers.length) err('line_pointer', `Line ${n}: the charge does not point to a diagnosis.`, 'diagnosis', n);
+    if (doc.facility) { /* A facility line does not point to a diagnosis. */ }
+    else if (!l.pointers.length) err('line_pointer', `Line ${n}: the charge does not point to a diagnosis.`, 'diagnosis', n);
     else if (l.pointers.some((p) => p < 1 || p > doc.diagnoses.length)) err('line_pointer', `Line ${n}: the charge points to a diagnosis that is not on the claim.`, 'diagnosis', n);
     const pos = l.placeOfService ?? doc.placeOfService;
-    if (l.modifiers.includes('GQ') && pos && !['02', '10'].includes(pos)) warn('line_telehealth_pos', `Line ${n}: the service is coded as phone or telehealth (GQ) but the place of service is ${pos}. Confirm what the payer expects.`, 'place_of_service', n);
+    if (!doc.facility && l.modifiers.includes('GQ') && pos && !['02', '10'].includes(pos)) warn('line_telehealth_pos', `Line ${n}: the service is coded as phone or telehealth (GQ) but the place of service is ${pos}. Confirm what the payer expects.`, 'place_of_service', n);
     if (l.rendering && !validNpi(l.rendering.npi)) err('line_rendering_npi', `Line ${n}: the rendering provider’s NPI is not valid.`, 'rendering_npi', n);
     else if (l.rendering?.npi && bp.npi && l.rendering.npi === bp.npi) err('line_rendering_is_org', `Line ${n}: the rendering provider ${[l.rendering.firstName, l.rendering.lastName].filter(Boolean).join(' ')} carries the organization’s NPI (${bp.npi}). A person needs their own individual (type 1) NPI, or no rendering provider at all.`, 'rendering_npi', n);
   });
-  if (!doc.rendering && doc.lines.some((l) => !l.rendering)) warn('no_rendering_provider', 'One or more staff members have no NPI, so no rendering provider is reported for their lines. Confirm how the payer wants this shown.', 'rendering_npi');
+  if (!doc.facility && !doc.rendering && doc.lines.some((l) => !l.rendering)) warn('no_rendering_provider', 'One or more staff members have no NPI, so no rendering provider is reported for their lines. Confirm how the payer wants this shown.', 'rendering_npi');
   if (Math.abs(total - doc.totalCharge) > 0.005) err('total', 'The claim total does not equal the sum of its charges.');
   const seen = new Set<string>();
   for (const [i, l] of doc.lines.entries()) {
-    const key = `${l.serviceDate}|${l.code}|${[...l.modifiers].sort().join(',')}`;
+    const key = `${l.serviceDate}|${l.revenueCode ?? ''}|${l.code}|${[...l.modifiers].sort().join(',')}`;
     if (seen.has(key)) warn('line_repeated', `Line ${i + 1}: same date, code and modifiers as another line on this claim.`, 'service_code', i + 1);
     seen.add(key);
   }

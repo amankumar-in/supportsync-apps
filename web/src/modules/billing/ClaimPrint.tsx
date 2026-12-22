@@ -1,4 +1,4 @@
-// Printing CMS-1500 claims: one claim or a batch, on plain paper (with the form's boxes drawn) or on pre-printed red forms
+// Printing CMS-1500 and UB-04 claims: one claim or a batch, on plain paper (with the form's boxes drawn) or on pre-printed red forms
 // (text only), with 4 or 12 diagnosis positions and a saved alignment per printer.
 // Follows Tebra's paper claim print queue and the benchmark EHR's batch and single-claim printing (parity M-075, M-093).
 // Text sits on the form's 10-characters-per-inch, 6-lines-per-inch grid; each printer gets its own offset after a test print.
@@ -112,6 +112,27 @@ function ClaimSheet({ data, page, pages, dxPositions }: { data: Cms1500; page: n
   );
 }
 
+interface Ub04Print { sheets: Array<Array<{ row: number; col: number; text: string; right?: boolean }>> }
+type Printed = { kind: 'cms1500'; data: Cms1500 } | { kind: 'ub04'; data: Ub04Print; account: string };
+
+/** The UB-04 on plain paper: its rows named by form locator, so a plain copy can be read. */
+function Ub04Outline() {
+  const box = (r: number, c: number, h: number, w: number, label: string) => <span key={`${r}-${c}`} className="bl-p bl-pbox" ref={(el) => { if (el) { el.style.setProperty('--r', String(r + 0.2)); el.style.setProperty('--c', String(c - 0.3)); el.style.setProperty('--h', String(h)); el.style.setProperty('--w', String(w)); } }}><span className="bl-plabel">{label}</span></span>;
+  return (
+    <>
+      {box(0.1, 1, 4.4, 25, '1 PROVIDER')}{box(0.1, 26, 4.4, 25, '2 PAY-TO')}{box(0.1, 51, 2.4, 30.5, '3a PATIENT CONTROL · 3b MEDICAL RECORD · 4 TYPE OF BILL')}{box(2.5, 51, 2, 30.5, '5 FED. TAX NO. · 6 STATEMENT PERIOD')}
+      {box(4.5, 1, 2, 30, '8 PATIENT NAME')}{box(4.5, 31, 2, 50.5, '9 PATIENT ADDRESS')}
+      {box(6.5, 1, 2, 80.5, '10 BIRTH DATE · 11 SEX · 12–15 ADMISSION · 16 DHR · 17 STAT · 18–28 CONDITION CODES · 29 ACDT')}
+      {box(8.5, 1, 3, 39.5, '31–34 OCCURRENCE CODES AND DATES')}{box(8.5, 40.5, 3, 41, '35–36 OCCURRENCE SPANS · 37')}
+      {box(11.8, 1, 5.5, 41.5, '38 RESPONSIBLE PARTY')}{box(11.8, 42.5, 5.5, 39, '39–41 VALUE CODES AND AMOUNTS')}
+      {box(17.3, 1, 24.5, 80.5, '42 REV. CD. · 43 DESCRIPTION · 44 HCPCS · 45 SERV. DATE · 46 UNITS · 47 TOTAL CHARGES · 48 NON-COVERED')}
+      {box(41.8, 1, 4, 80.5, '50 PAYER · 51 HEALTH PLAN ID · 52–53 · 54 PRIOR PAYMENTS · 55 EST. AMOUNT DUE · 56 NPI')}
+      {box(45.8, 1, 4, 80.5, '58 INSURED’S NAME · 59 · 60 INSURED’S ID · 61–62 GROUP')}{box(49.8, 1, 3.4, 80.5, '63 AUTHORIZATION · 64 DOCUMENT CONTROL NUMBER · 65 EMPLOYER')}
+      {box(53.2, 1, 1.8, 80.5, '')}{box(55, 1, 1.6, 80.5, '')}{box(56.6, 1, 6.8, 50, '74 PROCEDURES · 80 REMARKS · 81CC')}{box(56.6, 51, 6.8, 30.5, '76 · 77 · 78–79')}
+    </>
+  );
+}
+
 export function ClaimPrintPage() {
   const [params] = useSearchParams();
   const ids = useMemo(() => (params.get('ids') ?? '').split(',').filter(Boolean).slice(0, 200), [params]);
@@ -121,23 +142,25 @@ export function ClaimPrintPage() {
   const [profileName, setProfileName] = useState<string>(() => localStorage.getItem(`${PROFILES_KEY}-current`) ?? loadProfiles()[0]!.name);
   const [newName, setNewName] = useState('');
   const profile = profiles.find((p) => p.name === profileName) ?? profiles[0]!;
-  const results = useQueries({ queries: ids.map((id) => ({ queryKey: ['billing', 'claim-cms1500', id], queryFn: () => api<Cms1500>(`/api/billing/claims/${id}/cms1500`) })) });
+  const results = useQueries({ queries: ids.map((id) => ({ queryKey: ['billing', 'claim-print', id], queryFn: () => api<Printed>(`/api/billing/claims/${id}/print`) })) });
   useEffect(() => { localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles)); localStorage.setItem(`${PROFILES_KEY}-current`, profile.name); }, [profiles, profile.name]);
   const setOffset = (key: 'x' | 'y', value: number | null) => setProfiles((all) => all.map((p) => (p.name === profile.name ? { ...p, [key]: value ?? 0 } : p)));
   const sheetsRef = (el: HTMLDivElement | null) => { if (el) { el.style.setProperty('--ox', `${profile.x}mm`); el.style.setProperty('--oy', `${profile.y}mm`); } };
   const loading = results.some((r) => r.isLoading);
   const failed = results.find((r) => r.error);
-  const tooManyDx = results.some((r) => (r.data?.print.diagnoses.length ?? 0) > 4) && dx === 4;
+  const anyUb = results.some((r) => r.data?.kind === 'ub04');
+  const anyCms = results.some((r) => r.data?.kind === 'cms1500');
+  const tooManyDx = results.some((r) => (r.data?.kind === 'cms1500' ? r.data.data.print.diagnoses.length : 0) > 4) && dx === 4;
 
   return (
     <BillingPage
-      title="Print claims (CMS-1500)" wide
+      title={anyUb ? anyCms ? 'Print claims (CMS-1500 and UB-04)' : 'Print claims (UB-04)' : 'Print claims (CMS-1500)'} wide
       about={ids.length ? count(ids.length, 'claim') : undefined}
       actions={<Button type="primary" icon={<PrinterOutlined />} disabled={!ids.length || loading} onClick={() => window.print()}>Print</Button>}
     >
       <div className="bl-toolbar bl-no-print">
         <Segmented value={mode} onChange={(v) => setMode(v as 'form' | 'plain')} options={[{ value: 'form', label: 'Red pre-printed form' }, { value: 'plain', label: 'Plain paper' }]} aria-label="Paper" />
-        <Segmented value={dx} onChange={(v) => setDx(v as 4 | 12)} options={[{ value: 12, label: '12 diagnoses' }, { value: 4, label: '4 diagnoses' }]} aria-label="Diagnosis positions" />
+        {(anyCms || !anyUb) && <Segmented value={dx} onChange={(v) => setDx(v as 4 | 12)} options={[{ value: 12, label: '12 diagnoses' }, { value: 4, label: '4 diagnoses' }]} aria-label="Diagnosis positions" />}
         <Space wrap>
           <Select className="bl-filter" value={profile.name} onChange={setProfileName} aria-label="Printer" options={profiles.map((p) => ({ value: p.name, label: p.name }))} />
           <span className="bl-hint">Horizontal offset</span><InputNumber size="small" value={profile.x} onChange={(v) => setOffset('x', v)} step={0.5} min={-20} max={20} suffix="mm" aria-label="Horizontal offset (mm)" />
@@ -152,11 +175,21 @@ export function ClaimPrintPage() {
         <div className={`bl-sheets${mode === 'plain' ? ' bl-sheets-plain' : ''}`} ref={sheetsRef}>
           {results.map((r, i) => {
             if (!r.data) return null;
-            const pages = Math.max(1, Math.ceil(r.data.lines.length / 6));
+            if (r.data.kind === 'ub04') {
+              const { data, account } = r.data;
+              return data.sheets.map((cells, pg) => (
+                <div className="bl-sheet" key={`${ids[i]}-${pg}`} aria-label={`Claim ${account}, page ${pg + 1}`}>
+                  {mode === 'plain' && <Ub04Outline />}
+                  {cells.map((c, k) => (c.right ? <At key={k} r={c.row} c={c.col - 10} w={11} cls="bl-pright">{c.text}</At> : <At key={k} r={c.row} c={c.col}>{c.text}</At>))}
+                </div>
+              ));
+            }
+            const form = r.data.data;
+            const pages = Math.max(1, Math.ceil(form.lines.length / 6));
             return Array.from({ length: pages }, (_, pg) => (
-              <div className="bl-sheet" key={`${ids[i]}-${pg}`} aria-label={`Claim ${r.data!.print.account}, page ${pg + 1}`}>
+              <div className="bl-sheet" key={`${ids[i]}-${pg}`} aria-label={`Claim ${form.print.account}, page ${pg + 1}`}>
                 {mode === 'plain' && <FormOutline />}
-                <ClaimSheet data={r.data!} page={pg} pages={pages} dxPositions={dx} />
+                <ClaimSheet data={form} page={pg} pages={pages} dxPositions={dx} />
               </div>
             ));
           })}

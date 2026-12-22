@@ -1,5 +1,6 @@
 // Shapes of what the billing API returns (docs/api/billing.md). Records also carry the general record fields.
 import type { RecordRow } from '../../lib/types';
+import type { FacilityValues } from './facilityShared';
 
 export interface Finding { code: string; level: 'refuse' | 'hold' | 'warning' | 'info'; reason?: string | null; message: string; owner?: string | null; overridable?: boolean; overridden?: boolean }
 export interface FilingState { state?: string; deadline?: string | null; final_deadline?: string | null; reduce_percent?: number }
@@ -8,7 +9,7 @@ export interface CheckResults { verdict?: string; findings?: Finding[]; checked_
 export interface Charge extends RecordRow {
   self_pay?: boolean | null; financial_class?: string | null; copay_due?: number | null; supervising_user_id?: string | null;
   number: string; member_id: string; note_id: string | null; payer_id: string | null; coverage_id: string | null; contract_id: string | null; rate_id: string | null; authorization_id: string | null; program_id: string | null;
-  service_date: string; minutes: number | null; service_code: string; modifier_1: string | null; modifier_2: string | null; modifier_3: string | null; modifier_4: string | null; units: number; unit_rule_used: string | null;
+  service_date: string; minutes: number | null; service_code: string | null; revenue_code?: string | null; non_covered?: number | null; modifier_1: string | null; modifier_2: string | null; modifier_3: string | null; modifier_4: string | null; units: number; unit_rule_used: string | null;
   place_of_service: string | null; diagnosis_1: string | null; diagnosis_2: string | null; diagnosis_3: string | null; diagnosis_4: string | null; rendering_user_id: string | null; staff_classification: string | null;
   charge: number | null; charge_source?: string | null; expected: number | null; paid: number | null; adjusted: number | null; balance: number | null; allowed: number | null; patient_responsibility: number | null; written_off: number | null;
   status: string; hold_reason: string | null; hold_reasons: string[] | null; hold_detail: string | null; check_status: string | null; check_results: CheckResults | null; claim_id: string | null; filing_deadline: string | null;
@@ -27,7 +28,7 @@ export interface Claim extends RecordRow {
   tags?: string[] | null; worked?: boolean | null; worked_at?: string | null; last_status?: string | null; last_status_at?: string | null;
 }
 export interface DocParty { name?: string | null; npi?: string | null; taxId?: string | null; taxonomy?: string | null; street?: string | null; unit?: string | null; city?: string | null; state?: string | null; zip?: string | null; phone?: string | null }
-export interface ClaimDocLine { lineNumber: number; controlNumber: string; serviceLineId: string; serviceDate: string; code: string; modifiers: string[]; charge: number; units: number; minutes: number | null; placeOfService: string | null; pointers: number[]; authorizationNumber: string | null; rendering: { lastName?: string; firstName?: string; npi?: string } | null }
+export interface ClaimDocLine { lineNumber: number; controlNumber: string; serviceLineId: string; serviceDate: string; code: string; revenueCode?: string | null; modifiers: string[]; charge: number; units: number; minutes: number | null; placeOfService: string | null; pointers: number[]; authorizationNumber: string | null; rendering: { lastName?: string; firstName?: string; npi?: string } | null }
 export interface ClaimDoc {
   claimNumber: string; frequency: string; originalPayerClaimNumber: string | null; billingProvider: DocParty & { contactName?: string | null };
   subscriber: { memberId: string | null; lastName: string | null; firstName: string | null; dob: string | null; sex: string | null; street: string | null; city: string | null; state: string | null; zip: string | null };
@@ -62,7 +63,9 @@ export interface Remittance extends RecordRow {
 }
 export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; lines: RemitLine[]; unmatched: RemitLine[]; ledger: LedgerEntry[] }
 export interface ClaimDifference { line: number | null; field: string; label: string; before: string | null; after: string | null }
-export interface ClaimDetail { claim: Claim; document: ClaimDoc; lines: Charge[]; difference: { against: { id: string; number: string }; changes: ClaimDifference[] } | null; submissions: Submission[]; ledger: LedgerEntry[]; workItems: WorkItem[]; remittanceLines: RemitLine[]; related: Array<{ id: string; number: string; status: string; frequency: string | null; relation: string }> }
+/** The institutional details of a claim: the values in use and which level each came from (claim, contract, site, agency, charges, episode, member). */
+export interface FacilityForm { values: FacilityValues; sources: Partial<Record<keyof FacilityValues, string>> }
+export interface ClaimDetail { claim: Claim; document: ClaimDoc; facility: FacilityForm | null; lines: Charge[]; difference: { against: { id: string; number: string }; changes: ClaimDifference[] } | null; submissions: Submission[]; ledger: LedgerEntry[]; workItems: WorkItem[]; remittanceLines: RemitLine[]; related: Array<{ id: string; number: string; status: string; frequency: string | null; relation: string }> }
 export interface Batch extends RecordRow {
   number: string; payer_id: string | null; route: string | null; transport: string | null; status: string; claim_count: number | null; total_charge: number | null; usage_indicator: string | null; file_name: string | null; file_sha256: string | null;
   interchange_control: string | null; group_control: string | null; sent_at: string | null; sent_by: string | null; transport_reference: string | null; ack_999_result: string | null; error: string | null;
@@ -72,7 +75,7 @@ export interface Transport { key: string; label: string; ok: boolean; message: s
 export interface SinglePersonException { status: 'off' | 'requested' | 'on'; reason: string | null; requestedBy: string | null; requestedByName: string | null; requestedAt: string | null; approvedBy: string | null; approvedByName: string | null; approvedAt: string | null }
 export interface BillingSettings {
   separationOfDuty: boolean; documenterCannotApprove: boolean; singlePersonException: SinglePersonException; denialCategoryMap: Record<string, string>; chargePolicy: 'contract' | 'fee_schedule'; telehealthMethods: string[]; outreachNoteTypes: string[]; eligibilityWindow: 'same_month' | 'same_day'; billUnreachedAttempts: boolean;
-  filingWarnDays: number; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoSecondary: boolean; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number; unbilledEligibility: "off" | "daily" | "weekly"; unbilledEligibilityLastRun: string | null; posByContactMethod: Record<string, string>;
+  filingWarnDays: number; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoSecondary: boolean; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number; facility: FacilityValues; unbilledEligibility: "off" | "daily" | "weekly"; unbilledEligibilityLastRun: string | null; posByContactMethod: Record<string, string>;
   edi: { senderId: string | null; senderQualifier: string; submitterName: string | null; submitterId: string | null; contactName: string | null; contactPhone: string | null; contactEmail: string | null; usageIndicator: 'T' | 'P'; transport: string };
 }
 export interface SettingsResponse { settings: BillingSettings; transports: Transport[]; unitRules: string[] }

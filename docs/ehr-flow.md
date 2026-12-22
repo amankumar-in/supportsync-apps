@@ -25,7 +25,7 @@ Markers: **SIGN** a person signs (software never signs); **TO VERIFY** not confi
 | Calendar | Visits and contacts on the calendar, day sheet, reminders (/calendar) | 0 | `c_attempt`, `d_first`, `f_assess`, `h_contact` |
 | Documents and signing | Files, signature requests, ASCMI and consent forms (/documents) | 0 | `d_sign`, `e_packet`, `f_assess`, `g_draft`, `n_hand` |
 | Work and tasks | My Work, Tasks, clocks, supervisor dashboard, workflow engine (/, /tasks, /setup/workflows) | 7 | `b_hold`, `c_clock`, `h_tasks`, `h_clock` |
-| Billing | Charges, claims, 837P, acknowledgments, remittances, denials, overpayments, month-end (/billing) | 19 |  |
+| Billing | Charges, claims, 837P, acknowledgments, remittances, denials, overpayments, month-end (/billing); institutional claims as 837I and UB-04 | 19 |  |
 | Compliance | Grievances, incidents, privacy incidents, records requests, policies (/compliance) | 0 |  |
 | Foster care | Resource family homes, placement requests, placements, statements; on for licensed agencies only (/foster-care) | 0 |  |
 | Medications and orders | Medication orders, medication pass, stored medications and counts, lab and other orders with results; medication administration is on for the programs an agency chooses (/medications, /orders) | 0 |  |
@@ -45,7 +45,7 @@ Research screen IDs come from the research appendix A. "State today" is the hone
 | BL-S01 Billing queue | Billing | `/billing/charges` | Built (BL-S01 queue) | `j_check`, `j_queue` |
 | BL-S02 Claim preview and detail | Billing | `/billing/claims/:id` | Built | `j_queue` |
 | BL-S03 My billing fixes | Billing | `/billing/charges (my fixes)` | Built as holds with owners | `j_hold`, `j_fix` |
-| BL-S04 Submission worksheet | Billing | `/billing/claims/print` | Built (portal worksheet and CMS-1500) | `j_alt` |
+| BL-S04 Submission worksheet | Billing | `/billing/claims/print` | Built (portal worksheet, CMS-1500 and UB-04) | `j_alt` |
 | BL-S05 Submissions and acknowledgments | Billing | `/billing/batches` | Built | `j_submit` |
 | BL-S06 Remittance posting | Billing | `/billing/remittances` | Built | `j_post` |
 | BL-S07 Denial work queue and work item | Billing | `/billing/follow-up` | Built | `j_res2`, `j_den` |

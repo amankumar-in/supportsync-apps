@@ -14,16 +14,16 @@ import { DataTable } from '../../platform/DataTable';
 
 dayjs.extend(customParseFormat);
 
-export const RATE_CSV_HEADER = ['Code', 'Modifier 1', 'Modifier 2', 'Modifier 3', 'Modifier 4', 'Description', 'Staff classification', 'Telehealth', 'Outreach', 'Payment basis', 'Rate', 'Charge amount', 'Maximum units per day', 'Maximum units per month', 'Effective from', 'Effective to', 'Contract clause'];
+export const RATE_CSV_HEADER = ['Code', 'Modifier 1', 'Modifier 2', 'Modifier 3', 'Modifier 4', 'Description', 'Staff classification', 'Telehealth', 'Outreach', 'Payment basis', 'Rate', 'Charge amount', 'Maximum units per day', 'Maximum units per month', 'Effective from', 'Effective to', 'Contract clause', 'Revenue code'];
 export const rateCsvRow = (r: Rate): Array<string | number | null> => [r.service_code, r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4, r.description, r.staff_classification, r.telehealth ? 'Yes' : 'No', r.outreach ? 'Yes' : 'No', r.payment_basis,
-  r.amount && Number(r.amount) > 0 ? Number(r.amount) : null, r.charge_amount, r.max_units_per_day, r.max_units_per_month, r.effective_from, r.effective_to, r.contract_clause];
+  r.amount && Number(r.amount) > 0 ? Number(r.amount) : null, r.charge_amount, r.max_units_per_day, r.max_units_per_month, r.effective_from, r.effective_to, r.contract_clause, r.revenue_code ?? null];
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const COLUMNS: Record<string, string> = {
   code: 'service_code', servicecode: 'service_code', procedurecode: 'service_code', modifier1: 'modifier_1', modifier2: 'modifier_2', modifier3: 'modifier_3', modifier4: 'modifier_4', description: 'description', staff: 'staff_classification', staffclassification: 'staff_classification',
   phoneorvideo: 'telehealth', telehealth: 'telehealth', outreach: 'outreach', paid: 'payment_basis', paymentbasis: 'payment_basis', rate: 'amount', amount: 'amount', billedcharge: 'charge_amount', chargeamount: 'charge_amount',
   mostunitsaday: 'max_units_per_day', maxunitsperday: 'max_units_per_day', mostunitsamonth: 'max_units_per_month', maxunitspermonth: 'max_units_per_month', from: 'effective_from', effectivefrom: 'effective_from', to: 'effective_to', effectiveto: 'effective_to',
-  contractreference: 'contract_clause', contractclause: 'contract_clause',
+  revenuecode: 'revenue_code', contractreference: 'contract_clause', contractclause: 'contract_clause',
 };
 interface Parsed { row: number; values: Record<string, unknown>; errors: string[]; saved?: 'ok' | string }
 
@@ -58,8 +58,10 @@ function readRates(text: string, picklist: (key: string) => Picklist | undefined
     const errors: string[] = [];
     const values: Record<string, unknown> = { contract_id: contractId };
     const code = (raw.service_code ?? '').toUpperCase();
-    if (!/^[A-Z0-9]{4,7}$/.test(code)) errors.push('Enter a valid procedure code.');
-    values.service_code = code;
+    const revenue = raw.revenue_code ? raw.revenue_code.padStart(4, '0') : '';
+    if (revenue && !/^\d{4}$/.test(revenue)) errors.push('Revenue code must have 4 digits.');
+    if (code ? !/^[A-Z0-9]{4,7}$/.test(code) : !revenue) errors.push('Enter a valid procedure code or a revenue code.');
+    values.service_code = code || null; values.revenue_code = revenue || null;
     for (const n of [1, 2, 3, 4]) {
       const m = (raw[`modifier_${n}`] ?? '').toUpperCase();
       if (m && !/^[A-Z0-9]{2}$/.test(m)) errors.push(`Modifier ${n}: enter 2 characters.`);
@@ -158,7 +160,7 @@ export function SetupRatesImport({ open, onClose, contract }: { open: boolean; o
             size="small" rowKey="row" dataSource={parsed.rows} pagination={{ pageSize: 8, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Row', dataIndex: 'row', width: 60 },
-              { title: 'Code', render: (_, r) => <span className="bl-mono">{[r.values.service_code, r.values.modifier_1, r.values.modifier_2, r.values.modifier_3, r.values.modifier_4].filter(Boolean).join(' ')}</span> },
+              { title: 'Code', render: (_, r) => <span className="bl-mono">{[r.values.service_code ?? r.values.revenue_code, r.values.modifier_1, r.values.modifier_2, r.values.modifier_3, r.values.modifier_4].filter(Boolean).join(' ')}</span> },
               { title: 'Rate', align: 'right', render: (_, r) => (typeof r.values.amount === 'number' && r.values.amount > 0 ? <span className="ss-num">${r.values.amount.toFixed(2)}</span> : '—') },
               { title: 'Effective from', render: (_, r) => String(r.values.effective_from ?? '—') },
               { title: 'Contract clause', render: (_, r) => String(r.values.contract_clause ?? '—') },

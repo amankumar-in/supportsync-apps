@@ -43,7 +43,7 @@ async function impactOf(ctx: Ctx, object: string, record: Row | null, values: Ro
 }
 
 function describe(object: string, action: string, record: Row | null, values: Row): string {
-  const what = DATED.includes(object) ? `${values.service_code ?? record?.service_code ?? ''} ${[values.modifier_1 ?? record?.modifier_1, values.modifier_2 ?? record?.modifier_2].filter(Boolean).join(' ')}`.trim() : String(record?.name ?? record?.legal_name ?? values.name ?? values.legal_name ?? '');
+  const what = DATED.includes(object) ? `${values.service_code ?? record?.service_code ?? values.revenue_code ?? record?.revenue_code ?? ''} ${[values.modifier_1 ?? record?.modifier_1, values.modifier_2 ?? record?.modifier_2].filter(Boolean).join(' ')}`.trim() : String(record?.name ?? record?.legal_name ?? values.name ?? values.legal_name ?? '');
   const verb = action === 'create' ? 'New' : action === 'delete' ? 'End' : 'Change';
   return `${verb} ${NAMES[object] ?? object}${what ? `: ${what}` : ''}${DATED.includes(object) && values.amount !== undefined ? ` at $${Number(values.amount).toFixed(2)}` : ''}`.slice(0, 250);
 }
@@ -89,13 +89,13 @@ export async function approveChange(ctx: Ctx, changeId: string, note?: string | 
     if (!DATED.includes(object)) throw badRequest('Only rates and fee schedule rows can be ended through a change request.');
   } else {
     const record = await getRecord(ctx, object, String(change.record_id), { system: true });
-    const pricing = ['amount', 'charge_amount', 'payment_basis', 'service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'staff_classification', 'telehealth', 'outreach'];
+    const pricing = ['amount', 'charge_amount', 'payment_basis', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'staff_classification', 'telehealth', 'outreach'];
     const startsLater = DATED.includes(object) && String(record.effective_from ?? '') < effective && Object.keys(change.after ?? {}).some((k) => pricing.includes(k));
     if (startsLater) {
       // By date of service: the old rate stops the day before; a new rate with the change starts on the effective date.
       await updateRecord(ctx, object, record.id, { effective_to: addDays(effective, -1), [SYSTEM]: true }, { system: true, reason: `Replaced from ${effective} by change ${change.number}` });
       const copy: Row = {};
-      const keys = object === 'rate' ? ['contract_id', 'service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'telehealth', 'outreach', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_to', 'contract_clause'] : ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'amount', 'effective_to'];
+      const keys = object === 'rate' ? ['contract_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'telehealth', 'outreach', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_to', 'contract_clause'] : ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'amount', 'effective_to'];
       for (const k of keys) copy[k] = record[k] ?? null;
       applied = await createRecord(ctx, object, { ...copy, ...(change.after as Row), effective_from: effective, [SYSTEM]: true }, { system: true });
     } else {

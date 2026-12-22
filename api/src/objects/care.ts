@@ -40,10 +40,10 @@ defineObject({
   fields: [
     text('name', 'Site name', { required: true, searchable: true }), phone('phone', 'Phone'), phone('fax', 'Fax'), ...address(),
     pick('county', 'County', 'county_ca'), pick('place_of_service', 'Default place of service', 'place_of_service'),
-    text('npi', 'Site NPI', { format: 'npi' }), pick('status', 'Status', 'active_status', { default: 'active' }),
+    text('npi', 'Site NPI', { format: 'npi' }), text('bill_type', 'Type of bill', { maxLength: 4, help: 'Four digits, for institutional claims.' }), pick('status', 'Status', 'active_status', { default: 'active' }),
     text('hours', 'Hours'), num('rooms', 'Rooms'),
   ],
-  sections: [{ key: 'main', label: 'Site', columns: 2, fields: ['name', 'status', 'phone', 'fax', ...addressKeys(), 'county', 'place_of_service', 'npi', 'hours', 'rooms'] }],
+  sections: [{ key: 'main', label: 'Site', columns: 2, fields: ['name', 'status', 'phone', 'fax', ...addressKeys(), 'county', 'place_of_service', 'npi', 'bill_type', 'hours', 'rooms'] }],
   listColumns: ['name', 'city', 'county', 'phone', 'status'],
   defaultSort: { field: 'name', dir: 'asc' },
 });

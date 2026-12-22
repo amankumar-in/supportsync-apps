@@ -2,6 +2,7 @@
 // typing the claim into a payer portal, and an invoice with the DHCS minimum data elements. All are
 // drawn from the one claim model (ClaimDoc), so they can never disagree with the 837P.
 import type { ClaimDoc, ClaimLineDoc } from './edi837.js';
+import { ub04 } from './ub04.js';
 
 const us = (date: string | null | undefined) => (date ? `${date.slice(5, 7)}/${date.slice(8, 10)}/${date.slice(0, 4)}` : '');
 const money = (value: number) => value.toFixed(2);
@@ -108,6 +109,10 @@ export function cms1500(doc: ClaimDoc): Cms1500 {
 
 /** Values in CMS-1500 order for typing into a payer portal, each ready to copy. */
 export function portalWorksheet(doc: ClaimDoc) {
+  if (doc.facility) {
+    const ub = ub04(doc);
+    return { claimNumber: doc.claimNumber, payer: doc.payer.name, notice: 'Enter this claim in the payer’s portal under your own sign-in, then record the claim number the portal gives you.', fields: ub.boxes.filter((x) => x.value !== null && x.box !== '42–48').map((x) => ({ item: x.box, label: x.label, value: x.value })), lines: ub.lines, total: money(doc.totalCharge) };
+  }
   const form = cms1500(doc);
   return {
     claimNumber: doc.claimNumber,

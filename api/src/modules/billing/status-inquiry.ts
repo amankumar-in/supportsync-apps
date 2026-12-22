@@ -9,6 +9,7 @@ import { badRequest } from '../../lib/errors.js';
 import type { RecordRow } from '../../platform/types.js';
 import { buildClaimDoc, envelope } from './claims.js';
 import type { ClaimDoc, InterchangeOptions } from './edi837.js';
+import { typeOfBill } from './facility.js';
 import { parse277CA, type Ack277Claim } from './edi-acks.js';
 import { openWorkItem } from './posting.js';
 import { CLAIM_STATUS, CLAIM_STATUS_CATEGORY } from './reference.js';
@@ -42,6 +43,7 @@ export function build276(items: Array<{ doc: ClaimDoc; payerClaimNumber: string 
     body.push(seg('NM1', 'IL', '1', clean(doc.subscriber.lastName, 60), clean(doc.subscriber.firstName, 35), '', '', '', 'MI', clean(doc.subscriber.memberId, 80)));
     body.push(seg('TRN', '1', clean(doc.claimNumber, 50)));
     if (payerClaimNumber) body.push(seg('REF', '1K', clean(payerClaimNumber, 50)));
+    if (doc.facility) body.push(seg('REF', 'BLT', typeOfBill(doc).slice(1)));
     body.push(seg('REF', 'EJ', clean(doc.claimNumber, 50)));
     body.push(seg('AMT', 'T3', amount(doc.totalCharge)));
     body.push(seg('DTP', '472', 'RD8', `${ymd(doc.serviceFrom)}-${ymd(doc.serviceTo || doc.serviceFrom)}`));

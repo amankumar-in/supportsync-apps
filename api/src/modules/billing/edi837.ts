@@ -16,7 +16,10 @@
 //           2420A rendering provider for the line   2430 the other payer's decision on the line (SVD, CAS, DTP*573)
 //     SE
 //   GE, IEA
-import { amount, clean, composite, controlNumber, digits, pad, parseX12, seg, ymd, num, comp, type Segment } from './x12.js';
+import type { FacilityDoc } from './facility.js';
+import { amount, clean, composite, controlNumber, digits, pad, parseX12, seg, ymd, num, comp, type ParsedInterchange, type Segment } from './x12.js';
+
+export const VERSION_837P = '005010X222A1';
 
 export interface Adjustment { group: string; reason: string; amount: number; quantity?: number | null }
 
@@ -39,6 +42,10 @@ export interface ClaimLineDoc {
   /** Positions (1 to 12) in the claim's diagnosis list. */
   pointers: number[];
   authorizationNumber?: string | null;
+  /** Facility claims: the four-digit revenue code the line is billed under, its name, and any part not covered. */
+  revenueCode?: string | null;
+  revenueName?: string | null;
+  nonCovered?: number | null;
   rendering?: RenderingProvider | null;
   /** 2420D: the supervising provider, where the payer's rule asks for one. */
   supervising?: RenderingProvider | null;
@@ -89,6 +96,8 @@ export interface ClaimDoc {
   /** 2310D: the supervising provider when every line has the same one. */
   supervising?: RenderingProvider | null;
   otherPayers?: OtherPayerDoc[];
+  /** Set on a facility claim (837I, UB-04); empty on a professional one. */
+  facility?: FacilityDoc | null;
   lines: ClaimLineDoc[];
 }
 
@@ -121,9 +130,9 @@ export interface InterchangeOptions {
 export interface Built837 { text: string; interchangeControl: string; groupControl: string; sets: Array<{ claimNumber: string; setControl: string; segmentCount: number }> }
 
 const noDot = (code: string) => clean(code).replace(/\./g, '');
-const zip = (value: string | null | undefined) => digits(value).slice(0, 9);
+export const zip = (value: string | null | undefined) => digits(value).slice(0, 9);
 
-function casSegments(adjustments: Adjustment[]): string[] {
+export function casSegments(adjustments: Adjustment[]): string[] {
   // One CAS per group code, up to six reason/amount/quantity triplets each.
   const out: string[] = [];
   const groups = new Map<string, Adjustment[]>();
@@ -146,12 +155,12 @@ function renderingSegments(r: RenderingProvider): string[] {
 
 const supervisingSegments = (r: RenderingProvider): string[] => [seg('NM1', 'DQ', '1', clean(r.lastName, 60), clean(r.firstName, 35), '', '', '', 'XX', digits(r.npi))];
 
-/** The segments of one claim's transaction set, from ST to SE. */
-export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setControl: string): string[] {
+/** Everything before the claim itself, the same on both kinds of claim: submitter, receiver, billing provider, subscriber and payer. */
+export function headSegments(doc: ClaimDoc, options: InterchangeOptions, setControl: string, version: string): string[] {
   const s: string[] = [];
   const bp = doc.billingProvider;
   const sub = doc.subscriber;
-  s.push(seg('ST', '837', setControl, '005010X222A1'));
+  s.push(seg('ST', '837', setControl, version));
   s.push(seg('BHT', '0019', '00', clean(options.batchReference, 50), ymd(options.date), options.time, 'CH'));
   // 1000A submitter, 1000B receiver
   s.push(seg('NM1', '41', '2', clean(options.submitterName, 60), '', '', '', '', '46', clean(options.submitterId)));
@@ -180,6 +189,12 @@ export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setCon
   s.push(seg('N4', clean(sub.city, 30), clean(sub.state, 2), zip(sub.zip)));
   s.push(seg('DMG', 'D8', sub.dob ? ymd(sub.dob) : '', sub.sex));
   s.push(seg('NM1', 'PR', '2', clean(doc.payer.name, 60), '', '', '', '', 'PI', clean(doc.payer.payerId, 80)));
+  return s;
+}
+
+/** The segments of one professional claim's transaction set, from ST to SE. */
+export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setControl: string): string[] {
+  const s = headSegments(doc, options, setControl, VERSION_837P);
   // 2300 claim
   s.push(seg('CLM', clean(doc.claimNumber, 38), amount(doc.totalCharge), '', '', composite(clean(doc.placeOfService, 2), 'B', doc.frequency), 'Y', 'A', 'Y', 'Y', '', '', '', '', '', '', '', '', '', '', clean(doc.delayReason, 2)));
   if (doc.authorizationNumber) s.push(seg('REF', 'G1', clean(doc.authorizationNumber, 50)));
@@ -219,8 +234,10 @@ export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setCon
   return s;
 }
 
-/** Builds one interchange holding the given claims. */
-export function build837P(docs: ClaimDoc[], options: InterchangeOptions): Built837 {
+/** Builds one interchange holding the given professional claims. */
+export const build837P = (docs: ClaimDoc[], options: InterchangeOptions): Built837 => buildInterchange(docs, options, VERSION_837P, claimSegments);
+
+export function buildInterchange(docs: ClaimDoc[], options: InterchangeOptions, version: string, segmentsOf: (doc: ClaimDoc, options: InterchangeOptions, setControl: string) => string[]): Built837 {
   if (!docs.length) throw new Error('No claims to put in the file.');
   const isaControl = controlNumber(options.interchangeControl, 9);
   const gsControl = String(options.groupControl);
@@ -229,11 +246,11 @@ export function build837P(docs: ClaimDoc[], options: InterchangeOptions): Built8
     'ISA', '00', pad('', 10), '00', pad('', 10), pad(options.senderQualifier ?? 'ZZ', 2), pad(clean(options.senderId, 15), 15), pad(options.receiverQualifier ?? 'ZZ', 2), pad(clean(options.receiverId, 15), 15),
     ymd(options.date).slice(2), options.time, '^', '00501', isaControl, '0', options.usage, ':',
   ].join('*'));
-  out.push(seg('GS', 'HC', clean(options.applicationSender ?? options.senderId, 15), clean(options.applicationReceiver ?? options.receiverId, 15), ymd(options.date), options.time, gsControl, 'X', '005010X222A1'));
+  out.push(seg('GS', 'HC', clean(options.applicationSender ?? options.senderId, 15), clean(options.applicationReceiver ?? options.receiverId, 15), ymd(options.date), options.time, gsControl, 'X', version));
   const sets: Built837['sets'] = [];
   docs.forEach((doc, i) => {
     const setControl = controlNumber(options.firstSetControl + i, 9).replace(/^0+(?=\d{4})/, '');
-    const segments = claimSegments(doc, options, setControl);
+    const segments = segmentsOf(doc, options, setControl);
     out.push(...segments);
     sets.push({ claimNumber: doc.claimNumber, setControl, segmentCount: segments.length });
   });
@@ -246,13 +263,13 @@ export function build837P(docs: ClaimDoc[], options: InterchangeOptions): Built8
 
 export interface Validation837 { ok: boolean; errors: string[]; claims: Array<{ claimNumber: string; setControl: string; total: number; lines: number; firstSegment: number; lastSegment: number }> }
 
-/** Structure check of an 837P: envelope, control numbers, counts, required loops and balanced totals. */
-export function validate837P(text: string): Validation837 {
-  const errors: string[] = [];
-  const claims: Validation837['claims'] = [];
-  let parsed;
-  try { parsed = parseX12(text); } catch (error) { return { ok: false, errors: [(error as Error).message], claims }; }
+/**
+ * What both kinds of claim file must have: a whole envelope with matching control numbers and counts, and in every
+ * transaction the submitter, receiver, billing provider, subscriber and payer. Returns the claims to check further.
+ */
+export function checkEnvelope(parsed: ParsedInterchange, text: string, version: string, errors: string[]): Array<{ ids: Segment[]; label: string; control: string }> {
   const { segments, sets, delimiters } = parsed;
+  const out: Array<{ ids: Segment[]; label: string; control: string }> = [];
   const first = text.replace(/^\uFEFF/, '').trimStart();
   const isa = segments[0];
   if (!isa || isa.id !== 'ISA') errors.push('The file must start with an ISA segment.');
@@ -275,7 +292,7 @@ export function validate837P(text: string): Validation837 {
   if (!ge) errors.push('GE segment is missing.');
   if (gs && ge) {
     if (gs.el[1] !== 'HC') errors.push('GS01 must be HC for claims.');
-    if (gs.el[8] !== '005010X222A1') errors.push('GS08 must be 005010X222A1.');
+    if (gs.el[8] !== version) errors.push(`GS08 must be ${version}.`);
     if (gs.el[6] !== ge.el[2]) errors.push('GE02 does not match GS06.');
     if (num(ge.el[1]) !== sets.length) errors.push(`GE01 says ${ge.el[1]} transaction sets; the file has ${sets.length}.`);
   }
@@ -284,7 +301,7 @@ export function validate837P(text: string): Validation837 {
     const st = set.segments[0]!;
     const se = set.segments[set.segments.length - 1]!;
     const label = `Transaction ${set.control}`;
-    if (st.el[1] !== '837' || st.el[3] !== '005010X222A1') errors.push(`${label}: ST must be 837 with version 005010X222A1.`);
+    if (st.el[1] !== '837' || st.el[3] !== version) errors.push(`${label}: ST must be 837 with version ${version}.`);
     if (controls.has(set.control)) errors.push(`${label}: control number is used twice.`);
     controls.add(set.control);
     if (se.id !== 'SE') { errors.push(`${label}: SE segment is missing.`); continue; }
@@ -318,7 +335,20 @@ export function validate837P(text: string): Validation837 {
     }
     const clms = ids.filter((x) => x.id === 'CLM');
     if (clms.length !== 1) { errors.push(`${label}: expected one claim (CLM), found ${clms.length}.`); continue; }
-    const clm = clms[0]!;
+    out.push({ ids, label, control: set.control });
+  }
+  return out;
+}
+
+/** Structure check of an 837P: envelope, control numbers, counts, required loops and balanced totals. */
+export function validate837P(text: string): Validation837 {
+  const errors: string[] = [];
+  const claims: Validation837['claims'] = [];
+  let parsed;
+  try { parsed = parseX12(text); } catch (error) { return { ok: false, errors: [(error as Error).message], claims }; }
+  const { delimiters } = parsed;
+  for (const { ids, label, control } of checkEnvelope(parsed, text, VERSION_837P, errors)) {
+    const clm = ids.find((x) => x.id === 'CLM')!;
     const clm05 = comp(clm.el[5], delimiters);
     if (!clm.el[1]) errors.push(`${label}: CLM01 (claim number) is empty.`);
     if (!clm05[0] || clm05[1] !== 'B' || !['1', '7', '8'].includes(clm05[2] ?? '')) errors.push(`${label}: CLM05 must hold the place of service, B and a claim frequency of 1, 7 or 8.`);
@@ -350,7 +380,7 @@ export function validate837P(text: string): Validation837 {
       total += num(sv1.el[2]);
     });
     if (Math.abs(total - num(clm.el[2])) > 0.005) errors.push(`${label}: the claim total (${clm.el[2]}) does not equal the sum of its lines (${amount(total)}).`);
-    claims.push({ claimNumber: clm.el[1] ?? '', setControl: set.control, total: num(clm.el[2]), lines: lx.length, firstSegment: st.index, lastSegment: se.index });
+    claims.push({ claimNumber: clm.el[1] ?? '', setControl: control, total: num(clm.el[2]), lines: lx.length, firstSegment: ids[0]!.index, lastSegment: ids[ids.length - 1]!.index });
   }
   return { ok: errors.length === 0, errors, claims };
 }

@@ -40,7 +40,7 @@ function CopyToNewPeriod({ open, onClose, rates, contract }: { open: boolean; on
     try {
       for (const r of source) {
         const made = await createRecord('rate', {
-          contract_id: contract.id, service_code: r.service_code, modifier_1: r.modifier_1, modifier_2: r.modifier_2, modifier_3: r.modifier_3, modifier_4: r.modifier_4, description: r.description, staff_classification: r.staff_classification,
+          contract_id: contract.id, service_code: r.service_code, revenue_code: r.revenue_code ?? null, modifier_1: r.modifier_1, modifier_2: r.modifier_2, modifier_3: r.modifier_3, modifier_4: r.modifier_4, description: r.description, staff_classification: r.staff_classification,
           payment_basis: r.payment_basis, amount: r.amount ?? 0, charge_amount: r.charge_amount, max_units_per_day: r.max_units_per_day, max_units_per_month: r.max_units_per_month, effective_from: day, effective_to: r.effective_to,
           telehealth: Boolean(r.telehealth), outreach: Boolean(r.outreach), contract_clause: amendment.trim(), _effective_date: day,
         });
@@ -64,7 +64,7 @@ function CopyToNewPeriod({ open, onClose, rates, contract }: { open: boolean; on
       {day && (
         <div className="ss-gap-top">
           {source.length
-            ? <Alert type="info" showIcon title={`${count(source.length, 'rate')} end on ${formatDate(dayjs(day).subtract(1, 'day').format('YYYY-MM-DD'))} and copy to the new period`} description={source.map((r) => [r.service_code, mods(r)].filter(Boolean).join(' ')).join(', ')} />
+            ? <Alert type="info" showIcon title={`${count(source.length, 'rate')} end on ${formatDate(dayjs(day).subtract(1, 'day').format('YYYY-MM-DD'))} and copy to the new period`} description={source.map((r) => [r.service_code ?? r.revenue_code, mods(r)].filter(Boolean).join(' ')).join(', ')} />
             : <Alert type="warning" showIcon title="No rates in force before that date" description="Select a later start date." />}
           {already > 0 && <Alert type="warning" showIcon className="ss-gap-top" title={`${count(already, 'rate')} already ${already === 1 ? 'starts' : 'start'} on that date`} description="Copying creates duplicates." />}
         </div>
@@ -92,10 +92,10 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
   const canEdit = can('rate.edit') && !readOnly;
   const canDelete = can('rate.delete') && !readOnly;
 
-  const all = useMemo(() => [...(query.data ?? [])].sort((a, b) => `${a.service_code} ${mods(a)}`.localeCompare(`${b.service_code} ${mods(b)}`) || b.effective_from.localeCompare(a.effective_from)), [query.data]);
+  const all = useMemo(() => [...(query.data ?? [])].sort((a, b) => `${a.service_code ?? a.revenue_code} ${mods(a)}`.localeCompare(`${b.service_code ?? b.revenue_code} ${mods(b)}`) || b.effective_from.localeCompare(a.effective_from)), [query.data]);
   const counts = useMemo(() => ({ current: all.filter((r) => periodOf(r) === 'current').length, future: all.filter((r) => periodOf(r) === 'future').length, ended: all.filter((r) => periodOf(r) === 'ended').length }), [all]);
   const needle = search.trim().toUpperCase();
-  const visible = all.filter((r) => (show === 'all' || periodOf(r) === show) && (!needle || `${r.service_code} ${mods(r)} ${r.description ?? ''}`.toUpperCase().includes(needle)));
+  const visible = all.filter((r) => (show === 'all' || periodOf(r) === show) && (!needle || `${r.service_code ?? r.revenue_code} ${mods(r)} ${r.description ?? ''}`.toUpperCase().includes(needle)));
   const noRate = all.filter((r) => periodOf(r) === 'current' && !hasAmount(r.amount)).length;
   const rows: Rate[] = editing === NEW ? [{ id: NEW } as Rate, ...visible] : visible;
 
@@ -115,7 +115,7 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
       return;
     }
     const values = {
-      service_code: code(v.service_code), modifier_1: code(v.modifier_1), modifier_2: code(v.modifier_2), modifier_3: code(v.modifier_3), modifier_4: code(v.modifier_4), description: typeof v.description === 'string' && v.description.trim() ? v.description.trim() : null,
+      service_code: code(v.service_code), revenue_code: code(v.revenue_code), modifier_1: code(v.modifier_1), modifier_2: code(v.modifier_2), modifier_3: code(v.modifier_3), modifier_4: code(v.modifier_4), description: typeof v.description === 'string' && v.description.trim() ? v.description.trim() : null,
       staff_classification: v.staff_classification ?? null, telehealth: Boolean(v.telehealth), outreach: Boolean(v.outreach), payment_basis: v.payment_basis, amount: v.amount ?? 0, charge_amount: v.charge_amount ?? null,
       max_units_per_day: v.max_units_per_day ?? null, max_units_per_month: v.max_units_per_month ?? null, effective_from: v.effective_from, effective_to: v.effective_to ?? null, contract_clause: typeof v.contract_clause === 'string' && v.contract_clause.trim() ? v.contract_clause.trim() : null,
     };
@@ -130,7 +130,7 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
     finally { setBusy(false); }
   };
   const remove = (row: Rate) => modal.confirm({
-    title: `Remove rate ${[row.service_code, mods(row)].filter(Boolean).join(' ')}?`, okText: 'Remove', okButtonProps: { danger: true },
+    title: `Remove rate ${[row.service_code ?? row.revenue_code, mods(row)].filter(Boolean).join(' ')}?`, okText: 'Remove', okButtonProps: { danger: true },
     content: 'Remove only rates entered in error. To end a rate, enter an end date.',
     onOk: async () => { try { const done = await api(`/api/o/rate/${row.id}`, { method: 'DELETE', json: { _source: `Removed as a row entered by mistake${row.contract_clause ? ` (it cited ${row.contract_clause})` : ''}` } }); const pending = pendingOf(done); if (pending) message.info(pending, 8); else message.success('Rate removed'); refresh(); } catch (e) { message.error(errorText(e)); } },
   });
@@ -148,7 +148,8 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
   const periodTag = (r: Rate) => { const p = periodOf(r); return p === 'current' ? null : <Tag variant="filled">{PERIOD_LABEL[p]}</Tag>; };
 
   const columns: ColumnsType<Rate> = [
-    { title: 'Code', key: 'code', fixed: phone ? undefined : 'left', width: 110, render: (_, r) => cell(r, 'service_code', <Input autoFocus aria-label="Service code" maxLength={7} placeholder="G9012" />, <Typography.Text strong className="bl-mono">{r.service_code}</Typography.Text>, [{ required: true, whitespace: true, message: 'Required.' }, { pattern: /^[A-Za-z0-9]{4,7}$/, message: 'Enter letters and digits.' }]) },
+    { title: 'Code', key: 'code', fixed: phone ? undefined : 'left', width: 110, render: (_, r) => cell(r, 'service_code', <Input autoFocus aria-label="Service code" maxLength={7} placeholder="G9012" />, <Typography.Text strong className="bl-mono">{r.service_code ?? '—'}</Typography.Text>, [{ validator: async (_: unknown, v?: string) => { if (!v?.trim() && !form.getFieldValue('revenue_code')) throw new Error('Required.'); } }, { pattern: /^[A-Za-z0-9]{4,7}$/, message: 'Enter letters and digits.' }]) },
+    ...(contract.claim_form === '837i' || all.some((r) => r.revenue_code) ? [{ title: 'Revenue code', key: 'rev', width: 120, render: (_: unknown, r: Rate) => cell(r, 'revenue_code', <Input aria-label="Revenue code" maxLength={4} />, <span className="bl-mono">{r.revenue_code ?? '—'}</span>, [{ pattern: /^\d{4}$/, message: 'Enter 4 digits.' }]) }] : []),
     {
       title: 'Modifiers', key: 'mods', width: 190,
       render: (_, r) => (isEditing(r)
@@ -184,9 +185,9 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
         </span>
       ) : (
         <span className="bl-row bl-nowrap">
-          {canEdit && <Tooltip title="Edit"><Button type="text" size="small" icon={<EditOutlined />} disabled={editing !== null} aria-label={`Edit rate ${r.service_code} ${mods(r)}`} onClick={() => start(r)} /></Tooltip>}
-          {canAdd && <Tooltip title="Duplicate"><Button type="text" size="small" icon={<CopyOutlined />} disabled={editing !== null} aria-label={`Duplicate rate ${r.service_code} ${mods(r)}`} onClick={() => { start(null); form.setFieldsValue({ ...r, id: undefined, amount: null, charge_amount: null, contract_clause: null }); }} /></Tooltip>}
-          {canDelete && <Tooltip title="Remove"><Button type="text" size="small" danger icon={<DeleteOutlined />} disabled={editing !== null} aria-label={`Remove rate ${r.service_code} ${mods(r)}`} onClick={() => remove(r)} /></Tooltip>}
+          {canEdit && <Tooltip title="Edit"><Button type="text" size="small" icon={<EditOutlined />} disabled={editing !== null} aria-label={`Edit rate ${r.service_code ?? r.revenue_code} ${mods(r)}`} onClick={() => start(r)} /></Tooltip>}
+          {canAdd && <Tooltip title="Duplicate"><Button type="text" size="small" icon={<CopyOutlined />} disabled={editing !== null} aria-label={`Duplicate rate ${r.service_code ?? r.revenue_code} ${mods(r)}`} onClick={() => { start(null); form.setFieldsValue({ ...r, id: undefined, amount: null, charge_amount: null, contract_clause: null }); }} /></Tooltip>}
+          {canDelete && <Tooltip title="Remove"><Button type="text" size="small" danger icon={<DeleteOutlined />} disabled={editing !== null} aria-label={`Remove rate ${r.service_code ?? r.revenue_code} ${mods(r)}`} onClick={() => remove(r)} /></Tooltip>}
         </span>
       )),
     }] : []),
@@ -212,7 +213,7 @@ export function SetupRates({ contract, readOnly }: { contract: Contract; readOnl
         <div className="bl-card-list">
           {visible.map((r) => (
             <div className="bl-card-item" key={r.id}>
-              <div className="bl-card-item-head"><Typography.Text strong className="bl-mono">{[r.service_code, mods(r)].filter(Boolean).join(' ')}</Typography.Text>{amountShown(r)}</div>
+              <div className="bl-card-item-head"><Typography.Text strong className="bl-mono">{[r.service_code ?? r.revenue_code, mods(r)].filter(Boolean).join(' ')}</Typography.Text>{amountShown(r)}</div>
               <span>{r.description}</span>
               <span className="bl-hint">{pick('payment_basis', r.payment_basis)} · {formatDate(r.effective_from)} – {formatDate(r.effective_to) || 'No end date'} {periodTag(r)}</span>
               {!contract.terms_confirmed && <span><NotConfirmedTag what="These rates" /></span>}

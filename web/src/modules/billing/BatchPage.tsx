@@ -50,7 +50,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
     try { const f = await fetchText(`/batches/${batch.id}/file`); setFile(f); return f; }
     catch (e) { message.error(errorText(e)); return null; } finally { setBusy(null); }
   };
-  const download = async () => { const f = file ?? await loadFile(); if (f) saveText(batch.file_name ?? `${batch.number}-837P.edi`, f.text); };
+  const download = async () => { const f = file ?? await loadFile(); if (f) saveText(batch.file_name ?? `${batch.number}.edi`, f.text); };
   const send = async () => {
     setBusy('send');
     try {
@@ -98,7 +98,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
       <Descriptions size="small" bordered column={{ xs: 1, sm: 2, lg: 3 }} className="ss-gap-bottom" title="File">
         <Descriptions.Item label="File name"><span className="bl-code">{batch.file_name ?? '—'}</span></Descriptions.Item>
         <Descriptions.Item label="Fingerprint (SHA-256)"><span className="bl-code bl-break">{batch.file_sha256 ?? '—'}</span></Descriptions.Item>
-        <Descriptions.Item label="Format">837 professional, 005010X222A1</Descriptions.Item>
+        <Descriptions.Item label="Format">{String(batch.file_name ?? '').includes('837I') ? '837 institutional, 005010X223A2' : '837 professional, 005010X222A1'}</Descriptions.Item>
         <Descriptions.Item label="Interchange control (ISA13)"><span className="bl-code">{batch.interchange_control ?? '—'}</span></Descriptions.Item>
         <Descriptions.Item label="Group control (GS06)"><span className="bl-code">{batch.group_control ?? '—'}</span></Descriptions.Item>
         <Descriptions.Item label="Mode"><TestModeTag mode={batch.usage_indicator} /></Descriptions.Item>
