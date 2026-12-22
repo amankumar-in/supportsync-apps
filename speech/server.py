@@ -13,8 +13,8 @@ When the app cannot reach this machine (SPEECH_API_URL is set), the service conn
 for the next piece of sound, turns it into words and posts them back. Nothing listens for the app in that case.
 
 The GPU is small and shared with another program, so:
-  - one job runs at a time; live captions go ahead of post-call transcripts, and a long recording is done in
-    pieces of half a minute so captions never wait behind it for long;
+  - one job runs at a time; live captions go ahead of post-call transcripts, and a recording is done one stretch of
+    speech at a time, so captions never wait behind it for long and each stretch is heard in its own language;
   - a job that has waited longer than its caller allows is refused (429) rather than answered late;
   - a model is dropped after IDLE_SECONDS without work;
   - when the GPU has no room, the other model is dropped and the job tried again; if there is still no room, the
@@ -48,6 +48,9 @@ MAX_BODY = int(os.environ.get("SPEECH_MAX_BODY_BYTES", str(600 * 1024 * 1024)))
 # Where the app is, when this machine cannot be reached from it: the service then collects its work from the app.
 API_URL = os.environ.get("SPEECH_API_URL", "").rstrip("/")
 PIECE_SECONDS = int(os.environ.get("SPEECH_PIECE_SECONDS", "30"))
+# The languages spoken in visits. With no language given, each stretch of speech is taken as the likeliest of these, so
+# a quiet or short stretch is not mistaken for some other language. Empty means any language.
+LANGUAGES = [code.strip() for code in os.environ.get("SPEECH_LANGUAGES", "en,es").split(",") if code.strip()]
 RATE = 16000
 
 app = FastAPI(title="SupportSync speech", docs_url=None, redoc_url=None, openapi_url=None)
@@ -94,6 +97,10 @@ class Engine:
                 if alone:
                     self.drop()
                 model = self.load(model_name, device, compute)
+                if language is None and LANGUAGES:
+                    _, _, scores = model.detect_language(audio[: 30 * RATE])
+                    allowed = [(code, score) for code, score in scores if code in LANGUAGES]
+                    language = max(allowed, key=lambda item: item[1])[0] if allowed else None
                 segments, info = model.transcribe(
                     audio, language=language, beam_size=1 if kind == "live" else 5, vad_filter=True,
                     vad_parameters={"min_silence_duration_ms": 400}, condition_on_previous_text=kind != "live",
@@ -214,17 +221,20 @@ async def transcribe(request: Request, kind: str = "live", language: str = "auto
 
 
 def pieces(audio: np.ndarray):
-    """Cuts a long recording into pieces of about PIECE_SECONDS, each cut at the quietest point of the piece's last
-    five seconds, so a word is rarely split. Between pieces the GPU is free for live captions."""
-    size, look, start, out = PIECE_SECONDS * RATE, 5 * RATE, 0, []
-    while len(audio) - start > size + look:
-        window = np.abs(audio[start + size - look:start + size])
-        frame = RATE // 10
-        energy = [window[i:i + frame].sum() for i in range(0, len(window) - frame, frame)]
-        cut = start + size - look + (int(np.argmin(energy)) * frame if energy else look)
-        out.append((start, cut))
-        start = cut
-    out.append((start, len(audio)))
+    """Cuts a recording into its stretches of speech, each at most PIECE_SECONDS long. A visit can be in two languages
+    (staff in English, the member in Spanish), and a speech model writes a whole piece in one language, so each
+    stretch is heard on its own. Between pieces the GPU is free for live captions."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    spans = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=500, speech_pad_ms=200))
+    size, out = PIECE_SECONDS * RATE, []
+    for span in spans:
+        start, end = int(span["start"]), int(span["end"])
+        while end - start > size:
+            out.append((start, start + size))
+            start += size
+        if end - start > RATE // 4:
+            out.append((start, end))
     return out
 
 
@@ -235,10 +245,9 @@ async def work(kind: str, audio: np.ndarray, language: Optional[str], max_wait: 
         (segments, spoken, model, device, compute), waited, took = await engine.run(kind, wait, audio, language, prompt)
     else:
         segments, waited, took, spoken, model, device, compute = [], 0, 0, language, None, None, None
-        for begin, end in pieces(audio):
-            # Once the first piece has named the language, the rest use it: a short piece can be misheard as another.
-            (part, heard, model, device, compute), w, t = await engine.run(kind, wait, audio[begin:end], spoken, prompt)
-            spoken = spoken or heard
+        for begin, end in await asyncio.to_thread(pieces, audio):
+            (part, heard, model, device, compute), w, t = await engine.run(kind, wait, audio[begin:end], language, prompt)
+            spoken = spoken or heard if part else spoken
             offset = begin / RATE
             segments += [{"start": round(s["start"] + offset, 2), "end": round(s["end"] + offset, 2), "text": s["text"]} for s in part]
             waited += w

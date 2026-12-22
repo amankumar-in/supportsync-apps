@@ -46,7 +46,8 @@ const joinPath = new URL(made.url).pathname;
 
 // Recording for the note and the speech-to-text simulator are switched on for this (fictional) agency.
 await s.goto(base + '/admin/video-visits'); await s.waitForTimeout(3000);
-for (const label of ['Recording', 'Speech-to-text simulator']) { const sw = s.getByLabel(label, { exact: true }); if ((await sw.getAttribute('aria-checked')) !== 'true') { await sw.click(); await s.waitForTimeout(1200); } }
+{ const sw = s.getByLabel('Recording', { exact: true }); if ((await sw.getAttribute('aria-checked')) !== 'true') { await sw.click(); await s.waitForTimeout(1200); } }
+await s.evaluate(async (apiBase) => { const agency = localStorage.getItem('supportsync.agencyId'); await fetch(apiBase + '/api/visits/settings', { method: 'PATCH', credentials: 'include', headers: { 'content-type': 'application/json', ...(agency ? { 'x-agency-id': agency } : {}) }, body: JSON.stringify({ speechToText: 'simulator' }) }); }, live ? process.env.LIVE_API_URL : '');
 // Staff: the waiting list, then the visit's get-ready screen.
 await s.goto(base + '/visits'); await s.getByRole('heading', { name: 'Video visits' }).waitFor();
 await s.locator('tr', { hasText: 'Not started' }).first().waitFor({ timeout: 15000 });
