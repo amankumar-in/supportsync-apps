@@ -15,7 +15,7 @@ import { useCalActions } from './actions';
 import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
 import { CalHost } from './host';
 import { CalPage, StaffAvatar } from './shared';
-import { clock, dayOf, diffDays, shortDate, timeRange, type Day } from './time';
+import { clock, diffDays, type Day } from './time';
 import { SlotPicker, type Slot } from '../../platform/SlotPicker';
 import { DataTable } from '../../platform/DataTable';
 
@@ -128,13 +128,14 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
     } catch (e) { void message.error(errorText(e)); }
   };
   return (
-    <Drawer open onClose={onClose} title={`Open times for ${entry._labels?.member_id ?? 'this member'}`} size={900} destroyOnHidden footer={picked && staffId ? <div className="calf-pick-foot"><strong>{shortDate(dayOf(picked.start, tz))}, {timeRange(picked.start, picked.end, tz, format)}</strong><Space><Button icon={<SendOutlined />} onClick={() => void offer(staffId, { start_at: picked.start, end_at: picked.end })}>Offer</Button><Button type="primary" onClick={() => void book(staffId, { start_at: picked.start, end_at: picked.end })}>Book</Button></Space></div> : null} extra={<Select placeholder="Offer channel" allowClear value={channel} onChange={setChannel} options={[{ value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} aria-label="Send offers by" className="calf-channel" />}>
+    <Drawer open onClose={onClose} title={`Open times for ${entry._labels?.member_id ?? 'this member'}`} size={900} destroyOnHidden extra={<Select placeholder="Offer channel" allowClear value={channel} onChange={setChannel} options={[{ value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} aria-label="Send offers by" className="calf-channel" />}>
       <MemberContact memberId={entry.member_id} />
       {slots.data?.language && <Alert className="ss-gap-bottom" type={slots.data.language_matched ? 'info' : 'warning'} showIcon title={slots.data.language_matched ? `Showing staff who speak ${option('language', slots.data.language)?.label ?? slots.data.language}.` : `No staff list ${option('language', slots.data.language)?.label ?? slots.data.language} in their profile, so everyone is shown. Arrange an interpreter.`} />}
       {slots.error ? <Alert type="error" showIcon title={errorText(slots.error)} /> : slots.isPending ? <Skeleton active /> : !withTimes.length ? <Empty description="No open times in the next 45 days" /> : (
         <>
           <Space className="ss-gap-bottom" wrap><StaffAvatar person={staffById.get(staffId!)} size={24} /><Select aria-label="Staff" className="calf-staff" showSearch={{ optionFilterProp: 'label' }} value={staffId} onChange={(v) => { setStaff(v); setPicked(null); }} options={withTimes.map((x) => ({ value: x.staff_id, label: x.staff_name }))} /></Space>
-          <SlotPicker key={staffId} queryKey={['cal', 'waitlist', 'open-times', entry.id, staffId]} load={load} tz={tz} format={format} windowDays={120} picked={picked?.start ?? null} onPick={setPicked} />
+          <SlotPicker key={staffId} queryKey={['cal', 'waitlist', 'open-times', entry.id, staffId]} load={load} tz={tz} format={format} windowDays={120} picked={picked} onPick={setPicked}
+            action={<><Button icon={<SendOutlined />} disabled={!picked} onClick={() => void offer(staffId!, { start_at: picked!.start, end_at: picked!.end })}>Offer</Button><Button type="primary" disabled={!picked} onClick={() => void book(staffId!, { start_at: picked!.start, end_at: picked!.end })}>Book</Button></>} />
         </>
       )}
     </Drawer>

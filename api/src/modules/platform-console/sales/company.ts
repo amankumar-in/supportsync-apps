@@ -54,6 +54,17 @@ export async function companyAgency(): Promise<AgencyRecord | null> {
 const isCompany = (agency: { settings?: Record<string, unknown> | null }) => platformInfo(agency).company;
 
 /** Makes the sales workspace, or adds whatever a newer version needs to the one that exists. Safe to run again. */
+/** The demo page in Spanish. Answers in the drop-downs keep the wording the routing rules compare. */
+const DEMO_PAGE_ES = {
+  title: 'Reserve una demostración', description: 'Conozca SupportSync con alguien de nuestro equipo.', confirmation_message: 'Su demostración está reservada. La invitación tiene el enlace de video.',
+  questions: { c_visitor_kind: '¿Qué lo describe mejor?', c_staff_count: '¿Cuánto personal tiene?', c_programs: '¿Qué programas ofrece?', c_health_plans: '¿Con qué planes de salud trabaja?', c_current_system: '¿Qué usa hoy?', topics: '¿Qué le gustaría ver?' },
+};
+/** Gives a demo page made before the Spanish wording its translation. A page that already has one is left alone. */
+export async function translateDemoPage(): Promise<void> {
+  const agency = await companyAgency();
+  if (agency) await query(`update o_booking_page set translations = $3 where agency_id = $1 and slug = $2 and deleted_at is null and translations is null`, [agency.id, DEMO_PAGE_SLUG, JSON.stringify({ es: DEMO_PAGE_ES })]);
+}
+
 export async function ensureCompanyWorkspace(operator: Operator): Promise<{ id: string; created: boolean }> {
   let agency = await companyAgency();
   const created = !agency;
@@ -89,7 +100,7 @@ export async function ensureCompanyWorkspace(operator: Operator): Promise<{ id: 
   if (!page) {
     await createRecord(ctx, 'booking_page', {
       name: 'Book a demo', slug: DEMO_PAGE_SLUG, description: 'See SupportSync with someone from our team.', staff_ids: [operator.user.id], appointment_type_ids: [demo, call], mode: 'instant', assignment: 'round_robin_equal', client_rule: 'anyone',
-      window_days: 45, min_notice_minutes: 240, slot_increment: 30, languages: ['en', 'es'], ask_organization: true, offer_text_consent: true, show_staff_names: false, active: true,
+      window_days: 45, min_notice_minutes: 240, slot_increment: 30, languages: ['en', 'es'], translations: { es: DEMO_PAGE_ES }, ask_organization: true, offer_text_consent: true, show_staff_names: false, active: true,
       privacy_note: 'Please don’t include names or health information about the people you serve.',
       questions: [
         { key: 'c_visitor_kind', label: 'What best describes you?', type: 'dropdown', required: true, options: VISITOR_KINDS, before: true },

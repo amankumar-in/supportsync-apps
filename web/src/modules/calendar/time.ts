@@ -129,11 +129,23 @@ export function zoneOffset(tz: string, at: Date | string | number = Date.now()):
   return Math.round((Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi) - Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), t.getUTCHours(), t.getUTCMinutes())) / 60000);
 }
 export const zoneCity = (tz: string) => tz.split('/').pop()!.replace(/_/g, ' ');
-export function zoneOptions(): Array<{ value: string; label: string }> {
+/** A time zone in words, said once: "Pacific Time (Los Angeles)". */
+export function zoneName(tz: string, lang: 'en' | 'es' = 'en'): string {
+  try {
+    const name = new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: tz, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value;
+    if (!name || name.startsWith('GMT')) return zoneCity(tz);
+    const said = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+    return said.includes(zoneCity(tz)) ? said : `${said} (${zoneCity(tz)})`;
+  } catch { return zoneCity(tz); }
+}
+const zoneLists = new Map<string, Array<{ value: string; label: string }>>();
+export function zoneOptions(lang: 'en' | 'es' = 'en'): Array<{ value: string; label: string }> {
+  const made = zoneLists.get(lang); if (made) return made;
   const common = ['America/Los_Angeles', 'America/Denver', 'America/Phoenix', 'America/Chicago', 'America/New_York', 'America/Anchorage', 'Pacific/Honolulu'];
   let all: string[] = common;
   try { all = [...common, ...(Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('timeZone').filter((z) => !common.includes(z))]; } catch { /* older browsers: the common US zones */ }
-  return all.map((z) => { const o = zoneOffset(z); const sign = o < 0 ? '-' : '+'; const abs = Math.abs(o); return { value: z, label: `(GMT${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}) ${zoneCity(z)} · ${zoneLabel(z)}` }; });
+  const list = all.map((z) => { const o = zoneOffset(z); const sign = o < 0 ? '-' : '+'; const abs = Math.abs(o); return { value: z, label: `(GMT${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}) ${zoneName(z, lang)}` }; });
+  zoneLists.set(lang, list); return list;
 }
 export const browserZone = (): string => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'America/Los_Angeles'; } };
 

@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 (cd api && npx tsc --noEmit -p .)
 (cd web && npx tsc --noEmit -p tsconfig.app.json && npx eslint src --quiet)
 out=$(cd api && TEST_REPORTS_DATABASE_URL=postgres://localhost:5432/supportsync_test_reports TEST_DATABASE_URL=postgres://localhost:5432/supportsync_test_main npx vitest run --no-file-parallelism 2>&1 || true)
+if ! echo "$out" | grep -qE "Tests .* passed"; then echo "$out" | tail -15; echo "STOPPED: the tests did not run, nothing was committed or deployed"; exit 1; fi
 echo "$out" | grep -E "Test Files|Tests " | head -3
 if echo "$out" | grep -qE "FAIL| failed"; then echo "$out" | grep -E "FAIL|×" | head -10; echo "STOPPED: tests failed, nothing was committed or deployed"; exit 1; fi
 git commit -q -m "$1

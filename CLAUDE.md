@@ -55,8 +55,10 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   names the action. A short question with one to four fields is a `Modal`. A drawer on top of a drawer is refused.
 - Reuse `FieldInput` and `FieldValue` for record fields. Required fields say "<Label> is required."
 - A drop-down that lists people or records searches as you type. With one possible answer, it is filled in.
-- Choosing an open time is always `platform/SlotPicker` (month and days side by side; a week strip on a phone): give it a `load(from, to)`
-  and what to do with the time. Do not list times any other way.
+- Choosing an open time is always `platform/SlotPicker` (the owner's approved design): a month calendar, the only place a day is
+  chosen, and that day's times in joined strips under Morning, Afternoon and Evening. Give it `load(from, to)`, `picked`, `onPick` and the
+  buttons that use the time (`action`). It fits the width it is given. Write a chosen time with `slotWords` (`platform/slot-words.ts`)
+  and a time zone with `zoneName`, once per page. Do not list times any other way. A public booking page stands in `PublicFrame`.
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.

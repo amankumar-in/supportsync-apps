@@ -1,36 +1,69 @@
-/* The shared picker of open times (platform/SlotPicker). */
-.sp { width: 100%; min-height: 320px; }
-.sp button.sp-day, .sp button.sp-chip { font: inherit; color: var(--ant-color-text); background: none; border: 0; cursor: pointer; padding: 0; }
-.sp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-.sp-wide { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 24px; }
-.sp-grid { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 2px; justify-items: center; }
-.sp-week { font-size: 12px; line-height: 28px; color: var(--ant-color-text-tertiary); }
-.sp-day { width: 32px; height: 32px; border-radius: 50%; }
-.sp .sp-day.has-times { background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-weight: 600; }
-.sp .sp-day.has-times:hover { background: var(--ant-color-primary-bg-hover); }
-.sp .sp-day.is-today { box-shadow: inset 0 0 0 1px var(--ant-color-border); }
-.sp .sp-day.is-first.has-times { background: var(--ant-color-primary); color: var(--ant-color-text-light-solid); }
-.sp .sp-day:disabled, .sp .sp-chip:disabled { color: var(--ant-color-text-quaternary); cursor: default; }
-.sp .sp-day:focus-visible, .sp .sp-chip:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 1px; }
-.sp-days { display: grid; grid-template-columns: 32px minmax(0, 1fr) 32px; align-items: start; }
-.sp-arrow.ant-btn { margin-top: 8px; }
-.sp-scroll { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; max-height: 440px; overflow-y: auto; padding: 0 2px 8px; }
-.sp-col { display: grid; gap: 6px; align-content: start; }
-.sp-col header { position: sticky; top: 0; z-index: 1; display: grid; justify-items: center; padding: 2px 0 6px; background: var(--ant-color-bg-container); }
-.sp-col header span { font-size: 12px; color: var(--ant-color-text-secondary); }
-.sp-col header strong { font-size: 20px; line-height: 28px; font-weight: 500; }
-.sp-col header.is-empty strong { color: var(--ant-color-text-quaternary); }
-.sp-dash { text-align: center; color: var(--ant-color-text-quaternary); }
-.sp-time.ant-btn { width: 100%; padding-inline: 2px; }
-.sp-time.ant-btn-variant-outlined:not(:disabled) { border-color: var(--ant-color-primary-border); color: var(--ant-color-primary-text); }
-.sp-none { display: grid; justify-items: center; gap: 12px; padding: 32px 16px; text-align: center; }
-.sp-strip { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; margin-bottom: 16px; }
-.sp-strip .sp-arrow.ant-btn { margin: 0; width: 28px; }
-.sp-strip-days { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; }
-.sp-chip { display: grid; justify-items: center; align-content: center; width: 100%; max-width: 44px; height: 56px; border-radius: var(--ant-border-radius-lg); }
-.sp-chip span { font-size: 12px; opacity: 0.8; }
-.sp .sp-chip.has-times { color: var(--ant-color-primary-text); }
-.sp .sp-chip[aria-pressed='true'].has-times { background: var(--ant-color-primary); color: var(--ant-color-text-light-solid); }
-.sp-part { margin-top: 12px; }
-.sp-times { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 6px; }
-.sp-narrow .sp-time.ant-btn { height: 40px; }
+/* The shared picker of open times (platform/SlotPicker). Sizes follow the width it is given, not the window. */
+.sp { container: slot-picker / inline-size; width: 100%; }
+.sp-day, .sp-time { font: inherit; margin: 0; padding: 0; border: 0; cursor: pointer; font-variant-numeric: tabular-nums; }
+.sp-layout { display: grid; gap: 32px; }
+.sp-left, .sp-right { min-width: 0; }
+
+.sp-month { max-width: 420px; }
+.sp-head { display: flex; align-items: center; justify-content: space-between; padding-inline-start: 12px; }
+.sp-head strong { font-size: 15px; font-weight: 600; }
+.sp-head .ant-btn { color: var(--ant-color-text-secondary); }
+.sp-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 4px; justify-items: center; }
+.sp-week { font-size: 12px; font-weight: 500; line-height: 32px; color: var(--ant-color-text-secondary); }
+.sp .sp-day { width: 38px; height: 38px; border-radius: 50%; background: none; color: var(--ant-color-text); font-size: 14px; font-weight: 600; transition: background-color 0.12s; }
+.sp .sp-day:disabled { color: var(--ant-color-text-quaternary); opacity: 0.7; font-weight: 400; cursor: default; }
+.sp .sp-day[aria-pressed='true']:not(:disabled) { background: var(--ant-color-primary); color: var(--ant-color-text-light-solid); }
+
+.sp-title { margin: 0; font-family: var(--ss-font-display); font-size: 20px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; color: var(--ant-color-text); }
+.sp-count { margin: 2px 0 0; color: var(--ant-color-text-secondary); }
+.sp-part { margin-top: 20px; }
+.sp-label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--ant-color-text-secondary); }
+
+/* A strip is one joined shape: the gap shows the page as thin dividers, and only its own outer corners are round. */
+.sp-strip { --r: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; }
+.sp .sp-time { position: relative; height: 48px; background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-size: 14px; font-weight: 600; white-space: nowrap; transition: background-color 0.12s; }
+.sp .sp-time small { margin-inline-start: 3px; font-size: 11px; font-weight: 500; }
+.sp .sp-time[aria-pressed='true'] { background: var(--ant-color-primary); color: var(--ant-color-text-light-solid); }
+.sp .sp-time:disabled { opacity: 0.6; cursor: default; }
+@media (hover: hover) { .sp :is(.sp-day, .sp-time):hover:not(:disabled, [aria-pressed='true']) { background: var(--ant-color-primary-bg-hover); } }
+.sp .sp-day:focus-visible, .sp .sp-time:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; z-index: 1; }
+.sp-time:first-child { border-start-start-radius: var(--r); }
+.sp-time:last-child { border-end-end-radius: var(--r); }
+@container slot-picker (max-width: 599.98px) {
+  .sp-time:nth-child(3), .sp-time:last-child:nth-child(-n + 3) { border-start-end-radius: var(--r); }
+  .sp-time:nth-child(3n + 1):nth-last-child(-n + 3) { border-end-start-radius: var(--r); }
+  .sp-time:nth-child(3n):nth-last-child(-n + 3) { border-end-end-radius: var(--r); }
+}
+
+.sp-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-top: 24px; padding: 16px 0; border-top: 1px solid var(--ant-color-border-secondary); background: var(--ant-color-bg-container); }
+/* Narrow: once a time is chosen, the button stays in reach at the bottom of the screen. */
+.sp-foot.has-time { position: sticky; bottom: 0; z-index: 2; }
+.sp-chosen { flex: 1 0 auto; display: grid; max-width: 100%; color: var(--ant-color-text-secondary); }
+.sp-chosen strong { font-size: 16px; font-weight: 600; color: var(--ant-color-text); }
+.sp-action { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.sp-none { display: grid; justify-items: start; gap: 16px; }
+
+@container slot-picker (min-width: 600px) {
+  .sp-strip { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .sp-time:nth-child(6), .sp-time:last-child:nth-child(-n + 6) { border-start-end-radius: var(--r); }
+  .sp-time:nth-child(6n + 1):nth-last-child(-n + 6) { border-end-start-radius: var(--r); }
+  .sp-time:nth-child(6n):nth-last-child(-n + 6) { border-end-end-radius: var(--r); }
+}
+@container slot-picker (min-width: 760px) {
+  .sp-layout { grid-template-columns: 280px minmax(0, 1fr); gap: 40px; }
+  .sp-foot.has-time { position: static; }
+}
+@container slot-picker (min-width: 960px) {
+  .sp-layout { grid-template-columns: 340px minmax(0, 1fr); gap: 88px; }
+  .sp-week { line-height: 36px; }
+  .sp .sp-day { width: 44px; height: 44px; font-size: 15px; }
+  .sp-title { font-size: 26px; }
+  .sp-count { font-size: 15px; }
+  .sp-part { margin-top: 32px; }
+  .sp-label { margin-bottom: 10px; }
+  .sp .sp-time { height: 58px; font-size: 15px; }
+  .sp-foot { margin-top: 44px; padding: 24px 0 0; }
+  .sp-chosen strong { font-size: 17px; }
+  .sp-chosen { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) { .sp .sp-day, .sp .sp-time { transition: none; } }

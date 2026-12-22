@@ -1,19 +1,21 @@
 // A public booking page (no sign-in), in English or Spanish and in the visitor's own time zone: pick
 // the kind of visit, a day with open times, a time, then a few details. A time another visitor just
 // took is refused clearly. The page asks only for what the agency turned on.
-import { BrandLogo } from '../../../shell/Brand';
-import { ArrowLeftOutlined, CalendarOutlined, ClockCircleOutlined, GlobalOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CalendarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Checkbox, ConfigProvider, Form, Input, Result, Segmented, Select, Skeleton, Space, Typography } from 'antd';
+import { Alert, Button, Checkbox, ConfigProvider, Form, Input, Result, Select, Skeleton, Typography } from 'antd';
+import esES from 'antd/locale/es_ES';
 import dayjs from 'dayjs';
 import { useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { API_URL } from '../../../config';
 import { SlotPicker } from '../../../platform/SlotPicker';
+import { slotWords } from '../../../platform/slot-words';
 import { api, ApiError } from '../../../lib/api';
+import { useDark } from '../../../lib/appearance';
 import { buildTheme } from '../../../theme';
-import { browserZone, clock, dayOf, minuteOf, zoneCity, zoneOptions, type Day } from '../time';
-import '../../../styles/calendar-public.css';
+import { browserZone, clock, minuteOf, zoneName, zoneOptions } from '../time';
+import { PublicFrame } from './PublicFrame';
 
 type Lang = 'en' | 'es';
 interface Question { key: string; label: string; type: string; required: boolean; options?: string[]; before?: boolean }
@@ -27,14 +29,13 @@ interface PageInfo {
   };
   appointment_types: Array<{ id: string; name: string; description: string | null; color: string | null; duration_minutes: number; modalities: string[] | null }>;
 }
-interface Slots { time_zone: string; duration_minutes: number; slots: Array<{ start: string; end: string }>; days: Day[] }
+interface Slots { time_zone: string; duration_minutes: number; slots: Array<{ start: string; end: string }>; days: string[] }
 interface Booked { status: 'scheduled' | 'requested'; start: string; end: string; time_zone: string; appointment_type: string; confirmation_message: string | null; manage_url: string; ics_url: string; intake_form: string | null }
 
 const W = {
   en: {
     notAvailable: 'This booking page is not available', notAvailableSub: 'It may have been turned off. Please contact the organization directly.', linkUsed: 'This personal link was already used or has expired.',
-    minutes: 'minutes', video: 'Video visit', held: 'Your time is held until the staff confirm it.', what: 'What would you like to book?', nothing: 'Nothing can be booked online right now.',
-    pick: 'Pick a day and time',
+    minutes: 'minutes', video: 'Video visit', withUs: (n: number) => `${n} minutes with someone from our team`, held: 'Your time is held until the staff confirm it.', what: 'What would you like to book?', nothing: 'Nothing can be booked online right now.',
     details: 'Your details', first: 'First name', last: 'Last name', email: 'Email', phone: 'Mobile phone', phoneCall: 'Phone number for callbacks', dob: 'Date of birth', cin: 'Medi-Cal ID (CIN)', cinHelp: 'On your Medi-Cal card: 8 numbers and a letter.', plan: 'Health plan',
     okText: 'You may text me about this appointment. Message and data rates may apply. Reply STOP to stop.', noHealth: 'Do not include health details here. Your contact details are used only for this appointment.',
     book: 'Book', send: 'Send request', requestSent: 'Request sent', booked: 'You are booked', willConfirm: 'The staff will confirm your time soon.', confirmation: 'A confirmation is on its way.',
@@ -42,8 +43,7 @@ const W = {
   },
   es: {
     notAvailable: 'Esta página de citas no está disponible', notAvailableSub: 'Puede que se haya desactivado. Comuníquese directamente con la organización.', linkUsed: 'Este enlace personal ya se usó o venció.',
-    minutes: 'minutos', video: 'Visita por video', held: 'Su horario queda reservado hasta que el personal lo confirme.', what: '¿Qué desea programar?', nothing: 'Por ahora no se pueden hacer citas en línea.',
-    pick: 'Elija un día y una hora',
+    minutes: 'minutos', video: 'Visita por video', withUs: (n: number) => `${n} minutos con alguien de nuestro equipo`, held: 'Su horario queda reservado hasta que el personal lo confirme.', what: '¿Qué desea programar?', nothing: 'Por ahora no se pueden hacer citas en línea.',
     details: 'Sus datos', first: 'Nombre', last: 'Apellido', email: 'Correo electrónico', phone: 'Teléfono celular', phoneCall: 'Teléfono para devolverle la llamada', dob: 'Fecha de nacimiento', cin: 'Número de Medi-Cal (CIN)', cinHelp: 'En su tarjeta de Medi-Cal: 8 números y una letra.', plan: 'Plan de salud',
     okText: 'Pueden enviarme mensajes de texto sobre esta cita. Pueden aplicarse tarifas de mensajes y datos. Responda STOP para dejar de recibirlos.', noHealth: 'No incluya información de salud aquí. Sus datos de contacto se usan solo para esta cita.',
     book: 'Programar', send: 'Enviar solicitud', requestSent: 'Solicitud enviada', booked: 'Su cita está programada', willConfirm: 'El personal confirmará su hora pronto.', confirmation: 'Le enviaremos una confirmación.',
@@ -83,8 +83,9 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   const started = useRef(loadedAt);
   const [typeId, setTypeId] = useState<string | null>(null);
   const [tz, setTz] = useState(browserZone());
-  const [day, setDay] = useState<Day | null>(null);
   const [slot, setSlot] = useState<{ start: string; end: string } | null>(null);
+  const [step, setStep] = useState<'time' | 'details'>('time');
+  const dark = useDark();
   const [booked, setBooked] = useState<Booked | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -94,8 +95,8 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   const chosenType = typeId ?? (types.length === 1 ? types[0]!.id : null);
   const type = types.find((x) => x.id === chosenType);
 
-  if (info.isPending) return <div className="calp-shell"><Card className="calp-card"><Skeleton active /></Card></div>;
-  if (info.error || !info.data) return <div className="calp-shell"><Result status="warning" title={t.notAvailable} subTitle={info.error instanceof ApiError && info.error.status === 410 ? t.linkUsed : t.notAvailableSub} /></div>;
+  if (info.isPending) return <div className="calb"><Skeleton active /></div>;
+  if (info.error || !info.data) return <div className="calb"><Result status="warning" title={t.notAvailable} subTitle={info.error instanceof ApiError && info.error.status === 410 ? t.linkUsed : t.notAvailableSub} /></div>;
   const { agency: org, page } = info.data;
   const first = page.screening ? page.questions.filter((q) => q.before) : [];
   const later = page.questions.filter((q) => !first.includes(q));
@@ -106,11 +107,12 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   const qLabel = (q: Question) => tr?.questions?.[q.key] || q.label;
   const timeText = (iso: string) => clock(minuteOf(iso, tz), '12h');
 
+  const restart = () => { setSlot(null); setStep('time'); setProblem(null); };
   const screen = async (answers: Record<string, unknown>) => {
     setBusy(true); setProblem(null);
     try {
       const go = await api<{ to: 'times' | 'contact'; appointment_type_ids: string[] }>(`${base}/screen`, { json: { answers } });
-      setScreened({ to: go.to, ids: go.appointment_type_ids, answers }); setTypeId(null); setDay(null); setSlot(null);
+      setScreened({ to: go.to, ids: go.appointment_type_ids, answers }); setTypeId(null); restart();
     } catch (e) { setProblem(e instanceof ApiError ? e.message : t.other); } finally { setBusy(false); }
   };
   const sendContact = async ({ ok_text, website, ...who }: Record<string, unknown>) => {
@@ -129,32 +131,32 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
       } }));
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : t.other);
-      if (e instanceof ApiError && e.status === 409) { setSlot(null); void client.invalidateQueries({ queryKey: ['public-slots', base] }); }
+      if (e instanceof ApiError && e.status === 409) { setSlot(null); setStep('time'); void client.invalidateQueries({ queryKey: ['public-slots', base] }); }
     } finally { setBusy(false); }
   };
   const when = (s: { start: string; end: string }) => `${longDate(s.start, tz, lang)}, ${timeText(s.start)} – ${timeText(s.end)}`;
 
-  const side = (
-    <div className="calp-side">
-      {org.branding?.logoUrl && <img src={org.branding.logoUrl} alt="" className="calp-logo" />}
-      {fixed ? <BrandLogo tone="auto" className="calp-logo" /> : <Typography.Text type="secondary">{org.name}</Typography.Text>}
-      <Typography.Title level={3} className="calp-title">{title}</Typography.Title>
-      {type && <Typography.Text className="calp-fact"><ClockCircleOutlined /> {type.duration_minutes} {t.minutes}</Typography.Text>}
-      {page.location_type === 'telehealth' && <Typography.Text className="calp-fact"><VideoCameraOutlined /> {t.video}</Typography.Text>}
-      {slot && <Typography.Text className="calp-fact"><CalendarOutlined /> {when(slot)}</Typography.Text>}
-      <Typography.Text className="calp-fact"><GlobalOutlined /> {zoneCity(tz)}</Typography.Text>
-      {description && <Typography.Paragraph className="calp-desc">{description}</Typography.Paragraph>}
-      {page.mode === 'request' && <Alert type="info" showIcon title={t.held} />}
-      {offered.length > 1 && <Segmented className="calp-lang" value={lang} onChange={(v) => setLang(v as Lang)} options={offered.map((l) => ({ value: l, label: l === 'es' ? 'Español' : 'English' }))} />}
+  const facts = type ? (fixed ? t.withUs(type.duration_minutes) : [`${type.duration_minutes} ${t.minutes}`, page.location_type === 'telehealth' ? t.video : null].filter(Boolean).join(' · ')) : null;
+  const chosen = slot && slotWords(slot, tz, lang, '12h');
+  const back = step === 'details' && slot && !booked ? () => { setStep('time'); setProblem(null); }
+    : booked || sent || asking ? null : chosenType && types.length > 1 ? () => { setTypeId(null); restart(); } : screened ? () => { setScreened(null); setTypeId(null); restart(); } : null;
+  const intro = (
+    <div className="calb-intro">
+      {back && <Button type="text" icon={<ArrowLeftOutlined />} className="calb-back" onClick={back}>{t.back}</Button>}
+      <h1>{title}</h1>
+      {facts && <p className="calb-facts">{facts}</p>}
+      {description && !(fixed && facts) && <p className="calb-desc">{description}</p>}
+      {page.mode === 'request' && !booked && <p className="calb-desc">{t.held}</p>}
+      {chosen && step === 'details' && !booked && <p className="calb-when"><strong>{chosen.time}</strong><span>{chosen.day}</span><span>{zoneName(tz, lang)}</span></p>}
     </div>
   );
 
   const who = (
     <>
-      <Space.Compact className="ss-full calp-name">
-        <Form.Item name="first_name" label={t.first} rules={[{ required: true, message: t.needFirst }]} className="calp-grow"><Input maxLength={80} autoComplete="given-name" /></Form.Item>
-        <Form.Item name="last_name" label={t.last} rules={[{ required: true, message: t.needLast }]} className="calp-grow"><Input maxLength={80} autoComplete="family-name" /></Form.Item>
-      </Space.Compact>
+      <div className="calp-name">
+        <Form.Item name="first_name" label={t.first} rules={[{ required: true, message: t.needFirst }]}><Input maxLength={80} autoComplete="given-name" /></Form.Item>
+        <Form.Item name="last_name" label={t.last} rules={[{ required: true, message: t.needLast }]}><Input maxLength={80} autoComplete="family-name" /></Form.Item>
+      </div>
       {page.require_phone ? (
         <>
           <Form.Item name="phone" label={t.phoneCall} rules={[{ required: true, message: t.needPhone }, { pattern: /(\D*\d){10}/, message: t.needPhone }]}><Input maxLength={30} autoComplete="tel" inputMode="tel" /></Form.Item>
@@ -187,7 +189,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   } else if (asking) {
     main = (
       <div className="calp-form">
-        <Typography.Title level={4}>{t.start}</Typography.Title>
+        <h2>{t.start}</h2>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Form key="screen" layout="vertical" requiredMark="optional" onFinish={(v) => void screen(v)}>
           {first.map((q) => <QuestionField key={q.key} q={q} label={qLabel(q)} needed={t.answer} />)}
@@ -198,7 +200,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   } else if (screened?.to === 'contact') {
     main = (
       <div className="calp-form">
-        <div className="calp-pick-head"><Button type="text" icon={<ArrowLeftOutlined />} onClick={() => { setScreened(null); setProblem(null); }} aria-label={t.back} /><Typography.Title level={4} className="calp-pick-title">{t.contactTitle}</Typography.Title></div>
+        <h2>{t.contactTitle}</h2>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Form key="contact" layout="vertical" requiredMark="optional" onFinish={(v) => void sendContact(v)} initialValues={{ ok_text: false }}>
           {who}
@@ -212,9 +214,9 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   } else if (!chosenType) {
     main = (
       <div className="calp-types">
-        <Typography.Title level={4}>{t.what}</Typography.Title>
+        <h2>{t.what}</h2>
         {types.map((x) => (
-          <button type="button" key={x.id} className="calp-type" onClick={() => { setTypeId(x.id); setDay(null); setSlot(null); }}>
+          <button type="button" key={x.id} className="calp-type" onClick={() => { setTypeId(x.id); restart(); }}>
             <strong>{x.name}</strong><span className="calp-type-meta">{x.duration_minutes} {t.minutes}</span>
             {x.description && <span className="calp-type-desc">{x.description}</span>}
           </button>
@@ -222,23 +224,12 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
         {types.length === 0 && <Typography.Text type="secondary">{t.nothing}</Typography.Text>}
       </div>
     );
-  } else if (!slot) {
-    main = (
-      <div className="calp-pick">
-        <div className="calp-pick-head">
-          {(types.length > 1 || screened) && <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => { setDay(null); if (types.length > 1) setTypeId(null); else setScreened(null); }} aria-label={t.back} />}
-          <Typography.Title level={4} className="calp-pick-title">{t.pick}</Typography.Title>
-        </div>
-        {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
-        <SlotPicker key={chosenType} queryKey={['public-slots', base, chosenType, link]} tz={tz} lang={lang} windowDays={page.window_days} initialDay={day} onPick={(s) => { setDay(dayOf(s.start, tz)); setSlot(s); setProblem(null); }}
-          load={async (from, to) => (await api<Slots>(`${base}/slots?type=${chosenType}&from=${from}&to=${to}${link ? `&link=${encodeURIComponent(link)}` : ''}`)).slots} />
-        <Select showSearch={{ optionFilterProp: 'label' }} value={tz} onChange={setTz} options={zoneOptions()} className="calp-zone" aria-label={t.zone} prefix={<GlobalOutlined />} />
-      </div>
-    );
+  } else if (!slot || step === 'time') {
+    main = null;
   } else {
     main = (
       <div className="calp-form">
-        <div className="calp-pick-head"><Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setSlot(null)} aria-label={t.back} /><Typography.Title level={4} className="calp-pick-title">{t.details}</Typography.Title></div>
+        <h2>{t.details}</h2>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Form layout="vertical" requiredMark="optional" onFinish={(v) => void submit(v)} initialValues={{ ok_text: false }}>
           {who}
@@ -255,11 +246,21 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
     );
   }
 
+  const other = offered.find((l) => l !== lang);
+  const zone = !main && <Select variant="borderless" showSearch={{ optionFilterProp: 'label' }} value={tz} onChange={setTz} options={zoneOptions(lang)} labelRender={(o) => zoneName(String(o.value), lang)} popupMatchSelectWidth={false} placement="bottomRight" className="calb-zone" aria-label={t.zone} />;
+  const language = offered.length > 1 && other && <Button type="text" className="calb-lang" lang={other} aria-label={other === 'es' ? 'Español' : 'English'} onClick={() => setLang(other)}><span>{other === 'es' ? 'Español' : 'English'}</span><abbr>{other.toUpperCase()}</abbr></Button>;
   return (
-    <ConfigProvider theme={buildTheme(org.branding?.primaryColor ?? undefined, false, false)}>
-      <div className={embedded ? 'calp-shell calp-embedded' : 'calp-shell'} lang={lang}>
-        <Card className={chosenType && !slot && !booked ? 'calp-card calp-wide' : 'calp-card'}><div className="calp-layout">{side}<div className="calp-main">{main}</div></div></Card>
-      </div>
+    <ConfigProvider theme={buildTheme(org.branding?.primaryColor ?? undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
+      <PublicFrame agency={org} own={Boolean(fixed)} embedded={embedded} lang={lang} tools={zone || language ? <>{language}{zone}</> : null}>
+        {main ? (booked || sent ? main : <div className="calb-two">{intro}<div>{main}</div></div>) : (
+          <>
+            {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+            <SlotPicker key={`${chosenType}:${tz}`} queryKey={['public-slots', base, chosenType, link]} tz={tz} lang={lang} windowDays={page.window_days} picked={slot} onPick={(s) => { setSlot(s); setProblem(null); }} header={intro}
+              load={async (from, to) => (await api<Slots>(`${base}/slots?type=${chosenType}&from=${from}&to=${to}${link ? `&link=${encodeURIComponent(link)}` : ''}`)).slots}
+              action={<Button type="primary" size="large" className="sp-go" disabled={!slot} onClick={() => setStep('details')}>{t.next}</Button>} />
+          </>
+        )}
+      </PublicFrame>
     </ConfigProvider>
   );
 }

@@ -80,7 +80,7 @@ The research already specifies the most important screens, and the live app does
 | Medications (pass, orders, stored medications, counts, reports) | New | PointClickCare eMAR and Epic MAR for the pass and the month grid; a controlled substance log for counts | A member list beside that member's doses for the day; one page per order and per container; the month grid on the member | `web/src/modules/meds/` |
 | Orders and results | New | athenaOne (an order stays open until its result is reviewed), Epic Results In Basket (critical first) | Tabs by state; one page per order with its results, review and history | `web/src/modules/meds/` |
 | Member app: health | New | MyChart Medications and Test Results | One page: medications with a refill request, shared results, allergies, vaccines | `web/src/portal/health.tsx` |
-| Choosing an open time (booking page, change time, waitlist) | Rebuilt | Google Calendar appointment booking page | A small month beside several days as columns of time buttons; on a phone, a week of days above a grid under Morning and Afternoon |
+| Choosing an open time (booking page, change time, waitlist) | Rebuilt | The "strips" picture the owner approved on December 22, 2026 | A month calendar beside the chosen day's times, joined in one strip for each part of the day; on a phone, the same two parts one under the other | Owner's decision |
 | Member app: records and grievances | New | MyChart record request, health plan member site grievance form | Same | `web/src/portal/rights.tsx` |
 
 ## Limits

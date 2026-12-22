@@ -31,7 +31,7 @@ export function buildTheme(primaryColor: string | undefined, dark: boolean, comp
   const surface = dark ? '#121821' : '#ffffff';
   // Ant Design derives muddy tints from deep brand colors, so the light tints are mixed here instead.
   const tints = {
-    colorPrimaryBg: mix(brand, surface, dark ? 0.22 : 0.08),
+    colorPrimaryBg: brand === DEFAULT_BRAND ? '#eef3f9' : mix(brand, surface, dark ? 0.22 : 0.08),
     colorPrimaryBgHover: mix(brand, surface, dark ? 0.3 : 0.14),
     colorPrimaryBorder: mix(brand, surface, dark ? 0.5 : 0.32),
     colorPrimaryBorderHover: mix(brand, surface, dark ? 0.65 : 0.5),

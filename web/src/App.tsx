@@ -4,6 +4,7 @@ import enUS from 'antd/locale/en_US';
 import { CheckOutlined } from '@ant-design/icons';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
+import { DarkContext } from './lib/appearance';
 import { ApiError, activeAgency } from './lib/api';
 import { MetaProvider, useMetaQuery } from './lib/meta';
 import { buildTheme } from './theme';
@@ -94,6 +95,7 @@ export function App() {
 
   return (
     <ConfigProvider theme={buildTheme(brand, dark, compact)} locale={LOCALE} drawer={DRAWER} select={SELECT}>
+      <DarkContext value={dark}>
       <AntApp className="ss-app">
         <RouteBoundary whole>
         <Suspense fallback={<Loading />}>
@@ -124,6 +126,7 @@ export function App() {
         </Suspense>
         </RouteBoundary>
       </AntApp>
+      </DarkContext>
     </ConfigProvider>
   );
 }
