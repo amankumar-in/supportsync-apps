@@ -6,7 +6,7 @@ export interface Suggestion { kind: SignerKind; name: string; email?: string | n
 export interface SignerInput { key?: string; kind: SignerKind; name: string; email?: string | null; phone?: string | null; member_id?: string | null; contact_id?: string | null; user_id?: string | null; relationship?: string | null; position?: number; language?: 'en' | 'es' }
 
 export interface Signer extends SignerInput {
-  id: string; position: number; status: 'waiting' | 'sent' | 'viewed' | 'signed' | 'declined'; language: 'en' | 'es'; identity_check: string; identity_verified_at: string | null; explained_at: string | null;
+  id: string; position: number; status: 'waiting' | 'sent' | 'viewed' | 'signed' | 'declined'; language: 'en' | 'es'; identity_check: string; identity_verified_at: string | null; explained_at: string | null; wants_paper_at: string | null;
   staff_explain_needed: boolean; check_tries: number; consent_at: string | null; viewed_at: string | null; signed_at: string | null; method: string | null; method_label: string | null; in_person: boolean; ip: string | null;
   decline_reason: string | null; verbal: { by_name: string; witness: string; recording_reference: string | null; note: string | null } | null; last_notified_at: string | null; has_link: boolean; link_expires_at: string | null; active: boolean; locked: boolean;
 }

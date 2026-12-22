@@ -37,7 +37,7 @@ export interface VisitSettings {
 
 export const VISIT_DEFAULTS: VisitSettings = {
   opensMinutesBefore: 15, closesHoursAfter: 24, joinButtonMinutes: 10, lateAfterMinutes: 10, rejoinMinutes: 10, endWarningMinutes: 5,
-  waitingMessage: { en: 'Thank you for joining. Your care team member will let you in shortly.', es: 'Gracias por conectarse. Un miembro de su equipo de atención le dará acceso en breve.' },
+  waitingMessage: { en: 'Thank you for joining. Your care team member will let you in shortly.', es: 'Gracias por conectarse. Un miembro de su equipo de cuidado le dará acceso en breve.' },
   closingMessage: { en: 'Your visit has ended. Thank you.', es: 'Su visita ha terminado. Gracias.' },
   identifiers: ['Full name', 'Date of birth', 'Address', 'Medi-Cal ID (CIN)', 'Photo ID shown on camera', 'Known to staff by sight or voice'],
   identifiersRequired: 0,

@@ -2,6 +2,7 @@
 // go through the generic record routes (/api/o/<type>); the routes here are the workflows on top:
 // forms and scoring, note signing, care plan approval, consents and the sharing check, referrals
 // out, the health record and supervision. Contract: docs/api/clinical.md.
+import '../modules/consents/actions.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -213,7 +214,6 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post('/api/clinical/consents/ascmi-form', async (request) => { await requireMember(request); return consents.ascmiChoice(z.object({ managed_care: z.boolean().optional(), bh_services: z.boolean().optional(), ji_prerelease: z.boolean().optional() }).parse(request.body)); });
   app.get<{ Params: { id: string } }>('/api/clinical/members/:id/consents', async (request) => consents.consentPanel(await requireMember(request), id.parse(request.params).id));
   app.post('/api/clinical/consents', async (request, reply) => reply.code(201).send(await consents.recordConsent(await requireMember(request), z.record(z.string(), z.unknown()).parse(request.body))));
-  app.post('/api/clinical/consents/for-signature', async (request, reply) => reply.code(201).send(await consents.sendConsentForSignature(await requireMember(request), z.record(z.string(), z.unknown()).parse(request.body))));
   app.post<{ Params: { id: string } }>('/api/clinical/consents/:id/revoke', async (request) => consents.revokeConsent(await requireMember(request), id.parse(request.params).id, z.object({ signedOn: day, receivedOn: day, method: z.enum(['written', 'electronic', 'verbal']), notes: z.string().max(2000).nullish() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/clinical/consents/:id/end', async (request) => consents.endConsent(await requireMember(request), id.parse(request.params).id, z.object({ endedOn: day, reason: z.string().min(3).max(250), guardianshipChanged: z.boolean().optional() }).parse(request.body)));
   app.post('/api/clinical/disclosures/check', async (request) => {

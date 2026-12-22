@@ -5,7 +5,7 @@ import { Alert, App, Button, Checkbox, Drawer, Form, Input, Radio, Select, Spin,
 import { uploadFile as uploadDocument } from '../../documents/api';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { listRecords } from '../../../lib/records';
 import { formatDate, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -43,8 +43,6 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
   const [formBusy, setFormBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const [sending, setSending] = useState(false);
-  const navigate = useNavigate();
   const [declining, setDeclining] = useState(false);
   const [declineNote, setDeclineNote] = useState('');
   const set = (patch: Partial<Draft>) => { setDraft((d) => ({ ...d, ...patch })); setProblems([]); };
@@ -151,23 +149,6 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
     } catch (e) { setProblems([errorText(e)]); }
     finally { setSaving(false); }
   };
-  // Electronic signature of the state's form: the request carries the answers, and the consent is recorded when it is signed.
-  const sendForSignature = async () => {
-    const found = [0, 1, 2].flatMap(check);
-    if (!draft.signer_name.trim()) found.push('Signer name is required.');
-    if (found.length) { setProblems(found); return; }
-    setSending(true); setProblems([]);
-    try {
-      const sent = await cPost<{ requestId: string; number: string }>('/consents/for-signature', {
-        ...base(), choices: draft.choices, contact_choice: draft.contact_choice, contact_phone: draft.contact_choice === 'No' ? null : draft.contact_phone.trim(),
-        signers: draft.signers, signer_name: draft.signer_name.trim(), signer_relationship: draft.signers.includes('representative') ? draft.signer_relationship : null, legal_rep_authority: draft.legal_rep_authority, determined_by: draft.determined_by, notes: draft.notes.trim() || null,
-      });
-      message.success(`Sent for signature (${sent.number})`);
-      refresh(); onClose(); navigate(`/documents/signing/${sent.requestId}`);
-    } catch (e) { setProblems([errorText(e)]); }
-    finally { setSending(false); }
-  };
-  // The form is still to be signed when it goes out for an electronic signature.
   const saveDeclined = async () => {
     setSaving(true);
     try {
@@ -335,13 +316,6 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                     <Select id="clc-sig-request" allowClear placeholder={signed.data?.records.length ? 'Select' : 'No completed signature requests'} value={draft.signature_request_id ?? undefined} onChange={(v) => set({ signature_request_id: v ?? null })}
                       options={(signed.data?.records ?? []).map((r) => ({ value: String(r.id), label: `${String(r.number ?? '')} ${String(r.title ?? '')}${r.completed_at ? ` · signed ${formatDate(String(r.completed_at))}` : ''}`.trim() }))} />
                   </Form.Item>
-                )}
-                {draft.method === 'electronic' && ascmi && !draft.signature_request_id && (
-                  <Alert
-                    className="ss-gap-bottom" type="info" showIcon title="Send for signature"
-                    description="The consent is recorded when the signer signs."
-                    action={<Button type="primary" loading={sending} onClick={() => void sendForSignature()}>Send for signature</Button>}
-                  />
                 )}
                 {draft.method === 'written' && (
                   <Form.Item label="Scanned signed form" required>

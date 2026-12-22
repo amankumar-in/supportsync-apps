@@ -1,0 +1,239 @@
+// Giving consent forms to the person who signs. Each form becomes one signature request, in the language the person reads when
+// that wording is approved. The person marks their own answers: nothing is pre-selected and staff cannot answer for them. When
+// they have signed, on screen or on paper, the consent is recorded from what they marked. Precedent: DocuSign, Epic Welcome.
+import { randomUUID } from 'node:crypto';
+import { query } from '../../db/client.js';
+import { assertCan, type Ctx } from '../../lib/context.js';
+import { badRequest, notFound } from '../../lib/errors.js';
+import { fieldError } from '../../platform/actions.js';
+import { createRecord, getRecord } from '../../platform/engine.js';
+import type { RecordRow } from '../../platform/types.js';
+import { closeTask, createTask, settingsOf, sys, todayOf } from '../clinical/common.js';
+import { now } from '../../lib/clock.js';
+import { carryCriteria, consentInForce, revokeConsent } from '../clinical/consents.js';
+import { addMonths, ascmiAnswers, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiProblems, isAscmi, toDay } from '../clinical/rules.js';
+import { createRequest, onRequestCompleted, onRequestDeclined, sendRequest, startInPerson, suggestSigners, type RequestRow, type SignerInput, type SignerRow } from '../documents/esign.js';
+import { buildMergeData } from '../documents/merge.js';
+import { renderTemplate } from '../documents/template.js';
+import { agreementOf } from './agreement.js';
+import { allForms, draftAllowed, formTexts, getForm, wordingProblem, type ConsentForm, type FormLanguage } from './forms.js';
+import { CATEGORY_NAMES_ES, CONTACT_KEY, FRAME, RELEASE_FRAME } from './standard.js';
+
+type Criteria = { managed_care: boolean; bh_services: boolean; ji_prerelease: boolean };
+export interface SignerRef { kind: 'member' | 'helper'; contact_id?: string | null }
+/** What the request carries so the consent can be recorded when it is signed. */
+interface ConsentPayload {
+  kind: 'consent_form'; form_key: string; consent_type: string; language: FormLanguage; packet: string; packet_position: number; valid_months: number | null; template_id: string | null; template_version: number | null; title: string;
+  questions: Array<{ text: string; answers: string[]; key: string; yes: number; consent_type?: string | null }>; criteria?: Criteria | null; contact_phone?: string | null; revokes?: string | null;
+  signers: string[]; signer_relationship: string | null; legal_rep_authority: boolean; determined_by: string | null; requested_by: string | null; from_member_app?: boolean;
+  /** Release of information: who may receive what, and when it ends. */ release?: ReleaseInput | null;
+}
+export interface ReleaseInput { categories: string[]; recipient_name?: string | null; recipient_organization_id?: string | null; purpose?: string | null; expires_on?: string | null; expiry_event?: string | null }
+
+const longDay = (day: string, language: FormLanguage) => new Date(`${day}T12:00:00Z`).toLocaleDateString(language === 'spanish' ? 'es-US' : 'en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' });
+const OPEN = `('sent','viewed','partly_signed')`;
+
+/** Everything the "Send consents" screen shows: each form, whether it is on file, the languages it can be given in, and who may sign. */
+export async function consentOptions(ctx: Ctx, memberId: string) {
+  assertCan(ctx, 'consent.view');
+  const member = await getRecord(ctx, 'member', memberId); const today = todayOf(ctx); const draftOk = draftAllowed(ctx.agency, member as Record<string, unknown>);
+  const [forms, { signers, safetyHold }, agreement, waiting, episodes] = await Promise.all([
+    allForms(ctx.agency.id), suggestSigners(ctx, memberId), agreementOf(ctx.agency, memberId),
+    query<{ id: string; number: string; title: string; document_id: string; form_key: string; status: string; sent_at: Date | null; signer_id: string; signer_name: string; wants_paper: boolean; staff_explain_needed: boolean }>(
+      `select r.id, r.number, r.title, r.document_id, r.payload->>'form_key' as form_key, r.status, r.sent_at, s.id as signer_id, s.name as signer_name, s.wants_paper_at is not null as wants_paper, s.staff_explain_needed
+         from o_signature_request r join lateral (select * from sig_signer x where x.request_id = r.id and x.status not in ('signed','declined') order by x.position, x.created_at limit 1) s on true
+        where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.status in ${OPEN} and r.payload->>'kind' = 'consent_form' order by r.sent_at, (r.payload->>'packet_position')::int`, [ctx.agency.id, memberId]),
+    query<{ id: string; number: string; a: boolean | null; b: boolean | null; j: boolean | null }>(`select id, number, ab133_managed_care as a, ab133_bh_services as b, ab133_ji_prerelease as j from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, 'referral') <> 'closed' order by created_at desc`, [ctx.agency.id, memberId]),
+  ]);
+  const list = settingsOf(ctx).consentChecklist; const out = [];
+  for (const form of forms) {
+    if (form.key === 'ascmi_revocation' || !form.active || form.consent_type === 'electronic_records') continue;
+    const types = [...new Set([...form.questions.flatMap((q) => (q.consent_type ? [q.consent_type] : [])), ...(form.questions.some((q) => q.consent_type) ? [] : [form.consent_type])])];
+    const held = await Promise.all(types.map((t) => consentInForce(ctx.agency.id, memberId, t, today)));
+    out.push({
+      key: form.key, name: form.name, number: form.number, consent_type: form.consent_type, types, state: form.state, on_file: held.every(Boolean), expected: types.some((t) => list.includes(t)), waiting: waiting.find((w) => w.form_key === form.key) ?? null,
+      languages: Object.fromEntries((['english', 'spanish'] as const).map((l) => [l, { problem: wordingProblem(form, l, draftOk), approved: form.wording[l].status === 'approved' }])),
+    });
+  }
+  const episode = episodes[0]; const criteria = episode && [episode.a, episode.b, episode.j].every((v) => typeof v === 'boolean') ? { managed_care: episode.a!, bh_services: episode.b!, ji_prerelease: episode.j! } : null;
+  return {
+    member: { id: member.id, name: member._name, phone: member.phone ?? null, email: member.email ?? null, language: member.written_language === 'spanish' ? 'spanish' as const : 'english' as const, other_language: ![null, undefined, '', 'english', 'spanish'].includes(member.written_language as never), interpreter_needed: member.interpreter_needed === true },
+    safety_hold: safetyHold, agreement, forms: out, waiting, criteria, episode_id: episode?.id ?? null, signers: signers.filter((s) => s.kind === 'member' || s.kind === 'helper'),
+  };
+}
+
+export interface SendInput {
+  member_id: string; forms: string[]; signers?: SignerRef[]; language?: FormLanguage | null; english_if_missing?: boolean; delivery: 'send' | 'in_person' | 'paper'; criteria?: Criteria | null; release?: ReleaseInput | null; message?: string | null;
+}
+export async function sendConsents(ctx: Ctx, input: SendInput) {
+  const options = await consentOptions(ctx, input.member_id); const member = await getRecord(ctx, 'member', input.member_id);
+  if (!input.forms.length) throw fieldError('forms', 'Select at least one consent form.');
+  const refs = input.signers?.length ? input.signers : [{ kind: 'member' as const }];
+  const signers: Array<SignerInput & { contact?: Record<string, unknown> }> = [];
+  for (const ref of refs) {
+    const found = options.signers.find((s) => s.kind === ref.kind && (ref.kind === 'member' || s.contact_id === ref.contact_id));
+    if (!found) throw fieldError('signers', 'Select who signs from the member and their contacts.');
+    if (found.blocked) throw fieldError('signers', `${found.name} cannot sign. ${found.blocked}`);
+    signers.push({ kind: ref.kind, name: String(found.name), email: found.email as string | null, phone: found.phone as string | null, member_id: input.member_id, contact_id: (found.contact_id as string | undefined) ?? null, relationship: ref.kind === 'helper' ? (found.relationship as string | null) : null, language: String(found.language) });
+  }
+  if (input.delivery === 'send') {
+    if (options.agreement.state === 'withdrawn' && signers.some((s) => s.kind === 'member')) throw fieldError('delivery', 'This member took back their agreement to electronic documents. Choose Paper.');
+    if (signers.some((s) => !s.email && !s.phone)) throw fieldError('delivery', `${signers.find((s) => !s.email && !s.phone)!.name} has no email address or phone number. Choose In person or Paper.`);
+  }
+  const wanted: FormLanguage = input.language ?? (signers[0]!.language === 'es' ? 'spanish' : 'english');
+  // Everything is checked before the first form is made, so a problem with one never leaves half of them sent.
+  const plan: Array<{ form: ConsentForm; language: FormLanguage }> = []; const draftOk = draftAllowed(ctx.agency, member as Record<string, unknown>);
+  for (const key of new Set(input.forms)) {
+    let form = await getForm(ctx.agency.id, key);
+    if (form.key === 'ascmi_revocation' || form.consent_type === 'electronic_records') throw fieldError('forms', `${form.name} is started by the member.`);
+    if (isAscmi(form.key)) {
+      if (!input.criteria) throw fieldError('criteria', 'Answer the three AB 133 questions.');
+      form = await getForm(ctx.agency.id, ascmiFormFor(input.criteria));
+      if (plan.some((p) => p.form.key === form.key)) continue;
+    }
+    const waiting = options.waiting.find((w) => w.form_key === form.key);
+    if (waiting) throw fieldError('forms', `${form.name} is already waiting for a signature (${waiting.number}).`);
+    if (form.consent_type === 'release_of_information') checkRelease(input.release);
+    let language = wanted; let problem = wordingProblem(form, language, draftOk);
+    if (problem && language !== 'english' && input.english_if_missing) { language = 'english'; problem = wordingProblem(form, language, draftOk); }
+    if (problem) throw fieldError(language === 'english' ? 'forms' : 'language', problem);
+    plan.push({ form, language });
+  }
+  if (input.criteria && plan.some((p) => isAscmi(p.form.key))) await carryCriteria(ctx, input.member_id, input.criteria);
+  const packet = randomUUID(); const requests: Array<{ id: string; number: string; form: string; language: FormLanguage }> = [];
+  for (const [index, { form, language }] of plan.entries()) {
+    const request = await makeRequest(ctx, member, form, language, signers, { packet, position: index + 1, criteria: input.criteria, release: input.release, episodeId: options.episode_id });
+    requests.push({ id: request.id, number: request.number, form: form.name, language });
+  }
+  if (input.message?.trim()) await query(`update o_signature_request set message = $2 where agency_id = $1 and id = any($3::uuid[])`, [ctx.agency.id, input.message.trim(), requests.map((r) => r.id)]);
+  let link: string | null = null; let delivered = false;
+  for (const [index, request] of requests.entries()) {
+    // One message for the whole set: each finished document opens the next.
+    const sent = await sendRequest(ctx, request.id, input.delivery === 'send' ? { quiet: index > 0 } : { inPerson: true });
+    if (index === 0 && input.delivery === 'send') { link = sent.links[0]?.url ?? null; delivered = Boolean(sent.links[0]?.delivered); }
+  }
+  let sign_path: string | null = null;
+  if (input.delivery === 'in_person') { const [first] = await query<{ id: string }>(`select id from sig_signer where request_id = $1 order by position, created_at limit 1`, [requests[0]!.id]); sign_path = (await startInPerson(ctx, requests[0]!.id, first!.id)).url; }
+  if (input.delivery === 'paper') await query(`update sig_signer set wants_paper_at = $3 where agency_id = $1 and request_id = any($2::uuid[])`, [ctx.agency.id, requests.map((r) => r.id), now()]);
+  await closeTask(ctx, `consent_offer:${input.member_id}`);
+  return { requests, sign_path, link, delivered };
+}
+
+function checkRelease(release: ReleaseInput | null | undefined): asserts release is ReleaseInput {
+  if (!release?.categories?.length) throw fieldError('release.categories', 'Information covered is required.');
+  if (!release.recipient_name?.trim() && !release.recipient_organization_id) throw fieldError('release.recipient_name', 'Recipient is required.');
+  if (!release.expires_on && !release.expiry_event?.trim()) throw fieldError('release.expires_on', 'End date or end event is required.');
+}
+
+interface MakeInput { packet: string; position: number; criteria?: Criteria | null; release?: ReleaseInput | null; episodeId?: string | null; revokes?: string | null; fromMemberApp?: boolean }
+export async function makeRequest(ctx: Ctx, member: RecordRow, form: ConsentForm, language: FormLanguage, signers: SignerInput[], more: MakeInput): Promise<RequestRow> {
+  const words = formTexts(form, language); const frame = FRAME[language]; const t = words.texts; const today = todayOf(ctx);
+  const kinds = [...new Set(signers.map((s) => (s.kind === 'member' ? 'member' : 'representative')))]; const helper = signers.find((s) => s.kind === 'helper');
+  const [contact] = helper?.contact_id ? await query<{ relationship: string | null }>(`select relationship from o_member_contact where id = $1 and agency_id = $2`, [helper.contact_id, ctx.agency.id]) : [];
+  const dob = toDay(member.date_of_birth); const phone = (member.phone as string | null) ?? null;
+  const payload: ConsentPayload & Record<string, unknown> = {
+    kind: 'consent_form', form_key: form.key, consent_type: form.consent_type, language, packet: more.packet, packet_position: more.position, valid_months: form.valid_months, template_id: form.template_id, template_version: form.version, title: t.title!, questions: words.questions,
+    criteria: more.criteria ?? null, contact_phone: phone, revokes: more.revokes ?? null, signers: kinds, signer_relationship: contact?.relationship ?? null, legal_rep_authority: Boolean(helper), determined_by: ctx.user.id === 'system' ? null : ctx.user.id, requested_by: ctx.user.id === 'system' ? null : ctx.user.id,
+    from_member_app: more.fromMemberApp ?? false, release: form.consent_type === 'release_of_information' ? more.release ?? null : null,
+  };
+  let body: string; let closing: string | undefined; let title = t.title!;
+  if (form.state) {
+    // What the save rules will ask for is checked now, so a signed form can always be recorded.
+    if (isAscmi(form.key)) {
+      if (!phone) throw fieldError('member_id', 'Add the member’s phone number first. The form asks about contact by text and phone.');
+      const every = Object.fromEntries(ascmiForms[form.key].permissions.map((p) => [p, ascmiAnswers[0]]));
+      const problems = ascmiProblems({ type: form.key, choices: every, contact_choice: ascmiContactChoices[0], contact_phone: phone, signers: kinds, determined_by: payload.determined_by ?? 'member', method: 'electronic', signed_on: today, date_of_birth: dob, legal_rep_authority: payload.legal_rep_authority, criteria: more.criteria ?? undefined }, settingsOf(ctx));
+      if (problems.length) throw badRequest(problems.join(' '));
+    }
+    title = `${t.title} (${form.number})`;
+    body = [`${form.number} (${form.edition})`, `${frame.member}: ${String(member.first_name ?? '')} ${String(member.last_name ?? '')}`, dob ? `${frame.dob}: ${longDay(dob, language)}` : '', isAscmi(form.key) ? `${frame.phone}: ${phone}` : '', '', ...(form.key === 'ascmi_revocation' ? [t.intro!, '', t.effect!] : [frame.mark])].filter((l, i) => l !== '' || i > 3).join('\n');
+    closing = form.key === 'ascmi_revocation' ? undefined : frame.closing;
+  } else {
+    const data = await buildMergeData(ctx, { memberId: member.id, episodeId: more.episodeId ?? null });
+    const merged = renderTemplate(t.body!, data, today);
+    if (merged.missing.length) throw badRequest(`${form.name} needs information that is not on file: ${merged.missing.join(', ')}.`);
+    body = merged.text;
+    if (payload.release) body += releaseLines(payload.release, language, await categoryLabels(ctx));
+    if (words.questions.length) body += `\n\n${frame.mark}`;
+  }
+  const draft = form.wording[language].status !== 'approved';
+  return createRequest(ctx, {
+    title, memberId: member.id, episodeId: more.episodeId ?? null, payload, signers,
+    text: {
+      title, body, closing, footer: `${form.number ? `${form.number}, ${form.edition}` : `${form.name}, ${frame.version} ${form.version ?? 1}`}${draft ? ' (draft wording, fictional use only)' : ''}`, category: form.consent_type === 'release_of_information' ? 'release' : 'consent', fontSize: form.font_size ?? undefined, language,
+      questions: words.questions, captions: { signature: frame.signature, date: frame.date }, roles: frame.roles, template: form.template_id ? { id: form.template_id, version: form.version ?? 1, verbal: form.verbal_allowed } : null,
+      explanation: form.state ? undefined : { summary: t.summary, what_it_means: t.what_it_means, question: words.answer ? t.check_question : undefined, options: words.answer ? words.options : undefined, answer: words.answer ?? undefined, verbal_script: t.verbal_script ? renderTemplate(t.verbal_script, { agency: { name: ctx.agency.name } }, today).text : undefined },
+    },
+  });
+}
+
+async function categoryLabels(ctx: Ctx): Promise<Map<string, string>> {
+  const { picklistOptions } = await import('../../platform/engine.js');
+  return new Map((await picklistOptions(ctx.agency.id, 'disclosure_category')).map((o) => [o.value, o.label]));
+}
+function releaseLines(r: ReleaseInput, language: FormLanguage, labels: Map<string, string>): string {
+  const w = RELEASE_FRAME[language];
+  return ['', '', `**${w.what}**`, ...r.categories.map((c) => `- ${(language === 'spanish' ? CATEGORY_NAMES_ES[c] : undefined) ?? labels.get(c) ?? c}`), '', `**${w.who}:** ${r.recipient_name ?? ''}`, ...(r.purpose ? [`**${w.why}:** ${r.purpose}`] : []), `**${w.ends}:** ${r.expires_on ? longDay(r.expires_on, language) : r.expiry_event}`].join('\n');
+}
+
+// ---------- When the form is signed or declined ----------
+
+const payloadOf = (request: { payload?: unknown }): ConsentPayload | null => ((request.payload as ConsentPayload | null)?.kind === 'consent_form' ? request.payload as ConsentPayload : null);
+
+async function recordSigned(ctx: Ctx, request: RequestRow): Promise<void> {
+  const p = payloadOf(request); if (!p || !request.member_id) return;
+  const [has] = await query(`select 1 from o_consent where agency_id = $1 and signature_request_id = $2 and type <> 'electronic_records' and deleted_at is null limit 1`, [ctx.agency.id, request.id]);
+  if (has) return;
+  const signers = await query<SignerRow>(`select * from sig_signer where request_id = $1 and agency_id = $2 order by position, created_at`, [request.id, ctx.agency.id]); const first = signers[0]!;
+  const ticked = await query<{ label: string; choice: string }>(`select label, choice from sig_field where request_id = $1 and type = 'checkbox' and value = 'true' and choice is not null`, [request.id]);
+  const answers = new Map(p.questions.map((q) => [q.key, q.answers.indexOf(ticked.find((x) => x.choice === q.text)?.label ?? '')]));
+  const today = todayOf(ctx); const paper = signers.find((s) => s.method === 'paper'); const signedOn = paper?.verbal?.signed_on ?? today; const method = paper ? 'written' : signers.some((s) => s.method === 'verbal') ? 'verbal' : 'electronic';
+  if (p.revokes) {
+    await revokeConsent(ctx, p.revokes, { signedOn, receivedOn: today, method, notes: `Signed revocation: ${request.number}` });
+    if (p.from_member_app) await tellTeam(ctx, request, 'The member took back a consent', `Signed in the member app (${request.number}).`);
+    return;
+  }
+  const scan = paper?.verbal?.scan_id ?? null;
+  const base = {
+    member_id: request.member_id, episode_id: request.episode_id, signers: p.signers, signer_name: signers.map((s) => s.name).join(', '), signer_relationship: p.signer_relationship, legal_rep_authority: p.legal_rep_authority, determined_by: p.determined_by, collected_by: p.requested_by,
+    method, signature_request_id: request.id, document_id: scan ?? request.signed_document_id ?? null, witness: first.method === 'verbal' ? first.verbal?.witness ?? null : null, recording_ref: first.method === 'verbal' ? first.verbal?.recording_reference ?? null : null,
+    language: p.language, template_id: p.template_id, template_version: p.template_version, title: p.title,
+  };
+  const save = (row: Record<string, unknown>) => createRecord(ctx, 'consent', sys({ ...base, ...row }), { system: true });
+  if (isAscmi(p.consent_type)) {
+    // The answers are stored in the form's own English words, whatever language it was signed in.
+    const contact = ascmiContactChoices[answers.get(CONTACT_KEY)!];
+    await save({ type: p.consent_type, title: null, criteria: p.criteria, choices: Object.fromEntries(ascmiForms[p.consent_type].permissions.map((k) => [k, ascmiAnswers[answers.get(k)!]])), contact_choice: contact, contact_phone: contact === 'No' ? null : p.contact_phone, determined_by: p.determined_by ?? p.requested_by, signed_on: signedOn, received_on: today });
+  } else {
+    const form = await getForm(ctx.agency.id, p.form_key).catch(() => null);
+    const said = Object.fromEntries(p.questions.map((q) => [form?.questions.find((x) => x.key === q.key)?.text ?? q.text, form?.questions.find((x) => x.key === q.key)?.answers[answers.get(q.key)!] ?? q.answers[answers.get(q.key)!]]));
+    const signed = { signed_on: signedOn, received_on: today, expires_on: p.release ? p.release.expires_on ?? null : p.valid_months ? addMonths(signedOn, p.valid_months) : null };
+    const typed = p.questions.filter((q) => q.consent_type);
+    if (!typed.length) await save({ type: p.consent_type, ...signed, choices: p.questions.length ? said : null, ...(p.release ? { categories: p.release.categories, recipient_name: p.release.recipient_name ?? null, recipient_organization_id: p.release.recipient_organization_id ?? null, purpose: p.release.purpose ?? null, expiry_event: p.release.expiry_event ?? null } : {}) });
+    // A form can ask for more than one permission: each yes is its own consent, each no is recorded as declined.
+    for (const q of typed) await save({ type: q.consent_type, ...(answers.get(q.key) === q.yes ? signed : { declined: true, declined_on: signedOn, signed_on: null }) });
+  }
+  await closeTask(ctx, `consent_offer:${request.member_id}`);
+}
+
+async function recordDeclined(ctx: Ctx, request: RequestRow, signer: SignerRow, reason: string): Promise<void> {
+  const p = payloadOf(request); if (!p || !request.member_id || p.revokes) return;
+  const types = p.questions.some((q) => q.consent_type) ? p.questions.flatMap((q) => (q.consent_type ? [q.consent_type] : [])) : [p.consent_type];
+  for (const type of types) await createRecord(ctx, 'consent', sys({ member_id: request.member_id, episode_id: request.episode_id, type, declined: true, declined_on: todayOf(ctx), signature_request_id: request.id, signer_name: signer.name, signers: p.signers, language: p.language, template_id: p.template_id, template_version: p.template_version, title: isAscmi(type) ? null : p.title, notes: `Reason given: ${reason}` }), { system: true });
+}
+
+export async function tellTeam(ctx: Ctx, about: { member_id: string | null; episode_id?: string | null; id: string }, subject: string, description: string) {
+  const [m] = await query<{ who: string | null }>(`select coalesce(care_manager_id, backup_care_manager_id) as who from o_member where id = $1 and agency_id = $2`, [about.member_id, ctx.agency.id]);
+  await createTask(ctx, { subject, description, member_id: about.member_id, episode_id: about.episode_id ?? null, assignee_id: m?.who ?? null, type: 'follow_up', due_date: todayOf(ctx), source: 'Consent', source_key: `consent_change:${about.id}` });
+}
+
+onRequestCompleted(recordSigned);
+onRequestDeclined(recordDeclined);
+
+/** Opens a waiting consent for the person beside staff. */
+export async function signInPerson(ctx: Ctx, requestId: string) {
+  const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and status not in ('signed','declined') order by position, created_at limit 1`, [ctx.agency.id, requestId]);
+  if (!signer) throw notFound('Signer');
+  await query(`update sig_signer set wants_paper_at = null where id = $1`, [signer.id]);
+  return { sign_path: (await startInPerson(ctx, requestId, signer.id)).url };
+}

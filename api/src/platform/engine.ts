@@ -769,7 +769,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
         if (!found.length) issues.push({ path: 'owner_id', message: 'Owner: choose a person in this agency.' });
       }
       if ((existing?.owner_id ?? null) !== owner) { columns.owner_id = owner; changes.owner_id = { from: existing?.owner_id ?? null, to: owner }; }
-    } else if (!existing) columns.owner_id = ctx.user.id;
+    } else if (!existing) columns.owner_id = personId(ctx);
 
     if (issues.length) {
       const error = new HttpError(400, 'invalid_input', issues.length === 1 ? issues[0]!.message : `Some fields need attention: ${issues.map((i) => i.message).join(' ')}`);
@@ -812,7 +812,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
       const name = (v: unknown) => options_.find((o) => o.value === v)?.label ?? String(v ?? 'none');
       await q(
         `insert into activity (agency_id, object, record_id, type, subject, meta, occurred_at, user_id, created_at, updated_at) values ($1,$2,$3,'stage_change',$4,$5,$6,$7,$6,$6)`,
-        [ctx.agency.id, key, saved.id, `${object.fieldMap.get(def.stageField)!.label} changed from ${name(changes[def.stageField]!.from)} to ${name(changes[def.stageField]!.to)}`, JSON.stringify(changes[def.stageField]), at, ctx.user.id],
+        [ctx.agency.id, key, saved.id, `${object.fieldMap.get(def.stageField)!.label} changed from ${name(changes[def.stageField]!.from)} to ${name(changes[def.stageField]!.to)}`, JSON.stringify(changes[def.stageField]), at, personId(ctx)],
       );
     }
     if (def.hooks?.afterSave && !options.skipHooks) await def.hooks.afterSave(hookCtx, saved, existing);

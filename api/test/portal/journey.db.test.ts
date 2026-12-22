@@ -44,6 +44,7 @@ describe.skipIf(!url)('member app journey', () => {
   });
   afterAll(async () => { await app?.close(); });
 
+  let documentId = '';
   it('lets staff invite a member, and nobody else', async () => {
     expect((await call('GET', `/api/members/${memberId}/portal`, outsider)).statusCode).toBe(404);
     const before = (await call('GET', `/api/members/${memberId}/portal`, staff)).json();
@@ -166,7 +167,7 @@ describe.skipIf(!url)('member app journey', () => {
     ]);
     const up = await app.inject({ method: 'POST', url: '/api/documents/upload', headers: { ...staff, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: file });
     expect(up.statusCode).toBeLessThan(300);
-    const documentId = up.json().results[0].document.id as string;
+    documentId = up.json().results[0].document.id as string;
     const made = await call('POST', '/api/esign/requests', staff, { document_id: documentId, title: 'Agreement to take part', member_id: memberId, signers: [{ kind: 'member', name: 'Mila Zztestportal', member_id: memberId, email: memberEmail }] });
     expect(made.statusCode).toBe(201);
     const requestId = (made.json().request?.id ?? made.json().id) as string;
@@ -200,27 +201,139 @@ describe.skipIf(!url)('member app journey', () => {
     expect(request!.status).toBe('completed');
   });
 
-  it('sends the state consent form for an electronic signature, and the consent is recorded when the member signs', async () => {
-    const draft = { member_id: memberId, type: 'ascmi_ab133', criteria: { managed_care: true, bh_services: false, ji_prerelease: false }, choices: { SUD_PART2: 'No / Does not apply to me', HOUSING: 'Yes' }, contact_choice: 'No', signers: ['member'], signer_name: 'Mila Zztestportal' };
-    // Nothing is pre-selected: a missing answer stops it before anything is sent.
-    const incomplete = await call('POST', '/api/clinical/consents/for-signature', staff, { ...draft, choices: { HOUSING: 'Yes' } });
-    expect(incomplete.statusCode).toBe(400);
-    const sent = await call('POST', '/api/clinical/consents/for-signature', staff, draft);
-    expect(sent.statusCode, sent.body).toBe(201);
-    const { requestId } = sent.json() as { requestId: string };
-    expect((await db.query(`select 1 from o_consent where member_id = $1 and deleted_at is null and type = 'ascmi_ab133'`, [memberId])).length).toBe(0);
-    const waiting = (await call('GET', '/api/portal/sign', member)).json() as Array<{ id: string; title: string }>;
-    expect(waiting.map((w) => w.title)).toContain('Consent to share information (DHCS 0303)');
-    const mine = waiting.find((w) => w.title.startsWith('Consent to share'))!;
-    const token = ((await call('POST', `/api/portal/sign/${mine.id}/open`, member, {})).json() as { path: string }).path.split('/').pop()!;
-    expect((await call('POST', `/api/public/sign/${token}/consent`, {}, { agree: true })).statusCode).toBe(200);
+  const act = (name: string, body: unknown, as = staff) => call('POST', `/api/actions/${name}`, as, body);
+  type Field = { id: string; type: string; label: string | null; choice: string | null };
+  type State = { step: string; packet: { position: number; of: number } | null; fields: Field[]; terms: { es: unknown } | null; document_language: string | null; reading: string | null };
+  const signState = async (token: string) => (await call('GET', `/api/public/sign/${token}`, {})).json() as State;
+  const openMine = async (title: RegExp) => {
+    const mine = ((await call('GET', '/api/portal/sign', member)).json() as Array<{ id: string; title: string }>).find((w) => title.test(w.title))!;
+    expect(mine, String(title)).toBeTruthy();
+    return ((await call('POST', `/api/portal/sign/${mine.id}/open`, member, {})).json() as { path: string }).path.split('/').pop()!;
+  };
+  /** Marks the answers a test names (by the words of the answer, one per question in order) and signs. */
+  const signWith = async (token: string, answers: string[], language = 'en') => {
+    const state = await signState(token); expect(state.step).toBe('sign');
+    const questions = [...new Set(state.fields.flatMap((f) => (f.choice ? [f.choice] : [])))]; expect(questions).toHaveLength(answers.length);
+    const values = Object.fromEntries(questions.map((q, i) => [state.fields.find((f) => f.choice === q && f.label === answers[i])!.id, 'true']));
     expect((await call('GET', `/api/public/sign/${token}/document`, {})).statusCode).toBe(200);
-    const signed = await call('POST', `/api/public/sign/${token}/sign`, {}, { method: 'type', typed: 'Mila Zztestportal' });
-    expect(signed.statusCode, signed.body).toBe(200);
-    // The consent is on the member's record with the answers as sent, the request as its evidence, and nothing typed again.
-    const [consent] = await db.query<{ method: string; signature_request_id: string; choices: Record<string, string>; contact_choice: string; signed_on: string | null }>(`select method, signature_request_id, choices, contact_choice, signed_on from o_consent where member_id = $1 and deleted_at is null and type = 'ascmi_ab133'`, [memberId]);
-    expect(consent).toMatchObject({ method: 'electronic', signature_request_id: requestId, choices: draft.choices, contact_choice: 'No' });
-    expect(consent!.signed_on).toBeTruthy();
+    return { missing: () => call('POST', `/api/public/sign/${token}/sign`, {}, { method: 'type', typed: 'Mila Zztestportal', values: {} }), sign: () => call('POST', `/api/public/sign/${token}/sign`, {}, { method: 'type', typed: 'Mila Zztestportal', values, language }) };
+  };
+  const criteria = { managed_care: true, bh_services: false, ji_prerelease: false };
+  const consentRows = (type: string) => db.query<Record<string, unknown>>(`select * from o_consent where member_id = $1 and type = $2 and deleted_at is null order by created_at`, [memberId, type]);
+
+  it('kept the one agreement to electronic documents the member gave with the first document', async () => {
+    expect(await consentRows('electronic_records')).toMatchObject([{ method: 'electronic', language: 'english', signer_name: 'Mila Zztestportal' }]);
+  });
+
+  it('gives the state consent form to the member, who marks every answer, and records the consent from what they marked', async () => {
+    expect((await act('send_consents', { member_id: memberId, forms: ['ascmi_ab133'], delivery: 'send' })).json().message).toMatch(/AB 133 questions/);
+    const sent = await act('send_consents', { member_id: memberId, forms: ['ascmi_non_ab133'], delivery: 'send', criteria });
+    expect(sent.statusCode, sent.body).toBe(200);
+    // The answers decide the edition, whichever was asked for.
+    expect(sent.json().requests).toMatchObject([{ form: 'ASCMI (AB 133)', language: 'english' }]);
+    expect((await act('send_consents', { member_id: memberId, forms: ['ascmi_ab133'], delivery: 'send', criteria })).json().message).toMatch(/already waiting/);
+    const token = await openMine(/DHCS 0303/);
+    const step = await signWith(token, ['Yes', 'No / Does not apply to me', 'No'].slice(0, 3));
+    expect((await step.missing()).statusCode).toBe(400);
+    expect(await consentRows('ascmi_ab133')).toHaveLength(0);
+    const signed = await step.sign(); expect(signed.statusCode, signed.body).toBe(200);
+    const [consent] = await consentRows('ascmi_ab133');
+    expect(consent).toMatchObject({ method: 'electronic', signature_request_id: sent.json().requests[0].id, contact_choice: 'No', contact_phone: null, criteria });
+    expect(Object.values(consent!.choices as object).sort()).toEqual(['No / Does not apply to me', 'Yes']);
+    expect(consent!.document_id).toBeTruthy();
+  });
+
+  it('sends nothing with unapproved wording or blanks, except to a fictional member', async () => {
+    const added = await act('add_starter_consent_forms', {}); expect(added.statusCode, added.body).toBe(200); expect(added.json().added.length).toBeGreaterThan(3);
+    expect((await act('add_starter_consent_forms', {})).json().added).toEqual([]);
+    const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string; consent_type: string; wording: Record<string, { status: string; blanks: string[] }> }> };
+    const blank = forms.find((f) => f.wording.english!.blanks.length)!;
+    expect((await act('approve_consent_wording', { form_key: blank.key, language: 'english', approved_by: 'ZZTEST Lawyer', approved_on: '2020-01-02' })).json().message).toMatch(/Fill in/);
+    const made = (await act('save_consent_form', { name: 'ZZTEST services', consent_type: 'services', valid_months: 12, body: 'Hello {{member.full_name}} from {{agency.name}}.', questions: [{ key: 'visit', text: 'May we visit you at home?', answers: ['Yes', 'No'], yes: 0 }] })).json().form as { key: string };
+    expect((await act('save_consent_form', { name: 'x', consent_type: 'services', body: 'Hi {{episode.diagnosis}}' })).json().message).toMatch(/Unknown merge field/);
+    const { getForm, wordingProblem } = await import('../../src/modules/consents/forms.js');
+    const [{ agency_id }] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]) as [{ agency_id: string }];
+    expect(wordingProblem(await getForm(agency_id, made.key), 'english', false)).toMatch(/not approved/);
+    expect((await act('approve_consent_wording', { form_key: made.key, language: 'spanish', approved_by: 'ZZTEST Lawyer', approved_on: '2020-01-02' })).statusCode).toBe(400);
+    await act('approve_consent_wording', { form_key: made.key, language: 'english', approved_by: 'ZZTEST Lawyer', approved_on: '2020-01-02' });
+    const texts = { title: 'ZZTEST servicios', body: 'Hola {{member.full_name}} de {{agency.name}}.', question_visit: '¿Podemos visitarle en casa?', answer_visit_0: 'Sí', answer_visit_1: 'No' };
+    expect((await act('save_consent_translation', { form_key: made.key, language: 'spanish', texts, source: 'translator', translator_name: 'ZZTEST Translator', translator_qualification: 'ATA certified' })).statusCode).toBe(200);
+    const approved = await act('approve_consent_wording', { form_key: made.key, language: 'spanish', approved_by: 'ZZTEST Lawyer', approved_on: '2020-01-03' });
+    expect(approved.json().form.wording.spanish.status).toBe('approved');
+    expect(wordingProblem(await getForm(agency_id, made.key), 'spanish', false)).toBeNull();
+    // One changed English word withdraws both approvals.
+    await act('save_consent_form', { form_key: made.key, name: 'ZZTEST services', consent_type: 'services', valid_months: 12, body: 'Hello again {{member.full_name}} from {{agency.name}}.', questions: [{ key: 'visit', text: 'May we visit you at home?', answers: ['Yes', 'No'], yes: 0 }] });
+    const after = await getForm(agency_id, made.key);
+    expect([after.wording.english.status, after.wording.spanish.status]).toEqual(['changed', 'changed']);
+    // The state writes its own form: no translation of ours is accepted for it.
+    expect((await act('save_consent_translation', { form_key: 'ascmi_ab133', language: 'spanish', texts: { title: 'x' }, source: 'translator' })).json().message).toMatch(/state’s own Spanish edition/);
+  });
+
+  it('gives several forms in Spanish one after another, and records each answer', async () => {
+    const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string; consent_type: string; questions: unknown[]; wording: Record<string, { blanks: string[]; status: string }> }> };
+    const ours = forms.find((f) => f.name === 'ZZTEST services')!; const second = (await act('save_consent_form', { name: 'ZZTEST two answers', consent_type: 'recording', body: 'Text.', questions: [{ key: 'rec', text: 'May we record?', answers: ['Yes', 'No'], yes: 0, consent_type: 'recording' }, { key: 'video', text: 'Video visits?', answers: ['Yes', 'No'], yes: 0, consent_type: 'telehealth_video' }] })).json();
+    expect(second.form, JSON.stringify(second)).toBeTruthy();
+    const approve = (form_key: string, language: string) => act('approve_consent_wording', { form_key, language, approved_by: 'ZZTEST Lawyer', approved_on: '2020-02-01' });
+    const ask = { member_id: memberId, forms: [ours.key, second.form.key], delivery: 'send', language: 'spanish' };
+    expect((await act('send_consents', ask)).json().message).toMatch(/Spanish translation of ZZTEST services is not approved/);
+    await approve(ours.key, 'english'); expect((await approve(ours.key, 'spanish')).statusCode).toBe(200);
+    // No Spanish for the second form: it is refused, or given in English when staff say so.
+    expect((await act('send_consents', ask)).json().message).toMatch(/no Spanish translation/);
+    expect((await act('send_consents', { ...ask, english_if_missing: true })).json().message).toMatch(/wording of ZZTEST two answers is not approved/);
+    await approve(second.form.key, 'english');
+    const sent = await act('send_consents', { ...ask, english_if_missing: true });
+    expect(sent.json().requests, sent.body).toMatchObject([{ language: 'spanish' }, { language: 'english' }]);
+    const token = await openMine(/ZZTEST servicios/);
+    // The agreement to electronic documents is already on file, so the page goes straight to the document.
+    expect(await signState(token)).toMatchObject({ step: 'sign', packet: { position: 1, of: 2 }, document_language: 'spanish' });
+    const first = (await (await signWith(token, ['Sí'], 'es')).sign()).json() as { next: string | null };
+    expect(first.next).toMatch(/^[A-Za-z0-9_-]{20,}$/);
+    const done = await (await signWith(first.next!, ['No', 'Yes'])).sign();
+    expect(done.json()).toMatchObject({ ok: true, next: null });
+    const [services] = (await consentRows('services')).slice(-1);
+    expect(services).toMatchObject({ language: 'spanish', template_id: ours.key, choices: { 'May we visit you at home?': 'Yes' }, status: 'active' });
+    expect(services!.expires_on).toBeTruthy();
+    expect((await consentRows('recording')).at(-1)).toMatchObject({ declined: true, signed_on: null });
+    expect((await consentRows('telehealth_video')).at(-1)).toMatchObject({ status: 'active' });
+  });
+
+  it('takes paper: the signer asks for it, staff record the scan, and a refusal is recorded too', async () => {
+    const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string }> }; const key = forms.find((f) => f.name === 'ZZTEST services')!.key;
+    const { requests: [request] } = (await act('send_consents', { member_id: memberId, forms: [key], delivery: 'send' })).json() as { requests: [{ id: string; number: string }] };
+    const token = await openMine(/ZZTEST services/);
+    expect((await call('POST', `/api/public/sign/${token}/ask`, {}, { ask: 'paper', language: 'es' })).statusCode).toBe(200);
+    expect(await db.query(`select 1 from o_task where member_id = $1 and subject = $2 and description like '%reading in Spanish%'`, [memberId, `Give a paper copy to sign: ${request.number}`])).toHaveLength(1);
+    const detail = (await call('GET', `/api/esign/requests/${request.id}`, staff)).json() as { signers: Array<{ id: string }>; fields: Field[] };
+    const paper = { request_id: request.id, signer_id: detail.signers[0]!.id, scan_id: documentId, signed_on: '2020-02-03' };
+    expect((await act('record_paper_signature', paper)).json().message).toMatch(/Copy the answer marked/);
+    const recorded = await act('record_paper_signature', { ...paper, ticked: [detail.fields.find((f) => f.label === 'No')!.id] });
+    expect(recorded.statusCode, recorded.body).toBe(200);
+    expect((await consentRows('services')).at(-1)).toMatchObject({ method: 'written', document_id: documentId, choices: { 'May we visit you at home?': 'No' } });
+    const again = await act('send_consents', { member_id: memberId, forms: [key], delivery: 'in_person' });
+    const here = (again.json().sign_path as string).split('/').pop()!;
+    expect((await call('POST', `/api/public/sign/${here}/decline`, {}, { reason: 'I want to think about it' })).statusCode).toBe(200);
+    expect((await consentRows('services')).at(-1)).toMatchObject({ declined: true, signed_on: null });
+  });
+
+  it('lets the member see their consents, stop one, sign the state’s revocation and turn electronic documents off', async () => {
+    type Mine = { consents: Array<{ id: string; type: string; status: string; can_stop: string | null; revocation_waiting: boolean }>; electronic: { on: boolean } };
+    const mine = async () => (await call('GET', '/api/portal/consents?language=es', member)).json() as Mine;
+    const before = await mine(); expect(before.electronic.on).toBe(true);
+    const video = before.consents.find((c) => c.type === 'telehealth_video' && c.can_stop)!; expect(video.can_stop).toBe('now');
+    expect((await call('POST', `/api/portal/consents/${video.id}/stop`, member, { language: 'en' })).json()).toMatchObject({ stopped: true });
+    expect((await call('POST', `/api/portal/consents/${video.id}/stop`, member, {})).statusCode).toBe(409);
+    expect(await db.query(`select 1 from o_task where source_key = $1`, [`consent_change:${video.id}`])).toHaveLength(1);
+    const ascmi = before.consents.find((c) => c.type === 'ascmi_ab133' && c.can_stop)!;
+    expect((await call('POST', `/api/portal/consents/${ascmi.id}/stop`, member, {})).json()).toMatchObject({ stopped: false, sign: true });
+    expect((await mine()).consents.find((c) => c.id === ascmi.id)).toMatchObject({ status: 'active', revocation_waiting: true });
+    const token = await openMine(/DHCS 0310/);
+    const done = await (await signWith(token, [])).sign(); expect(done.statusCode, done.body).toBe(200);
+    expect((await mine()).consents.find((c) => c.id === ascmi.id)!.status).toBe('revoked');
+    expect((await call('POST', '/api/portal/electronic-documents', member, { on: false })).json()).toEqual({ on: false });
+    const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string }> };
+    expect((await act('send_consents', { member_id: memberId, forms: [forms.find((f) => f.name === 'ZZTEST services')!.key], delivery: 'send' })).json().message).toMatch(/took back their agreement/);
+    expect((await call('POST', '/api/portal/electronic-documents', member, { on: true, language: 'es' })).json()).toEqual({ on: true });
+    expect((await mine()).electronic.on).toBe(true);
   });
 
   it('lets the member say "I\'m here", ask for an appointment, and join a video visit, from the member app', async () => {

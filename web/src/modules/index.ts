@@ -18,5 +18,5 @@ import './messaging';
 import './reports';
 import './exchange';
 import './members';
-import './documents';
+import './documents'; import './consents';
 import './onboarding';

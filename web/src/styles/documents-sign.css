@@ -33,7 +33,11 @@
 .ss-sign-zoom .ant-btn { width: 44px; height: 44px; }
 .ss-sign-doc { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .ss-sign-doc .ss-pdf-pages { align-items: flex-start; }
-.ss-sign-after { display: flex; justify-content: center; padding: 16px 0; }
+.ss-sign-after { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 16px 0; }
+.ss-sign-terms { font-size: 15px; line-height: 1.55; margin-bottom: 16px; }
+.ss-form-text h4 { margin: 12px 0 4px; font-size: 1em; font-weight: 600; }
+.ss-form-text p { margin: 0 0 8px; }
+.ss-form-text ul { margin: 0 0 8px; padding-inline-start: 22px; }
 .ss-sign-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--ant-color-bg-container); border-top: 1px solid var(--ant-color-border); box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.08); }
 .ss-sign-bar-inner { display: flex; align-items: center; gap: 8px; max-width: 876px; margin: 0 auto; }
 .ss-sign-progress { flex: 1; min-width: 0; }

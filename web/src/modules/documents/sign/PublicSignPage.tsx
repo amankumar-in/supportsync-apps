@@ -5,9 +5,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Card, Checkbox, ConfigProvider, Input, Modal, Radio, Result, Segmented, Spin, Tabs, Typography } from 'antd';
 import { BrandLogo } from '../../../shell/Brand';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useParams } from 'react-router';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import { API_URL } from '../../../config';
 import { buildTheme } from '../../../theme';
+import { FormText } from '../../../platform/FormText';
+import { ReadAloud } from '../../../platform/ReadAloud';
 import { saveBytes } from '../api';
 import { PdfPages, type PageInfo } from '../PdfPages';
 import { imageFileToPng, SignaturePad } from './SignaturePad';
@@ -26,28 +28,33 @@ interface PublicState {
   identity?: { method: string; sent_to: string | null; attempts_left: number };
   explanation?: { summary: string | null; what_it_means: string | null; question: string; options: string[]; tries_left: number } | null;
   fields?: SignField[]; other_signers?: Array<{ name: string; status: string }>;
+  /** The agency's own approved agreement text, by language. Null shows the six points. */ terms?: { en: Terms | null; es: Terms | null } | null;
+  /** The agreement holds for every document until it is taken back (members), not only for this request. */ lasting?: boolean;
+  document_language?: 'english' | 'spanish' | null; reading?: string | null; wants_paper?: boolean; packet?: { position: number; of: number } | null;
 }
+interface Terms { title: string; body: string }
 interface Adopted { method: 'draw' | 'type' | 'upload'; image: string | null; typed: string | null; style: number }
 
 class PublicError extends Error {
   constructor(public readonly status: number, public readonly code: string, message: string) { super(message); }
 }
 
-async function call<T>(token: string, path: string, json?: unknown): Promise<T> {
+async function call<T>(token: string, path: string, lang: Lang, json?: unknown): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/api/public/sign/${encodeURIComponent(token)}${path}`, json === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(json) });
+    response = await fetch(`${API_URL}/api/public/sign/${encodeURIComponent(token)}${path}`, json === undefined ? { headers: { 'x-language': lang } } : { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-language': lang }, body: JSON.stringify(json) });
   } catch { throw new PublicError(0, 'offline', ''); }
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new PublicError(response.status, body?.code ?? 'error', body?.message ?? '');
   return body as T;
 }
-async function bytes(token: string, path: string): Promise<ArrayBuffer> {
+async function bytes(token: string, path: string, lang: Lang): Promise<ArrayBuffer> {
   let response: Response;
-  try { response = await fetch(`${API_URL}/api/public/sign/${encodeURIComponent(token)}${path}`); } catch { throw new PublicError(0, 'offline', ''); }
+  try { response = await fetch(`${API_URL}/api/public/sign/${encodeURIComponent(token)}${path}`, { headers: { 'x-language': lang } }); } catch { throw new PublicError(0, 'offline', ''); }
   if (!response.ok) { const body = await response.json().catch(() => null); throw new PublicError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   return response.arrayBuffer();
 }
+const documentLanguage = (state: PublicState, t: Strings): Lang => (state.document_language ? (state.document_language === 'spanish' ? 'es' : 'en') : t.lang);
 const say = (error: unknown, t: Strings) => (error instanceof PublicError && error.message ? error.message : t.offline);
 
 function Frame({ agency, lang, setLang, t, wide, children }: { agency?: PublicState['agency']; lang: Lang; setLang: (l: Lang) => void; t: Strings; wide?: boolean; children: ReactNode }) {
@@ -79,13 +86,13 @@ function Identity({ token, state, t, onDone }: { token: string; state: PublicSta
   const digits = (value: string, max: number) => value.replace(/\D/g, '').slice(0, max);
   const send = async () => {
     setBusy(true); setProblem(null);
-    try { const result = await call<{ sent_to: string | null }>(token, '/code', {}); setSentTo(result.sent_to ?? state.identity?.sent_to ?? ''); }
+    try { const result = await call<{ sent_to: string | null }>(token, '/code', t.lang, {}); setSentTo(result.sent_to ?? state.identity?.sent_to ?? ''); }
     catch (e) { setProblem(say(e, t)); } finally { setBusy(false); }
   };
   const submit = async () => {
     setBusy(true); setProblem(null);
     try {
-      await call(token, '/identity', method === 'code' ? { code } : { date_of_birth: `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`, phone_last4: last4 });
+      await call(token, '/identity', t.lang, method === 'code' ? { code } : { date_of_birth: `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`, phone_last4: last4 });
       onDone();
     } catch (e) { setProblem(say(e, t)); if (e instanceof PublicError && e.status === 409) onDone(); } finally { setBusy(false); }
   };
@@ -126,29 +133,32 @@ function Identity({ token, state, t, onDone }: { token: string; state: PublicSta
   );
 }
 
-function Consent({ token, state, t, onDone }: { token: string; state: PublicState; t: Strings; onDone: () => void }) {
+function Consent({ token, state, t, onDone, onPaper }: { token: string; state: PublicState; t: Strings; onDone: () => void; onPaper: () => void }) {
   const [agree, setAgree] = useState(false);
-  const [paper, setPaper] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'agree' | 'paper' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const submit = async () => {
-    setBusy(true); setProblem(null);
-    try { await call(token, '/consent', { agree: true }); onDone(); } catch (e) { setProblem(say(e, t)); } finally { setBusy(false); }
+  const terms = state.terms?.[t.lang] ?? null;
+  const topics = t.consentTopics(Boolean(state.lasting));
+  const run = async (which: 'agree' | 'paper', work: () => Promise<unknown>, done: () => void) => {
+    setBusy(which); setProblem(null);
+    try { await work(); done(); } catch (e) { setProblem(say(e, t)); } finally { setBusy(null); }
   };
   return (
     <Card className="ss-sign-card">
       <Typography.Text type="secondary">{t.askedBy(state.agency.name)}</Typography.Text>
-      <Typography.Title level={3}>{t.consentTitle}</Typography.Title>
+      <Typography.Title level={3}>{terms?.title ?? t.consentTitle}</Typography.Title>
       {state.message && <Alert type="info" title={t.message} description={state.message} className="ss-gap-bottom" />}
-      <Typography.Paragraph>{t.consentIntro}</Typography.Paragraph>
-      <ol className="ss-sign-topics">
-        {t.consentTopics.map(([title, text]) => <li key={title}><strong>{title}.</strong> {text}</li>)}
-      </ol>
+      <div className="ss-gap-bottom"><ReadAloud key={t.lang} language={t.lang} start={t.readAloud} stop={t.stopReading} text={terms ? `${terms.title}\n${terms.body}` : [t.consentTitle, ...topics.flat()].join('\n')} /></div>
+      {terms ? <FormText text={terms.body} className="ss-sign-terms" /> : (
+        <>
+          <Typography.Paragraph>{t.consentIntro}</Typography.Paragraph>
+          <ol className="ss-sign-topics">{topics.map(([title, text]) => <li key={title}><strong>{title}.</strong> {text}</li>)}</ol>
+        </>
+      )}
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" role="alert" />}
-      {paper && <Alert type="info" showIcon title={t.consentPaperText(state.agency.name)} className="ss-gap-bottom" />}
-      <Checkbox className="ss-sign-check" checked={agree} onChange={(e) => setAgree(e.target.checked)}>{t.consentAgree}</Checkbox>
-      <Button type="primary" size="large" block className="ss-gap-top" disabled={!agree} loading={busy} onClick={() => void submit()}>{t.continue}</Button>
-      <Button size="large" block type="text" className="ss-gap-top" onClick={() => setPaper(true)}>{t.consentPaper}</Button>
+      <Checkbox className="ss-sign-check" checked={agree} onChange={(e) => setAgree(e.target.checked)}>{t.consentAgree(Boolean(state.lasting))}</Checkbox>
+      <Button type="primary" size="large" block className="ss-gap-top" disabled={!agree} loading={busy === 'agree'} onClick={() => void run('agree', () => call(token, '/consent', t.lang, { agree: true, language: t.lang }), onDone)}>{t.continue}</Button>
+      <Button size="large" block className="ss-gap-top" loading={busy === 'paper'} onClick={() => void run('paper', () => call(token, '/ask', t.lang, { ask: 'paper', language: t.lang }), onPaper)}>{t.consentPaper}</Button>
     </Card>
   );
 }
@@ -162,7 +172,7 @@ function Explain({ token, state, t, onDone }: { token: string; state: PublicStat
     if (!answer) return;
     setBusy(true); setProblem(null);
     try {
-      const result = await call<{ ok: boolean; staff_explain_needed?: boolean }>(token, '/explain', { answer });
+      const result = await call<{ ok: boolean; staff_explain_needed?: boolean }>(token, '/explain', t.lang, { answer });
       if (result.ok || result.staff_explain_needed) onDone();
       else { setProblem(t.wrongAnswer); setAnswer(null); }
     } catch (e) { setProblem(say(e, t)); } finally { setBusy(false); }
@@ -171,6 +181,7 @@ function Explain({ token, state, t, onDone }: { token: string; state: PublicStat
     <Card className="ss-sign-card">
       <Typography.Title level={3}>{t.explainTitle}</Typography.Title>
       {state.title && <Typography.Paragraph type="secondary">{state.title}</Typography.Paragraph>}
+      <div className="ss-gap-bottom"><ReadAloud language={documentLanguage(state, t)} start={t.readAloud} stop={t.stopReading} text={[explanation.summary, explanation.what_it_means, explanation.question, ...explanation.options].filter(Boolean).join('\n')} /></div>
       {explanation.summary && <Typography.Paragraph className="ss-sign-lead">{explanation.summary}</Typography.Paragraph>}
       {explanation.what_it_means && <><Typography.Title level={5}>{t.whatItMeans}</Typography.Title><Typography.Paragraph className="ss-sign-lead">{explanation.what_it_means}</Typography.Paragraph></>}
       <Typography.Title level={5}>{t.checkTitle}</Typography.Title>
@@ -230,9 +241,9 @@ function AdoptSignature({ open, t, current, onClose, onUse }: { open: boolean; t
 
 const DEFAULT_LABEL = (t: Strings, type: SignField['type']) => (type === 'signature' ? t.signHere : type === 'initials' ? t.initialsHere : type === 'date' ? t.dateAuto : type === 'checkbox' ? t.tickHere : t.typeHere);
 
-function SignStep({ token, state, t, onFinished, onDeclined }: { token: string; state: PublicState; t: Strings; onFinished: (result: { completed: boolean }) => void; onDeclined: () => void }) {
+function SignStep({ token, state, t, onFinished, onDeclined, onPaper }: { token: string; state: PublicState; t: Strings; onFinished: (result: { completed: boolean; next: string | null }) => void; onDeclined: (next: string | null) => void; onPaper: () => void }) {
   const fields = useMemo(() => [...(state.fields ?? [])].sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x), [state.fields]);
-  const { data: pdf, error: pdfError, refetch } = useQuery({ queryKey: ['public-sign-doc', token], queryFn: () => bytes(token, '/document'), retry: false, staleTime: Infinity, gcTime: 0 });
+  const { data: pdf, error: pdfError, refetch } = useQuery({ queryKey: ['public-sign-doc', token], queryFn: () => bytes(token, '/document', t.lang), retry: false, staleTime: Infinity, gcTime: 0 });
   const [values, setValues] = useState<Record<string, string>>({});
   const [adopted, setAdopted] = useState<Adopted | null>(null);
   const [adoptOpen, setAdoptOpen] = useState(false);
@@ -244,6 +255,10 @@ function SignStep({ token, state, t, onFinished, onDeclined }: { token: string; 
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState('');
   const [focus, setFocus] = useState<string | null>(null);
+  const [asking, setAsking] = useState<'paper' | 'call' | null>(null);
+  const [called, setCalled] = useState(false);
+  const written = documentLanguage(state, t);
+  const canCall = !state.in_person && state.signer.kind !== 'staff';
 
   const isDone = (f: SignField) => (f.type === 'date' ? true : f.type === 'signature' ? Boolean(adopted) : f.type === 'checkbox' ? (f.choice ? fields.some((o) => o.choice === f.choice && values[o.id] === 'true') : values[f.id] === 'true') : Boolean(values[f.id]?.trim()));
   const todo = fields.filter((f, i) => f.type !== 'date' && f.required && (!f.choice || fields.findIndex((o) => o.choice === f.choice) === i));
@@ -266,13 +281,17 @@ function SignStep({ token, state, t, onFinished, onDeclined }: { token: string; 
     if (!adopted) { setProblem(t.needSignature); return; }
     setBusy(true); setProblem(null);
     try {
-      const result = await call<{ completed: boolean }>(token, '/sign', { method: adopted.method, image: adopted.image, typed: adopted.typed, values });
+      const result = await call<{ completed: boolean; next: string | null }>(token, '/sign', t.lang, { method: adopted.method, image: adopted.image, typed: adopted.typed, values, language: t.lang });
       onFinished(result);
     } catch (e) { setProblem(say(e, t)); } finally { setBusy(false); }
   };
+  const ask = async (what: 'paper' | 'call') => {
+    setAsking(what); setProblem(null);
+    try { await call(token, '/ask', t.lang, { ask: what, language: t.lang }); if (what === 'call') setCalled(true); else onPaper(); } catch (e) { setProblem(say(e, t)); } finally { setAsking(null); }
+  };
   const decline = async () => {
     setBusy(true); setProblem(null);
-    try { await call(token, '/decline', { reason }); setDeclining(false); onDeclined(); } catch (e) { setProblem(say(e, t)); } finally { setBusy(false); }
+    try { const result = await call<{ next: string | null }>(token, '/decline', t.lang, { reason }); setDeclining(false); onDeclined(result.next ?? null); } catch (e) { setProblem(say(e, t)); } finally { setBusy(false); }
   };
 
   const overlay = (page: PageInfo) => fields.filter((f) => f.page === page.number).map((f) => {
@@ -300,17 +319,22 @@ function SignStep({ token, state, t, onFinished, onDeclined }: { token: string; 
   return (
     <>
       <div className="ss-sign-doc-head">
-        <div className="ss-sign-doc-title"><Typography.Title level={4} className="ss-tight">{state.title}</Typography.Title><Typography.Text type="secondary">{t.readAndSign}</Typography.Text></div>
+        <div className="ss-sign-doc-title">{state.packet && <Typography.Text strong>{t.packet(state.packet.position, state.packet.of)}</Typography.Text>}<Typography.Title level={4} className="ss-tight">{state.title}</Typography.Title><Typography.Text type="secondary">{t.readAndSign}</Typography.Text></div>
         <div className="ss-sign-zoom">
           <Button icon={<MinusOutlined />} aria-label={t.zoomOut} disabled={zoom <= 1} onClick={() => setZoom((z) => (z === 2 ? 1.5 : 1))} />
           <Button icon={<PlusOutlined />} aria-label={t.zoomIn} disabled={zoom >= 2} onClick={() => setZoom((z) => (z === 1 ? 1.5 : 2))} />
         </div>
       </div>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" role="alert" closable={{ onClose: () => setProblem(null) }} />}
+      {state.document_language && written !== t.lang && !called && <Alert type="info" showIcon title={t.otherLanguage} className="ss-gap-bottom" action={canCall ? <Button loading={asking === 'call'} onClick={() => void ask('call')}>{t.callInMine}</Button> : undefined} />}
+      {called && <Alert type="success" showIcon title={t.callAsked(state.agency.name)} className="ss-gap-bottom" role="status" />}
+      {state.reading && <div className="ss-gap-bottom"><ReadAloud language={written} start={t.readAloud} stop={t.stopReading} text={state.reading} /></div>}
       <div className="ss-sign-doc">
         {pdf ? <PdfPages data={pdf} overlay={overlay} zoom={zoom} /> : <div className="ss-center-block"><Spin /></div>}
       </div>
       <div className="ss-sign-after">
+        {canCall && !called && <Button size="large" loading={asking === 'call'} onClick={() => void ask('call')}>{t.callMe}</Button>}
+        {state.signer.kind !== 'staff' && <Button size="large" loading={asking === 'paper'} onClick={() => void ask('paper')}>{t.consentPaper}</Button>}
         <Button size="large" type="text" danger onClick={() => { setReason(''); setDeclining(true); }}>{t.decline}</Button>
       </div>
       <div className="ss-sign-bar" role="region" aria-label={t.readAndSign}>
@@ -339,14 +363,25 @@ function SignStep({ token, state, t, onFinished, onDeclined }: { token: string; 
   );
 }
 
+/** Carried from one document of a set to the next, so nobody chooses their language or takes the device twice. */
+interface Carried { lang?: Lang; handed?: boolean }
+
 export function PublicSignPage() {
   const { token = '' } = useParams();
+  return <SignSession key={token} token={token} />;
+}
+
+function SignSession({ token }: { token: string }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const carried = (location.state ?? {}) as Carried;
   const client = useQueryClient();
-  const { data, error, isLoading, refetch, isFetching } = useQuery({ queryKey: ['public-sign', token], queryFn: () => call<PublicState>(token, ''), retry: false, refetchOnWindowFocus: false });
-  const [chosen, setChosen] = useState<Lang | null>(null);
-  const [handed, setHanded] = useState(false);
-  const [finished, setFinished] = useState<{ completed: boolean; inPerson: boolean; staff: boolean; agency: PublicState['agency'] } | null>(null);
-  const [declined, setDeclined] = useState(false);
+  const [chosen, setChosen] = useState<Lang | null>(carried.lang ?? null);
+  const { data, error, isLoading, refetch, isFetching } = useQuery({ queryKey: ['public-sign', token], queryFn: () => call<PublicState>(token, '', chosen ?? 'en'), retry: false, refetchOnWindowFocus: false });
+  const [handed, setHanded] = useState(carried.handed === true);
+  const [finished, setFinished] = useState<{ completed: boolean; next: string | null; inPerson: boolean; staff: boolean; agency: PublicState['agency'] } | null>(null);
+  const [declined, setDeclined] = useState<{ next: string | null } | null>(null);
+  const [onScreen, setOnScreen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const lang: Lang = chosen ?? (data?.signer.language === 'es' ? 'es' : 'en');
@@ -360,11 +395,14 @@ export function PublicSignPage() {
   );
   const download = async () => {
     setDownloading(true); setProblem(null);
-    try { saveBytes(await bytes(token, '/copy'), 'application/pdf', `${(data?.title ?? 'Signed document').replace(/[\\/:*?"<>|]/g, '').slice(0, 80)} (signed).pdf`); }
+    try { saveBytes(await bytes(token, '/copy', lang), 'application/pdf', t.copyName((data?.title ?? t.documentWord).replace(/[\\/:*?"<>|]/g, '').slice(0, 80))); }
     catch (e) { setProblem(say(e, t)); } finally { setDownloading(false); }
   };
 
-  if (declined) return frame(<Card className="ss-sign-card"><Result status="info" title={t.declinedTitle} subTitle={t.declinedText} /></Card>);
+  const openNext = (next: string) => { void navigate(location.pathname.replace(/[^/]+$/, encodeURIComponent(next)), { replace: true, state: { lang, handed: true } satisfies Carried }); };
+  const nextButton = (next: string) => <Button type="primary" size="large" block onClick={() => openNext(next)}>{t.nextDocument}</Button>;
+  if (declined) return frame(<Card className="ss-sign-card"><Result status="info" title={t.declinedTitle} subTitle={declined.next ? t.moreToSign : t.declinedText} extra={declined.next ? nextButton(declined.next) : undefined} /></Card>);
+  if (finished?.next) return frame(<Card className="ss-sign-card"><Result status="success" title={t.signedOne} subTitle={t.moreToSign} extra={nextButton(finished.next)} /></Card>);
   // On a staff device, or for staff signing from their own sign-in, the link stops working once they sign, so this screen is kept locally.
   if (finished && (finished.inPerson || finished.staff)) {
     return frame(
@@ -401,14 +439,18 @@ export function PublicSignPage() {
     );
   }
   if (data.step === 'identity') return frame(<Identity token={token} state={data} t={t} onDone={reload} />);
-  if (data.step === 'consent') return frame(<Consent token={token} state={data} t={t} onDone={reload} />);
+  if (data.wants_paper && !onScreen) {
+    return frame(<Card className="ss-sign-card"><Result status="info" title={t.paperAskedTitle} subTitle={<>{t.paperAskedText(data.agency.name)}<br />{t.callUs(data.agency.name, data.agency.phone)}</>} extra={<Button size="large" block onClick={() => setOnScreen(true)}>{t.signHereInstead}</Button>} /></Card>);
+  }
+  const askedPaper = () => { setOnScreen(false); reload(); };
+  if (data.step === 'consent') return frame(<Consent token={token} state={data} t={t} onDone={reload} onPaper={askedPaper} />);
   if (data.step === 'staff_explain') {
     return frame(<Card className="ss-sign-card"><Result status="info" title={t.staffExplainTitle} subTitle={<>{t.staffExplainText(data.agency.name)}<br />{t.callUs(data.agency.name, data.agency.phone)}</>} extra={<Button size="large" block loading={isFetching} onClick={reload}>{t.checkAgain}</Button>} /></Card>);
   }
   if (data.step === 'explain' && data.explanation) return frame(<Explain token={token} state={data} t={t} onDone={reload} />);
   return frame(
-    <SignStep token={token} state={data} t={t} onDeclined={() => setDeclined(true)}
-      onFinished={(result) => { setFinished({ completed: result.completed, inPerson: data.in_person, staff: data.signer.kind === 'staff', agency: data.agency }); if (!data.in_person && data.signer.kind !== 'staff') reload(); }} />,
+    <SignStep token={token} state={data} t={t} onPaper={askedPaper} onDeclined={(next) => setDeclined({ next })}
+      onFinished={(result) => { setFinished({ completed: result.completed, next: result.next ?? null, inPerson: data.in_person, staff: data.signer.kind === 'staff', agency: data.agency }); if (!result.next && !data.in_person && data.signer.kind !== 'staff') reload(); }} />,
     true,
   );
 }

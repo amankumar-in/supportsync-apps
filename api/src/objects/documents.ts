@@ -7,13 +7,15 @@ import { badRequest, conflict } from '../lib/errors.js';
 import { takeInternal } from '../modules/documents/internal.js';
 import { checkMapping } from '../modules/documents/pdf.js';
 import { parseTemplate } from '../modules/documents/template.js';
+import { checkQuestions } from '../modules/consents/standard.js';
+import '../modules/consents/tables.js';
 import '../modules/documents/tables.js';
 import { defineObject, definePicklist } from '../platform/registry.js';
 import { area, bool, date, datetime, json, num, pick, ref, tags, text, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 /** A change to any of these makes a new version of a template. */
-const TEMPLATE_VERSIONED = ['body', 'font_size', 'summary', 'what_it_means', 'check_question', 'check_options', 'check_answer', 'verbal_allowed', 'verbal_script', 'signer_roles', 'blank_document_id', 'mapping', 'flatten_on_finalize'];
+const TEMPLATE_VERSIONED = ['body', 'font_size', 'summary', 'what_it_means', 'check_question', 'check_options', 'check_answer', 'verbal_allowed', 'verbal_script', 'signer_roles', 'blank_document_id', 'mapping', 'flatten_on_finalize', 'questions'];
 
 // Agencies change this list to match how they file things.
 definePicklist('document_category', 'Document category', [
@@ -142,6 +144,7 @@ defineObject({
     text('check_question', 'Comprehension question'), json('check_options', 'Answer options'), text('check_answer', 'Correct answer'),
     bool('verbal_allowed', 'Verbal consent allowed'), area('verbal_script', 'Verbal consent script'),
     json('signer_roles', 'Signer roles'),
+    pick('consent_type', 'Consent type', 'consent_type'), num('valid_months', 'Ends after (months)', { min: 1, max: 120 }), json('questions', 'Questions for the signer'), area('wording_source', 'Wording source'),
     ref('blank_document_id', 'Blank form', 'document'), text('blank_sha256', 'Blank form hash', { readOnly: true }),
     json('mapping', 'Form mapping'), num('mapping_version', 'Mapping version', { readOnly: true }), bool('flatten_on_finalize', 'Flatten on finalize', { default: true }),
     num('version', 'Version', { readOnly: true }), num('times_used', 'Use count', { readOnly: true }),
@@ -150,6 +153,7 @@ defineObject({
     { key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'status', 'category', 'language', 'version', 'times_used', 'description'] },
     { key: 'text', label: 'Text', columns: 1, fields: ['body', 'font_size'] },
     { key: 'sign', label: 'Signing', columns: 2, fields: ['summary', 'what_it_means', 'check_question', 'check_answer', 'verbal_allowed', 'verbal_script'] },
+    { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_type', 'valid_months', 'wording_source'] },
     { key: 'form', label: 'PDF form', columns: 2, fields: ['blank_document_id', 'blank_sha256', 'mapping_version', 'flatten_on_finalize'] },
   ],
   listColumns: ['name', 'kind', 'status', 'category', 'language', 'version', 'times_used', 'updated_at'],
@@ -165,6 +169,7 @@ defineObject({
         if (!options.map(String).includes(String(value('check_answer') ?? ''))) throw badRequest('Choose which answer is the correct one.');
       }
       if (next.mapping !== undefined && next.mapping !== null) next.mapping = checkMapping(next.mapping);
+      if (next.questions !== undefined && next.questions !== null) next.questions = checkQuestions(next.questions);
       if (next.blank_document_id !== undefined && next.blank_document_id !== (existing?.blank_document_id ?? null)) {
         if (next.blank_document_id) {
           const [blank] = await ctx.query<{ sha256: string; mime: string }>(`select sha256, mime from o_document where id = $1 and agency_id = $2 and deleted_at is null`, [next.blank_document_id, ctx.agencyId]);

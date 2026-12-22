@@ -83,7 +83,7 @@ list('lab_flag', 'Result flag', [c('normal', 'Normal', 'green'), c('low', 'Low',
 list('consent_type', 'Consent type', [
   c('ascmi_ab133', 'ASCMI, AB 133 form (DHCS 0303)'), c('ascmi_non_ab133', 'ASCMI, Non-AB 133 form (DHCS 0309)'), c('release_of_information', 'Release of information'),
   c('privacy_notice', 'Notice of privacy practices'), c('services', 'Consent for services'), c('telehealth_video', 'Telehealth by video'), c('telehealth_audio', 'Telehealth by phone'),
-  c('recording', 'Recording'), c('ai_assistance', 'AI assistance'), c('text_messaging', 'Text messages'), c('photo', 'Photo'), c('other', 'Other'),
+  c('recording', 'Recording'), c('ai_assistance', 'AI assistance'), c('text_messaging', 'Text messages'), c('photo', 'Photo'), c('electronic_records', 'Electronic records and signatures'), c('other', 'Other'),
 ]);
 list('consent_method', 'Signature method', [c('written', 'Paper form (scanned)'), c('electronic', 'Electronic signature'), c('verbal', 'Recorded verbal consent')], true);
 list('consent_status', 'Consent status', [c('not_signed', 'Not on file', 'default'), c('declined', 'Declined', 'orange'), c('active', 'Active', 'green'), c('expiring', 'Ending soon', 'gold'), c('expired', 'Expired', 'red', true), c('revoked', 'Revoked', 'red', true), c('superseded', 'Replaced', 'default', true), c('ended', 'Ended', 'default', true)], true);
@@ -602,6 +602,7 @@ defineObject({
  * signature request the signer finished in their own session (sealed copy); a paper signature names where the
  * scanned copy is kept. Typing a name is not a signature.
  */
+/** The agreement to electronic records is given on the signing page itself, before anything is signed: its event in the signing trail is the proof. */
 async function signatureProof(ctx: HookContext, method: string, requestId: string | null | undefined, documentId: string | null | undefined, memberId: string | null | undefined): Promise<string[]> {
   if (method === 'electronic') {
     if (!requestId) return ['An electronic signature is collected in the signer’s own session: send the form for signature (Documents › Signature requests), then pick the completed request here.'];
@@ -639,10 +640,11 @@ defineObject({
     date('revocation_signed_on', 'Revocation signed date'), date('revocation_received_on', 'Revocation received date'), date('revocation_effective_on', 'Revocation effective date', { readOnly: true }), pick('revocation_method', 'Revocation method', 'consent_method'), text('revocation_form', 'Revocation form', { readOnly: true }),
     date('superseded_on', 'Superseded date', { readOnly: true }), ref('superseded_by_id', 'Superseded by', 'consent', { readOnly: true }), date('ended_on', 'End date'), text('ended_reason', 'End reason'),
     ref('signature_request_id', 'Signature request', 'signature_request'), ref('document_id', 'Signed copy', 'document'), text('document_ref', 'Signed copy', { }), text('document_sha256', 'Signed copy hash', { maxLength: 64 }), text('recording_ref', 'Recording reference'), text('witness', 'Witness'),
+    pick('language', 'Language', 'language', { readOnly: true }), ref('template_id', 'Consent form', 'document_template', { readOnly: true }), num('template_version', 'Form version', { readOnly: true }),
     ref('form_response_id', 'Form response', 'form_response'), user('collected_by', 'Collected by', { default: '$me' }), date('reminder_on', 'Reminder date', { readOnly: true }), ref('reminder_task_id', 'Reminder task', 'task', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Consent', columns: 3, fields: ['number', 'member_id', 'episode_id', 'type', 'title', 'form_number', 'form_edition', 'status', 'declined', 'declined_on'] },
+    { key: 'main', label: 'Consent', columns: 3, fields: ['number', 'member_id', 'episode_id', 'type', 'title', 'form_number', 'form_edition', 'language', 'template_id', 'template_version', 'status', 'declined', 'declined_on'] },
     { key: 'scope', label: 'Scope', columns: 2, fields: ['contact_choice', 'contact_phone', 'categories', 'recipient_name', 'recipient_organization_id', 'purpose'] },
     { key: 'sign', label: 'Signature', columns: 3, fields: ['signers', 'signer_name', 'signer_relationship', 'legal_rep_authority', 'determined_by', 'method', 'signed_on', 'received_on', 'expires_on', 'expiry_event', 'guardianship_changed_on', 'collected_by', 'document_ref', 'document_sha256', 'recording_ref', 'witness', 'form_response_id'] },
     { key: 'end', label: 'Revocation', columns: 3, fields: ['revocation_signed_on', 'revocation_received_on', 'revocation_effective_on', 'revocation_method', 'superseded_on', 'superseded_by_id', 'ended_on', 'ended_reason', 'reminder_on', 'notes'] },
@@ -682,7 +684,7 @@ defineObject({
         }
       } else if (signedOn && !existing?.signed_on && !declined) {
         if (!value('method')) throw badRequest('Choose how it was signed.');
-        const proof = await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_id'), memberId);
+        const proof = type === 'electronic_records' && isSystemWrite(next) ? [] : await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_id'), memberId);
         if (proof.length) throw badRequest(proof.join(' '));
         if (value('method') === 'verbal' && !settings.verbalConsentAccepted) throw badRequest('A recorded verbal consent can be used only after the agency records that its plans accept it.');
         if (type === 'release_of_information') {

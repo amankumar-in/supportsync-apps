@@ -9,8 +9,9 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDateTime, fromNow } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { contentPath, errorText, fetchBytes } from '../api';
+import { contentPath, errorText, fetchBytes, printDocument } from '../api';
 import { PdfPages, type PageInfo } from '../PdfPages';
+import { ChoiceAnswers, PaperSignature } from '../../consents/PaperSignature';
 import { KIND_LABEL, SIGNER_STATUS, type FieldType, type LinkResult, type RequestDetail, type Signer, type SignerInput, type SignerKind, type Suggestion } from './types';
 import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
@@ -312,6 +313,7 @@ function Tracker({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
   const [reason, setReason] = useState('');
   const [explaining, setExplaining] = useState<Signer | null>(null);
   const [verbalFor, setVerbalFor] = useState<Signer | null>(null);
+  const [paperFor, setPaperFor] = useState<Signer | null>(null);
   const [checks, setChecks] = useState<{ ok: boolean; checks: Array<{ label: string; ok: boolean; detail: string }> } | null>(null);
   const [showDoc, setShowDoc] = useState(false);
   const [verbalForm] = Form.useForm();
@@ -354,6 +356,7 @@ function Tracker({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
                   <strong>{s.position}. {s.name}</strong><Tag variant="filled">{KIND_LABEL[s.kind]}</Tag>
                   <Tag color={SIGNER_STATUS[s.status]?.color}>{s.status === 'waiting' && s.active ? 'Next to sign' : SIGNER_STATUS[s.status]?.label ?? s.status}</Tag>
                   {s.staff_explain_needed && <Tag color="orange">Needs staff explanation</Tag>}
+                  {s.wants_paper_at && !s.signed_at && <Tag color="orange">Paper requested</Tag>}
                   {s.locked && <Tag color="red">Link locked</Tag>}
                 </div>
                 <Typography.Text type="secondary">
@@ -369,6 +372,7 @@ function Tracker({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
                     <Button size="small" loading={busy === `ln${s.id}`} onClick={() => void run(`ln${s.id}`, async () => { const link = await post<LinkResult>(`/signers/${s.id}/link`); setLinks([{ ...link, name: s.name }]); onChanged(); })}>{s.email || s.phone ? 'Resend link' : 'Get new link'}</Button>
                     {s.staff_explain_needed && <Button size="small" onClick={() => { setReason(''); setExplaining(s); }}>Record explanation</Button>}
                     {request.verbal_allowed && detail.settings.verbal_consent_allowed && <Button size="small" onClick={() => { verbalForm.resetFields(); setVerbalFor(s); }}>Record verbal consent</Button>}
+                    <Button size="small" onClick={() => setPaperFor(s)}>Record paper signature</Button>
                   </div>
                 )}
                 {open && s.kind === 'staff' && s.status !== 'signed' && s.user_id !== meta.user.id && <Typography.Text type="secondary">{s.active ? 'Signs from their signing inbox.' : 'Pending earlier signers.'}</Typography.Text>}
@@ -385,7 +389,7 @@ function Tracker({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
               { key: 'src', label: 'Original SHA-256', children: <Tooltip title={request.source_sha256}><span className="ss-sig-hash">{request.source_sha256?.slice(0, 12)}</span></Tooltip> },
               ...(request.signed_sha256 ? [{ key: 'sig', label: 'Signed SHA-256', children: <Tooltip title={request.signed_sha256}><span className="ss-sig-hash">{request.signed_sha256.slice(0, 12)}</span></Tooltip> }] : []),
             ]} />
-            {detail.document && !showDoc && <Button className="ss-gap-top" onClick={() => setShowDoc(true)}>Show document</Button>}
+            {detail.document && <div className="ss-record-actions ss-gap-top">{!showDoc && <Button onClick={() => setShowDoc(true)}>Show document</Button>}{open && <Button onClick={() => void run('print', () => printDocument(detail.document!.id))}>Print</Button>}</div>}
           </Card>
         </div>
         <div className="ss-sig-side">
@@ -408,7 +412,7 @@ function Tracker({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
         <Input.TextArea value={reason} maxLength={1000} autoSize={{ minRows: 3 }} placeholder="Explanation" aria-label="Explanation" onChange={(e) => setReason(e.target.value)} />
       </Modal>
       <Modal open={Boolean(verbalFor)} title={`Record verbal consent from ${verbalFor?.name ?? ''}`} okText="Record verbal consent" confirmLoading={busy === 'verbal'} onCancel={() => setVerbalFor(null)} destroyOnHidden
-        onOk={() => void verbalForm.validateFields().then((values) => run('verbal', async () => { await post(`/signers/${verbalFor!.id}/verbal`, values); setVerbalFor(null); message.success('Verbal consent recorded.'); onChanged(); })).catch(() => undefined)}>
+        onOk={() => void verbalForm.validateFields().then((values) => run('verbal', async () => { const { marks, ...rest } = values as Record<string, unknown> & { marks?: Record<string, string> }; await post(`/signers/${verbalFor!.id}/verbal`, { ...rest, ticked: Object.values(marks ?? {}) }); setVerbalFor(null); message.success('Verbal consent recorded.'); onChanged(); })).catch(() => undefined)}>
         <Alert type="info" showIcon className="ss-gap-bottom" title="Recorded as verbal consent, never as a signature. Recording a call requires everyone’s agreement." />
         <Typography.Title level={5}>Consent script</Typography.Title>
         <div className="ss-sig-script ss-gap-bottom">{request.explanation.verbal_script || 'No script. Read the full document aloud.'}</div>
@@ -418,12 +422,14 @@ function Tracker({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
               <Radio.Group options={(request.explanation.options ?? []).map((o) => ({ value: o, label: o }))} />
             </Form.Item>
           )}
+          {verbalFor && <ChoiceAnswers fields={detail.fields} signerId={verbalFor.id} />}
           <Form.Item name="script_read" valuePropName="checked" rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error('Confirm the signer heard the script and agreed.'))) }]}><Checkbox>Script read; signer agreed</Checkbox></Form.Item>
           <Form.Item name="witness" label="Witness" rules={[{ required: true, message: 'Witness is required.' }]}><Input maxLength={160} /></Form.Item>
           <Form.Item name="recording_reference" label="Recording reference"><Input maxLength={200} /></Form.Item>
           <Form.Item name="note" label="Note"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>
         </Form>
       </Modal>
+      {paperFor && <PaperSignature requestId={request.id} signerId={paperFor.id} onClose={() => setPaperFor(null)} onSaved={onChanged} />}
       <Modal open={Boolean(checks)} title={checks?.ok ? 'Integrity verified' : 'Integrity check failed'} onCancel={() => setChecks(null)} footer={<Button type="primary" onClick={() => setChecks(null)}>Close</Button>}>
         {checks && !checks.ok && <Alert type="error" showIcon className="ss-gap-bottom" title="Report this to your administrator before relying on this document." />}
         <div className="ss-sig-checks">

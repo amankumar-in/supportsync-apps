@@ -50,6 +50,12 @@ export interface LetterOptions {
   title: string; body: string; agencyName: string; footer?: string; fontSize?: number;
   /** One labelled signature line (with a date box) is drawn after the text for each entry. */
   signatureLines?: string[];
+  /** Questions the signer answers on the page: each is printed with one box per answer, after the text. */
+  questions?: Array<{ key: string; text: string; answers: string[] }>;
+  /** Printed after the questions and before the signature lines. */
+  closing?: string;
+  /** The small captions under a signature line, in the language of the document. */
+  captions?: { signature: string; date: string };
   /** Leaves the page footer out, for pages that go into a larger file with its own numbers. */
   noFooter?: boolean;
 }
@@ -64,7 +70,10 @@ export async function textToPdf(options: LetterOptions): Promise<Uint8Array> {
   return (await textToPdfWithAnchors(options)).bytes;
 }
 
-export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ bytes: Uint8Array; anchors: SignatureAnchor[] }> {
+/** Where the box for one answer was drawn, as fractions of its page from the top left. */
+export interface AnswerAnchor { key: string; answer: number; page: number; x: number; y: number; w: number; h: number }
+
+export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ bytes: Uint8Array; anchors: SignatureAnchor[]; answers: AnswerAnchor[] }> {
   const doc = await PDFDocument.create();
   doc.setTitle(options.title);
   doc.setProducer('SupportSync');
@@ -83,7 +92,7 @@ export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ by
     page.drawText(line, { x: MARGIN + indent, y, size: fontSize, font, color: rgb(0.1, 0.1, 0.12) });
     y -= fontSize * 0.42;
   };
-  for (const raw of safe(options.body).replace(/\r\n?/g, '\n').split('\n')) {
+  const write = (text: string) => { for (const raw of safe(text).replace(/\r\n?/g, '\n').split('\n')) {
     const line = raw.trimEnd();
     if (/^-{3,}$/.test(line.trim())) { newPage(); continue; }
     if (!line.trim()) { y -= size * 0.7; continue; }
@@ -96,7 +105,29 @@ export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ by
       continue;
     }
     for (const l of wrap(line, regular, size, width)) draw(l, regular, size);
+  } };
+  write(options.body);
+  const answers: AnswerAnchor[] = [];
+  for (const question of options.questions ?? []) {
+    const text = wrap(safe(question.text), bold, size, width);
+    // A question and its boxes stay on one page.
+    const needed = text.length * size * 1.42 + question.answers.length * (size + 10) + 16;
+    if (y - needed < MARGIN + 18 && needed < LETTER[1] - MARGIN * 2) newPage();
+    y -= 10;
+    for (const l of text) draw(l, bold, size);
+    y -= 2;
+    question.answers.forEach((answer, index) => {
+      if (y - (size + 10) < MARGIN + 18) newPage();
+      const box = 13;
+      const bottom = y - box - 1;
+      page.drawRectangle({ x: MARGIN + 4, y: bottom, width: box, height: box, borderWidth: 0.9, borderColor: rgb(0.3, 0.3, 0.35) });
+      page.drawText(safe(answer), { x: MARGIN + 26, y: bottom + 3, size, font: regular, color: rgb(0.1, 0.1, 0.12) });
+      answers.push({ key: question.key, answer: index, page: doc.getPageCount(), x: (MARGIN + 4) / LETTER[0], y: (LETTER[1] - bottom - box) / LETTER[1], w: box / LETTER[0], h: box / LETTER[1] });
+      y = bottom - 6;
+    });
   }
+  if (options.closing) { y -= size * 0.7; write(options.closing); }
+  const captions = options.captions ?? { signature: 'Signature', date: 'Date' };
   const anchors: SignatureAnchor[] = [];
   for (const caption of options.signatureLines ?? []) {
     if (y - 84 < MARGIN + 18) newPage();
@@ -106,8 +137,8 @@ export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ by
     const bottom = top - 44;
     page.drawLine({ start: { x: MARGIN, y: bottom }, end: { x: MARGIN + 300, y: bottom }, thickness: 0.75, color: rgb(0.3, 0.3, 0.35) });
     page.drawLine({ start: { x: MARGIN + 324, y: bottom }, end: { x: MARGIN + 464, y: bottom }, thickness: 0.75, color: rgb(0.3, 0.3, 0.35) });
-    page.drawText('Signature', { x: MARGIN, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
-    page.drawText('Date', { x: MARGIN + 324, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
+    page.drawText(safe(captions.signature), { x: MARGIN, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
+    page.drawText(safe(captions.date), { x: MARGIN + 324, y: bottom - 10, size: 7.5, font: regular, color: rgb(0.45, 0.45, 0.5) });
     const fraction = (x: number, w: number) => ({ x: x / LETTER[0], y: (LETTER[1] - top) / LETTER[1], w: w / LETTER[0], h: 44 / LETTER[1] });
     anchors.push({ page: doc.getPageCount(), signature: fraction(MARGIN, 300), date: fraction(MARGIN + 324, 140) });
     y = bottom - 16;
@@ -117,7 +148,7 @@ export async function textToPdfWithAnchors(options: LetterOptions): Promise<{ by
     const footer = safe(`${options.agencyName}${options.footer ? ` · ${options.footer}` : ''} · Page ${index + 1} of ${pages.length}`);
     p.drawText(footer, { x: MARGIN, y: 36, size: 8, font: regular, color: rgb(0.45, 0.45, 0.5) });
   });
-  return { bytes: await doc.save(), anchors };
+  return { bytes: await doc.save(), anchors, answers };
 }
 
 /** A picture becomes a one-page PDF so it can be signed or sent. The original picture is kept as it was. */

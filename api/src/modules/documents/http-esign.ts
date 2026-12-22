@@ -6,7 +6,7 @@ import { assertCan, requireMember } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import {
-  createRequest, inbox, issueLink, myLink, publicConsent, publicDecline, publicDocument, publicExplain, publicIdentity, publicSendCode, publicSign, publicSignedCopy, publicState,
+  createRequest, inbox, issueLink, myLink, publicAsk, publicConsent, publicDecline, publicDocument, publicExplain, publicIdentity, publicSendCode, publicSign, publicSignedCopy, publicState,
   recordVerbal, remind, requestDetail, saveSetup, sendRequest, staffExplained, startInPerson, suggestSigners, verifyRequest, voidRequest,
 } from './esign.js';
 import { faxAdapter } from './fax.js';
@@ -22,7 +22,7 @@ const signer = z.object({
 });
 const field = z.object({
   signer: z.union([z.string(), z.number()]), type: z.enum(['signature', 'initials', 'date', 'text', 'checkbox']), page: z.number().int().min(1), x: z.number(), y: z.number(), w: z.number(), h: z.number(),
-  required: z.boolean().optional(), label: z.string().max(120).nullable().optional(), choice: z.string().max(120).nullable().optional(),
+  required: z.boolean().optional(), label: z.string().max(300).nullable().optional(), choice: z.string().max(1000).nullable().optional(),
 });
 
 // A small guard against guessing on the public signing routes: at most 60 calls a minute from one address.
@@ -87,7 +87,7 @@ export async function esignRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/verbal', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ witness: z.string().max(160), recording_reference: z.string().max(200).nullable().optional(), answer: z.string().max(300).nullable().optional(), script_read: z.boolean(), note: z.string().max(1000).nullable().optional() }).parse(request.body);
+    const body = z.object({ witness: z.string().max(160), recording_reference: z.string().max(200).nullable().optional(), answer: z.string().max(300).nullable().optional(), script_read: z.boolean(), note: z.string().max(1000).nullable().optional(), ticked: z.array(z.string().uuid()).max(100).optional() }).parse(request.body);
     await recordVerbal(ctx, request.params.id, request.params.signer, body);
     return requestDetail(ctx, request.params.id);
   });
@@ -102,7 +102,13 @@ export async function esignRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/consent', async (request) => {
     throttle(request);
-    return publicConsent(request.params.token, z.object({ agree: z.boolean() }).parse(request.body).agree, request.ip, agent(request));
+    const body = z.object({ agree: z.boolean(), language: z.enum(['en', 'es']).optional() }).parse(request.body);
+    return publicConsent(request.params.token, body.agree, request.ip, agent(request), body.language);
+  });
+  app.post<{ Params: { token: string } }>('/api/public/sign/:token/ask', async (request) => {
+    throttle(request);
+    const body = z.object({ ask: z.enum(['paper', 'call']), language: z.enum(['en', 'es']).optional() }).parse(request.body);
+    return publicAsk(request.params.token, body.ask, body.language ?? null, request.ip);
   });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/explain', async (request) => {
     throttle(request);
@@ -115,7 +121,7 @@ export async function esignRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/sign', async (request) => {
     throttle(request);
-    const body = z.object({ method: z.enum(['draw', 'type', 'upload']), image: z.string().max(900_000).nullable().optional(), typed: z.string().max(200).nullable().optional(), values: z.record(z.string(), z.string().max(600)).optional() }).parse(request.body);
+    const body = z.object({ method: z.enum(['draw', 'type', 'upload']), image: z.string().max(900_000).nullable().optional(), typed: z.string().max(200).nullable().optional(), values: z.record(z.string(), z.string().max(600)).optional(), language: z.enum(['en', 'es']).optional() }).parse(request.body);
     return publicSign(request.params.token, body, request.ip, agent(request));
   });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/decline', async (request) => {

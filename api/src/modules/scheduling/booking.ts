@@ -398,10 +398,10 @@ export async function memberTextReply(agency: AgencyRow, memberId: string, kind:
   }
   if (kind === 'confirm') {
     await task('Text reply: the member replied 1 (confirm), and it could not be applied by itself', one, `sms_confirm:${memberId}:${localDate(at, agency.timezone)}`);
-    return say('Thank you. Your care team will contact you.', 'Gracias. Su equipo de atención se comunicará con usted.');
+    return say('Thank you. Your care team will contact you.', 'Gracias. Su equipo de cuidado se comunicará con usted.');
   }
   await task('Text reply: the member asked to change an appointment', one, `sms_change:${one?.id ?? memberId}`);
-  return say('Your care team will contact you to change it.', 'Su equipo de atención se comunicará con usted para cambiarla.');
+  return say('Your care team will contact you to change it.', 'Su equipo de cuidado se comunicará con usted para cambiarla.');
 }
 
 export async function publicAppointmentAction(token: string, action: 'confirm' | 'cancel' | 'reschedule', input: { reason?: string; start?: string }, ip: string) {

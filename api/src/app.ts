@@ -1,3 +1,4 @@
+import { errorIn, spanishFor, wantsSpanish } from './lib/spanish.js';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
@@ -35,7 +36,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   await app.register(cors, {
     delegator: (request, done) => done(null, (request.url ?? '').startsWith('/fhir/')
       ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
-      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-activity-at', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition'], maxAge: 86400 }),
+      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-language', 'x-activity-at', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition'], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
   // The live room of a video visit. Messages are small: they only help two devices find each other.
@@ -44,20 +45,26 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
       const fields = (error as HttpError & { fields?: unknown }).fields;
-      return reply.code(error.statusCode).send({ code: error.code, message: error.message, ...(fields ? { fields } : {}) });
+      return reply.code(error.statusCode).send({ code: error.code, message: errorIn(request.headers, error.message), ...(fields ? { fields } : {}) });
     }
     if (error instanceof ZodError) {
       return reply.code(400).send({
         code: 'invalid_input',
-        message: error.issues.length === 1 ? error.issues[0]!.message : 'Some fields need attention: ' + error.issues.map((i) => i.message).join(' '),
+        message: errorIn(request.headers, error.issues.length === 1 ? error.issues[0]!.message : 'Some fields need attention: ' + error.issues.map((i) => i.message).join(' ')),
         fields: error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
       });
     }
     const statusCode = (error as { statusCode?: number }).statusCode;
-    if (statusCode && statusCode < 500) return reply.code(statusCode).send({ code: 'bad_request', message: (error as Error).message });
+    if (statusCode && statusCode < 500) return reply.code(statusCode).send({ code: 'bad_request', message: errorIn(request.headers, (error as Error).message) });
     request.log.error(error);
     if (env.NODE_ENV === 'test') console.error(error);
-    return reply.code(500).send({ code: 'server_error', message: 'Something went wrong. Please try again.' });
+    return reply.code(500).send({ code: 'server_error', message: errorIn(request.headers, 'Something went wrong. Please try again.') });
+  });
+
+  // A sentence sent back with a finished step is answered in the page's language too.
+  app.addHook('preSerialization', async (request, _reply, payload) => {
+    const sentence = (payload as { message?: unknown } | null)?.message;
+    return wantsSpanish(request.headers) && (payload as { ok?: unknown }).ok === true && typeof sentence === 'string' ? { ...(payload as object), message: spanishFor(sentence) ?? sentence } : payload;
   });
 
   app.get('/health', async () => {

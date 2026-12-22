@@ -68,7 +68,7 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
  * The three AB 133 answers given on the consent screen are the case's answers too. They are saved on the member's open
  * cases as a normal change to the record, so the workflow step that asks them completes without anyone answering twice.
  */
-async function carryCriteria(ctx: Ctx, memberId: string, criteria: unknown): Promise<void> {
+export async function carryCriteria(ctx: Ctx, memberId: string, criteria: unknown): Promise<void> {
   const c = criteria as AscmiCriteria | null | undefined;
   if (!c || ![c.managed_care, c.bh_services, c.ji_prerelease].every((v) => typeof v === 'boolean')) return;
   const open = await query<{ id: string; a: boolean | null; b: boolean | null; j: boolean | null }>(
@@ -211,53 +211,7 @@ export async function consentInForce(agencyId: string, memberId: string, type: s
   return live ? { id: String(live.id), signedOn: toDay(live.signed_on), method: (live.method as string | null) ?? null } : null;
 }
 
-// ----- Electronic signature of an ASCMI consent -----
-/**
- * Sends an ASCMI consent to its signer for an electronic signature. The page shows the form's number and edition and
- * each permission with the answer the member gave when it was explained, so the signer reads their own choices and signs
- * or declines in their own session. Nobody else signs for them. When the last signer has signed, the consent is recorded
- * from what was sent; nothing has to be typed again.
- */
-export async function sendConsentForSignature(ctx: Ctx, input: Row): Promise<{ requestId: string; number: string }> {
-  assertCan(ctx, 'consent.create');
-  const type = input.type;
-  if (!isAscmi(type)) throw badRequest('Only the state’s consent form (DHCS 0303 or 0309) is sent for signature from here.');
-  const memberId = String(input.member_id ?? '');
-  const member = await getRecord(ctx, 'member', memberId);
-  const form = ascmiForms[type];
-  const choices = (input.choices ?? {}) as Record<string, string>;
-  const unanswered = form.permissions.filter((key) => !(ascmiAnswers as readonly string[]).includes(String(choices[key] ?? '')));
-  if (unanswered.length) throw badRequest('Record the member’s answer to each permission before sending the form. Nothing is pre-selected.');
-  if (!(ascmiContactChoices as readonly string[]).includes(String(input.contact_choice ?? ''))) throw badRequest('Record the member’s choice about being contacted by text or phone.');
-  const signerName = String(input.signer_name ?? '').trim();
-  if (!signerName) throw badRequest('Enter the name of the person who signs.');
-  const signers = Array.isArray(input.signers) ? (input.signers as string[]) : ['member'];
-  // Everything the consent's own save rules ask for is checked now, so a signed request can always be recorded.
-  const problems = ascmiProblems({ type, choices, contact_choice: String(input.contact_choice), contact_phone: (input.contact_phone as string | null) ?? null, signers, determined_by: (input.determined_by as string | null) ?? ctx.user.id, method: 'electronic', signed_on: todayOf(ctx), date_of_birth: toDay(member.date_of_birth), legal_rep_authority: input.legal_rep_authority === true, criteria: input.criteria as AscmiCriteria | undefined }, settingsOf(ctx));
-  if (problems.length) throw badRequest(problems.join(' '));
-  if (!input.determined_by) input = { ...input, determined_by: ctx.user.id };
-  const representative = signers.includes('representative') && !signers.includes('member');
-  const body = [
-    `${form.number} (${form.edition})`, 'Authorization to Share Confidential Member Information', '',
-    `Member: ${String(member.first_name ?? '')} ${String(member.last_name ?? '')}`.trim(), member.date_of_birth ? `Date of birth: ${new Date(`${toDay(member.date_of_birth)}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' })}` : '', '',
-    'Your consent', 'These are the answers you gave when the form was explained to you. Read each one. If any is not what you chose, do not sign: decline, and tell your care team.', '',
-    ...form.permissions.flatMap((key) => [ascmiPermissionText[key] ?? key, `Your answer: ${choices[key]}`, '']),
-    'May we contact you by text or phone about your care?', `Your answer: ${String(input.contact_choice)}${input.contact_phone ? ` (${String(input.contact_phone)})` : ''}`, '',
-    'Signing is your choice. If you do not sign, the information above is not shared, and it does not change your care or your benefits. You can cancel this permission at any time.',
-  ].filter((line, index, all) => !(line === '' && all[index - 1] === '')).join('\n');
-  const { createRequest, sendRequest } = await import('../documents/esign.js');
-  const payload = { kind: 'consent', consent: { ...input, method: 'electronic', document_id: null, signature_request_id: null, signed_on: null }, requested_by: ctx.user.id };
-  const request = await createRequest(ctx, {
-    text: { title: `Consent to share information (${form.number})`, body, footer: `${form.number}, ${form.edition}. Recorded by ${ctx.user.name}.`, category: 'consent' }, payload,
-    title: `Consent to share information (${form.number})`, memberId, episodeId: (input.episode_id as string | null) ?? null,
-    signers: [{ kind: representative ? 'helper' : 'member', name: signerName, email: representative ? null : (member.email as string | null) ?? null, phone: representative ? null : (member.phone as string | null) ?? null, member_id: representative ? null : memberId, relationship: representative ? String(input.signer_relationship ?? '') || null : null, language: member.written_language === 'es' ? 'es' : 'en' }],
-  });
-  await carryCriteria(ctx, memberId, input.criteria);
-  // Sending makes the request live: the member can sign in the member app, from their own link, or in person on this device.
-  await sendRequest(ctx, request.id);
-  return { requestId: request.id, number: String(request.number ?? '') };
-}
-
+// ----- Requests sent before forms were answered by the signer (their answers were typed by staff) -----
 /** When the signer has signed, the consent is recorded from what was sent, with the request as its evidence. */
 async function consentFromSignedRequest(ctx: Ctx, request: RecordRow): Promise<void> {
   const payload = request.payload as { kind?: string; consent?: Row } | null;

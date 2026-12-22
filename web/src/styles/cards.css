@@ -47,3 +47,5 @@
   .cs-photo { position: static; }
 }
 .cs-drop .cs-drop-buttons > span { width: auto; display: inline-block; }
+
+.cs-rows .ant-select { width: 100%; min-width: 0; }

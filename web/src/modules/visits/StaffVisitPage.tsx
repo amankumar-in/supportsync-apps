@@ -1,6 +1,7 @@
 // The staff side of a video visit: get ready, let people in, run the visit with the member's safety details and the
 // start-of-visit checks beside the picture, then choose the outcome. Reached from the appointment, the member's
 // chart or the waiting list; each opens the same visit.
+import { SendConsentButton } from '../consents/SendConsentButton';
 import {
   ArrowLeftOutlined, AudioOutlined, CheckCircleFilled, CopyOutlined, ExclamationCircleFilled, FileTextOutlined, HistoryOutlined, LockOutlined, MailOutlined, MessageOutlined, MinusCircleOutlined, PhoneOutlined, SafetyOutlined,
   UnlockOutlined, UserAddOutlined, UserOutlined, VideoCameraOutlined,
@@ -247,6 +248,7 @@ function ChecksPanel({ v, set, run, busy, bare, readOnly }: Tools & { bare?: boo
           : <>
             <Typography.Text type="warning">No {kind} consent on file.</Typography.Text>
             {v.member && <a href={`/o/member/${v.member.id}?group=documents&tab=chart-consents`} target="_blank" rel="noreferrer">Open consents</a>}
+            {v.member && can && <div><SendConsentButton memberId={v.member.id} preset={c.consent.type} size="small" label="Send consent" /></div>}
             {c.consent.noted ? <Typography.Text type="secondary">Noted · {c.consent.noted.byName} · {c.consent.noted.note}</Typography.Text> : can && <Space.Compact className="vv-wide"><Form.Item name="consentNote" noStyle><Input placeholder="Consent note" maxLength={500} aria-label="Consent note" /></Form.Item><Button disabled={busy} onClick={() => { const note = String(form.getFieldValue('consentNote') ?? '').trim(); if (note) save({ consent: { note } }, 'Consent noted'); }}>Save note</Button></Space.Compact>}
           </>}
         {can && <Button size="small" type="link" className="vv-inline-link" onClick={() => void run(() => setModality(v.id, v.modality === 'video' ? 'audio_only' : 'video').then(set), `Changed to ${v.modality === 'video' ? 'phone' : 'video'} visit`)}>Change to {v.modality === 'video' ? 'phone' : 'video'} visit</Button>}

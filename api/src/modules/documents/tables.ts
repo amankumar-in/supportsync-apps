@@ -49,6 +49,7 @@ registerDdl(
      required boolean not null default true, label text, value text, filled_at timestamptz)`,
   `create index if not exists sig_field_request_idx on sig_field (request_id)`,
   `alter table sig_field add column if not exists choice text`,
+  `alter table sig_signer add column if not exists wants_paper_at timestamptz`,
   // Every signing event, each carrying the hash of the one before it (one chain per agency). Never updated or deleted.
   `create table if not exists sig_event (
      id bigserial primary key, agency_id uuid not null references agency(id) on delete cascade, request_id uuid not null, signer_id uuid,

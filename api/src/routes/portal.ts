@@ -11,6 +11,7 @@ import { badRequest, forbidden } from '../lib/errors.js';
 import { discard, receive } from '../modules/documents/storage.js';
 import * as rights from '../modules/compliance/member-app.js';
 import { askRefill, health, newResults } from '../modules/portal/health.js';
+import { myConsents, setElectronic, stopConsent } from '../modules/consents/portal.js';
 import * as portal from '../modules/portal/service.js';
 import { memberCoverage, sendCard } from '../modules/portal/coverage.js';
 import { receiveCard } from '../modules/cards/receive.js';
@@ -105,6 +106,12 @@ export async function portalRoutes(app: FastifyInstance) {
     const body = z.object({ ask: z.enum(['cancel', 'change', 'call']), note: z.string().max(1000).nullable().optional() }).parse(request.body);
     return wired.askAboutAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), body.ask, body.note ?? null);
   });
+
+  // Consents the member gave, taking one back, and electronic documents on or off. Only the member themselves.
+  const language = (value: unknown) => (z.object({ language: z.enum(['en', 'es']).default('en') }).parse(value ?? {}).language === 'es' ? 'spanish' as const : 'english' as const);
+  app.get('/api/portal/consents', async (request) => myConsents(await portal.requireView(request), language(request.query)));
+  app.post<{ Params: { id: string } }>('/api/portal/consents/:id/stop', async (request) => stopConsent(await portal.requireView(request), id.parse(request.params).id, language(request.body)));
+  app.post('/api/portal/electronic-documents', async (request) => setElectronic(await portal.requireView(request), z.object({ on: z.boolean() }).parse(request.body).on, language(request.body)));
 
   app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/open', async (request) => wired.openToSign(await portal.requireView(request), id.parse(request.params).id));

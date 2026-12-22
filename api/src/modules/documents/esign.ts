@@ -12,8 +12,11 @@ import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { closeTask, createTask } from '../clinical/common.js';
+import { agreementOf, agreementText, recordAgreement } from '../consents/agreement.js';
 import { appendEvent, requestEvents, verifyAgencyChain, verifyChain, type StoredEvent } from './chain.js';
 import { createDocument, createDocumentFromBuffer, formatWhen, getDocument, logAccess, todayIn, type DocumentRow } from './files.js';
 import { internal } from './internal.js';
@@ -49,15 +52,15 @@ export interface RequestRow extends RecordRow {
   number: string; title: string; status: RequestStatus; document_id: string; template_id: string | null; member_id: string | null; episode_id: string | null;
   related_object: string | null; related_id: string | null; order_mode: 'sequential' | 'parallel'; identity_check: 'none' | 'dob_phone' | 'code'; message: string | null;
   expires_at: string | null; remind_every_days: number | null; require_explanation: boolean | null; verbal_allowed: boolean | null; category: string | null;
-  explanation: { summary?: string; what_it_means?: string; question?: string; options?: string[]; answer?: string; verbal_script?: string; anchors?: SignatureAnchor[] } | null;
-  source_sha256: string | null; signed_sha256: string | null; signed_document_id: string | null; sent_at: string | null; completed_at: string | null; last_reminded_at: string | null;
+  explanation: { summary?: string; what_it_means?: string; question?: string; options?: string[]; answer?: string; verbal_script?: string; anchors?: SignatureAnchor[]; answers?: Array<{ page: number; x: number; y: number; w: number; h: number; question: string; answer: string }>; /** The words of the document, for reading aloud. */ reading?: string; language?: string } | null;
+  payload: Record<string, unknown> | null; source_sha256: string | null; signed_sha256: string | null; signed_document_id: string | null; sent_at: string | null; completed_at: string | null; last_reminded_at: string | null;
 }
 export interface SignerRow {
   id: string; agency_id: string; request_id: string; kind: 'member' | 'helper' | 'staff' | 'outside'; name: string; email: string | null; phone: string | null; member_id: string | null; contact_id: string | null;
   user_id: string | null; relationship: string | null; position: number; status: SignerStatus; language: string; token_hash: string | null; token_expires_at: Date | null; in_person_host: string | null;
   identity_check: string; identity_verified_at: Date | null; identity_attempts: number; check_tries: number; explained_at: Date | null; staff_explain_needed: boolean; consent_at: Date | null;
   viewed_at: Date | null; signed_at: Date | null; method: string | null; signature_image: Buffer | null; signature_text: string | null; signature_sha256: string | null; ip: string | null; user_agent: string | null;
-  decline_reason: string | null; verbal: { by: string; by_name: string; witness: string; recording_reference: string | null; note: string | null } | null; last_notified_at: Date | null;
+  decline_reason: string | null; verbal: { by: string; by_name: string; witness: string; recording_reference: string | null; note: string | null; /** For a paper signature: the date on the paper and the scan. */ signed_on?: string; scan_id?: string; scan_number?: string } | null; last_notified_at: Date | null; wants_paper_at: Date | null;
 }
 export interface FieldRow { id: string; request_id: string; signer_id: string; type: 'signature' | 'initials' | 'date' | 'text' | 'checkbox'; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; value: string | null; choice: string | null }
 
@@ -88,6 +91,7 @@ const EVENT_LABEL: Record<string, string> = {
   identity_passed: 'Identity check passed', identity_failed: 'Identity check failed', code_sent: 'One-time code sent', consented: 'Agreed to use electronic records and signatures', explained: 'Answered the understanding question correctly',
   check_missed: 'Answered the understanding question incorrectly', staff_explain_needed: 'Needs a staff member to explain the document', staff_explained: 'A staff member explained the document',
   signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Cancelled', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
+  agreement_on_file: 'Agreement to electronic records already on file', paper_requested: 'Asked for a paper copy', call_requested: 'Asked for a call about the document', paper_recorded: 'Paper signature recorded by staff',
 };
 export const eventLabel = (kind: string) => EVENT_LABEL[kind] ?? kind;
 
@@ -119,11 +123,11 @@ export async function suggestSigners(ctx: Ctx, memberId: string | null) {
       out.push({ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), email: member.ok_email === false ? null : member.email ?? null, phone: member.phone ?? null, member_id: member.id, language: /spanish|español|^es$/i.test(String(member.written_language ?? member.spoken_language ?? '')) ? 'es' : 'en', note: 'The member' });
       if (ctx.can('member_contact.view')) {
         const today = todayIn(ctx.agency.timezone);
-        const helpers = await query<{ id: string; first_name: string; last_name: string; email: string | null; phone: string | null; relationship: string | null; may_sign: boolean | null; authority_basis: string | null; valid_until: string | null; revoked_on: string | null; authority_verified_on: string | null }>(
-          `select id, first_name, last_name, email, phone, relationship, may_sign, authority_basis, valid_until, revoked_on, authority_verified_on from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
+        const helpers = await query<{ id: string; first_name: string; last_name: string; email: string | null; phone: string | null; relationship: string | null; language: string | null; may_sign: boolean | null; authority_basis: string | null; valid_until: string | null; revoked_on: string | null; authority_verified_on: string | null }>(
+          `select id, first_name, last_name, email, phone, relationship, language, may_sign, authority_basis, valid_until, revoked_on, authority_verified_on from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
         for (const helper of helpers) {
           const problem = helperProblem(helper, today, safetyHold);
-          out.push({ kind: 'helper', name: `${helper.first_name} ${helper.last_name}`.trim(), email: helper.email, phone: helper.phone, member_id: memberId, contact_id: helper.id, relationship: [helper.relationship, helper.authority_basis].filter(Boolean).join(', ') || null, language: 'en', blocked: problem, note: problem ?? 'May sign for the member' });
+          out.push({ kind: 'helper', name: `${helper.first_name} ${helper.last_name}`.trim(), email: helper.email, phone: helper.phone, member_id: memberId, contact_id: helper.id, relationship: [helper.relationship, helper.authority_basis].filter(Boolean).join(', ') || null, language: helper.language === 'spanish' ? 'es' : 'en', blocked: problem, note: problem ?? 'May sign for the member' });
         }
       }
     }
@@ -145,7 +149,12 @@ function helperProblem(helper: { may_sign: boolean | null; valid_until: string |
 
 export interface SignerInput { key?: string; kind: SignerRow['kind']; name: string; email?: string | null; phone?: string | null; member_id?: string | null; contact_id?: string | null; user_id?: string | null; relationship?: string | null; position?: number; language?: string }
 export interface FieldInput { signer: string | number; type: FieldRow['type']; page: number; x: number; y: number; w: number; h: number; required?: boolean; label?: string | null; choice?: string | null }
-export interface CreateInput { /** A page written for this one request: title, body and footer. Signature lines are added for each signer. */ text?: { title: string; body: string; footer: string; category?: string }; /** Kept with the request for whoever asked for it (for example the consent it will record). */ payload?: Record<string, unknown> | null; documentId?: string; templateId?: string; title?: string; memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; signers?: SignerInput[] }
+/** A page written for one request. Questions become boxes only the signer can tick (the first signer answers them). */
+export interface RequestText {
+  title: string; body: string; footer: string; category?: string; fontSize?: number; questions?: Array<{ key: string; text: string; answers: string[] }>; closing?: string; captions?: { signature: string; date: string }; roles?: Record<string, string>;
+  explanation?: { summary?: string; what_it_means?: string; question?: string; options?: string[]; answer?: string; verbal_script?: string }; template?: { id: string; version: number; verbal: boolean } | null; language?: string;
+}
+export interface CreateInput { /** A page written for this one request: title, body and footer. Signature lines are added for each signer. */ text?: RequestText; /** Kept with the request for whoever asked for it (for example the consent it will record). */ payload?: Record<string, unknown> | null; documentId?: string; templateId?: string; title?: string; memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; signers?: SignerInput[] }
 
 async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentRow> {
   if (doc.mime === 'application/pdf') return doc;
@@ -179,12 +188,17 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     explanation = { summary: template.summary ?? undefined, what_it_means: template.what_it_means ?? undefined, question: template.check_question ?? undefined, options: template.check_options ?? undefined, answer: template.check_answer ?? undefined, verbal_script: template.verbal_script ?? undefined, anchors };
     await query(`update o_document_template set times_used = coalesce(times_used, 0) + 1 where id = $1 and agency_id = $2`, [template.id, ctx.agency.id]);
   } else if (input.text) {
-    const lines = (input.signers ?? []).map((s) => `${s.name} (${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${s.relationship}` : ''})`);
-    const { bytes, anchors } = await textToPdfWithAnchors({ title: input.text.title, body: input.text.body, agencyName: ctx.agency.name, footer: input.text.footer, signatureLines: lines });
+    const page = input.text;
+    const lines = (input.signers ?? []).map((s) => `${s.name} (${page.roles?.[s.kind] ?? KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${s.relationship}` : ''})`);
+    const { bytes, anchors, answers } = await textToPdfWithAnchors({ title: page.title, body: page.body, agencyName: ctx.agency.name, footer: page.footer, fontSize: page.fontSize, questions: page.questions, closing: page.closing, captions: page.captions, signatureLines: lines });
     const today = todayIn(ctx.agency.timezone);
     const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
     document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || input.text.title} ${today}.pdf`, mime: 'application/pdf', category: input.text.category ?? 'consent', kind: 'generated', source: 'system', memberId: subject.memberId, links, documentDate: today, text: input.text.body });
-    explanation = { anchors };
+    const words = (text: string) => text.replace(/^#+\s*|^---$|\*\*/gm, '');
+    explanation = {
+      ...page.explanation, anchors, language: page.language, reading: [page.title, words(page.body), ...(page.questions ?? []).flatMap((q) => [q.text, q.answers.join('. ')]), words(page.closing ?? '')].filter(Boolean).join('\n'),
+      answers: answers.map(({ key, answer, ...at }) => { const q = page.questions!.find((x) => x.key === key)!; return { ...at, question: q.text, answer: q.answers[answer]! }; }),
+    };
   } else if (input.documentId) {
     const original = await getDocument(ctx, input.documentId);
     if (original.kind === 'form_draft') throw badRequest('This is a draft nobody has checked yet. Finish the form before sending it for signature.');
@@ -194,10 +208,10 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
 
   const settings = documentSettings(ctx.agency);
   const request = (await createRecord(ctx, 'signature_request', internal({
-    title: input.title?.trim() || template?.name || document.name.replace(/\.pdf$/i, ''), status: 'draft', document_id: document.id, template_id: template?.id ?? null, template_version: template?.version ?? null,
+    title: input.title?.trim() || template?.name || document.name.replace(/\.pdf$/i, ''), status: 'draft', document_id: document.id, template_id: template?.id ?? input.text?.template?.id ?? null, template_version: template?.version ?? input.text?.template?.version ?? null,
     member_id: subject.memberId ?? document.member_id, episode_id: subject.episodeId, related_object: subject.object, related_id: subject.recordId, order_mode: 'sequential', identity_check: 'none',
     expires_at: new Date(now().getTime() + settings.signing_expiry_days * 86400_000).toISOString(), remind_every_days: settings.reminder_days,
-    require_explanation: Boolean(explanation?.question), explanation, verbal_allowed: Boolean(template?.verbal_allowed) && settings.verbal_consent_allowed, category: template?.category ?? document.category ?? 'consent',
+    require_explanation: Boolean(explanation?.question), explanation, verbal_allowed: Boolean(template?.verbal_allowed ?? input.text?.template?.verbal) && settings.verbal_consent_allowed, category: template?.category ?? document.category ?? 'consent',
     source_sha256: document.sha256, progress: 'Not sent yet', payload: input.payload ?? null,
   }), { system: true })) as RequestRow;
   await record(ctx.agency.id, request.id, null, 'created', { by: ctx.user.id, by_name: ctx.user.name, document_sha256: document.sha256, template_id: template?.id ?? null, template_version: template?.version ?? null });
@@ -257,6 +271,8 @@ export async function saveSetup(ctx: Ctx, id: string, input: SetupInput): Promis
         if (!anchor || placed.some((f) => f.signer_id === signer.id)) continue;
         await insertField(ctx.agency.id, id, signer.id, { signer: index, type: 'signature', page: anchor.page, ...anchor.signature, required: true });
         await insertField(ctx.agency.id, id, signer.id, { signer: index, type: 'date', page: anchor.page, ...anchor.date, required: true });
+        // The first signer answers the questions printed on the document. Every box starts empty.
+        if (index === 0) for (const { question, answer, ...at } of request.explanation?.answers ?? []) await insertField(ctx.agency.id, id, signer.id, { signer: index, type: 'checkbox', ...at, required: true, label: answer, choice: question });
       }
     }
     if (fields) await replaceFields(ctx, request, fields, idByKey);
@@ -292,7 +308,7 @@ function publicSigner(s: SignerRow, active: Set<string>) {
     id: s.id, kind: s.kind, name: s.name, email: s.email, phone: s.phone, member_id: s.member_id, contact_id: s.contact_id, user_id: s.user_id, relationship: s.relationship, position: s.position, status: s.status, language: s.language,
     identity_check: s.identity_check, identity_verified_at: s.identity_verified_at, explained_at: s.explained_at, staff_explain_needed: s.staff_explain_needed, check_tries: s.check_tries, consent_at: s.consent_at, viewed_at: s.viewed_at,
     signed_at: s.signed_at, method: s.method, method_label: s.method ? METHOD_LABEL[s.method.replace(/^in_person_/, '')] ?? s.method : null, in_person: Boolean(s.method?.startsWith('in_person_')), ip: s.ip, decline_reason: s.decline_reason, verbal: s.verbal,
-    last_notified_at: s.last_notified_at, has_link: Boolean(s.token_hash), link_expires_at: s.token_expires_at, active: active.has(s.id), locked: s.identity_attempts >= MAX_IDENTITY_ATTEMPTS,
+    wants_paper_at: s.wants_paper_at, last_notified_at: s.last_notified_at, has_link: Boolean(s.token_hash), link_expires_at: s.token_expires_at, active: active.has(s.id), locked: s.identity_attempts >= MAX_IDENTITY_ATTEMPTS,
   };
 }
 
@@ -304,7 +320,7 @@ export async function requestDetail(ctx: Ctx, id: string) {
   const document = await getDocument(ctx, request.document_id, { viaRecord: true, deleted: true }).catch(() => null);
   let pages: Array<{ width: number; height: number }> = [];
   if (document) pages = await pageSizes(await readBlob(ctx.agency.id, document.sha256)).catch(() => []);
-  const { answer: _answer, ...explanation } = request.explanation ?? {};
+  const { answer: _answer, reading: _reading, ...explanation } = request.explanation ?? {};
   return {
     request: { ...request, explanation: { ...explanation, has_question: Boolean(request.explanation?.question) } },
     document: document ? { id: document.id, name: document.name, sha256: document.sha256, pages } : null,
@@ -319,6 +335,7 @@ function eventDetail(e: StoredEvent): string | null {
   const b = e.body;
   if (e.kind === 'declined' || e.kind === 'voided') return b.reason ? String(b.reason) : null;
   if (e.kind === 'signed') return [METHOD_LABEL[String(b.method ?? '').replace(/^in_person_/, '')], String(b.method ?? '').startsWith('in_person_') ? `in person with ${String(b.host_name ?? 'staff')}` : null, b.ip ? `from ${String(b.ip)}` : null].filter(Boolean).join(', ');
+  if (e.kind === 'paper_recorded') return `Signed ${String(b.signed_on ?? '')}, scan ${String(b.scan_number ?? '')}`;
   if (e.kind === 'verbal_recorded') return `Witness: ${String(b.witness ?? '')}`;
   if (e.kind === 'completed') return `Signed copy ${String(b.signed_sha256 ?? '').slice(0, 12)}`;
   if (e.kind === 'viewed' || e.kind === 'consented') return b.ip ? `from ${String(b.ip)}` : null;
@@ -361,7 +378,8 @@ function progressText(signers: Array<{ status: string }>): string {
   return `${signed} of ${signers.length} signed`;
 }
 
-export async function sendRequest(ctx: Ctx, id: string) {
+/** `quiet` sends no message (the signer is told another way). `inPerson` means the signer is with staff, who hand them the device. */
+export async function sendRequest(ctx: Ctx, id: string, how: { quiet?: boolean; inPerson?: boolean } = {}) {
   if (!ctx.can('signature_request.create') && !ctx.can('signature_request.edit')) throw forbidden();
   const request = await getRequest(ctx, id);
   if (request.status !== 'draft') throw badRequest('This request was already sent.');
@@ -371,6 +389,8 @@ export async function sendRequest(ctx: Ctx, id: string) {
   const today = todayIn(ctx.agency.timezone);
   let member: RecordRow | null = null;
   if (request.member_id) member = await getRecord(ctx, 'member', request.member_id, { system: true }).catch(() => null);
+  const agreement = request.member_id && signers.some((s) => s.kind === 'member') ? await agreementOf(ctx.agency, request.member_id) : null;
+  if (agreement?.state === 'withdrawn' && !how.inPerson) throw badRequest('This member took back their agreement to electronic documents. Print the document and record the paper signature.');
   for (const signer of signers) {
     if (!fields.some((f) => f.signer_id === signer.id && f.type === 'signature')) throw badRequest(`Place a signature box for ${signer.name}.`);
     if (signer.kind === 'helper') {
@@ -396,7 +416,7 @@ export async function sendRequest(ctx: Ctx, id: string) {
   const sent = { ...request, status: 'sent' as RequestStatus };
   const active = new Set(activeSigners(turns(signers), request.order_mode));
   const links = [];
-  for (const signer of signers) if (active.has(signer.id)) links.push({ ...(await notifySigner(ctx, sent, signer)), name: signer.name });
+  for (const signer of signers) if (active.has(signer.id) && !how.quiet && !how.inPerson) links.push({ ...(await notifySigner(ctx, sent, signer)), name: signer.name });
   return { links, request: await getRequest(ctx, id) };
 }
 
@@ -455,7 +475,7 @@ export async function staffExplained(ctx: Ctx, id: string, signerId: string, not
   await record(ctx.agency.id, id, signerId, 'staff_explained', { by: ctx.user.id, by_name: ctx.user.name, how: note.trim() });
 }
 
-export interface VerbalInput { witness: string; recording_reference?: string | null; answer?: string | null; script_read: boolean; note?: string | null }
+export interface VerbalInput { witness: string; recording_reference?: string | null; answer?: string | null; script_read: boolean; note?: string | null; /** The boxes the person answered by voice. */ ticked?: string[] }
 
 /** Verbal consent given on a call, recorded by the staff member who heard it. Recorded as verbal consent, never as a signature. */
 export async function recordVerbal(ctx: Ctx, id: string, signerId: string, input: VerbalInput) {
@@ -469,11 +489,13 @@ export async function recordVerbal(ctx: Ctx, id: string, signerId: string, input
   if (!input.witness?.trim()) throw badRequest('Name the witness who heard the consent.');
   if (input.witness.trim().toLowerCase() === ctx.user.name.trim().toLowerCase()) throw badRequest('The witness must be a different person from the staff member recording the consent.');
   if (request.require_explanation && request.explanation?.question && input.answer !== request.explanation.answer) throw badRequest('The person’s answer to the understanding question does not match the correct answer. Explain the document again before recording consent.');
+  const boxes = (await loadFields(ctx.agency.id, id)).filter((f) => f.signer_id === signerId && f.type === 'checkbox'); const ticked = new Set(input.ticked ?? []);
+  for (const choice of new Set(boxes.flatMap((f) => (f.choice ? [f.choice] : [])))) if (boxes.filter((f) => f.choice === choice && ticked.has(f.id)).length !== 1) throw badRequest(`Record the answer given for “${choice}”.`);
   const at = now();
   const verbal = { by: ctx.user.id, by_name: ctx.user.name, witness: input.witness.trim(), recording_reference: input.recording_reference?.trim() || null, note: input.note?.trim() || null };
   await transaction(async (q) => {
     await q(`update sig_signer set status = 'signed', signed_at = $2, method = 'verbal', verbal = $3, ip = $4, token_hash = null where id = $1`, [signerId, at, JSON.stringify(verbal), ctx.ip]);
-    await q(`update sig_field set value = case when type = 'date' then $2 when type = 'signature' then $3 else value end, filled_at = $4 where signer_id = $1`, [signerId, new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone }).format(at), `Verbal consent recorded by ${ctx.user.name}`, at]);
+    await q(`update sig_field set value = case when type = 'date' then $2 when type = 'signature' then $3 when id = any($5::uuid[]) then 'true' else value end, filled_at = $4 where signer_id = $1`, [signerId, new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone }).format(at), `Verbal consent recorded by ${ctx.user.name}`, at, boxes.filter((b) => ticked.has(b.id)).map((b) => b.id)]);
     await appendEvent(q, ctx.agency.id, { requestId: id, signerId, kind: 'verbal_recorded', body: { ...verbal, script_read: true, answer: input.answer ?? null, ip: ctx.ip }, at });
   });
   await afterSignature(ctx.agency.id, id, signerId);
@@ -493,7 +515,7 @@ async function sendReminders(agency: AgencyRow, request: RequestRow, by: Record<
   const active = new Set(activeSigners(turns(signers), request.order_mode));
   let count = 0;
   for (const signer of signers) {
-    if (!active.has(signer.id)) continue;
+    if (!active.has(signer.id) || signer.wants_paper_at) continue;
     const result = await notifySigner({ agency }, request, signer, true);
     if (result.delivered) { count++; await record(agency.id, request.id, signer.id, 'reminded', by); }
   }
@@ -612,6 +634,16 @@ export async function publicState(token: string) {
     return { ...base, step: 'done' as const, completed: request.status === 'completed', title: request.title, signed_at: signer.signed_at, can_download: request.status === 'completed' && Boolean(request.signed_sha256) };
   }
   if (!identityFresh(signer)) return { ...base, step: 'identity' as const, identity: { method: signer.identity_check, sent_to: maskContact(signer), attempts_left: MAX_IDENTITY_ATTEMPTS - signer.identity_attempts } };
+  const member = signer.kind === 'member' && request.member_id ? (await query<{ first_name: string; last_name: string }>(`select first_name, last_name from o_member where id = $1 and agency_id = $2`, [request.member_id, agency.id]))[0] : undefined;
+  if (!signer.consent_at && member) {
+    const have = await agreementOf(agency, request.member_id!);
+    if (have.state === 'given') {
+      signer.consent_at = now();
+      await query(`update sig_signer set consent_at = $2 where id = $1`, [signer.id, signer.consent_at]);
+      await record(agency.id, request.id, signer.id, 'agreement_on_file', { consent: have.number });
+    }
+  }
+  const terms = signer.consent_at ? null : { en: await agreementText(agency, member ?? {}, 'english'), es: await agreementText(agency, member ?? {}, 'spanish') };
   const fields = (await loadFields(signer.agency_id, request.id)).filter((f) => f.signer_id === signer.id);
   const doc = await query<{ sha256: string }>(`select sha256 from o_document where id = $1 and agency_id = $2`, [request.document_id, signer.agency_id]);
   const explanation = request.require_explanation && request.explanation?.question
@@ -620,7 +652,8 @@ export async function publicState(token: string) {
   const step = !signer.consent_at ? 'consent' : signer.staff_explain_needed ? 'staff_explain' : explanation && !signer.explained_at ? 'explain' : 'sign';
   return {
     ...base, step: step as 'consent' | 'staff_explain' | 'explain' | 'sign', title: request.title, message: request.message, number: request.number, expires_at: request.expires_at,
-    explanation, fields: fields.map((f) => ({ id: f.id, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label, choice: f.choice })),
+    terms: terms && { en: terms.en && { title: terms.en.title, body: terms.en.body }, es: terms.es && { title: terms.es.title, body: terms.es.body } }, lasting: Boolean(member), document_language: request.explanation?.language ?? null, reading: request.explanation?.reading ?? null, wants_paper: Boolean(signer.wants_paper_at),
+    packet: await packetPlace(request), explanation, fields: fields.map((f) => ({ id: f.id, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label, choice: f.choice })),
     document_sha256: doc[0]?.sha256 ?? null, other_signers: s.signers.filter((o) => o.id !== signer.id).map((o) => ({ name: o.name, status: o.status })),
   };
 }
@@ -676,12 +709,17 @@ async function ready(token: string): Promise<Session> {
 /** The six things a person is told before agreeing to electronic records (fixed wording; an agency's counsel may replace it). */
 export const CONSENT_TOPICS = ['paper', 'withdraw', 'scope', 'how_to_withdraw', 'paper_copy', 'equipment'] as const;
 
-export async function publicConsent(token: string, agree: boolean, ip: string, userAgent: string) {
+export async function publicConsent(token: string, agree: boolean, ip: string, userAgent: string, language?: string) {
   const { signer, request, agency } = await ready(token);
   if (!agree) throw badRequest('To sign on this screen you need to agree to use electronic records. If you prefer paper, tell the person who sent you this.');
+  const shown = language === 'es' || (!language && signer.language === 'es') ? 'spanish' as const : 'english' as const;
   if (!signer.consent_at) {
+    const [member] = signer.kind === 'member' && request.member_id ? await query<{ first_name: string; last_name: string }>(`select first_name, last_name from o_member where id = $1 and agency_id = $2`, [request.member_id, agency.id]) : [];
+    const terms = await agreementText(agency, member ?? {}, shown);
     await query(`update sig_signer set consent_at = $2 where id = $1`, [signer.id, now()]);
-    await record(agency.id, request.id, signer.id, 'consented', { topics_shown: [...CONSENT_TOPICS], language: signer.language, ip, user_agent: userAgent.slice(0, 200) });
+    await record(agency.id, request.id, signer.id, 'consented', { ...(terms ? { template_id: terms.template_id, template_version: terms.version } : { topics_shown: [...CONSENT_TOPICS] }), language: shown, ip, user_agent: userAgent.slice(0, 200) });
+    // A member agrees once, for every document. Anyone else agrees for this request only.
+    if (member) await recordAgreement(await systemCtx(agency.id, request.created_by), { memberId: request.member_id!, name: signer.name, language: shown, requestId: request.id, template: terms });
   }
   return { ok: true };
 }
@@ -735,7 +773,7 @@ export interface SignInput {
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /** The signer signs. Everything here comes from the signer's own session; nothing is filled in for them. */
-export async function publicSign(token: string, input: SignInput, ip: string, userAgent: string) {
+export async function publicSign(token: string, input: SignInput & { language?: string }, ip: string, userAgent: string) {
   const { signer, request, agency } = await ready(token);
   if (!signer.consent_at) throw badRequest('Agree to use electronic records first.');
   if (!signer.viewed_at) throw badRequest('Open and read the document before signing.');
@@ -785,12 +823,81 @@ export async function publicSign(token: string, input: SignInput, ip: string, us
       [signer.id, at, method, image, typed, captured, ip, userAgent.slice(0, 300)]);
     if (!updated.length) throw badRequest('You already signed this document.');
     for (const [fieldId, value] of values) await q(`update sig_field set value = $2, filled_at = $3 where id = $1`, [fieldId, value, at]);
-    await appendEvent(q, agency.id, { requestId: request.id, signerId: signer.id, kind: 'signed', body: { method, captured_sha256: captured, document_sha256: request.source_sha256, ip, host: signer.in_person_host, host_name: host, identity: signer.in_person_host ? 'in_person' : signer.identity_check }, at });
+    await appendEvent(q, agency.id, { requestId: request.id, signerId: signer.id, kind: 'signed', body: { method, language: input.language ?? signer.language, document_language: request.explanation?.language ?? null, captured_sha256: captured, document_sha256: request.source_sha256, ip, host: signer.in_person_host, host_name: host, identity: signer.in_person_host ? 'in_person' : signer.identity_check }, at });
   });
   // A link used on a staff device stops working the moment the signer is done, so the device can be handed back safely.
   if (signer.in_person_host || signer.kind === 'staff') await query(`update sig_signer set token_hash = null where id = $1`, [signer.id]);
   const completed = await afterSignature(agency.id, request.id, signer.id);
-  return { ok: true, completed, in_person: Boolean(signer.in_person_host) };
+  return { ok: true, completed, in_person: Boolean(signer.in_person_host), next: await nextInPacket(request, signer) };
+}
+
+// ---------- Several documents at once ----------
+
+interface Packet { packet?: string; packet_position?: number }
+const packetOpen = (agencyId: string, packet: string) => query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and deleted_at is null and payload->>'packet' = $2 and status in ('sent','viewed','partly_signed') order by (payload->>'packet_position')::int`, [agencyId, packet]);
+/** "Document 2 of 4" for documents sent together. */
+async function packetPlace(request: RequestRow): Promise<{ position: number; of: number } | null> {
+  const packet = (request.payload as Packet | null)?.packet;
+  if (!packet) return null;
+  const all = await query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and deleted_at is null and payload->>'packet' = $2 and status <> 'voided' order by (payload->>'packet_position')::int`, [request.agency_id, packet]);
+  return all.length > 1 ? { position: all.findIndex((r) => r.id === request.id) + 1, of: all.length } : null;
+}
+/** The same person's next document from the same packet: a new private link, given only to the session that just finished one. */
+async function nextInPacket(request: RequestRow, signer: SignerRow): Promise<string | null> {
+  const packet = (request.payload as Packet | null)?.packet;
+  if (!packet || signer.kind === 'staff') return null;
+  for (const { id } of await packetOpen(String(request.agency_id), packet)) {
+    if (id === request.id) continue;
+    const [other] = await query<RequestRow>(`select * from o_signature_request where id = $1`, [id]);
+    const signers = await loadSigners(signer.agency_id, id); const active = activeSigners(turns(signers), other!.order_mode);
+    const me = signers.find((s) => s.kind === signer.kind && s.member_id === signer.member_id && s.contact_id === signer.contact_id && s.name === signer.name && active.includes(s.id));
+    if (!me || me.wants_paper_at) continue;
+    const token = await issueToken(me, new Date(now().getTime() + (signer.in_person_host ? 30 * 60_000 : 24 * 3600_000)), signer.in_person_host);
+    // Who they are was confirmed in this session. The new link carries that on; it does not skip the check for anyone else.
+    if (signer.identity_check === me.identity_check) await query(`update sig_signer set identity_verified_at = $2 where id = $1`, [me.id, signer.identity_verified_at]);
+    return token;
+  }
+  return null;
+}
+
+// ---------- Paper instead, or a call ----------
+
+/** The signer asks for paper, or for someone to call. Staff get one task; reminders stop once paper is asked for. */
+export async function publicAsk(token: string, ask: 'paper' | 'call', language: string | null, ip: string) {
+  const { signer, request, agency } = await ready(token);
+  const ctx = await systemCtx(agency.id, request.owner_id ? String(request.owner_id) : request.created_by);
+  const first = ask === 'call' || !signer.wants_paper_at;
+  if (ask === 'paper') await query(`update sig_signer set wants_paper_at = coalesce(wants_paper_at, $2) where id = $1`, [signer.id, now()]);
+  if (first) await record(agency.id, request.id, signer.id, ask === 'paper' ? 'paper_requested' : 'call_requested', { language, ip });
+  const manager = request.member_id ? (await query<{ care_manager_id: string | null }>(`select care_manager_id from o_member where id = $1 and agency_id = $2`, [request.member_id, agency.id]))[0]?.care_manager_id : null;
+  await createTask(ctx, {
+    subject: ask === 'paper' ? `Give a paper copy to sign: ${request.number}` : `Call the signer about ${request.number}`, type: ask === 'paper' ? 'signature_needed' : 'call', due_date: todayIn(agency.timezone), assignee_id: manager ?? (request.owner_id as string | null) ?? null,
+    member_id: request.member_id, episode_id: request.episode_id, source: 'Signing page', source_key: `sign_${ask}:${request.id}`,
+    description: `${signer.kind === 'member' ? 'The member' : signer.name} asked ${ask === 'paper' ? 'to sign on paper. Print the document, then record the paper signature on the request' : 'for a call before signing'}.${language === 'es' ? ' They are reading in Spanish.' : ''}`,
+  });
+  return { ok: true };
+}
+
+export interface PaperInput { scan_id: string; signed_on: string; ticked?: string[] }
+/** A paper signature, recorded with its scan. The boxes are copied from the paper by staff; the certificate says so. */
+export async function recordPaper(ctx: Ctx, id: string, signerId: string, input: PaperInput) {
+  if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
+  const { request, signer } = await staffSigner(ctx, id, signerId);
+  if (input.signed_on > todayIn(ctx.agency.timezone)) throw fieldError('signed_on', 'Date signed cannot be in the future.');
+  const scan = await getDocument(ctx, input.scan_id);
+  if (request.member_id && scan.member_id !== request.member_id) throw fieldError('scan_id', 'This scan belongs to another member.');
+  if (scan.id === request.document_id) throw fieldError('scan_id', 'Upload the scan of the signed paper, not the blank document.');
+  const fields = (await loadFields(ctx.agency.id, id)).filter((f) => f.signer_id === signerId); const ticked = new Set(input.ticked ?? []);
+  for (const choice of new Set(fields.flatMap((f) => (f.choice ? [f.choice] : [])))) if (fields.filter((f) => f.choice === choice && ticked.has(f.id)).length !== 1) throw fieldError('ticked', `Copy the answer marked on the paper for “${choice}”.`);
+  const at = now(); const [y, m, d] = input.signed_on.split('-');
+  const paper = { by: ctx.user.id, by_name: ctx.user.name, witness: '', recording_reference: null, note: null, signed_on: input.signed_on, scan_id: scan.id, scan_number: String(scan.number ?? '') };
+  await transaction(async (q) => {
+    await q(`update sig_signer set status = 'signed', signed_at = $2, method = 'paper', verbal = $3, ip = $4, token_hash = null where id = $1`, [signerId, at, JSON.stringify(paper), ctx.ip]);
+    for (const f of fields) await q(`update sig_field set value = $2, filled_at = $3 where id = $1`, [f.id, f.type === 'date' ? `${m}/${d}/${y}` : f.type === 'signature' ? 'Signed on paper' : f.type === 'checkbox' && ticked.has(f.id) ? 'true' : null, at]);
+    await appendEvent(q, ctx.agency.id, { requestId: id, signerId, kind: 'paper_recorded', body: { by: ctx.user.id, by_name: ctx.user.name, signed_on: input.signed_on, scan_id: scan.id, scan_number: scan.number, scan_sha256: scan.sha256, ip: ctx.ip }, at });
+  });
+  await closeTask(ctx, `sign_paper:${id}`);
+  await afterSignature(ctx.agency.id, id, signerId);
 }
 
 export async function publicDecline(token: string, reason: string, ip: string) {
@@ -801,8 +908,9 @@ export async function publicDecline(token: string, reason: string, ip: string) {
   const system = await systemCtx(agency.id, request.created_by);
   await updateRecord(system, 'signature_request', request.id, internal({ status: 'declined' }), { system: true });
   await query(`update o_document set signature_status = 'declined' where id = $1 and agency_id = $2`, [request.document_id, agency.id]);
+  for (const listener of declinedListeners) { try { await listener(system, { ...request, status: 'declined' } as RequestRow, signer, reason.trim().slice(0, 1000)); } catch (error) { console.error('A step after declining failed', request.id, error); } }
   if (request.owner_id) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [agency.id, request.owner_id, 'A signer declined to sign', 'Open the request to read their reason.', `/documents/signing/${request.id}`, now()]);
-  return { ok: true };
+  return { ok: true, next: await nextInPacket(request, signer) };
 }
 
 /** The signer's own copy of the finished document. */
@@ -843,6 +951,8 @@ async function afterSignature(agencyId: string, requestId: string, signerId: str
 /** Everyone has signed: draw the marks on the pages, add the certificate, keep the result unchangeable and file it with the member. */
 const completedListeners: Array<(ctx: Ctx, request: RequestRow) => Promise<void>> = [];
 /** Other parts of the product hear when every signer has signed. The context is the person who made the request. */
+const declinedListeners: Array<(ctx: Ctx, request: RequestRow, signer: SignerRow, reason: string) => Promise<void>> = [];
+export const onRequestDeclined = (listener: (typeof declinedListeners)[number]) => { declinedListeners.push(listener); };
 export const onRequestCompleted = (listener: (ctx: Ctx, request: RequestRow) => Promise<void>) => { completedListeners.push(listener); };
 
 async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
@@ -856,6 +966,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     const when = formatWhen(signer.signed_at, tz);
     if (f.type === 'signature') {
       const verbal = signer.method === 'verbal';
+      if (signer.method === 'paper') return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: 'Signed on paper', image: null, caption: `${signer.name} signed on paper on ${signer.verbal?.signed_on}. Scan ${signer.verbal?.scan_number}, recorded by ${signer.verbal?.by_name}` };
       return { type: 'signature', page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: verbal ? `Verbal consent, recorded by ${signer.verbal?.by_name ?? 'staff'}` : signer.signature_text ?? 'signed', image: verbal ? null : signer.signature_image,
         caption: verbal ? `Not a signature. ${signer.name} agreed by voice on ${when}. Witness: ${signer.verbal?.witness ?? ''}` : `Signed electronically by ${signer.name} on ${when}` };
     }
@@ -863,14 +974,14 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   });
   const [creator] = await query<{ name: string }>(`select name from "user" where id = $1`, [request.created_by]);
   const completedAt = now();
-  const identityText = (s: SignerRow) => (s.method === 'verbal' ? `Spoke with ${s.verbal?.by_name ?? 'staff'} by phone or in person` : s.in_person_host ? 'Signed in person on a staff device, with a staff member present' : s.kind === 'staff' ? 'Signed in to SupportSync with their own account' : s.identity_check === 'dob_phone' ? 'Private link, plus date of birth and last 4 digits of phone' : s.identity_check === 'code' ? 'Private link, plus a one-time code sent to them' : 'Private link sent to them');
+  const identityText = (s: SignerRow) => (s.method === 'paper' ? 'Signed on paper; the scan is on file' : s.method === 'verbal' ? `Spoke with ${s.verbal?.by_name ?? 'staff'} by phone or in person` : s.in_person_host ? 'Signed in person on a staff device, with a staff member present' : s.kind === 'staff' ? 'Signed in to SupportSync with their own account' : s.identity_check === 'dob_phone' ? 'Private link, plus date of birth and last 4 digits of phone' : s.identity_check === 'code' ? 'Private link, plus a one-time code sent to them' : 'Private link sent to them');
   const names = new Map(signers.map((s) => [s.id, s.name]));
   const pdf = await sealPdf(source, placed, {
     agencyName: agency.name, requestNumber: request.number, title: request.title, documentHash: String(request.source_sha256), createdBy: creator?.name ?? 'Staff', createdAt: formatWhen(request.sent_at ?? request.created_at, tz), completedAt: formatWhen(completedAt, tz), timezone: tz,
     signers: signers.map((s) => ({
-      name: s.name, role: `${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${s.relationship}` : ''}`, status: s.method === 'verbal' ? 'Gave verbal consent' : 'Signed', signedAt: formatWhen(s.signed_at, tz), ip: s.ip, email: s.email,
+      name: s.name, role: `${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${s.relationship}` : ''}`, status: s.method === 'verbal' ? 'Gave verbal consent' : 'Signed', signedAt: s.method === 'paper' ? String(s.verbal?.signed_on) : formatWhen(s.signed_at, tz), ip: s.ip, email: s.email,
       method: `${METHOD_LABEL[(s.method ?? '').replace(/^in_person_/, '')] ?? s.method ?? ''}${s.method?.startsWith('in_person_') ? ' (in person)' : ''}`, identity: identityText(s),
-      note: s.method === 'verbal' ? `Recorded by ${s.verbal?.by_name ?? ''}. Witness: ${s.verbal?.witness ?? ''}.${s.verbal?.recording_reference ? ` Recording reference: ${s.verbal.recording_reference}.` : ''}` : null,
+      note: s.method === 'verbal' ? `Recorded by ${s.verbal?.by_name ?? ''}. Witness: ${s.verbal?.witness ?? ''}.${s.verbal?.recording_reference ? ` Recording reference: ${s.verbal.recording_reference}.` : ''}` : s.method === 'paper' ? `Recorded by ${s.verbal?.by_name ?? ''}. Scan of the signed paper: ${s.verbal?.scan_number ?? ''}.` : null,
     })),
     events: events.map((e) => ({ at: formatWhen(e.at, tz), kind: eventLabel(e.kind), who: e.signerId ? names.get(e.signerId) ?? 'A signer' : String(e.body.by_name ?? 'SupportSync'), hash: e.hash })),
   });
@@ -921,6 +1032,8 @@ export async function signatureSweep(): Promise<{ expired: number; reminded: num
     `select * from o_signature_request where deleted_at is null and status in ('sent','viewed','partly_signed') and coalesce(remind_every_days, 0) > 0 and coalesce(last_reminded_at, sent_at) <= $1::timestamptz - make_interval(days => remind_every_days::int)`, [at]);
   let reminded = 0;
   for (const request of due) {
+    // Several documents sent together are signed one after another, so only the first that is still open is mentioned.
+    if (request.payload && (request.payload as Packet).packet && (await packetOpen(request.agency_id, (request.payload as Packet).packet!))[0]?.id !== request.id) continue;
     const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [request.agency_id]);
     if (agency) reminded += await sendReminders(agency, request, { by_name: 'SupportSync (automatic reminder)' });
   }

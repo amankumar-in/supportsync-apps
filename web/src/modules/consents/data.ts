@@ -1,0 +1,29 @@
+// Shapes of the consent actions (api/src/modules/consents), and the reads the screens share.
+import { useQuery } from '@tanstack/react-query';
+import { act } from '../cards/data';
+
+export type FormLanguage = 'english' | 'spanish';
+export type WordingStatus = 'missing' | 'draft' | 'changed' | 'approved';
+export interface Question { key: string; text: string; answers: string[]; yes: number; consent_type?: string | null }
+export interface Wording { status: WordingStatus; source: string | null; translator_name: string | null; translator_qualification: string | null; publication: string | null; approved_by: string | null; approved_on: string | null }
+interface FormFacts { key: string; state: boolean; name: string; number: string | null; edition: string | null; consent_type: string; valid_months: number | null; active: boolean; version: number | null; verbal_allowed: boolean; wording_source: string | null; questions: Question[]; check_answer: number | null }
+export interface FormRow extends FormFacts { wording: Record<FormLanguage, Wording & { blanks: string[] }> }
+export interface Entry { key: string; label: string; text: string; long?: boolean }
+export interface FormView { form: FormFacts & { entries: Entry[]; wording: Record<FormLanguage, Wording & { texts: Record<string, string> }> }; blanks: Record<FormLanguage, string[]> }
+
+export const useForms = () => useQuery({ queryKey: ['consent-forms'], queryFn: () => act<{ forms: FormRow[]; starters: string[] }>('list_consent_forms', {}) });
+export const useForm1 = (key: string) => useQuery({ queryKey: ['consent-forms', key], queryFn: () => act<FormView>('get_consent_form', { form_key: key }) });
+
+export interface Criteria { managed_care: boolean; bh_services: boolean; ji_prerelease: boolean }
+export interface WaitingConsent { id: string; number: string; title: string; document_id: string; form_key: string; status: string; sent_at: string | null; signer_id: string; signer_name: string; wants_paper: boolean; staff_explain_needed: boolean }
+export interface OptionForm { key: string; name: string; number: string | null; consent_type: string; types: string[]; state: boolean; on_file: boolean; expected: boolean; waiting: WaitingConsent | null; languages: Record<FormLanguage, { problem: string | null; approved: boolean }> }
+export interface OptionSigner { kind: 'member' | 'helper'; name: string; email?: string | null; phone?: string | null; contact_id?: string | null; relationship?: string | null; blocked?: string | null }
+export interface ConsentOptions {
+  member: { id: string; name: string; phone: string | null; email: string | null; language: FormLanguage; other_language: boolean; interpreter_needed: boolean };
+  safety_hold: boolean; agreement: { state: 'given' | 'withdrawn' | 'none'; on: string | null }; forms: OptionForm[]; waiting: WaitingConsent[]; criteria: Criteria | null; signers: OptionSigner[];
+}
+export const useConsentOptions = (memberId: string | undefined, enabled = true) => useQuery({ queryKey: ['consent-options', memberId], enabled: Boolean(memberId) && enabled, queryFn: () => act<ConsentOptions>('get_consent_options', { member_id: memberId! }) });
+export interface SentConsents { requests: Array<{ id: string; number: string; form: string; language: FormLanguage }>; sign_path: string | null; link: string | null; delivered: boolean }
+
+export const LANGUAGE_NAME: Record<FormLanguage, string> = { english: 'English', spanish: 'Spanish' };
+export const STATUS_TAG: Record<WordingStatus, { label: string; color: string }> = { missing: { label: 'No translation', color: 'default' }, draft: { label: 'Not approved', color: 'gold' }, changed: { label: 'Changed since approval', color: 'orange' }, approved: { label: 'Approved', color: 'green' } };

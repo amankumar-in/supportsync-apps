@@ -1,0 +1,150 @@
+// Gives consent forms to a member: which forms, who signs, in which language, and how. One packet, signed one after another.
+// Precedent: DocuSign PowerForms and Epic Welcome e-signature packets. Staff never answer for the person who signs.
+import { CopyOutlined, PrinterOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Checkbox, Drawer, Form, Input, Radio, Skeleton, Tag, Typography } from 'antd';
+import { useState } from 'react';
+import { useNavigate } from 'react-router';
+import { ApiError } from '../../lib/api';
+import { useMeta } from '../../lib/meta';
+import { DateInput, LookupInput } from '../../platform/FieldInput';
+import { act } from '../cards/data';
+import { errorText } from '../clinical/api';
+import { AB133_QUESTIONS, isAscmiType } from '../clinical/consents/data';
+import { printDocument } from '../documents/api';
+import { LANGUAGE_NAME, useConsentOptions, type ConsentOptions, type Criteria, type FormLanguage, type OptionForm, type SentConsents } from './data';
+
+interface Values {
+  forms: string[]; signers: string[]; language: FormLanguage; english_if_missing?: boolean; delivery: 'send' | 'in_person' | 'paper'; criteria?: Partial<Criteria>; message?: string;
+  release?: { categories?: string[]; recipient_name?: string; recipient_organization_id?: string | null; purpose?: string; expires_on?: string | null; expiry_event?: string };
+}
+const signerKey = (s: ConsentOptions['signers'][number]) => (s.kind === 'member' ? 'member' : String(s.contact_id));
+
+/** The two state data-sharing forms are one choice: the three AB 133 answers decide which is given. */
+function choices(forms: OptionForm[]): OptionForm[] {
+  const state = forms.filter((f) => isAscmiType(f.key)); if (state.length < 2) return forms;
+  const first = state[0]!;
+  const joined: OptionForm = { ...first, name: 'Data-sharing consent (ASCMI)', number: state.map((f) => f.number).join(' or '), on_file: state.some((f) => f.on_file), expected: state.some((f) => f.expected), waiting: state.find((f) => f.waiting)?.waiting ?? null };
+  return forms.flatMap((f) => (f === first ? [joined] : isAscmiType(f.key) ? [] : [f]));
+}
+
+function SendForm({ options, preset, onSent, onClose }: { options: ConsentOptions; preset?: string | null; onSent: (sent: SentConsents, delivery: Values['delivery']) => void; onClose: () => void }) {
+  const { picklist } = useMeta();
+  const { modal } = App.useApp();
+  const [form] = Form.useForm<Values>();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const forms = choices(options.forms);
+  const open = forms.filter((f) => !f.waiting);
+  const presetForm = preset ? open.find((f) => f.types.includes(preset) || (isAscmiType(preset) && isAscmiType(f.key))) : null;
+  const usable = (f: OptionForm) => !f.languages.english.problem || !f.languages.spanish.problem;
+  const start: Values = {
+    forms: presetForm ? (usable(presetForm) ? [presetForm.key] : []) : preset === undefined || preset === null ? open.filter((f) => f.expected && !f.on_file && usable(f)).map((f) => f.key) : [],
+    signers: options.signers.some((s) => s.kind === 'member' && !s.blocked) ? ['member'] : [], language: options.member.language, criteria: options.criteria ?? undefined,
+    delivery: options.agreement.state === 'withdrawn' || (!options.member.email && !options.member.phone) ? 'in_person' : 'send',
+  };
+  const picked = Form.useWatch('forms', form) ?? start.forms;
+  const language = Form.useWatch('language', form) ?? start.language;
+  const delivery = Form.useWatch('delivery', form) ?? start.delivery;
+  const chosen = forms.filter((f) => picked.includes(f.key));
+  const missing = chosen.filter((f) => f.languages[language].problem);
+  const canFallBack = language === 'spanish' && missing.length > 0 && missing.every((f) => !f.languages.english.problem);
+  const ascmi = chosen.some((f) => isAscmiType(f.key)); const release = chosen.some((f) => f.consent_type === 'release_of_information');
+  const send = async (v: Values) => {
+    setBusy(true); setProblem(null);
+    try {
+      const sent = await act<SentConsents>('send_consents', {
+        member_id: options.member.id, forms: v.forms, signers: v.signers.map((k) => (k === 'member' ? { kind: 'member' } : { kind: 'helper', contact_id: k })), language: v.language, english_if_missing: Boolean(v.english_if_missing), delivery: v.delivery,
+        criteria: ascmi ? v.criteria : null, message: v.delivery === 'send' ? v.message?.trim() || null : null,
+        release: release ? { categories: v.release?.categories ?? [], recipient_name: v.release?.recipient_name?.trim() || null, recipient_organization_id: v.release?.recipient_organization_id ?? null, purpose: v.release?.purpose?.trim() || null, expires_on: v.release?.expires_on ?? null, expiry_event: v.release?.expiry_event?.trim() || null } : null,
+      });
+      onSent(sent, v.delivery);
+    } catch (e) {
+      setProblem(errorText(e));
+      if (e instanceof ApiError) form.setFields(e.fields.map((f) => ({ name: f.path.split('.') as never, errors: [f.message] })));
+    } finally { setBusy(false); }
+  };
+  const close = () => { if (!form.isFieldsTouched()) { onClose(); return; } modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }); };
+  return (
+    <Drawer open onClose={close} title="Send consents" size={640} rootClassName="ss-form-drawer"
+      footer={<div className="cn-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} disabled={!open.length} onClick={() => form.submit()}>{delivery === 'send' ? 'Send for signature' : delivery === 'in_person' ? 'Start signing' : 'Prepare paper forms'}</Button></div>}>
+      {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+      <Form form={form} layout="vertical" initialValues={start} onFinish={(v) => void send(v)} scrollToFirstError>
+        <Form.Item name="forms" label="Consent forms" rules={[{ required: true, type: 'array', min: 1, message: 'Consent forms is required.' }]}>
+          <Checkbox.Group className="cn-forms">
+            {forms.map((f) => (
+              <Checkbox key={f.key} value={f.key} disabled={Boolean(f.waiting) || !usable(f)}>
+                <span className="cn-form-row"><strong>{f.name}</strong>{f.number && <Typography.Text type="secondary">{f.number}</Typography.Text>}{f.on_file && <Tag color="green" variant="outlined">On file</Tag>}{f.waiting && <Tag color="blue" variant="outlined">Waiting for signature</Tag>}</span>
+                {!usable(f) && <Typography.Text type="secondary" className="cn-sub">{f.languages.english.problem}</Typography.Text>}
+              </Checkbox>
+            ))}
+          </Checkbox.Group>
+        </Form.Item>
+        <Form.Item name="signers" label="Signed by" rules={[{ required: true, type: 'array', min: 1, message: 'Signed by is required.' }]}
+          extra={options.safety_hold ? 'Safety hold: only the member may sign.' : undefined}>
+          <Checkbox.Group className="cn-delivery">
+            {options.signers.map((s) => <Checkbox key={signerKey(s)} value={signerKey(s)} disabled={Boolean(s.blocked)}>{s.name}{s.kind === 'member' ? ' (member)' : s.relationship ? ` (${s.relationship})` : ''}{s.blocked && <Typography.Text type="secondary" className="cn-sub">{s.blocked}</Typography.Text>}</Checkbox>)}
+          </Checkbox.Group>
+        </Form.Item>
+        <Form.Item name="language" label="Language" rules={[{ required: true }]}><Radio.Group options={(['english', 'spanish'] as const).map((l) => ({ value: l, label: LANGUAGE_NAME[l] }))} /></Form.Item>
+        {(options.member.other_language || options.member.interpreter_needed) && <Alert type="warning" showIcon className="ss-gap-bottom" title={options.member.other_language ? 'The member reads another language. Arrange an interpreter before the member signs.' : 'The member needs an interpreter.'} />}
+        {missing.length > 0 && (
+          <Alert type="warning" showIcon className="ss-gap-bottom" title={`Not available in ${LANGUAGE_NAME[language]}`}
+            description={<><ul className="cn-problems">{missing.map((f) => <li key={f.key}>{f.languages[language].problem}</li>)}</ul>{canFallBack && <Form.Item name="english_if_missing" valuePropName="checked" noStyle><Checkbox>Give these in English</Checkbox></Form.Item>}</>} />
+        )}
+        {ascmi && (
+          <div className="cn-block">
+            {AB133_QUESTIONS.map((q) => <Form.Item key={q.key} name={['criteria', q.key]} label={q.label} rules={[{ required: true, message: 'Answer this question.' }]}><Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} /></Form.Item>)}
+          </div>
+        )}
+        {release && (
+          <div className="cn-block">
+            <Form.Item name={['release', 'categories']} label="Information covered" rules={[{ required: true, message: 'Information covered is required.' }]}><Checkbox.Group className="cn-delivery" options={(picklist('disclosure_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+            <div className="cn-two">
+              <Form.Item name={['release', 'recipient_name']} label="Recipient" rules={[{ required: true, whitespace: true, message: 'Recipient is required.' }]}><Input maxLength={250} autoComplete="off" /></Form.Item>
+              <Form.Item name={['release', 'recipient_organization_id']} label="Organization"><LookupInput object="organization" onPick={(name) => { if (name && !form.getFieldValue(['release', 'recipient_name'])) form.setFieldValue(['release', 'recipient_name'], name); }} /></Form.Item>
+            </div>
+            <Form.Item name={['release', 'purpose']} label="Purpose"><Input maxLength={250} /></Form.Item>
+            <div className="cn-two">
+              <Form.Item name={['release', 'expires_on']} label="End date"><DateInput /></Form.Item>
+              <Form.Item name={['release', 'expiry_event']} label="Or end event"><Input maxLength={200} /></Form.Item>
+            </div>
+          </div>
+        )}
+        <Form.Item name="delivery" label="How to sign" rules={[{ required: true }]} extra={options.agreement.state === 'withdrawn' ? 'The member took back their agreement to electronic documents.' : undefined}>
+          <Radio.Group className="cn-delivery" options={[{ value: 'send', label: 'Send a private link by text or email', disabled: options.agreement.state === 'withdrawn' && options.signers.length < 2 }, { value: 'in_person', label: 'In person, on this device' }, { value: 'paper', label: 'On paper' }]} />
+        </Form.Item>
+        {delivery === 'send' && <Form.Item name="message" label="Message" extra="Shown on the signing page. Do not include health information."><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>}
+      </Form>
+    </Drawer>
+  );
+}
+
+function SentView({ sent, delivery, options, onClose }: { sent: SentConsents; delivery: Values['delivery']; options: ConsentOptions | undefined; onClose: () => void }) {
+  const { message } = App.useApp();
+  const link = sent.link ? new URL(sent.link, window.location.origin).href : null;
+  return (
+    <Drawer open onClose={onClose} title={delivery === 'paper' ? 'Paper forms' : 'Consents sent'} size={640} rootClassName="ss-form-drawer" footer={<div className="cn-foot"><Button type="primary" onClick={onClose}>Done</Button></div>}>
+      {delivery === 'send' && (sent.delivered ? <Alert type="success" showIcon title="Signing link sent" className="ss-gap-bottom" /> : <Alert type="warning" showIcon title="The message was not sent. Give the signer this link." className="ss-gap-bottom" />)}
+      {link && !sent.delivered && <div className="cn-link ss-gap-bottom"><code>{link}</code><div><Button icon={<CopyOutlined />} onClick={() => void navigator.clipboard.writeText(link).then(() => message.success('Link copied'))}>Copy link</Button></div></div>}
+      <ul className="clc-checklist">
+        {sent.requests.map((r) => { const waiting = options?.waiting.find((w) => w.id === r.id); return (
+          <li key={r.id} className="cn-waiting"><span><strong>{r.form}</strong><Typography.Text type="secondary" className="cn-sub">{r.number} · {LANGUAGE_NAME[r.language]}</Typography.Text></span>
+            {delivery === 'paper' && waiting && <Button icon={<PrinterOutlined />} onClick={() => void printDocument(waiting.document_id).catch((e) => message.error(errorText(e)))}>Print</Button>}</li>
+        ); })}
+      </ul>
+    </Drawer>
+  );
+}
+
+/** `preset` is the consent type the person came for, for example telehealth from an appointment. */
+export function SendConsents({ memberId, preset, onClose }: { memberId: string; preset?: string | null; onClose: () => void }) {
+  const navigate = useNavigate();
+  const options = useConsentOptions(memberId);
+  const [done, setDone] = useState<{ sent: SentConsents; delivery: Values['delivery'] } | null>(null);
+  const [start, setStart] = useState<ConsentOptions | null>(null);
+  // The form keeps the options it opened with, so a reload in the background never moves it under the reader.
+  if (options.data && !start) setStart(options.data);
+  if (done) return <SentView sent={done.sent} delivery={done.delivery} options={options.data} onClose={onClose} />;
+  if (!start) return <Drawer open onClose={onClose} title="Send consents" size={640} rootClassName="ss-form-drawer">{options.error ? <Alert type="error" showIcon title={errorText(options.error)} /> : <Skeleton active />}</Drawer>;
+  return <SendForm options={start} preset={preset} onClose={onClose} onSent={(sent, delivery) => { if (delivery === 'in_person' && sent.sign_path) { onClose(); void navigate(sent.sign_path); } else setDone({ sent, delivery }); }} />;
+}
