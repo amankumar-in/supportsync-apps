@@ -7,6 +7,7 @@ import { dayIn } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import type { AgencyRow } from '../lib/context.js';
 import { HttpError } from '../lib/errors.js';
+import { bulkFile, bulkStatus, cancelBulk, startBulk } from '../modules/export/bulk-fhir.js';
 import * as fhir from '../modules/health-exchange/fhir-api.js';
 import { acknowledge, looksLikeHl7, readHl7 } from '../modules/health-exchange/hl7.js';
 import { decode, receiveRecord, zonedFor } from '../modules/health-exchange/receive.js';
@@ -57,6 +58,12 @@ export async function fhirRoutes(app: FastifyInstance) {
       if (hl7) return reply.type('application/hl7-v2').send(messages.map((m) => acknowledge(m, now(), null)).join('')); return reply.code(201).type(FHIR_JSON).send(JSON.stringify(fhir.outcome('informational', done.repeated ? `Already received as ${done.records[0]!.number}.` : `Received as ${done.records.map((r) => r.number).join(', ')}.`, 'information')));
     } catch (error) { if (!hl7) throw error; const known = error instanceof HttpError; if (!known) request.log.error(error); return reply.type('application/hl7-v2').send(acknowledge(messages[0] ?? null, now(), known ? error.message : 'The message could not be saved. Send it again.')); }
   });
+
+  // ----- Bulk export -----
+  for (const [path, group] of [['$export', false], ['Patient/$export', false], ['Group/:id/$export', true]] as const) app.get(`${slug}/${path}`, async (request, reply) => { const c = await caller(request); const id = await startBulk(c, request.query as Record<string, unknown>, group ? (request.params as { id: string }).id : null, `${c.base}${request.url.replace(/^\/fhir\/[^/]+/, '')}`, String(request.headers.prefer ?? '')); return reply.code(202).header('content-location', `${c.base}/bulk/${id}`).type(FHIR_JSON).send(JSON.stringify(fhir.outcome('informational', 'The export was started.', 'information'))); });
+  app.get(`${slug}/bulk/:id`, async (request, reply) => { const c = await caller(request); const r = await bulkStatus(c, (request.params as { id: string }).id); if (!r.done) return reply.code(202).header('x-progress', r.progress.replace(/[^\x20-\x7e]/g, '')).header('retry-after', '20').send(); return reply.header('expires', r.expires).header('cache-control', 'no-store').type('application/json').send(JSON.stringify(r.manifest)); });
+  app.get(`${slug}/bulk/:id/:name`, async (request, reply) => { const c = await caller(request); const p = request.params as { id: string; name: string }; return reply.type('application/fhir+ndjson').header('cache-control', 'no-store').send(await bulkFile(c, p.id, p.name)); });
+  app.delete(`${slug}/bulk/:id`, async (request, reply) => { await cancelBulk(await caller(request), (request.params as { id: string }).id); return reply.code(202).send(); });
 
   // ----- Reading -----
   app.get(`${slug}/Patient/:id/$everything`, async (request, reply) => { const c = await caller(request); return send(request, reply, c, await fhir.everything(c, (request.params as { id: string }).id), 'everything', 'Patient'); });

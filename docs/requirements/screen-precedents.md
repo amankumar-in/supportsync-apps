@@ -115,6 +115,8 @@ The research already specifies the most important screens, and the live app does
 | Member: History | New | Epic History activity | Surgeries and procedures, family, social | `web/src/modules/clinical/chart/HistoryTab.tsx` |
 | Member: Face sheet; Print activity | New | Hospital face sheet | One page for paper; activity by kind and date, print or CSV | `web/src/modules/members/FaceSheetPage.tsx` |
 | Clinical: Immunization registry | New | athenaOne and Office Practicum registry queues | Missing information, ready, rejected, accepted with warnings, accepted; the message and the registry’s answer | `web/src/modules/immunizations/` |
+| Admin: Data export | New | Salesforce Data Export | Ask, a second person approves, files for seven days | `web/src/modules/export/DataExportPage.tsx` |
+| Billing setup: Charge templates | New | Superbill templates in Kareo and AdvancedMD | Services entered together; favorite codes first in Add charge | `web/src/modules/billing/chargeTemplates.tsx` |
 | Reports: Quality measures | New | athenaOne Quality Management; Azara DRVS | Rate, target, last year and gaps per measure; members behind each; record what closes a gap | `web/src/modules/quality/` |
 | Members: Groups | New | Salesforce list views and campaign members | Picked or by rules; tasks, letters, message, export for the whole group | `web/src/modules/members/GroupsPage.tsx` |
 | Members: Emergency access | New | Epic Break-the-Glass | Find the exact person, reason, record opens under a banner for 24 hours, supervisor review under Compliance | `web/src/modules/security/EmergencyAccess.tsx` |

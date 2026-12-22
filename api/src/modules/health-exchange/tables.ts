@@ -12,6 +12,7 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), agency_id uuid not null, name text not null, kind text not null, client_id text not null unique, secret_hash text, keys jsonb, redirect_uris jsonb not null default '[]', scopes text not null, launch_url text,
      organization_id uuid, purpose text, contact text, may_send boolean not null default false, status text not null default 'active', created_by text not null, created_at timestamptz not null, disabled_at timestamptz, last_used_at timestamptz)`,
   `create index if not exists fhir_app_agency on fhir_app (agency_id, status)`,
+  `alter table fhir_app add column if not exists may_bulk boolean not null default false`,
   // One sign-in in progress: what the app asked for, then the code it exchanges once.
   `create table if not exists fhir_grant (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null, app_id uuid not null, redirect_uri text not null, state text, challenge text not null, asked text not null, launch_member_id uuid, launch_user_id text, created_at timestamptz not null, expires_at timestamptz not null,

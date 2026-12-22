@@ -35,15 +35,16 @@ class Params {
 
 // ---------- Folders ----------
 
-export interface FolderRow { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; allowed_roles: string[] | null; position: number | null }
+export interface FolderRow { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; allowed_roles: string[] | null; allowed_users: string[] | null; position: number | null }
 
 export async function allFolders(agencyId: string): Promise<FolderRow[]> {
-  return query<FolderRow>(`select id, name, parent_id, description, color, allowed_roles, position from o_document_folder where agency_id = $1 and deleted_at is null order by position nulls last, lower(name)`, [agencyId]);
+  return query<FolderRow>(`select id, name, parent_id, description, color, allowed_roles, allowed_users, position from o_document_folder where agency_id = $1 and deleted_at is null order by position nulls last, lower(name)`, [agencyId]);
 }
 
-const roleBlocked = (ctx: Ctx, folder: FolderRow) => Array.isArray(folder.allowed_roles) && folder.allowed_roles.length > 0 && !folder.allowed_roles.includes(ctx.role.id) && !ctx.can('setup.customize');
+/** Limited to the roles and the people named on the folder. An administrator opens every folder. */
+const roleBlocked = (ctx: Ctx, folder: FolderRow) => { const roles = folder.allowed_roles ?? []; const users = folder.allowed_users ?? []; return roles.length + users.length > 0 && !roles.includes(ctx.role.id) && !users.includes(ctx.user.id) && !ctx.can('setup.customize'); };
 
-/** Folders this person's role may not open, including everything inside them. */
+/** Folders this person may not open, including everything inside them. */
 export function blockedFolderIds(ctx: Ctx, folders: FolderRow[]): Set<string> {
   const blocked = new Set(folders.filter((f) => roleBlocked(ctx, f)).map((f) => f.id));
   let grew = true;

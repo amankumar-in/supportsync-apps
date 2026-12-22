@@ -56,10 +56,10 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Folder name', { required: true, searchable: true, maxLength: 120 }), ref('parent_id', 'Parent folder', 'document_folder'), area('description', 'Description'),
-    text('color', 'Color'), json('allowed_roles', 'Allowed roles', { }),
+    text('color', 'Color'), json('allowed_roles', 'Allowed roles', { }), json('allowed_users', 'Allowed users', { listOf: 'user' }),
     num('position', 'Order'),
   ],
-  sections: [{ key: 'main', label: 'Folder', columns: 2, fields: ['name', 'parent_id', 'description', 'color', 'allowed_roles'] }],
+  sections: [{ key: 'main', label: 'Folder', columns: 2, fields: ['name', 'parent_id', 'description', 'color', 'allowed_roles', 'allowed_users'] }],
   listColumns: ['name', 'parent_id', 'description', 'updated_at'],
   hooks: {
     async beforeSave(ctx, next, existing) {

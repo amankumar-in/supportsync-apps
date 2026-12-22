@@ -84,7 +84,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const folders = useMemo<FolderItem[]>(() => {
     if (scope.record || scope.view !== 'folder' || searching) return [];
     return (overview.data?.folders ?? []).filter((f) => (f.parent_id ?? null) === (scope.folderId ?? null)).sort((a, b) => a.name.localeCompare(b.name))
-      .map((f) => ({ rowType: 'folder' as const, id: f.id, name: f.name, color: f.color, count: f.count, parent_id: f.parent_id, restricted: Boolean(f.allowed_roles?.length) }));
+      .map((f) => ({ rowType: 'folder' as const, id: f.id, name: f.name, color: f.color, count: f.count, parent_id: f.parent_id, restricted: Boolean(f.allowed_roles?.length || f.allowed_users?.length) }));
   }, [overview.data, scope.record, scope.view, scope.folderId, searching]);
   const rows: BrowserRow[] = useMemo(() => [...(page === 1 ? folders : []), ...docs.map((d) => ({ ...d, rowType: 'file' as const }))], [folders, docs, page]);
   const picked = docs.filter((d) => selected.includes(d.id));
@@ -158,7 +158,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const name = (row: BrowserRow) => (row.rowType === 'folder' ? (
     <button type="button" className="dx-name" onClick={() => openRow(row)}>
       <FolderIcon color={row.color} /><span className="dx-name-text">{row.name}</span>
-      {row.restricted && <Tooltip title="Restricted to some roles"><LockOutlined className="dx-mark" /></Tooltip>}
+      {row.restricted && <Tooltip title="Restricted to some roles or users"><LockOutlined className="dx-mark" /></Tooltip>}
     </button>
   ) : (
     <div className="dx-name-cell">

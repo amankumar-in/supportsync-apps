@@ -1,4 +1,7 @@
 // Charges: tags, check findings with their fixes, the charge drawer, correcting a charge and entering one by hand.
+import { DataTable } from '../../platform/DataTable';
+import { act } from '../cards/data';
+import { FavoriteStar, lineWords, TemplatePicker, useFavorites, type ChargeTemplate } from './chargeTemplates';
 import { EditOutlined, ExportOutlined, FileAddOutlined, ReloadOutlined, StopOutlined, UndoOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Col, Descriptions, Divider, Drawer, Form, Input, InputNumber, Modal, Row, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
@@ -344,13 +347,15 @@ export function NewChargeDrawer({ open, onClose, memberId, visit, onCreated }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [duplicates, setDuplicates] = useState<Charge[]>([]);
+  const [template, setTemplate] = useState<ChargeTemplate | null>(null); const favorites = useFavorites(open); const many = template && template.lines.length > 1 ? template : null;
+  const pickTemplate = (t: ChargeTemplate | null) => { setTemplate(t); const l = t?.lines[0]; if (t?.program_id) form.setFieldsValue({ program_id: t.program_id }); if (t && l && t.lines.length === 1) form.setFieldsValue({ service_code: l.service_code, modifiers: l.modifiers, units: l.units, ...(l.place_of_service ? { place_of_service: l.place_of_service } : {}), telehealth: l.telehealth }); };
   const [codeSearch, setCodeSearch] = useState('');
   const [codes, setCodes] = useState<CodeRow[]>([]);
   const memberValue = Form.useWatch('member_id', form);
   const dateValue = Form.useWatch('service_date', form);
   const codeValue = Form.useWatch('service_code', form);
 
-  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ member_id: memberId ?? undefined, service_date: agencyToday(), modifiers: [], diagnoses: [], ...visit?.values } as Partial<NewValues>); setError(null); setDuplicates([]); }   // eslint-disable-next-line react-hooks/exhaustive-deps -- filled in once, when it opens
+  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ member_id: memberId ?? undefined, service_date: agencyToday(), modifiers: [], diagnoses: [], ...visit?.values } as Partial<NewValues>); setError(null); setDuplicates([]); setTemplate(null); }   // eslint-disable-next-line react-hooks/exhaustive-deps -- filled in once, when it opens
   }, [open, memberId, form]);
 
   // Code library search by code or description.
@@ -375,20 +380,27 @@ export function NewChargeDrawer({ open, onClose, memberId, visit, onCreated }: {
 
   const codeOptions = useMemo(() => {
     const seen = new Set<string>();
-    return codes.map((c) => {
+    const starred = (favorites.data?.codes ?? []).filter((f) => f.kind === 'service'); const isOn = (code: string, mods: string) => starred.some((f) => f.code === code && f.modifiers === mods); const q = codeSearch.trim().toLowerCase();
+    const first = starred.filter((f) => !q || `${f.code} ${f.modifiers} ${f.label ?? ''}`.toLowerCase().includes(q)).filter((f, i, all) => all.findIndex((x) => x.code === f.code && x.modifiers === f.modifiers) === i).map((f) => { const value = `${f.code}|${f.modifiers}`; seen.add(value); return { value, label: <span className="bl-code-option"><span><span className="bl-code">{[f.code, f.modifiers].filter(Boolean).join(' ')}</span> <span className="bl-hint">{f.label}</span></span><FavoriteStar kind="service" code={f.code} modifiers={f.modifiers} on /></span>, search: f.code }; });
+    return [...first, ...codes.map((c) => {
       const code = String(c.code ?? c.service_code ?? '');
       const mods = String(c.modifiers ?? [c.modifier_1, c.modifier_2].filter(Boolean).join(' ')).trim();
       const value = `${code}|${mods}`;
       if (!code || seen.has(value)) return null;
       seen.add(value);
-      return { value, label: <span><span className="bl-code">{[code, mods].filter(Boolean).join(' ')}</span> <span className="bl-hint">{c.description ?? ''}</span></span>, search: `${code} ${mods} ${c.description ?? ''}` };
-    }).filter(Boolean) as Array<{ value: string; label: React.ReactNode; search: string }>;
-  }, [codes]);
+      return { value, label: <span className="bl-code-option"><span><span className="bl-code">{[code, mods].filter(Boolean).join(' ')}</span> <span className="bl-hint">{c.description ?? ''}</span></span><FavoriteStar kind="service" code={code} modifiers={mods} label={String(c.name ?? c.description ?? '')} on={isOn(code, mods)} /></span>, search: `${code} ${mods} ${c.description ?? ''}` };
+    }).filter(Boolean) as Array<{ value: string; label: React.ReactNode; search: string }>];
+  }, [codes, favorites.data, codeSearch]);
 
+  const dxFavorites = (favorites.data?.codes ?? []).filter((f) => f.kind === 'diagnosis').map((f) => ({ value: f.code, label: [f.code, f.label].filter(Boolean).join(' ') }));
   const submit = async () => {
     const values = await form.validateFields();
     setBusy(true); setError(null);
     try {
+      if (many) {
+        const r = await act<{ charges: Array<{ number: string; status: string }> }>('add_template_charges', { template_id: many.id, member_id: values.member_id, service_date: values.service_date, diagnoses: values.diagnoses ?? [], rendering_user_id: values.rendering_user_id ?? null, minutes: values.minutes ?? null, payer_id: values.payer_id ?? null, program_id: values.program_id ?? null, episode_id: values.episode_id ?? null, place_of_service: values.place_of_service ?? null });
+        const held = r.charges.filter((c) => c.status === 'held').length; message.success(`${r.charges.length} charges saved${held ? `, ${held} on hold` : ''}`); refresh(); if (values.another) setTemplate(null); else onClose(); return;
+      }
       const body = {
         member_id: values.member_id, service_date: values.service_date, service_code: values.service_code?.toUpperCase() || null, revenue_code: values.revenue_code || null, modifiers: (values.modifiers ?? []).map((m) => m.toUpperCase()).filter(Boolean).slice(0, 4),
         ...(values.units !== null && values.units !== undefined ? { units: values.units } : {}), minutes: values.minutes ?? null, payer_id: values.payer_id ?? null, program_id: values.program_id ?? null, episode_id: values.episode_id ?? null,
@@ -408,7 +420,7 @@ export function NewChargeDrawer({ open, onClose, memberId, visit, onCreated }: {
   return (
     <Drawer
       open={open} onClose={onClose} size={phone ? "default" : 720} rootClassName="bl-phone-drawer" title="Add charge" destroyOnHidden
-      footer={<div className="bl-row-spread"><Form form={form} component={false}><Form.Item name="another" valuePropName="checked" noStyle><Checkbox>Add another</Checkbox></Form.Item></Form><Space><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void submit()}>Save charge</Button></Space></div>}
+      footer={<div className="bl-row-spread"><Form form={form} component={false}><Form.Item name="another" valuePropName="checked" noStyle><Checkbox>Add another</Checkbox></Form.Item></Form><Space><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void submit()}>{many ? 'Save charges' : 'Save charge'}</Button></Space></div>}
     >
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
       {duplicates.length > 0 && (
@@ -420,22 +432,24 @@ export function NewChargeDrawer({ open, onClose, memberId, visit, onCreated }: {
           <Col xs={24} sm={16}><Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" placeholder="Member name or ID" /></Form.Item></Col>
           <Col xs={24} sm={8}><Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput /></Form.Item></Col>
         </Row>
-        <Form.Item label="Procedure code and modifiers">
+        <TemplatePicker value={template?.id ?? null} onPick={pickTemplate} />
+        {many && <DataTable size="small" className="ss-gap-bottom" rowKey={(l) => lineWords(l)} dataSource={many.lines} opens={null} pagination={false} columns={[{ title: 'Code', render: (_, l) => <span className="bl-code">{lineWords(l)}</span> }, { title: 'Units', render: (_, l) => l.units ?? 'From minutes' }, { title: 'Place of service', dataIndex: 'place_of_service' }]} />}
+        {!many && <Form.Item label="Procedure code and modifiers">
           <Select
             showSearch={{ filterOption: false, onSearch: setCodeSearch }} placeholder="Code or description" aria-label="Procedure code" options={codeOptions} notFoundContent="No matching codes. Add codes in Billing setup, under Service codes."
             onChange={(value: string) => { const [code, mods] = value.split('|'); form.setFieldsValue({ service_code: code, modifiers: (mods ?? '').split(/\s+/).filter(Boolean) }); }}
           />
-        </Form.Item>
+        </Form.Item>}
         <Row gutter={12}>
-          <Col xs={12} sm={6}><Form.Item name="service_code" label="Code" dependencies={['revenue_code']} rules={[codeRule(() => form.getFieldValue('revenue_code'))]}><Input maxLength={5} className="bl-mono" /></Form.Item></Col>
-          <Col xs={12} sm={10}><Form.Item name="modifiers" label="Modifiers" rules={[{ validator: async (_, v: string[] = []) => { if (v.length > 4) throw new Error('Enter up to 4 modifiers.'); if (v.some((m) => !MOD.test(m))) throw new Error('Enter 2 letters or numbers per modifier.'); } }]}><Select mode="tags" tokenSeparators={[' ', ',']} open={false} className="bl-mono" placeholder="U1 GQ" /></Form.Item></Col>
-          <Col xs={12} sm={4}><Form.Item name="units" label="Units"><InputNumber min={0} max={999} className="ss-full" /></Form.Item></Col>
-          <Col xs={12} sm={4}><Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={1440} className="ss-full" /></Form.Item></Col>
+          {!many && <Col xs={12} sm={6}><Form.Item name="service_code" label="Code" dependencies={['revenue_code']} rules={[codeRule(() => form.getFieldValue('revenue_code'))]}><Input maxLength={5} className="bl-mono" /></Form.Item></Col>}
+          {!many && <Col xs={12} sm={10}><Form.Item name="modifiers" label="Modifiers" rules={[{ validator: async (_, v: string[] = []) => { if (v.length > 4) throw new Error('Enter up to 4 modifiers.'); if (v.some((m) => !MOD.test(m))) throw new Error('Enter 2 letters or numbers per modifier.'); } }]}><Select mode="tags" tokenSeparators={[' ', ',']} open={false} className="bl-mono" placeholder="U1 GQ" /></Form.Item></Col>}
+          {!many && <Col xs={12} sm={4}><Form.Item name="units" label="Units"><InputNumber min={0} max={999} className="ss-full" /></Form.Item></Col>}
+          <Col xs={12} sm={many ? 8 : 4}><Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={1440} className="ss-full" /></Form.Item></Col>
         </Row>
         <Row gutter={12}>
           <Col xs={12} sm={6}><Form.Item name="start_time" label="Start time"><TimeInput /></Form.Item></Col>
           <Col xs={12} sm={6}><Form.Item name="end_time" label="End time"><TimeInput /></Form.Item></Col>
-          <Col xs={24} sm={12}><Form.Item name="diagnoses" label="Diagnoses" rules={[{ validator: async (_, v: string[] = []) => { if (v.length > 4) throw new Error('Enter up to 4 diagnoses.'); if (v.some((d) => !DX.test(d))) throw new Error('Enter valid ICD-10-CM codes.'); } }]}><Select mode="tags" tokenSeparators={[' ', ',']} open={false} className="bl-mono" placeholder="Z59.01 Z60.2" /></Form.Item></Col>
+          <Col xs={24} sm={12}><Form.Item name="diagnoses" label="Diagnoses" rules={[{ validator: async (_, v: string[] = []) => { if (v.length > 4) throw new Error('Enter up to 4 diagnoses.'); if (v.some((d) => !DX.test(d))) throw new Error('Enter valid ICD-10-CM codes.'); } }]}><Select mode="tags" tokenSeparators={[' ', ',']} {...(dxFavorites.length ? {} : { open: false })} className="bl-mono" placeholder="Z59.01 Z60.2" options={dxFavorites} /></Form.Item></Col>
         </Row>
         <Divider titlePlacement="start" plain>Provider and payer</Divider>
         <Row gutter={12}>
@@ -444,8 +458,8 @@ export function NewChargeDrawer({ open, onClose, memberId, visit, onCreated }: {
           <Col xs={24} sm={12}><Form.Item name="payer_id" label="Payer"><LookupInput object="payer" /></Form.Item></Col>
           <Col xs={24} sm={12}><Form.Item name="program_id" label="Program"><LookupInput object="program" /></Form.Item></Col>
           <Col xs={24} sm={12}><Form.Item name="episode_id" label="Episode"><LookupInput object="episode" filters={memberValue ? [{ field: 'member_id', op: 'eq', value: memberValue }] : undefined} placeholder="Search episodes" /></Form.Item></Col>
-          <Col xs={12} sm={12}><Form.Item name="revenue_code" label="Revenue code" rules={[revenueRule]}><Input maxLength={4} className="bl-mono" /></Form.Item></Col>
-          <Col xs={12} sm={12}><Form.Item name="charge" label="Charge amount"><InputNumber min={0} step={0.01} prefix="$" className="ss-full" /></Form.Item></Col>
+          {!many && <Col xs={12} sm={12}><Form.Item name="revenue_code" label="Revenue code" rules={[revenueRule]}><Input maxLength={4} className="bl-mono" /></Form.Item></Col>}
+          {!many && <Col xs={12} sm={12}><Form.Item name="charge" label="Charge amount"><InputNumber min={0} step={0.01} prefix="$" className="ss-full" /></Form.Item></Col>}
         </Row>
         <Space wrap>
           <Form.Item name="telehealth" valuePropName="checked" noStyle><Checkbox>Telehealth</Checkbox></Form.Item>

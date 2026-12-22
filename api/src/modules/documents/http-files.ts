@@ -1,5 +1,7 @@
 // Routes for files: browsing, upload, preview and download, versions, links to records, folders,
 // trash, bulk actions, the required-document checklist, storage use and settings.
+import { exportFile, startExportJobs } from '../export/agency-export.js';
+import { env } from '../../env.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -321,16 +323,20 @@ export async function fileRoutes(app: FastifyInstance) {
     return { ...list, checklist };
   });
 
+  // ----- The agency's data export -----
+  if (!env.DISABLE_JOBS && env.NODE_ENV !== 'test') app.addHook('onReady', async () => { startExportJobs(app.log); });
+  app.get<{ Params: { id: string; name: string } }>('/api/data-exports/:id/files/:name', async (request, reply) => { const { file, data } = await exportFile(await requireMember(request), z.string().uuid().parse(request.params.id), request.params.name); return reply.type(file.mime).header('content-disposition', `attachment; filename="${file.name}"`).header('cache-control', 'no-store').send(data); });
+
   // ----- Folders -----
   const folderSchema = z.object({
     name: z.string().trim().min(1, 'Give the folder a name.').max(120), parent_id: z.string().uuid().nullable().optional(), description: z.string().max(500).nullable().optional(),
-    color: z.string().max(20).nullable().optional(), allowed_roles: z.array(z.string().uuid()).max(50).optional(),
+    color: z.string().max(20).nullable().optional(), allowed_roles: z.array(z.string().uuid()).max(50).optional(), allowed_users: z.array(z.string().max(80)).max(200).optional(),
   });
   app.post('/api/documents/folders', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_folder.create');
     const body = folderSchema.parse(request.body);
-    if (body.allowed_roles?.length) assertCan(ctx, 'setup.customize');
+    if (body.allowed_roles?.length || body.allowed_users?.length) assertCan(ctx, 'setup.customize');
     reply.code(201);
     return createRecord(ctx, 'document_folder', body);
   });
@@ -338,7 +344,7 @@ export async function fileRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_folder.edit');
     const body = folderSchema.partial().parse(request.body);
-    if (body.allowed_roles !== undefined) assertCan(ctx, 'setup.customize');
+    if (body.allowed_roles !== undefined || body.allowed_users !== undefined) assertCan(ctx, 'setup.customize');
     if (blockedFolderIds(ctx, await allFolders(ctx.agency.id)).has(request.params.id)) throw forbidden('Your role cannot open this folder.');
     return updateRecord(ctx, 'document_folder', request.params.id, body);
   });

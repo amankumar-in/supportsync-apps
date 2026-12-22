@@ -59,12 +59,12 @@ function AppForm({ app: a, resources, onClose, onSaved }: { app: ConnectedApp | 
   const close = () => { if (form.isFieldsTouched()) modal.confirm({ title: 'Discard changes?', okText: 'Discard', onOk: onClose }); else onClose(); };
   const save = async (v: Record<string, unknown>) => {
     let keys: unknown; if (v.proof === 'keys' && v.keys) { try { keys = JSON.parse(String(v.keys)); } catch { setProblem('Public keys must be a JWK Set in JSON.'); return; } }
-    setBusy(true); setProblem(null); const json = { name: v.name, kind, redirect_uris: String(v.redirects ?? '').split(/\s+/).filter(Boolean), launch_url: kind === 'staff' ? v.launch_url || null : null, resources: v.resources, organization_id: kind === 'system' ? v.organization_id ?? null : null, purpose: kind === 'system' ? v.purpose ?? null : null, contact: v.contact || null, may_send: v.may_send ?? false, confidential: v.proof === 'secret', ...(keys ? { keys } : {}) };
+    setBusy(true); setProblem(null); const json = { name: v.name, kind, redirect_uris: String(v.redirects ?? '').split(/\s+/).filter(Boolean), launch_url: kind === 'staff' ? v.launch_url || null : null, resources: v.resources, organization_id: kind === 'system' ? v.organization_id ?? null : null, purpose: kind === 'system' ? v.purpose ?? null : null, contact: v.contact || null, may_send: v.may_send ?? false, may_bulk: v.may_bulk ?? false, confidential: v.proof === 'secret', ...(keys ? { keys } : {}) };
     try { const done = await api<{ app: ConnectedApp; secret?: string | null }>(a ? `/api/health-exchange/apps/${a.id}` : '/api/health-exchange/apps', { method: a ? 'PUT' : 'POST', json }); onSaved(done.app, done.secret ?? null); } catch (e) { setProblem(text(e)); } finally { setBusy(false); }
   };
   return (
     <Drawer open title={a ? `Edit ${a.name}` : 'Add app'} size="large" rootClassName="ss-form-drawer" onClose={close} destroyOnHidden footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>{a ? 'Save' : 'Add app'}</Button></Space>}>
-      <Form form={form} layout="vertical" requiredMark="optional" className="ss-gap-top" onFinish={(v) => void save(v as Record<string, unknown>)} initialValues={a ? { ...a, redirects: a.redirect_uris.join('\n'), proof: a.keys ? 'keys' : a.has_secret ? 'secret' : 'none' } : { kind: 'member', resources, proof: 'none', may_send: false }}>
+      <Form form={form} layout="vertical" requiredMark="optional" className="ss-gap-top" onFinish={(v) => void save(v as Record<string, unknown>)} initialValues={a ? { ...a, redirects: a.redirect_uris.join('\n'), proof: a.keys ? 'keys' : a.has_secret ? 'secret' : 'none' } : { kind: 'member', resources, proof: 'none', may_send: false, may_bulk: false }}>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Form.Item name="kind" label="Type" required><Radio.Group disabled={Boolean(a)} onChange={(e) => form.setFieldValue('proof', e.target.value === 'system' ? 'keys' : 'none')} options={Object.entries(APP_KINDS).map(([value, label]) => ({ value, label }))} /></Form.Item>
         <div className="cp-two"><Form.Item name="name" label="App name" rules={[{ required: true, whitespace: true, message: 'App name is required.' }]}><Input maxLength={120} /></Form.Item><Form.Item name="contact" label="Technical contact"><Input maxLength={200} /></Form.Item></div>
@@ -75,6 +75,7 @@ function AppForm({ app: a, resources, onClose, onSaved }: { app: ConnectedApp | 
         {proof === 'keys' && <Form.Item name="keys" label="Public keys (JWK Set)" rules={[{ required: !a, message: 'Public keys (JWK Set) is required.' }]} extra={a ? 'Leave empty to keep the current keys' : undefined}><Input.TextArea rows={5} spellCheck={false} /></Form.Item>}
         <Form.Item name="resources" label="Can read" rules={[{ required: true, type: 'array', min: 1, message: 'Can read is required.' }]}><Checkbox.Group className="hx-kinds" options={resources.map((r) => ({ value: r, label: RESOURCE_WORDS[r] ?? r }))} /></Form.Item>
         {kind === 'system' && <Form.Item name="may_send" valuePropName="checked"><Checkbox>Can send records to the agency</Checkbox></Form.Item>}
+        {kind === 'system' && <Form.Item name="may_bulk" valuePropName="checked"><Checkbox>Can export all members at once</Checkbox></Form.Item>}
       </Form>
     </Drawer>
   );

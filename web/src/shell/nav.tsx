@@ -102,7 +102,7 @@ const ADMIN: AdminGroupDef[] = [
     { label: 'Time card settings', path: '/admin/time-cards', permission: 'time.manage', keywords: 'time clock pay period overtime rule meal period payroll codes mileage rate waiver exempt' },
   ] },
   { key: 'security', label: 'Security and compliance', icon: <Icons.SafetyOutlined />, description: 'Security, audit log, disclosure log', pages: [
-    { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Compliance settings', path: '/admin/compliance', permission: 'compliance.manage', keywords: 'privacy officer grievance deadlines records request fees breach' }, { label: 'Audit log', path: '/setup/audit', keywords: 'audit trail logs history HIPAA access log' }, { label: 'Disclosure log', object: 'disclosure', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures' },
+    { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Compliance settings', path: '/admin/compliance', permission: 'compliance.manage', keywords: 'privacy officer grievance deadlines records request fees breach' }, { label: 'Data export', path: '/admin/data-export', keywords: 'backup export all records download CSV FHIR bulk leave' }, { label: 'Audit log', path: '/setup/audit', keywords: 'audit trail logs history HIPAA access log' }, { label: 'Disclosure log', object: 'disclosure', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures' },
   ] },
 ];
 

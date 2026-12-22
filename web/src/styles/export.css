@@ -1,0 +1,6 @@
+/* Data export. Tokens only. */
+.de-parts { display: grid; gap: 8px; }
+.de-facts { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 6px 12px; margin: 0 0 16px; }
+.de-facts dt { color: var(--ant-color-text-secondary); }
+.de-facts dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 767px) { .de-facts { grid-template-columns: 1fr; } }

@@ -8,7 +8,7 @@ export interface DocumentRow {
   version: number; pages: number | null; locked: boolean | null; lock_reason: string | null; source: string | null; signature_status: string | null; superseded_by_id: string | null; owner_id: string | null;
   created_at: string; created_by: string | null; updated_at: string; deleted_at: string | null; snippet?: string | null; link_count?: number; custom?: Record<string, unknown>;
 }
-export interface Folder { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; allowed_roles: string[] | null; count: number }
+export interface Folder { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; allowed_roles: string[] | null; allowed_users?: string[] | null; count: number }
 export interface DocumentSettings { verbal_consent_allowed: boolean; verbal_consent_reference: string; signing_expiry_days: number; reminder_days: number; expiry_notice_days: number[]; storage_limit_gb: number }
 export interface Overview {
   folders: Folder[]; roles: Array<{ id: string; name: string }>; tags: Array<{ tag: string; count: number }>;

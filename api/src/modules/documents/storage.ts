@@ -175,6 +175,12 @@ export async function keepBuffer(agencyId: string, data: Buffer | Uint8Array, mi
   return { sha256, size: buffer.length };
 }
 
+/** Removes something the server made for a while (an export), unless a document has the same contents. */
+export async function dropBuffer(agencyId: string, sha256: string): Promise<void> {
+  const used = await query(`select 1 from o_document where agency_id = $1 and sha256 = $2 union all select 1 from doc_version where agency_id = $1 and sha256 = $2 limit 1`, [agencyId, sha256]); if (used.length) return;
+  await unlink(blobPath(agencyId, sha256)).catch(() => undefined); await query(`delete from doc_blob where agency_id = $1 and sha256 = $2 and scan_status = 'made_by_system'`, [agencyId, sha256]);
+}
+
 export const blobStream = (agencyId: string, sha256: string) => createReadStream(blobPath(agencyId, sha256));
 
 /** Reads a stored file and refuses it when the bytes no longer match the hash they were stored under. */
