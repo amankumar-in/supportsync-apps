@@ -2,7 +2,7 @@
 // Hidden while member billing is off. Follows the patient-payments screens of practice billing products:
 // a balances worklist, a receipts register and a till reconciliation.
 import { PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Descriptions, Drawer, Form, Input, InputNumber, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Descriptions, Drawer, Form, Input, InputNumber, Modal, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, formatMoney } from '../../lib/format';
@@ -11,9 +11,10 @@ import { DateInput } from '../../platform/FieldInput';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { BUCKETS, BUCKET_LABEL, CLASS_LABEL, type Account, type Accounts, type Receipt, type Receipts, type Till } from './memberData';
 import { PaymentModal, ReceiptDrawer } from './MemberPayment';
+import { printUrl, StatementsTab } from './MemberStatements';
 import { BillingPage, errorText, Loaded, Money, NoAccess, NothingHere, paths, PickTag, ReasonModal, type ReasonRequest } from './shared';
 
-type TabKey = 'accounts' | 'receipts' | 'till';
+type TabKey = 'accounts' | 'statements' | 'receipts' | 'till';
 
 export function MemberAccountsPage() {
   const { can } = useMeta();
@@ -22,7 +23,7 @@ export function MemberAccountsPage() {
   const allowed = can('billing.post') || can('service_line.view');
   const query = useBilling<Accounts>(['member-accounts'], '/member-accounts', { enabled: allowed });
   if (!allowed) return <BillingPage title="Member accounts"><NoAccess what="see member accounts" /></BillingPage>;
-  const tab = (['accounts', 'receipts', 'till'] as TabKey[]).includes(params.get('tab') as TabKey) ? (params.get('tab') as TabKey) : 'accounts';
+  const tab = (['accounts', 'statements', 'receipts', 'till'] as TabKey[]).includes(params.get('tab') as TabKey) ? (params.get('tab') as TabKey) : 'accounts';
   const openMember = params.get('member');
   return (
     <BillingPage title="Member accounts" about="What members owe the agency, the payments taken, and the day’s till. A Medi-Cal member is never billed for a covered service."
@@ -34,6 +35,7 @@ export function MemberAccountsPage() {
           <>
             <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k })} destroyOnHidden items={[
               { key: 'accounts', label: `Balances${data.accounts.length ? ` (${data.accounts.length})` : ''}`, children: <AccountsTab data={data} onOpen={(id) => setParams({ tab: 'accounts', member: id })} /> },
+              { key: 'statements', label: 'Statements', children: <StatementsTab /> },
               { key: 'receipts', label: 'Receipts', children: <ReceiptsTab canTake={data.can_take} /> },
               { key: 'till', label: 'Till', children: <TillTab canTake={data.can_take} /> },
             ]} />
@@ -73,6 +75,9 @@ function AccountDrawer({ memberId, onClose, onPay }: { memberId: string | null; 
   const receipts = useBilling<Receipts>(['receipts', 'member', memberId ?? ''], memberId ? `/receipts?member_id=${memberId}` : null, { enabled: Boolean(memberId) });
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [bill, setBill] = useState(false);
+  const [reason, setReason] = useState<ReasonRequest | null>(null);
+  const choices = async (a: Account, body: Record<string, unknown>) => { setBusy('hold'); try { await billingPost(`/member-accounts/${a.member.id}/statement-choices`, body); refresh(); void message.success('Saved'); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
   const putCredit = async (a: Account, lineId: string, owes: number) => {
     setBusy(lineId);
     try { await billingPost(`/member-accounts/${a.member.id}/apply-credit`, { line_id: lineId, amount: Math.min(owes, a.unapplied_credit) }); refresh(); void message.success('Credit applied'); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); }
@@ -87,7 +92,17 @@ function AccountDrawer({ memberId, onClose, onPay }: { memberId: string | null; 
               { key: 'o', label: 'Owes', children: <Money value={a.owes} strong /> }, { key: 'c', label: 'Credit not applied', children: <Money value={a.unapplied_credit} /> }, { key: 'b', label: 'Balance', children: <Money value={a.balance} strong /> },
               ...BUCKETS.filter((b) => a.aging[b]).map((b) => ({ key: b, label: BUCKET_LABEL[b], children: <Money value={a.aging[b]} /> })),
             ]} />
-            <Link to={paths.record('member', a.member.id)}>Open the member’s record</Link>
+            <Space wrap>
+              <Link to={paths.record('member', a.member.id)}>Open the member’s record</Link>
+              <a href={printUrl({ preview: a.member.id })} target="_blank" rel="noreferrer">Preview a statement</a>
+              <Button size="small" onClick={() => setBill(true)}>Superbill</Button>
+              {a.can_take && (a.member.statement_hold
+                ? <Button size="small" loading={busy === 'hold'} onClick={() => void choices(a, { hold: false })}>Take the statement hold off</Button>
+                : <Button size="small" onClick={() => setReason({ title: 'Hold statements for this member?', okText: 'Hold statements', about: 'No statement is made or sent for this member until the hold is taken off, for example for confidentiality or safety.', onSubmit: async (why) => { await billingPost(`/member-accounts/${a.member.id}/statement-choices`, { hold: true, reason: why }); refresh(); void message.success('Statements are held'); } })}>Hold statements</Button>)}
+            </Space>
+            {a.member.statement_hold && <Alert type="warning" showIcon title="Statements are held for this member" description={a.member.statement_hold_reason ?? undefined} />}
+            <SuperbillDates open={bill} onClose={() => setBill(false)} memberId={a.member.id} />
+            <ReasonModal request={reason} onClose={() => setReason(null)} />
             <section aria-label="Charges">
               <Typography.Title level={5}>Charges the member owes on</Typography.Title>
               {a.lines.length ? (
@@ -226,5 +241,18 @@ function TillTab({ canTake }: { canTake: boolean }) {
         );
       }}
     </Loaded>
+  );
+}
+
+function SuperbillDates({ open, onClose, memberId }: { open: boolean; onClose: () => void; memberId: string }) {
+  const [from, setFrom] = useState<string | null>(null); const [to, setTo] = useState<string | null>(null);
+  return (
+    <Modal open={open} onCancel={onClose} destroyOnHidden title="Superbill" okText="Open the superbill" okButtonProps={{ disabled: !from || !to || from > to }} onOk={() => { window.open(printUrl({ superbill: memberId, from: from!, to: to! }), '_blank', 'noopener'); onClose(); }}>
+      <Typography.Paragraph type="secondary">An itemized record of the services the member paid for themselves, with the codes a health plan asks for. Services billed to a plan and any Medi-Cal service are left off.</Typography.Paragraph>
+      <div className="bl-two">
+        <label>Services from<DateInput value={from ?? undefined} onChange={(d) => setFrom((d as string | null) ?? null)} /></label>
+        <label>Through<DateInput value={to ?? undefined} onChange={(d) => setTo((d as string | null) ?? null)} /></label>
+      </div>
+    </Modal>
   );
 }

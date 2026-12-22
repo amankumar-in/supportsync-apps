@@ -16,6 +16,7 @@ definePicklist('financial_class', 'Financial class', [o('medicare_cost_sharing',
 definePicklist('receipt_method', 'Paid by', [o('cash', 'Cash'), o('check', 'Check'), o('money_order', 'Money order'), o('card', 'Card'), o('bank', 'Bank transfer'), o('other', 'Other')], true);
 definePicklist('receipt_status', 'Receipt status', [o('open', 'Not yet given to the member', 'gold'), o('issued', 'Given to the member', 'green'), o('voided', 'Voided', 'default', true)], true);
 definePicklist('receipt_for', 'Payment for', [o('copay', 'Copay'), o('balance', 'Balance owed'), o('self_pay', 'Self-pay service'), o('prepayment', 'Payment ahead of a service')], true);
+definePicklist('statement_status', 'Statement status', [o('ready', 'Ready to send', 'gold'), o('sent', 'Sent', 'green'), o('cancelled', 'Cancelled', 'default', true)], true);
 definePicklist('till_status', 'Till status', [o('open', 'Open', 'gold'), o('closed', 'Closed', 'green', true)], true);
 definePicklist('billing_tx_status', 'Transaction status', [o('posted', 'Posted', 'green'), o('pending_approval', 'Waiting for approval', 'gold'), o('rejected', 'Not approved', 'default'), o('reversed', 'Reversed', 'default')], true);
 definePicklist('write_off_reason', 'Write-off reason', ['Timely filing', 'Small balance', 'Denial upheld', 'Authorization not obtained', 'Not covered', 'Duplicate', 'Payer contract', 'Charity or hardship', 'Bad debt', 'Other']);
@@ -574,4 +575,19 @@ defineObject({
   listColumns: ['number', 'day', 'user_id', 'expected_cash', 'counted_cash', 'difference', 'status'],
   defaultSort: { field: 'day', dir: 'desc' },
   hooks: { beforeSave: engineOwned('Till counts are made from Member accounts in Billing') },
+});
+
+defineObject({
+  key: 'member_statement', label: 'Member statement', plural: 'Member statements', group: 'billing', icon: 'file-text', numberPrefix: 'STM', hidden: true, phi: true, stageField: 'status', dateField: 'statement_date',
+  description: 'What a member owed on a day, itemized, as it was sent to them. A statement is never changed after it is made; a new one replaces it.',
+  nameTemplate: '{number}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), date('statement_date', 'Statement date', { required: true }), date('period_from', 'Activity from'), pick('status', 'Status', 'statement_status', { default: 'ready', required: true }),
+    money('balance', 'Balance due'), money('previous_balance', 'Balance on the last statement'), json('content', 'Statement', { readOnly: true }), text('message', 'Message', { maxLength: 600 }), text('run_id', 'Run', { maxLength: 40 }),
+    json('deliveries', 'How it was sent', { readOnly: true }), datetime('sent_at', 'First sent', { readOnly: true }), user('made_by', 'Made by', { readOnly: true }), text('cancel_reason', 'Why it was cancelled', { maxLength: 300 }),
+  ],
+  sections: [{ key: 'main', label: 'Statement', columns: 3, fields: ['number', 'member_id', 'statement_date', 'period_from', 'status', 'balance', 'previous_balance', 'message', 'sent_at', 'made_by', 'cancel_reason'] }],
+  listColumns: ['number', 'statement_date', 'member_id', 'balance', 'status', 'sent_at'],
+  defaultSort: { field: 'statement_date', dir: 'desc' },
+  hooks: { beforeSave: engineOwned('Statements are made and sent from Member accounts in Billing') },
 });

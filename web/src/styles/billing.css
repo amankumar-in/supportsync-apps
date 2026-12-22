@@ -435,3 +435,25 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-gap-top { margin-top: 12px; }
 .bl-check-col.ant-checkbox-group { display: grid; gap: 6px; }
 @media (max-width: 600px) { .bl-three { grid-template-columns: minmax(0, 1fr); } }
+
+/* Statement and superbill documents. */
+.bl-doc { max-width: 820px; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 28px 32px; display: grid; gap: 16px; }
+.bl-doc-head { display: flex; justify-content: space-between; gap: 24px; }
+.bl-doc-agency { font-size: 16px; }
+.bl-doc-meta { text-align: right; }
+.bl-doc-title { font-size: 18px; font-weight: 600; }
+.bl-doc-to { font-style: normal; }
+.bl-doc-due { display: flex; justify-content: space-between; align-items: baseline; border-block: 1px solid var(--ant-color-border); padding: 10px 0; font-size: 16px; }
+.bl-doc-message, .bl-doc-pre { margin: 0; white-space: pre-line; }
+.bl-doc-table { width: 100%; border-collapse: collapse; }
+.bl-doc-table caption { caption-side: top; text-align: left; font-weight: 600; padding-bottom: 4px; color: inherit; }
+.bl-doc-table th, .bl-doc-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--ant-color-border-secondary); vertical-align: top; }
+.bl-doc-table th { font-size: 12px; color: var(--ant-color-text-secondary); font-weight: 600; }
+.bl-doc-table .bl-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bl-doc-reason { font-size: 12px; color: var(--ant-color-text-secondary); }
+.bl-doc-totals { display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; margin: 0; justify-self: end; min-width: 320px; }
+.bl-doc-totals dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.bl-link-cell.ant-btn { padding: 0; height: auto; }
+@media (max-width: 600px) { .bl-doc { padding: 16px; } .bl-doc-head { flex-direction: column; } .bl-doc-meta { text-align: left; } .bl-doc-totals { min-width: 0; justify-self: stretch; } }
+@media print { .bl-doc { border: 0; padding: 0; max-width: none; } .ss-page-head { display: none !important; } .bl-area-tabs, .ss-area-tabs { display: none !important; } }
+.bl-money-filter.ant-input-number { width: 150px; }

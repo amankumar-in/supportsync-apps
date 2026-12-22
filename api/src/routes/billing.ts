@@ -1,6 +1,7 @@
 // Billing and revenue cycle: charges, checks and holds, claims, files to and from payers,
 // remittances and posting, corrections, write-offs and reports. The contract for these routes is
 // written up in docs/api/billing.md.
+import * as stm from '../modules/billing/statements.js';
 import * as mb from '../modules/billing/member-billing.js';
 import { listCodeSets, loadEdition, searchCodes } from '../modules/billing/code-sets.js';
 import { addRoute, approveRoute, billingReadiness, listRoutes, saveRoute, setOnboardingStep, setRouteStatus, TRANSACTIONS } from '../modules/billing/route-register.js';
@@ -118,6 +119,35 @@ export async function billingRoutes(app: FastifyInstance) {
     reply.code(201);
     return mb.closeTill(await requireMember(request), { day: body.day, counted: body.counted, explanation: body.explanation, siteId: body.site_id });
   });
+
+  // ----- Member statements and superbills -----
+  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/statement-preview', async (request) => {
+    const q = z.object({ message: z.string().max(600).optional(), reasons: z.enum(['1']).optional() }).parse(request.query);
+    return stm.buildStatement(await requireMember(request), params(request), { message: q.message, withReasons: q.reasons === '1' });
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/member-accounts/:id/statement-choices', async (request) => {
+    const body = z.object({ hold: z.boolean().optional(), reason: z.string().max(300).nullish(), no_email: z.boolean().optional() }).parse(request.body);
+    return stm.setStatementChoices(await requireMember(request), params(request), { hold: body.hold, reason: body.reason, noEmail: body.no_email });
+  });
+  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/superbill', async (request) => {
+    const q = z.object({ from: date, to: date }).parse(request.query);
+    return stm.superbill(await requireMember(request), params(request), q);
+  });
+  app.post('/api/billing/statements/run', async (request) => {
+    const body = z.object({ message: z.string().max(600).nullish(), member_ids: z.array(id).max(500).nullish(), make: z.boolean().optional(), reasons: z.boolean().optional(), ignore_cycle: z.boolean().optional() }).parse(request.body ?? {});
+    return stm.statementRun(await requireMember(request), { message: body.message, memberIds: body.member_ids, make: body.make, withReasons: body.reasons, ignoreCycle: body.ignore_cycle });
+  });
+  app.get('/api/billing/statements', async (request) => {
+    const q = z.object({ member_id: id.optional(), from: date.optional(), to: date.optional(), status: z.enum(['ready', 'sent', 'cancelled']).optional(), min: z.coerce.number().optional(), max: z.coerce.number().optional(), q: z.string().max(80).optional(), run: z.string().max(40).optional() }).parse(request.query);
+    return stm.listStatements(await requireMember(request), { memberId: q.member_id, from: q.from, to: q.to, status: q.status, minBalance: q.min, maxBalance: q.max, q: q.q, runId: q.run });
+  });
+  app.get<{ Params: { id: string } }>('/api/billing/statements/:id', async (request) => stm.getStatement(await requireMember(request), params(request)));
+  app.post<{ Params: { id: string } }>('/api/billing/statements/:id/deliver', async (request) => {
+    const body = z.object({ how: z.enum(['print', 'mail_vendor', 'fax', 'email', 'portal']), fax: z.string().max(30).nullish() }).parse(request.body);
+    return stm.deliverStatement(await requireMember(request), params(request), body.how, { fax: body.fax });
+  });
+  app.post<{ Params: { id: string } }>('/api/billing/statements/:id/cancel', async (request) => stm.cancelStatement(await requireMember(request), params(request), z.object({ reason: z.string().max(300) }).parse(request.body).reason));
+  app.post('/api/billing/statements/mail-file', async (request) => stm.mailFile(await requireMember(request), z.object({ ids: z.array(id).min(1).max(500) }).parse(request.body).ids));
 
   // ----- National code tables, kept by edition -----
   app.get('/api/billing/code-sets', async (request) => listCodeSets(await requireMember(request)));

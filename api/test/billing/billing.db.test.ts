@@ -1254,6 +1254,63 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(sum!.total).toBe(100);
     const list = await mb.listReceipts(ctx, { memberId: m.id });
     expect(list).toMatchObject({ count: 2, total: 100 });
+    // ----- Statements -----
+    const stm = await import('../../src/modules/billing/statements.js');
+    await mb.saveMemberBillingSettings(ctx, { statementCycleDays: 30, minimumBalance: 10, defaultMessage: 'ZZTEST default message', messages: { current: '', d31: 'ZZTEST over 30 days', d61: '', d91: '', d121: '' } as never, paymentOptions: 'ZZTEST pay at the office' });
+    // The oldest bucket that has money and a message of its own wins; otherwise the default.
+    expect(stm.messageFor(mb.memberBillingSettings(ctx), { current: 5, d31: 0, d61: 0, d91: 0, d121: 0 })).toBe('ZZTEST default message');
+    expect(stm.messageFor(mb.memberBillingSettings(ctx), { current: 5, d31: 5, d61: 9, d91: 0, d121: 0 })).toBe('ZZTEST over 30 days');
+    // Below the smallest balance ($5 owed, $10 minimum): no statement.
+    let run = await stm.statementRun(ctx, { memberIds: [m.id] });
+    expect(run.due).toHaveLength(0);
+    expect(run.skipped[0]!.reason).toMatch(/below the smallest balance/);
+    const d = await visit('2026-11-20');
+    await mb.markSelfPay(ctx, d.id, { financialClass: 'self_pay', amount: 60, reason: 'ZZTEST not covered' });
+    const preview = await stm.buildStatement(ctx, m.id, {});
+    expect(preview).toMatchObject({ owes: 65, balance: 65, payment_options: 'ZZTEST pay at the office' });
+    expect(preview.mail_to!.lines[1]).toBe('5 Sample Rd');
+    // The first charge is paid in full and still listed, because a payment shown on the statement went to it.
+    expect(preview.charges.map((x) => x.you_owe).sort((x, y) => x - y)).toEqual([0, 5, 60]);
+    expect(preview.payments.reduce((t, x) => t + x.amount, 0)).toBe(100);
+    // The Medi-Cal member never appears in a run, whatever they were charged.
+    run = await stm.statementRun(ctx, { make: true });
+    expect(run.due.map((x) => x.member_id)).toEqual([m.id]);
+    expect(run.skipped.map((x) => x.member_id)).not.toContain(medi.member.id);
+    const made = (await stm.listStatements(ctx, { memberId: m.id })).statements[0]!;
+    expect(made).toMatchObject({ status: 'ready', balance: 65, total_sent: 0 });
+    // A second run the same day makes nothing new; sending by email is refused without consent, and never when the member said no.
+    expect((await stm.statementRun(ctx, { memberIds: [m.id] })).skipped[0]!.reason).toMatch(/already made/);
+    await expect(stm.deliverStatement(ctx, made.id, 'email')).rejects.toThrow(/not agreed to email/);
+    await expect(stm.deliverStatement(ctx, made.id, 'fax', { fax: '555' })).rejects.toThrow(/area code/);
+    const sent = await stm.deliverStatement(ctx, made.id, 'print');
+    expect(sent.status).toBe('sent');
+    expect((await stm.deliverStatement(ctx, made.id, 'fax', { fax: '805-555-0199' })).deliveries).toHaveLength(2);
+    expect((await stm.listStatements(ctx, { memberId: m.id })).statements[0]).toMatchObject({ total_sent: 1, last_sent: expect.any(String) });
+    // Inside the cycle nothing is due; a hold stops everything; a confidential address without a mailing address cannot be mailed.
+    expect((await stm.statementRun(ctx, { memberIds: [m.id] })).skipped[0]!.reason).toMatch(/last statement was 0 days ago/);
+    await expect(stm.setStatementChoices(ctx, m.id, { hold: true })).rejects.toThrow(/Say why/);
+    await stm.setStatementChoices(ctx, m.id, { hold: true, reason: 'ZZTEST safety: no mail to the home' });
+    expect((await stm.statementRun(ctx, { memberIds: [m.id], ignoreCycle: true })).skipped[0]!.reason).toMatch(/held/);
+    await expect(stm.deliverStatement(ctx, made.id, 'print')).rejects.toThrow(/held for this member/);
+    await stm.setStatementChoices(ctx, m.id, { hold: false });
+    await engine.updateRecord(ctx, 'member', m.id, { confidential_address: true }, { system: true });
+    const hidden = await stm.buildStatement(ctx, m.id, {});
+    expect(hidden.mail_to).toBeNull();
+    expect(JSON.stringify(hidden)).not.toContain('5 Sample Rd');
+    await engine.updateRecord(ctx, 'member', m.id, { mailing_street: 'PO Box 9', mailing_city: 'Santa Maria', mailing_state: 'CA', mailing_zip: '93456' }, { system: true });
+    expect((await stm.buildStatement(ctx, m.id, {})).mail_to!.lines).toEqual([expect.stringContaining('Bruno'), 'PO Box 9', 'Santa Maria, CA 93456']);
+    // The mail file carries a name, an address and a balance: nothing about the service.
+    const again = (await stm.statementRun(ctx, { memberIds: [m.id], ignoreCycle: true, make: true })).due[0]!;
+    const file = await stm.mailFile(ctx, [again.statement_id!]);
+    expect(file).toMatchObject({ included: 1 });
+    expect(file.csv).toContain('PO Box 9');
+    expect(file.csv).not.toMatch(/G9012|Counseling/);
+    // A superbill lists only the self-pay services, with codes and what the member paid.
+    const bill = await stm.superbill(ctx, m.id, { from: '2026-11-01', to: '2026-11-30' });
+    expect(bill.services.map((x) => x.number).sort()).toEqual([a.number, c.number, d.number].sort());
+    // $80 on the first charge and $20 on the sliding-fee one ($10 from credit, $10 cash): the $100 the standing receipts took in.
+    expect(bill.total_paid).toBe(100);
+    expect((await stm.superbill(ctx, medi.member.id, { from: '2026-11-01', to: '2026-11-30' })).services).toHaveLength(0);
     await mb.saveMemberBillingSettings(ctx, { on: false });
   });
 

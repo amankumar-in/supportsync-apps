@@ -28,3 +28,22 @@ export const takePayment = (body: ReceiptBody) => billingPost<Receipt>('/receipt
 export const changeReceipt = (id: string, body: ReceiptBody) => billingPatch<Receipt>(`/receipts/${id}`, body);
 export const giveReceipt = (id: string, how: 'print' | 'email' | 'text') => billingPost<Receipt>(`/receipts/${id}/issue`, { how });
 export const voidReceipt = (id: string, comment: string) => billingPost<Receipt>(`/receipts/${id}/void`, { comment });
+
+// ----- Statements and superbills -----
+export interface StatementContent {
+  agency: { name: string; phone: string | null; address: string | null }; member: { id: string; number: string; name: string }; mail_to: { lines: string[] } | null; mail_note: string | null;
+  statement_date: string; activity_from: string | null; previous_balance: number | null;
+  charges: Array<{ number: string; service_date: string; description: string; charge: number; plan_paid: number; adjusted: number; your_share: number; you_paid: number; you_owe: number; reasons: string[] }>;
+  payments: Array<{ date: string; description: string; amount: number }>; aging: Record<Bucket, number>; owes: number; credit: number; balance: number; message: string; payment_options: string;
+}
+export interface Delivery { how: string; at: string; by_name?: string; reference?: string | null; note?: string | null }
+export interface StatementRow { id: string; number: string; member_id: string; member_name: string; member_number: string; statement_date: string; balance: number; status: 'ready' | 'sent' | 'cancelled'; sent_at: string | null; deliveries: Delivery[]; message: string; run_id: string | null; cancel_reason: string | null; statement_hold: boolean; total_sent: number; last_sent: string | null }
+export interface Statements { can_send: boolean; statements: StatementRow[] }
+export interface StatementView { id: string; number: string; status: string; statement_date: string; deliveries: Delivery[]; content: StatementContent; can_send: boolean }
+export interface RunResult { run_id: string | null; made: boolean; due: Array<{ member_id: string; name: string; balance: number; oldest_days: number; last_sent: string | null; mailable: boolean; statement_id?: string; number?: string }>; skipped: Array<{ member_id: string; name: string; reason: string }>; cycle_days: number; minimum_balance: number; total: number }
+export interface Superbill {
+  agency: { name: string; npi: string | null; tax_id: string | null; phone: string | null; address: string | null }; member: { name: string; date_of_birth: string | null; number: string }; from: string; to: string; made_on: string;
+  services: Array<{ number: string; service_date: string; code: string; modifiers: string[]; units: number; place_of_service: string | null; diagnoses: string[]; provider: string | null; provider_npi: string | null; charge: number; paid: number }>;
+  total_charges: number; total_paid: number; left_out: number; note: string | null;
+}
+export const HOW_LABEL: Record<string, string> = { print: 'Printed', mail_vendor: 'Mail service', fax: 'Faxed', email: 'Emailed', portal: 'Member portal' };
