@@ -113,7 +113,7 @@ function Worklist({ tabKey, onTab, onOpen }: { tabKey: string; onTab: (key: stri
         items={TABS.map((t) => ({ key: t.key, label: <span>{t.label} {t.key !== 'resolved' && tabCount(t.key) > 0 && <Badge count={tabCount(t.key)} size="small" color={t.key === 'open' ? 'var(--ant-color-text-quaternary)' : undefined} />}</span> }))}
       />
       <div className="bl-toolbar">
-        <Input allowClear className="bl-search" prefix={<SearchOutlined />} placeholder="Search item, reason, or outcome" aria-label="Search follow-up items" value={filters.q ?? ''} onChange={(e) => set({ q: e.target.value })} />
+        <Input allowClear className="bl-search" prefix={<SearchOutlined />} placeholder="Search follow-up items" aria-label="Search follow-up items" value={filters.q ?? ''} onChange={(e) => set({ q: e.target.value })} />
         {phone && <Button aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>{showFilters ? 'Hide filters' : hasFilters({ ...filters, q: undefined }) ? 'Filters (active)' : 'Filters'}</Button>}
         {(!phone || showFilters) && (
           <>

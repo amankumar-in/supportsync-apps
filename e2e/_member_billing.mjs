@@ -21,42 +21,42 @@ await p.getByRole('button', { name: 'Save' }).click(); await p.waitForTimeout(25
 // 3. Charges: a Medi-Cal charge refuses; the private-plan member's charge goes to the member.
 await p.goto(base + '/billing/charges'); await p.waitForTimeout(3500);
 console.log('[3 menu]', await p.locator('.ant-menu, nav').getByText('Member accounts', { exact: true }).count());
-await p.getByRole('tab', { name: /On hold/ }).click(); await p.waitForTimeout(1500); await p.getByPlaceholder(/Search number/).fill('H0004'); await p.keyboard.press('Enter'); await p.waitForTimeout(2500);
+await p.getByRole('tab', { name: /On hold/ }).click(); await p.waitForTimeout(1500); await p.getByPlaceholder(/Search charge/).fill('H0004'); await p.keyboard.press('Enter'); await p.waitForTimeout(2500);
 const rows = p.locator('.ant-table-tbody tr.ant-table-row');
 console.log('[3 rows]', await rows.count(), (await rows.first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160));
 await rows.first().getByText(/CHG-/).first().click(); await p.waitForTimeout(2500);
 const d = p.locator('.ant-drawer:visible');
 console.log('[3 buttons]', (await d.getByRole('button').allInnerTexts()).join(' / ').slice(0, 300));
-await d.getByRole('button', { name: 'Bill the member' }).click(); await p.waitForTimeout(800);
+await d.getByRole('button', { name: 'Bill member' }).click(); await p.waitForTimeout(800);
 const m = p.locator('.ant-modal:visible');
-await m.getByLabel('Why? (kept in the history)').fill('ZZTEST the plan does not cover this service; the member chose to pay');
-await m.getByRole('button', { name: 'Bill the member' }).click(); await p.waitForTimeout(2500); console.log('[3 self-pay]', await said());
+await m.getByLabel('Reason').fill('ZZTEST the plan does not cover this service; the member chose to pay');
+await m.getByRole('button', { name: 'Bill member' }).click(); await p.waitForTimeout(2500); console.log('[3 self-pay]', await said());
 await p.screenshot({ path: shot(2) });
 // 4. Member accounts: the balance, a payment by cash, the receipt.
 await p.goto(base + '/billing/member-accounts'); await p.waitForTimeout(3500);
 console.log('[4 balances]', (await p.locator('.ant-tabs-content-holder, .ant-tabs-content').first().innerText()).replace(/\n+/g, ' | ').slice(0, 400)); await p.screenshot({ path: shot(3) });
 await p.locator('tr.bl-row-click', { hasText: 'Selfpay' }).click(); await p.waitForTimeout(2500);
 console.log('[4 account]', (await p.locator('.ant-drawer:visible').innerText()).replace(/\n+/g, ' | ').slice(0, 600)); await p.screenshot({ path: shot(4) });
-await p.locator('.ant-drawer:visible').getByRole('button', { name: 'Take a payment' }).click(); await p.waitForTimeout(1500);
+await p.locator('.ant-drawer:visible').getByRole('button', { name: 'Take payment' }).click(); await p.waitForTimeout(1500);
 const pay = p.locator('.ant-modal:visible');
 await pay.getByLabel('Amount received').fill('100'); await p.waitForTimeout(800);
 console.log('[4 split]', (await pay.locator('section').innerText().catch(() => 'no split')).replace(/\n+/g, ' | ').slice(0, 400)); await p.screenshot({ path: shot(5) });
-await pay.getByRole('button', { name: 'Record the payment' }).click(); await p.waitForTimeout(3000); console.log('[4 paid]', await said());
+await pay.getByRole('button', { name: 'Record payment' }).click(); await p.waitForTimeout(3000); console.log('[4 paid]', await said());
 console.log('[4 after]', (await p.locator('.ant-drawer:visible').first().innerText()).replace(/\n+/g, ' | ').slice(0, 500));
 // 5. Receipts tab: open it, text it, then try to change it.
 await p.goto(base + '/billing/member-accounts?tab=receipts'); await p.waitForTimeout(3500);
 await p.locator('tr.bl-row-click').first().click(); await p.waitForTimeout(1500);
 const rd = p.locator('.ant-drawer:visible');
-await rd.getByRole('button', { name: 'Text it' }).click(); await p.waitForTimeout(2500); console.log('[5 text]', await said());
+await rd.getByRole('button', { name: 'Send text' }).click(); await p.waitForTimeout(2500); console.log('[5 text]', await said());
 console.log('[5 receipt]', (await rd.innerText()).replace(/\n+/g, ' | ').slice(0, 600)); await p.screenshot({ path: shot(6) });
 // 6. Till: count short, explain, close.
 await p.goto(base + '/billing/member-accounts?tab=till'); await p.waitForTimeout(3500);
 console.log('[6 till]', (await p.locator('.ant-tabs-content-holder, .ant-tabs-content').first().innerText()).replace(/\n+/g, ' | ').slice(0, 500));
-if (await p.getByRole('button', { name: 'Close the till' }).count()) {
+if (await p.getByRole('button', { name: 'Close till' }).count()) {
   await p.getByLabel('Cash counted').fill('98'); await p.waitForTimeout(600);
-  await p.getByRole('button', { name: 'Close the till' }).click(); await p.waitForTimeout(1000);
+  await p.getByRole('button', { name: 'Close till' }).click(); await p.waitForTimeout(1000);
   console.log('[6 needs why]', (await p.locator('.ant-form-item-explain-error').allInnerTexts()).join(' | '));
-  await p.getByLabel('Explain the difference').fill('ZZTEST two dollars given as change in error'); await p.getByRole('button', { name: 'Close the till' }).click(); await p.waitForTimeout(3000);
+  await p.getByLabel('Difference explanation').fill('ZZTEST two dollars given as change in error'); await p.getByRole('button', { name: 'Close till' }).click(); await p.waitForTimeout(3000);
   console.log('[6 closed]', await said(), '|', (await p.locator('.ant-tabs-content-holder, .ant-tabs-content').first().innerText()).replace(/\n+/g, ' | ').slice(-300));
 }
 await p.screenshot({ path: shot(7) });
