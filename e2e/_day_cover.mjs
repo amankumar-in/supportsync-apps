@@ -9,9 +9,9 @@ await p.goto(base + '/calendar/day-sheet?staff=all'); await p.waitForTimeout(350
 console.log('[counts]', (await p.locator('.cl-statline').first().innerText()).replace(/\n+/g, ' '));
 const col = async () => (await p.locator('.ant-table-tbody tr').evaluateAll((rows) => rows.slice(0, 8).map((r) => { const cells = [...r.querySelectorAll('td')].map((c) => c.innerText.replace(/\n+/g, ' ')); return `${cells[1]}: ${cells[cells.length - 3]}`; }))).join(' | ');
 console.log('[before]', (await col()).slice(0, 500));
-await p.getByRole('button', { name: 'Check coverage for the day' }).click(); await p.waitForTimeout(1500);
+await p.getByRole('button', { name: 'Check eligibility' }).click(); await p.waitForTimeout(1500);
 console.log('[button]', await p.locator('button', { hasText: /coverage/i }).first().innerText());
-for (let i = 0; i < 20; i++) { await p.waitForTimeout(2500); if (await p.getByRole('button', { name: 'Check coverage for the day' }).count()) break; }
+for (let i = 0; i < 20; i++) { await p.waitForTimeout(2500); if (await p.getByRole('button', { name: 'Check eligibility' }).count()) break; }
 console.log('[after]', (await col()).slice(0, 700));
 await p.screenshot({ path: '/private/tmp/claude-501/s/963864299358/scratchpad/day-cover.png' });
 console.log('errors', [...new Set(errs)].join(' | ') || 'none'); await b.close();

@@ -1,3 +1,4 @@
+import { installCrashHandlers } from './lib/crash';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/plus-jakarta-sans';
 import 'antd/dist/reset.css';
@@ -20,7 +21,8 @@ const queryClient = new QueryClient({
 });
 
 // The release, readable in the browser for support (document.documentElement.dataset.release).
-document.documentElement.dataset.release = '2026-12-21.2';
+document.documentElement.dataset.release = __RELEASE__;
+installCrashHandlers();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

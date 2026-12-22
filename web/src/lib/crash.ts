@@ -1,0 +1,57 @@
+// What the app does when a screen fails in the browser.
+//
+// After a release, a tab that was already open can ask for a file of the old build. The server keeps the old files
+// for a while (scripts/carry-assets.mjs), so this is rare; when it does happen the page reloads once to pick up the new
+// build. Every other failure is sent to the server, so a broken screen is known about without a report from a person.
+
+const RELOAD_KEY = 'ss.reloadedAt';
+const RELOAD_GAP_MS = 60_000;
+const MAX_REPORTS = 8;
+const sent = new Set<string>();
+
+/** True when the failure is a file of the build that could not be loaded (a script chunk or its style sheet). */
+export function isChunkError(error: unknown): boolean {
+  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error ?? '');
+  return /dynamically imported module|Importing a module script failed|Unable to preload CSS|ChunkLoadError|error loading dynamically imported/i.test(text);
+}
+
+/** Reloads the page, at most once a minute, so a file that is really missing cannot cause a reload loop. */
+export function reloadOnce(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(RELOAD_KEY) ?? 0);
+    if (Date.now() - last < RELOAD_GAP_MS) return false;
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+  } catch {
+    return false; // No session storage: showing the error screen is safer than a reload that cannot be counted.
+  }
+  window.location.reload();
+  return true;
+}
+
+export type ErrorKind = 'render' | 'script' | 'promise' | 'chunk';
+
+/** Sends one failure to the server. The address is sent without its query string. */
+export function reportError(kind: ErrorKind, error: unknown, extra?: string): void {
+  const message = (error instanceof Error ? `${error.name}: ${error.message}` : String(error ?? 'Unknown error')).slice(0, 500);
+  if (sent.has(message) || sent.size >= MAX_REPORTS) return;
+  sent.add(message);
+  const stack = [error instanceof Error ? error.stack : '', extra].filter(Boolean).join('\n').slice(0, 6000);
+  const body = JSON.stringify({ kind, message, stack: stack || undefined, path: window.location.pathname, release: document.documentElement.dataset.release });
+  void fetch('/api/client-errors', { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true, credentials: 'include' }).catch(() => undefined);
+}
+
+/** Starts listening for failures outside the screens React draws. Called once, before the app is drawn. */
+export function installCrashHandlers(): void {
+  window.addEventListener('vite:preloadError', (event) => {
+    reportError('chunk', (event as Event & { payload?: unknown }).payload ?? 'A file of the app could not be loaded');
+    if (reloadOnce()) event.preventDefault();
+  });
+  window.addEventListener('error', (event) => {
+    if (!event.error) return; // A failed image or a browser extension, not the app.
+    reportError(isChunkError(event.error) ? 'chunk' : 'script', event.error);
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    if (isChunkError(event.reason)) { reportError('chunk', event.reason); return; }
+    if (event.reason instanceof Error && event.reason.name !== 'ApiError' && event.reason.name !== 'AbortError') reportError('promise', event.reason);
+  });
+}

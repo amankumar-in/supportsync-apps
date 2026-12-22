@@ -1,3 +1,4 @@
+import { RouteBoundary } from './shell/ErrorBoundary';
 import { App as AntApp, Button, ConfigProvider, Result, Spin, type ConfigProviderProps } from 'antd';
 import enUS from 'antd/locale/en_US';
 import { CheckOutlined } from '@ant-design/icons';
@@ -92,6 +93,7 @@ export function App() {
   return (
     <ConfigProvider theme={buildTheme(brand, dark, compact)} locale={LOCALE} drawer={DRAWER} select={SELECT}>
       <AntApp className="ss-app">
+        <RouteBoundary whole>
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="/sign-in" element={<SignInPage />} />
@@ -116,6 +118,7 @@ export function App() {
             <Route path="/*" element={<SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} />} />
           </Routes>
         </Suspense>
+        </RouteBoundary>
       </AntApp>
     </ConfigProvider>
   );

@@ -2,6 +2,7 @@
 // large type, English or Spanish, a "leave quickly" button on every screen, and nothing that names a diagnosis in a
 // title or a notification. Precedents: MyChart (to-dos first, then visits, messages, documents) and the plan's own
 // member portals; the safety behaviors (quick exit, neutral messages) follow domestic-violence service sites.
+import { RouteBoundary } from '../shell/ErrorBoundary';
 import { CalendarOutlined, DollarOutlined, FileTextOutlined, HeartOutlined, HomeOutlined, LogoutOutlined, MessageOutlined, SettingOutlined } from '@ant-design/icons';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Result, Select, Skeleton } from 'antd';
@@ -56,7 +57,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
       <nav className="pt-tabs" aria-label={t.appName}>
         {tabs.map((tab) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{tab.icon}<span>{tab.label}</span></NavLink>)}
       </nav>
-      <main className="pt-main">{children}</main>
+      <main className="pt-main"><RouteBoundary>{children}</RouteBoundary></main>
       <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}</footer>
     </div>
   );

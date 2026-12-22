@@ -27,7 +27,7 @@ await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'));
 // 1. The test processor.
 await p.goto(`${base}/billing/setup?tab=member`);
 await p.waitForTimeout(3000);
-await p.getByLabel('Until then').click();
+await p.getByLabel('Processor').click();
 await p.waitForTimeout(400);
 await p.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'Test processor' }).click();
 await p.getByRole('button', { name: 'Save' }).click();
@@ -42,26 +42,26 @@ await p.waitForTimeout(3000);
 const d = p.locator('.ant-drawer:visible').first();
 console.log('[2 buttons]', flat(await d.locator('section[aria-label="Card payments"]').innerText(), 400));
 // 3. A card on file and a plan.
-if (await d.getByRole('button', { name: 'Keep a card on file' }).count()) {
-  await d.getByRole('button', { name: 'Keep a card on file' }).click();
+if (await d.getByRole('button', { name: 'Add card on file' }).count()) {
+  await d.getByRole('button', { name: 'Add card on file' }).click();
   await p.waitForTimeout(800);
   const m = p.locator('.ant-modal:visible');
-  await m.getByLabel('The member agreed').check();
-  await m.getByLabel('How they agreed').fill('ZZTEST in person at the front desk');
-  await m.getByRole('button', { name: 'Keep the card on file' }).click();
+  await m.getByLabel('Member consented').check();
+  await m.getByLabel('Consent method').fill('ZZTEST in person at the front desk');
+  await m.getByRole('button', { name: 'Add card on file' }).click();
   await p.waitForTimeout(2500);
   console.log('[3 card]', await said());
-  const planBtn = d.getByRole('button', { name: 'Set up a payment plan' });
+  const planBtn = d.getByRole('button', { name: 'Set up payment plan' });
   if ((await planBtn.count()) && (await planBtn.isEnabled())) {
     await planBtn.click();
     await p.waitForTimeout(1000);
     const pm = p.locator('.ant-modal:visible');
-    await pm.getByLabel('Each payment').fill('15');
+    await pm.getByLabel('Installment amount').fill('15');
     await p.waitForTimeout(1500);
     console.log('[3 plan words]', (await pm.locator('.bl-quote').innerText().catch(() => 'none')).slice(0, 300));
-    await pm.getByLabel('The member agreed to this schedule').check();
+    await pm.getByLabel('Member consented to this schedule').check();
     await p.screenshot({ path: shot(4) });
-    await pm.getByRole('button', { name: 'Start the plan' }).click();
+    await pm.getByRole('button', { name: 'Start plan' }).click();
     await p.waitForTimeout(2500);
     console.log('[3 plan]', await said());
   }
@@ -69,9 +69,9 @@ if (await d.getByRole('button', { name: 'Keep a card on file' }).count()) {
 }
 
 const payOnce = async (button) => {
-  await d.getByRole('button', { name: /Open a payment page/ }).click();
+  await d.getByRole('button', { name: /Create payment link/ }).click();
   await p.waitForTimeout(2500);
-  const url = await p.getByLabel('Link to the payment page').inputValue();
+  const url = await p.getByRole('textbox', { name: 'Payment link' }).inputValue();
   const pg = await c.newPage();
   watch(pg);
   await pg.goto(url);
@@ -80,14 +80,14 @@ const payOnce = async (button) => {
   await pg.getByRole('button', { name: button }).click();
   await pg.waitForTimeout(2500);
   const after = flat(await pg.locator('.calp-card').innerText(), 300);
-  if (button.includes('approved')) await pg.screenshot({ path: shot(2) });
+  if (button.includes('approve')) await pg.screenshot({ path: shot(2) });
   await pg.close();
   await p.locator('.ant-modal:visible').getByRole('button', { name: 'Close' }).first().click();
   await p.waitForTimeout(600);
   return { before, after };
 };
-console.log('[2 declined]', JSON.stringify(await payOnce('Test: the card is declined')));
-console.log('[2 approved]', JSON.stringify(await payOnce('Test: the payment is approved')));
+console.log('[2 declined]', JSON.stringify(await payOnce('Test: decline card')));
+console.log('[2 approved]', JSON.stringify(await payOnce('Test: approve payment')));
 await p.reload();
 await p.waitForTimeout(3500);
 console.log('[2 account]', flat(await p.locator('.ant-drawer:visible').first().innerText(), 420));
@@ -103,12 +103,12 @@ if (await refund.count()) {
   await refund.click();
   await p.waitForTimeout(800);
   const rm = p.locator('.ant-modal:visible');
-  await rm.getByLabel('Amount to give back').fill('5');
-  await rm.getByLabel('Why? (kept in the history)').fill('ZZTEST charged too much by mistake');
-  await rm.getByRole('button', { name: 'Ask for the refund' }).click();
+  await rm.getByLabel('Refund amount').fill('5');
+  await rm.getByLabel('Reason').fill('ZZTEST charged too much by mistake');
+  await rm.getByRole('button', { name: 'Request refund' }).click();
   await p.waitForTimeout(2500);
   console.log('[4 refund]', await said());
-  console.log('[4 who approves]', await p.getByText('Someone else approves').count());
+  console.log('[4 who approves]', await p.getByText(/second person/).count());
 }
 console.log('errors', [...new Set(errs)].join(' | ') || 'none');
 await b.close();

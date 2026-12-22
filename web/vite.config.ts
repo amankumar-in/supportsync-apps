@@ -1,8 +1,12 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
+// The release shown to support and sent with error reports: the commit when the host gives one, else the build time.
+const release = (process.env.SOURCE_COMMIT ?? process.env.COOLIFY_COMMIT ?? '').slice(0, 9) || new Date().toISOString().slice(0, 16);
+
 export default defineConfig({
   plugins: [react()],
+  define: { __RELEASE__: JSON.stringify(release) },
   // Each checkout keeps its own pre-bundled dependencies. Worktrees share node_modules through a link, and a shared
   // node_modules/.vite cache let two dev servers overwrite each other's chunks, which loaded two copies of React
   // ("Invalid hook call" on Home in development).

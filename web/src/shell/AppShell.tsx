@@ -1,3 +1,4 @@
+import { RouteBoundary } from './ErrorBoundary';
 import { ArrowLeftOutlined, BellOutlined, BulbOutlined, CheckOutlined, ControlOutlined, LogoutOutlined, MenuOutlined, PlusOutlined, SearchOutlined, SettingOutlined, SwapOutlined, UserOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AutoComplete, Avatar, Badge, Button, Drawer, Dropdown, Empty, Grid, Input, Layout, List, Menu, Popover, Result, Spin, Tabs, Tooltip, Typography } from 'antd';
@@ -226,6 +227,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
         <Layout.Content id="ss-main" className="ss-content" tabIndex={-1}>
           {areaTabs}
           <AppearanceContext.Provider value={{ appearance, setAppearance, compact, setCompact }}>
+          <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
             <Routes>
               <Route index element={<HomePage />} />
@@ -235,6 +237,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
               <Route path="*" element={<Result status="404" title="Page not found" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />} />
             </Routes>
           </Suspense>
+          </RouteBoundary>
           </AppearanceContext.Provider>
         </Layout.Content>
       </Layout>

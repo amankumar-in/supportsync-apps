@@ -345,7 +345,7 @@ function ChecksTab({ claim, onScrub, busy }: { claim: Claim; onScrub?: () => voi
     <div className="bl-stack">
       <div className="bl-row-spread">
         <Typography.Text type="secondary">{r?.checked_at ? `Last scrubbed ${formatDateTime(r.checked_at)}` : 'Not scrubbed'}</Typography.Text>
-        {onScrub && <Button icon={<ReloadOutlined />} loading={busy} onClick={onScrub}>Scrub again</Button>}
+        {onScrub && <Button icon={<ReloadOutlined />} loading={busy} onClick={onScrub}>Recheck</Button>}
       </div>
       {r && !r.errors.length && !r.warnings.length && <Result status="success" title="Passed scrub" />}
       {r && r.errors.length > 0 && <Alert type="error" showIcon title="Errors" description={<ul className="bl-plain-list">{r.errors.map((e, i) => <li key={`${e.code}-${i}`}>{e.message}{e.line ? <span className="bl-hint"> (line {e.line})</span> : null}{e.field ? <span className="bl-hint"> · {e.field}</span> : null} <Tag className="bl-code">{e.code}</Tag></li>)}</ul>} />}

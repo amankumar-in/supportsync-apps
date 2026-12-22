@@ -25,7 +25,7 @@ await page.waitForLoadState('networkidle');
 await page.locator('a.ss-row-link').first().click();
 await page.waitForSelector('.ant-drawer-open');
 await shot('charge_drawer');
-await page.getByRole('tab', { name: /Checks/ }).click();
+await page.getByRole('tab', { name: /Scrub/ }).click();
 await shot('charge_drawer_checks');
 await page.getByRole('button', { name: 'Correct' }).click().catch(() => console.log('no correct button'));
 await shot('charge_correct');
@@ -47,11 +47,11 @@ console.log('ready rows', n);
 if (n) {
   await page.locator('.ant-table-thead .ant-checkbox-input').check();
   await shot('charges_selected');
-  await page.locator('.bl-bulkbar').getByRole('button', { name: /Build/ }).click();
+  await page.locator('.bl-bulkbar').getByRole('button', { name: /Create claims/ }).click();
   await page.waitForTimeout(2500);
   console.log('after build:', await toast());
   await shot('built_modal');
-  const review = page.getByRole('button', { name: 'Review the drafts' });
+  const review = page.getByRole('button', { name: 'Review drafts' });
   if (await review.count()) await review.click();
 }
 
@@ -80,7 +80,7 @@ if (await draft.count()) {
   console.log('after approve:', await toast(), (await page.getByRole('dialog').locator('.ant-alert-error').allInnerTexts()).join(' '));
   await shot('after_approve');
   await page.keyboard.press('Escape');
-  const prep = page.getByRole('button', { name: 'Prepare a batch' });
+  const prep = page.getByRole('button', { name: 'Create batch' });
   if (await prep.count()) {
     await prep.click();
     await page.waitForTimeout(3000);
@@ -88,7 +88,7 @@ if (await draft.count()) {
     await shot('batch_prepared');
     const mark = page.getByRole('button', { name: 'Mark as uploaded' });
     if (await mark.count()) {
-      await page.getByRole('button', { name: 'Show the file' }).click();
+      await page.getByRole('button', { name: 'Show file' }).click();
       await page.waitForTimeout(800);
       await shot('batch_file');
       await mark.click();
