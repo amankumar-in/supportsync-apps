@@ -1,5 +1,6 @@
 // Insurance eligibility: run a check for one member, run many as a batch, record a check made by
 // hand, and read the history. The contract for screens is in docs/api/eligibility.md.
+import '../modules/eligibility/settings.js';
 import { now } from '../lib/clock.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -57,7 +58,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     return {
       canRun: ctx.can('eligibility.run'),
       today: todayIn(ctx.agency.timezone),
-      settings: { recheckDays: settings.recheckDays, monthlyRecheck: settings.monthlyRecheck, defaultServiceTypes: settings.defaultServiceTypes, transport: settings.transport },
+      settings: { recheckDays: settings.recheckDays, monthlyRecheck: settings.monthlyRecheck, appointmentDays: settings.appointmentDays, fallbackAssigneeId: settings.fallbackAssigneeId, defaultServiceTypes: settings.defaultServiceTypes, transport: settings.transport },
       statuses: Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
       serviceTypes: Object.entries(serviceTypes).map(([value, label]) => ({ value, label })),
       benefitCodes: Object.entries(benefitCodes).map(([value, label]) => ({ value, label })),

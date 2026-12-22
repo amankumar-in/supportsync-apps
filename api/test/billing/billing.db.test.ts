@@ -1863,4 +1863,67 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await claims.preview837(ctx, replacement.id)).text).toContain('CLM*' + replacement.number + '*600***86:A:7*');
   });
 
+  const act = async (who: Ctx, name: string, input: unknown = {}) => (await (await import('../../src/platform/actions.js')).runAction(who, name, input)) as any;
+
+  it('posts a payment batch only when it balances, and a member with Medi-Cal cannot be in one', async () => {
+    await import('../../src/modules/billing/payment-batches.js');
+    const one = await sentClaim({ service_date: '2026-11-19' }); const two = await sentClaim({ service_date: '2026-11-20' });
+    const b = await act(ctx, 'save_payment_batch', { name: 'Mail', deposit_date: '2026-12-15', control_total: 150, control_count: 2 }); const id = b.batch.id;
+    await expect(act(ctx, 'add_batch_payment', { batch_id: id, kind: 'payer', payer_id: payer.id, amount: 75, method: 'check', payment_date: '2026-12-14' })).rejects.toMatchObject({ fields: [{ path: 'reference' }] });
+    await expect(act(ctx, 'add_batch_payment', { batch_id: id, kind: 'member', member_id: one.member.id, amount: 75, method: 'cash', payment_date: '2026-12-14' })).rejects.toMatchObject({ fields: [{ path: 'member_id' }] });
+    const add = (reference: string) => act(ctx, 'add_batch_payment', { batch_id: id, kind: 'payer', payer_id: payer.id, amount: 75, method: 'check', reference, payment_date: '2026-12-14' });
+    await add('PB-1'); const full = await add('PB-2'); await expect(add('PB-2')).rejects.toThrow('already in a batch');
+    expect(full.check).toMatchObject({ ok: false, entered: 150, checks: 2 }); await expect(act(ctx, 'post_payment_batch', { batch_id: id })).rejects.toThrow('add the claims it pays');
+    const { attachToBatch } = await import('../../src/modules/billing/payment-batches.js');
+    for (const [i, c] of [one, two].entries()) { const r = await posting.createManualRemittance(ctx, { payerId: payer.id, paymentDate: '2026-12-14', paymentReference: `PB-${i + 1}`, totalPaid: 75, post: false, lines: [{ claimId: c.claimId, paid: 75 }] }); await attachToBatch(ctx, full.items[i].id, r.remittance); }
+    expect(n2((await read('service_line', one.lineId)).paid)).toBe(0);
+    const posted = await act(ctx, 'post_payment_batch', { batch_id: id }); expect(posted.batch).toMatchObject({ status: 'posted' }); expect(n2((await read('service_line', one.lineId)).paid)).toBe(75); expect(n2((await read('service_line', two.lineId)).paid)).toBe(75);
+    await expect(act(ctx, 'post_payment_batch', { batch_id: id })).rejects.toThrow('posted'); await expect(act(ctx, 'remove_batch_payment', { item_id: full.items[0].id })).rejects.toThrow('posted');
+  });
+
+  it('writes off many balances with one reason, only after another person approves the set', async () => {
+    await import('../../src/modules/billing/balances.js');
+    const claimsMade = [await sentClaim({ service_date: '2026-11-21' }), await sentClaim({ service_date: '2026-11-22' })]; const ids = claimsMade.map((c) => c.lineId);
+    const open = (await act(ctx, 'list_open_balances', { payer_id: payer.id, max_balance: 80 })).balances.map((x: any) => x.id); expect(open).toEqual(expect.arrayContaining(ids));
+    const asked = await act(ctx, 'request_write_offs', { service_line_ids: ids, reason: 'other', notes: 'ZZTEST small balances' }); expect(asked).toMatchObject({ requested: 2, total: 150 });
+    expect((await act(ctx, 'list_open_balances', {})).balances.some((x: any) => ids.includes(x.id))).toBe(false);
+    const requests = (await sql(`select id from o_billing_transaction where request_group = $1`, [asked.group])).map((r) => r.id);
+    await expect(act(ctx, 'decide_write_offs', { ids: requests, approve: true })).rejects.toThrow('someone else'); expect(n2((await read('service_line', ids[0]!)).balance)).toBe(75);
+    expect(await act(approver, 'decide_write_offs', { ids: requests, approve: true })).toMatchObject({ done: 2 }); expect(n2((await read('service_line', ids[0]!)).balance)).toBe(0);
+  });
+
+  it('puts accident, illness, hospital and screening details on the claim, the file and the form', async () => {
+    await import('../../src/modules/billing/claim-extra.js'); const { cms1500 } = await import('../../src/modules/billing/forms.js');
+    const m = await member(); const { line } = await signedNote(m.member.id, { service_date: '2026-11-24' }); const claim = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims[0]!;
+    const save = (more: object) => act(ctx, 'save_claim_information', { claim_id: claim.id, ...more });
+    await expect(save({ accident_type: 'auto', accident_date: '2026-11-01' })).rejects.toMatchObject({ fields: [{ path: 'accident_state' }] }); await expect(save({ admitted_on: '2026-11-05', discharged_on: '2026-11-02' })).rejects.toMatchObject({ fields: [{ path: 'discharged_on' }] });
+    await save({ accident_type: 'auto', accident_date: '2026-11-01', accident_state: 'CA', onset_date: '2026-11-01', unable_from: '2026-11-02', unable_to: '2026-11-09', admitted_on: '2026-11-02', discharged_on: '2026-11-04', referral_number: 'REF77', epsdt: true, epsdt_referral: 'ST', claim_note: 'Records sent' });
+    const doc = await claims.buildClaimDoc(ctx, await read('claim', claim.id)); const text = edi.claimSegments(doc, { date: '2026-12-01', time: '0900' } as never, '0001').join('~');
+    expect(text).toMatch(/CLM\*[^~]*\*Y\*A\*Y\*Y\*\*AA:::CA/); expect(text).toContain('DTP*431*D8*20261101~DTP*439*D8*20261101~DTP*314*RD8*20261102-20261109~DTP*435*D8*20261102~DTP*096*D8*20261104~REF*9F*REF77');
+    expect(text.indexOf('NTE*ADD*Records sent')).toBeLessThan(text.indexOf('CRC*ZZ*Y*ST~HI*')); expect(text).toMatch(/SV1\*HC:[^~]*\*1(:\d)*\*\*\*\*Y~/);
+    const form = cms1500(doc); const box = (k: string) => form.boxes.find((x) => x.box === k)?.value; expect([box('10b'), box('19'), form.lines[0]!['24H_epsdt']]).toEqual(['Yes (CA)', 'Records sent', 'ST']);
+    await save({ accident_type: null, epsdt: false }); expect(edi.claimSegments(await claims.buildClaimDoc(ctx, await read('claim', claim.id)), { date: '2026-12-01', time: '0900' } as never, '0001').join('~')).not.toMatch(/AA:|CRC|DTP\*439/);
+  });
+
+  it('closes months in order and exports totals and a balanced journal without member names', async () => {
+    await import('../../src/modules/billing/month-end.js');
+    await act(ctx, 'close_billing_month', { period: '2026-09', accepted_exceptions: 'ZZTEST' }); await expect(act(ctx, 'close_billing_month', { period: '2026-11', accepted_exceptions: 'ZZTEST' })).rejects.toThrow('Close 2026-10 first');
+    await act(ctx, 'close_billing_month', { period: '2026-10', accepted_exceptions: 'ZZTEST' }); await expect(act(approver, 'reopen_billing_month', { period: '2026-09', reason: 'Late payment' })).rejects.toThrow('latest closed'); await expect(act(ctx, 'reopen_billing_month', { period: '2026-10', reason: 'Late payment' })).rejects.toThrow('someone else');
+    await act(ctx, 'close_billing_month', { period: '2026-11', accepted_exceptions: 'ZZTEST' }); await expect(act(ctx, 'export_accounting', { period: '2026-12' })).rejects.toThrow('Close the month');
+    const totals = await act(ctx, 'export_accounting', { period: '2026-11' }); expect(totals.csv.split('\r\n')[0]).toContain('Outstanding'); expect(totals.csv).not.toMatch(/Zztest\d|Alma/);
+    await expect(act(ctx, 'export_accounting', { period: '2026-11', format: 'journal' })).rejects.toMatchObject({ fields: [{ path: 'format' }] });
+    await act(ctx, 'save_accounting_accounts', { receivable: '1200', revenue: '4000', cash: '1000', contractual: '4100', write_off: '6100', other_adjustment: '4200' });
+    const rows = (await act(ctx, 'export_accounting', { period: '2026-11', format: 'journal' })).csv.split('\r\n').slice(1).map((l: string) => l.split(',')); const sum = (i: number) => rows.reduce((s: number, r: string[]) => s + Number(r[i] || 0), 0);
+    expect(rows.length).toBeGreaterThan(1); expect(sum(3)).toBeCloseTo(sum(4), 2);
+    for (const p of ['2026-11', '2026-10', '2026-09']) await act(approver, 'reopen_billing_month', { period: p, reason: 'ZZTEST done' });
+  });
+
+  it('checks the members of upcoming appointments by itself, once a day, and not one checked this week', async () => {
+    const svc = await import('../../src/modules/eligibility/service.js'); const a = await member({ verified: false }); const b = await member({ verified: false });
+    const cal = await make('calendar', { name: 'ZZTEST elig', type: 'team' }); const at = new Date('2026-12-22T17:00:00Z');
+    for (const [m, when] of [[a, '2026-12-23T18:00:00Z'], [b, '2026-12-28T18:00:00Z']] as const) await make('calendar_event', { title: 'ZZTEST', kind: 'appointment', status: 'scheduled', calendar_id: cal.id, member_id: m.member.id, start_at: when, end_at: new Date(Date.parse(when) + 3_600_000).toISOString() });
+    const run = (d: Date) => svc.runAppointmentCheck(d, {}, { agencyIds: [ctx.agency.id], start: false });
+    expect(await run(new Date('2026-12-22T11:00:00Z'))).toHaveLength(0);
+    const [batch] = await run(at); const items = (await read('eligibility_batch', batch!)).items as any[]; expect(items.map((i) => i.member_id)).toEqual([a.member.id]); expect(await run(at)).toHaveLength(0);
+  });
 });

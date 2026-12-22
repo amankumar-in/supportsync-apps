@@ -178,7 +178,7 @@ function Calendar() {
   const slotPeople = useMemo(() => (filters.open_slots && canSchedule && range.kind !== 'month' && range.kind !== 'year' && range.kind !== 'schedule' && mode !== 'rooms' ? hoursPeople : []), [filters.open_slots, canSchedule, range.kind, mode, hoursPeople]);
   const slotType = filters.type_ids?.length === 1 ? filters.type_ids[0] : undefined;
   const open = useQuery({
-    queryKey: ['cal', 'events', 'open-slots', slotPeople, range.first, range.last, slotType, settings.default_duration], enabled: slotPeople.length > 0, staleTime: 60_000,
+    queryKey: ['cal', 'open-slots', slotPeople, range.first, range.last, slotType, settings.default_duration], enabled: slotPeople.length > 0, staleTime: 60_000,
     queryFn: () => act<{ staff: Array<{ staff_id: string; slots: Array<{ start_at: string; end_at: string }> }> }>('find_open_times', { staff_ids: slotPeople.slice(0, 40), from: range.first, days: Math.min(62, diffDays(range.first, range.last) + 1), every: true, back_to_back: true, ...(slotType ? { appointment_type_id: slotType } : { duration_minutes: settings.default_duration ?? 60 }) }),
   });
   // Someone with no working hours on file has no slots to offer, only an empty day.

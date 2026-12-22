@@ -29,11 +29,12 @@ function line24(doc: ClaimDoc, l: ClaimLineDoc, index: number): Cms1500['lines']
   return {
     line: index + 1, '24A_from': us(l.serviceDate), '24A_to': us(l.serviceDateTo ?? l.serviceDate), '24B_place_of_service': l.placeOfService ?? doc.placeOfService, '24C_emg': '',
     '24D_procedure': l.code, '24D_modifiers': l.modifiers, '24E_diagnosis_pointer': l.pointers.map((p) => letters[p - 1] ?? '').join(''), '24F_charges': money(l.charge), '24G_units': String(l.units),
-    '24H_epsdt': '', '24I_id_qualifier': rendering?.taxonomy ? 'ZZ' : '', '24J_rendering_npi': rendering?.npi ?? '', '24J_rendering_taxonomy': rendering?.taxonomy ?? '',
+    '24H_epsdt': doc.extra?.epsdt ? doc.extra.epsdtReferral ?? 'NU' : '', '24I_id_qualifier': rendering?.taxonomy ? 'ZZ' : '', '24J_rendering_npi': rendering?.npi ?? '', '24J_rendering_taxonomy': rendering?.taxonomy ?? '',
   };
 }
 
 export function cms1500(doc: ClaimDoc): Cms1500 {
+  const x = doc.extra;
   const s = doc.subscriber;
   const bp = doc.billingProvider;
   const other = doc.otherPayers?.[0] ?? null;
@@ -55,10 +56,10 @@ export function cms1500(doc: ClaimDoc): Cms1500 {
     b('9b', 'Reserved for NUCC use', null),
     b('9c', 'Reserved for NUCC use', null),
     b('9d', 'Insurance plan name or program name', other?.name ?? null),
-    b('10a', 'Condition related to employment', 'No'),
-    b('10b', 'Condition related to auto accident', 'No'),
-    b('10c', 'Condition related to other accident', 'No'),
-    b('10d', 'Claim codes', null),
+    b('10a', 'Condition related to employment', x?.accident?.type === 'employment' ? 'Yes' : 'No'),
+    b('10b', 'Condition related to auto accident', x?.accident?.type === 'auto' ? `Yes${x.accident.state ? ` (${x.accident.state})` : ''}` : 'No'),
+    b('10c', 'Condition related to other accident', x?.accident?.type === 'other' ? 'Yes' : 'No'),
+    b('10d', 'Claim codes', x?.epsdt ? x.epsdtReferral ?? 'NU' : null),
     b('11', 'Insured’s policy group or FECA number', s.groupNumber ?? null),
     b('11a', 'Insured’s date of birth and sex', `${us(s.dob)} ${s.sex}`.trim()),
     b('11b', 'Other claim ID', null),
@@ -66,13 +67,13 @@ export function cms1500(doc: ClaimDoc): Cms1500 {
     b('11d', 'Is there another health benefit plan?', other ? 'Yes' : 'No'),
     b('12', 'Patient’s or authorized person’s signature', null, 'Left empty: the software never produces a signature. Use the agency’s approved wording if the payer accepts one.'),
     b('13', 'Insured’s or authorized person’s signature', null, 'Left empty: the software never produces a signature.'),
-    b('14', 'Date of current illness, injury or pregnancy', null),
-    b('15', 'Other date', null),
-    b('16', 'Dates patient unable to work', null),
+    b('14', 'Date of current illness, injury or pregnancy', x?.onsetDate ? `${us(x.onsetDate)} 431` : null),
+    b('15', 'Other date', x?.initialTreatmentDate ? `454 ${us(x.initialTreatmentDate)}` : x?.accident?.date ? `439 ${us(x.accident.date)}` : null),
+    b('16', 'Dates patient unable to work', x?.unableFrom || x?.unableTo ? `${us(x.unableFrom ?? null)} to ${us(x.unableTo ?? null)}` : null),
     b('17', 'Name of referring provider or other source', doc.referring ? `DN ${[doc.referring.firstName, doc.referring.lastName].filter(Boolean).join(' ')}` : null),
     b('17a', 'Other ID of referring provider', null),
     b('17b', 'NPI of referring provider', doc.referring?.npi ?? null),
-    b('18', 'Hospitalization dates related to current services', null),
+    b('18', 'Hospitalization dates related to current services', x?.admittedOn ? `${us(x.admittedOn)} to ${us(x.dischargedOn ?? null)}` : null),
     b('19', 'Additional claim information', doc.note ?? null),
     b('20', 'Outside lab and charges', 'No'),
     b('21', 'Diagnosis or nature of illness (ICD indicator 0)', doc.diagnoses.map((d, i) => `${letters[i]}. ${noDot(d)}`).join('  ')),

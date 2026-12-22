@@ -17,7 +17,7 @@ import { RichTextView } from '../../lib/richtext';
 import { CLOSED_STATUSES, isLocked, isRepeating, useCalActions } from './actions';
 import { cal, calendarApi, errorText, useCalContext, useEvent } from './api';
 import { cv, cx } from './dyncss';
-import { useReschedule } from './frontdesk/common';
+import { useNow, useReschedule } from './frontdesk/common';
 import { eventColor, memberName } from './grid/appearance';
 import { GroupRosterDrawer } from './GroupRoster';
 import { openVisitFor } from '../visits/api';
@@ -84,6 +84,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     catch (e) { void message.error(errorText(e)); }
     finally { setOpeningVisit(false); }
   };
+  const nowMs = useNow();
   const reschedule = useReschedule();
   const [rosterOpen, setRosterOpen] = useState(false);
   // Fresh copy from the server (series description, labels the list leaves out).
@@ -178,12 +179,13 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     if (event.location_type === 'telehealth') {
       // Only a real link is offered. Without one, say so plainly instead of sending people to a page that does not exist.
       const join = event.telehealth_url ?? null;
+      const tooEarly = new Date(event.start_at).getTime() - nowMs > 10 * 60_000;
       bits.push(
         <Row key="tele" icon={<VideoCameraOutlined />}>
           <Space wrap>
             {join
               ? <Button type="primary" icon={<VideoCameraOutlined />} href={join} target="_blank" rel="noopener noreferrer">Join video visit</Button>
-              : <Button type="primary" icon={<VideoCameraOutlined />} loading={openingVisit} onClick={() => void openVisit()}>Open video visit</Button>}
+              : tooEarly ? <Typography.Text type="secondary">Video visit · Opens 10 minutes before the start</Typography.Text> : <Button type="primary" icon={<VideoCameraOutlined />} loading={openingVisit} onClick={() => void openVisit()}>Open video visit</Button>}
             {event.telehealth_url && <Tooltip title="Copy link"><Button icon={<LinkOutlined />} aria-label="Copy video link" onClick={() => { void navigator.clipboard.writeText(event.telehealth_url!); void message.success('Link copied'); }} /></Tooltip>}
           </Space>
         </Row>,
@@ -245,6 +247,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             {event.billable === false && <Tag>Not billable</Tag>}
             {event.self_pay ? <Tag>Self-pay</Tag> : null}
             {care?.missed && care.missed.missed > 0 && <Tag color={care.missed.reached ? 'red' : undefined}>{care.missed.missed} missed in {care.missed.days} days</Tag>}
+            {event.contact_confirmed_at ? <Tag color="green">Details confirmed</Tag> : null}
             {event.late_cancel && <Tag color="volcano">Late cancel</Tag>}
             {event.booked_online && <Tag color="blue">Booked online</Tag>}
             {event.confirmation_status === 'confirmed' && <Tag color="green">Member confirmed</Tag>}

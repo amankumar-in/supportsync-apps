@@ -26,7 +26,7 @@ interface PageInfo {
     title: string; description: string | null; mode: 'instant' | 'request'; time_zone: string; questions: Question[]; window_days: number; allow_reschedule: boolean; allow_cancel: boolean;
     cancel_cutoff_hours: number; location_type: string | null; staff: string[]; personal_link: boolean; languages?: string[] | null;
     translations?: { es?: SpanishWords } | null;
-    ask_date_of_birth?: boolean; ask_medi_cal_id?: boolean; ask_health_plan?: boolean; require_phone?: boolean; offer_text_consent?: boolean; screening?: boolean; ask_organization?: boolean; privacy_note?: string | null;
+    ask_date_of_birth?: boolean; ask_medi_cal_id?: boolean; ask_health_plan?: boolean; require_phone?: boolean; verify_contact?: boolean; offer_text_consent?: boolean; screening?: boolean; ask_organization?: boolean; privacy_note?: string | null;
   };
   appointment_types: Array<{ id: string; name: string; description: string | null; color: string | null; duration_minutes: number; modalities: string[] | null }>;
 }
@@ -35,6 +35,7 @@ interface Booked { status: 'scheduled' | 'requested'; start: string; end: string
 
 const W = {
   en: {
+    codeTitle: 'Enter your code', codeSent: (to: string) => `We sent a 6-digit code to ${to}.`, codeAgain: 'Send a new code',
     notAvailable: 'This booking page is not available', notAvailableSub: 'It may have been turned off. Please contact the organization directly.', linkUsed: 'This personal link was already used or has expired.',
     minutes: 'minutes', video: 'Video visit', withUs: (n: number) => `${n} minutes with someone from our team`, held: 'Your time is held until the staff confirm it.', what: 'What would you like to book?', nothing: 'Nothing can be booked online right now.',
     details: 'Your details', first: 'First name', last: 'Last name', email: 'Email', phone: 'Mobile phone', phoneCall: 'Phone number for callbacks', dob: 'Date of birth', cin: 'Medi-Cal ID (CIN)', cinHelp: 'On your Medi-Cal card: 8 numbers and a letter.', plan: 'Health plan',
@@ -43,6 +44,7 @@ const W = {
     addCal: 'Add to my calendar', change: 'Change or cancel', needFirst: 'First name is required.', needLast: 'Last name is required.', badEmail: 'Enter a valid email address.', needContact: 'Enter an email or a phone number.', needPhone: 'Enter a phone number for callbacks.', answer: 'Answer is required.', badCin: 'Enter 8 numbers followed by a letter.', other: 'Something went wrong. Please try again.', zone: 'Time zone', back: 'Back', organization: 'Organization', next: 'Continue', start: 'A few questions first', contactTitle: 'How can we reach you?', sendContact: 'Send', sent: 'Message sent', sentSub: 'Thank you for contacting us. We will be in touch.', okContact: 'You may text me. Message and data rates may apply. Reply STOP to stop.',
   },
   es: {
+    codeTitle: 'Escriba su código', codeSent: (to: string) => `Enviamos un código de 6 dígitos a ${to}.`, codeAgain: 'Enviar otro código',
     notAvailable: 'Esta página de citas no está disponible', notAvailableSub: 'Puede que se haya desactivado. Comuníquese directamente con la organización.', linkUsed: 'Este enlace personal ya se usó o venció.',
     minutes: 'minutos', video: 'Visita por video', withUs: (n: number) => `${n} minutos con alguien de nuestro equipo`, held: 'Su horario queda reservado hasta que el personal lo confirme.', what: '¿Qué desea programar?', nothing: 'Por ahora no se pueden hacer citas en línea.',
     details: 'Sus datos', first: 'Nombre', last: 'Apellido', email: 'Correo electrónico', phone: 'Teléfono celular', phoneCall: 'Teléfono para devolverle la llamada', dob: 'Fecha de nacimiento', cin: 'Número de Medi-Cal (CIN)', cinHelp: 'En su tarjeta de Medi-Cal: 8 números y una letra.', plan: 'Plan de salud',
@@ -91,6 +93,8 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   const [booked, setBooked] = useState<Booked | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [check, setCheck] = useState<{ values: Record<string, unknown>; sentTo: string } | null>(null);
+  const [code, setCode] = useState('');
   const [screened, setScreened] = useState<{ to: 'times' | 'contact'; ids: string[]; answers: Record<string, unknown> } | null>(null);
   const [sent, setSent] = useState<{ message: string | null } | null>(null);
   const types = (info.data?.appointment_types ?? []).filter((x) => !screened || screened.ids.includes(x.id));
@@ -123,14 +127,19 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
     try { setSent(await api(`${base}/contact`, { json: { ...who, answers: screened?.answers ?? {}, language: lang, website: website ?? '', ok_text: ok_text === true, elapsed_ms: Date.now() - started.current, campaign: campaignFrom(params) } })); }
     catch (e) { setProblem(e instanceof ApiError ? e.message : t.other); } finally { setBusy(false); }
   };
-  const submit = async (values: Record<string, unknown>) => {
+  const submit = async (values: Record<string, unknown>, given?: string) => {
     if (!slot || !chosenType) return;
     setBusy(true); setProblem(null);
+    if (page.verify_contact && !given) {
+      try { const r = await api<{ sent_to: string }>(`${base}/code`, { json: { email: values.email || undefined, phone: values.phone || undefined, ok_text: values.ok_text === true, language: lang, website: values.website ?? '' } }); setCheck({ values, sentTo: r.sent_to }); setCode(''); }
+      catch (e) { setProblem(e instanceof ApiError ? e.message : t.other); } finally { setBusy(false); }
+      return;
+    }
     const { first_name, last_name, email, phone, website, date_of_birth, cin, health_plan, ok_text, organization, ...answers } = values;
     try {
       setBooked(await api<Booked>(`${base}/book`, { json: {
         appointment_type_id: chosenType, start: slot.start, first_name, last_name, email: email || undefined, phone: phone || undefined, organization: organization || undefined, answers: { ...screened?.answers, ...answers }, campaign: campaignFrom(params), time_zone: tz, language: lang, link, website: website ?? '',
-        date_of_birth: date_of_birth || undefined, cin: cin ? String(cin).toUpperCase() : undefined, health_plan: health_plan || undefined, ok_text: ok_text === true, elapsed_ms: Date.now() - started.current,
+        date_of_birth: date_of_birth || undefined, cin: cin ? String(cin).toUpperCase() : undefined, health_plan: health_plan || undefined, ok_text: ok_text === true, elapsed_ms: Date.now() - started.current, ...(given ? { code: given } : {}),
       } }));
     } catch (e) {
       setProblem(e instanceof ApiError ? e.message : t.other);
@@ -141,7 +150,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
 
   const facts = type ? (fixed ? t.withUs(type.duration_minutes) : [`${type.duration_minutes} ${t.minutes}`, page.location_type === 'telehealth' ? t.video : null].filter(Boolean).join(' · ')) : null;
   const chosen = slot && slotWords(slot, tz, lang, '12h');
-  const back = step === 'details' && slot && !booked ? () => { setStep('time'); setProblem(null); }
+  const back = step === 'details' && slot && !booked ? () => { if (check) { setCheck(null); setProblem(null); return; } setStep('time'); setProblem(null); }
     : booked || sent || asking ? null : chosenType && types.length > 1 ? () => { setTypeId(null); restart(); } : screened ? () => { setScreened(null); setTypeId(null); restart(); } : null;
   const intro = (
     <div className="calb-intro">
@@ -229,6 +238,16 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
     );
   } else if (!slot || step === 'time') {
     main = null;
+  } else if (check) {
+    main = (
+      <div className="calp-form">
+        <h2>{t.codeTitle}</h2>
+        <p>{t.codeSent(check.sentTo)}</p>
+        {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+        <Input.OTP length={6} size="large" value={code} onChange={setCode} aria-label={t.codeTitle} />
+        <div className="calp-code"><Button type="primary" size="large" disabled={code.length !== 6} loading={busy} onClick={() => void submit(check.values, code)}>{page.mode === 'request' ? t.send : t.book}</Button><Button size="large" type="link" disabled={busy} onClick={() => void submit(check.values)}>{t.codeAgain}</Button></div>
+      </div>
+    );
   } else {
     main = (
       <div className="calp-form">

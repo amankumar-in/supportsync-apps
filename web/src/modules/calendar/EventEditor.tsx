@@ -73,7 +73,7 @@ function fromEvent(raw: Record<string, any>, tz: string, myCalendar: string | nu
     attendees: ((e.attendees as Attendee[] | null) ?? []), guest_permissions: { modify: false, invite: true, see_guests: true, ...((e.guest_permissions as object) ?? {}) },
     color: (e.color as string | null) ?? null, visibility: ((e.visibility as Values['visibility']) ?? 'default'), show_as: ((e.show_as as Values['show_as']) ?? (e.kind === 'out_of_office' ? 'busy' : 'busy')),
     reminders: (e.reminders as Reminder[] | null) ?? [], use_default_reminders: e.use_default_reminders !== false && !((e.reminders as Reminder[] | null)?.length),
-    description: String(e.description ?? ''), auto_decline: e.auto_decline !== false && e.kind === 'out_of_office', out_of_office_message: String(e.out_of_office_message ?? ''), time_off_type: (e.time_off_type as string | null) ?? null, attachments: (e.attachments as Values['attachments'] | null) ?? [], more: Object.fromEntries(Object.entries(e).filter(([k, x]) => (BILLING_FIELDS.includes(k) || k.startsWith('c_')) && x !== null && x !== undefined)),
+    description: String(e.description ?? ''), auto_decline: e.auto_decline !== false && e.kind === 'out_of_office', out_of_office_message: String(e.out_of_office_message ?? ''), time_off_type: (e.time_off_type as string | null) ?? null, attachments: (e.attachments as Values['attachments'] | null) ?? [], more: Object.fromEntries(Object.entries(e).filter(([k, x]) => (BILLING_FIELDS.includes(k) || k === 'open_registration' || k.startsWith('c_')) && x !== null && x !== undefined)),
   };
 }
 
@@ -339,6 +339,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
               <Space wrap className="ss-gap-top">
                 <Switch checked={v.is_group} onChange={(on) => set('is_group', on)} /> <span>Group session</span>
                 {v.is_group && <InputNumber min={1} max={500} value={v.capacity ?? undefined} onChange={(n) => set('capacity', n ?? null)} addonBefore="Capacity" aria-label="Capacity" />}
+                {v.is_group && <Checkbox checked={v.more.open_registration === true} onChange={(e) => set('more', { ...v.more, open_registration: e.target.checked })}>Members can sign up in the member app</Checkbox>}
               </Space>
             )}
           </Field>

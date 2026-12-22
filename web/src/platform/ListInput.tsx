@@ -6,7 +6,7 @@ import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
 
 type Option = { id: string; name: string };
-const nameOf = (object: string, id: string) => ({ queryKey: ['lookup', object, 'name', id], queryFn: async (): Promise<Option> => { const r = await api<{ record: { id: string; _name?: string; name?: string } }>(`/api/o/${object}/${id}`); return { id, name: r.record._name ?? r.record.name ?? 'Record' }; }, staleTime: 60_000, retry: false });
+const nameOf = (object: string, id: string) => ({ queryKey: ['lookup', object, 'name', id], queryFn: async (): Promise<Option> => { const r = await api<{ id: string; _name?: string; name?: string }>(`/api/o/${object}/${id}`); return { id, name: r._name ?? r.name ?? 'Record' }; }, staleTime: 60_000, retry: false });
 
 function useNames(listOf: string, ids: string[]): Map<string, string> {
   const { meta } = useMeta();

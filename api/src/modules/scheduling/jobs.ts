@@ -12,6 +12,7 @@ import { systemCtx } from './booking.js';
 import type { Reminder } from './event-rules.js';
 import { resolveReminders } from './jobs-rules.js';
 import { expandRows, loadRows, type EventRow, type Instance } from './events.js';
+import { askMembersForFeedback } from './feedback.js';
 import { runGuestMessagesFor } from './guests.js';
 import { refreshSubscription } from './interop.js';
 import { eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
@@ -124,7 +125,7 @@ async function activeAgencies(): Promise<AgencyRow[]> {
 export async function runMinuteJobs(at: Date = now()): Promise<void> {
   await ensureSchedulingTables();
   for (const agency of await activeAgencies()) {
-    try { await runRemindersFor(agency, at); await runGuestMessagesFor(agency, at); await runAgendaEmailsFor(agency, at); }
+    try { await runRemindersFor(agency, at); await runGuestMessagesFor(agency, at); await askMembersForFeedback(agency); await runAgendaEmailsFor(agency, at); }
     catch (error) { console.error('Scheduling reminders failed for agency', agency.id, error); }
   }
   await runSnoozed(at).catch((error) => console.error('Snoozed reminders failed', error));

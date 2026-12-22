@@ -28,7 +28,7 @@ export function NewMemberDialog({ typed, onClose, onReady }: { typed: string; on
         const { candidates } = await api<{ candidates: Candidate[] }>('/api/duplicates/check', { json: { object: 'member', values } });
         if (candidates.length) { setSame(candidates); return; }
       }
-      const { record } = await api<{ record: { id: string } }>('/api/o/member', { json: values });
+      const record = await api<{ id: string }>('/api/o/member', { json: values });
       void client.invalidateQueries({ queryKey: ['cal', 'lookup'] });
       onReady(record.id, `${v.first_name} ${v.last_name}`);
     } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); }

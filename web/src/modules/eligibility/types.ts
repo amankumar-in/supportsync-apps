@@ -43,7 +43,7 @@ export interface CheckResult { check: Check; statusLabel: string; summary: Summa
 export interface PayerOption { id: string; name: string; shortName: string | null; type: string; transport: string; manual: boolean; simulated: boolean; portalUrl: string | null }
 export interface Options {
   canRun: boolean; today: string;
-  settings: { recheckDays: number; monthlyRecheck: boolean; defaultServiceTypes: string[]; transport: string };
+  settings: { recheckDays: number; monthlyRecheck: boolean; appointmentDays: number | null; fallbackAssigneeId: string | null; defaultServiceTypes: string[]; transport: string };
   statuses: Array<{ value: string; label: string }>; serviceTypes: Array<{ value: string; label: string }>; benefitCodes: Array<{ value: string; label: string }>;
   rejectReasons: Array<{ code: string; meaning: string; fix: string }>;
   payers: PayerOption[];

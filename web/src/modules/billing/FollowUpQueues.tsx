@@ -12,6 +12,7 @@ import { billingPost, useBilling, useBillingRefresh } from './data';
 import { OverpaymentCaseDrawer } from './OverpaymentCase';
 import { count, DeadlineTag, errorText, label, Loaded, Money, money, NothingHere, paths, PickTag, ReasonModal, usePhone, type ReasonRequest } from './shared';
 import type { LedgerEntry } from './types';
+import { act } from '../cards/data';
 import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 
 function ClaimLink({ id }: { id: string | null }) {
@@ -23,7 +24,7 @@ function ClaimLink({ id }: { id: string | null }) {
 
 export function WriteOffsQueue() {
   const { can, personName, meta } = useMeta();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const refresh = useBillingRefresh();
   const phone = usePhone();
   const allowed = can('billing.write_off') || can('billing.post');
@@ -34,6 +35,11 @@ export function WriteOffsQueue() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reject, setReject] = useState<ReasonRequest | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const decide = async (yes: boolean, why?: string) => {
+    try { const r = await act<{ done: number; failed: Array<{ reason: string }> }>('decide_write_offs', { ids: chosen, approve: yes, ...(why ? { note: why } : {}) }); message.success(`${r.done} ${yes ? 'approved' : 'denied'}${r.failed.length ? ` · ${r.failed.length} not changed: ${r.failed[0]!.reason}` : ''}`, 6); setChosen([]); refresh(); }
+    catch (e) { message.error(errorText(e)); }
+  };
 
   if (!allowed) return <Alert type="info" showIcon title="Your role can’t see write-off and refund requests" description="Ask an administrator for access." />;
   const approve = async () => {
@@ -61,6 +67,7 @@ export function WriteOffsQueue() {
   return (
     <div className="bl-stack">
       <Alert type="info" showIcon title={twoPeople ? 'Write-offs and refunds need a second approver' : 'Single-approver exception is on'} description={twoPeople ? undefined : 'Every decision is still recorded with the person and time.'} />
+      {chosen.length > 0 && <div className="bl-toolbar"><span>{chosen.length} selected · {money((query.data?.requests ?? []).filter((r) => chosen.includes(r.id)).reduce((s, r) => s + Math.abs(Number(r.amount ?? 0)), 0))}</span><Button type="primary" size="small" icon={<CheckOutlined />} onClick={() => modal.confirm({ title: `Approve ${chosen.length} ${chosen.length === 1 ? 'request' : 'requests'}?`, content: 'Approving posts to the ledger under your name. Only a reversing entry can undo it.', okText: 'Approve', onOk: () => decide(true) })}>Approve</Button><Button size="small" danger icon={<CloseOutlined />} onClick={() => setReject({ title: `Deny ${chosen.length} ${chosen.length === 1 ? 'request' : 'requests'}`, okText: 'Deny', danger: true, label: 'Reason', onSubmit: (why) => decide(false, why) })}>Deny</Button></div>}
       <Loaded query={query} title="Could not load write-off requests">
         {(data) => {
           if (!data.requests.length) return <NothingHere text="No pending write-offs or refunds" />;
@@ -81,6 +88,7 @@ export function WriteOffsQueue() {
           }
           return (
             <DataTable opens={null}
+              rowSelection={data.canApprove ? { selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), getCheckboxProps: (row: LedgerEntry) => ({ disabled: twoPeople && row.requested_by === meta.user.id }) } : undefined}
               className="bl-table" size="middle" rowKey="id" dataSource={data.requests} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
               columns={[
                 { title: 'Request', dataIndex: 'number' },

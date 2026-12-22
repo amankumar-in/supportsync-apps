@@ -12,6 +12,7 @@ import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { DateInput } from '../../platform/FieldInput';
 import { CorrectChargeModal, diagnosesOf } from './chargeShared';
 import { ClaimForms } from './ClaimForms';
+import { ClaimExtraCard } from './ClaimExtra';
 import { FacilityTab } from './FacilityTab';
 import { ApproveModal, ClaimTags, DeliveryLevels } from './claimShared';
 import { billingPatch, billingPost, fetchText, useBillingRefresh, useClaim, useClaimFiling } from './data';
@@ -527,6 +528,7 @@ function ClaimFacts({ claim }: { claim: Claim }) {
         <Descriptions.Item label="Filing deadline"><DeadlineTag date={claim.filing_deadline} /></Descriptions.Item>
         <Descriptions.Item label="Notes" span={3}>{claim.notes ?? '—'}</Descriptions.Item>
       </Descriptions>
+      {claim.form !== '837i' && <ClaimExtraCard claim={claim} canEdit={claim.status === 'draft' && can('claim.edit')} />}
       <Typography.Title level={5}>Timeline</Typography.Title>
       <ActivityTimeline object="claim" id={claim.id} canAdd={can('claim.edit')} />
     </div>
@@ -586,7 +588,7 @@ function EditClaimModal({ open, claim, onClose }: { open: boolean; claim: Claim;
         <Form.Item name="delay_reason" label="Delay reason code">
           <Select allowClear options={[['1', 'Proof of eligibility unknown or unavailable'], ['3', 'Authorization delays'], ['4', 'Delay in certifying provider'], ['7', 'Third-party processing delay'], ['8', 'Delay in eligibility determination'], ['9', 'Original claim rejected or denied for a reason unrelated to the billing limitation rules'], ['10', 'Administration delay in the prior approval process'], ['11', 'Other'], ['15', 'Natural disaster']].map(([v, l]) => ({ value: v, label: `${v}: ${l}` }))} />
         </Form.Item>
-        <Form.Item name="notes" label={`Notes (printed in ${chosen === '837i' ? 'form locator 80 of the UB-04' : 'box 19 of the CMS-1500'})`}><Input.TextArea rows={3} maxLength={2000} showCount /></Form.Item>
+        <Form.Item name="notes" label={chosen === '837i' ? 'Notes (printed in form locator 80 of the UB-04)' : 'Notes'}><Input.TextArea rows={3} maxLength={2000} showCount /></Form.Item>
       </Form>
     </Modal>
   );

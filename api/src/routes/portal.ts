@@ -1,6 +1,7 @@
 // The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
+import { bookAgain, bookingChoices, registerForGroup, setFavorite, startBooking } from '../modules/portal/self-booking.js';
 import { portalBilling, portalPay, portalStatement } from '../modules/billing/portal-billing.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -103,6 +104,11 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/confirm', async (request) => wired.confirmAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/arrive', async (request) => wired.arriveAtAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post('/api/portal/appointment-requests', async (request) => { const body = z.object({ reason: z.string().max(500).nullable().optional(), when: z.string().max(300).nullable().optional() }).parse(request.body ?? {}); return wired.requestAppointment(await portal.requireView(request), { reason: body.reason ?? null, when: body.when ?? null }); });
+  app.get('/api/portal/booking', async (request) => { const view = await portal.requireView(request); return { time_zone: view.agency.timezone, ...(await bookingChoices(view)) }; });
+  app.post('/api/portal/booking/start', async (request) => startBooking(await portal.requireView(request), z.object({ page_id: z.string().uuid(), appointment_type_id: z.string().uuid(), staff_id: z.string().max(80).nullable().optional() }).parse(request.body)));
+  app.put<{ Params: { id: string } }>('/api/portal/booking/favorites/:id', async (request) => setFavorite(await portal.requireView(request), z.string().min(1).max(80).parse(request.params.id), z.object({ on: z.boolean() }).parse(request.body).on));
+  app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/again', async (request) => bookAgain(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
+  app.put<{ Params: { id: string } }>('/api/portal/groups/:id', async (request) => registerForGroup(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), z.object({ on: z.boolean() }).parse(request.body).on));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/visit', async (request) => wired.joinVisit(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), request.headers['user-agent'], z.object({ ask_staff: z.boolean().optional() }).parse(request.body ?? {}).ask_staff === true));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/consent', async (request) => wired.signVisitConsent(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/ask', async (request) => {

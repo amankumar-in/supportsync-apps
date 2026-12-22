@@ -1,6 +1,7 @@
 // Eligibility: where the agency stands, check one member, look back at every check, check many, and read a pasted message.
-import { Alert, Skeleton, Tabs, Typography } from 'antd';
-import { useCallback } from 'react';
+import { SettingOutlined } from '@ant-design/icons';
+import { Alert, Button, Skeleton, Tabs, Typography } from 'antd';
+import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import '../../styles/eligibility.css';
@@ -9,6 +10,7 @@ import { CheckDrawer } from './CheckDrawer';
 import { CheckPanel } from './CheckPanel';
 import { useEligibilityOptions, useOverview } from './data';
 import { HistoryTab, type HistoryPreset } from './HistoryTab';
+import { EligibilitySettings } from './SettingsDialog';
 import { ParseTool } from './ParseTool';
 import { count, errorText } from './shared';
 import { StatLine } from '../clinical/shared';
@@ -39,6 +41,7 @@ export function EligibilityPage() {
   const { can } = useMeta();
   const options = useEligibilityOptions();
   const [params, setParams] = useSearchParams();
+  const [settings, setSettings] = useState(false);
   const checkId = params.get('check');
   const batchId = params.get('batch');
   const tab = TABS.includes(params.get('tab') ?? '') ? params.get('tab')! : batchId ? 'batches' : 'check';
@@ -57,10 +60,12 @@ export function EligibilityPage() {
 
   return (
     <div className="ss-page elig-page">
+      {settings && <EligibilitySettings onClose={() => setSettings(false)} />}
       <header className="ss-page-head">
         <div>
           <Typography.Title level={3} className="ss-page-title">Eligibility</Typography.Title>
         </div>
+        {can('setup.agency') && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}
       </header>
       {options.data?.simulator && tab !== 'check' && <Alert type="warning" showIcon banner className="ss-gap-bottom" title="Simulated responses" description={options.data.simulator.notice} />}
       <OverviewTiles onGo={(go) => update({ show: null, start: null, ...go })} />

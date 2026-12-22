@@ -373,5 +373,8 @@ export async function pendingRequests(ctx: Ctx) {
   const at = now();
   const rows = await loadRows(ctx.agency.id, at, new Date(at.getTime() + 365 * 86_400_000), { where: `t.kind = 'out_of_office' and t.approval_status = 'pending'` });
   const shown = await presentAll(ctx, rows.map((row) => ({ row, start: row.start_at, end: row.end_at, key: null, seriesId: row.rrule ? row.id : null, exception: false })));
-  return { time_off: shown.filter((e) => e.kind === 'out_of_office' && e.approval_status === 'pending') };
+  // What the time off would touch is shown before anyone approves it.
+  const { affectedAppointments } = await import('./actions.js');
+  const off = shown.filter((e) => e.kind === 'out_of_office' && e.approval_status === 'pending');
+  return { time_off: await Promise.all(off.map(async (e) => ({ ...e, affected: await affectedAppointments(ctx, rows.find((r) => r.id === e.id)!) }))) };
 }

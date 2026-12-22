@@ -51,11 +51,11 @@ export interface WriteOptions {
 }
 
 // Fields only the server sets. Anything a client sends for them is ignored.
-const SERVER_FIELDS = ['cancelled_by_party', 'agency_status', 'request_id', 'proposed_at', 'proposed_by', 'decline_reason', 'makeup_for_id', 'roll_call_at', 'roll_call_by', 'series_until', 'split_from_id', 'confirm_token', 'ics_uid', 'sequence', 'external_source', 'external_id', 'external_etag', 'telehealth_room', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at',
+const SERVER_FIELDS = ['contact_confirmed_at', 'contact_confirmed_by', 'cancelled_by_party', 'agency_status', 'request_id', 'proposed_at', 'proposed_by', 'decline_reason', 'makeup_for_id', 'roll_call_at', 'roll_call_by', 'series_until', 'split_from_id', 'confirm_token', 'ics_uid', 'sequence', 'external_source', 'external_id', 'external_etag', 'telehealth_room', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at',
   'note_id', 'cancelled_by', 'cancelled_at', 'late_cancel', 'rescheduled_from_id', 'rescheduled_to_id', 'approved_by', 'booking_page_id', 'booked_online', 'conflict_override_by', 'conflict_override_reason',
   'confirmation_requested_at', 'confirmed_at', 'confirmed_via', 'series_id', 'original_start', 'exdates', 'id', 'agency_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'deleted_at'];
 // Not carried over when an entry is copied (duplicate, reschedule, one changed occurrence, split series).
-const COPY_EXCLUDE = new Set(['cancelled_by_party', 'agency_status', 'request_id', 'proposed_at', 'proposed_by', 'decline_reason', 'makeup_for_id', 'roll_call_at', 'roll_call_by', 'rrule', 'exdates', 'series_id', 'original_start', 'series_until', 'split_from_id', 'ics_uid', 'confirm_token', 'sequence', 'external_source', 'external_id', 'external_etag',
+const COPY_EXCLUDE = new Set(['contact_confirmed_at', 'contact_confirmed_by', 'cancelled_by_party', 'agency_status', 'request_id', 'proposed_at', 'proposed_by', 'decline_reason', 'makeup_for_id', 'roll_call_at', 'roll_call_by', 'rrule', 'exdates', 'series_id', 'original_start', 'series_until', 'split_from_id', 'ics_uid', 'confirm_token', 'sequence', 'external_source', 'external_id', 'external_etag',
   'note_id', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at', 'cancel_reason', 'cancel_note', 'cancelled_by', 'cancelled_at', 'late_cancel', 'no_show_reason', 'rescheduled_from_id', 'rescheduled_to_id',
   'reschedule_reason', 'rescheduled_by', 'confirmation_status', 'confirmation_requested_at', 'confirmed_at', 'confirmed_via', 'conflict_override_reason', 'conflict_override_by', 'number', 'booking_answers']);
 const TIME_FIELDS = ['start_at', 'end_at', 'all_day', 'start_date', 'end_date', 'time_zone', 'end_time_zone', 'rrule'];
@@ -362,7 +362,7 @@ async function bookingTasks(ctx: Ctx, row: EventRow, type: Record<string, unknow
 }
 
 /** Appointments a person already has during their time off, so they can be moved. */
-async function affectedAppointments(ctx: Ctx, timeOff: EventRow): Promise<Array<Record<string, unknown>>> {
+export async function affectedAppointments(ctx: Ctx, timeOff: EventRow): Promise<Array<Record<string, unknown>>> {
   if (!timeOff.staff_id) return [];
   const to = timeOff.rrule ? new Date(timeOff.start_at.getTime() + 180 * 86_400_000) : timeOff.end_at;
   const blocks = (await expandRows(ctx.agency.id, [timeOff], timeOff.start_at, to, ctx.agency.timezone)).instances;
@@ -679,6 +679,9 @@ export const STATUS_FLOW = Object.fromEntries(Object.entries(FLOW).map(([k, v]) 
 export type StatusAction = keyof typeof FLOW;
 export const STATUS_ACTIONS = Object.keys(FLOW);
 
+/** Who did it, for a staff field. Nobody when the member did it themselves or the software did. */
+const personOf = (ctx: Ctx) => (ctx.user.id.startsWith('system') ? null : ctx.user.id);
+
 async function followUpTask(ctx: Ctx, row: EventRow, subject: string): Promise<string | null> {
   try {
     const task = await createRecord(ctx, 'task', { subject, type: 'follow_up', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id, member_id: row.member_id, episode_id: row.episode_id,
@@ -687,7 +690,7 @@ async function followUpTask(ctx: Ctx, row: EventRow, subject: string): Promise<s
   } catch (error) { console.error('Could not create the follow-up task', error); return null; }
 }
 
-export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null; agency_status?: string | null } = {}): Promise<ActionResult> {
+export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null; agency_status?: string | null; contact_confirmed?: boolean } = {}): Promise<ActionResult> {
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
   // The agency's own status on the same fixed one: only the label moves.
   const step = action === 'agency_status' ? null : FLOW[action];
@@ -706,8 +709,8 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
   const patch: Record<string, unknown> = { status: step.to, agency_status: input.agency_status ?? null };
   if (action === 'approve') patch.show_as = 'busy';
   if (action === 'confirm') Object.assign(patch, { confirmation_status: 'confirmed', confirmed_at: at, confirmed_via: 'staff' });
-  if (action === 'check_in') Object.assign(patch, { checked_in_at: at, checked_in_by: ctx.user.id, board_cleared_at: null, ...(input.location_id ? { placed_location_id: input.location_id, placed_at: at, placed_by: ctx.user.id } : {}) });
-  if (action === 'start') Object.assign(patch, { started_at: at, ...(row.checked_in_at ? {} : { checked_in_at: at, checked_in_by: ctx.user.id }) });
+  if (action === 'check_in') Object.assign(patch, { checked_in_at: at, checked_in_by: personOf(ctx), board_cleared_at: null, ...(input.contact_confirmed ? { contact_confirmed_at: at, contact_confirmed_by: ctx.user.id } : {}), ...(input.location_id ? { placed_location_id: input.location_id, placed_at: at, placed_by: ctx.user.id } : {}) });
+  if (action === 'start') Object.assign(patch, { started_at: at, ...(row.checked_in_at ? {} : { checked_in_at: at, checked_in_by: personOf(ctx) }) });
   if (action === 'complete') Object.assign(patch, { completed_at: at, ...(row.started_at ? {} : { started_at: row.start_at.toISOString() }) });
   if (action === 'no_show') patch.no_show_reason = input.reason ?? null;
   if (action === 'reopen') Object.assign(patch, { placed_location_id: null, placed_at: null, placed_by: null, board_cleared_at: null, checked_in_at: null, checked_in_by: null, started_at: null, completed_at: null, cancel_reason: null, cancel_note: null, cancelled_at: null, cancelled_by: null, cancelled_by_party: null, late_cancel: false, no_show_reason: null });

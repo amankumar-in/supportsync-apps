@@ -4,9 +4,10 @@
 // personal links, and numbers on how it is used.
 import { CopyOutlined, DeleteOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Tooltip, Card, Checkbox, Col, Drawer, Dropdown, Empty, Form, Input, InputNumber, List, Modal, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography } from 'antd';
+import { Alert, App, Button, Tooltip, Card, Checkbox, Col, Collapse, Drawer, Dropdown, Empty, Form, Input, InputNumber, List, Modal, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
+import { EmbedDialog } from './EmbedDialog';
 import { useMeta } from '../../lib/meta';
 import { useInvalidateRecords } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
@@ -30,7 +31,6 @@ export function BookingPagesPage() {
   const [stats, setStats] = useState<PageRow | null>(null);
   const [linkFor, setLinkFor] = useState<PageRow | null>(null);
   const [embed, setEmbed] = useState<PageRow | null>(null);
-  const embedCode = embed ? `<iframe src="${embed.url}?embed=1" title="${embed.name.replace(/"/g, '&quot;')}" width="100%" height="760" loading="lazy" frameborder="0"></iframe>` : '';
   const copy = (text: string) => { void navigator.clipboard.writeText(text); void message.success('Link copied'); };
   const typeName = (id: string) => boot?.appointment_types.find((t) => t.id === id)?.name ?? 'Appointment';
   return (
@@ -54,9 +54,7 @@ export function BookingPagesPage() {
       )}
       {editing && <PageEditor id={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void pages.refetch(); }} />}
       {stats && <StatsDrawer page={stats} onClose={() => setStats(null)} />}
-      <Modal open={Boolean(embed)} title="Embed on a website" onCancel={() => setEmbed(null)} footer={<Button type="primary" icon={<CopyOutlined />} onClick={() => { void navigator.clipboard.writeText(embedCode); void message.success('Code copied'); }}>Copy code</Button>}>
-        <Input.TextArea readOnly value={embedCode} autoSize aria-label="Embed code" />
-      </Modal>
+      {embed && <EmbedDialog page={embed} onClose={() => setEmbed(null)} />}
       {linkFor && <PersonalLink page={linkFor} onClose={() => setLinkFor(null)} />}
     </CalPage>
   );
@@ -70,6 +68,8 @@ const pageLanguages = (value: unknown): string[] => {
 };
 
 const STANDARD_REMINDERS: GuestReminder[] = [{ minutes: 1440, channel: 'email' }, { minutes: 60, channel: 'sms' }];
+
+interface MemberRules { appointment_type_ids?: string[] | null; staff_ids?: string[] | null; min_notice_minutes?: number | null }
 
 function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () => void; onSaved: () => void }) {
   const { boot, format } = useCalContext();
@@ -85,7 +85,12 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
   const [reminders, setReminders] = useState<GuestReminder[] | null>(null);
   const [spanish, setSpanish] = useState<SpanishWords | null>(null); const languages = Form.useWatch('languages', form) as string[] | undefined;
   const typeIds = Form.useWatch('appointment_type_ids', form) as string[] | undefined;
+  const staffIds = Form.useWatch('staff_ids', form) as string[] | undefined; const assignment = Form.useWatch('assignment', form) as string | undefined;
+  const [weights, setWeights] = useState<Record<string, number> | null>(null);
+  const [memberRules, setMemberRules] = useState<MemberRules | null>(null);
   const loaded = id ? record.data : {};
+  const weightsNow = weights ?? ((loaded?.staff_weights as Record<string, number> | null | undefined) ?? {});
+  const memberNow: MemberRules = memberRules ?? ((loaded?.member_rules as MemberRules | null | undefined) ?? {});
   const qs: Question[] = questions ?? ((loaded?.questions as Question[] | undefined) ?? []);
   const rules: Routing = routing ?? ((loaded?.routing as Routing | null | undefined) ?? { rules: [], otherwise: { to: 'any' } });
   const words: SpanishWords = spanish ?? (loaded?.translations as { es?: SpanishWords } | null | undefined)?.es ?? {};
@@ -98,14 +103,14 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
     setSaving(true);
     try {
       // No special hours is stored as null, which means each person's working hours. An empty object would mean no open times at all.
-      const body = { ...v, questions: qs, custom_hours: customHours, translations: { ...(loaded?.translations as object | null | undefined), es: words }, routing: qs.some((q) => q.before) ? rules : null, guest_reminders: remind };
+      const body = { ...v, questions: qs, custom_hours: customHours, translations: { ...(loaded?.translations as object | null | undefined), es: words }, routing: qs.some((q) => q.before) ? rules : null, guest_reminders: remind, staff_weights: weightsNow, member_rules: memberNow };
       if (id) await api(`/api/o/booking_page/${id}`, { method: 'PATCH', json: body }); else await api('/api/o/booking_page', { json: body });
       invalidate(); void message.success('Booking page saved'); onSaved();
     } catch (e) { void message.error(errorText(e)); } finally { setSaving(false); }
   };
   const remove = () => modal.confirm({ title: 'Delete this booking page?', content: 'Its link stops working. Appointments already booked stay.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/o/booking_page/${id}`, { method: 'DELETE' }); invalidate(); onSaved(); } });
   if (id && (record.isPending || !loaded)) return <Drawer open onClose={onClose} size={720}><Skeleton active /></Drawer>;
-  const initial = { mode: 'instant', assignment: 'one', client_rule: 'anyone', window_days: 30, min_notice_minutes: 240, slot_increment: 30, allow_reschedule: true, allow_cancel: true, show_staff_names: true, active: true, cancel_cutoff_hours: 24, offer_text_consent: true, follow_up_hours: 2, ...loaded, languages: id ? pageLanguages(loaded?.languages) : ['en', 'es'] };
+  const initial = { mode: 'instant', assignment: 'one', client_rule: 'anyone', window_days: 30, min_notice_minutes: 240, slot_increment: 30, allow_reschedule: true, allow_cancel: true, show_staff_names: true, active: false, access: 'public', cancel_cutoff_hours: 24, offer_text_consent: true, follow_up_hours: 2, ...loaded, languages: id ? pageLanguages(loaded?.languages) : ['en', 'es'] };
   return (
     <Drawer open onClose={onClose} size={760} title={id ? 'Edit booking page' : 'New booking page'} destroyOnHidden
       extra={<Space>{id && <Button danger icon={<DeleteOutlined />} onClick={remove}>Delete</Button>}<Button type="primary" loading={saving} onClick={() => void save()}>Save</Button></Space>}>
@@ -126,8 +131,16 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
         </Row>
         <Row gutter={16}>
           <Col xs={24} md={12}><Form.Item name="client_rule" label="Eligibility"><Select options={opts('booking_client_rule').length ? opts('booking_client_rule') : [{ value: 'anyone', label: 'Anyone' }, { value: 'new', label: 'New only' }, { value: 'existing', label: 'Existing members (personal link)' }]} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="access" label="Who can open it"><Select options={opts('booking_access')} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="program_id" label="Program"><RecordSelect object="program" placeholder="Program" /></Form.Item></Col>
         </Row>
+        {assignment?.startsWith('round_robin') && (staffIds?.length ?? 0) > 1 && <Form.Item label="Priority" extra="A higher number gets more bookings."><div className="calf-weights">{staffIds!.map((id) => <label key={id}><span>{boot?.staff.find((s) => s.id === id)?.name}</span><InputNumber min={1} max={10} value={weightsNow[id] ?? 1} onChange={(n) => setWeights({ ...weightsNow, [id]: Number(n ?? 1) })} /></label>)}</div></Form.Item>}
+        <Collapse ghost size="small" className="ss-gap-bottom" items={[{ key: 'm', label: 'Different rules for existing members', children: (
+          <Row gutter={16}>
+            <Col xs={24} md={12}><Form.Item label="Appointment types"><Select mode="multiple" allowClear placeholder="All on this page" value={memberNow.appointment_type_ids ?? []} onChange={(v) => setMemberRules({ ...memberNow, appointment_type_ids: v })} options={(boot?.appointment_types ?? []).filter((x) => typeIds?.includes(x.id)).map((x) => ({ value: x.id, label: x.name }))} /></Form.Item></Col>
+            <Col xs={24} md={12}><Form.Item label="Staff"><Select mode="multiple" allowClear placeholder="All on this page" value={memberNow.staff_ids ?? []} onChange={(v) => setMemberRules({ ...memberNow, staff_ids: v })} options={(boot?.staff ?? []).filter((x) => staffIds?.includes(x.id)).map((x) => ({ value: x.id, label: x.name }))} /></Form.Item></Col>
+            <Col xs={24} md={12}><Form.Item label="Minimum notice (minutes)"><InputNumber min={0} max={20160} step={60} className="ss-full" placeholder="Same as others" value={memberNow.min_notice_minutes ?? null} onChange={(n) => setMemberRules({ ...memberNow, min_notice_minutes: n })} /></Form.Item></Col>
+          </Row>) }]} />
         <Typography.Title level={5}>Availability</Typography.Title>
         <Row gutter={16}>
           <Col xs={12} md={6}><Form.Item name="window_days" label="Booking window (days)"><InputNumber min={1} max={365} className="ss-full" /></Form.Item></Col>
@@ -151,6 +164,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
           <Form.Item name="ask_date_of_birth" valuePropName="checked" noStyle><Checkbox>Ask for date of birth</Checkbox></Form.Item>
           <Form.Item name="ask_medi_cal_id" valuePropName="checked" noStyle><Checkbox>Ask for the Medi-Cal ID (CIN)</Checkbox></Form.Item>
           <Form.Item name="ask_health_plan" valuePropName="checked" noStyle><Checkbox>Ask for the health plan</Checkbox></Form.Item>
+          <Form.Item name="verify_contact" valuePropName="checked" noStyle><Checkbox>Send a code to confirm the email or phone</Checkbox></Form.Item>
           <Form.Item name="require_phone" valuePropName="checked" noStyle><Checkbox>Require phone number</Checkbox></Form.Item>
           <Form.Item name="ask_organization" valuePropName="checked" noStyle><Checkbox>Ask for the organization</Checkbox></Form.Item>
           <Form.Item name="offer_text_consent" valuePropName="checked" noStyle><Checkbox>Offer “OK to text” option</Checkbox></Form.Item>
@@ -162,11 +176,13 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
         <Typography.Title level={5} className="ss-gap-top">After booking</Typography.Title>
         <Form.Item name="confirmation_message" label="Confirmation message"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder="Thanks! We will see you then. Call us if anything changes." /></Form.Item>
         {qs.some((q) => q.before) && <Form.Item name="contact_message" label="Message after a contact request"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder="Thank you for contacting us. We will be in touch." /></Form.Item>}
+        <Form.Item name="calendar_title" label="Title in the visitor’s calendar"><Input maxLength={80} placeholder="Appointment" /></Form.Item>
         <Form.Item label="Reminders"><GuestReminders value={remind} onChange={setReminders} /></Form.Item>
         <Row gutter={16}>
           <Col xs={24} md={16}><Form.Item name="follow_up_message" label="Follow-up email"><Input.TextArea maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="Not sent" /></Form.Item></Col>
           <Col xs={24} md={8}><Form.Item name="follow_up_hours" label="Send after (hours)"><InputNumber min={0} max={336} className="ss-full" /></Form.Item></Col>
         </Row>
+        <Form.Item name="ask_feedback" valuePropName="checked"><Checkbox>Ask for feedback in the follow-up email</Checkbox></Form.Item>
         <Form.Item name="no_show_message" label="No-show email"><Input.TextArea maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="Not sent" /></Form.Item>
         <Space wrap>
           <Form.Item name="allow_reschedule" valuePropName="checked" noStyle><Checkbox>Allow rescheduling</Checkbox></Form.Item>
@@ -175,7 +191,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
         </Space>
         {(languages ?? initial.languages).includes('es') && <BookingSpanish value={words} onChange={setSpanish} questions={qs} types={(boot?.appointment_types ?? []).filter((x) => typeIds?.includes(x.id))} />}
         <Form.Item name="cancel_cutoff_hours" label="Online change cutoff (hours before visit)" className="ss-gap-top"><InputNumber min={0} max={168} /></Form.Item>
-        <Form.Item name="active" label="Active" valuePropName="checked"><Switch /></Form.Item>
+        <Form.Item name="active" label="Published" valuePropName="checked"><Switch /></Form.Item>
       </Form>
     </Drawer>
   );
@@ -202,9 +218,11 @@ function QuestionsEditor({ value, onChange }: { value: Question[]; onChange: (q:
   );
 }
 
+interface Split { name: string; bookings: number; cancelled: number; no_show: number }
+
 function StatsDrawer({ page, onClose }: { page: PageRow; onClose: () => void }) {
   const [days, setDays] = useState(90);
-  const { data, isPending, error } = useQuery({ queryKey: ['cal', 'booking-stats', page.id, days], queryFn: () => cal<{ bookings: number; waiting_for_approval: number; cancelled: number; rescheduled: number; completed: number; no_show: number; popular_hours: Array<{ hour: number; count: number }>; popular_days: Array<{ day: string; count: number }> }>(`/api/calendar/booking-pages/${page.id}/analytics?days=${days}`) });
+  const { data, isPending, error } = useQuery({ queryKey: ['cal', 'booking-stats', page.id, days], queryFn: () => cal<{ by_type: Split[]; by_staff: Split[]; bookings: number; waiting_for_approval: number; cancelled: number; rescheduled: number; completed: number; no_show: number; popular_hours: Array<{ hour: number; count: number }>; popular_days: Array<{ day: string; count: number }> }>(`/api/calendar/booking-pages/${page.id}/analytics?days=${days}`) });
   return (
     <Drawer open onClose={onClose} title={`${page.name} · Usage`} size={520} extra={<Select value={days} onChange={setDays} options={[30, 90, 180, 365].map((d) => ({ value: d, label: `Last ${d} days` }))} aria-label="Period" />}>
       {error ? <Alert type="error" showIcon title={errorText(error)} /> : isPending ? <Skeleton active /> : (
@@ -212,6 +230,7 @@ function StatsDrawer({ page, onClose }: { page: PageRow; onClose: () => void }) 
           <div className="calf-stats">
             {([['bookings', 'Booked'], ['waiting_for_approval', 'Pending'], ['completed', 'Completed'], ['no_show', 'No-shows'], ['cancelled', 'Cancelled'], ['rescheduled', 'Rescheduled']] as const).map(([k, l]) => <Card key={k} size="small" className="calf-stat"><Statistic title={l} value={data![k]} /></Card>)}
           </div>
+          {(['by_type', 'by_staff'] as const).map((k) => <div key={k}><Typography.Title level={5}>{k === 'by_type' ? 'By appointment type' : 'By staff'}</Typography.Title><List size="small" dataSource={data![k]} locale={{ emptyText: 'No bookings yet' }} renderItem={(x) => <List.Item><span>{x.name}</span><span><strong>{x.bookings}</strong>{x.cancelled || x.no_show ? <Typography.Text type="secondary"> · {[x.cancelled ? `${x.cancelled} cancelled` : null, x.no_show ? `${x.no_show} no-show` : null].filter(Boolean).join(', ')}</Typography.Text> : null}</span></List.Item>} /></div>)}
           <Typography.Title level={5}>Busiest days</Typography.Title>
           <List size="small" dataSource={data!.popular_days} locale={{ emptyText: 'No bookings yet' }} renderItem={(d) => <List.Item><span>{d.day}</span><strong>{d.count}</strong></List.Item>} />
           <Typography.Title level={5}>Busiest start times</Typography.Title>

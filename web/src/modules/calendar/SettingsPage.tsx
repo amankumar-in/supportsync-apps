@@ -7,6 +7,7 @@ import { Alert, App, Button, Form, Input, List, Menu, Modal, Radio, Select, Spac
 import { useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
 import { ImportExport } from './settings/ImportExport';
+import { CheckInPoints } from './settings/CheckInPoints';
 import { StatusRules } from './settings/StatusRules';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -382,6 +383,7 @@ function AgencyRules() {
         </Row>
         <Row label="No-show fee" help="Never charged to a Medi-Cal member. Staff charge it from the appointment." htmlFor="ag-nsfee"><SaveOnBlurNumber id="ag-nsfee" allowEmpty value={d.no_show_fee} min={0} max={1000} suffix="USD" onSave={(v) => void save({ no_show_fee: v })} /></Row>
         <Row label="Late cancellation fee" htmlFor="ag-lcfee"><SaveOnBlurNumber id="ag-lcfee" allowEmpty value={d.late_cancel_fee} min={0} max={1000} suffix="USD" onSave={(v) => void save({ late_cancel_fee: v })} /></Row>
+        <SwitchRow label="Confirm contact details and coverage at check-in" checked={d.check_in_details !== false} onChange={(on) => void save({ check_in_details: on })} />
         <SwitchRow label="Require a signature or identity check for group sessions" help="A participant’s charge is held until one is recorded." checked={d.participation_evidence_required === true} onChange={(on) => void save({ participation_evidence_required: on })} />
         <Row label={<span>Notes overdue after {unconfirmed('missing_note_days')}</span>} htmlFor="ag-notes"><SaveOnBlurNumber id="ag-notes" value={d.missing_note_days} min={0} max={60} suffix="days" onSave={(v) => void save({ missing_note_days: v ?? 3 })} /></Row>
         <SwitchRow label="Require supervisor approval for time off" checked={d.time_off_needs_approval} onChange={(on) => void save({ time_off_needs_approval: on })} />
@@ -409,6 +411,7 @@ function AgencyRules() {
         <Row label={<span>Members can be messaged {unconfirmed('contact_from')}</span>} help="A member’s own quiet hours come first." htmlFor="ag-contact"><Space wrap><TimeSelect id="ag-contact" label="From" format="12h" value={hm(d.contact_from ?? '09:00')} onChange={(m) => void save({ contact_from: toHm(m) })} /><span>to</span><TimeSelect label="To" format="12h" value={hm(d.contact_to ?? '19:00')} onChange={(m) => void save({ contact_to: toHm(m) })} /></Space></Row>
         <Row label="Waitlist offers expire after" help="Empty: when the time starts." htmlFor="ag-offer"><SaveOnBlurNumber id="ag-offer" allowEmpty value={d.offer_expires_hours} min={1} max={720} suffix="hours" onSave={(v) => void save({ offer_expires_hours: v })} /></Row>
       </Section>
+      <CheckInPoints />
       <Section title="Maps">
         <SwitchRow label="Allow links to Google Maps" help="A link sends the address to Google when someone opens it." checked={d.map_links === true} onChange={(on) => void save({ map_links: on })} />
       </Section>
@@ -417,6 +420,7 @@ function AgencyRules() {
         <SwitchRow label="When an appointment is booked" checked={d.notify_member.created} onChange={(on) => void save({ notify_member: { ...d.notify_member, created: on } })} />
         <SwitchRow label="When it is changed" checked={d.notify_member.changed} onChange={(on) => void save({ notify_member: { ...d.notify_member, changed: on } })} />
         <SwitchRow label="When it is cancelled" checked={d.notify_member.cancelled} onChange={(on) => void save({ notify_member: { ...d.notify_member, cancelled: on } })} />
+        <SwitchRow label="Ask for feedback after a visit" help="One question, two hours after the visit." checked={d.feedback_after_visit === true} onChange={(on) => void save({ feedback_after_visit: on })} />
         <Row label="Default member reminders" top><RemindersEditor value={d.member_reminders} onChange={(member_reminders) => void save({ member_reminders })} channels={['sms', 'email']} /></Row>
       </Section>
       <Section title="Reminder wording" description={<span>Keep it neutral: no program, diagnosis or staff surname. You can use {d.merge_fields.map((f) => `{${f}}`).join(', ')}.</span>} extra={<Select value={lang} onChange={setLang} options={[...new Set([...languages, 'en', 'es'])].map((l) => ({ value: l, label: l === 'en' ? 'English' : l === 'es' ? 'Spanish' : l }))} aria-label="Language" />}>

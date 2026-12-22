@@ -6,6 +6,7 @@ import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Form, Input, List, Modal, Radio, Segmented, Select, Space, Tag, Typography } from 'antd';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import { CheckInDialog } from './CheckInDialog';
 import { useMeta } from '../../lib/meta';
 import { calendarApi, ConflictError, errorText, EVENTS_KEY, useBootstrap, useRefreshCalendar, type WriteExtra } from './api';
 import { timeRange, whenText, shortDate, dayOf } from './time';
@@ -68,6 +69,7 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [reason, setReason] = useState<ReasonState | null>(null);
+  const [checkIn, setCheckIn] = useState<CalEvent | null>(null);
   const [slot, setSlot] = useState<{ slot: OpenSlot; matches?: WaitlistMatch[] } | null>(null);
   const [live, setLive] = useState('');
   const announce = useCallback((text: string) => { setLive(''); window.setTimeout(() => setLive(text), 30); }, []);
@@ -97,7 +99,7 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
     const apply = () => {
       if (!spec.optimistic) return [] as Array<[QueryKey, EventsResult | undefined]>;
       const snapshot = client.getQueriesData<EventsResult>({ queryKey: EVENTS_KEY });
-      client.setQueriesData<EventsResult>({ queryKey: EVENTS_KEY }, (old) => (old ? { ...old, events: spec.optimistic!(old.events) } : old));
+      client.setQueriesData<EventsResult>({ queryKey: EVENTS_KEY }, (old) => (Array.isArray(old?.events) ? { ...old, events: spec.optimistic!(old.events) } : old));
       return snapshot;
     };
     const rollback = (snapshot: Array<[QueryKey, EventsResult | undefined]>) => { for (const [key, data] of snapshot) client.setQueryData(key, data); };
@@ -178,10 +180,11 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
 
   const setStatus = useCallback(async (event: CalEvent, action: string) => {
     if (action === 'no_show') { setReason({ event, mode: 'no_show', resolve: () => setReason(null) }); return; }
+    if (action === 'check_in' && event.member_id && !event.is_group && boot?.agency_settings.check_in_details !== false) { setCheckIn(event); return; }
     const labels: Record<string, [string, string]> = { approve: ['scheduled', 'Approved'], confirm: ['confirmed', 'Confirmed'], check_in: ['checked_in', 'Checked in'], start: ['in_session', 'Session started'], complete: ['completed', 'Completed'], reopen: ['scheduled', 'Reopened'] };
     const [status, done] = labels[action] ?? [event.status, 'Status changed'];
     await run({ request: () => calendarApi.status(event.instance_id, action), optimistic: (events) => events.map((e) => (e.instance_id === event.instance_id ? { ...e, status } : e)), done });
-  }, [run]);
+  }, [run, boot?.agency_settings.check_in_details]);
 
   const duplicateEvent = useCallback((event: CalEvent, calendarId?: string) => run({ request: (extra) => calendarApi.duplicate(event.instance_id, { calendar_id: calendarId, override_reason: extra.override_reason ?? null }), done: calendarId ? 'Copied to calendar' : 'Duplicated' }), [run]);
 
@@ -208,6 +211,7 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
       <div className="ss-sr-only" role="status" aria-live="polite">{live}</div>
       {conflict && <ConflictDialog state={conflict} tz={tz} />}
       {confirm && <ConfirmDialog state={confirm} tz={tz} format={format} />}
+      {checkIn && <CheckInDialog event={checkIn} onClose={() => setCheckIn(null)} onCheckIn={async (confirmed) => { const r = await run({ request: () => calendarApi.status(checkIn.instance_id, 'check_in', { contact_confirmed: confirmed }), optimistic: (events) => events.map((e) => (e.instance_id === checkIn.instance_id ? { ...e, status: 'checked_in' } : e)), done: 'Checked in' }); if (r) setCheckIn(null); }} />}
       {reason && <ReasonDialog state={reason} run={run} onSuggestions={(open, matches) => setSlot({ slot: open, matches })} />}
       {slot && <SlotOfferModal slot={slot.slot} matches={slot.matches} onClose={() => setSlot(null)} />}
     </Context.Provider>

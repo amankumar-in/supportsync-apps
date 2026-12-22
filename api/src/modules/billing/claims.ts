@@ -12,7 +12,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { scrubClaim, validNpi, type ScrubResult } from './claim-scrub.js';
 import { diffClaimDocs } from './claim-diff.js';
 import { filingStatus, filingTerms } from './deadlines.js';
-import { build837P, validate837P, type Adjustment, type ClaimDoc, type ClaimLineDoc, type InterchangeOptions, type OtherPayerDoc, type RenderingProvider } from './edi837.js';
+import { build837P, validate837P, type Adjustment, type ClaimDoc, type ClaimExtra, type ClaimLineDoc, type InterchangeOptions, type OtherPayerDoc, type RenderingProvider } from './edi837.js';
 import { build837I, validate837I, VERSION_837I } from './edi837i.js';
 import { billTypeDigits, DEFAULT_KEYS, needsAdmissionDate, resolveFacility, type FacilityDoc, type FacilityInput, type ProviderInput } from './facility.js';
 import { cms1500, invoicePayload, portalWorksheet } from './forms.js';
@@ -105,6 +105,17 @@ export async function facilityForm(ctx: Ctx, claim: Row): Promise<{ values: Faci
 }
 
 /** Saves the billing type or the facility details of a draft claim and checks it again. A value cleared here is empty on this claim, whatever the default. */
+/** The extra details entered on a claim, in the form's own shape. */
+export const EXTRA_FIELDS = ['accident_type', 'accident_date', 'accident_state', 'onset_date', 'initial_treatment_date', 'unable_from', 'unable_to', 'admitted_on', 'discharged_on', 'referral_number', 'epsdt', 'epsdt_referral', 'special_program', 'claim_note'] as const;
+function extraOf(claim: Row): ClaimExtra | null {
+  if (!EXTRA_FIELDS.some((k) => claim[k])) return null;
+  const day = (k: string) => isoDate(claim[k]);
+  return {
+    accident: claim.accident_type ? { type: claim.accident_type, date: day('accident_date'), state: claim.accident_state ?? null } : null, onsetDate: day('onset_date'), initialTreatmentDate: day('initial_treatment_date'), unableFrom: day('unable_from'), unableTo: day('unable_to'),
+    admittedOn: day('admitted_on'), dischargedOn: day('discharged_on'), referralNumber: claim.referral_number ?? null, epsdt: claim.epsdt === true, epsdtReferral: claim.epsdt_referral ?? null, specialProgram: claim.special_program ?? null,
+  };
+}
+
 export async function saveFacility(ctx: Ctx, claimId: string, input: { form?: '837p' | '837i'; facility?: FacilityInput; reset?: boolean }): Promise<RecordRow> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'draft') throw badRequest('Only a draft claim can be changed. Return it to draft first.');
@@ -235,7 +246,7 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     },
     payer: { name: String(payer?.name ?? ''), payerId: String(payer?.payer_id ?? ''), filingIndicator: String(contract?.claim_filing_indicator || filingIndicatorFor(payer?.type)), responsibility: n(claim.payer_rank) >= 3 ? 'T' : n(claim.payer_rank) === 2 ? 'S' : 'P', address: payer?.claims_address ?? null },
     placeOfService: pos, diagnoses, authorizationNumber: claimAuth, totalCharge: round2(lineDocs.reduce((sum, l) => sum + l.charge, 0)), serviceFrom: dates[0] ?? '', serviceTo: dates[dates.length - 1] ?? '',
-    delayReason: claim.delay_reason ?? null, note: null, rendering: renderings.length === 1 && renderings[0] ? lineDocs[0]!.rendering ?? null : null,
+    delayReason: claim.delay_reason ?? null, note: (claim.claim_note as string) || null, extra: facility ? null : extraOf(claim), rendering: renderings.length === 1 && renderings[0] ? lineDocs[0]!.rendering ?? null : null,
     referring: new Set(lineDocs.map((l) => l.referring?.npi ?? '')).size === 1 && lineDocs[0]?.referring?.npi ? lineDocs[0].referring : null,
     supervising: new Set(lineDocs.map((l) => l.supervising?.npi ?? '')).size === 1 && lineDocs[0]?.supervising?.npi ? lineDocs[0].supervising : null, otherPayers, ...(facility ? { facility: facility.doc } : {}), lines: lineDocs,
   };
@@ -662,7 +673,7 @@ export async function replaceClaim(ctx: Ctx, claimId: string, reason: string): P
   if (original.primary_claim_id) throw badRequest('Replace the claim to the first payer; the claim to the next payer is rebuilt from it.');
   const lines = await loadClaimLines(ctx, original);
   const replacement = await create(ctx, 'claim', {
-    member_id: original.member_id, payer_id: original.payer_id, coverage_id: original.coverage_id ?? null, billing_provider_id: original.billing_provider_id ?? null, contract_id: original.contract_id ?? null, form: original.form ?? '837p', facility: original.facility ?? null,
+    member_id: original.member_id, payer_id: original.payer_id, coverage_id: original.coverage_id ?? null, billing_provider_id: original.billing_provider_id ?? null, contract_id: original.contract_id ?? null, form: original.form ?? '837p', facility: original.facility ?? null, ...Object.fromEntries(EXTRA_FIELDS.map((k) => [k, original[k] ?? null])),
     frequency: '7', original_claim_id: original.id, status: 'draft', payer_rank: original.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: original.claim_period ?? null, diagnosis_codes: original.diagnosis_codes ?? null,
     authorization_number: original.authorization_number ?? null, place_of_service: original.place_of_service ?? null, notes: `Replaces ${original.number}: ${reason}`.slice(0, 2000), owner_id: ctx.user.id,
   });
@@ -739,7 +750,7 @@ export async function voidClaim(ctx: Ctx, claimId: string, reason: string): Prom
   }
   const doc = await buildClaimDoc(ctx, claim);
   const voided = await create(ctx, 'claim', {
-    member_id: claim.member_id, payer_id: claim.payer_id, coverage_id: claim.coverage_id ?? null, billing_provider_id: claim.billing_provider_id ?? null, contract_id: claim.contract_id ?? null, form: claim.form ?? '837p', facility: claim.facility ?? null,
+    member_id: claim.member_id, payer_id: claim.payer_id, coverage_id: claim.coverage_id ?? null, billing_provider_id: claim.billing_provider_id ?? null, contract_id: claim.contract_id ?? null, form: claim.form ?? '837p', facility: claim.facility ?? null, ...Object.fromEntries(EXTRA_FIELDS.map((k) => [k, claim[k] ?? null])),
     frequency: '8', original_claim_id: claim.id, status: 'draft', payer_rank: claim.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: claim.claim_period ?? null, diagnosis_codes: claim.diagnosis_codes ?? null,
     authorization_number: claim.authorization_number ?? null, place_of_service: claim.place_of_service ?? null, service_from: claim.service_from ?? null, service_to: claim.service_to ?? null,
     total_charge: doc.totalCharge, line_count: doc.lines.length, notes: `Voids ${claim.number}: ${reason}`.slice(0, 2000), owner_id: ctx.user.id,
@@ -789,7 +800,7 @@ export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string, opt
   const primaryContract = await raw(ctx, 'payer_contract', primary.contract_id);
   const contract = await rows(ctx, 'payer_contract', `t.payer_id = $2 and coalesce(t.status, 'active') = 'active' and t.effective_from <= $3 and (t.effective_to is null or t.effective_to >= $3)`, [next.payer_id, date], 'limit 1');
   const claim = await create(ctx, 'claim', {
-    member_id: primary.member_id, payer_id: next.payer_id, coverage_id: next.id, billing_provider_id: primary.billing_provider_id ?? null, contract_id: contract[0]?.id ?? null, form: contract[0]?.claim_form && contract[0].claim_form !== 'invoice' ? contract[0].claim_form : primary.form ?? '837p', facility: primary.facility ?? null, frequency: '1', status: 'draft',
+    member_id: primary.member_id, payer_id: next.payer_id, coverage_id: next.id, billing_provider_id: primary.billing_provider_id ?? null, ...Object.fromEntries(EXTRA_FIELDS.map((k) => [k, primary[k] ?? null])), contract_id: contract[0]?.id ?? null, form: contract[0]?.claim_form && contract[0].claim_form !== 'invoice' ? contract[0].claim_form : primary.form ?? '837p', facility: primary.facility ?? null, frequency: '1', status: 'draft',
     payer_rank: n(next.rank) || 2, primary_claim_id: primary.id, prepared_by: ctx.user.id, claim_period: primary.claim_period ?? null, diagnosis_codes: primary.diagnosis_codes ?? null, place_of_service: primary.place_of_service ?? null,
     prior_payments: { payerName: primaryPayer?.name ?? '', payerId: primaryPayer?.payer_id ?? '', filingIndicator: primaryContract?.claim_filing_indicator || filingIndicatorFor(primaryPayer?.type), memberId: primaryCoverage?.member_number_text ?? '', groupNumber: primaryCoverage?.group_number ?? null,
       paidAmount: round2(priorLines.reduce((s, l) => s + n(l.paid), 0)), paidDate, adjustments: [], lines: priorLines },
@@ -861,7 +872,7 @@ export async function splitClaim(ctx: Ctx, claimId: string, input: { lineIds?: s
   for (const group of groups) {
     const next = await create(ctx, 'claim', {
       member_id: claim.member_id, payer_id: claim.payer_id, coverage_id: claim.coverage_id ?? null, billing_provider_id: claim.billing_provider_id ?? null, contract_id: claim.contract_id ?? null,
-      form: claim.form ?? '837p', facility: claim.facility ?? null, frequency: '1', status: 'draft', payer_rank: claim.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: claim.claim_period ?? null, delay_reason: claim.delay_reason ?? null,
+      form: claim.form ?? '837p', facility: claim.facility ?? null, ...Object.fromEntries(EXTRA_FIELDS.map((k) => [k, claim[k] ?? null])), frequency: '1', status: 'draft', payer_rank: claim.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: claim.claim_period ?? null, delay_reason: claim.delay_reason ?? null,
       notes: `Split from ${claim.number}.`, owner_id: ctx.user.id,
     });
     for (const l of group) await update(ctx, 'service_line', l.id, { claim_id: next.id }, `Moved from claim ${claim.number} to ${next.number} (split)`);

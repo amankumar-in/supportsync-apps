@@ -66,3 +66,11 @@
   .calb-two h2 { font-size: 20px; margin-bottom: 16px; }
 }
 .calp-lang { display: flex; justify-content: flex-end; }
+
+.calb-checkin { max-width: 440px; margin: 24px auto 0; }
+.calb-checkin h1 { margin-bottom: 24px; }
+.calb-scale { display: grid; gap: 12px; }
+.calp-code { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+.calb-checkin h1 { font-family: var(--ss-font-display); font-weight: 700; }
+.calb .ant-result-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.calb .ant-result-extra > * { margin-inline: 0; }

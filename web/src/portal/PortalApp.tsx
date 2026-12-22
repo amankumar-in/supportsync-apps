@@ -17,6 +17,7 @@ import { ConsentsPage } from './consents';
 import { PortalContext, usePortal } from './context';
 import { InsurancePage } from './insurance';
 import { HealthPage } from './health';
+import { BookPage } from './booking';
 import { AppointmentsPage, BillsPage, CarePlanPage, DocumentsPage, HomePage, MessagesPage, SettingsPage } from './pages';
 import { ProfilePage } from './profile';
 import { SignInPage, StartPage } from './setup';
@@ -90,6 +91,7 @@ function SignedIn() {
         <Route index element={<HomePage me={data} />} />
         <Route path="messages" element={<MessagesPage me={data} />} />
         <Route path="appointments" element={<AppointmentsPage />} />
+        <Route path="appointments/book" element={<BookPage />} />
         <Route path="documents" element={<DocumentsPage self={Boolean(data.acting?.self)} />} />
         {data.acting?.self && <Route path="consents" element={<ConsentsPage />} />}
         {data.acting?.self && <Route path="profile" element={<ProfilePage />} />}

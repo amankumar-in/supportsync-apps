@@ -206,7 +206,7 @@ export async function assertAllowed(view: View, item: Item, what: string): Promi
   throw neutral();
 }
 const actorKind = (view: View): 'member' | 'helper' => (view.self ? 'member' : 'helper');
-const noPreview = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
+export const noPreview = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
 
 /** A follow-up for the care team. One task, assigned to the member's care manager when there is one. */
 /** What staff need before they dial: the number, the language, the hours the member set and whether a voicemail may be left. */

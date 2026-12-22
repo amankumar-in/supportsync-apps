@@ -70,6 +70,11 @@ export interface OtherPayerDoc {
   adjustments: Adjustment[];
 }
 
+export interface ClaimExtra {
+  accident?: { type: 'auto' | 'employment' | 'other'; date: string | null; state: string | null } | null;
+  onsetDate?: string | null; initialTreatmentDate?: string | null; unableFrom?: string | null; unableTo?: string | null; admittedOn?: string | null; dischargedOn?: string | null;
+  referralNumber?: string | null; epsdt?: boolean; epsdtReferral?: string | null; specialProgram?: string | null;
+}
 export interface ClaimDoc {
   claimId?: string;
   claimNumber: string;
@@ -94,6 +99,8 @@ export interface ClaimDoc {
   serviceTo: string;
   delayReason?: string | null;
   note?: string | null;
+  /** Accident, illness, hospital and program details the payer asks for (2300 CLM11, CLM12, DTP, REF 9F, CRC). */
+  extra?: ClaimExtra | null;
   rendering?: RenderingProvider | null;
   /** 2310A: the referring provider when every line has the same one. */
   referring?: RenderingProvider | null;
@@ -201,10 +208,18 @@ export function headSegments(doc: ClaimDoc, options: InterchangeOptions, setCont
 export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setControl: string): string[] {
   const s = headSegments(doc, options, setControl, VERSION_837P);
   // 2300 claim
-  s.push(seg('CLM', clean(doc.claimNumber, 38), amount(doc.totalCharge), '', '', composite(clean(doc.placeOfService, 2), 'B', doc.frequency), 'Y', 'A', 'Y', 'Y', '', '', '', '', '', '', '', '', '', '', clean(doc.delayReason, 2)));
+  const x = doc.extra;
+  const cause = x?.accident ? composite({ auto: 'AA', employment: 'EM', other: 'OA' }[x.accident.type], ...(x.accident.type === 'auto' && x.accident.state ? ['', '', clean(x.accident.state, 2)] : [])) : '';
+  s.push(seg('CLM', clean(doc.claimNumber, 38), amount(doc.totalCharge), '', '', composite(clean(doc.placeOfService, 2), 'B', doc.frequency), 'Y', 'A', 'Y', 'Y', '', cause, clean(x?.specialProgram, 3), '', '', '', '', '', '', '', clean(doc.delayReason, 2)));
+  const day = (code: string, value: string | null | undefined) => { if (value) s.push(seg('DTP', code, 'D8', ymd(value))); };
+  day('431', x?.onsetDate); day('454', x?.initialTreatmentDate); day('439', x?.accident?.date);
+  if (x?.unableFrom && x.unableTo) s.push(seg('DTP', '314', 'RD8', `${ymd(x.unableFrom)}-${ymd(x.unableTo)}`)); else { day('360', x?.unableFrom); day('361', x?.unableTo); }
+  day('435', x?.admittedOn); day('096', x?.dischargedOn);
+  if (x?.referralNumber) s.push(seg('REF', '9F', clean(x.referralNumber, 50)));
   if (doc.authorizationNumber) s.push(seg('REF', 'G1', clean(doc.authorizationNumber, 50)));
   if (doc.frequency !== '1' && doc.originalPayerClaimNumber) s.push(seg('REF', 'F8', clean(doc.originalPayerClaimNumber, 50)));
   if (doc.note) s.push(seg('NTE', 'ADD', clean(doc.note, 80)));
+  if (x?.epsdt) s.push(x.epsdtReferral && x.epsdtReferral !== 'NU' ? seg('CRC', 'ZZ', 'Y', x.epsdtReferral) : seg('CRC', 'ZZ', 'N', 'NU'));
   s.push(seg('HI', ...doc.diagnoses.slice(0, 12).map((code, i) => composite(i === 0 ? 'ABK' : 'ABF', noDot(code)))));
   if (doc.referring?.npi) s.push(...referringSegments(doc.referring));
   if (doc.rendering?.npi) s.push(...renderingSegments(doc.rendering));
@@ -223,7 +238,7 @@ export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setCon
   doc.lines.forEach((line, i) => {
     s.push(seg('LX', i + 1));
     const pos = line.placeOfService && line.placeOfService !== doc.placeOfService ? clean(line.placeOfService, 2) : '';
-    s.push(seg('SV1', composite('HC', clean(line.code, 5), ...line.modifiers.slice(0, 4).map((m) => clean(m, 2))), amount(line.charge), 'UN', amount(line.units), pos, '', composite(...line.pointers.slice(0, 4).map(String))));
+    s.push(seg('SV1', composite('HC', clean(line.code, 5), ...line.modifiers.slice(0, 4).map((m) => clean(m, 2))), amount(line.charge), 'UN', amount(line.units), pos, '', composite(...line.pointers.slice(0, 4).map(String)), ...(x?.epsdt ? ['', '', '', 'Y'] : [])));
     s.push(line.serviceDateTo && line.serviceDateTo !== line.serviceDate ? seg('DTP', '472', 'RD8', `${ymd(line.serviceDate)}-${ymd(line.serviceDateTo)}`) : seg('DTP', '472', 'D8', ymd(line.serviceDate)));
     if (line.authorizationNumber && line.authorizationNumber !== doc.authorizationNumber) s.push(seg('REF', 'G1', clean(line.authorizationNumber, 50)));
     s.push(seg('REF', '6R', clean(line.controlNumber, 50)));

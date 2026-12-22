@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { useChoices } from './booking';
 import { Card } from './parts';
 import { GrievanceCard, RecordsCard } from './rights';
 import { say } from './say';
@@ -213,10 +214,11 @@ function VisitCard({ a, onDone }: { a: Appointment; onDone: () => void }) {
       {a.offered && <Tag color="blue" variant="filled">{t.offered}</Tag>}
       {a.waiting_for_approval && <Tag color="gold" variant="filled">{t.waitingApproval}</Tag>}
       {a.response === 'confirmed' && <p className="pt-ok"><CheckCircleFilled /> {t.confirmed}</p>}
-      {a.video_link && !a.past && <a className="pt-link" href={a.video_link} target="_blank" rel="noreferrer"><VideoCameraOutlined /> {t.videoLink}</a>}
+      {a.video_link && !a.past && !a.join_soon && <a className="pt-link" href={a.video_link} target="_blank" rel="noreferrer"><VideoCameraOutlined /> {t.videoLink}</a>}
       {a.sign_first && <><p>{t.signFirst}</p><VisitConsent a={a} back="/my/appointments" /></>}
       {a.video_here && a.sign_first && <Button size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit(true)}>{t.talkFirst}</Button>}
-      {a.video_here && !a.past && !a.sign_first && <Button type="primary" size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
+      {a.video_here && a.join_soon && !a.sign_first && <p className="pt-quiet">{t.joinSoon}</p>}
+      {a.video_here && !a.past && !a.sign_first && !a.join_soon && <Button type="primary" size="large" icon={<VideoCameraOutlined />} loading={busy} onClick={() => void joinVisit()}>{t.videoLink}</Button>}
       {a.arrived && <p className="pt-ok"><CheckCircleFilled /> {t.arrived}</p>}
       {a.can_check_in && !a.arrived && <Button type="primary" size="large" block loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/arrive`, { json: {} }), t.arrived)}>{t.imHere}</Button>}
       {!a.past && (
@@ -240,6 +242,7 @@ function VisitCard({ a, onDone }: { a: Appointment; onDone: () => void }) {
 export function AppointmentsPage() {
   const { t } = usePortal();
   const q = useQuery({ queryKey: ['portal-appointments'], queryFn: () => papi<{ available: boolean; upcoming: Appointment[]; past: Appointment[] }>('/api/portal/appointments') });
+  const choices = useChoices();
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
   return (
@@ -247,8 +250,9 @@ export function AppointmentsPage() {
       <h1 className="pt-hello">{t.appointments}</h1>
       <h2 className="pt-section">{t.upcoming}</h2>
       {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : q.data.upcoming.map((a) => <VisitCard key={a.id} a={a} onDone={() => void q.refetch()} />)}
+      {choices.data && (choices.data.on || choices.data.groups.length > 0) && <div className="pt-actions"><Link to="/my/appointments/book"><Button type="primary" size="large" block>{t.bookVisit}</Button></Link></div>}
       {q.data.available && <AskForVisit />}
-      {q.data.past.length > 0 && <><h2 className="pt-section">{t.past}</h2>{q.data.past.slice(0, 10).map((a) => <Card key={a.id}><VisitLines a={a} /></Card>)}</>}
+      {q.data.past.length > 0 && <><h2 className="pt-section">{t.past}</h2>{q.data.past.slice(0, 10).map((a) => <Card key={a.id}><VisitLines a={a} />{a.again && <div className="pt-actions"><Link to={`/my/appointments/book?again=${encodeURIComponent(a.id)}`}><Button size="large">{t.bookAgain}</Button></Link></div>}</Card>)}</>}
     </>
   );
 }

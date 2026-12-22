@@ -41,7 +41,8 @@ function ReasonInput({ value, onChange, label: ariaLabel }: { value: string; onC
   );
 }
 
-export function RemitManual({ onDone }: { onDone: () => void }) {
+/** `batchItem`: the check of a payment batch whose claims are entered here. It is posted with its batch. */
+export function RemitManual({ onDone, batchItem }: { onDone: () => void; batchItem?: Header & { id: string } }) {
   const { picklist } = useMeta();
   const phone = usePhone();
   const refresh = useBillingRefresh();
@@ -103,13 +104,14 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
     setBusy(true);
     try {
       const result = await billingPost<Saved>('/remittances', {
-        payerId: header.payerId, paymentDate: header.paymentDate, paymentReference: header.reference?.trim() || null, paymentMethod: header.method ?? null, totalPaid: Number(header.total ?? 0), notes: header.notes?.trim() || null, post: postNow,
+        payerId: header.payerId, paymentDate: header.paymentDate, paymentReference: header.reference?.trim() || null, paymentMethod: header.method ?? null, totalPaid: Number(header.total ?? 0), notes: header.notes?.trim() || null, post: batchItem ? false : postNow, ...(batchItem ? { batchItemId: batchItem.id } : {}),
         lines: claims.flatMap((c) => c.lines.filter(touched).map((l) => ({
           claimId: c.claimId, serviceLineId: l.serviceLineId, paid: Number(l.paid ?? 0), allowed: l.allowed, payerClaimNumber: c.payerClaimNumber.trim() || null, denied: l.denied || undefined, reversal: c.reversal || undefined,
           adjustments: l.adjustments.filter((a) => a.amount).map((a) => ({ group: a.group, reason: a.reason, amount: Number(a.amount) })),
           remarkCodes: l.remarks.split(/[\s,]+/).map((r) => r.trim().toUpperCase()).filter(Boolean),
         }))),
       });
+      if (batchItem) { onDone(); return; }
       setSaved(result); refresh();
     } catch (e) { setError(errorText(e, 'Could not save remittance.')); }
     finally { setBusy(false); }
@@ -131,7 +133,7 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
   return (
     <div className="bl-stack">
       {phone && <Alert type="info" showIcon title="Better on a larger screen" />}
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ paymentDate: today(), method: 'check' }} className="bl-rem-header">
+      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ paymentDate: today(), method: 'check', ...batchItem }} className="bl-rem-header">
         <Form.Item name="payerId" label="Payer" rules={[{ required: true, message: 'Payer is required.' }]}>
           <Select showSearch={{ optionFilterProp: 'label' }} placeholder="Select payer" loading={payers.isLoading} disabled={claims.length > 0} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
         </Form.Item>
@@ -220,14 +222,16 @@ export function RemitManual({ onDone }: { onDone: () => void }) {
         </div>
       )}
       {error && <Alert type="error" showIcon title={error} />}
+      {!batchItem && (
       <div>
         <Radio.Group
           aria-label="After saving" className="bl-rem-choice" value={postNow} onChange={(e) => setPostNow(Boolean(e.target.value))}
           options={[{ value: false, label: 'Save for review' }, { value: true, label: 'Save and post' }]}
         />
       </div>
+      )}
       <div className="bl-row">
-        <Button type="primary" loading={busy} disabled={!claims.length} onClick={() => void save()}>{postNow ? 'Save and post' : 'Save for review'}</Button>
+        <Button type="primary" loading={busy} disabled={!claims.length} onClick={() => void save()}>{batchItem ? 'Save claims' : postNow ? 'Save and post' : 'Save for review'}</Button>
         <Button onClick={onDone}>Cancel</Button>
       </div>
     </div>

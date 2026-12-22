@@ -122,7 +122,7 @@ export const callUsWords = (agencyName: string, lang: 'en' | 'es', channel: 'sms
 
 type NotSent = 'exempt' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' | 'call_only' | 'template_incomplete';
 export type MemberMessageResult = { queued: true; channel: 'sms' | 'email'; send_after: Date | null } | { queued: false; reason: NotSent };
-export type MemberMessagePurpose = 'reminder' | 'confirm' | 'created' | 'changed' | 'cancelled' | 'slot_offer' | 'slot_filled' | RequestOutcome;
+export type MemberMessagePurpose = 'reminder' | 'confirm' | 'created' | 'changed' | 'cancelled' | 'slot_offer' | 'slot_filled' | 'feedback' | RequestOutcome;
 export interface MemberMessageOptions {
   channel?: 'sms' | 'email'; /** Only these channels may be used; the member's preferred one comes first. */ channels?: Array<'sms' | 'email'>;
   start?: Date; link?: string; notAfter?: Date; staffName?: string | null; /** An approved message template to use instead of the standard wording. */ templateId?: string;
@@ -163,7 +163,7 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const to = channel === 'sms' ? member.phone! : member.email!;
   if (mostSensitive(member)) {
     // An offer or a "taken" notice makes no sense without its time: staff call instead.
-    if (purpose === 'slot_offer' || purpose === 'slot_filled' || purpose === 'request_proposed') return { ok: false, reason: 'call_only' };
+    if (purpose === 'slot_offer' || purpose === 'slot_filled' || purpose === 'request_proposed' || purpose === 'feedback') return { ok: false, reason: 'call_only' };
     return { ok: true, channel, to, language: lang, send_after: sendAfter, ...callUsWords(agency.name, lang, channel) };
   }
   const settings = schedulingSettings(agency);
@@ -180,6 +180,12 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
     if (text.missing.length || subject.missing.length) return { ok: false, reason: 'template_incomplete' };
     const made = composeOutside(channel, 'operational', text.text, { agencyName: agency.name, subject: subject.text || null });
     return { ok: true, channel, to, language: messageLanguage(template.language), send_after: sendAfter, ...made };
+  }
+  if (purpose === 'feedback') {
+    const line = lang === 'es' ? `¿cómo estuvo su visita? Cuéntenos aquí: ${link}` : `how was your visit? Tell us here: ${link}`;
+    const sentence = line.charAt(0) === '¿' ? `¿C${line.slice(2)}` : line.charAt(0).toUpperCase() + line.slice(1);
+    return { ok: true, channel, to, language: lang, send_after: sendAfter, subject: channel === 'email' ? (lang === 'es' ? `Su visita con ${agency.name}` : `Your visit with ${agency.name}`) : null,
+      body: channel === 'sms' ? `${agency.name}: ${line}` : lang === 'es' ? `Hola ${fields.first_name}:\n\n${sentence}\n\nGracias.` : `Hello ${fields.first_name},\n\n${sentence}\n\nThank you.` };
   }
   if (purpose === 'request_accepted' || purpose === 'request_proposed' || purpose === 'request_declined') {
     const words = requestWords(purpose, lang, agency.name, when, link);

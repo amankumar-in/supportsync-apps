@@ -223,6 +223,10 @@ export interface SchedulingSettings {
   offer_expires_hours: number | null;
   /** Minutes between two readings of a subscribed calendar. Proposed default. */
   feed_refresh_minutes: number;
+  /** Ask members once, after a completed visit, how it went. */
+  feedback_after_visit: boolean;
+  /** Read contact details and coverage back to the member when the front desk checks them in. */
+  check_in_details: boolean;
   /** What people without a scheduling role find when they search appointments: their own, their team's, or every calendar shared with them. */
   search_scope: 'own' | 'team' | 'agency';
   /** The hours members may be messaged in, unless a member set quiet hours of their own. Proposed default. */
@@ -260,6 +264,7 @@ export function schedulingSettings(agency: { settings: Record<string, unknown> }
     ...Object.fromEntries(Object.entries(saved).filter(([k, v]) => k in defaults && v !== null && v !== undefined)),
     locked_statuses: Array.isArray(saved.locked_statuses) ? saved.locked_statuses.filter((s) => LOCKABLE.includes(s)) : ['checked_in', 'in_session', 'completed', 'no_show'],
     missed_alert_count: positive(saved.missed_alert_count), missed_alert_days: positive(saved.missed_alert_days), no_show_fee: positive(saved.no_show_fee), late_cancel_fee: positive(saved.late_cancel_fee),
+    feedback_after_visit: saved.feedback_after_visit === true, check_in_details: saved.check_in_details !== false,
     week_start: saved.week_start === 1 || saved.week_start === 6 ? saved.week_start : 0, type_color_style: saved.type_color_style === 'outline' ? 'outline' : 'fill', offer_expires_hours: positive(saved.offer_expires_hours), feed_refresh_minutes: positive(saved.feed_refresh_minutes) ?? 30,
     search_scope: saved.search_scope === 'team' || saved.search_scope === 'agency' ? saved.search_scope : 'own', contact_from: saved.contact_from ?? '09:00', contact_to: saved.contact_to ?? '19:00',
     participation_evidence_required: saved.participation_evidence_required === true,

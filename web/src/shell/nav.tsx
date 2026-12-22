@@ -49,7 +49,7 @@ const AREAS: AreaDef[] = [
   { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, pages: [
     { label: 'Billing home', path: '/billing' }, { label: 'Charges', path: '/billing/charges' }, { label: 'Claims', path: '/billing/claims' }, { label: 'Batches', path: '/billing/batches' },
     { label: 'Remittances', path: '/billing/remittances' }, { label: 'Denials and follow-up', path: '/billing/follow-up' }, { label: 'Member accounts', path: '/billing/member-accounts', permission: 'feature.member_billing' }, { label: 'Eligibility', path: '/eligibility' }, { label: 'Overpayments', object: 'overpayment_case' }, { label: 'Payers', object: 'payer' }, { label: 'Service codes', object: 'service_code' }, { label: 'Funding', path: '/funding', permission: 'grant.view', keywords: 'grants awards deliverables budgets duplicate funding' },
-    { label: 'Billing reports', path: '/billing/reports' },
+    { label: 'Billing reports', path: '/billing/reports' }, { label: 'Month close', path: '/billing/month-close', permission: 'reports.view', keywords: 'close period lock month end accounting export' },
   ] },
   { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, pages: [{ label: 'Documents', object: 'document' }, { label: 'Signature requests', object: 'signature_request' }, { label: 'Sent documents', object: 'document_send' }] },
   { key: 'reports', label: 'Reports', icon: <Icons.BarChartOutlined />, pages: [

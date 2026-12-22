@@ -532,6 +532,8 @@ Behaviour to explain in the UI:
 | `save_hours_template`, `delete_hours_template` | Weeks of working hours applied with `POST /api/calendar/availability/apply-template`. Hours that start later end the current ones the day before. |
 | `check_series` | How a repeating visit reads, months it skips, and how many visits fit the authorization's end date and units. |
 | `invite_guests` | Adds guests. A guest may do it when `guest_permissions.invite` is not false. |
+| `list_check_in_points`, `save_check_in_point` | Self check-in pages (`/check-in/:token`). Public: `GET` and `POST /api/public/check-in/:token` with `last_name` and `date_of_birth`. A stranger and someone with no visit get the same answer; 15 misses pause the page for ten minutes. |
+| `list_visit_feedback` | Ratings and comments. Public: `GET` and `POST /api/public/feedback/:token`. Sent when `feedback_after_visit` is on, or by a booking page with `ask_feedback`. |
 | `show_day_route` | One person's in-person visits in order, with the drive between them. Screen: Calendar › Day route. |
 
 - Drive times need `GEOCODE_URL` (Nominatim search API) and `ROUTE_SERVICE_URL` (OSRM). Without them the screen says "Not connected" and uses the travel minutes entered on the appointments. Addresses are looked up once and kept for 180 days.

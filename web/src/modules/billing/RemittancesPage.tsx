@@ -10,6 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
 import { listAll, useAll } from './data';
+import { PaymentBatches } from './PaymentBatches';
 import { DepositsTab } from './Deposits';
 import { RemitAddDrawer } from './RemitAdd';
 import { MatchTag } from './remitShared';
@@ -18,9 +19,9 @@ import type { RemitLine, Remittance } from './types';
 import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
 import { DATE_FORMATS } from '../../lib/dates-input';
 
-type Show = 'all' | 'to-post' | 'unreconciled' | 'unmatched' | 'deposits';
-const SHOWS: Show[] = ['all', 'to-post', 'unreconciled', 'unmatched', 'deposits'];
-const PRESETS: Record<Exclude<Show, 'unmatched' | 'deposits'>, Filter[]> = {
+type Show = 'all' | 'to-post' | 'unreconciled' | 'unmatched' | 'batches' | 'deposits';
+const SHOWS: Show[] = ['all', 'to-post', 'unreconciled', 'unmatched', 'batches', 'deposits'];
+const PRESETS: Record<Exclude<Show, 'unmatched' | 'deposits' | 'batches'>, Filter[]> = {
   all: [],
   'to-post': [{ field: 'unposted', op: 'gt', value: 0 }],
   unreconciled: [{ field: 'status', op: 'ne', value: 'reconciled' }],
@@ -30,7 +31,7 @@ const EMPTY: Record<Show, string> = {
   'to-post': 'No unposted remittances',
   unreconciled: 'No unreconciled remittances',
   unmatched: 'No unmatched lines',
-  deposits: '',
+  deposits: '', batches: '',
 };
 
 function UnmatchedLines() {
@@ -93,13 +94,13 @@ export function RemittancesPage() {
   const canView = can('remittance.view');
 
   const filters = useMemo<Filter[]>(() => [
-    ...(show === 'unmatched' || show === 'deposits' ? [] : PRESETS[show]),
+    ...(show === 'unmatched' || show === 'deposits' || show === 'batches' ? [] : PRESETS[show]),
     ...(payerId ? [{ field: 'payer_id', op: 'eq' as const, value: payerId }] : []),
     ...(status ? [{ field: 'status', op: 'eq' as const, value: status }] : []),
     ...(range ? [{ field: 'payment_date', op: 'between' as const, value: range }] : []),
   ], [show, payerId, status, range]);
   const listParams = { q: search || undefined, filters, sort: [{ field: 'payment_date', dir: 'desc' as const }, { field: 'number', dir: 'desc' as const }] };
-  const list = useRecords('remittance', { ...listParams, page, pageSize: 25 }, canView && show !== 'unmatched' && show !== 'deposits');
+  const list = useRecords('remittance', { ...listParams, page, pageSize: 25 }, canView && !['unmatched', 'deposits', 'batches'].includes(show));
   const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] }, canView);
   const toPost = useRecords('remittance', { filters: PRESETS['to-post'], pageSize: 1 }, canView);
   const unreconciled = useRecords('remittance', { filters: PRESETS.unreconciled, pageSize: 1 }, canView);
@@ -150,7 +151,7 @@ export function RemittancesPage() {
       title="Remittances"
       actions={(
         <>
-          {show !== 'unmatched' && show !== 'deposits' && <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportCsv()}>Export</Button>}
+          {!['unmatched', 'deposits', 'batches'].includes(show) && <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportCsv()}>Export</Button>}
           {canPost && <Button type="primary" icon={<PlusOutlined />} onClick={() => update({ add: '1' })}>Add remittance</Button>}
         </>
       )}
@@ -162,10 +163,11 @@ export function RemittancesPage() {
           { key: 'to-post', label: tabLabel('Unposted', toPost.data?.total) },
           { key: 'unreconciled', label: tabLabel('Unreconciled', unreconciled.data?.total) },
           ...(can('remittance_line.view') ? [{ key: 'unmatched', label: tabLabel('Unmatched lines', unmatched.data?.total) }] : []),
+          ...(can('payment_batch.view') ? [{ key: 'batches', label: 'Payment batches' }] : []),
           ...(can('bank_deposit.view') ? [{ key: 'deposits', label: tabLabel('Bank deposits', waitingDeposits.data?.total) }] : []),
         ]}
       />
-      {show === 'deposits' ? <DepositsTab /> : show === 'unmatched' ? <UnmatchedLines /> : (
+      {show === 'batches' ? <PaymentBatches batchId={params.get('batch')} onOpen={(b) => update({ batch: b })} /> : show === 'deposits' ? <DepositsTab /> : show === 'unmatched' ? <UnmatchedLines /> : (
         <>
           <div className="bl-toolbar">
             <Input allowClear className="bl-search" prefix={<SearchOutlined />} placeholder="Remittance or reference" aria-label="Search remittances" value={search} onChange={(e) => { setSearch(e.target.value); reset(); }} />

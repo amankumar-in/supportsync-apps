@@ -199,6 +199,8 @@ defineObject({
     area('notes', 'Notes'),
     user('prepared_by', 'Prepared by', { readOnly: true }), num('payer_rank', 'Payer order', { default: 1, readOnly: true }), ref('primary_claim_id', 'Primary claim', 'claim', { readOnly: true }),
     json('prior_payments', 'Prior payer payments', { readOnly: true }), json('snapshot', 'Approved snapshot', { readOnly: true }), json('facility', 'Institutional details', { readOnly: true }), json('warnings_acknowledged', 'Acknowledged warnings', { readOnly: true }),
+    pick('accident_type', 'Related to', 'claim_accident'), date('accident_date', 'Accident date'), text('accident_state', 'Accident state', { maxLength: 2 }), date('onset_date', 'Illness or injury date'), date('initial_treatment_date', 'First treatment date'), date('unable_from', 'Unable to work from'), date('unable_to', 'Unable to work to'),
+    date('admitted_on', 'Hospital admission'), date('discharged_on', 'Hospital discharge'), text('referral_number', 'Referral number', { maxLength: 50 }), bool('epsdt', 'EPSDT service', { default: false }), pick('epsdt_referral', 'EPSDT referral', 'claim_epsdt_referral'), pick('special_program', 'Special program', 'claim_special_program'), text('claim_note', 'Note to the payer', { maxLength: 80 }),
     text('claim_period', 'Claim period', { readOnly: true }), multi('tags', 'Tags', 'claim_tag'), bool('worked', 'Worked'), datetime('worked_at', 'Date worked', { readOnly: true }), user('worked_by', 'Worked by', { readOnly: true }), text('last_status', 'Last payer status', { readOnly: true }), datetime('last_status_at', 'Last status check', { readOnly: true }), text('delay_reason', 'Delay reason code', { maxLength: 2 }),
     money('written_off', 'Written off', { readOnly: true, default: 0 }), datetime('voided_at', 'Void date', { readOnly: true }), text('void_reason', 'Void reason', { readOnly: true }),
   ],
@@ -206,6 +208,7 @@ defineObject({
     { key: 'main', label: 'Claim', columns: 3, fields: ['number', 'status', 'member_id', 'payer_id', 'coverage_id', 'billing_provider_id', 'contract_id', 'form', 'frequency', 'original_claim_id', 'payer_claim_number'] },
     { key: 'service', label: 'Services', columns: 3, fields: ['service_from', 'service_to', 'diagnosis_codes', 'authorization_number', 'place_of_service', 'line_count'] },
     { key: 'money', label: 'Amounts', columns: 3, fields: ['total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'balance'] },
+    { key: 'extra', label: 'Additional information', columns: 3, collapsed: true, fields: ['accident_type', 'accident_date', 'accident_state', 'onset_date', 'initial_treatment_date', 'unable_from', 'unable_to', 'admitted_on', 'discharged_on', 'referral_number', 'epsdt', 'epsdt_referral', 'special_program', 'claim_note'] },
     { key: 'trail', label: 'History', columns: 3, fields: ['scrub_passed', 'prepared_by', 'approved_by', 'approved_at', 'submitted_by', 'submitted_at', 'filing_deadline', 'adjudicated_at', 'paid_on', 'batch_id', 'payer_rank', 'primary_claim_id', 'claim_period', 'delay_reason', 'written_off', 'voided_at', 'void_reason', 'notes'] },
   ],
   listColumns: ['number', 'member_id', 'payer_id', 'status', 'service_from', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number'],
@@ -214,7 +217,7 @@ defineObject({
       if (bySystem(next)) return;
       if (!existing) throw badRequest('Claims are built from ready charges on the billing screen.');
       if (changed(next, existing, ['status', 'frequency', 'original_claim_id', 'member_id', 'payer_id', 'coverage_id', 'billing_provider_id', 'contract_id', 'form']).length) throw badRequest('Use the claim’s actions (approve, send, replace, void) to change its status or who it bills.');
-      if (existing.status !== 'draft' && changed(next, existing, ['diagnosis_codes', 'authorization_number', 'place_of_service', 'delay_reason', 'service_from', 'service_to']).length) throw badRequest('This claim has been approved or sent. Start a replacement to correct it.');
+      if (existing.status !== 'draft' && changed(next, existing, ['diagnosis_codes', 'authorization_number', 'place_of_service', 'delay_reason', 'service_from', 'service_to', 'accident_type', 'accident_date', 'accident_state', 'onset_date', 'initial_treatment_date', 'unable_from', 'unable_to', 'admitted_on', 'discharged_on', 'referral_number', 'epsdt', 'epsdt_referral', 'special_program', 'claim_note']).length) throw badRequest('This claim has been approved or sent. Start a replacement to correct it.');
     },
   },
   related: [{ object: 'service_line', field: 'claim_id', label: 'Lines' }, { object: 'claim_submission', field: 'claim_id', label: 'Submissions' }, { object: 'remittance_line', field: 'claim_id', label: 'Payments and adjustments' }, { object: 'work_item', field: 'claim_id', label: 'Follow-up' }, { object: 'claim', field: 'original_claim_id', label: 'Replacements' }, { object: 'claim', field: 'primary_claim_id', label: 'Claims to later payers' }, { object: 'billing_transaction', field: 'claim_id', label: 'Ledger' }],
@@ -365,7 +368,7 @@ defineObject({
   fields: [
     pick('type', 'Type', 'billing_tx_type', { required: true }), pick('status', 'Status', 'billing_tx_status', { default: 'posted', required: true }), money('amount', 'Amount', { required: true }), date('posted_on', 'Posting date', { required: true }),
     ref('claim_id', 'Claim', 'claim'), ref('service_line_id', 'Charge', 'service_line'), ref('member_id', 'Member', 'member'), ref('payer_id', 'Payer', 'payer'), ref('remittance_id', 'Remittance', 'remittance'), ref('remittance_line_id', 'Remittance line', 'remittance_line'),
-    text('group_code', 'Group code', { maxLength: 2 }), text('reason_code', 'Reason code', { maxLength: 5 }), text('reason_text', 'Reason'), pick('write_off_reason', 'Write-off reason', 'write_off_reason'), text('reference', 'Payment reference'),
+    text('group_code', 'Group code', { maxLength: 2 }), text('reason_code', 'Reason code', { maxLength: 5 }), text('reason_text', 'Reason'), pick('write_off_reason', 'Write-off reason', 'write_off_reason'), text('reference', 'Payment reference'), text('request_group', 'Request group', { readOnly: true, maxLength: 60 }),
     user('requested_by', 'Requested by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }), ref('reverses_id', 'Reverses entry', 'billing_transaction', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Ledger entry', columns: 3, fields: ['number', 'type', 'status', 'amount', 'posted_on', 'claim_id', 'service_line_id', 'member_id', 'payer_id', 'remittance_id', 'remittance_line_id', 'group_code', 'reason_code', 'reason_text', 'write_off_reason', 'reference', 'requested_by', 'approved_by', 'approved_at', 'reverses_id', 'notes'] }],
@@ -764,4 +767,31 @@ defineObject({
     if (v('consent_on') && !v('consent_form')) throw badRequest('Consent type is required.');
     if (v('end_date') && String(v('end_date')) < String(v('initiating_visit_on'))) throw badRequest('End date is before the initiating visit date.');
   } },
+});
+
+defineObject({
+  key: 'payment_batch', label: 'Payment batch', plural: 'Payment batches', group: 'billing', icon: 'wallet', numberPrefix: 'PB', hidden: true, stageField: 'status', dateField: 'deposit_date', route: '/billing/remittances?show=batches',
+  description: 'Checks entered and posted together',
+  nameField: 'name',
+  fields: [
+    text('name', 'Name', { required: true, searchable: true, maxLength: 120 }), pick('status', 'Status', 'payment_batch_status', { default: 'open', required: true }), date('deposit_date', 'Deposit date', { required: true }), money('control_total', 'Control total', { required: true }), num('control_count', 'Number of payments', { min: 1 }),
+    area('note', 'Comments'), money('posted_total', 'Posted total', { readOnly: true }), user('posted_by', 'Posted by', { readOnly: true }), datetime('posted_at', 'Posted date', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Batch', columns: 3, fields: ['number', 'name', 'status', 'deposit_date', 'control_total', 'control_count', 'posted_total', 'posted_by', 'posted_at', 'note'] }],
+  listColumns: ['number', 'name', 'deposit_date', 'control_total', 'status'],
+  defaultSort: { field: 'deposit_date', dir: 'desc' },
+  related: [{ object: 'payment_batch_item', field: 'batch_id', label: 'Payments' }],
+  hooks: { beforeSave: engineOwned('Payment batches', []) },
+});
+defineObject({
+  key: 'payment_batch_item', label: 'Payment', plural: 'Payments', group: 'billing', icon: 'wallet', hidden: true, phi: true, dateField: 'payment_date',
+  description: 'One check in a payment batch',
+  nameField: 'reference',
+  fields: [
+    ref('batch_id', 'Batch', 'payment_batch', { required: true }), pick('kind', 'From', 'payment_batch_from', { required: true }), ref('payer_id', 'Payer', 'payer'), ref('member_id', 'Member', 'member'), money('amount', 'Amount', { required: true }), pick('method', 'Payment method', 'payment_method', { required: true }),
+    text('reference', 'Check or transfer number', { maxLength: 80, searchable: true }), date('payment_date', 'Payment date', { required: true }), text('note', 'Comments', { maxLength: 500 }), ref('document_id', 'Scan', 'document'), ref('remittance_id', 'Remittance', 'remittance', { readOnly: true }), ref('receipt_id', 'Receipt', 'member_receipt', { readOnly: true }), datetime('posted_at', 'Posted date', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Payment', columns: 3, fields: ['batch_id', 'kind', 'payer_id', 'member_id', 'amount', 'method', 'reference', 'payment_date', 'note', 'document_id', 'remittance_id', 'receipt_id', 'posted_at'] }],
+  listColumns: ['batch_id', 'kind', 'payer_id', 'member_id', 'amount', 'method', 'reference'],
+  hooks: { beforeSave: engineOwned('Batch payments', []) },
 });

@@ -41,7 +41,7 @@ async function staffNames(agencyId: string, ids: Array<string | null | undefined
 
 export interface PortalAppointment {
   id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null;
-  how: string | null; where: string | null; /** A time staff proposed for the member's request, waiting for their answer. */ offered: boolean; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
+  how: string | null; where: string | null; /** A time staff proposed for the member's request, waiting for their answer. */ offered: boolean; /** The same visit can be booked again from here. */ again: boolean; /** A video visit opens ten minutes before its start. */ join_soon: boolean; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
   can_confirm: boolean; can_ask: boolean; /** "I'm here": an in-person visit today, from an hour before it starts until it ends. */ can_check_in: boolean; arrived: boolean;
   /** A video or phone visit whose consent the member can sign now. */ sign_first: VisitConsent | null;
 }
@@ -60,6 +60,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
     const staff = await staffNames(view.agency.id, instances.map((i) => i.row.staff_id));
     const typeIds = [...new Set(instances.map((i) => i.row.appointment_type_id).filter((id): id is string => Boolean(id)))];
     const types = typeIds.length ? await query<{ id: string; name: string }>(`select id, name from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
+    const again = await (await import('./self-booking.js')).againFor(view);
     const typeName = new Map(types.map((t) => [t.id, t.name]));
     const all = instances
       .filter((i) => !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(i.row.status))
@@ -79,6 +80,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           waiting_for_approval: row.status === 'requested' && !row.proposed_at, past,
           offered: !past && row.status === 'requested' && Boolean(row.proposed_at),
           can_confirm: !past && oneOff && (row.status === 'scheduled' || (row.status === 'requested' && Boolean(row.proposed_at))), can_ask: !past,
+          again: past && Boolean(row.appointment_type_id) && again.has(row.appointment_type_id!), join_soon: video && !past && at.getTime() < i.start.getTime() - 10 * 60_000,
           can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status), sign_first: null,
         };
       });
@@ -93,7 +95,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
   });
 }
 
-async function appointmentFor(view: View, id: string): Promise<{ row: EventRow; occurrence: string | null }> {
+export async function appointmentFor(view: View, id: string): Promise<{ row: EventRow; occurrence: string | null }> {
   if (!has(view, 'scheduling')) throw neutral();
   await assertAllowed(view, { scope: 'appointments' }, 'appointment');
   const { id: rowId, occurrence } = parseInstanceId(id);

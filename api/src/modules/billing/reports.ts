@@ -171,6 +171,7 @@ export async function periodChecklist(ctx: Ctx, period: string) {
     { key: 'unreconciled_remittances', label: 'Remittances not matched to a bank deposit', count: await one(`select count(*)::int as count from o_remittance where agency_id = $1 and deleted_at is null and coalesce(status, 'new') <> 'reconciled' and payment_date between $2 and $3`) },
     { key: 'open_follow_up', label: 'Open rejections, denials and underpayments', count: await one(`select count(*)::int as count from o_work_item where agency_id = $1 and deleted_at is null and status not in ('resolved', 'written_off') and received_on <= $2`, [to]) },
     { key: 'open_overpayments', label: 'Open overpayments', count: await one(`select count(*)::int as count from o_overpayment_case where agency_id = $1 and deleted_at is null and status in ('open', 'confirmed', 'notice_sent') and identified_on <= $2`, [to]) },
+    { key: 'open_payment_batches', label: 'Payment batches not posted', count: await one(`select count(*)::int as count from o_payment_batch where agency_id = $1 and deleted_at is null and status = 'open' and deposit_date <= $2`, [to]) },
     { key: 'pending_write_offs', label: 'Write-offs waiting for approval', count: await one(`select count(*)::int as count from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'write_off' and status = 'pending_approval' and posted_on <= $2`, [to]) },
   ].map((item) => ({ ...item, done: item.count === 0 }));
   const record = (await rows(ctx, 'billing_period', 't.period = $2', [period], 'limit 1'))[0] ?? null;

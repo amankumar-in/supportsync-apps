@@ -38,6 +38,8 @@ export interface EligibilitySettings {
   recheckDays: number;
   /** Re-check every active member at the start of each month. */
   monthlyRecheck: boolean;
+  /** Check members this many days before an appointment, every morning. Empty: never. */
+  appointmentDays: number | null;
   /** Service type codes asked about when the person running the check does not choose. */
   defaultServiceTypes: string[];
   /** Who gets the follow-up task when a member has no care manager: the person who ran the check, or a named user. */
@@ -55,6 +57,7 @@ export function eligibilitySettings(ctx: Pick<Ctx, 'agency'>, env: Record<string
     transport: isTransportName(raw?.transport) ? raw!.transport as TransportName : isTransportName(envTransport) ? envTransport : 'simulator',
     recheckDays: Number.isFinite(days) && days >= 1 && days <= 365 ? Math.floor(days) : 30,
     monthlyRecheck: raw?.monthlyRecheck !== false,
+    appointmentDays: raw?.appointmentDays === null ? null : Number.isInteger(raw?.appointmentDays) && (raw!.appointmentDays as number) >= 1 && (raw!.appointmentDays as number) <= 14 ? raw!.appointmentDays as number : 2,
     defaultServiceTypes: types.length ? types : ['30'],
     fallbackAssigneeId: typeof raw?.fallbackAssigneeId === 'string' ? raw.fallbackAssigneeId : null,
     submitterId: typeof raw?.submitterId === 'string' && raw.submitterId.trim() ? raw.submitterId.trim() : null,
@@ -680,11 +683,51 @@ export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}
   return started;
 }
 
+/**
+ * Members with an appointment in the coming days are checked each morning, for the month of the visit, unless that month was
+ * already checked in the last seven days. The batch says it was automatic; its results show on the day sheet and the visit.
+ */
+export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = {}, options: { agencyIds?: string[]; start?: boolean } = {}): Promise<string[]> {
+  const started: string[] = [];
+  for (const agency of await query<{ id: string; timezone: string }>(`select id, timezone from agency where status <> 'suspended' and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null])) {
+    try {
+      const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: agency.timezone, hour: 'numeric', hourCycle: 'h23' }).format(at));
+      if (hour < 5) continue;
+      const ctx = await systemContext(agency.id);
+      const days = ctx ? eligibilitySettings(ctx).appointmentDays : null;
+      if (!ctx || !days) continue;
+      const today = todayIn(agency.timezone, at);
+      const [first] = await query(`insert into startup_step (key, agency_id) values ($1, $2) on conflict do nothing returning 1`, [`appointment_eligibility:${today}`, agency.id]);
+      if (!first) continue;
+      await query(`delete from startup_step where agency_id = $1 and key like 'appointment_eligibility:%' and done_at < $2`, [agency.id, new Date(at.getTime() - 30 * 86_400_000)]);
+      const from = at; const to = new Date(at.getTime() + (days + 1) * 86_400_000);
+      const { loadRows, expandRows } = await import('../scheduling/events.js');
+      const rows = await loadRows(agency.id, from, to, { where: `t.kind = 'appointment' and t.status in ('scheduled', 'confirmed')` });
+      const { instances } = await expandRows(agency.id, rows, from, to, agency.timezone);
+      const visits = new Map<string, Set<string>>();
+      for (const i of instances) {
+        const day = todayIn(agency.timezone, i.start);
+        if (Date.parse(day) - Date.parse(today) > days * 86_400_000) continue;
+        for (const m of [i.row.member_id, ...(i.row.roster ?? []).filter((r) => r.status === 'enrolled').map((r) => r.member_id)]) if (m) visits.set(day.slice(0, 7), (visits.get(day.slice(0, 7)) ?? new Set()).add(m));
+      }
+      for (const [month, members] of visits) {
+        const done = new Set((await query<{ member_id: string }>(`select distinct member_id from o_eligibility_check where agency_id = $1 and deleted_at is null and member_id = any($2::uuid[]) and to_char(service_date, 'YYYY-MM') = $3 and active is not null and created_at > $4`, [agency.id, [...members], month, new Date(at.getTime() - 7 * 86_400_000)])).map((r) => r.member_id));
+        const ids = (await query<{ id: string }>(`select m.id from o_member m where m.agency_id = $1 and m.id = any($2::uuid[]) and m.deleted_at is null and exists (select 1 from o_coverage c where c.member_id = m.id and c.deleted_at is null and coalesce(c.status, 'active') = 'active')`, [agency.id, [...members].filter((m) => !done.has(m))])).map((r) => r.id);
+        if (!ids.length) continue;
+        const batch = await createBatch(ctx, { kind: 'members', memberIds: ids, serviceDate: month === today.slice(0, 7) ? today : `${month}-01`, title: `Automatic: appointments in the next ${count(days, 'day')}` }, { system: true, ...(options.start === false ? { start: false } : {}) }, deps);
+        started.push(batch.id);
+      }
+    } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Appointment eligibility check failed for agency', agency.id, (error as Error).message); }
+  }
+  return started;
+}
+
 let timer: NodeJS.Timeout | null = null;
 export function startEligibilityJobs(log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }): void {
   if (timer) return;
   const tick = () => {
     runMonthlyRecheck().then((ids) => { if (ids.length) log.info({ batches: ids.length }, 'Monthly eligibility re-check started'); }).catch((error: Error) => log.error({ error: error.message }, 'Monthly eligibility re-check failed'));
+    runAppointmentCheck().catch((error: Error) => log.error({ error: error.message }, 'Appointment eligibility check failed'));
   };
   resumeBatches().then((count) => { if (count) log.info({ batches: count }, 'Resumed eligibility batches'); }).catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches'));
   setTimeout(tick, 30_000).unref();

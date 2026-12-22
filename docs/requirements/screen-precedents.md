@@ -106,6 +106,14 @@ The research already specifies the most important screens, and the live app does
 | Calendar: schedule sets, open slots, arrow keys | New | athenaOne provider groups and open slots; Google Calendar keyboard use | Sets in the toolbar and side panel; free times drawn behind entries; a focused time box moved with the arrow keys | `web/src/modules/calendar/ScheduleSets.tsx`, `grid/TimeGrid.tsx` |
 | Calendar settings: import and export | Changed | Google Calendar import and export | Counts, first entries and problem rows before anything is saved; export is times only unless a reason is given | `web/src/modules/calendar/settings/ImportExport.tsx` |
 | Working hours: templates | Changed | Calendly schedules applied to a team | List, edit and apply in one dialog | `web/src/modules/calendar/HoursTemplates.tsx` |
+| Member app: Book a visit | New | Epic MyChart scheduling, with favorites and "schedule again" | What, with whom, then the shared time picker; group sessions below | `web/src/portal/booking.tsx` |
+| Self check-in (tablet and QR code) | New | Phreesia self check-in | Last name and date of birth, one answer, clears itself on a shared tablet | `web/src/modules/calendar/public/CheckInPublicPage.tsx` |
+| Front desk check-in | New | athenaOne check-in | Contact details and coverage read back, then Check in | `web/src/modules/calendar/CheckInDialog.tsx` |
+| Visit feedback | New | Calendly and SimplePractice follow-up surveys | One rating and a comment | `web/src/modules/calendar/public/FeedbackPublicPage.tsx` |
+| Booking pages: share or embed | Changed | Calendly embed options | In a page, behind a button, or a link | `web/src/modules/calendar/EmbedDialog.tsx` |
+| Billing: Month close | New | athenaCollector close checklist; QuickBooks "close the books" | Months on the left; open items with a link to where each is worked; Close and Reopen | `web/src/modules/billing/MonthClose.tsx` |
+| Remittances: Payment batches | New | athenaCollector and Kareo payment batches | Control total against entries, claims per check, deposit slip, Post batch | `web/src/modules/billing/PaymentBatches.tsx` |
+| Follow-up: Open balances | New | Small-balance write-off lists in practice management systems | Filter by age, size and payer; choose many; one request | `web/src/modules/billing/OpenBalances.tsx` |
 | Conflicts in a new series | Changed | Outlook series conflicts | One row per date with Skip or Keep | `web/src/modules/calendar/actions.tsx` |
 | Member app: records and grievances | New | MyChart record request, health plan member site grievance form | Same | `web/src/portal/rights.tsx` |
 

@@ -448,7 +448,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
   });
 
   it('public booking page: lists only open times, books a lead and a tentative appointment, and blocks the same time twice', async () => {
-    await make('booking_page', { name: 'Talk to a care manager', slug: 'Intro Call', staff_ids: [ana.user.id], appointment_type_ids: [typeId], mode: 'request', assignment: 'one', min_notice_minutes: 240, buffer_before: 0, buffer_after: 15, slot_increment: 60, window_days: 30, cancel_cutoff_hours: 2, questions: [{ label: 'What do you need help with?', type: 'text', required: true }] });
+    await make('booking_page', { active: true, name: 'Talk to a care manager', slug: 'Intro Call', staff_ids: [ana.user.id], appointment_type_ids: [typeId], mode: 'request', assignment: 'one', min_notice_minutes: 240, buffer_before: 0, buffer_after: 15, slot_increment: 60, window_days: 30, cancel_cutoff_hours: 2, questions: [{ label: 'What do you need help with?', type: 'text', required: true }] });
     setNow(at(1, 11, 59)); // Monday, just before noon
     const page = await booking.publicPage(agencySlug, 'intro-call');
     expect(page.page).toMatchObject({ title: 'Talk to a care manager', mode: 'request', staff: [] });
@@ -485,7 +485,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
   });
 
   it('saving a booking page with no special hours keeps its open times, and stores languages as codes', async () => {
-    const page = await make('booking_page', { name: 'Zztest hours page', slug: 'zztest-hours', staff_ids: [ana.user.id], appointment_type_ids: [typeId], mode: 'instant', assignment: 'one', min_notice_minutes: 0, slot_increment: 60, window_days: 30, languages: ['English', 'Spanish'] });
+    const page = await make('booking_page', { active: true, name: 'Zztest hours page', slug: 'zztest-hours', staff_ids: [ana.user.id], appointment_type_ids: [typeId], mode: 'instant', assignment: 'one', min_notice_minutes: 0, slot_increment: 60, window_days: 30, languages: ['English', 'Spanish'] });
     setNow(at(1, 7));
     const before = await booking.publicSlots(agencySlug, 'zztest-hours', { type: typeId, from: '2027-03-02', to: '2027-03-02' });
     expect(before.slots.length).toBeGreaterThan(0);

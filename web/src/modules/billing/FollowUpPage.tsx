@@ -7,6 +7,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
+import { OpenBalances } from './OpenBalances';
 import { useMeta } from '../../lib/meta';
 import { useAggregate, useRecords } from '../../lib/records';
 import type { SavedView, Sort } from '../../lib/types';
@@ -296,7 +297,7 @@ function SaveView({ open, onClose, onSave, canShare }: { open: boolean; onClose:
   );
 }
 
-const VIEWS = ['worklist', 'write-offs', 'overpayments'];
+const VIEWS = ['worklist', 'balances', 'write-offs', 'overpayments'];
 
 export function FollowUpPage() {
   const { can, object } = useMeta();
@@ -324,12 +325,14 @@ export function FollowUpPage() {
           className="bl-fu-views" value={view} onChange={(value) => update({ view: value === 'worklist' ? null : String(value), item: null })}
           options={[
             { value: 'worklist', label: 'Worklist' },
+            { value: 'balances', label: 'Open balances' },
             ...(canWriteOffs ? [{ value: 'write-offs', label: waiting ? `Write-off and refund approvals (${waiting})` : 'Write-off and refund approvals' }] : []),
             ...(canOverpayments ? [{ value: 'overpayments', label: 'Overpayment cases' }] : []),
           ]}
         />
       )}
       {view === 'worklist' && <Worklist tabKey={tabKey} onTab={(key) => update({ type: key === 'open' ? null : key })} onOpen={(id) => update({ item: id })} />}
+      {view === 'balances' && <OpenBalances />}
       {view === 'write-offs' && <WriteOffsQueue />}
       {view === 'overpayments' && <OverpaymentsQueue />}
       <FollowUpDrawer itemId={itemId} onClose={() => update({ item: null })} />

@@ -34,6 +34,10 @@ import { startUnbilledEligibility } from '../modules/billing/eligibility-batch.j
 import { approveChange, approveSinglePersonException, rejectChange, requestChange, requestSinglePersonException, turnOffSinglePersonException } from '../modules/billing/changes.js';
 import { PROTECTED } from '../objects/setup-guard.js';
 import { createRecord, getRecord, updateRecord } from '../platform/engine.js';
+import '../modules/billing/balances.js';
+import '../modules/billing/claim-extra.js';
+import '../modules/billing/month-end.js';
+import { attachToBatch } from '../modules/billing/payment-batches.js';
 import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../modules/billing/deposits.js';
 import { billingSettings, find, get, rows, saveBillingSettings, today, twoPeopleRequired, type Row } from '../modules/billing/store.js';
 import { transportStatus } from '../modules/billing/transports.js';
@@ -719,11 +723,15 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post('/api/billing/remittances', async (request, reply) => {
     const ctx = await member(request, 'billing.post');
     const body = z.object({
-      payerId: id, paymentDate: date, paymentReference: z.string().max(80).nullable().optional(), paymentMethod: z.string().max(40).nullable().optional(), totalPaid: z.number(), notes: z.string().max(2000).nullable().optional(), post: z.boolean().optional(),
+      payerId: id, paymentDate: date, paymentReference: z.string().max(80).nullable().optional(), paymentMethod: z.string().max(40).nullable().optional(), totalPaid: z.number(), notes: z.string().max(2000).nullable().optional(), post: z.boolean().optional(), batchItemId: id.optional(),
       lines: z.array(z.object({ claimId: id, serviceLineId: id.nullable().optional(), paid: z.number(), allowed: z.number().nullable().optional(), adjustments: z.array(adjustment).max(20).optional(), remarkCodes: z.array(z.string().max(6)).max(10).optional(), payerClaimNumber: z.string().max(50).nullable().optional(), denied: z.boolean().optional(), reversal: z.boolean().optional() })).min(1).max(500),
     }).parse(request.body);
     reply.code(201);
-    return posting.createManualRemittance(ctx, body);
+    // A check in a payment batch: its claims are saved now and posted with the batch.
+    if (!body.batchItemId) return posting.createManualRemittance(ctx, body);
+    const saved = await posting.createManualRemittance(ctx, { ...body, post: false });
+    await attachToBatch(ctx, body.batchItemId, saved.remittance);
+    return saved;
   });
 
   app.get<{ Params: { id: string } }>('/api/billing/remittances/:id', async (request) => {
@@ -866,15 +874,4 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/reports/holds', async (request) => reports.holdsByReason(await report(request)));
   app.get('/api/billing/reports/authorization-utilization', async (request) => reports.authorizationUtilization(await report(request), z.object({ warnPercent: z.coerce.number().min(1).max(100).optional(), warnDays: z.coerce.number().int().min(0).max(365).optional() }).parse(request.query)));
   app.get('/api/billing/reports/period-close', async (request) => reports.periodChecklist(await report(request), z.object({ period: z.string() }).parse(request.query).period));
-
-  app.post<{ Params: { period: string } }>('/api/billing/periods/:period/close', async (request) => {
-    const ctx = await member(request, 'billing.write_off');
-    const body = z.object({ acceptedExceptions: z.string().max(4000).nullable().optional() }).parse(request.body ?? {});
-    return { period: await reports.closePeriod(ctx, request.params.period, body.acceptedExceptions) };
-  });
-
-  app.post<{ Params: { period: string } }>('/api/billing/periods/:period/reopen', async (request) => {
-    const ctx = await member(request, 'billing.write_off');
-    return { period: await reports.reopenPeriod(ctx, request.params.period, z.object({ reason }).parse(request.body).reason) };
-  });
 }

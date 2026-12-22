@@ -45,6 +45,7 @@ list('schedule_contact_outcome', 'Contact outcome', [c('reached', 'Reached', 'gr
 list('recall_close_reason', 'Recall close reason', ['Member declined', 'Could not reach the member', 'No longer needed', 'Left the program', 'Other']);
 list('schedule_set_sharing', 'Shared with', [c('me', 'Only me'), c('team', 'My team'), c('agency', 'Everyone')], true);
 list('appointment_type_messages', 'Messages to members', [c('agency', 'Agency setting'), c('on', 'Always'), c('off', 'Never')], true);
+list('booking_access', 'Who can open it', [c('public', 'Anyone with the link'), c('portal', 'Signed-in members'), c('both', 'Anyone with the link and signed-in members')], true);
 list('waitlist_status', 'Waitlist status', [c('waiting', 'Waiting', 'blue'), c('offered', 'Slot offered', 'gold'), c('booked', 'Booked', 'green', true), c('removed', 'Removed', 'default', true)], true);
 list('time_off_type', 'Time off type', ['Vacation', 'Sick', 'Training', 'Personal', 'Jury duty', 'Bereavement', 'Other']);
 list('time_off_approval', 'Approval', [c('not_needed', 'No approval needed'), c('pending', 'Pending approval', 'gold'), c('approved', 'Approved', 'green'), c('declined', 'Declined', 'red')], true);
@@ -166,7 +167,8 @@ defineObject({
     text('name', 'Page title', { required: true, searchable: true }), text('slug', 'URL slug', { required: true, unique: true, maxLength: 60 }),
     area('description', 'Introduction'), json('staff_ids', 'Staff'), ref('program_id', 'Program', 'program'), json('appointment_type_ids', 'Appointment types'),
     pick('mode', 'Booking mode', 'booking_mode', { default: 'request', required: true }), pick('assignment', 'Assignment', 'booking_assignment', { default: 'one', required: true }),
-    pick('client_rule', 'Eligible bookers', 'booking_client_rule', { default: 'anyone' }),
+    pick('client_rule', 'Eligible bookers', 'booking_client_rule', { default: 'anyone' }), pick('access', 'Who can open it', 'booking_access', { default: 'public' }),
+    json('member_rules', 'Rules for members'), json('staff_weights', 'Assignment weights'), bool('verify_contact', 'Confirm email or phone with a code', { default: false }), text('calendar_title', 'Title in the calendar file', { maxLength: 80 }), bool('ask_feedback', 'Ask for feedback after the visit', { default: false }),
     num('window_days', 'Booking window (days)', { default: 60, min: 1, max: 365 }), num('min_notice_minutes', 'Minimum notice (minutes)', { default: 240, min: 0 }),
     num('max_per_day', 'Maximum bookings per day', { min: 1 }), num('buffer_before', 'Buffer before (minutes)', { min: 0, max: 240 }), num('buffer_after', 'Buffer after (minutes)', { min: 0, max: 240 }),
     num('slot_increment', 'Slot interval (minutes)', { min: 5, max: 240 }), json('custom_hours', 'Bookable hours', { }), text('time_zone', 'Time zone'),
@@ -177,7 +179,7 @@ defineObject({
     bool('ask_date_of_birth', 'Request date of birth'), bool('ask_medi_cal_id', 'Request Medi-Cal ID (CIN)'), bool('ask_health_plan', 'Request health plan'),
     bool('require_phone', 'Phone required'), bool('offer_text_consent', 'Offer text consent', { default: true }), bool('ask_organization', 'Organization required'),
     area('privacy_note', 'Privacy notice'), area('contact_message', 'Message after a contact request'), json('guest_reminders', 'Reminders'), area('follow_up_message', 'Follow-up message'), num('follow_up_hours', 'Follow-up after (hours)', { default: 2, min: 0, max: 336 }), area('no_show_message', 'No-show message'),
-    bool('active', 'Open for booking', { default: true }),
+    bool('active', 'Published', { default: false }),
   ],
   sections: [
     { key: 'main', label: 'Booking page', columns: 2, fields: ['name', 'slug', 'active', 'description', 'staff_ids', 'program_id', 'appointment_type_ids', 'location_type', 'site_id', 'calendar_id'] },
@@ -198,6 +200,11 @@ defineObject({
       if (next.custom_hours !== undefined && next.custom_hours !== null && typeof next.custom_hours === 'object' && !Array.isArray(next.custom_hours) && Object.keys(next.custom_hours as object).length === 0) next.custom_hours = null;
       if (next.custom_hours !== undefined && next.custom_hours !== null) { try { next.custom_hours = validateHours(next.custom_hours); } catch (error) { throw badRequest((error as Error).message); } }
       if (next.languages !== undefined && next.languages !== null) next.languages = bookingLanguages(next.languages);
+      if (next.member_rules !== undefined && next.member_rules !== null) {
+        const r = next.member_rules as Record<string, unknown>; const ids = (v: unknown) => (Array.isArray(v) && v.length ? v.map(String) : null);
+        next.member_rules = { appointment_type_ids: ids(r.appointment_type_ids), staff_ids: ids(r.staff_ids), min_notice_minutes: typeof r.min_notice_minutes === 'number' ? Math.max(0, Math.round(r.min_notice_minutes)) : null };
+      }
+      if (next.staff_weights !== undefined && next.staff_weights !== null) next.staff_weights = Object.fromEntries(Object.entries(next.staff_weights as Record<string, unknown>).map(([k, v]) => [k, Math.min(10, Math.max(1, Math.round(Number(v) || 1)))]));
       for (const key of ['staff_ids', 'appointment_type_ids']) {
         if (next[key] !== undefined && next[key] !== null && (!Array.isArray(next[key]) || (next[key] as unknown[]).some((v) => typeof v !== 'string'))) throw badRequest('Choose records from the list.');
       }
@@ -251,7 +258,8 @@ defineObject({
     // The room board: where the member is right now, who put them there, and when they were taken off the board.
     ref('placed_location_id', 'Member location', 'schedule_resource', { readOnly: true }), datetime('placed_at', 'Placed at', { readOnly: true }), user('placed_by', 'Placed by', { readOnly: true }), datetime('board_cleared_at', 'Removed from board', { readOnly: true }), datetime('started_at', 'Start time', { readOnly: true }), datetime('completed_at', 'Completion date', { readOnly: true }),
     ref('note_id', 'Note', 'note', { readOnly: true }),
-    bool('is_group', 'Group session', { default: false }), num('capacity', 'Group capacity', { min: 1 }), json('roster', 'Roster'),
+    datetime('contact_confirmed_at', 'Contact details confirmed', { readOnly: true }), user('contact_confirmed_by', 'Confirmed by', { readOnly: true }),
+    bool('is_group', 'Group session', { default: false }), bool('open_registration', 'Members can sign up', { default: false }), num('capacity', 'Group capacity', { min: 1 }), json('roster', 'Roster'),
     // A class is a group session with a plan: its topic and objectives are approved by a second person before it is taught.
     bool('is_class', 'Class', { default: false }), text('class_topic', 'Session topic', { maxLength: 200 }), area('class_objectives', 'Objectives'), area('class_followups', 'Session follow-ups'),
     user('class_plan_by', 'Plan author', { readOnly: true }), user('class_approved_by', 'Plan approved by', { readOnly: true }), datetime('class_approved_at', 'Plan approval date', { readOnly: true }),
@@ -277,7 +285,7 @@ defineObject({
     { key: 'billing', label: 'Billing', columns: 3, fields: ['payer_id', 'payer_2_id', 'payer_3_id', 'service_code', 'place_of_service', 'billable', 'self_pay', 'copay', 'referring_provider_id'] },
     { key: 'where', label: 'Location', columns: 3, fields: ['location_type', 'site_id', 'room_id', 'resource_ids', 'address', 'location_notes', 'telehealth_url', 'travel_minutes_before', 'travel_minutes_after'] },
     { key: 'detail', label: 'Details', columns: 2, fields: ['description', 'attendees', 'guest_permissions', 'visibility', 'show_as', 'color', 'reminders', 'use_default_reminders', 'attachments', 'tags'] },
-    { key: 'group', label: 'Group session', columns: 3, collapsed: true, fields: ['is_group', 'capacity', 'roster', 'makeup_for_id', 'roll_call_at', 'roll_call_by'] },
+    { key: 'group', label: 'Group session', columns: 3, collapsed: true, fields: ['is_group', 'capacity', 'open_registration', 'roster', 'makeup_for_id', 'roll_call_at', 'roll_call_by'] },
     { key: 'outcome', label: 'Outcome', columns: 3, collapsed: true, fields: ['checked_in_at', 'checked_in_by', 'started_at', 'completed_at', 'note_id', 'confirmation_status', 'confirmed_at', 'cancel_reason', 'cancel_note', 'cancelled_by_party', 'cancelled_by', 'cancelled_at', 'late_cancel', 'no_show_reason', 'reschedule_reason', 'rescheduled_by', 'rescheduled_from_id', 'rescheduled_to_id', 'conflict_override_reason', 'conflict_override_by'] },
     { key: 'timeoff', label: 'Time off', columns: 3, collapsed: true, fields: ['time_off_type', 'approval_status', 'approved_by', 'auto_decline', 'out_of_office_message'] },
   ],
@@ -432,4 +440,18 @@ defineObject({
   listColumns: ['name', 'shared_with', 'owner_id'],
   defaultSort: { field: 'name', dir: 'asc' },
   rowFilter: (ctx, param) => `t.owner_id = ${param(ctx.user.id)} or t.shared_with = 'agency' or (t.shared_with = 'team' and t.team_id = ${param(ctx.membership.team_id ?? '')})`,
+});
+
+defineObject({
+  key: 'visit_feedback', label: 'Visit feedback', plural: 'Visit feedback', group: 'scheduling', icon: 'smile', phi: true, dateField: 'given_at',
+  description: 'Ratings and comments after a visit',
+  nameTemplate: '{rating}',
+  fields: [
+    datetime('given_at', 'Date', { readOnly: true }), num('rating', 'Rating', { readOnly: true, min: 1, max: 5 }), text('comment', 'Comment', { readOnly: true, maxLength: 1000, searchable: true }), ref('event_id', 'Appointment', 'calendar_event', { readOnly: true }), ref('member_id', 'Member', 'member', { readOnly: true }),
+    user('staff_id', 'Staff', { readOnly: true }), ref('appointment_type_id', 'Appointment type', 'appointment_type', { readOnly: true }), ref('booking_page_id', 'Booking page', 'booking_page', { readOnly: true }), pick('language', 'Language', 'language', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Feedback', columns: 2, fields: ['rating', 'given_at', 'comment', 'staff_id', 'appointment_type_id', 'member_id', 'event_id', 'language'] }],
+  listColumns: ['given_at', 'rating', 'comment', 'staff_id', 'appointment_type_id', 'member_id'],
+  defaultSort: { field: 'given_at', dir: 'desc' },
+  hooks: { beforeSave: (ctx) => { if (!ctx.system) throw badRequest('Feedback is given by the member and is not changed.'); } },
 });

@@ -13,7 +13,7 @@ import { EventTime, EventWho } from './frontdesk/common';
 import { CalHost, useCalHost } from './host';
 import { AppointmentRequests, useAppointmentRequests } from './AppointmentRequests';
 import { RecordSelect, StaffAvatar } from './shared';
-import { whenText } from './time';
+import { dayOf, shortDate, whenText } from './time';
 import type { ActionResult, CalEvent } from './types';
 import { act } from '../cards/data';
 import { DataTable } from '../../platform/DataTable';
@@ -73,7 +73,7 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
           <List.Item.Meta
             avatar={<StaffAvatar person={staffById.get(e.staff_id ?? '')} size={32} />}
             title={<Space>{e._labels?.staff_id ?? staffById.get(e.staff_id ?? '')?.name}<Tag>{option('time_off_type', e.time_off_type)?.label ?? 'Time off'}</Tag></Space>}
-            description={<span>{whenText(e, tz, format)}{e.description ? ` · ${e.description.replace(/<[^>]+>/g, '')}` : ''}</span>}
+            description={<span>{whenText(e, tz, format)}{e.description ? ` · ${e.description.replace(/<[^>]+>/g, '')}` : ''}{e.affected?.length ? <><br />{e.affected.length} {e.affected.length === 1 ? 'appointment' : 'appointments'} affected: {e.affected.slice(0, 5).map((a, i) => <span key={a.instance_id}>{i ? ', ' : ''}<a onClick={() => host.showEvent(a)}>{a._labels?.member_id ?? a.title}, {shortDate(dayOf(a.start_at, tz))}</a></span>)}{e.affected.length > 5 ? '…' : ''}</> : null}</span>}
           />
         </List.Item>
       )}

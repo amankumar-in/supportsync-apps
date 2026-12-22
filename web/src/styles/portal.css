@@ -114,3 +114,11 @@
 /* Two long answers in a question: they stack with room between them. */
 .ant-modal-confirm-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .ant-modal-confirm-btns .ant-btn + .ant-btn { margin-inline-start: 0; }
+
+.pt-book li { display: flex; align-items: center; gap: 8px; }
+.pt-choice { display: grid; gap: 2px; width: 100%; padding: 12px 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.pt-choice span { color: var(--ant-color-text-secondary); }
+.pt-choice:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
+.pt-main .pt-back { justify-self: start; align-self: flex-start; padding-inline: 0; }
+.pt-main .sp-foot { background: transparent; }
+@media (max-width: 767px) { .pt-book li { flex-direction: row; align-items: center; } .pt-actions > a { flex: 1 1 100%; } .pt-actions > a > .ant-btn { width: 100%; } }
