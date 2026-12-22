@@ -26,6 +26,10 @@ import { clock, dayOf, minuteOf, shortDate, timeRange, today as todayIn, whenTex
 import { PaymentModal } from '../billing/MemberPayment';
 import type { Attendee, CalEvent } from './types';
 
+import { CardThumbs } from '../cards/CardThumbs';
+import { useMemberCards } from '../cards/data';
+import { ScanCardButton } from '../cards/ScanCardButton';
+
 const STATUS_FLOW: Record<string, Array<{ action: string; label: string; primary?: boolean }>> = {
   requested: [{ action: 'approve', label: 'Approve', primary: true }, { action: 'confirm', label: 'Confirm' }],
   scheduled: [{ action: 'check_in', label: 'Check in', primary: true }, { action: 'confirm', label: 'Confirm' }, { action: 'start', label: 'Start session' }, { action: 'complete', label: 'Complete' }, { action: 'no_show', label: 'No-show' }],
@@ -54,6 +58,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const [openingVisit, setOpeningVisit] = useState(false);
   const [checking, setChecking] = useState(false);
   const queryClient = useQueryClient();
+  const cards = useMemberCards(initial.member_id, can('coverage.view'));
   // Runs an eligibility check for this member and shows the new answer here.
   const checkCoverage = async () => {
     setChecking(true);
@@ -264,8 +269,10 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             <Space wrap size={8}>
               <span>{care.coverage.checked_at ? <>Coverage: <strong>{care.coverage.active === true ? 'Active' : care.coverage.active === false ? 'Not active' : care.coverage.status ?? 'Not answered'}</strong>{care.coverage.payer ? ` · ${care.coverage.payer}` : ''} · Checked {fromNow(care.coverage.checked_at)}</> : 'Coverage not checked'}</span>
               {care.can_check && event.member_id && <Button size="small" loading={checking} onClick={() => void checkCoverage()}>Check coverage</Button>}
+              {event.member_id && <ScanCardButton size="small" kind="insurance" memberId={event.member_id} onSaved={() => void queryClient.invalidateQueries({ queryKey: ['cards'] })} />}
               {care.coverage.check_id && <Link to={`/o/eligibility_check/${care.coverage.check_id}`} onClick={onClose}>Open check</Link>}
             </Space>
+            {(cards.data?.cards ?? []).map((c) => <CardThumbs key={c.coverage_id} card={c} />)}
           </Row>
         )}
         {care?.consent && !care.consent.on_file && <Alert type="warning" showIcon className="ss-gap-top" title={`No telehealth consent on file (${care.consent.type === 'telehealth_video' ? 'video' : 'phone'})`} description="Video and phone need separate consents." action={event.member_id ? <Link to={`/o/member/${event.member_id}?group=documents&tab=chart-consents`} onClick={onClose}><Button size="small">Open consents</Button></Link> : undefined} />}

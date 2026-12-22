@@ -140,7 +140,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     if (payerId && !isUuid(payerId)) throw badRequest('Choose a payer.');
     const limit = Math.min(Math.max(1, Number(request.query.limit) || 50), 200);
     const coverage = await query<Record<string, unknown>>(
-      `select c.id, c.payer_id, p.name as payer_name, c.plan_name, c.member_number_text, c.rank, c.effective_date, c.end_date, c.status, c.last_verified_on, c.last_verified_result, c.last_check_id
+      `select c.id, c.payer_id, p.name as payer_name, c.plan_name, c.member_number_text, c.group_number, c.rank, c.effective_date, c.end_date, c.status, c.last_verified_on, c.last_verified_result, c.last_check_id
          from o_coverage c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by c.rank asc nulls last, c.effective_date desc`,
       [ctx.agency.id, member.id],
     );

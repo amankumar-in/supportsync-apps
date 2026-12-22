@@ -10,6 +10,10 @@ const recordExtras = new Map<string, ExtrasFn[]>();
 export function registerRecordExtras(object: string, fn: ExtrasFn) {
   recordExtras.set(object, [...(recordExtras.get(object) ?? []), fn]);
 }
+const listActions = new Map<string, () => ReactNode>();
+/** Adds a button beside "New" on the list of one record type. */
+export function registerListAction(object: string, fn: () => ReactNode) { listActions.set(object, fn); }
+export const listActionFor = (object: string): ReactNode => listActions.get(object)?.() ?? null;
 /** Groups a record page's tabs into a few top-level sections (like Epic or Salesforce): each group lists tab keys
  *  ("details", "history", "rel-<object>-<field>" for related lists, or a module's tab key). Tabs left out of every
  *  group are hidden, so a module's duplicate list can be retired here. */

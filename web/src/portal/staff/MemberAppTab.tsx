@@ -24,7 +24,7 @@ interface Overview {
 }
 interface Thread { messages?: Array<{ id: string; direction: 'in' | 'out'; author_name: string; body: string; created_at: string }> }
 
-const SCOPES: Record<string, string> = { appointments: 'Appointments', todos: 'To do', messages: 'Messages', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Billing' };
+const SCOPES: Record<string, string> = { appointments: 'Appointments', todos: 'To do', messages: 'Messages', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Billing', coverage: 'Insurance' };
 const BASES: Record<string, string> = { parent_guardian_of_minor: 'Parent or guardian of minor', conservator_or_court: 'Conservator or court order', member_choice: 'Member’s choice' };
 const KINDS: Record<string, string> = { answer: 'Question', upload: 'Upload', confirm: 'Confirmation', review: 'Information to read' };
 const METHODS: Record<string, string> = { photo_id: 'Photo ID', known_to_staff: 'Known to staff', agency_records: 'Agency records', other: 'Other' };

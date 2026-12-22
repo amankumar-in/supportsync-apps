@@ -16,6 +16,11 @@ import { ManualCheckForm } from './ManualCheckForm';
 import { MemberTimeline } from './MemberTimeline';
 import { coverageIsCurrent, errorText, rankLabel, resultIsActive, ResultTextTag } from './shared';
 import type { CoverageRow } from './types';
+import { useSearchParams } from 'react-router';
+import { CardThumbs } from '../cards/CardThumbs';
+import { useMemberCards, useOpenScans } from '../cards/data';
+import { ScanCard, type CardResult } from '../cards/ScanCard';
+import { ScanCardButton } from '../cards/ScanCardButton';
 
 /** Runs a check for one coverage and shows the answer in a side panel (or the by-hand form for payers checked by hand). */
 function useCoverageCheck(memberId: string, memberName: string) {
@@ -113,6 +118,13 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
   const defaults = useMemo(() => ({ member_id: member.id }), [member.id]);
   const labels = useMemo(() => ({ member_id: memberName }), [memberName]);
   const canRun = can('eligibility.run');
+  const cards = useMemberCards(member.id, can('coverage.view'));
+  const waiting = useOpenScans(member.id, can('coverage.view'));
+  const [params, setParams] = useSearchParams();
+  const reviewing = params.get('card');
+  const review = (id: string | null) => { const next = new URLSearchParams(params); if (id) next.set('card', id); else next.delete('card'); setParams(next, { replace: true }); };
+  const [scanned, setScanned] = useState<string | null>(null);
+  const cardSaved = (r: CardResult) => { refresh(); if (reviewing) review(null); setScanned(r.checkEligibility ? r.coverageId : null); };
 
   if (!can('eligibility_check.view')) return <Alert type="info" showIcon title="Your role can’t see eligibility checks" description="Ask an administrator for access." />;
   if (history.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;
@@ -125,8 +137,16 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
         <Typography.Title level={5} className="elig-section-title">Coverage</Typography.Title>
         <span className="ss-toolbar-spacer" />
         <Link to={`/eligibility?member=${member.id}`}>Eligibility</Link>
+        <ScanCardButton kind="insurance" memberId={member.id} onSaved={cardSaved} />
         {can('coverage.create') && <Button icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add coverage</Button>}
       </div>
+      {(waiting.data?.scans ?? []).filter((s) => s.kind === 'insurance').map((s) => (
+        <Alert key={s.id} type="info" showIcon title={s.source === 'member_app' ? `Insurance card sent in the member app, ${formatDate(s.taken_at)}` : `Insurance card photo not reviewed, ${formatDate(s.taken_at)}`} action={<Button size="small" type="primary" onClick={() => review(s.id)}>Review card</Button>} />
+      ))}
+      {scanned && canRun && history.data.coverage.some((c) => c.id === scanned) && (
+        <Alert type="info" showIcon closable={{ onClose: () => setScanned(null) }} title="Insurance card saved. Coverage is not verified until eligibility is checked." action={<Button size="small" type="primary" loading={runner.busyId === scanned} onClick={() => { void runner.check(history.data!.coverage.find((c) => c.id === scanned)!).then(() => setScanned(null)); }}>Check eligibility</Button>} />
+      )}
+      {reviewing && <ScanCard key={reviewing} kind="insurance" memberId={member.id} scanId={reviewing} onClose={() => review(null)} onSaved={cardSaved} />}
       {!history.data.coverage.length && (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No coverage on file">
           {can('coverage.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add coverage</Button>}
@@ -148,6 +168,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
                 items={[
                   ...(coverage.plan_name ? [{ key: 'plan', label: 'Plan', children: coverage.plan_name }] : []),
                   { key: 'id', label: 'Member ID', children: coverage.member_number_text || <Typography.Text type="warning">Missing</Typography.Text> },
+                  ...(coverage.group_number ? [{ key: 'group', label: 'Group number', children: coverage.group_number }] : []),
                   { key: 'dates', label: 'Coverage dates', children: `${formatDate(coverage.effective_date) || '—'} – ${formatDate(coverage.end_date) || 'No end date'}` },
                   {
                     key: 'verified', label: 'Last verified',
@@ -160,6 +181,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
                   },
                 ]}
               />
+              {(() => { const card = cards.data?.cards.find((x) => x.coverage_id === coverage.id); return card ? <CardThumbs card={card} /> : null; })()}
               <div className="elig-coverage-actions">
                 {canRun && (
                   <Button type={current && !fresh ? 'primary' : 'default'} icon={payer?.manual ? <FormOutlined /> : <SafetyCertificateOutlined />} loading={runner.busyId === coverage.id} onClick={() => void runner.check(coverage)}>

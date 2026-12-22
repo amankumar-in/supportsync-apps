@@ -11,8 +11,8 @@ import { papi, portalDownload, type Appointment, type CarePlan, type CareTeam, t
 import { clockTime, longDate, usePortal } from './context';
 
 
-function Loading() { return <Card><Skeleton active paragraph={{ rows: 3 }} title={false} /></Card>; }
-function Trouble({ error, retry }: { error: unknown; retry: () => void }) {
+export function Loading() { return <Card><Skeleton active paragraph={{ rows: 3 }} title={false} /></Card>; }
+export function Trouble({ error, retry }: { error: unknown; retry: () => void }) {
   const { t } = usePortal();
   return <Card><p className="pt-quiet">{say(error, t)}</p><Button onClick={retry}>{t.tryAgain}</Button></Card>;
 }

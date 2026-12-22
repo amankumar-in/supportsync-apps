@@ -87,6 +87,7 @@ The research already specifies the most important screens, and the live app does
 | Choosing an open time (booking page, change time, waitlist) | Rebuilt | The "strips" picture the owner approved on December 22, 2026 | A month calendar beside the chosen day's times, joined in one strip for each part of the day; on a phone, the same two parts one under the other | Owner's decision |
 | Time card, team approvals, corrections, payroll file | New | BambooHR Time Tracking | A clock in the page header; one row per day; a day opens its entries, corrections and history; approvers work from a list of staff with what is left to resolve | `web/src/modules/time/` |
 | Staff time (hours by activity and funding source) | New | Harvest week timesheet | A week grid with a row per activity and funding source, and the clocked total under it; one day at a time on a phone | `web/src/modules/time/StaffTime.tsx` |
+| Scan card (insurance and ID), review of the values | New | Tebra insurance card capture; Expensify receipt capture | Photo beside the values read from it; each value has a tick, what is on file, and a Check tag when the reading is doubtful; nothing is ticked in advance | `web/src/modules/cards/` |
 | Expenses and mileage | New | Expensify | A list by state; one form that can start from an appointment; approve in the panel | `web/src/modules/time/ExpensesPage.tsx` |
 | Member app: records and grievances | New | MyChart record request, health plan member site grievance form | Same | `web/src/portal/rights.tsx` |
 

@@ -19,7 +19,7 @@ Markers: **SIGN** a person signs (software never signs); **TO VERIFY** not confi
 | Module | What it covers | Steps owned | Also needed at |
 | --- | --- | --- | --- |
 | Health plan files | Member files in, return files and outreach trackers out (api/src/modules/exchange, /exchange) | 12 |  |
-| Referrals and intake | Referral inbox, entry, identity, Population of Focus, eligibility, assignment (/o/referral, /eligibility) | 19 |  |
+| Referrals and intake | Referral inbox, entry, identity, Population of Focus, eligibility, insurance and ID card scanning, assignment (/o/referral, /eligibility) | 19 |  |
 | Members and cases | Member record, episode (case), caseload, outreach, authorizations, closing (/o/member, /o/episode, /o/authorization) | 48 |  |
 | Clinical | Consent, assessment and screening, care plan, notes, review and co-sign, transitions (/notes, /forms, /care-plans, /supervision) | 55 |  |
 | Calendar | Visits and contacts on the calendar, day sheet, reminders (/calendar) | 0 | `c_attempt`, `d_first`, `f_assess`, `h_contact` |

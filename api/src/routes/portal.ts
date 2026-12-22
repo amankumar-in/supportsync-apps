@@ -12,6 +12,8 @@ import { discard, receive } from '../modules/documents/storage.js';
 import * as rights from '../modules/compliance/member-app.js';
 import { askRefill, health, newResults } from '../modules/portal/health.js';
 import * as portal from '../modules/portal/service.js';
+import { memberCoverage, sendCard } from '../modules/portal/coverage.js';
+import { receiveCard } from '../modules/cards/receive.js';
 import * as wired from '../modules/portal/wired.js';
 import { queueOutbox } from '../modules/scheduling/tables.js';
 import { getRecord } from '../platform/engine.js';
@@ -87,6 +89,13 @@ export async function portalRoutes(app: FastifyInstance) {
   app.get('/api/portal/billing', async (request) => portalBilling(await portal.requireView(request)));
   app.get<{ Params: { id: string } }>('/api/portal/billing/statements/:id', async (request) => portalStatement(await portal.requireView(request), id.parse(request.params).id));
   app.post('/api/portal/billing/pay', async (request) => portalPay(await portal.requireView(request), z.object({ amount: z.number().positive() }).parse(request.body).amount));
+  // Insurance: what is on file, and a photo of a new card for staff to review.
+  app.get('/api/portal/coverage', async (request) => memberCoverage(await portal.requireView(request)));
+  app.post('/api/portal/coverage/card', async (request) => {
+    const view = await portal.requireView(request);
+    const { front, back, fields } = await receiveCard(request, view.agency.id);
+    return sendCard(view, { front, back }, z.string().trim().max(500).optional().parse(fields.note) || null);
+  });
   app.get('/api/portal/appointments', async (request) => wired.listAppointments(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/confirm', async (request) => wired.confirmAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/arrive', async (request) => wired.arriveAtAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));

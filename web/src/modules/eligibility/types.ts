@@ -52,7 +52,7 @@ export interface Options {
 export interface Overview { recheckDays: number; coverages: number; verified: number; not_verified: number; never_checked: number; problems: number; changes_30_days: number; unanswered_7_days: number }
 
 export interface CoverageRow {
-  id: string; payer_id: string | null; payer_name: string | null; plan_name: string | null; member_number_text: string | null; rank: number | null;
+  id: string; payer_id: string | null; payer_name: string | null; plan_name: string | null; member_number_text: string | null; group_number: string | null; rank: number | null;
   effective_date: string | null; end_date: string | null; status: string | null; last_verified_on: string | null; last_verified_result: string | null; last_check_id: string | null;
 }
 export interface MemberHistory { memberId: string; coverage: CoverageRow[]; checks: Check[] }

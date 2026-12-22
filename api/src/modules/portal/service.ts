@@ -396,7 +396,7 @@ export async function savePrefs(view: View, input: PrefsInput) {
 
 // ---------- People who can help me ----------
 
-const SCOPE_WORDS: Record<Scope, string> = { appointments: 'Appointments', todos: 'Things to do', messages: 'Their own messages with the care team', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Bills and payments' };
+const SCOPE_WORDS: Record<Scope, string> = { appointments: 'Appointments', todos: 'Things to do', messages: 'Their own messages with the care team', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Bills and payments', coverage: 'Insurance' };
 
 export async function listHelpers(view: View) {
   if (!view.self) throw neutral();

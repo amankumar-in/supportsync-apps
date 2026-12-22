@@ -224,3 +224,15 @@ Medi-Cal eligibility is decided month by month. On the 1st to the 3rd of each mo
 - The raw 270 and 271 behind a "Messages exchanged" expander (they contain the member's ID and date of birth).
 - For manual payers: the portal link and the manual form with a required evidence note.
 - A fresh `idempotencyKey` per click, and the button disabled while the request is running.
+
+## Card scanning
+Photos of an insurance card or ID card are read on our own server (tesseract.js for text, zxing for the barcode on an ID); no photo leaves it.
+| Call | What it does |
+| --- | --- |
+| `POST /api/cards/scans` | Multipart `kind` (`insurance`, `id`), optional `member_id` and `coverage_id`, `front`, `back`; JPG or PNG, 15 MB. Returns `scan_id` |
+| `POST /api/actions/read_card` | Reads the photos and returns each value with what is on file, a confidence, warnings and members that match |
+| `POST /api/actions/save_insurance_card` | Saves only the values sent, files the photos on the member and links them to the coverage |
+| `POST /api/actions/save_id_card` | The same for an ID card, on the member |
+| `POST /api/actions/discard_card_scan` | Deletes the photos of a scan that was not saved |
+| `GET /api/cards/members/:id` | Card photos on the member's coverage |
+| `GET /api/portal/coverage`, `POST /api/portal/coverage/card` | The member app's Insurance page; a sent card makes a review task and never changes the coverage |

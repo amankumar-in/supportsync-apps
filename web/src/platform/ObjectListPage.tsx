@@ -9,6 +9,7 @@ import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { listActionFor } from '../modules/registry';
 import { api, download } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { useInvalidateRecords, useRecords } from '../lib/records';
@@ -318,6 +319,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       >
         <Button>More <DownOutlined /></Button>
       </Dropdown>
+      {!noCreate && !embedded && listActionFor(object)}
       {!noCreate && can(`${object}.create`) && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>}
     </div>
   );

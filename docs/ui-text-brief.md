@@ -50,6 +50,7 @@ His verdict: nobody in the industry writes like this. Product UI copy must read 
 - CCD, C-CDA, transition of care document that someone sent us → Outside record; the file we make → Health summary; reconcile → Review; reject → Leave out; third-party or SMART app → Connected app
 - MAR, eMAR → Medication record (the month) and Medication pass (the day); medication given → Dose; PRN → As needed; narcotic count → Count; bottle or blister pack → Container; destroyed → Disposed
 - Lab request → Order; the form sent to the lab → Requisition; released to the member → Shared with the member
+- OCR, extracted data, card capture → Scan card, then Review insurance card or Review ID card; a doubtful reading → Check; the photo on the coverage → Card photo
 - Timesheet, punches, attendance record → Time card; hours by activity and funding → Staff time; lunch → Meal period; fix a punch → Correction; reimbursement claim → Expense; days allowed off → Allowance
 - What happened → Outcome
 - How (contact) → Contact method

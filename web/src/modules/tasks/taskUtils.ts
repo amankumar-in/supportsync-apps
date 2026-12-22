@@ -60,6 +60,7 @@ const ITEM_PAGES: Record<string, string> = { grievance: '/compliance/grievances'
   med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders' };
 export function complianceTarget(sourceKey: string | null | undefined, memberId?: string | null): string | null {
   const [kind, id, step, day] = (sourceKey ?? '').split(':');
+  if (kind === 'card_scan' && memberId) return `/o/member/${memberId}?tab=eligibility&card=${id}`;
   if (kind === 'safety_hold') return '/compliance?tab=safety';
   if (kind === 'med_order' && step === 'unrecorded' && day) return `/medications?day=${day}`;
   if (kind === 'med_dose' || kind === 'med_movement') return step === 'witness' ? '/medications?tab=confirm' : kind === 'med_dose' ? '/medications' : '/medications?tab=stored';

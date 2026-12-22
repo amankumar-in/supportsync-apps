@@ -44,6 +44,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   links and checkboxes inside keep their own action. No "Open" or "View" button in a row.
 - First column: the name of the thing, in bold. Actions other than opening go in a `…` menu in the last column, except
   the one or two buttons that are the point of a work queue (Accept, Approve).
+- A button beside "New" on a generic list is added with `registerListAction(object, …)` (`modules/registry.tsx`).
 - Plain record lists use the generic list (`ObjectListPage`): search, filters, saved views, columns, import and export.
   Write a page of its own only for a work queue or when the precedent has a different shape.
 - A date is a column; "overdue" is a red tag on the row, never a tile. An empty list says "No <plural noun>".
