@@ -215,6 +215,9 @@ export async function billingRoutes(app: FastifyInstance) {
     return pay.completeLinkPayment(token, body.outcome === 'approved' ? { ok: true, label: 'Test card ending 4242' } : { ok: false, reason: 'The card was declined (test).' });
   });
 
+  // The starting list of practitioner types that may bill Medicare directly is added the first time the Medicare tab opens.
+  app.post('/api/billing/medicare/starting-types', async (request) => { const ctx = await requireMember(request); if (ctx.can('medicare_billing_type.view')) await (await import('../modules/billing/medicare.js')).ensureBillingTypes(ctx); return { ok: true }; });
+
   // ----- National code tables, kept by edition -----
   app.get('/api/billing/code-sets', async (request) => listCodeSets(await requireMember(request)));
   app.get<{ Params: { set: string } }>('/api/billing/code-sets/:set/codes', async (request) => {

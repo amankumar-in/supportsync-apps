@@ -1,7 +1,12 @@
 // Medicare Part B setup: enrollments, who may bill directly, and each payer's coding rules.
+import { useQuery } from '@tanstack/react-query';
+import { billingPost } from './data';
 import { RecordsCard } from './RecordsCard';
 
 export function SetupMedicare({ readOnly }: { readOnly: boolean }) {
+  // The starting list of practitioner types is added once, before the lists load.
+  const ready = useQuery({ queryKey: ['billing', 'medicare-starting-types'], queryFn: () => billingPost<{ ok: boolean }>('/medicare/starting-types'), staleTime: Infinity });
+  if (ready.isPending) return null;
   return (
     <div className="bl-stack">
       <RecordsCard object="medicare_enrollment" title="Medicare enrollments" addText="Add enrollment" empty="No Medicare enrollments" readOnly={readOnly} columns={['scope', 'user_id', 'billing_provider_id', 'practitioner_type', 'npi', 'ptan', 'mac_name', 'effective_from', 'effective_to', 'status']} />
