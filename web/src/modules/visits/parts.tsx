@@ -39,6 +39,8 @@ export function DeviceChooser({ media, t }: { media: LocalMedia; t: VisitStrings
       {media.mics.length > 0 && <label className="vv-field"><span>{t.microphone}</span><Select value={media.mics.some((d) => d.id === media.micId) ? media.micId! : undefined} placeholder={media.mics[0]?.label} onChange={(v) => void media.chooseMic(v)} options={media.mics.map((d) => ({ value: d.id, label: d.label }))} popupMatchSelectWidth={false} /></label>}
       {media.canChooseSpeaker && media.speakers.length > 0 && <label className="vv-field"><span>{t.speaker}</span><Select value={media.speakerId ?? media.speakers[0]?.id} onChange={(v) => media.chooseSpeaker(v)} options={media.speakers.map((d) => ({ value: d.id, label: d.label }))} popupMatchSelectWidth={false} /></label>}
       {media.hasMic && <Checkbox checked={media.noise} onChange={(e) => void media.setNoise(e.target.checked)}>{t.noiseOff}</Checkbox>}
+      {media.hasCam && media.blurAvailable && <Checkbox checked={media.blur} disabled={media.blurStarting} onChange={(e) => void media.setBlur(e.target.checked)}>{media.blurStarting ? t.blurStarting : t.blur}</Checkbox>}
+      {media.blurProblem && <Alert type="warning" showIcon title={t.blurStopped} description={media.blurProblem} />}
     </div>
   );
 }

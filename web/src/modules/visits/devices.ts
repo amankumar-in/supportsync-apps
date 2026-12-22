@@ -1,5 +1,6 @@
 // This device's camera, microphone and speaker: asking for them, choosing between them, and checking them before a
 // visit. Nothing here is sent anywhere; it only prepares what the visit will use.
+import { blurSupported, startBlur, type BlurPipeline } from './blur';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type MediaProblem = 'blocked' | 'none_found' | 'in_use' | 'unsupported' | 'other';
@@ -8,6 +9,8 @@ export interface LocalMedia {
   stream: MediaStream | null; mic: boolean; cam: boolean; hasMic: boolean; hasCam: boolean; problem: MediaProblem | null; asking: boolean;
   mics: DeviceChoice[]; cams: DeviceChoice[]; speakers: DeviceChoice[]; micId: string | null; camId: string | null; speakerId: string | null; canChooseSpeaker: boolean;
   noise: boolean; level: number;
+  /** Background blur: whether this browser can do it, whether it is on, whether it is starting, and why it stopped. */
+  blurAvailable: boolean; blur: boolean; blurStarting: boolean; blurProblem: string | null; setBlur: (on: boolean) => Promise<void>;
   start: (want?: { audio?: boolean; video?: boolean }) => Promise<void>; setMic: (on: boolean) => void; setCam: (on: boolean) => void;
   chooseMic: (id: string) => Promise<void>; chooseCam: (id: string) => Promise<void>; chooseSpeaker: (id: string) => void; setNoise: (on: boolean) => Promise<void>; stop: () => void;
 }
@@ -22,7 +25,7 @@ const problemOf = (error: unknown): MediaProblem => {
 export const mediaSupported = () => typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia) && typeof RTCPeerConnection !== 'undefined';
 
 const KEY = 'supportsync.visit.devices';
-const remembered = (): { micId?: string; camId?: string; speakerId?: string } => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, string>; } catch { return {}; } };
+const remembered = (): { micId?: string; camId?: string; speakerId?: string; blur?: string } => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, string>; } catch { return {}; } };
 const remember = (patch: Record<string, string | null>) => { try { localStorage.setItem(KEY, JSON.stringify({ ...remembered(), ...patch })); } catch { /* private mode */ } };
 
 export function useLocalMedia(): LocalMedia {
@@ -39,6 +42,14 @@ export function useLocalMedia(): LocalMedia {
   const [level, setLevel] = useState(0);
   const ref = useRef<MediaStream | null>(null);
   const flags = useRef({ mic: true, cam: true });
+  // Background blur. `raw` is the camera's own track; while blur is on, the stream carries the blurred track instead.
+  const [blurAvailable] = useState(() => blurSupported());
+  const [blur, setBlurOn] = useState(() => blurSupported() && remembered().blur === 'on');
+  const [blurStarting, setBlurStarting] = useState(false);
+  const [blurProblem, setBlurProblem] = useState<string | null>(null);
+  const raw = useRef<MediaStreamTrack | null>(null);
+  const pipeline = useRef<BlurPipeline | null>(null);
+  const blurWanted = useRef(blur);
 
   const list = useCallback(async () => { try { setDevices(await navigator.mediaDevices.enumerateDevices()); } catch { /* not allowed yet */ } }, []);
   const audioWants = useCallback((id: string | null, suppress: boolean): MediaTrackConstraints => ({ ...(id ? { deviceId: { exact: id } } : {}), echoCancellation: true, noiseSuppression: suppress, autoGainControl: true }), []);
@@ -47,8 +58,38 @@ export function useLocalMedia(): LocalMedia {
   const adopt = useCallback((next: MediaStream) => {
     for (const t of next.getAudioTracks()) t.enabled = flags.current.mic;
     for (const t of next.getVideoTracks()) t.enabled = flags.current.cam;
+    if (raw.current) raw.current.enabled = flags.current.cam;
     ref.current = next; setStream(next);
   }, []);
+
+  const endBlur = useCallback(() => { pipeline.current?.stop(); pipeline.current = null; }, []);
+  /**
+   * Takes a stream straight from the camera and returns the one to send: the same stream, or with the picture blurred.
+   * If blur is wanted and cannot start, the camera is switched off instead of sending the room unblurred.
+   */
+  const dress = useCallback(async (fromCamera: MediaStream): Promise<MediaStream> => {
+    endBlur();
+    const camera = fromCamera.getVideoTracks()[0] ?? null;
+    if (raw.current && raw.current !== camera) raw.current.stop();
+    raw.current = camera;
+    const device = camera?.getSettings().deviceId;
+    if (device) setCamId(device);
+    if (!camera || !blurWanted.current) return fromCamera;
+    setBlurStarting(true);
+    try {
+      const made = await startBlur(camera, (why) => {
+        // Blur stopped mid-visit: the camera goes off, and the person is told why.
+        flags.current.cam = false; setCamOn(false); camera.enabled = false; ref.current?.getVideoTracks().forEach((t) => { t.enabled = false; });
+        setBlurProblem(why);
+      });
+      pipeline.current = made; setBlurProblem(null);
+      return new MediaStream([...fromCamera.getAudioTracks(), made.track]);
+    } catch (e) {
+      flags.current.cam = false; setCamOn(false);
+      setBlurProblem(e instanceof Error ? e.message : 'Background blur could not start.');
+      return fromCamera;
+    } finally { setBlurStarting(false); }
+  }, [endBlur]);
 
   const start = useCallback(async (want: { audio?: boolean; video?: boolean } = {}) => {
     if (!mediaSupported()) { setProblem('unsupported'); return; }
@@ -71,15 +112,15 @@ export function useLocalMedia(): LocalMedia {
       }
       if (got instanceof MediaStream) {
         ref.current?.getTracks().forEach((t) => t.stop());
-        adopt(got); setProblem(why);
+        adopt(await dress(got)); setProblem(why);
         await list();
       } else setProblem(why ?? got.failed);
     }
     finally { setAsking(false); }
-  }, [adopt, audioWants, camId, list, micId, noise, videoWants]);
+  }, [adopt, audioWants, camId, dress, list, micId, noise, videoWants]);
 
   const setMic = useCallback((on: boolean) => { flags.current.mic = on; setMicOn(on); ref.current?.getAudioTracks().forEach((t) => { t.enabled = on; }); }, []);
-  const setCam = useCallback((on: boolean) => { flags.current.cam = on; setCamOn(on); ref.current?.getVideoTracks().forEach((t) => { t.enabled = on; }); }, []);
+  const setCam = useCallback((on: boolean) => { flags.current.cam = on; setCamOn(on); if (raw.current) raw.current.enabled = on; ref.current?.getVideoTracks().forEach((t) => { t.enabled = on; }); }, []);
 
   /** Swaps one track for another device's, keeping the same stream so the visit goes on without a break. */
   const swap = useCallback(async (kind: 'audio' | 'video', constraints: MediaTrackConstraints) => {
@@ -87,10 +128,28 @@ export function useLocalMedia(): LocalMedia {
     const track = kind === 'audio' ? fresh.getAudioTracks()[0] : fresh.getVideoTracks()[0];
     if (!track) return;
     const current = ref.current ?? new MediaStream();
+    if (kind === 'video') {
+      // The new camera goes through the same blur as the old one.
+      const sent = current.getVideoTracks();
+      const next = await dress(new MediaStream([...current.getAudioTracks(), track]));
+      sent.forEach((t) => t.stop());
+      adopt(next);
+      return;
+    }
     const next = new MediaStream([...current.getTracks().filter((t) => t.kind !== kind), track]);
     current.getTracks().filter((t) => t.kind === kind).forEach((t) => t.stop());
     adopt(next);
-  }, [adopt]);
+  }, [adopt, dress]);
+  /** Turns background blur on or off without interrupting the visit. */
+  const setBlur = useCallback(async (on: boolean) => {
+    blurWanted.current = on; setBlurOn(on); remember({ blur: on ? 'on' : 'off' }); setBlurProblem(null);
+    const current = ref.current; const camera = raw.current;
+    if (!current || !camera || camera.readyState !== 'live') return;
+    const sent = current.getVideoTracks().filter((t) => t !== camera);
+    const next = await dress(new MediaStream([...current.getAudioTracks(), camera]));
+    sent.forEach((t) => t.stop());
+    adopt(next);
+  }, [adopt, dress]);
   const chooseMic = useCallback(async (id: string) => { try { await swap('audio', audioWants(id, noise)); setMicId(id); remember({ micId: id }); setProblem(null); } catch (e) { setProblem(problemOf(e)); } }, [audioWants, noise, swap]);
   const chooseCam = useCallback(async (id: string) => { try { await swap('video', videoWants(id)); setCamId(id); remember({ camId: id }); setProblem(null); } catch (e) { setProblem(problemOf(e)); } }, [swap, videoWants]);
   const chooseSpeaker = useCallback((id: string) => { setSpeakerId(id); remember({ speakerId: id }); }, []);
@@ -100,7 +159,7 @@ export function useLocalMedia(): LocalMedia {
     if (!track) return;
     try { await track.applyConstraints({ noiseSuppression: on }); } catch { try { await swap('audio', audioWants(micId, on)); } catch { /* keep the current microphone */ } }
   }, [audioWants, micId, swap]);
-  const stop = useCallback(() => { ref.current?.getTracks().forEach((t) => t.stop()); ref.current = null; setStream(null); }, []);
+  const stop = useCallback(() => { endBlur(); raw.current?.stop(); raw.current = null; ref.current?.getTracks().forEach((t) => t.stop()); ref.current = null; setStream(null); }, [endBlur]);
 
   useEffect(() => {
     if (!mediaSupported()) return undefined;
@@ -108,7 +167,7 @@ export function useLocalMedia(): LocalMedia {
     navigator.mediaDevices.addEventListener('devicechange', changed);
     return () => navigator.mediaDevices.removeEventListener('devicechange', changed);
   }, [list]);
-  useEffect(() => () => { ref.current?.getTracks().forEach((t) => t.stop()); }, []);
+  useEffect(() => () => { pipeline.current?.stop(); raw.current?.stop(); ref.current?.getTracks().forEach((t) => t.stop()); }, []);
 
   // How loud the microphone is right now, for the level bar. Read locally; nothing is recorded.
   useEffect(() => {
@@ -130,9 +189,9 @@ export function useLocalMedia(): LocalMedia {
   return {
     stream, mic: mic && Boolean(audioTrack), cam: cam && Boolean(videoTrack), hasMic: Boolean(audioTrack), hasCam: Boolean(videoTrack), problem, asking,
     mics: pick('audioinput'), cams: pick('videoinput'), speakers: pick('audiooutput'),
-    micId: audioTrack?.getSettings().deviceId ?? micId, camId: videoTrack?.getSettings().deviceId ?? camId, speakerId,
+    micId: audioTrack?.getSettings().deviceId ?? micId, camId: videoTrack?.getSettings().deviceId || camId, speakerId,
     canChooseSpeaker: typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype,
-    noise, level, start, setMic, setCam, chooseMic, chooseCam, chooseSpeaker, setNoise, stop,
+    noise, level, blurAvailable, blur, blurStarting, blurProblem, setBlur, start, setMic, setCam, chooseMic, chooseCam, chooseSpeaker, setNoise, stop,
   };
 }
 
