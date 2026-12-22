@@ -182,3 +182,10 @@
 .vv-filter-row > .ant-select { min-width: 170px; }
 .vv-filter-date { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .vv-note-head { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+
+/* Captions and recording. */
+.vv-captions { align-self: center; max-width: 720px; margin: 4px auto; padding: 6px 12px; border-radius: 6px; background: rgba(0, 0, 0, 0.75); color: #fff; font-size: 16px; text-align: center; min-height: 34px; }
+.vv-captions-tag { margin-right: 8px; padding: 1px 6px; border-radius: 4px; background: #b45309; font-size: 12px; }
+.vv-rec-audio { width: 100%; }
+.vv-transcript { padding: 8px 12px; border-left: 3px solid var(--ant-color-border); background: var(--ant-color-fill-quaternary); }
+.vv-transcript p { margin: 0 0 4px; }

@@ -142,7 +142,11 @@ const involved = (row: EventRow, userId: string) => row.staff_id === userId || r
 export async function staffVisit(ctx: Ctx, id: string): Promise<{ visit: VisitRow; slot: Slot }> {
   const visit = await loadVisit(ctx.agency.id, id);
   const slot = await slotOfVisit(ctx.agency, visit);
-  if (!(await mayOpen(ctx, slot.row))) throw notFound('Video visit');
+  // Staff who can see the appointment, or a provider a host invited to this visit.
+  if (!(await mayOpen(ctx, slot.row))) {
+    const [invited] = await query(`select 1 from visit_staff_invite where visit_id = $1 and user_id = $2`, [visit.id, ctx.user.id]);
+    if (!invited) throw notFound('Video visit');
+  }
   return { visit, slot };
 }
 

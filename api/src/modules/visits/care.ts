@@ -144,3 +144,100 @@ export async function sessionHistory(ctx: Ctx, filter: HistoryFilter = {}) {
     }),
   };
 }
+
+/** A host asks another staff member (a provider, a supervisor) to join this visit. They are told, and wait to be let in like anyone else. */
+export async function inviteStaff(ctx: Ctx, id: string, userId: string): Promise<{ invited: string }> {
+  const { visit } = await hostVisit(ctx, id);
+  if (visit.status === 'ended') throw badRequest('This visit has ended.');
+  const [person] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, userId]);
+  if (!person) throw badRequest('Select a user in this agency.');
+  if (userId === ctx.user.id) throw badRequest('You are already in this visit.');
+  await query(`insert into visit_staff_invite (visit_id, agency_id, user_id, invited_by, invited_at) values ($1,$2,$3,$4,$5) on conflict (visit_id, user_id) do update set invited_by = excluded.invited_by, invited_at = excluded.invited_at`, [visit.id, ctx.agency.id, userId, ctx.user.id, now()]);
+  const { notify } = await import('../messaging/notify.js');
+  // The notice names no member: it says who asked and opens the visit.
+  await notify(ctx.agency.id, userId, { title: `${ctx.user.name} asked you to join a video visit`, body: 'Open the visit to join. You wait to be let in.', link: `/visits/${visit.id}` });
+  await writeLog(visit, { kind: 'staff_invited', label: ctx.user.name, userId: ctx.user.id, detail: { invited: person.name } });
+  return { invited: person.name };
+}
+
+// ---------- Recording and transcript, in service of the note ----------
+
+const MAX_RECORDING = 18 * 1024 * 1024;
+
+/** Saves the sound recording the host's browser made. The consents come from the visit log, not from the browser. */
+export async function saveRecording(ctx: Ctx, id: string, input: { audio: Buffer; mime: string; seconds: number | null; startedAt: string | null }) {
+  const { visit } = await hostVisit(ctx, id);
+  const { visitSettings } = await import('./settings.js');
+  if (!visitSettings(ctx.agency).features.recording) throw forbidden('Recording is turned off for this agency.');
+  if (!input.audio.length) throw badRequest('The recording is empty.');
+  if (input.audio.length > MAX_RECORDING) throw badRequest('The recording is too large to save. Record in shorter parts.');
+  if (!/^audio\/(webm|ogg|mp4)/.test(input.mime)) throw badRequest('Only a sound recording can be saved.');
+  // Proof of consent: the newest "recording started" entry of this visit lists who agreed and when.
+  const [started] = await query<{ detail: { consents?: unknown[] } | null }>(`select detail from visit_log where visit_id = $1 and kind = 'recording_started' order by at desc, id desc limit 1`, [visit.id]);
+  if (!started?.detail?.consents?.length) throw badRequest('No recording with everyone’s consent was started in this visit, so nothing can be saved.');
+  const [row] = await query<{ id: string }>(
+    `insert into visit_recording (visit_id, agency_id, mime, bytes, size, seconds, started_at, recorded_by, recorded_by_name, consents, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
+    [visit.id, ctx.agency.id, input.mime.slice(0, 60), input.audio, input.audio.length, input.seconds, input.startedAt, ctx.user.id, ctx.user.name, JSON.stringify(started.detail.consents), now()]);
+  await writeLog(visit, { kind: 'recording_saved', label: ctx.user.name, userId: ctx.user.id, detail: { seconds: input.seconds } });
+  return { id: row!.id };
+}
+
+const recordingOut = (r: Record<string, unknown>) => ({ id: r.id, seconds: r.seconds, size: r.size, started_at: r.started_at, recorded_by: r.recorded_by_name, consents: r.consents ?? [], created_at: r.created_at, transcript: r.transcript ?? null, transcript_source: r.transcript_source ?? null, transcribed_at: r.transcribed_at ?? null });
+
+export async function recordings(ctx: Ctx, id: string) {
+  const { visit } = await staffVisit(ctx, id);
+  const { visitSettings } = await import('./settings.js');
+  const { speechStatus } = await import('./speech.js');
+  const settings = visitSettings(ctx.agency);
+  const rows = await query<Record<string, unknown>>(`select id, seconds, size, started_at, recorded_by_name, consents, created_at, transcript, transcript_source, transcribed_at from visit_recording where visit_id = $1 and deleted_at is null order by created_at`, [visit.id]);
+  return { enabled: settings.features.recording, speech: speechStatus(ctx.agency, settings), recordings: rows.map(recordingOut) };
+}
+
+export async function recordingAudio(ctx: Ctx, id: string, recordingId: string): Promise<{ mime: string; bytes: Buffer }> {
+  const { visit } = await staffVisit(ctx, id);
+  const [r] = await query<{ mime: string; bytes: Buffer }>(`select mime, bytes from visit_recording where id = $1 and visit_id = $2 and deleted_at is null`, [recordingId, visit.id]);
+  if (!r) throw badRequest('That recording is not available.');
+  const { audit } = await import('../../platform/audit.js');
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'visit.recording_played', object: 'calendar_event', recordId: visit.event_id, recordLabel: 'Video visit', summary: 'Played the visit recording', ip: ctx.ip, userAgent: ctx.userAgent });
+  return r;
+}
+
+/** Makes the transcript of one recording with the speech-to-text service this agency may use. */
+export async function transcribe(ctx: Ctx, id: string, recordingId: string) {
+  const { visit } = await hostVisit(ctx, id);
+  const { visitSettings } = await import('./settings.js');
+  const { speechAdapter } = await import('./speech.js');
+  const adapter = speechAdapter(ctx.agency, visitSettings(ctx.agency));
+  if (!adapter) throw badRequest('No speech-to-text service is connected, so a transcript cannot be made.');
+  const [r] = await query<{ mime: string; bytes: Buffer; seconds: number | null }>(`select mime, bytes, seconds from visit_recording where id = $1 and visit_id = $2 and deleted_at is null`, [recordingId, visit.id]);
+  if (!r) throw badRequest('That recording is not available.');
+  const segments = await adapter.transcribe(r.bytes, r.mime, r.seconds);
+  await query(`update visit_recording set transcript = $2, transcript_source = $3, transcribed_at = $4, transcribed_by = $5 where id = $1`, [recordingId, JSON.stringify(segments), adapter.key, now(), ctx.user.id]);
+  await writeLog(visit, { kind: 'transcript_made', label: ctx.user.name, userId: ctx.user.id, detail: { source: adapter.label } });
+  return recordings(ctx, id);
+}
+
+/** Adds the transcript to the visit note's narrative, under a heading that says where it came from. The note must be a draft. */
+export async function transcriptToNote(ctx: Ctx, id: string, recordingId: string) {
+  const { visit } = await staffVisit(ctx, id);
+  const [r] = await query<{ transcript: Array<{ speaker: string; text: string }> | null; transcript_source: string | null }>(`select transcript, transcript_source from visit_recording where id = $1 and visit_id = $2 and deleted_at is null`, [recordingId, visit.id]);
+  if (!r?.transcript?.length) throw badRequest('This recording has no transcript yet.');
+  const note = await startVisitNote(ctx, id);
+  if (note.status !== 'draft') throw badRequest('The note is signed. Add an amendment in the note instead.');
+  const { saveDraft } = await import('../clinical/notes.js');
+  const [current] = await query<{ narrative: string | null }>(`select narrative from o_note where id = $1`, [note.id]);
+  const heading = r.transcript_source === 'simulator' ? 'Transcript (simulated, not from the recording)' : 'Transcript (machine-made, check against the recording)';
+  const block = `${heading}\n${r.transcript.map((s) => `${s.speaker}: ${s.text}`).join('\n')}`;
+  await saveDraft(ctx, note.id, { narrative: [current?.narrative?.trim(), block].filter(Boolean).join('\n\n').slice(0, 60000) });
+  return note;
+}
+
+/** Deletes a recording (the sound and its transcript). The fact that it existed and who deleted it stays in the log. */
+export async function deleteRecording(ctx: Ctx, id: string, recordingId: string, reason: string) {
+  const { visit } = await hostVisit(ctx, id);
+  if (!reason.trim()) throw badRequest('Reason is required.');
+  const done = await query(`update visit_recording set deleted_at = $3, deleted_by = $4, delete_reason = $5, bytes = ''::bytea, transcript = null where id = $1 and visit_id = $2 and deleted_at is null returning id`, [recordingId, visit.id, now(), ctx.user.id, reason.trim().slice(0, 300)]);
+  if (!done.length) throw badRequest('That recording is not available.');
+  await writeLog(visit, { kind: 'recording_deleted', label: ctx.user.name, userId: ctx.user.id, detail: { reason: reason.trim().slice(0, 300) } });
+  return recordings(ctx, id);
+}

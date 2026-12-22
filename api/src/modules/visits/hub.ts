@@ -21,7 +21,12 @@ interface Stroke { id: string; by: string; color: string; width: number; points:
 interface Board { open: boolean; everyone: boolean; strokes: Stroke[] }
 /** Breakout rooms: the people of one visit split into smaller rooms. Someone with no place is in the main room. */
 interface Breakout { active: boolean; rooms: Array<{ id: string; name: string }>; place: Map<string, string> }
-interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board; breakout: Breakout }
+/** Sound recording for the visit note. It starts only when every person in the visit has agreed, and stops when anyone new comes in. */
+interface Recording { state: 'off' | 'asking' | 'on'; by: string | null; bySeat: string | null; answers: Map<string, { name: string; role: string; agreed: boolean; at: string }> }
+interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board; breakout: Breakout; recording: Recording; captions: NodeJS.Timeout | null }
+const noRecording = (): Recording => ({ state: 'off', by: null, bySeat: null, answers: new Map() });
+const recordingOut = (room: Room, extra: Record<string, unknown> = {}) => ({ t: 'recording', state: room.recording.state, by: room.recording.by, hostSeat: room.recording.bySeat, waitingFor: room.recording.state === 'asking' ? admitted(room).filter((c) => !room.recording.answers.has(c.seat.id)).map((c) => c.seat.name) : [], consents: [...room.recording.answers.values()], ...extra });
+const stopCaptions = (room: Room) => { if (room.captions) { clearInterval(room.captions); room.captions = null; broadcast(room, { t: 'captions', on: false }); } };
 const MAIN = 'main';
 const groupOf = (room: Room, seatId: string) => (room.breakout.active ? room.breakout.place.get(seatId) ?? MAIN : MAIN);
 const together = (room: Room, a: string, b: string) => groupOf(room, a) === groupOf(room, b);
@@ -84,7 +89,7 @@ function welcome(room: Room, conn: Conn, visit: VisitRow, waitingMessage: string
     peers: inRoom ? admitted(room).filter((c) => c.seat.id !== conn.seat.id && together(room, c.seat.id, conn.seat.id)).map(peerOf) : [], spotlight: inRoom ? room.spotlight : null,
     waiting: inRoom && isHost(conn.seat) ? waitingList(room) : undefined, waitingMessage: inRoom ? undefined : waitingMessage,
     topology: mediaProvider().topology, maxParticipants: mediaProvider().maxParticipants,
-    board: inRoom ? room.board : undefined,
+    board: inRoom ? room.board : undefined, recording: inRoom ? recordingOut(room) : undefined,
   });
 }
 
@@ -108,7 +113,7 @@ export function attach(socket: WebSocket, ticket: string): void {
     if (visit.status === 'ended') { socket.send(JSON.stringify({ t: 'ended' })); socket.close(); return; }
     const agency = await agencyOf(visit.agency_id);
     const settings = visitSettings(agency ?? { settings: {} });
-    room = rooms.get(visit.id) ?? { visitId: visit.id, agencyId: visit.agency_id, conns: new Map(), spotlight: null, hands: 0, board: { open: false, everyone: false, strokes: [] }, breakout: { active: false, rooms: [], place: new Map() } };
+    room = rooms.get(visit.id) ?? { visitId: visit.id, agencyId: visit.agency_id, conns: new Map(), spotlight: null, hands: 0, board: { open: false, everyone: false, strokes: [] }, breakout: { active: false, rooms: [], place: new Map() }, recording: noRecording(), captions: null };
     rooms.set(visit.id, room);
     const earlier = room.conns.get(seat.id);
     if (earlier) { earlier.socket.removeAllListeners('close'); try { earlier.socket.close(); } catch { /* already closed */ } }
@@ -154,7 +159,9 @@ async function depart(room: Room, conn: Conn, chose: boolean): Promise<void> {
     if (visit) await writeLog(visit, { kind: 'left_waiting_room', seat: conn.seat });
     tellHosts(room);
   }
-  if (!room.conns.size) rooms.delete(room.visitId);
+  // The person recording left, or the last person did: recording and captions end with them.
+  if (room.recording.state !== 'off' && (room.recording.bySeat === conn.seat.id || !admitted(room).length)) { room.recording = noRecording(); broadcast(room, recordingOut(room, { reason: 'left', who: conn.seat.name })); if (visit) await writeLog(visit, { kind: 'recording_stopped', seat: conn.seat, detail: { reason: 'the person recording left' } }); }
+  if (!room.conns.size) { stopCaptions(room); rooms.delete(room.visitId); }
 }
 
 async function handle(room: Room, conn: Conn, body: string): Promise<void> {
@@ -223,6 +230,26 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       if (['thumbs_up', 'clap', 'heart', 'yes', 'no'].includes(what)) broadcastNear(room, conn, { t: 'reaction', from: conn.seat.id, kind: what });
       return;
     }
+    case 'recording_answer': {
+      if (room.recording.state !== 'asking' || room.recording.answers.has(conn.seat.id)) return;
+      const agreed = m.agree === true;
+      const v = await visit();
+      room.recording.answers.set(conn.seat.id, { name: conn.seat.name, role: conn.seat.guest_role ?? conn.seat.role, agreed, at: new Date().toISOString() });
+      await writeLog(v, { kind: agreed ? 'recording_agreed' : 'recording_declined', seat: conn.seat });
+      if (!agreed) { room.recording = noRecording(); broadcast(room, recordingOut(room, { reason: 'declined', who: conn.seat.name })); return; }
+      if (admitted(room).every((c) => room.recording.answers.get(c.seat.id)?.agreed)) { room.recording.state = 'on'; await writeLog(v, { kind: 'recording_started', seat: conn.seat, detail: { consents: [...room.recording.answers.values()] } }); }
+      broadcast(room, recordingOut(room));
+      return;
+    }
+    case 'recording_stop': {
+      // The host stops it; so can anyone who agreed, by taking their agreement back.
+      if (room.recording.state === 'off' || (!host && !room.recording.answers.has(conn.seat.id))) return;
+      const was = room.recording.state;
+      room.recording = noRecording();
+      broadcast(room, recordingOut(room, { reason: host ? 'stopped' : 'withdrawn', who: conn.seat.name }));
+      if (was === 'on') await writeLog(await visit(), { kind: 'recording_stopped', seat: conn.seat, detail: { reason: host ? 'stopped by the host' : 'agreement taken back' } });
+      return;
+    }
     default: break;
   }
   if (!host) return;
@@ -267,6 +294,38 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       if (changed) await writeLog(await visit(), { kind: on ? 'whiteboard_opened' : 'whiteboard_closed', seat: conn.seat });
       return;
     }
+    case 'recording_ask': {
+      if (!host) return;
+      const v = await visit();
+      const owner = await agencyOf(v.agency_id);
+      const settings = owner ? visitSettings(owner) : null;
+      if (!settings?.features.recording) { send(conn, { t: 'error', message: 'Recording is turned off for this agency.' }); return; }
+      if (room.breakout.active) { send(conn, { t: 'error', message: 'Bring everyone back to the main room before recording.' }); return; }
+      if (room.recording.state !== 'off') return;
+      room.recording = { state: 'asking', by: conn.seat.name, bySeat: conn.seat.id, answers: new Map([[conn.seat.id, { name: conn.seat.name, role: conn.seat.role, agreed: true, at: new Date().toISOString() }]]) };
+      await writeLog(v, { kind: 'recording_asked', seat: conn.seat });
+      // Alone in the visit: there is nobody else to ask.
+      if (admitted(room).length === 1) { room.recording.state = 'on'; await writeLog(v, { kind: 'recording_started', seat: conn.seat, detail: { consents: [...room.recording.answers.values()] } }); }
+      broadcast(room, recordingOut(room));
+      return;
+    }
+    case 'captions': {
+      if (!host) return;
+      if (m.on !== true) { stopCaptions(room); return; }
+      const v = await visit(); const agency = await agencyOf(v.agency_id);
+      if (!agency) return;
+      const settings = visitSettings(agency);
+      if (!settings.features.captions) { send(conn, { t: 'error', message: 'Captions are turned off for this agency.' }); return; }
+      const { captionSource } = await import('./speech.js');
+      const source = captionSource(agency, settings);
+      if (!source) { send(conn, { t: 'error', message: 'Captions need a speech-to-text service. None is connected.' }); return; }
+      stopCaptions(room);
+      let n = 0;
+      broadcast(room, { t: 'captions', on: true, test: source.test });
+      room.captions = setInterval(() => { n += 1; broadcast(room, { t: 'caption', name: source.label, text: source.line(n), at: new Date().toISOString() }); }, 4000);
+      room.captions.unref();
+      return;
+    }
     case 'board_clear': {
       room.board.strokes = [];
       broadcast(room, { t: 'board_clear', by: conn.seat.name });
@@ -280,6 +339,8 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
         c.seat = await touchSeat(c.seat.id, { state: 'admitted', admitted: true });
         welcome(room, c, v, '');
         broadcastNear(room, c, { t: 'peer_joined', peer: peerOf(c) }, false);
+        // Someone new has not agreed to be recorded: recording stops, and the host may ask everyone again.
+        if (room.recording.state !== 'off') { room.recording = noRecording(); broadcast(room, recordingOut(room, { reason: 'joined', who: c.seat.name })); await writeLog(v, { kind: 'recording_stopped', seat: conn.seat, detail: { reason: `${c.seat.name} joined` } }); }
         await writeLog(v, { kind: 'admitted', seat: c.seat, detail: { by: conn.seat.name } });
         await writeLog(v, { kind: 'joined', seat: c.seat });
         await hostAudit(conn, v, 'admit', `Let in: ${c.seat.name} (${c.seat.guest_role ?? c.seat.role})`);

@@ -26,7 +26,7 @@ export interface VisitView {
   seats: Array<{ id: string; name: string; role: string; guestRole: string | null; state: string; how: string; device: string | null; joinedAt: string; admittedAt: string | null; leftAt: string | null; signedIn: boolean }>;
   log: LogEntry[];
   media: { provider: string; label: string; topology: string; maxParticipants: number; relay: boolean; checkServers: IceServer[] };
-  settings: { quickReplies: string[]; features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean }; endWarningMinutes: number; lateAfterMinutes: number; identifiersRequired: number };
+  settings: { quickReplies: string[]; features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean; whiteboard?: boolean; breakouts?: boolean; recording?: boolean; captions?: boolean }; endWarningMinutes: number; lateAfterMinutes: number; identifiersRequired: number };
   can: { host: boolean; cosign: boolean };
 }
 export interface VisitNote { id: string; number: string; status: string; signedAt: string | null; author: string | null }
@@ -61,3 +61,4 @@ export const startVisitNote = (id: string) => api<VisitNote>(`/api/visits/${id}/
 export const getSessions = (query: string) => api<{ outcomes: Array<{ value: string; label: string }>; sessions: Session[] }>(`/api/visits/history${query ? `?${query}` : ''}`);
 /** How a note's status reads on the visit: Not started, Draft, Pending co-signature or Signed. */
 export const noteStatusLabel = (note: { status: string } | null) => (!note ? 'Not started' : note.status === 'draft' ? 'Draft' : note.status === 'pending_cosign' ? 'Pending co-signature' : 'Signed');
+export const inviteStaff = (id: string, userId: string) => api<{ invited: string }>(`/api/visits/${id}/invite-staff`, { json: { user_id: userId } });

@@ -15,7 +15,7 @@ import type { TwoLang } from './api';
 interface Settings {
   opensMinutesBefore: number; closesHoursAfter: number; joinButtonMinutes: number; lateAfterMinutes: number; rejoinMinutes: number; endWarningMinutes: number;
   waitingMessage: TwoLang; closingMessage: TwoLang; identifiers: string[]; identifiersRequired: number; quickReplies: string[];
-  features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean; whiteboard?: boolean; breakouts?: boolean }; consentText: TwoLang; consentApprovedBy: string | null; consentApprovedOn: string | null;
+  features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean; whiteboard?: boolean; breakouts?: boolean; recording?: boolean; captions?: boolean }; speechToText?: 'none' | 'simulator'; consentText: TwoLang; consentApprovedBy: string | null; consentApprovedOn: string | null;
 }
 interface Answer { settings: Settings; defaults: Settings; notes: Record<string, string>; canEdit: boolean; media: { label: string; maxParticipants: number; carriesMedia: boolean; addressDiscovery: boolean; relay: boolean; agreementOnRecord: boolean } }
 
@@ -56,6 +56,9 @@ function Rules() {
         <SwitchRow label="Reactions" checked={s.features.reactions} onChange={(on) => void save({ features: { ...s.features, reactions: on } })} />
         <SwitchRow label="Breakout rooms" help="The host can split the people in a visit into smaller rooms, for example to speak with a parent and a teenager separately." checked={s.features.breakouts !== false} onChange={(on) => void save({ features: { ...s.features, breakouts: on } })} />
         <SwitchRow label="Whiteboard" help="The host can open a shared drawing board. What is drawn is not kept with the visit." checked={s.features.whiteboard !== false} onChange={(on) => void save({ features: { ...s.features, whiteboard: on } })} />
+        <SwitchRow label="Recording" help="Sound only, for the visit note. Recording starts when every person in the visit agrees." checked={s.features.recording === true} onChange={(on) => void save({ features: { ...s.features, recording: on } })} />
+        <SwitchRow label="Captions" help="Needs a speech-to-text service." checked={s.features.captions === true} onChange={(on) => void save({ features: { ...s.features, captions: on } })} />
+        <SwitchRow label="Speech-to-text simulator" help="Test text only. No service is connected. Works only for an agency with no real members." checked={s.speechToText === 'simulator'} onChange={(on) => void save({ speechToText: on ? 'simulator' : 'none' })} />
       </Section>
       <Section title="Words members see" extra={languagePick}>
         <Row label="Waiting room message" help="Shown under the name of the staff member who will let them in." htmlFor="vs-wait" top stack><SaveOnBlurInput id="vs-wait" key={`w-${lang}`} area rows={2} maxLength={500} value={s.waitingMessage[lang]} onSave={(text) => void save({ waitingMessage: { ...s.waitingMessage, [lang]: text } })} /></Row>

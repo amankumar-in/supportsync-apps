@@ -35,6 +35,20 @@ export async function visitRoutes(app: FastifyInstance) {
     return care.sessionHistory(await requireMember(request), { memberId: q.member, staffId: q.staff, from: q.from, to: q.to, outcome: q.outcome, noteStatus: q.note, q: q.q });
   });
   app.post<{ Params: { id: string } }>('/api/visits/:id/staff-notes', async (request) => care.saveStaffNotes(await requireMember(request), id.parse(request.params).id, z.object({ text: z.string().max(20000) }).parse(request.body).text));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/invite-staff', async (request) => care.inviteStaff(await requireMember(request), id.parse(request.params).id, z.object({ user_id: z.string().min(1).max(80) }).parse(request.body).user_id));
+  // The sound recording arrives as the raw file the browser made.
+  app.addContentTypeParser(/^audio\/(webm|ogg|mp4)/, { parseAs: 'buffer', bodyLimit: 19 * 1024 * 1024 }, (_request, body, done) => done(null, body));
+  app.get<{ Params: { id: string } }>('/api/visits/:id/recordings', async (request) => care.recordings(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/recordings', async (request, reply) => {
+    const q = z.object({ seconds: z.coerce.number().int().min(0).max(6 * 3600).optional(), started: z.string().max(40).optional() }).parse(request.query);
+    reply.code(201);
+    return care.saveRecording(await requireMember(request), id.parse(request.params).id, { audio: request.body as Buffer, mime: String(request.headers['content-type'] ?? ''), seconds: q.seconds ?? null, startedAt: q.started ?? null });
+  });
+  const rec = z.object({ id: z.string().uuid(), rid: z.string().uuid() });
+  app.get<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/audio', async (request, reply) => { const p = rec.parse(request.params); const r = await care.recordingAudio(await requireMember(request), p.id, p.rid); reply.header('content-type', r.mime).header('cache-control', 'no-store'); return reply.send(r.bytes); });
+  app.post<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/transcribe', async (request) => { const p = rec.parse(request.params); return care.transcribe(await requireMember(request), p.id, p.rid); });
+  app.post<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/to-note', async (request) => { const p = rec.parse(request.params); return care.transcriptToNote(await requireMember(request), p.id, p.rid); });
+  app.post<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/delete', async (request) => { const p = rec.parse(request.params); return care.deleteRecording(await requireMember(request), p.id, p.rid, z.object({ reason: z.string().max(300) }).parse(request.body).reason); });
   app.post<{ Params: { id: string } }>('/api/visits/:id/note', async (request) => care.startVisitNote(await requireMember(request), id.parse(request.params).id));
   app.get<{ Params: { id: string } }>('/api/visits/:id', async (request) => visits.visitView(await requireMember(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/visits/:id/seat', async (request) => visits.staffSeat(await requireMember(request), id.parse(request.params).id, request.headers['user-agent']));
@@ -68,7 +82,7 @@ export async function visitRoutes(app: FastifyInstance) {
       opensMinutesBefore: z.number().int().min(0).max(240), closesHoursAfter: z.number().int().min(0).max(168), joinButtonMinutes: z.number().int().min(0).max(240), lateAfterMinutes: z.number().int().min(1).max(120),
       rejoinMinutes: z.number().int().min(1).max(120), endWarningMinutes: z.number().int().min(0).max(60), waitingMessage: two, closingMessage: two, identifiers: z.array(z.string().min(1).max(200)).max(20),
       identifiersRequired: z.number().int().min(0).max(20), quickReplies: z.array(z.string().min(1).max(200)).max(20),
-      features: z.object({ chat: z.boolean(), screenShare: z.boolean(), guests: z.boolean(), reactions: z.boolean() }),
+      features: z.object({ chat: z.boolean(), screenShare: z.boolean(), guests: z.boolean(), reactions: z.boolean(), whiteboard: z.boolean().optional(), breakouts: z.boolean().optional(), recording: z.boolean().optional(), captions: z.boolean().optional() }), speechToText: z.enum(['none', 'simulator']),
       consentText: two, consentApprovedBy: z.string().max(200).nullable(), consentApprovedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
     }).partial().strict().parse(request.body);
     const current = ((ctx.agency.settings.visits ?? {}) as Record<string, unknown>);

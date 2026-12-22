@@ -2,7 +2,7 @@
 // start-of-visit checks beside the picture, then choose the outcome. Reached from the appointment, the member's
 // chart or the waiting list; each opens the same visit.
 import {
-  ArrowLeftOutlined, CheckCircleFilled, CopyOutlined, ExclamationCircleFilled, FileTextOutlined, HistoryOutlined, LockOutlined, MailOutlined, MessageOutlined, MinusCircleOutlined, PhoneOutlined, SafetyOutlined,
+  ArrowLeftOutlined, AudioOutlined, CheckCircleFilled, CopyOutlined, ExclamationCircleFilled, FileTextOutlined, HistoryOutlined, LockOutlined, MailOutlined, MessageOutlined, MinusCircleOutlined, PhoneOutlined, SafetyOutlined,
   UnlockOutlined, UserAddOutlined, UserOutlined, VideoCameraOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -12,9 +12,11 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { UserInput } from '../../platform/FieldInput';
 import '../../styles/visits.css';
-import { correctLog, getVisit, logFallback, makeGuestLink, noteStatusLabel, OUTCOMES, saveChecks, saveStaffNotes, sendInvite, setLock, setModality, setOutcome, setPasscode, startVisitNote, takeSeat, type LogEntry, type Seat, type VisitView } from './api';
+import { correctLog, getVisit, inviteStaff, logFallback, makeGuestLink, noteStatusLabel, OUTCOMES, saveChecks, saveStaffNotes, sendInvite, setLock, setModality, setOutcome, setPasscode, startVisitNote, takeSeat, type LogEntry, type Seat, type VisitView } from './api';
 import { useLocalMedia, type LocalMedia } from './devices';
+import { Recordings, useRecorder } from './Recording';
 import { Precall } from './parts';
 import { RoomView, type SideTab } from './RoomView';
 import { visitStrings } from './strings';
@@ -28,6 +30,7 @@ const LOG_WORDS: Record<string, string> = {
   disconnected: 'lost the connection', removed: 'was removed from the visit', removed_from_waiting_room: 'was removed from the waiting room', message_to_waiting_room: 'sent a message to the waiting room',
   audio_only: 'switched to sound only', video_restored: 'turned the picture back on', breakout_started: 'opened breakout rooms', breakout_ended: 'brought everyone back from the breakout rooms', whiteboard_opened: 'opened the whiteboard (what was drawn is not kept)', whiteboard_closed: 'closed the whiteboard', screen_share_started: 'started sharing a screen', screen_share_stopped: 'stopped sharing', renamed: 'was renamed', made_cohost: 'was made co-host',
   locked: 'locked the visit', unlocked: 'unlocked the visit', passcode_set: 'set a passcode', passcode_removed: 'removed the passcode', guest_invited: 'made a guest link', invite_sent: 'sent the link', invite_refused: 'tried to send the link; the contact rules refused it',
+  staff_invited: 'invited a provider', note_started: 'started the visit note', recording_asked: 'asked to record the visit', recording_agreed: 'agreed to the recording', recording_declined: 'declined the recording', recording_started: 'started recording', recording_stopped: 'stopped recording', recording_saved: 'saved the recording', recording_deleted: 'deleted the recording', transcript_made: 'made the transcript',
   identity_confirmed: 'confirmed who the member is', location_confirmed: 'confirmed where the member is', callback_confirmed: 'confirmed the callback number', consent_noted: 'noted how consent was handled',
   modality_changed: 'changed the kind of visit', fallback: 'used the fallback', outcome_set: 'chose the outcome', outcome_changed: 'changed the outcome', ended_for_everyone: 'ended the visit for everyone', correction: 'added a correction',
 };
@@ -130,6 +133,7 @@ export function StaffVisitPage() {
               {v.outcome && v.can.host && <Button onClick={() => setOutcomeOpen(true)}>Change outcome</Button>}
               <NoteButton {...tools} primary={Boolean(v.outcome)} />
             </Space>
+            <Recordings visitId={v.id} canHost={v.can.host} onNote={() => refresh()} />
             <VisitLog {...tools} />
           </section>
           <aside className="vv-ready-side"><ChecksPanel {...tools} readOnly /></aside>
@@ -146,6 +150,8 @@ interface Tools { v: VisitView; set: (next: VisitView) => void; refresh: () => v
 function LiveVisit({ seat, media, v, set, refresh, run, busy, now, onDone }: Tools & { seat: Seat; media: LocalMedia; now: number; onDone: () => void }) {
   const room = useRoom({ ticket: seat.ticket, seatId: seat.seatId, iceServers: seat.iceServers, media, onEnded: onDone });
   const tools = { v, set, refresh, run, busy };
+  const queries = useQueryClient();
+  const recorder = useRecorder(room, media, v.id, () => { void queries.invalidateQueries({ queryKey: ['visit-recordings', v.id] }); });
   const waiting = room.waiting.length;
   // A new arrival is heard as well as seen.
   useEffect(() => {
@@ -166,6 +172,7 @@ function LiveVisit({ seat, media, v, set, refresh, run, busy, now, onDone }: Too
     { key: 'notes', label: 'Notes', icon: <FileTextOutlined />, inBar: true, content: <NotesPanel {...tools} beside /> },
     { key: 'member', label: 'Member and safety', icon: <UserOutlined />, inBar: true, content: <MemberPanel {...tools} /> },
     { key: 'invite', label: 'Link, guests and lock', icon: <UserAddOutlined />, content: <LinkCard {...tools} bare onLocked={(on) => room.actions.tellLocked(on)} /> },
+    ...(v.settings.features.recording ? [{ key: 'recordings', label: 'Recordings', icon: <AudioOutlined />, content: <div className="vv-stack">{recorder.problem && <Alert type="error" showIcon title={recorder.problem} />}{recorder.saving && <Typography.Text type="secondary">Saving…</Typography.Text>}<Recordings visitId={v.id} canHost={v.can.host} /></div> }] : []),
     { key: 'log', label: 'Visit log', icon: <HistoryOutlined />, content: <VisitLog {...tools} /> },
   ];
   const unreachable = (p: RoomPeer) => (
@@ -195,6 +202,7 @@ function LinkCard({ v, refresh, run, busy, bare, onLocked }: Tools & { bare?: bo
   const [guest, setGuest] = useState<{ url: string; role: string } | null>(null);
   const copy = (text: string, what: string) => { void navigator.clipboard.writeText(text).then(() => message.success(`${what} copied`), () => message.error('Could not copy. Select the link and copy it by hand.')); };
   const send = (channel: 'sms' | 'email') => void run(() => sendInvite(v.id, channel)).then((r) => { if (r) { void message.success(r.heldUntil ? `Held until ${formatDateTime(r.heldUntil)}: ${r.reasons.join(' ')}` : `The link was sent by ${channel === 'sms' ? 'text' : 'email'}`); refresh(); } });
+  const askStaff = () => { let who: string | null = null; modal.confirm({ title: 'Add provider', icon: null, okText: 'Send invitation', content: <UserInput onChange={(u) => { who = (u as string | null) ?? null; }} />, onOk: async () => { if (!who) throw new Error('Select a user'); const r = await run(() => inviteStaff(v.id, who!)); if (r) { void message.success(`${r.invited} invited`); refresh(); } } }); };
   const askGuest = () => { let role = 'Interpreter'; modal.confirm({ title: 'Invite a guest', icon: null, okText: 'Make the link', content: <div className="vv-stack"><Typography.Text>The link works once, for 24 hours. The guest is shown by this role, sees no chart content, and waits to be let in.</Typography.Text><Select defaultValue="Interpreter" onChange={(x) => { role = x; }} options={['Interpreter', 'Family member', 'Caregiver', 'Supervisor', 'Other provider'].map((x) => ({ value: x, label: x }))} aria-label="Who the guest is" /></div>, onOk: async () => { const made = await run(() => makeGuestLink(v.id, role)); if (made) { setGuest(made); refresh(); } } }); };
   const askPasscode = () => { let code = ''; modal.confirm({ title: v.hasPasscode ? 'Change or remove the passcode' : 'Set a passcode', icon: null, okText: 'Save', content: <div className="vv-stack"><Typography.Text>Anyone joining from the link must enter it. Give it to the member by phone, not in the same message as the link. Leave empty to remove it.</Typography.Text><Input maxLength={12} onChange={(e) => { code = e.target.value; }} placeholder="4 to 12 letters or numbers" aria-label="Passcode" /></div>, onOk: async () => { const r = await run(() => setPasscode(v.id, code.trim() || null), code.trim() ? 'Passcode set' : 'Passcode removed'); if (r) refresh(); } }); };
   const body = (
@@ -206,6 +214,7 @@ function LinkCard({ v, refresh, run, busy, bare, onLocked }: Tools & { bare?: bo
           {v.member && <Button icon={<MessageOutlined />} disabled={busy} onClick={() => send('sms')}>Send by text</Button>}
           {v.member && <Button icon={<MailOutlined />} disabled={busy} onClick={() => send('email')}>Send by email</Button>}
           {v.settings.features.guests && <Button icon={<UserAddOutlined />} onClick={askGuest}>Invite a guest</Button>}
+          {v.can.host && <Button icon={<UserAddOutlined />} onClick={askStaff}>Add provider</Button>}
           <Button onClick={askPasscode}>{v.hasPasscode ? 'Passcode is set' : 'Set a passcode'}</Button>
           <Button icon={v.locked ? <UnlockOutlined /> : <LockOutlined />} onClick={() => void run(() => setLock(v.id, !v.locked), v.locked ? 'Unlocked' : 'Locked: nobody else can enter, even with a valid link').then((r) => { if (r) { onLocked?.(r.locked); refresh(); } })}>{v.locked ? 'Unlock the visit' : 'Lock the visit'}</Button>
         </Space>

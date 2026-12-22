@@ -6,8 +6,7 @@
 import {
   AppstoreOutlined, AudioMutedOutlined, AudioOutlined, CheckOutlined, CloseOutlined, CompressOutlined, DesktopOutlined, EllipsisOutlined, ExpandOutlined, EyeInvisibleOutlined, EyeOutlined,
   HeartOutlined, LikeOutlined, MessageOutlined, PhoneOutlined, PushpinFilled, PushpinOutlined, SettingOutlined, SmileOutlined, SwitcherOutlined, TeamOutlined, UserOutlined, VideoCameraAddOutlined,
-  VideoCameraOutlined, WifiOutlined, EditOutlined, ApartmentOutlined,
-} from '@ant-design/icons';
+  VideoCameraOutlined, WifiOutlined, EditOutlined, ApartmentOutlined, FontSizeOutlined } from '@ant-design/icons';
 import { Alert, App, Badge, Button, Dropdown, Input, Popover, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
 import { Whiteboard } from './Whiteboard';
 import { Breakouts } from './Breakouts';
@@ -20,7 +19,7 @@ import type { Room, RoomPeer } from './useRoom';
 
 export interface SideTab { key: string; label: string; icon: ReactNode; badge?: number; content: ReactNode; /** Also gets a button in the control row. The rest are reached from the panel's own tabs. */ inBar?: boolean }
 interface Props {
-  room: Room; media: LocalMedia; t: VisitStrings; features: { chat: boolean; screenShare: boolean; reactions: boolean; whiteboard?: boolean; breakouts?: boolean };
+  room: Room; media: LocalMedia; t: VisitStrings; features: { chat: boolean; screenShare: boolean; reactions: boolean; whiteboard?: boolean; breakouts?: boolean; recording?: boolean; captions?: boolean };
   /** Staff are reminded to share one window before a screen share starts. */
   staff?: boolean; tabs?: SideTab[]; header?: ReactNode; quickReplies?: string[];
   /** Shown when this device cannot reach another person's device at all: the documented fallback. */
@@ -66,6 +65,11 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
   const [view, setView] = useState<'gallery' | 'speaker'>('gallery');
   const [pinned, setPinned] = useState<string | null>(null);
   const [panel, setPanel] = useState<string | null>(null);
+  // Whether this person has answered the current request to record. A new request asks again.
+  const [answered, setAnswered] = useState(false);
+  const asking = room.recording.state === 'asking';
+  const iAsked = room.recording.hostSeat === room.me.id;
+  useEffect(() => { setAnswered(asking && iAsked); }, [asking, iAsked]);
   const [hideSelf, setHideSelf] = useState(false);
   const [full, setFull] = useState(false);
   const [draft, setDraft] = useState('');
@@ -248,6 +252,11 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
           {room.audioOnly && <Alert type="warning" showIcon title={t.audioOnly} description={t.audioOnlyWhy} action={<Button size="small" onClick={() => media.setCam(true)}>{t.startVideo}</Button>} />}
           {room.breakout.active && !host && <Alert type="info" showIcon title={`${t.inRoom} ${room.breakout.mine?.name ?? ''}`} description={t.inRoomWhy} action={<Button size="small" onClick={() => { actions.breakoutHelp(); void message.success(t.askedHost); }}>{t.askHost}</Button>} />}
           {room.breakout.active && host && <Alert type="info" showIcon title={`Breakout rooms are open. You are in ${room.breakout.mine?.name ?? 'the main room'}.`} action={<Button size="small" onClick={() => setPanel('breakout')}>Manage rooms</Button>} />}
+          {room.recording.state === 'on' && <Alert type="error" showIcon title={t.recOn} action={<Button size="small" onClick={() => actions.recordingStop()}>{host ? t.recStop : t.recWithdraw}</Button>} />}
+          {room.recording.state === 'asking' && (answered
+            ? <Alert type="info" showIcon title={t.recWaiting(room.recording.waitingFor.join(', '))} action={host ? <Button size="small" onClick={() => actions.recordingStop()}>{t.recStop}</Button> : undefined} />
+            : <Alert type="warning" showIcon title={t.recAsk(room.recording.by ?? '')} action={<Space><Button size="small" type="primary" onClick={() => { setAnswered(true); actions.recordingAnswer(true); }}>{t.recAgree}</Button><Button size="small" onClick={() => { setAnswered(true); actions.recordingAnswer(false); }}>{t.recDecline}</Button></Space>} />)}
+          {room.recording.state === 'off' && room.recording.reason && room.recording.reason !== 'left' && <Alert type="info" showIcon title={room.recording.reason === 'declined' ? t.recOffDeclined(room.recording.who ?? '') : room.recording.reason === 'joined' ? t.recOffJoined(room.recording.who ?? '') : t.recOffStopped} />}
           {room.screen && <Alert type="info" showIcon title={t.sharing} action={<Button size="small" onClick={() => actions.stopShare()}>{t.stopShare}</Button>} />}
           {room.notices.map((n) => (
             <Alert key={n.id} closable onClose={() => actions.dismiss(n.id)} showIcon type={n.kind === 'error' ? 'error' : n.kind === 'reconnected' ? 'success' : 'info'}
@@ -255,6 +264,7 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
           ))}
           {unreached.map((p) => <div key={p.id}>{unreachable!(p)}</div>)}
         </div>
+        {room.captions.on && <div className="vv-captions" aria-live="polite">{room.captions.test && <span className="vv-captions-tag">{t.captionsTest}</span>}{room.captions.line ? room.captions.line.text : ''}</div>}
         <div className={`vv-stage${focused || room.board.open ? ' vv-focused' : ''}`} data-count={Math.min(count, 9)}>
           {room.board.open ? (
             <>
@@ -281,6 +291,8 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
           <Dropdown trigger={['click']} placement="topRight" menu={{ items: [
             ...allTabs.filter((tab) => !tab.inBar).map((tab) => ({ key: `tab:${tab.key}`, icon: tab.icon, label: tab.label, onClick: () => setPanel(tab.key) })),
             ...(allTabs.some((tab) => !tab.inBar) ? [{ type: 'divider' as const }] : []),
+            ...(host && features.recording ? [{ key: 'record', icon: <AudioOutlined />, label: room.recording.state === 'off' ? 'Record for the note' : 'Stop recording', onClick: () => (room.recording.state === 'off' ? actions.recordingAsk() : actions.recordingStop()) }] : []),
+            ...(host && features.captions ? [{ key: 'captions', icon: <FontSizeOutlined />, label: room.captions.on ? 'Turn off captions' : 'Turn on captions', onClick: () => actions.captions(!room.captions.on) }] : []),
             ...(host && features.whiteboard !== false ? [{ key: 'board', icon: <EditOutlined />, label: room.board.open ? 'Close the whiteboard' : 'Open a whiteboard', onClick: () => actions.boardOpen(!room.board.open, false) }] : []),
             { key: 'self', icon: hideSelf ? <EyeOutlined /> : <EyeInvisibleOutlined />, label: hideSelf ? t.showSelf : t.hideSelf, onClick: () => setHideSelf(!hideSelf) },
             ...(document.pictureInPictureEnabled ? [{ key: 'pip', icon: <SwitcherOutlined />, label: t.pip, onClick: () => void pip() }] : []),

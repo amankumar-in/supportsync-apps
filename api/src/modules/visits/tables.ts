@@ -29,5 +29,13 @@ registerDdl(
   `alter table video_visit add column if not exists staff_notes text`,
   `alter table video_visit add column if not exists staff_notes_at timestamptz`,
   `alter table video_visit add column if not exists staff_notes_by text`,
+  // Another staff member a host asked to join this one visit.
+  `create table if not exists visit_staff_invite (visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, user_id text not null, invited_by text not null, invited_at timestamptz not null, primary key (visit_id, user_id))`,
+  // A sound recording made for the visit note, with every participant's consent, and its transcript.
+  `create table if not exists visit_recording (
+     id uuid primary key default gen_random_uuid(), visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, mime text not null, bytes bytea not null, size int not null,
+     seconds int, started_at timestamptz, recorded_by text not null, recorded_by_name text, consents jsonb, created_at timestamptz not null,
+     transcript jsonb, transcript_source text, transcribed_at timestamptz, transcribed_by text, deleted_at timestamptz, deleted_by text, delete_reason text)`,
+  `create index if not exists visit_recording_visit_idx on visit_recording (visit_id)`,
   `create index if not exists video_visit_member_idx on video_visit (agency_id, member_id, created_at desc)`,
 );
