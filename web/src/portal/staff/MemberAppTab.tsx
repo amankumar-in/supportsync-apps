@@ -24,7 +24,7 @@ interface Overview {
 }
 interface Thread { messages?: Array<{ id: string; direction: 'in' | 'out'; author_name: string; body: string; created_at: string }> }
 
-const SCOPES: Record<string, string> = { appointments: 'Appointments', todos: 'To do', messages: 'Messages', documents: 'Documents', care_plan: 'Care plan and care team', billing: 'Billing' };
+const SCOPES: Record<string, string> = { appointments: 'Appointments', todos: 'To do', messages: 'Messages', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Billing' };
 const BASES: Record<string, string> = { parent_guardian_of_minor: 'Parent or guardian of minor', conservator_or_court: 'Conservator or court order', member_choice: 'Member’s choice' };
 const KINDS: Record<string, string> = { answer: 'Question', upload: 'Upload', confirm: 'Confirmation', review: 'Information to read' };
 const METHODS: Record<string, string> = { photo_id: 'Photo ID', known_to_staff: 'Known to staff', agency_records: 'Agency records', other: 'Other' };
@@ -251,6 +251,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
               {line('Next appointment', p.nextAppointment ? `${formatDateTime(p.nextAppointment.start)}${p.nextAppointment.kind_name ? ` · ${p.nextAppointment.kind_name}` : ''}` : 'None')}
               {line('Messages', p.unread ? `${p.unread} unread` : 'None')}
               {line('Documents', p.documents.available ? (p.documents.documents.map((x) => x.name).join(' · ') || 'None') : 'Hidden')}
+              {(() => { const h = (preview.data as { health?: { available: boolean; medications?: Array<{ name: string }>; results?: unknown[] } }).health; return line('Health', h?.available ? `${h.medications!.map((m) => m.name).join(', ') || 'No medications'} · ${h.results!.length} shared test result${h.results!.length === 1 ? '' : 's'}` : 'Hidden'); })()}
               {line('Care plan', p.carePlan?.shared ? 'Shared summary' : 'Not shared')}
               {(() => { const b = (preview.data as { billing?: { available: boolean; balance?: number; statements?: unknown[]; receipts?: unknown[] } }).billing; return b?.available ? line('Billing', `Balance $${(b.balance ?? 0).toFixed(2)} · ${(b.statements ?? []).length} statement${(b.statements ?? []).length === 1 ? '' : 's'} · ${(b.receipts ?? []).length} receipt${(b.receipts ?? []).length === 1 ? '' : 's'}`) : null; })()}
             </ul>

@@ -124,7 +124,7 @@ export async function chartSummary(ctx: Ctx, memberId: string) {
     vitals: { latest: latest ? { ...latest, bmi_category: bmiCategory(latest.bmi as number | null, age) } : null, recent: vitals },
     immunizations,
     transitions: transitions.map((t) => ({ ...t, follow_up: transitionFollowUp({ discharge_date: eventDay(t), follow_up_done_on: toDay(t.follow_up_done_on) }, today, settings.transitionFollowUpDays) })),
-    labs,
+    labs: labs.filter((l) => !l.replaced_by_id),
     consents: consents.map((c) => ({ id: c.id, number: c.number, type: c.type, signed_on: c.signed_on, expires_on: c.expires_on, status: consentStatus(c as unknown as ConsentFacts, today, settings.consentReminderDays) })),
     screenings: responses.filter((r) => r.status !== 'draft').map((r) => ({ id: r.id, number: r.number, form_key: r.form_key, form_name: r.form_name, administered_on: r.administered_on, total_score: r.total_score, score_band: r.score_band, outcome: r.outcome, practice_mode: r.practice_mode })),
     flags: [...flags.values()],

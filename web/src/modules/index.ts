@@ -9,6 +9,7 @@ import './tasks';
 import './billing';
 import './compliance'; import './workforce';
 import './foster';
+import './meds';
 import './clinical';
 import './calendar';
 import './visits';

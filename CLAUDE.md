@@ -63,7 +63,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 
 ## One name for one thing
 Member (never patient or client), Episode, Care manager, Referral (incoming), Outgoing referral, Outreach attempt,
-Placement request, Placement, Home (resource family), Authorization, Assessment, Care plan, Note, Consent, Charge, Claim, Remittance, Task, Appointment, Health plan (payer in
+Placement request, Placement, Home (resource family), Medication order, Dose, Medication pass, Order (lab and other), Result, Authorization, Assessment, Care plan, Note, Consent, Charge, Claim, Remittance, Task, Appointment, Health plan (payer in
 billing), Staff. Agency is the customer; Operator is SupportSync's own staff, in the console only.
 Stored values never reach the screen: show the picklist label. Add new terms to the glossary in the text brief.
 
@@ -87,6 +87,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   special permission may change sets `writePermission`, and one all staff may read sets `everyoneViews`. Reports obey the same rules.
 - Compliance items (grievance, incident report, privacy incident, records request) are never seen by the staff member they are
   about. Their tasks and notifications give the item number only. A member under a legal hold cannot have records deleted.
+- The member app has scopes (`modules/portal/access.ts`); a new page gets one there, and a helper sees it only when granted. Restricted
+  rows go through the same check (`decide`). A lab result shows only after it is shared.
 - What a member does in the member app is recorded with `portalCtx` and no staff author, and shown to them in English and Spanish.
 - A second person approves what one person must not decide alone, and the person who asked cannot approve.
 - Notifications, emails, tab titles and addresses carry no member name and no health detail.
@@ -111,7 +113,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   hidden. What blocks the case belongs on the Case tab; what happened belongs on the timeline.
 - **Step pages**: an item worked through fixed steps (compliance) lists its steps on the server (`compliance/flow.ts`: who may
   take it, what it asks, what it changes) and shows them on one page (`CasePage`, `StepDialog`). Reuse this before writing another. Another area passes its own
-  settings to the same `takeStep` and `listSteps` (`modules/foster/homes.ts`), and its page is `modules/foster/CaseFrame.tsx`.
+  settings to the same `takeStep` and `listSteps` (`modules/foster/homes.ts`, `modules/meds/med-orders.ts`), and its page is
+  `modules/foster/CaseFrame.tsx`, told its area (`area={{ path, home, homeName }}`).
 - **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
 - **Money**: a signed, billable note makes the charge; the charge makes the claim. A Medi-Cal member is never billed.
@@ -128,6 +131,8 @@ Code depends on a value only when its list is marked `locked`. After writing set
 
 A whole area that only some agencies use (foster care) is a switch the agency turns on, with what the law needs before it can.
 The server refuses its records while it is off, and the web asks `can('feature.<area>')`. Turning it off hides screens and keeps records.
+Medication administration works the same way and is chosen per program; orders and results are always on. The medication list on
+the member is one list: a confirmed medication order updates its line, and stopping the order can stop the line.
 
 ## SupportSync's own side
 The console (`web/src/console`, `api/src/modules/platform-console`) is for Operators and holds no member data. Sales work

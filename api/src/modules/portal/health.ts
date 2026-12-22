@@ -1,0 +1,74 @@
+// The Health page of the member app: medications, shared test results, allergies and vaccines.
+// Precedent: MyChart (Medications with a refill request, Test Results, Allergies, Immunizations).
+// A refill request goes to the care team as a task. Nothing is sent to a pharmacy from here.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { isUuid } from '../../lib/context.js';
+import { badRequest, conflict } from '../../lib/errors.js';
+import { picklistOptions } from '../../platform/engine.js';
+import { agencyHas } from '../platform-console/entitlements.js';
+import { allowed, assertAllowed, followUp, logEvent, neutral, type View } from './service.js';
+
+const scope = 'health' as const;
+const refillKey = (id: string) => `med_refill:${id}:answer`;
+/** A restricted row is shown to the member and never to a helper; the one visibility check decides. */
+const seen = <T extends { sensitive: boolean | null }>(view: View, rows: T[]): T[] => rows.filter((r) => allowed(view, { scope, sensitive: r.sensitive === true }).allow);
+
+interface Med { id: string; name: string; dose: string | null; frequency: string | null; route: string | null; as_needed: boolean | null; indication: string | null; prescriber: string | null; pharmacy: string | null; status: string; sensitive: boolean | null; asked_at: Date | null }
+interface Result { id: string; test_name: string; value: string; unit: string | null; reference_range: string | null; flag: string | null; result_status: string | null; day: string | null; comment: string | null; released_at: Date; sensitive: boolean | null }
+
+const meds = (view: View) => query<Med>(
+  `select m.id, m.name, m.dose, m.frequency, m.route, m.as_needed, m.indication, m.prescriber, m.pharmacy, m.status, m.sensitive,
+          (select max(t.created_at) from o_task t where t.agency_id = m.agency_id and t.source_key = 'med_refill:' || m.id || ':answer' and t.deleted_at is null and t.status not in ('done','cancelled')) as asked_at
+     from o_medication m where m.agency_id = $1 and m.member_id = $2 and m.deleted_at is null and m.status in ('active','on_hold') order by lower(m.name)`, [view.agency.id, view.member.id]);
+const results = (view: View) => query<Result>(
+  `select id, test_name, value, unit, reference_range, flag, result_status, coalesce(collected_on, resulted_on)::text as day, member_comment as comment, released_at, sensitive
+     from o_lab_result where agency_id = $1 and member_id = $2 and deleted_at is null and released_at is not null and replaced_by_id is null order by coalesce(collected_on, resulted_on) desc nulls last, lower(test_name) limit 200`, [view.agency.id, view.member.id]);
+
+async function lastOpened(view: View): Promise<number> {
+  if (!view.account) return 0;
+  const [row] = await query<{ at: Date | null }>(`select max(at) as at from portal_event where agency_id = $1 and member_id = $2 and account_id = $3 and action = 'health_opened'`, [view.agency.id, view.member.id, view.account.id]);
+  return row?.at ? new Date(row.at).getTime() : 0;
+}
+
+/** How many shared results this person has not opened yet, for the home screen. */
+export async function newResults(view: View): Promise<number> {
+  if (!agencyHas(view.agency, 'clinical') || !allowed(view, { scope }).allow) return 0;
+  const since = await lastOpened(view);
+  return seen(view, await results(view)).filter((r) => new Date(r.released_at).getTime() > since).length;
+}
+
+export async function health(view: View) {
+  if (!agencyHas(view.agency, 'clinical')) return { available: false as const };
+  await assertAllowed(view, { scope }, 'health');
+  const since = await lastOpened(view); const A = [view.agency.id, view.member.id];
+  const [medications, tests, allergies, vaccines] = await Promise.all([
+    meds(view), results(view),
+    query<{ id: string; allergen: string; reaction: string | null; no_known_allergies: boolean | null }>(`select id, allergen, reaction, no_known_allergies from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by lower(allergen)`, A),
+    query<{ id: string; vaccine: string; given_on: string | null; next_due: string | null }>(`select id, vaccine, given_on::text as given_on, next_due::text as next_due from o_immunization where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('given','reported') order by given_on desc nulls last, lower(vaccine)`, A),
+  ]);
+  const routes = new Map((await picklistOptions(view.agency.id, 'med_route')).map((o) => [o.value, o.label]));
+  const shared = seen(view, tests).map((r) => ({ id: r.id, test: r.test_name, value: r.value, unit: r.unit, range: r.reference_range, flag: r.flag ?? 'unknown', corrected: r.result_status === 'corrected', day: r.day, comment: r.comment, is_new: new Date(r.released_at).getTime() > since }));
+  if (!view.preview && (!since || shared.some((r) => r.is_new))) await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'health_opened' });
+  return {
+    available: true as const,
+    medications: seen(view, medications).map((m) => ({ id: m.id, name: m.name, dose: m.dose, how_often: m.frequency, how_taken: m.route ? routes.get(m.route) ?? null : null, route: m.route, as_needed: m.as_needed === true, why: m.indication, prescriber: m.prescriber, pharmacy: m.pharmacy, on_hold: m.status === 'on_hold', refill_asked_at: m.asked_at })),
+    results: shared, allergies: allergies.filter((a) => !a.no_known_allergies).map((a) => ({ id: a.id, name: a.allergen, reaction: a.reaction })),
+    no_known_allergies: allergies.length > 0 && allergies.every((a) => a.no_known_allergies), vaccines,
+  };
+}
+
+export async function askRefill(view: View, id: string, input: { left?: string | null; note?: string | null }) {
+  if (view.preview) throw badRequest('The preview is read-only.');
+  if (!agencyHas(view.agency, 'clinical') || !isUuid(id)) throw neutral();
+  await assertAllowed(view, { scope }, 'health');
+  const med = seen(view, await meds(view)).find((m) => m.id === id); if (!med) throw neutral();
+  if (med.status === 'on_hold') throw badRequest('This medication is on hold. Please call your care team.');
+  if (med.asked_at) throw conflict('You already requested this refill. Your care team is working on it.');
+  const facts = [`Medication: ${[med.name, med.dose, med.frequency].filter(Boolean).join(', ')}`, med.prescriber ? `Prescriber: ${med.prescriber}` : null, med.pharmacy ? `Pharmacy: ${med.pharmacy}` : null, input.left?.trim() ? `Amount left: ${input.left.trim()}` : null, input.note?.trim() ? `Note: ${input.note.trim()}` : null];
+  const task = await followUp(view, 'Contact the prescriber about a refill request', facts.filter(Boolean).join('\n'), 'follow_up', refillKey(med.id));
+  // Without the task nobody would act on the request, so the person is told it was not sent.
+  if (!task) throw conflict('We could not send this request. Please call your care team.');
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'refill_requested', detail: { medication: med.id, asked_at: now().toISOString() } });
+  return { ok: true };
+}

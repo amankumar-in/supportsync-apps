@@ -269,6 +269,28 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await db.query<{ status: string }>(`select status from portal_todo where id = $1`, [late]))[0]!.status).toBe('open');
   });
 
+  it('shows medications and shared results, and turns a refill request into one task', async () => {
+    const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
+    const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]); const ctx = await systemCtx(a!.agency_id);
+    const make = (object: string, data: Record<string, unknown>) => engine.createRecord(ctx, object, { member_id: memberId, ...data }, { system: true });
+    const med = await make('medication', { name: 'Lisinopril', dose: '10 mg', route: 'by_mouth', frequency: 'Once a day', status: 'active', source: 'member', pharmacy: 'ZZTEST Pharmacy' });
+    await make('medication', { name: 'Old medicine', status: 'stopped', source: 'member' });
+    const waiting = await make('lab_result', { test_name: 'Lithium level', value: '0.8', flag: 'normal', entered_by: null }); const shared = await make('lab_result', { test_name: 'Hemoglobin A1c', value: '7.9', unit: '%', flag: 'high', entered_by: null });
+    await db.query(`update o_lab_result set released_at = now(), member_comment = 'We will talk about it at your next visit.' where id = $1`, [shared.id]);
+    expect((await call('GET', '/api/portal/home', member)).json().newResults).toBe(1);
+    const seen = (await call('GET', '/api/portal/health', member)).json();
+    expect(seen.medications).toMatchObject([{ name: 'Lisinopril', how_taken: 'By mouth', refill_asked_at: null }]);
+    // A result nobody has shared is not there, and nothing says that one exists.
+    expect(seen.results).toMatchObject([{ test: 'Hemoglobin A1c', is_new: true, comment: 'We will talk about it at your next visit.' }]); expect(JSON.stringify(seen)).not.toContain(waiting.id);
+    expect((await call('GET', '/api/portal/home', member)).json().newResults).toBe(0);
+    expect((await call('POST', `/api/portal/health/medications/${med.id}/refill`, member, { left: '3 days' })).statusCode).toBe(200);
+    expect((await call('POST', `/api/portal/health/medications/${med.id}/refill`, member, {})).statusCode).toBe(409);
+    const tasks = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where member_id = $1 and source_key = $2`, [memberId, `med_refill:${med.id}:answer`]);
+    expect(tasks).toHaveLength(1); expect(tasks[0]!.subject).not.toContain('Lisinopril'); expect(tasks[0]!.description).toContain('Amount left: 3 days');
+    expect((await call('GET', '/api/portal/health', staff)).statusCode).toBe(403);
+    expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
+  });
+
   it('ends access when staff take it back', async () => {
     expect((await call('POST', `/api/members/${memberId}/portal/revoke`, staff, { reason: 'Fictional: the member asked us to close it.' })).statusCode).toBe(200);
     // The member's sessions are ended, and the account no longer opens the app.

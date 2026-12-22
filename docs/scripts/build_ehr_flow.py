@@ -45,6 +45,7 @@ MODULES = {
     'billing': ('Billing', 'Charges, claims, 837P, acknowledgments, remittances, denials, overpayments, month-end (/billing)'),
     'compliance': ('Compliance', 'Grievances, incidents, privacy incidents, records requests, policies (/compliance)'),
     'foster': ('Foster care', 'Resource family homes, placement requests, placements, statements; on for licensed agencies only (/foster-care)'),
+    'meds': ('Medications and orders', 'Medication orders, medication pass, stored medications and counts, lab and other orders with results; medication administration is on for the programs an agency chooses (/medications, /orders)'),
     'referrals_out': ('Closed-loop referrals', 'Referrals to other services and their loop status (/referrals-out)'),
     'messaging': ('Inbox', 'Secure messages, texts, email, member contact (/inbox)'),
     'setup': ('Setup', 'Program settings, payer setups, roles, rules (/setup, /admin)'),

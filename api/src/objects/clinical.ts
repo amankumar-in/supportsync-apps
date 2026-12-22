@@ -585,8 +585,11 @@ defineObject({
     text('value', 'Result', { required: true }), text('unit', 'Unit'), text('reference_range', 'Reference range'), pick('flag', 'Flag', 'lab_flag', { default: 'unknown' }),
     date('collected_on', 'Collection date'), date('resulted_on', 'Result date'), text('ordering_provider', 'Ordering provider'), text('lab_name', 'Laboratory'), pick('source', 'Source', 'med_source', { default: 'other' }),
     user('entered_by', 'Entered by', { default: '$me', readOnly: true }), bool('sensitive', 'Restricted', { }), area('notes', 'Notes'),
+    // Set when the result answers an order: who reviewed it, whether the member can see it, and the result that replaced it.
+    ref('order_id', 'Order', 'clinical_order', { readOnly: true }), pick('result_status', 'Result status', 'result_status', { default: 'final' }), pick('review', 'Review', 'result_review', { readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }), datetime('reviewed_at', 'Reviewed', { readOnly: true }), text('review_comment', 'Review comment', { readOnly: true }),
+    user('performed_by', 'Performed by'), text('lot_number', 'Test kit lot', { maxLength: 60 }), date('kit_expires_on', 'Test kit expiration date'), ref('document_id', 'Report on file', 'document'), datetime('released_at', 'Shared with the member', { readOnly: true }), text('member_comment', 'Comment for the member', { readOnly: true }), text('withheld_reason', 'Reason not shared', { readOnly: true }), ref('replaced_by_id', 'Replaced by', 'lab_result', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Lab result', columns: 2, fields: ['member_id', 'test_name', 'loinc_code', 'value', 'unit', 'reference_range', 'flag', 'collected_on', 'resulted_on', 'ordering_provider', 'lab_name', 'source', 'entered_by', 'sensitive', 'notes'] }],
+  sections: [{ key: 'main', label: 'Lab result', columns: 2, fields: ['member_id', 'test_name', 'loinc_code', 'value', 'unit', 'reference_range', 'flag', 'collected_on', 'resulted_on', 'ordering_provider', 'lab_name', 'source', 'entered_by', 'result_status', 'performed_by', 'lot_number', 'kit_expires_on', 'document_id', 'sensitive', 'notes'] }],
   listColumns: ['test_name', 'value', 'unit', 'flag', 'collected_on', 'lab_name'],
   defaultSort: { field: 'collected_on', dir: 'desc' },
   hooks: { beforeSave: keepDefaults },

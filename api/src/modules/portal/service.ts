@@ -13,7 +13,7 @@ import { audit } from '../../platform/audit.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import {
-  decide, effectiveScopes, GRANT_BASES, inviteUsable, isScope, memberMayHaveAccount, responseProblem, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos,
+  decide, effectiveScopes, GRANT_BASES, inviteUsable, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos,
   DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer,
 } from './access.js';
 import './tables.js';
@@ -41,7 +41,7 @@ export const portalSettings = (agency: Pick<AgencyRow, 'settings'>): PortalSetti
 
 export const NEUTRAL = 'There is nothing to show right now.';
 export const NOT_AVAILABLE = 'This is not available right now. Please call your care team.';
-const neutral = () => new HttpError(403, 'nothing_to_show', NEUTRAL);
+export const neutral = () => new HttpError(403, 'nothing_to_show', NEUTRAL);
 const notAvailable = () => new HttpError(403, 'not_available', NOT_AVAILABLE);
 export const EXPIRED_LINK = 'This link has expired. Please call us.';
 const expiredLink = () => new HttpError(410, 'link_expired', EXPIRED_LINK);
@@ -140,7 +140,7 @@ export async function requireView(request: FastifyRequest): Promise<View> {
   let own: MemberRow | null = null;
   if (account.kind === 'member' && account.member_id) {
     own = await loadMember(agency.id, account.member_id);
-    if (own) people.push({ member_id: own.id, name: displayName(own), self: true, scopes: ['appointments', 'todos', 'messages', 'documents', 'care_plan', 'billing'], grant_id: null });
+    if (own) people.push({ member_id: own.id, name: displayName(own), self: true, scopes: [...SCOPES], grant_id: null });
   }
   const helping = await grantsForAccount(agency.id, account.id);
   const usable = new Map<string, { grant: GrantRow; contact: ContactRow; member: MemberRow; scopes: Scope[] }>();
@@ -163,7 +163,7 @@ export async function requireView(request: FastifyRequest): Promise<View> {
     }
     return { ...base, member: found.member, viewer: { kind: 'helper', accountId: account.id, grant: found.grant, contact: found.contact }, self: false, scopes: found.scopes };
   }
-  if (own) return { ...base, member: own, viewer: { kind: 'member', memberId: own.id }, self: true, scopes: ['appointments', 'todos', 'messages', 'documents', 'care_plan', 'billing'] };
+  if (own) return { ...base, member: own, viewer: { kind: 'member', memberId: own.id }, self: true, scopes: [...SCOPES] };
   const first = [...usable.values()][0];
   if (!first) throw neutral();
   return { ...base, member: first.member, viewer: { kind: 'helper', accountId: account.id, grant: first.grant, contact: first.contact }, self: false, scopes: first.scopes };
@@ -205,13 +205,13 @@ const actorKind = (view: View): 'member' | 'helper' => (view.self ? 'member' : '
 const noPreview = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
 
 /** A follow-up for the care team. One task, assigned to the member's care manager when there is one. */
-export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up'): Promise<string | null> {
+export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string): Promise<string | null> {
   try {
     const who = view.self ? 'the member' : `${view.actorName} (helper), for the member`;
     const ctx = portalCtx(view.agency, view.self ? 'Member (member app)' : 'Helper (member app)', view.ip, view.member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: subject.slice(0, 200), type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? null,
-      due_date: view.agency ? todayIn(view.agency.timezone) : null, description: `${detail}\n\nEntered in the member app by ${who}. Member reported - not verified.`, source: 'Member app',
+      due_date: view.agency ? todayIn(view.agency.timezone) : null, description: `${detail}\n\nEntered in the member app by ${who}. Member reported - not verified.`, source: 'Member app', ...(key ? { source_key: key } : {}),
     }, { system: true });
     return task.id;
   } catch (error) { console.error('Member app: could not create the follow-up task', error); return null; }
@@ -396,7 +396,7 @@ export async function savePrefs(view: View, input: PrefsInput) {
 
 // ---------- People who can help me ----------
 
-const SCOPE_WORDS: Record<Scope, string> = { appointments: 'Appointments', todos: 'Things to do', messages: 'Their own messages with the care team', documents: 'Documents', care_plan: 'Care plan and care team', billing: 'Bills and payments' };
+const SCOPE_WORDS: Record<Scope, string> = { appointments: 'Appointments', todos: 'Things to do', messages: 'Their own messages with the care team', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Bills and payments' };
 
 export async function listHelpers(view: View) {
   if (!view.self) throw neutral();
@@ -776,7 +776,7 @@ export async function previewView(ctx: Ctx, memberId: string, grantId: string | 
   const today = todayIn(ctx.agency.timezone);
   const base = { agency: ctx.agency, settings: portalSettings(ctx.agency), account: null, user: null, member, today, ip: ctx.ip, preview: true, people: [] as Person[] };
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'previewed', detail: { as: grantId ? `grant:${grantId}` : 'member' } });
-  if (!grantId) return { ...base, viewer: { kind: 'member', memberId }, self: true, scopes: ['appointments', 'todos', 'messages', 'documents', 'care_plan', 'billing'], actorName: displayName(member) };
+  if (!grantId) return { ...base, viewer: { kind: 'member', memberId }, self: true, scopes: [...SCOPES], actorName: displayName(member) };
   const [grant] = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g where g.agency_id = $1 and g.id = $2 and g.member_id = $3`, [ctx.agency.id, grantId, memberId]);
   if (!grant) throw notFound('Grant');
   const [contact] = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and id = $2`, [ctx.agency.id, grant.contact_id]);

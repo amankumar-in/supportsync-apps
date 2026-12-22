@@ -28,6 +28,7 @@ Markers: **SIGN** a person signs (software never signs); **TO VERIFY** not confi
 | Billing | Charges, claims, 837P, acknowledgments, remittances, denials, overpayments, month-end (/billing) | 19 |  |
 | Compliance | Grievances, incidents, privacy incidents, records requests, policies (/compliance) | 0 |  |
 | Foster care | Resource family homes, placement requests, placements, statements; on for licensed agencies only (/foster-care) | 0 |  |
+| Medications and orders | Medication orders, medication pass, stored medications and counts, lab and other orders with results; medication administration is on for the programs an agency chooses (/medications, /orders) | 0 |  |
 | Closed-loop referrals | Referrals to other services and their loop status (/referrals-out) | 12 |  |
 | Inbox | Secure messages, texts, email, member contact (/inbox) | 0 | `c_attempt`, `c_log`, `h_contact` |
 | Setup | Program settings, payer setups, roles, rules (/setup, /admin) | 1 |  |

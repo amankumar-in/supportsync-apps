@@ -44,7 +44,7 @@ const AREAS: AreaDef[] = [
   { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined />, pages: [
     { label: 'Notes', path: '/notes', object: 'note' }, { label: 'Assessments', path: '/forms' }, { label: 'Form responses', path: '/forms/responses' }, { label: 'Care plans', object: 'care_plan' },
     { label: 'Group sessions', object: 'group_session' }, { label: 'Transitions of care', path: '/clinical/hospital-follow-ups' }, { label: 'Supervision and review', path: '/supervision' },
-    { label: 'Consents', object: 'consent' }, { label: 'E-prescribing', path: '/clinical/e-prescribing' },
+    { label: 'Consents', object: 'consent' }, { label: 'Medications', path: '/medications', permission: 'feature.medications', keywords: 'MAR eMAR medication pass administration doses controlled count' }, { label: 'Orders and results', path: '/orders', permission: 'clinical_order.view', keywords: 'lab imaging DME equipment results requisition' },
   ] },
   { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, pages: [
     { label: 'Billing home', path: '/billing' }, { label: 'Charges', path: '/billing/charges' }, { label: 'Claims', path: '/billing/claims' }, { label: 'Batches', path: '/billing/batches' },
@@ -79,7 +79,7 @@ const ADMIN: AdminGroupDef[] = [
     { label: 'Scheduling rules', path: '/admin/scheduling', keywords: 'reminders cancellation policy booking rules no-show late cancel' }, { label: 'Video visits', path: '/admin/video-visits', keywords: 'telehealth video waiting room consent join link guests screen share' }, { label: 'Appointment types', object: 'appointment_type', keywords: 'visit types services durations' }, { label: 'Rooms and resources', object: 'schedule_resource', keywords: 'equipment vehicles locations' }, { label: 'Holidays', object: 'agency_holiday', keywords: 'closures days off federal holidays' }, { label: 'Calendars', path: '/o/calendar', object: 'calendar', keywords: 'shared calendars team calendars' },
   ] },
   { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined />, description: 'Form and note templates, goal and intervention library', pages: [
-    { label: 'Forms and note templates', path: '/setup/forms', keywords: 'assessment builder progress notes questionnaires screening' }, { label: 'Goal and intervention library', path: '/care-plans/library', object: 'care_plan_template', keywords: 'care plan templates interventions goals actions' },
+    { label: 'Forms and note templates', path: '/setup/forms', keywords: 'assessment builder progress notes questionnaires screening' }, { label: 'Medications and orders', path: '/admin/medications', permission: 'setup.agency', keywords: 'MAR eMAR medication administration order sets lab tests monitoring' }, { label: 'E-prescribing', path: '/clinical/e-prescribing', keywords: 'DoseSpot prescriptions' }, { label: 'Goal and intervention library', path: '/care-plans/library', object: 'care_plan_template', keywords: 'care plan templates interventions goals actions' },
   ] },
   { key: 'tasks', label: 'Tasks', icon: <Icons.CheckSquareOutlined />, description: 'To do setup, team queues, task templates', pages: [
     { label: 'To do setup', path: '/admin/todo', keywords: 'task statuses categories colors subjects member required to-do configuration' }, { label: 'Team queues', path: '/admin/todo?tab=queues', keywords: 'team queue pool intake queue members' }, { label: 'Task templates', path: '/admin/todo?tab=templates', keywords: 'task template checklist due' },

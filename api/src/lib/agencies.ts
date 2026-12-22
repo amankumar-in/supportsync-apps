@@ -7,22 +7,26 @@ import { conflict } from './errors.js';
 import { permissionsFor, roleGrants, roleTemplates } from '../platform/default-roles.js';
 import { allObjects } from '../platform/registry.js';
 
+/** Standard roles added to the product after agencies existed. Each is offered to an agency once; one it deleted stays deleted. */
+const ADDED_ROLES = ['nurse', 'prescriber'];
+async function addRole(agencyId: string, template: (typeof roleTemplates)[number]): Promise<string> {
+  const [row] = await query<{ id: string }>(
+    `insert into role (agency_id, key, name, description, permissions, record_access, system, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,true,$7,$7) returning id`,
+    [agencyId, template.key, template.name, template.description, permissionsFor(template), template.recordAccess, now()],
+  );
+  return row!.id;
+}
+
 export async function createAgency(input: { name: string; slug: string; timezone?: string; legalName?: string; npi?: string }): Promise<{ id: string; roles: Record<string, string> }> {
   const exists = await query(`select 1 from agency where slug = $1`, [input.slug]);
   if (exists.length) throw conflict('An agency with this web address name already exists.');
   const at = now();
   const [agency] = await query<{ id: string }>(
     `insert into agency (name, slug, legal_name, npi, timezone, settings, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$7) returning id`,
-    [input.name, input.slug, input.legalName ?? null, input.npi ?? null, input.timezone ?? 'America/Los_Angeles', JSON.stringify({ knownObjects: allObjects().map((o) => o.key) }), at],
+    [input.name, input.slug, input.legalName ?? null, input.npi ?? null, input.timezone ?? 'America/Los_Angeles', JSON.stringify({ knownObjects: allObjects().map((o) => o.key), knownRoles: ADDED_ROLES }), at],
   );
   const roles: Record<string, string> = {};
-  for (const template of roleTemplates) {
-    const [row] = await query<{ id: string }>(
-      `insert into role (agency_id, key, name, description, permissions, record_access, system, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,true,$7,$7) returning id`,
-      [agency!.id, template.key, template.name, template.description, permissionsFor(template), template.recordAccess, at],
-    );
-    roles[template.key] = row!.id;
-  }
+  for (const template of roleTemplates) roles[template.key] = await addRole(agency!.id, template);
   // A holiday list to start from, so closed days are not offered for booking before anyone sets them up.
   await seedFederalHolidays(agency!.id, at.getUTCFullYear()).catch(() => 0);
   return { id: agency!.id, roles };
@@ -51,9 +55,15 @@ export async function addUserToAgency(input: { agencyId: string; roleId: string;
 /** When the software gains new record types, standard roles get their template's access to them. Custom roles are left alone. */
 export async function syncRolePermissions(): Promise<void> {
   const keys = allObjects().map((o) => o.key);
-  const agencies = await query<{ id: string; settings: { knownObjects?: string[]; roleGrantsVersion?: number } }>(`select id, settings from agency`);
+  const agencies = await query<{ id: string; settings: { knownObjects?: string[]; knownRoles?: string[]; roleGrantsVersion?: number } }>(`select id, settings from agency`);
   const latest = Math.max(0, ...roleGrants.map((g) => g.version));
   for (const agency of agencies) {
+    const offered = agency.settings.knownRoles ?? [];
+    if (ADDED_ROLES.some((k) => !offered.includes(k))) {
+      const have = (await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1`, [agency.id]));
+      for (const t of roleTemplates.filter((r) => ADDED_ROLES.includes(r.key) && !offered.includes(r.key))) if (!have.some((h) => h.key === t.key || h.name.toLowerCase() === t.name.toLowerCase())) await addRole(agency.id, t);
+      await query(`update agency set settings = jsonb_set(settings, '{knownRoles}', $2::jsonb) where id = $1`, [agency.id, JSON.stringify([...new Set([...offered, ...ADDED_ROLES])])]);
+    }
     const applied = agency.settings.roleGrantsVersion ?? 0;
     if (applied < latest) {
       for (const grant of roleGrants.filter((g) => g.version > applied)) {

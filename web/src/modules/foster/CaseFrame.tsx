@@ -34,19 +34,23 @@ export function Facts({ def, record, more = [] }: { def: ObjectDef; record: Reco
 }
 
 interface Parts { title?: ReactNode; tabs: NonNullable<TabsProps['items']>; side: ReactNode; banner?: ReactNode; actions?: MenuProps['items']; more?: Array<{ label: string; fields: string[] }>; noEdit?: boolean; files?: boolean }
-export function CaseFrame({ object, back, children }: { object: Kind; back: string; children: (d: Detail) => Parts }) {
+/** Another area that works its items the same way says where its items are read, where their steps go and what its home is called. */
+interface Base { record: RecordRow; steps: OpenStep[]; can_edit?: boolean }
+export interface Area { path: (id: string) => string; home: string; homeName: string }
+const FOSTER = (object: string): Area & { step: (id: string, key: string) => string } => ({ path: (id) => `/api/foster/case/${object}/${id}`, step: (id, key) => `/api/foster/case/${object}/${id}/${key}`, home: '/foster-care', homeName: 'foster care' });
+export function CaseFrame<D extends Base = Detail>({ object, back, area, children }: { object: Kind | (string & {}); back: string; area?: Area; children: (d: D) => Parts }) {
   const { id } = useParams(); const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp(); const [params, setParams] = useSearchParams();
   const { object: getObject, option } = useMeta(); const def = getObject(object);
   const [dialog, setDialog] = useState<Dialog | null>(null); const [editing, setEditing] = useState(false);
-  const key = ['foster', 'case', object, id];
-  const q = useQuery({ queryKey: key, queryFn: () => api<Detail>(`/api/foster/case/${object}/${id}`), enabled: Boolean(id && def) });
+  const from = area ? { ...area, step: (x: string, step: string) => `${area.path(x)}/steps/${step}` } : FOSTER(object); const key = [area ? 'case' : 'foster', 'case', object, id];
+  const q = useQuery({ queryKey: key, queryFn: () => api<D>(from.path(id!)), enabled: Boolean(id && def) });
   const d = q.data; const r = d?.record; const number = r?.number ? String(r.number) : '';
   useEffect(() => { if (def) setPageTitle([def.label, number].filter(Boolean).join(' ')); }, [def, number]);
   if (def && q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
-  if (!def || !d || !r) return <Result status={q.error instanceof ApiError && q.error.status === 403 ? '403' : '404'} title={`${def?.label ?? 'Page'} not found`} extra={<Link to="/foster-care"><Button type="primary">Back to foster care</Button></Link>} />;
+  if (!def || !d || !r) return <Result status={q.error instanceof ApiError && q.error.status === 403 ? '403' : '404'} title={`${def?.label ?? 'Page'} not found`} extra={<Link to={from.home}><Button type="primary">Back to {from.homeName}</Button></Link>} />;
 
   const start = (step: OpenStep) => setDialog({ ...step, run: async (values) => {
-    const done = await api<{ go: string | null; detail: Detail | null }>(`/api/foster/case/${object}/${id}/${step.key}`, { json: values });
+    const done = await api<{ go?: string | null; detail?: D | null }>(from.step(id!, step.key), { json: values });
     if (done.detail) client.setQueryData(key, done.detail);
     void message.success(`${step.label}: saved`); if (done.go) navigate(done.go);
   } });

@@ -15,19 +15,26 @@ interface RoleTemplate {
 
 const clinicalGroups = { crm: 'edit', care: 'edit', work: 'full', clinical: 'edit', scheduling: 'full', documents: 'edit', billing: 'none', compliance: 'edit', workforce: 'view', setup: 'view', exchange: 'none', messaging: 'full', reports: 'view', foster: 'edit' } as const;
 
+/** Work the law keeps for licensed people. No role has it by being senior: an agency gives it to the staff who hold the license. */
+const LICENSED: string[] = ['meds.inject', 'orders.sign'];
+
 export const roleTemplates: RoleTemplate[] = [
   { key: 'agency_admin', name: 'Agency Admin', description: 'Manages users, roles, settings, payers and customisation. Sees everything.', recordAccess: 'all',
     groups: { crm: 'full', care: 'full', work: 'full', clinical: 'full', scheduling: 'full', documents: 'full', billing: 'full', compliance: 'full', workforce: 'full', setup: 'full', exchange: 'full', messaging: 'full', reports: 'full', foster: 'full' },
-    special: specialPermissions.map((p) => p.key) },
+    special: specialPermissions.map((p) => p.key).filter((p) => !LICENSED.includes(p)) },
   { key: 'supervisor', name: 'Supervisor', description: 'Assigns work, reviews and approves assessments, care plans and closures, co-signs notes.', recordAccess: 'all',
     groups: { ...clinicalGroups, care: 'full', clinical: 'full', workforce: 'edit', billing: 'view', exchange: 'edit', foster: 'full' }, objects: { exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' },
-    special: ['scheduling.override_conflicts', 'scheduling.manage_others', 'phi.sensitive', 'phi.break_glass', 'data.export', 'data.bulk_edit', 'data.restore', 'notes.sign', 'notes.cosign', 'notes.amend_signed', 'eligibility.run', 'reports.view', 'reports.build', 'audit.view', 'safety.lift_hold', 'foster.manage'] },
+    special: ['scheduling.override_conflicts', 'scheduling.manage_others', 'phi.sensitive', 'phi.break_glass', 'data.export', 'data.bulk_edit', 'data.restore', 'notes.sign', 'notes.cosign', 'notes.amend_signed', 'eligibility.run', 'reports.view', 'reports.build', 'audit.view', 'safety.lift_hold', 'foster.manage', 'meds.give', 'meds.manage'] },
   { key: 'care_manager', name: 'Care Manager', description: 'Owns cases: outreach, assessment, care plan, notes, tasks, referrals out and closure requests.', recordAccess: 'team',
     groups: clinicalGroups, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit' }, special: ['notes.sign', 'notes.amend_signed', 'eligibility.run', 'reports.view'] },
   { key: 'intake_coordinator', name: 'Intake Coordinator', description: 'Receives referrals, checks for duplicates and eligibility, opens cases and collects first consents.', recordAccess: 'all',
     groups: { ...clinicalGroups, clinical: 'view', exchange: 'edit' }, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' }, special: ['eligibility.run', 'notes.sign', 'reports.view', 'data.import', 'scheduling.override_conflicts', 'scheduling.manage_others'] },
   { key: 'clinician', name: 'Clinician', description: 'Clinical parts of assessments, screening tools, care plan review. Holds access to sensitive records by default.', recordAccess: 'team',
     groups: { ...clinicalGroups, clinical: 'full' }, objects: { payer: 'view', coverage: 'view' }, special: ['phi.sensitive', 'notes.sign', 'notes.cosign', 'notes.amend_signed', 'reports.view', 'compliance.review_withheld'] },
+  { key: 'nurse', name: 'Nurse', description: 'Gives and records medications, checks orders, counts stored medications, collects specimens and enters results.', recordAccess: 'all',
+    groups: { ...clinicalGroups, clinical: 'full' }, objects: { payer: 'view', coverage: 'view' }, special: ['phi.sensitive', 'notes.sign', 'notes.amend_signed', 'reports.view', 'meds.give', 'meds.inject', 'meds.manage'] },
+  { key: 'prescriber', name: 'Prescriber', description: 'Signs medication, lab and service orders and reviews results.', recordAccess: 'all',
+    groups: { ...clinicalGroups, clinical: 'full' }, objects: { payer: 'view', coverage: 'view' }, special: ['phi.sensitive', 'notes.sign', 'notes.cosign', 'notes.amend_signed', 'reports.view', 'meds.give', 'meds.inject', 'orders.sign'] },
   { key: 'billing_specialist', name: 'Billing Specialist', description: 'Prepares, checks and sends claims, posts payments, works denials. Sees billing facts, not clinical narrative.', recordAccess: 'all',
     groups: { crm: 'view', care: 'view', work: 'full', clinical: 'none', scheduling: 'view', documents: 'view', billing: 'full', compliance: 'none', workforce: 'view', setup: 'view', exchange: 'edit', messaging: 'edit', reports: 'view', foster: 'none' },
     objects: { foster_rate: 'full', foster_statement: 'edit', foster_placement: 'view', foster_absence: 'view', foster_home: 'view', note: 'none', coverage: 'edit', eligibility_check: 'edit', authorization: 'edit', member_contact: 'none' }, special: ['foster.pay', 'billing.submit', 'billing.post', 'eligibility.run', 'data.export', 'reports.view', 'reports.build'] },
@@ -47,7 +54,7 @@ export const roleTemplates: RoleTemplate[] = [
  *  their emergency contact, and add their own license or certificate (verifying it is someone else's job). Each of
  *  these record types shows a person only their own rows unless they manage staff. */
 export const STAFF_SELF_SERVICE = ['supervision_hours', 'time_off_request', 'staff_emergency_contact', 'staff_credential'].flatMap((o) => [`${o}.view`, `${o}.create`, `${o}.edit`]);
-const STAFF_ROLES = ['agency_admin', 'supervisor', 'care_manager', 'intake_coordinator', 'clinician', 'billing_specialist', 'privacy_officer', 'trainee', 'outreach_marketing'];
+const STAFF_ROLES = ['agency_admin', 'supervisor', 'care_manager', 'intake_coordinator', 'clinician', 'nurse', 'prescriber', 'billing_specialist', 'privacy_officer', 'trainee', 'outreach_marketing'];
 
 export function permissionsFor(template: RoleTemplate): string[] {
   const out = new Set<string>(template.special);

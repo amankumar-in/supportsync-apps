@@ -1,0 +1,72 @@
+/* Medications and orders: the pass, the monthly record, results. */
+.rx-day { width: 150px; }
+.rx-pass { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+.rx-people { list-style: none; margin: 0; padding: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; overflow: hidden; }
+.rx-people li + li { border-top: 1px solid var(--ant-color-border-secondary); }
+.rx-people button { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.rx-people button:hover { background: var(--ant-color-fill-quaternary); }
+.rx-people button.is-on { background: var(--ant-color-primary-bg); }
+.rx-people button:focus-visible, .rx-done:focus-visible, .rx-cell:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
+.rx-doses { min-width: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 4px 16px; background: var(--ant-color-bg-container); }
+.rx-member { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; padding: 12px 0; }
+.rx-member h4.ant-typography { margin: 0; }
+.rx-member .ant-tag { white-space: normal; }
+.rx-row { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--ant-color-border-secondary); }
+.rx-time { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-variant-numeric: tabular-nums; }
+.rx-row.is-late .rx-time { color: var(--ant-color-error-text); }
+.rx-med { min-width: 0; overflow-wrap: anywhere; }
+.rx-act { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.rx-done { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.rx-done:hover { background: var(--ant-color-fill-tertiary); }
+.rx-sub.ant-typography { margin: 16px 0 8px; }
+.rx-about { margin-bottom: 12px; }
+.rx-choices { display: flex; flex-direction: column; gap: 4px; }
+.rx-readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 16px; }
+.rx-times { display: flex; flex-wrap: wrap; gap: 8px; }
+.rx-times > span { display: inline-flex; align-items: center; width: 170px; }
+.rx-directions { font-size: 16px; margin: 0 0 4px; }
+.rx-balance { margin: 0 0 16px; }
+.rx-balance strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.rx-facts { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-bottom: 20px; }
+.rx-field { display: flex; flex-direction: column; gap: 6px; }
+.rx-month { min-width: 150px; pointer-events: none; }
+.rx-grid-wrap { overflow-x: auto; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; }
+.rx-mar { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12px; }
+.rx-mar th, .rx-mar td { padding: 4px 2px; border-bottom: 1px solid var(--ant-color-border-secondary); border-inline-end: 1px solid var(--ant-color-border-secondary); text-align: center; font-weight: 400; min-width: 30px; }
+.rx-mar thead th { color: var(--ant-color-text-secondary); background: var(--ant-color-fill-quaternary); }
+.rx-mar thead th.is-today { color: var(--ant-color-primary-text); font-weight: 600; }
+.rx-mar thead th:first-child, .rx-mar tbody th { position: sticky; left: 0; z-index: 1; min-width: 200px; max-width: 240px; padding: 6px 10px; text-align: start; background: var(--ant-color-bg-container); }
+.rx-mar tbody th a { display: block; font-weight: 600; font-size: 13px; }
+.rx-mar tbody th .ant-typography { font-size: 12px; }
+.rx-mar .rx-at { min-width: 80px; white-space: nowrap; }
+.rx-cell { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; padding: 0 3px; border: 1px solid transparent; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 11px; }
+button.rx-cell { cursor: pointer; }
+.rx-cell.is-recorded { background: var(--ant-color-success-bg); color: var(--ant-color-success-text); }
+.rx-cell.is-not { background: var(--ant-color-warning-bg); color: var(--ant-color-warning-text); font-weight: 600; }
+.rx-cell.is-overdue { border-color: var(--ant-color-error); }
+.rx-cell.is-due { border-color: var(--ant-color-warning); }
+.rx-cell.is-held { background: var(--ant-color-fill-secondary); }
+.rx-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 12px 0 0; font-size: 12px; color: var(--ant-color-text-secondary); }
+.rx-result { display: grid; grid-template-columns: 2fr 1.5fr 1fr 1.4fr 1.3fr 32px; gap: 0 12px; align-items: end; }
+.rx-result > .ant-btn { margin-bottom: 24px; }
+.rx-trend svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.rx-trend text { font-size: 11px; fill: var(--ant-color-text-secondary); }
+.rx-grid { stroke: var(--ant-color-border-secondary); }
+.rx-cross { stroke: var(--ant-color-border); }
+.rx-line { fill: none; stroke: var(--ant-color-primary); stroke-width: 2; stroke-linejoin: round; }
+.rx-dot { fill: var(--ant-color-primary); stroke: var(--ant-color-bg-elevated); stroke-width: 2; }
+.rx-tip { min-height: 22px; margin: 4px 0 12px; text-align: center; }
+@media (max-width: 767px) {
+  .rx-pass { grid-template-columns: minmax(0, 1fr); }
+  .rx-people { display: flex; overflow-x: auto; }
+  .rx-people li { flex: 0 0 190px; }
+  .rx-people li + li { border-top: 0; border-inline-start: 1px solid var(--ant-color-border-secondary); }
+  .rx-doses { padding: 4px 12px; }
+  .rx-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .rx-time { flex-direction: row; align-items: center; }
+  .rx-act { align-items: flex-start; }
+  .rx-done { justify-content: flex-start; padding-inline: 0; }
+  .rx-result { grid-template-columns: minmax(0, 1fr); padding-bottom: 8px; margin-bottom: 12px; border-bottom: 1px solid var(--ant-color-border-secondary); }
+  .rx-mar thead th:first-child, .rx-mar tbody th { min-width: 130px; max-width: 150px; }
+}
+.cp-bar .ant-space, .cp-bar .ant-space-item { min-width: 0; max-width: 100%; }

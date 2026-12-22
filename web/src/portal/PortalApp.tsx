@@ -3,7 +3,7 @@
 // title or a notification. Precedents: MyChart (to-dos first, then visits, messages, documents) and the plan's own
 // member portals; the safety behaviors (quick exit, neutral messages) follow domestic-violence service sites.
 import { RouteBoundary } from '../shell/ErrorBoundary';
-import { CalendarOutlined, DollarOutlined, FileTextOutlined, HeartOutlined, HomeOutlined, LogoutOutlined, MessageOutlined, SettingOutlined } from '@ant-design/icons';
+import { CalendarOutlined, DollarOutlined, FileTextOutlined, HeartOutlined, HomeOutlined, LogoutOutlined, MedicineBoxOutlined, MessageOutlined, SettingOutlined } from '@ant-design/icons';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Result, Select, Skeleton } from 'antd';
 import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -12,6 +12,7 @@ import { formatPhone } from '../lib/format';
 import '../styles/portal.css';
 import { acting, papi, PortalError, type Me } from './api';
 import { PortalContext, usePortal } from './context';
+import { HealthPage } from './health';
 import { AppointmentsPage, BillsPage, CarePlanPage, DocumentsPage, HomePage, MessagesPage, SettingsPage } from './pages';
 import { SignInPage, StartPage } from './setup';
 import { STRINGS, type Lang } from './strings';
@@ -30,6 +31,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
     { to: '/my/appointments', label: t.appointments, icon: <CalendarOutlined />, show: Boolean(person?.scopes.includes('appointments')) },
     { to: '/my/documents', label: t.tabDocuments, icon: <FileTextOutlined />, show: Boolean(person?.scopes.includes('documents')) },
     { to: '/my/care-plan', label: t.tabPlan, icon: <HeartOutlined />, show: Boolean(person?.scopes.includes('care_plan')) },
+    { to: '/my/health', label: t.health, icon: <MedicineBoxOutlined />, show: Boolean(person?.scopes.includes('health')) },
     { to: '/my/bills', label: t.bills, icon: <DollarOutlined />, show: Boolean(me.billing && person?.scopes.includes('billing')) },
     { to: '/my/settings', label: t.more, icon: <SettingOutlined />, show: true },
   ].filter((x) => x.show);
@@ -83,6 +85,7 @@ function SignedIn() {
         <Route path="appointments" element={<AppointmentsPage />} />
         <Route path="documents" element={<DocumentsPage />} />
         <Route path="care-plan" element={<CarePlanPage />} />
+        <Route path="health" element={<HealthPage />} />
         <Route path="bills" element={<BillsPage />} />
         <Route path="settings" element={<SettingsPage me={data} />} />
         <Route path="*" element={<Navigate to="/my" replace />} />

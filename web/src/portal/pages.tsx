@@ -1,5 +1,5 @@
 // The member app's screens: home (things to do first), messages, appointments, documents, care plan, and settings.
-import { CalendarOutlined, CheckCircleFilled, DownloadOutlined, FileTextOutlined, MessageOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { CalendarOutlined, CheckCircleFilled, DownloadOutlined, ExperimentOutlined, FileTextOutlined, MessageOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Progress, Radio, Skeleton, Switch, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -129,6 +129,7 @@ export function HomePage({ me }: { me: Me }) {
           <Link to="/my/appointments" className="pt-link">{t.allVisits}</Link>
         </Card>
       )}
+      {d.newResults > 0 && <Card title={t.results} icon={<ExperimentOutlined />}><p className="pt-detail">{t.newResults(d.newResults)}</p><Link to="/my/health" className="pt-link">{t.seeResults}</Link></Card>}
       {me.acting?.scopes.includes('messages') && (
         <Card title={t.messages} icon={<MessageOutlined />}>
           <Link to="/my/messages" className="pt-link">{d.unread ? t.newMessages(d.unread) : t.writeMessage}</Link>

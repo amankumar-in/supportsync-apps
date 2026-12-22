@@ -10,6 +10,7 @@ import { requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { discard, receive } from '../modules/documents/storage.js';
 import * as rights from '../modules/compliance/member-app.js';
+import { askRefill, health, newResults } from '../modules/portal/health.js';
 import * as portal from '../modules/portal/service.js';
 import * as wired from '../modules/portal/wired.js';
 import { queueOutbox } from '../modules/scheduling/tables.js';
@@ -25,14 +26,15 @@ const note = z.object({ note: z.string().max(1000).nullable().optional() });
  *  person may not see it or the agency does not use it. */
 async function home(view: portal.View) {
   const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => { try { return await work(); } catch { return empty; } };
-  const [todos, toSign, forms, appointments, unread] = await Promise.all([
+  const [todos, toSign, forms, appointments, unread, fresh] = await Promise.all([
     quiet(() => portal.listTodos(view), { open: [], waiting: [], sent: [] } as Awaited<ReturnType<typeof portal.listTodos>>),
     quiet(() => wired.listToSign(view), [] as Awaited<ReturnType<typeof wired.listToSign>>),
     quiet(() => wired.listForms(view), [] as Awaited<ReturnType<typeof wired.listForms>>),
     quiet(() => wired.listAppointments(view), { available: false, upcoming: [], past: [] } as Awaited<ReturnType<typeof wired.listAppointments>>),
     quiet(() => portal.unreadMessages(view), 0),
+    quiet(() => newResults(view), 0),
   ]);
-  return { todos: todos.open, waiting: todos.waiting, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, unread };
+  return { todos: todos.open, waiting: todos.waiting, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, unread, newResults: fresh };
 }
 
 /** Staff who may see the member may see their app status; changing it needs the right to change the member. */
@@ -108,6 +110,8 @@ export async function portalRoutes(app: FastifyInstance) {
   });
 
   app.get('/api/portal/care-plan', async (request) => wired.carePlan(await portal.requireView(request)));
+  app.get('/api/portal/health', async (request) => health(await portal.requireView(request)));
+  app.post<{ Params: { id: string } }>('/api/portal/health/medications/:id/refill', async (request) => askRefill(await portal.requireView(request), id.parse(request.params).id, z.object({ left: z.string().max(100).nullable().optional(), note: z.string().max(1000).nullable().optional() }).parse(request.body ?? {})));
   app.get('/api/portal/care-team', async (request) => wired.careTeam(await portal.requireView(request)));
 
   app.get('/api/portal/prefs', async (request) => portal.getPrefs(await portal.requireView(request)));
@@ -186,7 +190,7 @@ export async function portalRoutes(app: FastifyInstance) {
     return {
       as: view.actorName, self: view.self, scopes: view.scopes, ...(await home(view)),
       documents: await quiet(() => wired.listDocuments(view), { available: false, documents: [] }),
-      carePlan: await quiet(() => wired.carePlan(view), null), careTeam: await quiet(() => wired.careTeam(view), null),
+      carePlan: await quiet(() => wired.carePlan(view), null), careTeam: await quiet(() => wired.careTeam(view), null), health: await quiet(() => health(view), { available: false as const }),
       messages: await quiet(() => portal.listMessages(view), null),
       billing: await quiet(() => portalBilling(view), { available: false as const }),
     };
