@@ -14,7 +14,8 @@ import {
   requirementApplies, requirementStatus, supervisionWeeks, weekStart, type CredentialState, type MatrixCell, type OrgNode, type RequirementLike,
 } from './logic.js';
 import { INTERNAL } from './objects-people.js';
-import { loadWorkforceSettings, todayIn, type WorkforceSettings } from './settings.js';
+import { CONFIRMABLE, loadWorkforceSettings, saveWorkforceSettings, todayIn, type WorkforceSettings } from './settings.js';
+import { audit } from '../../platform/audit.js';
 
 const own = (values: Record<string, unknown>) => ({ ...values, [INTERNAL]: true });
 const SYS = { system: true } as const;
@@ -835,6 +836,8 @@ export async function departureWarnings(ctx: Ctx, userId: string): Promise<strin
 
 export async function checklistRuns(ctx: Ctx) {
   if (!ctx.can('workforce.manage') && !ctx.can('workforce.hr')) throw forbidden();
+  // The starter templates are added the first time anyone opens checklists, so there is always one to start from.
+  await ensureStarterTemplates(ctx.agency.id);
   const runs = await query<Record<string, unknown>>(`select r.*, t.name as template from o_staff_checklist_run r left join o_staff_checklist_template t on t.id = r.template_id where r.agency_id = $1 and r.deleted_at is null order by r.created_at desc limit 100`, [ctx.agency.id]);
   const ids = runs.flatMap((r) => (Array.isArray(r.task_ids) ? (r.task_ids as string[]) : []));
   const tasks = ids.length && getObject('task') ? await query<{ id: string; subject: string; status: string; due_date: unknown; assignee: string | null; labels: string[] | null }>(`select t.id, t.subject, t.status, t.due_date, u.name as assignee, t.labels from o_task t left join "user" u on u.id = t.assignee_id where t.agency_id = $1 and t.id = any($2::uuid[]) and t.deleted_at is null`, [ctx.agency.id, ids]) : [];
@@ -1021,3 +1024,24 @@ export async function runWorkforceReminders(): Promise<number> {
 }
 
 export { addMonths };
+
+// ---------- Settings ----------
+
+/** Which setting keys a change clears the confirmation of. The weekly supervision figures are confirmed as one item. */
+const CONFIRMATION_KEYS: Record<string, string> = { minSupervisionHoursPerWeek: 'supervisionHours', maxWorkHoursPerWeek: 'supervisionHours' };
+
+/** Saves a change to the workforce settings. A changed value is no longer confirmed: the new figure has not been checked against a source. */
+export async function changeSettings(ctx: Ctx, body: Partial<WorkforceSettings> & { confirm?: { key: string; source: string } }) {
+  if (!ctx.can('workforce.manage') && !ctx.can('credentialing.manage') && !ctx.can('training.manage')) throw forbidden();
+  const { confirm, ...patch } = body;
+  const current = await loadWorkforceSettings(ctx.agency.id);
+  const confirmations = { ...current.confirmations };
+  for (const key of Object.keys(patch)) { delete confirmations[key]; const group = CONFIRMATION_KEYS[key]; if (group) delete confirmations[group]; }
+  if (confirm) {
+    if (!(confirm.key in CONFIRMABLE)) throw forbidden('That setting cannot be confirmed.');
+    confirmations[confirm.key] = { by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), source: confirm.source.trim() };
+  }
+  await saveWorkforceSettings(ctx.agency.id, { ...patch, confirmations });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.settings_changed', object: 'staff_profile', recordId: null, recordLabel: 'Workforce settings', summary: confirm ? `Confirmed ${CONFIRMABLE[confirm.key]}` : `Changed ${Object.keys(patch).join(', ')}` });
+  return { ok: true };
+}

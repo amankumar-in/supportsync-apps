@@ -301,11 +301,14 @@ function restrictedSql(ctx: Ctx, def: ObjectDef, sql: Sql): string | null {
 function accessSql(ctx: Ctx, sql: Sql, def?: Pick<ObjectDef, 'key' | 'fields'>): string | null {
   if (ctx.role.record_access === 'all') return null;
   const me = sql.p(ctx.user.id);
-  const agency = sql.p(ctx.agency.id);
   const team = ctx.role.record_access === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
+  // The agency is a parameter only when the filter names it: a parameter no part of the statement uses makes the
+  // database refuse the whole query (record types with no member link, for a person with own or team access).
+  const linked = def ? careTeamClause(def, 't', '$0', 'select null') !== null : false;
+  const agency = team || linked ? sql.p(ctx.agency.id) : '';
   // Whose caseload counts as mine: me, or everyone on my team.
   const users = team ? `select user_id from membership where agency_id = ${agency} and team_id = ${team}` : `select ${me}::text`;
-  const care = def ? careTeamClause(def, 't', agency, users) : null;
+  const care = def && linked ? careTeamClause(def, 't', agency, users) : null;
   const own = team
     ? `t.owner_id is null or t.owner_id = ${me} or t.created_by = ${me} or t.owner_id in (${users})`
     : `t.owner_id = ${me} or t.created_by = ${me}`;

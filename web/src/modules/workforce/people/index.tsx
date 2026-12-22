@@ -1,8 +1,12 @@
 // Staff: people records (directory, profiles), credentialing, training, supervision, time off and onboarding.
 import { lazy } from 'react';
-import { registerModule } from '../../registry';
+import { registerModule, registerRecordExtras } from '../../registry';
+import { AssignCareManager } from './AssignDialog';
 
 const page = <T extends string>(load: () => Promise<Record<T, React.ComponentType>>, name: T) => lazy(() => load().then((m) => ({ default: m[name] })));
+
+// A case is assigned from the list of people who can take it, with their caseload and capacity.
+registerRecordExtras('episode', (record) => ({ actions: <AssignCareManager episode={record} /> }));
 
 registerModule({
   routes: [
@@ -10,5 +14,11 @@ registerModule({
     { path: '/workforce/staff', element: page(() => import('./DirectoryPage'), 'DirectoryPage') },
     { path: '/workforce/staff/:userId', element: page(() => import('./StaffPage'), 'StaffPage') },
     { path: '/workforce/credentials', element: page(() => import('./CredentialsPage'), 'CredentialsPage') },
+    { path: '/workforce/training', element: page(() => import('./TrainingPage'), 'TrainingPage') },
+    { path: '/workforce/supervision', element: page(() => import('./SupervisionPage'), 'SupervisionPage') },
+    { path: '/workforce/time-off', element: page(() => import('./TimeOffPage'), 'TimeOffPage') },
+    { path: '/workforce/onboarding', element: page(() => import('./OnboardingPage'), 'OnboardingPage') },
+    { path: '/workforce/productivity', element: page(() => import('./ProductivityPage'), 'ProductivityPage') },
+    { path: '/workforce/settings', element: page(() => import('./SettingsPage'), 'SettingsPage') },
   ],
 });

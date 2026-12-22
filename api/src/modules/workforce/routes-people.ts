@@ -8,7 +8,7 @@ import { requireMember } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import * as people from './service.js';
-import { CONFIRMABLE, loadWorkforceSettings, saveWorkforceSettings } from './settings.js';
+import { CONFIRMABLE, loadWorkforceSettings } from './settings.js';
 import { assignable, staffWork } from './work.js';
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.');
@@ -135,17 +135,6 @@ export async function peopleRoutes(app: FastifyInstance) {
       minSupervisionHoursPerWeek: z.number().min(0).max(40).nullable(), maxWorkHoursPerWeek: z.number().min(0).max(100).nullable(), timeOffNeedsApproval: z.boolean(),
       confirm: z.object({ key: z.string().max(60), source: z.string().min(3).max(300) }),
     }).partial().strict().parse(request.body);
-    const { confirm, ...patch } = body;
-    const current = await loadWorkforceSettings(ctx.agency.id);
-    const confirmations = { ...current.confirmations };
-    // Changing a value clears its confirmation: the new figure has not been checked against a source yet.
-    for (const key of Object.keys(patch)) delete confirmations[key];
-    if (confirm) {
-      if (!(confirm.key in CONFIRMABLE)) throw forbidden('That setting cannot be confirmed.');
-      confirmations[confirm.key] = { by: ctx.user.id, byName: ctx.user.name, at: new Date().toISOString(), source: confirm.source.trim() };
-    }
-    await saveWorkforceSettings(ctx.agency.id, { ...patch, confirmations });
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.settings_changed', object: 'staff_profile', recordId: null, recordLabel: 'Workforce settings', summary: confirm ? `Confirmed ${CONFIRMABLE[confirm.key]}` : `Changed ${Object.keys(patch).join(', ')}` });
-    return { ok: true };
+    return people.changeSettings(ctx, body);
   });
 }

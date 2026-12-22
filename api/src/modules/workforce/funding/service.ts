@@ -58,7 +58,8 @@ export async function ensureDeliverableTask(ctx: Ctx, deliverable: RecordRow, gr
 }
 async function closeDeliverableTask(ctx: Ctx, deliverableId: string, status: 'done' | 'cancelled'): Promise<void> {
   const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled')`, [ctx.agency.id, taskKey(deliverableId)]);
-  for (const task of open) await updateRecord(ctx, 'task', task.id, { status }, { system: true });
+  // A task cannot be cancelled without a reason (the task rules), so the reason names why the deliverable no longer needs it.
+  for (const task of open) await updateRecord(ctx, 'task', task.id, status === 'cancelled' ? { status, cancel_reason: 'The grant deliverable was waived, or the grant was declined or withdrawn.' } : { status }, { system: true });
 }
 
 async function deliverablesOf(ctx: Ctx, grantId: string): Promise<RecordRow[]> {

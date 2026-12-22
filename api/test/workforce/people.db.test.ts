@@ -192,6 +192,34 @@ describe.skipIf(!url)('workforce: people', () => {
     expect(await people.runWorkforceReminders()).toBeGreaterThanOrEqual(0);
   });
 
+  it('adds the starter checklist templates when checklists are first opened, and clears a confirmation when its figure changes', async () => {
+    const n = (await db.query<{ n: number }>(`select count(*)::int as n from o_staff_checklist_template where agency_id = $1 and deleted_at is null`, [admin.agency.id]))[0]!.n;
+    expect(n).toBeGreaterThan(0);
+    await people.checklistRuns(admin);
+    const again = (await db.query<{ n: number }>(`select count(*)::int as n from o_staff_checklist_template where agency_id = $1 and deleted_at is null`, [admin.agency.id]))[0]!.n;
+    expect(again).toBe(n);
+    await people.changeSettings(admin, { minSupervisionHoursPerWeek: 1 });
+    await people.changeSettings(admin, { confirm: { key: 'supervisionHours', source: 'ZZTEST board letter, page 2' } });
+    expect((await settingsOf.loadWorkforceSettings(admin.agency.id)).confirmations.supervisionHours).toMatchObject({ source: 'ZZTEST board letter, page 2', byName: 'Avery Admin' });
+    await people.changeSettings(admin, { maxWorkHoursPerWeek: 40 });
+    expect((await settingsOf.loadWorkforceSettings(admin.agency.id)).confirmations.supervisionHours).toBeUndefined();
+    expect((await error(() => people.changeSettings(admin, { confirm: { key: 'nonsense', source: 'ZZTEST source' } }))).statusCode).toBe(403);
+    expect((await error(() => people.changeSettings(tia, { timeOffNeedsApproval: false }))).statusCode).toBe(403);
+  });
+
+  it('lists records with no member link for a person whose role sees only their own or their team\'s records', async () => {
+    // Trainees have "own" record access. These record types have no member on them, which once made every list fail.
+    const own: Ctx = { ...tia, role: { ...tia.role, record_access: 'own' } };
+    for (const object of ['supervision_hours', 'time_off_request', 'training_course', 'staff_credential']) {
+      if (!own.can(`${object}.view`)) continue;
+      expect(Array.isArray((await engine.listRecords(own, object, {})).records)).toBe(true);
+    }
+    const team: Ctx = { ...cara, role: { ...cara.role, record_access: 'team' } };
+    expect(Array.isArray((await engine.listRecords(team, 'supervision_hours', {})).records)).toBe(true);
+    expect(Array.isArray((await engine.listRecords(own, 'task', {})).records)).toBe(true);
+    expect(Array.isArray((await engine.listRecords(own, 'member', {})).records)).toBe(true);
+  });
+
   it('shows a person their work, and refuses someone who neither supervises nor manages them', async () => {
     const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Workload', date_of_birth: '1980-01-01', care_manager_id: cara.user.id });
     await engine.createRecord(admin, 'task', { subject: 'ZZTEST call the member', assignee_id: cara.user.id, member_id: member.id, due_date: plus(1) });

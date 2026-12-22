@@ -47,15 +47,24 @@ const AREAS: AreaDef[] = [
   ] },
   { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, pages: [
     { label: 'Billing home', path: '/billing' }, { label: 'Charges', path: '/billing/charges' }, { label: 'Claims', path: '/billing/claims' }, { label: 'Batches', path: '/billing/batches' },
-    { label: 'Remittances', path: '/billing/remittances' }, { label: 'Denials and follow-up', path: '/billing/follow-up' }, { label: 'Member accounts', path: '/billing/member-accounts', permission: 'feature.member_billing' }, { label: 'Eligibility', path: '/eligibility' }, { label: 'Overpayments', object: 'overpayment_case' }, { label: 'Payers', object: 'payer' }, { label: 'Service codes', object: 'service_code' }, { label: 'Grants', object: 'grant' },
+    { label: 'Remittances', path: '/billing/remittances' }, { label: 'Denials and follow-up', path: '/billing/follow-up' }, { label: 'Member accounts', path: '/billing/member-accounts', permission: 'feature.member_billing' }, { label: 'Eligibility', path: '/eligibility' }, { label: 'Overpayments', object: 'overpayment_case' }, { label: 'Payers', object: 'payer' }, { label: 'Service codes', object: 'service_code' }, { label: 'Funding', path: '/funding', permission: 'grant.view', keywords: 'grants awards deliverables budgets duplicate funding' },
     { label: 'Billing reports', path: '/billing/reports' },
   ] },
   { key: 'documents', label: 'Documents', icon: <Icons.FolderOpenOutlined />, pages: [{ label: 'Documents', object: 'document' }, { label: 'Signature requests', object: 'signature_request' }, { label: 'Sent documents', object: 'document_send' }] },
   { key: 'reports', label: 'Reports', icon: <Icons.BarChartOutlined />, pages: [
     { label: 'Reports and dashboards', path: '/reports', also: ['/dashboards'] }, { label: 'Scheduled reports', path: '/reports/schedules' }, { label: 'ECM provider summary', path: '/reports/ecm-summary' },
   ] },
+  { key: 'staff', label: 'Staff', icon: <Icons.IdcardOutlined />, pages: [
+    { label: 'Overview', path: '/workforce', keywords: 'workforce people HR staff' }, { label: 'Directory', path: '/workforce/staff', keywords: 'employees people org chart staff profiles' },
+    { label: 'Credentials', path: '/workforce/credentials', keywords: 'licenses certifications expiration exclusion OIG LEIE SAM payer enrollment CAQH credentialing' },
+    { label: 'Training', path: '/workforce/training', keywords: 'courses requirements transcript completions compliance Relias' },
+    { label: 'Supervision', path: '/workforce/supervision', keywords: 'hours log BBS licensure supervisor of record supervisees trainee approve' },
+    { label: 'Time off', path: '/workforce/time-off', keywords: 'vacation sick leave PTO requests calendar out of office' },
+    { label: 'Onboarding', path: '/workforce/onboarding', permission: 'workforce.manage', keywords: 'offboarding checklist new hire departure templates' },
+    { label: 'Productivity', path: '/workforce/productivity', keywords: 'targets notes signed outreach appointments caseload manager' },
+  ] },
   { key: 'partners', label: 'Partners', icon: <Icons.ContactsOutlined />, pages: [
-    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Campaigns', object: 'campaign' }, { label: 'Marketing posts', object: 'marketing_post' },
+    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Campaigns', object: 'campaign' }, { label: 'Marketing', path: '/marketing', permission: 'marketing_post.view' },
   ] },
 ];
 
@@ -83,6 +92,9 @@ const ADMIN: AdminGroupDef[] = [
   ] },
   { key: 'data', label: 'Data', icon: <Icons.DatabaseOutlined />, description: 'Object manager, picklists, health plan file setup', pages: [
     { label: 'Object manager', path: '/setup/objects', keywords: 'record types objects custom fields page layouts' }, { label: 'Picklists', path: '/setup/lists', keywords: 'dropdown lists values options' }, { label: 'Health plan file setup', path: '/exchange?tab=setup', object: 'exchange_profile', keywords: 'MIF 834 member file return file RTF exchange layouts CenCal' },
+  ] },
+  { key: 'staff', label: 'Staff', icon: <Icons.IdcardOutlined />, description: 'Credential rules, training, supervision and time off settings', pages: [
+    { label: 'Staff settings', path: '/workforce/settings', keywords: 'credential rules reminders exclusion checks training gate supervision hours time off approval confirm' },
   ] },
   { key: 'security', label: 'Security and compliance', icon: <Icons.SafetyOutlined />, description: 'Security, audit log, disclosure log', pages: [
     { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Audit log', path: '/setup/audit', keywords: 'audit trail logs history HIPAA access log' }, { label: 'Disclosure log', object: 'disclosure', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures' },
