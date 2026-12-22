@@ -4,6 +4,7 @@
 // One server process keeps the rooms in memory. Facts that must last (who joined and left, admits, removals, the
 // switch to audio only) are written to the visit log as they happen.
 import type { WebSocket } from 'ws';
+import { query } from '../../db/client.js';
 import { audit } from '../../platform/audit.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { loadEventRow } from '../scheduling/events.js';
@@ -23,10 +24,12 @@ interface Board { open: boolean; everyone: boolean; strokes: Stroke[] }
 interface Breakout { active: boolean; rooms: Array<{ id: string; name: string }>; place: Map<string, string> }
 /** Sound recording for the visit note. It starts only when every person in the visit has agreed, and stops when anyone new comes in. */
 interface Recording { state: 'off' | 'asking' | 'on'; by: string | null; bySeat: string | null; answers: Map<string, { name: string; role: string; agreed: boolean; at: string }> }
-interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board; breakout: Breakout; recording: Recording; captions: NodeJS.Timeout | null }
+interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board; breakout: Breakout; recording: Recording; captions: NodeJS.Timeout | null; live: LiveCaptions | null }
+/** Captions made from what people say: each person's device sends its own speech, so every line has a name. */
+interface LiveCaptions { language: string; inFlight: Map<string, number> }
 const noRecording = (): Recording => ({ state: 'off', by: null, bySeat: null, answers: new Map() });
 const recordingOut = (room: Room, extra: Record<string, unknown> = {}) => ({ t: 'recording', state: room.recording.state, by: room.recording.by, hostSeat: room.recording.bySeat, waitingFor: room.recording.state === 'asking' ? admitted(room).filter((c) => !room.recording.answers.has(c.seat.id)).map((c) => c.seat.name) : [], consents: [...room.recording.answers.values()], ...extra });
-const stopCaptions = (room: Room) => { if (room.captions) { clearInterval(room.captions); room.captions = null; broadcast(room, { t: 'captions', on: false }); } };
+const stopCaptions = (room: Room) => { if (room.captions || room.live) { if (room.captions) clearInterval(room.captions); room.captions = null; room.live = null; broadcast(room, { t: 'captions', on: false }); } };
 const MAIN = 'main';
 const groupOf = (room: Room, seatId: string) => (room.breakout.active ? room.breakout.place.get(seatId) ?? MAIN : MAIN);
 const together = (room: Room, a: string, b: string) => groupOf(room, a) === groupOf(room, b);
@@ -90,6 +93,7 @@ function welcome(room: Room, conn: Conn, visit: VisitRow, waitingMessage: string
     waiting: inRoom && isHost(conn.seat) ? waitingList(room) : undefined, waitingMessage: inRoom ? undefined : waitingMessage,
     topology: mediaProvider().topology, maxParticipants: mediaProvider().maxParticipants,
     board: inRoom ? room.board : undefined, recording: inRoom ? recordingOut(room) : undefined,
+    captions: inRoom && (room.live || room.captions) ? { on: true, test: !room.live, live: Boolean(room.live) } : undefined,
   });
 }
 
@@ -97,7 +101,9 @@ function welcome(room: Room, conn: Conn, visit: VisitRow, waitingMessage: string
 export function attach(socket: WebSocket, ticket: string): void {
   let conn: Conn | null = null; let room: Room | null = null;
   const queued: string[] = [];
-  socket.on('message', (raw) => {
+  socket.on('message', (raw, isBinary) => {
+    // A binary message is one stretch of a person's speech, for live captions.
+    if (isBinary) { if (conn && room) void speech(room, conn, Buffer.isBuffer(raw) ? raw : Buffer.concat(raw as Buffer[])).catch(() => undefined); return; }
     const body = raw.toString();
     if (body.length > 64_000) return;
     if (!conn) { if (queued.length < 50) queued.push(body); return; }
@@ -113,7 +119,7 @@ export function attach(socket: WebSocket, ticket: string): void {
     if (visit.status === 'ended') { socket.send(JSON.stringify({ t: 'ended' })); socket.close(); return; }
     const agency = await agencyOf(visit.agency_id);
     const settings = visitSettings(agency ?? { settings: {} });
-    room = rooms.get(visit.id) ?? { visitId: visit.id, agencyId: visit.agency_id, conns: new Map(), spotlight: null, hands: 0, board: { open: false, everyone: false, strokes: [] }, breakout: { active: false, rooms: [], place: new Map() }, recording: noRecording(), captions: null };
+    room = rooms.get(visit.id) ?? { visitId: visit.id, agencyId: visit.agency_id, conns: new Map(), spotlight: null, hands: 0, board: { open: false, everyone: false, strokes: [] }, breakout: { active: false, rooms: [], place: new Map() }, recording: noRecording(), captions: null, live: null };
     rooms.set(visit.id, room);
     const earlier = room.conns.get(seat.id);
     if (earlier) { earlier.socket.removeAllListeners('close'); try { earlier.socket.close(); } catch { /* already closed */ } }
@@ -162,6 +168,39 @@ async function depart(room: Room, conn: Conn, chose: boolean): Promise<void> {
   // The person recording left, or the last person did: recording and captions end with them.
   if (room.recording.state !== 'off' && (room.recording.bySeat === conn.seat.id || !admitted(room).length)) { room.recording = noRecording(); broadcast(room, recordingOut(room, { reason: 'left', who: conn.seat.name })); if (visit) await writeLog(visit, { kind: 'recording_stopped', seat: conn.seat, detail: { reason: 'the person recording left' } }); }
   if (!room.conns.size) { stopCaptions(room); rooms.delete(room.visitId); }
+}
+
+// Text a speech model tends to write for silence or noise. A short stretch that is only this is dropped.
+const NOISE = /^(thank you\.?|thanks for watching[.!]?|you|bye\.?|\.+|gracias\.?|subtítulos .*|\[.*\]|\(.*\))$/i;
+const PCM_BYTES_PER_SECOND = 32_000;
+
+/** One stretch of one person's speech (16 kHz mono 16-bit PCM) becomes a caption line for the people who can hear them. */
+async function speech(room: Room, conn: Conn, pcm: Buffer): Promise<void> {
+  const live = room.live;
+  if (!live || conn.seat.state !== 'admitted') return;
+  if (pcm.length < PCM_BYTES_PER_SECOND * 0.3 || pcm.length > PCM_BYTES_PER_SECOND * 13) return;
+  // At most two stretches from one person at a time: a slow answer must not pile up behind someone who keeps talking.
+  const running = live.inFlight.get(conn.seat.id) ?? 0;
+  if (running >= 2) return;
+  live.inFlight.set(conn.seat.id, running + 1);
+  const at = new Date();
+  try {
+    const { transcribeLive } = await import('./speech.js');
+    const heard = await transcribeLive(pcm, live.language);
+    if (!heard || room.live !== live) return;
+    if (NOISE.test(heard.text) && pcm.length < PCM_BYTES_PER_SECOND * 2.5) return;
+    broadcastNear(room, conn, { t: 'caption', seat: conn.seat.id, name: conn.seat.name, text: heard.text, at: at.toISOString() });
+    // Lines are kept for the note only while the visit is being recorded, which everyone agreed to.
+    if (room.recording.state === 'on') {
+      await query(`insert into visit_caption (visit_id, agency_id, at, seat_id, speaker, role, language, text) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [room.visitId, room.agencyId, at, conn.seat.id, conn.seat.name, conn.seat.guest_role ?? conn.seat.role, heard.language, heard.text.slice(0, 2000)]);
+    }
+  } catch {
+    // Busy or unreachable: this line is skipped. Captions are an aid; the visit goes on without them.
+  } finally {
+    const left = (live.inFlight.get(conn.seat.id) ?? 1) - 1;
+    if (left > 0) live.inFlight.set(conn.seat.id, left); else live.inFlight.delete(conn.seat.id);
+  }
 }
 
 async function handle(room: Room, conn: Conn, body: string): Promise<void> {
@@ -320,6 +359,13 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       const source = captionSource(agency, settings);
       if (!source) { send(conn, { t: 'error', message: 'Captions need a speech-to-text service. None is connected.' }); return; }
       stopCaptions(room);
+      if (!source.test) {
+        // Real captions: every device in the visit starts sending its own speech.
+        room.live = { language: settings.speechLanguage, inFlight: new Map() };
+        broadcast(room, { t: 'captions', on: true, test: false, live: true });
+        await writeLog(v, { kind: 'captions_on', seat: conn.seat });
+        return;
+      }
       let n = 0;
       broadcast(room, { t: 'captions', on: true, test: source.test });
       room.captions = setInterval(() => { n += 1; broadcast(room, { t: 'caption', name: source.label, text: source.line(n), at: new Date().toISOString() }); }, 4000);

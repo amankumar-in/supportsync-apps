@@ -15,7 +15,7 @@ import type { TwoLang } from './api';
 interface Settings {
   opensMinutesBefore: number; closesHoursAfter: number; joinButtonMinutes: number; lateAfterMinutes: number; rejoinMinutes: number; endWarningMinutes: number;
   waitingMessage: TwoLang; closingMessage: TwoLang; identifiers: string[]; identifiersRequired: number; quickReplies: string[];
-  features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean; whiteboard?: boolean; breakouts?: boolean; recording?: boolean; captions?: boolean }; speechToText?: 'none' | 'simulator'; consentText: TwoLang; consentApprovedBy: string | null; consentApprovedOn: string | null;
+  features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean; whiteboard?: boolean; breakouts?: boolean; recording?: boolean; captions?: boolean }; speechLanguage?: 'auto' | 'en' | 'es'; speechToText?: 'none' | 'simulator' | 'self_hosted'; consentText: TwoLang; consentApprovedBy: string | null; consentApprovedOn: string | null;
 }
 interface Answer { settings: Settings; defaults: Settings; notes: Record<string, string>; canEdit: boolean; media: { label: string; maxParticipants: number; carriesMedia: boolean; addressDiscovery: boolean; relay: boolean; agreementOnRecord: boolean } }
 
@@ -57,8 +57,16 @@ function Rules() {
         <SwitchRow label="Breakout rooms" checked={s.features.breakouts !== false} onChange={(on) => void save({ features: { ...s.features, breakouts: on } })} />
         <SwitchRow label="Whiteboard" help="Drawings are not saved." checked={s.features.whiteboard !== false} onChange={(on) => void save({ features: { ...s.features, whiteboard: on } })} />
         <SwitchRow label="Recording" help="Audio only. Starts when everyone in the visit agrees." checked={s.features.recording === true} onChange={(on) => void save({ features: { ...s.features, recording: on } })} />
-        <SwitchRow label="Captions" help="Requires a speech-to-text service." checked={s.features.captions === true} onChange={(on) => void save({ features: { ...s.features, captions: on } })} />
-        <SwitchRow label="Speech-to-text simulator" help="Test agencies only. No real service is connected." checked={s.speechToText === 'simulator'} onChange={(on) => void save({ speechToText: on ? 'simulator' : 'none' })} />
+        <SwitchRow label="Captions" help="Requires speech to text." checked={s.features.captions === true} onChange={(on) => void save({ features: { ...s.features, captions: on } })} />
+        <Row label="Speech to text" help="Self-hosted Whisper runs on the agency's own server. No outside service receives audio." htmlFor="vs-stt">
+          <Select id="vs-stt" className="cals-select" value={s.speechToText ?? 'none'} onChange={(v) => void save({ speechToText: v })} options={[{ value: 'none', label: 'None' }, { value: 'self_hosted', label: 'Self-hosted Whisper' }, { value: 'simulator', label: 'Simulator (test agencies)' }]} />
+        </Row>
+        {s.speechToText === 'self_hosted' && <SpeechHealth />}
+        {s.speechToText === 'self_hosted' && (
+          <Row label="Spoken language" htmlFor="vs-lang">
+            <Select id="vs-lang" className="cals-select" value={s.speechLanguage ?? 'auto'} onChange={(v) => void save({ speechLanguage: v })} options={[{ value: 'auto', label: 'Detect automatically' }, { value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }]} />
+          </Row>
+        )}
       </Section>
       <Section title="Member wording" extra={languagePick}>
         <Row label="Waiting room message" htmlFor="vs-wait" top stack><SaveOnBlurInput id="vs-wait" key={`w-${lang}`} area rows={2} maxLength={500} value={s.waitingMessage[lang]} onSave={(text) => void save({ waitingMessage: { ...s.waitingMessage, [lang]: text } })} /></Row>
@@ -81,5 +89,22 @@ function Rules() {
         <Typography.Paragraph type="secondary">{data.media.relay ? 'Relay: on' : 'No relay is set up. Visits can’t connect on networks that block direct video.'}{data.media.carriesMedia && !data.media.agreementOnRecord ? ' No agreement for the relay is on record, so visits with real members are held.' : ''}</Typography.Paragraph>
       </Section>
     </>
+  );
+}
+
+interface Health { configured: boolean; ok: boolean; error: string | null; detail: { live_model?: string; final_model?: string; device?: string; gpu?: { name: string; used_mb: number; total_mb: number } | null; waiting?: { live: number; final: number } } | null }
+
+/** Whether the agency's own speech service answers, and what it runs on. */
+function SpeechHealth() {
+  const q = useQuery({ queryKey: ['visit-speech-health'], queryFn: () => api<Health>('/api/visits/speech-health'), refetchInterval: 30_000 });
+  const h = q.data;
+  if (!h) return null;
+  const d = h.detail;
+  return (
+    <Row label="Service status">
+      {!h.configured ? <Tag color="orange" variant="filled">Not set up on this server</Tag>
+        : !h.ok ? <><Tag color="red" variant="filled">Not reachable</Tag><Typography.Text type="secondary">{h.error}</Typography.Text></>
+          : <><Tag color="green" variant="filled">Connected</Tag><Typography.Text type="secondary">{[d?.gpu ? `${d.gpu.name} · ${d.gpu.used_mb} of ${d.gpu.total_mb} MB` : d?.device, `Captions: ${d?.live_model}`, `Transcripts: ${d?.final_model}`, d?.waiting && d.waiting.live + d.waiting.final > 0 ? `${d.waiting.live + d.waiting.final} waiting` : null].filter(Boolean).join(' · ')}</Typography.Text></>}
+    </Row>
   );
 }

@@ -16,7 +16,7 @@ import { UserInput } from '../../platform/FieldInput';
 import '../../styles/visits.css';
 import { correctLog, getVisit, inviteStaff, logFallback, makeGuestLink, noteStatusLabel, OUTCOMES, saveChecks, saveStaffNotes, sendInvite, setLock, setModality, setOutcome, setPasscode, startVisitNote, takeSeat, type LogEntry, type Seat, type VisitView } from './api';
 import { useLocalMedia, type LocalMedia } from './devices';
-import { Recordings, useRecorder } from './Recording';
+import { LiveTranscript, Recordings, useRecorder } from './Recording';
 import { Precall } from './parts';
 import { RoomView, type SideTab } from './RoomView';
 import { visitStrings } from './strings';
@@ -30,7 +30,7 @@ const LOG_WORDS: Record<string, string> = {
   disconnected: 'lost the connection', removed: 'was removed from the visit', removed_from_waiting_room: 'was removed from the waiting room', message_to_waiting_room: 'sent a message to the waiting room',
   audio_only: 'switched to sound only', video_restored: 'turned the picture back on', breakout_started: 'opened breakout rooms', breakout_ended: 'ended breakout rooms', whiteboard_opened: 'opened the whiteboard', whiteboard_closed: 'closed the whiteboard', screen_share_started: 'started sharing a screen', screen_share_stopped: 'stopped sharing', renamed: 'was renamed', made_cohost: 'was made co-host',
   locked: 'locked the visit', unlocked: 'unlocked the visit', passcode_set: 'set a passcode', passcode_removed: 'removed the passcode', guest_invited: 'created a guest link', invite_sent: 'sent the link', invite_refused: 'could not send the link',
-  staff_invited: 'invited a provider', note_started: 'started the visit note', recording_asked: 'asked to record the visit', recording_agreed: 'agreed to the recording', recording_declined: 'declined the recording', recording_started: 'started recording', recording_stopped: 'stopped recording', recording_saved: 'saved the recording', recording_deleted: 'deleted the recording', transcript_made: 'created the transcript',
+  staff_invited: 'invited a provider', note_started: 'started the visit note', captions_on: 'turned on captions', recording_asked: 'asked to record the visit', recording_agreed: 'agreed to the recording', recording_declined: 'declined the recording', recording_started: 'started recording', recording_stopped: 'stopped recording', recording_saved: 'saved the recording', recording_deleted: 'deleted the recording', transcript_made: 'created the transcript',
   identity_confirmed: 'confirmed identity', location_confirmed: 'confirmed location', callback_confirmed: 'confirmed the callback number', consent_noted: 'noted consent',
   modality_changed: 'changed the visit type', fallback: 'logged a fallback call', outcome_set: 'set the outcome', outcome_changed: 'changed the outcome', ended_for_everyone: 'ended the visit for everyone', correction: 'added a correction',
 };
@@ -134,6 +134,7 @@ export function StaffVisitPage() {
               <NoteButton {...tools} primary={Boolean(v.outcome)} />
             </Space>
             <Recordings visitId={v.id} canHost={v.can.host} onNote={() => refresh()} />
+            <LiveTranscript visitId={v.id} canHost={v.can.host} onNote={() => refresh()} />
             <VisitLog {...tools} />
           </section>
           <aside className="vv-ready-side"><ChecksPanel {...tools} readOnly /></aside>
@@ -172,7 +173,7 @@ function LiveVisit({ seat, media, v, set, refresh, run, busy, now, onDone }: Too
     { key: 'notes', label: 'Notes', icon: <FileTextOutlined />, inBar: true, content: <NotesPanel {...tools} beside /> },
     { key: 'member', label: 'Member and safety', icon: <UserOutlined />, inBar: true, content: <MemberPanel {...tools} /> },
     { key: 'invite', label: 'Link, guests and lock', icon: <UserAddOutlined />, content: <LinkCard {...tools} bare onLocked={(on) => room.actions.tellLocked(on)} /> },
-    ...(v.settings.features.recording ? [{ key: 'recordings', label: 'Recordings', icon: <AudioOutlined />, content: <div className="vv-stack">{recorder.problem && <Alert type="error" showIcon title={recorder.problem} />}{recorder.saving && <Typography.Text type="secondary">Saving…</Typography.Text>}<Recordings visitId={v.id} canHost={v.can.host} /></div> }] : []),
+    ...(v.settings.features.recording ? [{ key: 'recordings', label: 'Recordings and transcript', icon: <AudioOutlined />, content: <div className="vv-stack">{recorder.problem && <Alert type="error" showIcon title={recorder.problem} />}{recorder.saving && <Typography.Text type="secondary">Saving…</Typography.Text>}<Recordings visitId={v.id} canHost={v.can.host} /><LiveTranscript visitId={v.id} canHost={v.can.host} live /></div> }] : []),
     { key: 'log', label: 'Visit log', icon: <HistoryOutlined />, content: <VisitLog {...tools} /> },
   ];
   const unreachable = (p: RoomPeer) => (

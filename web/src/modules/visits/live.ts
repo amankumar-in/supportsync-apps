@@ -51,6 +51,11 @@ export class Live {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
   }
 
+  /** One stretch of this person's speech, for live captions. */
+  sendSound(pcm: ArrayBuffer): void {
+    if (this.socket?.readyState === WebSocket.OPEN && this.socket.bufferedAmount < 1_000_000) this.socket.send(pcm);
+  }
+
   /** Leaves on purpose. A closed tab or lost network is not this: the seat can come back for a while. */
   leave(): void {
     this.stopped = true;

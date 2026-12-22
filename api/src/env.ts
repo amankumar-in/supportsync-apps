@@ -22,6 +22,9 @@ const schema = z.object({
   /** How eligibility checks (X12 270/271) leave the system: simulator, or a real connection configured per payer. */
   ELIGIBILITY_TRANSPORT: z.enum(['simulator', 'stedi', 'caqh_core']).default('simulator'),
   STEDI_API_KEY: z.string().optional(),
+  // Speech to text on the agency's own hardware (speech/server.py). Both are needed; without them it is not offered.
+  SPEECH_URL: z.string().url().optional(),
+  SPEECH_TOKEN: z.string().min(16).optional(),
   DISABLE_JOBS: z.stringbool().optional(),
 });
 

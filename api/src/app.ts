@@ -41,7 +41,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
   // The live room of a video visit. Messages are small: they only help two devices find each other.
-  await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
+  await app.register(websocket, { options: { maxPayload: 512 * 1024 } });
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {

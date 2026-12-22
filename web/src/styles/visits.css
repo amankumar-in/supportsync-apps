@@ -189,3 +189,8 @@
 .vv-rec-audio { width: 100%; }
 .vv-transcript { padding: 8px 12px; border-left: 3px solid var(--ant-color-border); background: var(--ant-color-fill-quaternary); }
 .vv-transcript p { margin: 0 0 4px; }
+.vv-caption-line + .vv-caption-line { margin-top: 2px; }
+.vv-caption-name { margin-right: 8px; font-weight: 600; opacity: 0.85; }
+.vv-captions:empty { display: none; }
+.vv-live-lines { max-height: 260px; overflow: auto; margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.vv-live-lines time { margin-right: 8px; opacity: 0.65; font-variant-numeric: tabular-nums; }

@@ -1,9 +1,11 @@
 // Speech to text for video visits: a transcript of a recording, and live captions. Both exist to help write the visit
-// note. No speech-to-text service is connected: sending a member's voice to one needs a signed agreement with that
-// service. Until then the only source is a simulator, which produces clearly marked test text that does NOT come from
-// what was said, and which works only for an agency that holds no real members.
+// note. Two sources: Whisper on the agency's own hardware (speech/server.py), where no outside service hears anything;
+// and a simulator, which produces clearly marked test text that does NOT come from what was said and works only for
+// an agency that holds no real members. An outside service would need a signed agreement and is not offered.
 import type { AgencyRow } from '../../lib/context.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { randomUUID } from 'node:crypto';
+import { env } from '../../env.js';
 import type { VisitSettings } from './settings.js';
 
 export interface Segment { at: number; speaker: string; text: string }
@@ -21,13 +23,110 @@ export const simulator: SpeechAdapter = {
   ],
 };
 
-let real: SpeechAdapter | null = null;
-/** Where a real service is plugged in once the agency has an agreement with one. */
-export const setSpeechAdapter = (adapter: SpeechAdapter | null) => { real = adapter; };
+// ---- Whisper on the agency's own hardware (speech/server.py). No outside service hears anything. ----
+
+interface WhisperAnswer { text: string; segments: Array<{ start: number; end: number; text: string }>; language: string | null; seconds: number; model: string | null; device: string | null; compute: string | null; waited_ms: number; took_ms: number }
+/** Set up when the server has the shared secret. The service is then reached directly (SPEECH_URL) or collects its work itself. */
+export const selfHostedConfigured = (): boolean => Boolean(env.SPEECH_TOKEN);
+
+// ---- Work the service collects ----
+// The machine with the GPU may not be reachable from this server (a different network, or a virtual machine cut off
+// from its host). Then the service connects out to this server instead: it asks for the next piece of sound, turns it
+// into words, and posts them back. Live captions are handed out before post-call transcripts.
+interface Job { id: string; kind: 'live' | 'final'; audio: Buffer; mime: string; language: string; taken: boolean; timer: NodeJS.Timeout; resolve: (answer: WhisperAnswer) => void; reject: (error: Error) => void }
+const jobs = new Map<string, Job>();
+const idle: Array<{ kinds: Set<string>; give: (job: Job | null) => void; timer: NodeJS.Timeout }> = [];
+let worker: { seen: number; status: Record<string, unknown> } | null = null;
+const WORKER_FRESH_MS = 90_000;
+export const workerConnected = (): boolean => Boolean(worker && Date.now() - worker.seen < WORKER_FRESH_MS);
+
+function enqueue(kind: 'live' | 'final', audio: Buffer, mime: string, language: string, timeoutMs: number): Promise<WhisperAnswer> {
+  return new Promise<WhisperAnswer>((resolve, reject) => {
+    const id = randomUUID();
+    const timer = setTimeout(() => { jobs.delete(id); reject(kind === 'live' ? new SpeechBusy() : new Error('The speech service did not finish in time.')); }, timeoutMs);
+    timer.unref();
+    const job: Job = { id, kind, audio, mime, language, taken: false, timer, resolve, reject };
+    jobs.set(id, job);
+    const at = idle.findIndex((w) => w.kinds.has(kind));
+    if (at >= 0) { const [w] = idle.splice(at, 1); clearTimeout(w!.timer); job.taken = true; w!.give(job); }
+  });
+}
+
+/** The service asks for work. Answers at once when something is waiting, otherwise after up to `waitMs` with nothing. */
+export function nextJob(kinds: string[], status: Record<string, unknown>, waitMs: number): Promise<{ id: string; kind: string; language: string; mime: string; audio: Buffer } | null> {
+  worker = { seen: Date.now(), status };
+  const want = new Set(kinds.length ? kinds : ['live', 'final']);
+  const out = (job: Job | null) => (job ? { id: job.id, kind: job.kind, language: job.language, mime: job.mime, audio: job.audio } : null);
+  const waiting = [...jobs.values()].filter((j) => !j.taken && want.has(j.kind));
+  const first = waiting.find((j) => j.kind === 'live') ?? waiting[0];
+  if (first) { first.taken = true; return Promise.resolve(out(first)); }
+  return new Promise((resolve) => {
+    const entry = { kinds: want, give: (job: Job | null) => resolve(out(job)), timer: setTimeout(() => { const i = idle.indexOf(entry); if (i >= 0) idle.splice(i, 1); worker = { seen: Date.now(), status }; resolve(null); }, waitMs) };
+    idle.push(entry);
+  });
+}
+
+/** The service posts the words for a piece of work (or says why it could not). */
+export function finishJob(id: string, result: { error?: string } & Partial<WhisperAnswer>): boolean {
+  const job = jobs.get(id);
+  if (worker) worker.seen = Date.now();
+  if (!job) return false;
+  jobs.delete(id); clearTimeout(job.timer);
+  if (result.error) job.reject(result.error === 'busy' ? new SpeechBusy() : new Error(String(result.error).slice(0, 300)));
+  else job.resolve({ text: String(result.text ?? ''), segments: Array.isArray(result.segments) ? result.segments : [], language: result.language ?? null, seconds: Number(result.seconds ?? 0), model: result.model ?? null, device: result.device ?? null, compute: result.compute ?? null, waited_ms: Number(result.waited_ms ?? 0), took_ms: Number(result.took_ms ?? 0) });
+  return true;
+}
+
+async function whisper(kind: 'live' | 'final', audio: Buffer, mime: string, options: { language?: string; maxWaitSeconds: number; timeoutMs: number }): Promise<WhisperAnswer> {
+  if (!selfHostedConfigured()) throw new Error('The speech service is not set up on this server.');
+  if (!env.SPEECH_URL) {
+    if (!workerConnected()) throw new Error('The speech service is not connected.');
+    return enqueue(kind, audio, mime || 'application/octet-stream', options.language ?? 'auto', kind === 'live' ? 20_000 : options.timeoutMs);
+  }
+  const address = new URL('/v1/transcribe', env.SPEECH_URL);
+  address.searchParams.set('kind', kind);
+  address.searchParams.set('language', options.language ?? 'auto');
+  address.searchParams.set('max_wait', String(options.maxWaitSeconds));
+  const response = await fetch(address, { method: 'POST', headers: { authorization: `Bearer ${env.SPEECH_TOKEN}`, 'content-type': mime || 'application/octet-stream' }, body: new Uint8Array(audio), signal: AbortSignal.timeout(options.timeoutMs) });
+  if (response.status === 429) throw new SpeechBusy();
+  if (!response.ok) throw new Error(`The speech service answered ${response.status}.`);
+  return (await response.json()) as WhisperAnswer;
+}
+/** The service is working on something else and this request waited too long. */
+export class SpeechBusy extends Error { constructor() { super('The speech service is busy.'); } }
+
+export const selfHosted: SpeechAdapter = {
+  key: 'self_hosted', label: 'Self-hosted Whisper', test: false,
+  // A recording has every voice in one sound, so the lines carry no speaker name.
+  transcribe: async (audio, mime) => (await whisper('final', audio, mime, { maxWaitSeconds: 3600, timeoutMs: 4 * 3600_000 })).segments.map((s) => ({ at: Math.round(s.start), speaker: '', text: s.text })),
+};
+
+/** One person's stretch of speech (16 kHz mono 16-bit PCM) into words, for live captions. Null when nothing was said. */
+export async function transcribeLive(pcm: Buffer, language: string): Promise<{ text: string; language: string | null; tookMs: number } | null> {
+  const answer = await whisper('live', pcm, 'audio/l16;rate=16000', { language, maxWaitSeconds: 8, timeoutMs: 30_000 });
+  const text = answer.text.trim();
+  return text ? { text, language: answer.language, tookMs: answer.took_ms } : null;
+}
+
+/** What the service says about itself, for the settings screen. Never throws. */
+export async function speechHealth(): Promise<{ configured: boolean; ok: boolean; detail: Record<string, unknown> | null; error: string | null }> {
+  if (!selfHostedConfigured()) return { configured: false, ok: false, detail: null, error: null };
+  if (!env.SPEECH_URL) {
+    return workerConnected() ? { configured: true, ok: true, detail: { ...worker!.status, waiting_here: [...jobs.values()].filter((j) => !j.taken).length }, error: null }
+      : { configured: true, ok: false, detail: null, error: worker ? 'The speech service has not asked for work in the last minute.' : 'The speech service has not connected.' };
+  }
+  try {
+    const response = await fetch(new URL('/health', env.SPEECH_URL), { headers: { authorization: `Bearer ${env.SPEECH_TOKEN}` }, signal: AbortSignal.timeout(8000) });
+    if (!response.ok) return { configured: true, ok: false, detail: null, error: `The speech service answered ${response.status}.` };
+    return { configured: true, ok: true, detail: (await response.json()) as Record<string, unknown>, error: null };
+  } catch (error) {
+    return { configured: true, ok: false, detail: null, error: error instanceof Error ? error.message : 'The speech service could not be reached.' };
+  }
+}
 
 /** The adapter this agency may use right now, or null. The simulator is refused for an agency with real members. */
 export function speechAdapter(agency: AgencyRow, settings: VisitSettings): SpeechAdapter | null {
-  if (real) return real;
+  if (settings.speechToText === 'self_hosted') return selfHostedConfigured() ? selfHosted : null;
   return settings.speechToText === 'simulator' && isFictionalOnly(agency) ? simulator : null;
 }
 export const speechStatus = (agency: AgencyRow, settings: VisitSettings) => { const a = speechAdapter(agency, settings); return a ? { connected: true, test: a.test, label: a.label } : { connected: false, test: false, label: 'Not connected' }; };

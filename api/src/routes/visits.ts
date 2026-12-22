@@ -8,6 +8,8 @@ import { assertCan, requireMember } from '../lib/context.js';
 import { audit } from '../platform/audit.js';
 import { VISIT_DEFAULTS, VISIT_SETTING_NOTES, visitSettings } from '../modules/visits/settings.js';
 import { mediaProvider } from '../modules/visits/media.js';
+import { timingSafeEqual } from 'node:crypto';
+import { env } from '../env.js';
 import { HttpError } from '../lib/errors.js';
 import { attach, startHub } from '../modules/visits/hub.js';
 import * as visits from '../modules/visits/service.js';
@@ -47,6 +49,28 @@ export async function visitRoutes(app: FastifyInstance) {
   const rec = z.object({ id: z.string().uuid(), rid: z.string().uuid() });
   app.get<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/audio', async (request, reply) => { const p = rec.parse(request.params); const r = await care.recordingAudio(await requireMember(request), p.id, p.rid); reply.header('content-type', r.mime).header('cache-control', 'no-store'); return reply.send(r.bytes); });
   app.post<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/transcribe', async (request) => { const p = rec.parse(request.params); return care.transcribe(await requireMember(request), p.id, p.rid); });
+  app.get<{ Params: { id: string } }>('/api/visits/:id/live-transcript', async (request) => care.liveTranscript(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/live-transcript/to-note', async (request) => care.liveTranscriptToNote(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/live-transcript/delete', async (request) => care.deleteLiveTranscript(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().max(300) }).parse(request.body).reason));
+  // The agency's own speech service collects its work here (see modules/visits/speech.ts). It proves itself with the shared secret.
+  const speechWorker = (request: { headers: Record<string, unknown> }) => {
+    const token = env.SPEECH_TOKEN; const given = String(request.headers.authorization ?? '');
+    const a = Buffer.from(given); const b = Buffer.from(`Bearer ${token ?? ''}`);
+    if (!token || a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(401, 'unauthorized', 'Not allowed.');
+  };
+  app.post<{ Querystring: { kinds?: string } }>('/api/speech/worker/next', async (request, reply) => {
+    speechWorker(request);
+    const { nextJob } = await import('../modules/visits/speech.js');
+    const job = await nextJob(String(request.query.kinds ?? '').split(',').filter((k) => k === 'live' || k === 'final'), (request.body ?? {}) as Record<string, unknown>, 25_000);
+    if (!job) return reply.code(204).send();
+    return reply.header('x-job-id', job.id).header('x-job-kind', job.kind).header('x-job-language', job.language).header('x-job-mime', job.mime).type('application/octet-stream').send(job.audio);
+  });
+  app.post<{ Params: { id: string } }>('/api/speech/worker/result/:id', async (request) => {
+    speechWorker(request);
+    const { finishJob } = await import('../modules/visits/speech.js');
+    return { ok: finishJob(String(request.params.id), (request.body ?? {}) as Record<string, unknown>) };
+  });
+  app.get('/api/visits/speech-health', async (request) => { const ctx = await requireMember(request); assertCan(ctx, 'setup.customize'); return (await import('../modules/visits/speech.js')).speechHealth(); });
   app.post<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/to-note', async (request) => { const p = rec.parse(request.params); return care.transcriptToNote(await requireMember(request), p.id, p.rid); });
   app.post<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/delete', async (request) => { const p = rec.parse(request.params); return care.deleteRecording(await requireMember(request), p.id, p.rid, z.object({ reason: z.string().max(300) }).parse(request.body).reason); });
   app.post<{ Params: { id: string } }>('/api/visits/:id/note', async (request) => care.startVisitNote(await requireMember(request), id.parse(request.params).id));
@@ -82,7 +106,7 @@ export async function visitRoutes(app: FastifyInstance) {
       opensMinutesBefore: z.number().int().min(0).max(240), closesHoursAfter: z.number().int().min(0).max(168), joinButtonMinutes: z.number().int().min(0).max(240), lateAfterMinutes: z.number().int().min(1).max(120),
       rejoinMinutes: z.number().int().min(1).max(120), endWarningMinutes: z.number().int().min(0).max(60), waitingMessage: two, closingMessage: two, identifiers: z.array(z.string().min(1).max(200)).max(20),
       identifiersRequired: z.number().int().min(0).max(20), quickReplies: z.array(z.string().min(1).max(200)).max(20),
-      features: z.object({ chat: z.boolean(), screenShare: z.boolean(), guests: z.boolean(), reactions: z.boolean(), whiteboard: z.boolean().optional(), breakouts: z.boolean().optional(), recording: z.boolean().optional(), captions: z.boolean().optional() }), speechToText: z.enum(['none', 'simulator']),
+      features: z.object({ chat: z.boolean(), screenShare: z.boolean(), guests: z.boolean(), reactions: z.boolean(), whiteboard: z.boolean().optional(), breakouts: z.boolean().optional(), recording: z.boolean().optional(), captions: z.boolean().optional() }), speechToText: z.enum(['none', 'simulator', 'self_hosted']).optional(), speechLanguage: z.enum(['auto', 'en', 'es']).optional(),
       consentText: two, consentApprovedBy: z.string().max(200).nullable(), consentApprovedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
     }).partial().strict().parse(request.body);
     const current = ((ctx.agency.settings.visits ?? {}) as Record<string, unknown>);

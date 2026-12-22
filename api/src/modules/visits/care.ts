@@ -182,14 +182,14 @@ export async function saveRecording(ctx: Ctx, id: string, input: { audio: Buffer
   return { id: row!.id };
 }
 
-const recordingOut = (r: Record<string, unknown>) => ({ id: r.id, seconds: r.seconds, size: r.size, started_at: r.started_at, recorded_by: r.recorded_by_name, consents: r.consents ?? [], created_at: r.created_at, transcript: r.transcript ?? null, transcript_source: r.transcript_source ?? null, transcribed_at: r.transcribed_at ?? null });
+const recordingOut = (r: Record<string, unknown>) => ({ id: r.id, seconds: r.seconds, size: r.size, started_at: r.started_at, recorded_by: r.recorded_by_name, consents: r.consents ?? [], created_at: r.created_at, transcript_status: r.transcript_status ?? null, transcript_error: r.transcript_error ?? null, transcript: r.transcript ?? null, transcript_source: r.transcript_source ?? null, transcribed_at: r.transcribed_at ?? null });
 
 export async function recordings(ctx: Ctx, id: string) {
   const { visit } = await staffVisit(ctx, id);
   const { visitSettings } = await import('./settings.js');
   const { speechStatus } = await import('./speech.js');
   const settings = visitSettings(ctx.agency);
-  const rows = await query<Record<string, unknown>>(`select id, seconds, size, started_at, recorded_by_name, consents, created_at, transcript, transcript_source, transcribed_at from visit_recording where visit_id = $1 and deleted_at is null order by created_at`, [visit.id]);
+  const rows = await query<Record<string, unknown>>(`select id, seconds, size, started_at, recorded_by_name, consents, created_at, transcript, transcript_source, transcribed_at, transcript_status, transcript_error from visit_recording where visit_id = $1 and deleted_at is null order by created_at`, [visit.id]);
   return { enabled: settings.features.recording, speech: speechStatus(ctx.agency, settings), recordings: rows.map(recordingOut) };
 }
 
@@ -211,10 +211,51 @@ export async function transcribe(ctx: Ctx, id: string, recordingId: string) {
   if (!adapter) throw badRequest('No speech-to-text service is connected, so a transcript cannot be made.');
   const [r] = await query<{ mime: string; bytes: Buffer; seconds: number | null }>(`select mime, bytes, seconds from visit_recording where id = $1 and visit_id = $2 and deleted_at is null`, [recordingId, visit.id]);
   if (!r) throw badRequest('That recording is not available.');
-  const segments = await adapter.transcribe(r.bytes, r.mime, r.seconds);
-  await query(`update visit_recording set transcript = $2, transcript_source = $3, transcribed_at = $4, transcribed_by = $5 where id = $1`, [recordingId, JSON.stringify(segments), adapter.key, now(), ctx.user.id]);
-  await writeLog(visit, { kind: 'transcript_made', label: ctx.user.name, userId: ctx.user.id, detail: { source: adapter.label } });
+  // A long recording takes minutes on a small GPU, so the work goes on after this answer; the screen asks again.
+  const [claimed] = await query<{ id: string }>(`update visit_recording set transcript_status = 'running', transcript_error = null where id = $1 and coalesce(transcript_status, '') <> 'running' returning id`, [recordingId]);
+  if (!claimed) throw badRequest('A transcript is already being made.');
+  const user = { id: ctx.user.id, name: ctx.user.name };
+  const work = (async () => {
+    try {
+      const segments = await adapter.transcribe(r.bytes, r.mime, r.seconds);
+      await query(`update visit_recording set transcript = $2, transcript_source = $3, transcribed_at = $4, transcribed_by = $5, transcript_status = 'done' where id = $1 and deleted_at is null`, [recordingId, JSON.stringify(segments), adapter.key, now(), user.id]);
+      await writeLog(visit, { kind: 'transcript_made', label: user.name, userId: user.id, detail: { source: adapter.label } });
+    } catch (error) {
+      await query(`update visit_recording set transcript_status = 'failed', transcript_error = $2 where id = $1`, [recordingId, (error instanceof Error ? error.message : 'The transcript could not be made.').slice(0, 300)]);
+    }
+  })();
+  // The simulator answers at once; a real model may not. Wait briefly so a short recording comes back finished.
+  await Promise.race([work, new Promise((resolve) => setTimeout(resolve, adapter.test ? 5000 : 1500))]);
   return recordings(ctx, id);
+}
+
+/** What was said during the visit, from live captions (kept only while the visit was being recorded). */
+export async function liveTranscript(ctx: Ctx, id: string) {
+  const { visit } = await staffVisit(ctx, id);
+  const lines = await query<{ id: string; at: Date; speaker: string; role: string | null; language: string | null; text: string }>(`select id, at, speaker, role, language, text from visit_caption where visit_id = $1 order by at, id limit 5000`, [visit.id]);
+  return { lines };
+}
+
+/** Adds the live transcript to the visit note's narrative, under a heading that says a machine wrote it. The note must be a draft. */
+export async function liveTranscriptToNote(ctx: Ctx, id: string) {
+  const { lines } = await liveTranscript(ctx, id);
+  if (!lines.length) throw badRequest('This visit has no live transcript.');
+  const note = await startVisitNote(ctx, id);
+  if (note.status !== 'draft') throw badRequest('The note is signed. Add an amendment in the note instead.');
+  const { saveDraft } = await import('../clinical/notes.js');
+  const [current] = await query<{ narrative: string | null }>(`select narrative from o_note where id = $1`, [note.id]);
+  const block = `Live transcript (machine-made, check before signing)\n${lines.map((l) => `${l.speaker}: ${l.text}`).join('\n')}`;
+  await saveDraft(ctx, note.id, { narrative: [current?.narrative?.trim(), block].filter(Boolean).join('\n\n').slice(0, 60000) });
+  return note;
+}
+
+/** Removes the live transcript of a visit. The log keeps that it existed and who removed it. */
+export async function deleteLiveTranscript(ctx: Ctx, id: string, reason: string) {
+  const { visit } = await hostVisit(ctx, id);
+  if (!reason.trim()) throw badRequest('Reason is required.');
+  const gone = await query(`delete from visit_caption where visit_id = $1 returning id`, [visit.id]);
+  if (gone.length) await writeLog(visit, { kind: 'live_transcript_deleted', label: ctx.user.name, userId: ctx.user.id, detail: { lines: gone.length, reason: reason.trim().slice(0, 300) } });
+  return liveTranscript(ctx, id);
 }
 
 /** Adds the transcript to the visit note's narrative, under a heading that says where it came from. The note must be a draft. */
@@ -227,7 +268,7 @@ export async function transcriptToNote(ctx: Ctx, id: string, recordingId: string
   const { saveDraft } = await import('../clinical/notes.js');
   const [current] = await query<{ narrative: string | null }>(`select narrative from o_note where id = $1`, [note.id]);
   const heading = r.transcript_source === 'simulator' ? 'Transcript (simulated, not from the recording)' : 'Transcript (machine-made, check against the recording)';
-  const block = `${heading}\n${r.transcript.map((s) => `${s.speaker}: ${s.text}`).join('\n')}`;
+  const block = `${heading}\n${r.transcript.map((s) => (s.speaker ? `${s.speaker}: ${s.text}` : s.text)).join('\n')}`;
   await saveDraft(ctx, note.id, { narrative: [current?.narrative?.trim(), block].filter(Boolean).join('\n\n').slice(0, 60000) });
   return note;
 }

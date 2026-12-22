@@ -264,7 +264,7 @@ export function RoomView({ room, media, t, features, staff, tabs = [], header, q
           ))}
           {unreached.map((p) => <div key={p.id}>{unreachable!(p)}</div>)}
         </div>
-        {room.captions.on && <div className="vv-captions" aria-live="polite">{room.captions.test && <span className="vv-captions-tag">{t.captionsTest}</span>}{room.captions.line ? room.captions.line.text : ''}</div>}
+        {room.captions.on && <div className="vv-captions" aria-live="polite">{room.captions.test && <span className="vv-captions-tag">{t.captionsTest}</span>}{room.captions.lines.map((l) => <div key={l.id} className="vv-caption-line">{room.captions.live && l.name ? <span className="vv-caption-name">{l.name}</span> : null}{l.text}</div>)}</div>}
         <div className={`vv-stage${focused || room.board.open ? ' vv-focused' : ''}`} data-count={Math.min(count, 9)}>
           {room.board.open ? (
             <>

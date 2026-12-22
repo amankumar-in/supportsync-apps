@@ -37,5 +37,16 @@ registerDdl(
      seconds int, started_at timestamptz, recorded_by text not null, recorded_by_name text, consents jsonb, created_at timestamptz not null,
      transcript jsonb, transcript_source text, transcribed_at timestamptz, transcribed_by text, deleted_at timestamptz, deleted_by text, delete_reason text)`,
   `create index if not exists visit_recording_visit_idx on visit_recording (visit_id)`,
+  // A post-call transcript is made in the background: its state, and why it failed if it did.
+  `alter table visit_recording add column if not exists transcript_status text`,
+  `alter table visit_recording add column if not exists transcript_error text`,
+  // A transcript that was being made when the server stopped can never finish: mark it so it can be asked for again.
+  `update visit_recording set transcript_status = 'failed', transcript_error = 'The server restarted. Try again.' where transcript_status = 'running'`,
+  // What was said during the visit, one line per stretch of speech, from live captions. Lines are kept only while
+  // the visit is being recorded, which needs everyone's consent.
+  `create table if not exists visit_caption (
+     id bigserial primary key, visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, at timestamptz not null,
+     seat_id uuid, speaker text not null, role text, language text, text text not null)`,
+  `create index if not exists visit_caption_visit_idx on visit_caption (visit_id, at)`,
   `create index if not exists video_visit_member_idx on video_visit (agency_id, member_id, created_at desc)`,
 );

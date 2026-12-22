@@ -1,5 +1,6 @@
 // One person's place in a visit: the live room, the other people, the waiting room and the controls. Used by the
 // staff screen and by the member's join page alike.
+import { startSpeechCapture, type SpeechCapture } from './speechCapture';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LocalMedia } from './devices';
 import { Live, type LiveStatus, type Msg } from './live';
@@ -27,6 +28,8 @@ const asPeer = (raw: Record<string, unknown>): PeerInfo => ({
 export interface RecordingState { state: 'off' | 'asking' | 'on'; by: string | null; hostSeat: string | null; waitingFor: string[]; consents: Array<{ name: string; role: string; agreed: boolean; at: string }>; reason?: string; who?: string }
 export interface RoomOptions { ticket: string; seatId: string; iceServers: IceServer[]; media: LocalMedia; onEnded?: () => void }
 
+export interface CaptionState { on: boolean; test: boolean; live: boolean; lines: Array<{ id: string; name: string; text: string; shown: number }> }
+
 export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOptions) {
   const [status, setStatus] = useState<RoomStatus>('connecting');
   const [link, setLink] = useState<LiveStatus>('connecting');
@@ -41,7 +44,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   const [board, setBoard] = useState<BoardState>({ open: false, everyone: false, strokes: [] });
   const [breakout, setBreakout] = useState<BreakoutState>({ active: false, mine: null });
   const [recording, setRecording] = useState<RecordingState>({ state: 'off', by: null, hostSeat: null, waitingFor: [], consents: [] });
-  const [captions, setCaptions] = useState<{ on: boolean; test: boolean; line: { name: string; text: string } | null }>({ on: false, test: false, line: null });
+  const [captions, setCaptions] = useState<CaptionState>({ on: false, test: false, live: false, lines: [] });
   const [locked, setLocked] = useState(false);
   const [hand, setHand] = useState(false);
   const [screen, setScreen] = useState<MediaStream | null>(null);
@@ -87,6 +90,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
           const you = msg.you as { id: string; name: string; role: Role; guestRole: string | null };
           setMe(you); setLocked(msg.locked === true); setCapacity(Number(msg.maxParticipants ?? 6));
           if (msg.recording) setRecording(msg.recording as RecordingState);
+          if (msg.captions) { const c = msg.captions as { on?: boolean; test?: boolean; live?: boolean }; setCaptions({ on: c.on === true, test: c.test === true, live: c.live === true, lines: [] }); }
           const inRoom = msg.state === 'admitted';
           setStatus(inRoom ? 'in' : 'waiting');
           if (typeof msg.waitingMessage === 'string') setWaitingMessage(msg.waitingMessage);
@@ -126,8 +130,8 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         case 'host_note': note({ kind: 'info', text: `${String(msg.from ?? 'The host')}: ${String(msg.text ?? '')}` }); return;
         case 'breakout_help': note({ kind: 'info', text: `${String(msg.name ?? 'Someone')} in ${String(msg.room ?? 'a room')} is asking you to come.` }); return;
         case 'recording': setRecording({ state: msg.state as RecordingState['state'], by: (msg.by as string | null) ?? null, hostSeat: (msg.hostSeat as string | null) ?? null, waitingFor: (msg.waitingFor as string[]) ?? [], consents: (msg.consents as RecordingState['consents']) ?? [], reason: msg.reason as string | undefined, who: msg.who as string | undefined }); return;
-        case 'captions': setCaptions({ on: msg.on === true, test: msg.test === true, line: null }); return;
-        case 'caption': setCaptions((c) => ({ ...c, line: { name: String(msg.name ?? ''), text: String(msg.text ?? '') } })); return;
+        case 'captions': setCaptions({ on: msg.on === true, test: msg.test === true, live: msg.live === true, lines: [] }); return;
+        case 'caption': setCaptions((c) => ({ ...c, lines: [...c.lines, { id: `${String(msg.at ?? '')}-${String(msg.seat ?? '')}-${c.lines.length}`, name: String(msg.name ?? ''), text: String(msg.text ?? ''), shown: Date.now() }].slice(-3) })); return;
         case 'board': setBoard((b) => ({ ...b, open: msg.open === true, everyone: msg.everyone === true })); return;
         case 'board_stroke': setBoard((b) => ({ ...b, strokes: [...b.strokes.filter((x) => x.id !== (msg.stroke as BoardStroke).id), msg.stroke as BoardStroke] })); return;
         case 'board_remove': setBoard((b) => ({ ...b, strokes: b.strokes.filter((x) => x.id !== msg.id) })); return;
@@ -167,6 +171,21 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   }, [status, link, media.mic, media.cam, screen, hand, audioOnly, quality]);
 
   const send = useCallback((m: Record<string, unknown>) => live.current?.send(m), []);
+
+  // Live captions: while they are on, this device sends each stretch of its own speech to be written down.
+  const captionsLive = captions.on && captions.live;
+  useEffect(() => {
+    if (!captionsLive || !media.stream) return;
+    let capture: SpeechCapture | null = null; let stopped = false;
+    void startSpeechCapture(media.stream, (pcm) => live.current?.sendSound(pcm)).then((c) => { if (stopped) c?.stop(); else capture = c; });
+    return () => { stopped = true; capture?.stop(); };
+  }, [captionsLive, media.stream]);
+  // A caption stays for a few seconds after it was said, then clears.
+  useEffect(() => {
+    if (!captions.lines.length) return;
+    const timer = window.setInterval(() => setCaptions((c) => { const lines = c.lines.filter((l) => Date.now() - l.shown < 9000); return lines.length === c.lines.length ? c : { ...c, lines }; }), 1000);
+    return () => window.clearInterval(timer);
+  }, [captions.lines.length]);
   const stopShare = useCallback(() => { setScreen((s) => { s?.getTracks().forEach((t) => t.stop()); return null; }); }, []);
   const shareScreen = useCallback(async (): Promise<boolean> => {
     try {
