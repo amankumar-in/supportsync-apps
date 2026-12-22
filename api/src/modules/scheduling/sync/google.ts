@@ -2,6 +2,7 @@
 // OAuth client from the environment: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET.
 // NOT yet run against a live Google account: there are no credentials in this environment. The
 // request and response shapes follow Google's published API; unit tests cover them with a fake fetch.
+import { localDate } from '../tz.js';
 import { callJson, ProviderError, type CalendarAdapter, type ChangePage, type ExternalEvent, type ExternalEventInput, type FetchLike, type Tokens } from './adapter.js';
 
 const API = 'https://www.googleapis.com/calendar/v3';
@@ -126,6 +127,13 @@ export function googleAdapter(fetchImpl: FetchLike = fetch as unknown as FetchLi
         if (error instanceof ProviderError && (error.status === 404 || error.status === 410)) return;
         throw error;
       }
+    },
+    /** Google names one occurrence of a series "<series id>_<original start in UTC>". */
+    async occurrenceId(_tokens, _calendarId, seriesId, original, allDay, zone) {
+      return `${seriesId}_${allDay ? localDate(original, zone).replace(/-/g, '') : original.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')}`;
+    },
+    async revoke(tokens) {
+      await fetchImpl('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form({ token: tokens.refresh_token ?? tokens.access_token }) });
     },
   };
 }

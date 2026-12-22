@@ -134,8 +134,19 @@ export function NotificationPreferences() {
   );
 }
 
+/** Where a browser notification leads: the newest unread entry's own page, or this list when there is none. */
+function OpenLatest() {
+  const { data, isError } = useQuery({ queryKey: ['notifications', 'latest'], gcTime: 0, queryFn: async () => {
+    const newest = (await api<{ items: Notice[] }>('/api/notifications')).items.find((n) => !n.read_at);
+    if (newest) await api('/api/notifications/read', { json: { ids: [newest.id] } });
+    return { to: newest?.link || '/notifications' };
+  } });
+  return data || isError ? <Navigate to={data?.to ?? '/notifications'} replace /> : <Card loading />;
+}
+
 export function NotificationsPage() {
   const [params] = useSearchParams();
+  if (params.get('open') === 'latest') return <OpenLatest />;
   if (params.get('tab') === 'preferences') return <Navigate to="/settings/notifications" replace />;
   if (params.get('tab') === 'messaging') return <Navigate to="/settings/signature" replace />;
   return (

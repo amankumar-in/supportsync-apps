@@ -25,6 +25,7 @@ import { useCalHost } from './host';
 import { reminderText, StaffAvatar, StatusTag } from './shared';
 import { clock, dayOf, minuteOf, shortDate, timeRange, today as todayIn, whenText, zoneLabel } from './time';
 import { PaymentModal } from '../billing/MemberPayment';
+import { usePrintRecord } from './print';
 import type { Attendee, CalEvent } from './types';
 
 import { CardThumbs } from '../cards/CardThumbs';
@@ -79,6 +80,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   // Fresh copy from the server (series description, labels the list leaves out).
   const { data, error } = useEvent(initial.access === 'details' ? initial.instance_id : null);
   const event: CalEvent = data?.event ? { ...initial, ...data.event } : initial;
+  usePrintRecord('appointment', undefined, event.id);
   const series = data?.series ?? null;
   const care = data?.care ?? null;
   const openOther = async (id: string) => { try { const r = await cal<{ event: CalEvent }>(`/api/calendar/events/${encodeURIComponent(id)}`); host.showEvent(r.event); } catch (e) { void message.error(errorText(e)); } };

@@ -119,7 +119,11 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Events**: react to a save with `onRecordEvent(listener)`. Listeners run after the save, must be safe to run twice,
   and must not fail the save. Tests wait for them with `expect.poll`.
 - **Calendar**: anything with a time is a `calendar_event` made through `modules/scheduling/actions.ts`, so conflicts,
-  reminders, invitations and visit records work. A due date is a task, not an event.
+  reminders, invitations and visit records work. A due date is a task, not an event. Staff alerts go through `notifyUsers`
+  (`scheduling/notify.ts`), so each person's channel choices apply; kinds `reminder` and `arrival` also pop up in the shell.
+  A page that prints calls `usePrintRecord`, so the print is in the audit log.
+- **Named action from a screen**: `act(name, input)`; when it can answer 409 `schedule_conflict`, call it with
+  `cal('/api/actions/<name>')` inside `useCalActions().run`, which asks for the override reason and sends it again.
 - **Member record**: `registerRecordExtras('member', …)` adds a tab, an action or a banner, and
   `registerRecordLayout('member', …)` in `modules/members/index.tsx` says which group shows it. A tab in no group is
   hidden. What blocks the case belongs on the Case tab; what happened belongs on the timeline.

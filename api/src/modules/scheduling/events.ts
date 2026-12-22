@@ -1,5 +1,6 @@
 // Reading the calendar: events in a range with repeating entries expanded on the server,
 // what each viewer may see of them, who is busy when, working hours, and conflict checks.
+import { now } from '../../lib/clock.js';
 import { computeUnits, isUnitRule, type UnitRule } from '../billing/units.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -327,6 +328,9 @@ export async function busyFor(agencyId: string, agencyTz: string, parties: Parti
   });
 }
 
+const fits = (n: number) => (n ? `${n === 1 ? '1 visit' : `${n} visits`} of this length still ${n === 1 ? 'fits' : 'fit'}.` : 'No visit of this length fits.');
+const noticeText = (minutes: number) => (minutes % 1440 === 0 ? `${minutes / 1440} ${minutes === 1440 ? 'day’s' : 'days’'}` : minutes % 60 === 0 ? `${minutes / 60} ${minutes === 60 ? 'hour’s' : 'hours’'}` : `${minutes} minutes’`);
+
 // ---------- Working hours ----------
 
 export interface StaffSchedule { schedules: Array<Schedule & { max_per_day: number | null; max_per_week: number | null }>; overrides: DayOverrides }
@@ -408,8 +412,8 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   if (memberIds.length && ctx.can('member.view')) for (const m of await query<{ id: string; name: string }>(`select id, first_name || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [agencyId, memberIds])) names[m.id] = m.name;
 
   const typeId = first.appointment_type_id ?? null;
-  const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; required_credentials: string[] | null }>(
-    `select name, buffer_before, buffer_after, requires_authorization, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, required_credentials from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
+  const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; required_credentials: string[] | null }>(
+    `select name, buffer_before, buffer_after, min_notice_minutes, requires_authorization, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, required_credentials from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
   const [auth] = first.authorization_id ? await query<{ status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; service_code: string | null }>(
     `select status, start_date, end_date, units_authorized, units_used, service_code from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, first.authorization_id]) : [];
   // Units count what is already used and what is already booked against the authorization, so it
@@ -475,7 +479,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
       else if (unitBudget && auth.units_authorized !== null) {
         const these = computeUnits(unitBudget.rule, Math.round((c.end.getTime() - c.start.getTime()) / 60000)).units;
         if (unitBudget.committed + these > Number(auth.units_authorized)) {
-          found.push({ code: 'authorization', message: `Not enough units left on the authorization: ${auth.units_used ?? 0} used and ${unitBudget.booked} already booked of ${auth.units_authorized} approved; this visit needs ${these}.` });
+          found.push({ code: 'authorization', message: `Not enough units left on the authorization: ${auth.units_used ?? 0} used and ${unitBudget.booked} already booked of ${auth.units_authorized} approved; this visit needs ${these}.${these > 0 ? ` ${fits(Math.max(0, Math.floor((Number(auth.units_authorized) - unitBudget.committed) / these)))}` : ''}` });
         }
         // Each occurrence of a series uses up units for the ones after it.
         unitBudget.committed += these;
@@ -496,6 +500,11 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     const relevant = c.kind === 'appointment' ? found : found.filter((w) => ['staff_double_booked', 'room_double_booked', 'member_double_booked', 'room_over_capacity'].includes(w.code));
     // A room booked twice is refused where the agency says so (a room marked shareable was never checked).
     for (const w of relevant) out.push({ ...w, ...(c.occurrence ? { occurrence: c.occurrence } : {}), ...(w.code === 'room_double_booked' && rules.room_double_booking === 'block' ? { blocking: true } : {}) });
+  }
+  // A new visit with less notice than its type asks for. Recording one that has already begun is not late booking.
+  if (first.kind === 'appointment' && !first.id && Number(type?.min_notice_minutes) > 0) {
+    const ahead = (first.start.getTime() - now().getTime()) / 60000;
+    if (ahead > 0 && ahead < Number(type!.min_notice_minutes)) out.push({ code: 'notice', message: `“${type!.name}” needs ${noticeText(Number(type!.min_notice_minutes))} notice.` });
   }
   if (type && first.kind === 'appointment') {
     if (type.requires_authorization && !first.authorization_id) out.push({ code: 'authorization', message: `"${type.name}" needs a service authorization, and none is linked.` });

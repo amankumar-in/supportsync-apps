@@ -5,20 +5,24 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
+import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
 import { DEFAULT_TEMPLATES, DEFAULT_TEMPLATES_ES, neutralTitle, outsideDetailAllowed, publicBaseUrl, schedulingSettings } from './access.js';
 import type { EventRow } from './events.js';
 import { buildIcs, type IcsEvent } from './ics.js';
 import { queueOutbox } from './tables.js';
 import { addDays, fromLocal, localDate, parseTime, toLocal } from './tz.js';
 
-export async function notifyUsers(agencyId: string, userIds: Array<string | null | undefined>, n: { kind?: string; title: string; body?: string | null; link?: string | null }): Promise<void> {
-  const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
-  if (!ids.length) return;
-  await query(
-    `insert into notification (agency_id, user_id, kind, title, body, link, created_at)
-     select $1, m.user_id, $3, $4, $5, $6, $7 from membership m where m.agency_id = $1 and m.user_id = any($2::text[]) and m.status = 'active'`,
-    [agencyId, ids, n.kind ?? 'calendar', n.title, n.body ?? null, n.link ?? null, now()],
-  );
+registerNotificationEvent({ key: 'calendar.reminder', group: 'Calendar', label: 'A reminder I set is due', defaults: { push: true } });
+registerNotificationEvent({ key: 'calendar.arrival', group: 'Calendar', label: 'A member arrives for my appointment', defaults: { push: true } });
+registerNotificationEvent({ key: 'calendar.booking', group: 'Calendar', label: 'Someone books, confirms, moves or cancels online', defaults: { push: true } });
+registerNotificationEvent({ key: 'calendar.change', group: 'Calendar', label: 'A colleague changes an entry I am on', defaults: { push: true } });
+registerNotificationEvent({ key: 'calendar.outside', group: 'Calendar', label: 'My outside calendar needs attention', defaults: { push: true } });
+const EVENT_OF: Record<string, string> = { reminder: 'calendar.reminder', arrival: 'calendar.arrival', booking: 'calendar.booking', cancellation: 'calendar.booking', calendar: 'calendar.change' };
+
+/** Each person hears about it the way they chose in Settings, Notifications: in the app, by email, or on their phone or browser. */
+export async function notifyUsers(agencyId: string, userIds: Array<string | null | undefined>, n: { kind?: string; event?: string; title: string; body?: string | null; link?: string | null }): Promise<void> {
+  const kind = n.kind ?? 'calendar';
+  await notifyMany(agencyId, userIds, { kind, event: n.event ?? EVENT_OF[kind], title: n.title, body: n.body, link: n.link });
 }
 
 export { formatWhen, messageLanguage } from './message-language.js';

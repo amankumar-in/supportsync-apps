@@ -18,6 +18,7 @@ import { RecordForm } from '../platform/RecordForm';
 import { useRowOpens } from '../platform/DataTable';
 import { BrandLogo, BrandMark } from './Brand';
 import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
+import { useCalendarAlerts } from './CalendarAlerts';
 import '../styles/nav.css';
 
 const HomePage = lazy(() => import('../pages/HomePage').then((m) => ({ default: m.HomePage })));
@@ -66,6 +67,7 @@ function Notifications() {
   const rowOpens = useRowOpens<Notice>();
   const [open, setOpen] = useState(false);
   const { data } = useQuery({ queryKey: ['notifications'], queryFn: () => api<{ items: Notice[]; unread: number }>('/api/notifications'), refetchInterval: 60_000 });
+  useCalendarAlerts(data?.items);
   const markAll = async () => { await api('/api/notifications/read', { json: {} }); void client.invalidateQueries({ queryKey: ['notifications'] }); };
   const openItem = async (item: Notice) => {
     if (!item.read_at) { await api('/api/notifications/read', { json: { ids: [item.id] } }); void client.invalidateQueries({ queryKey: ['notifications'] }); }

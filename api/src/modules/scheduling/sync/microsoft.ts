@@ -132,5 +132,12 @@ export function microsoftAdapter(fetchImpl: FetchLike = fetch as unknown as Fetc
       try { await callJson(fetchImpl, `${GRAPH}/me/events/${encodeURIComponent(id)}`, { method: 'DELETE', headers: headers(tokens) }); }
       catch (error) { if (error instanceof ProviderError && (error.status === 404 || error.status === 410)) return; throw error; }
     },
+    removedDatesApart: true,
+    async occurrenceId(tokens, _calendarId, seriesId, original) {
+      const around = (ms: number) => new Date(original.getTime() + ms).toISOString();
+      const page = await callJson<{ value?: Array<GraphEvent & { originalStart?: string }> }>(fetchImpl, `${GRAPH}/me/events/${encodeURIComponent(seriesId)}/instances?${form({ startDateTime: around(-86_400_000), endDateTime: around(86_400_000) })}`, { headers: headers(tokens) });
+      const at = (e: GraphEvent & { originalStart?: string }) => new Date(e.originalStart ?? `${e.start?.dateTime.replace(/\.\d+$/, '')}Z`).getTime();
+      return page.value?.find((e) => Math.abs(at(e) - original.getTime()) < 60_000)?.id ?? null;
+    },
   };
 }

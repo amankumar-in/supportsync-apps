@@ -1,6 +1,7 @@
 // Calendar files and feeds: download one event as .ics, the secret subscription feed per calendar
 // (for Google, Outlook and Apple Calendar), importing an .ics file, and subscribing to an outside
 // calendar by its iCal address.
+import { outsideRules } from './outside-rules.js';
 import { randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
@@ -64,7 +65,7 @@ export async function feedIcs(token: string, ip?: string): Promise<string | null
   const [calendar] = await query<CalendarRow>(`select * from o_calendar where feed_token = $1 and deleted_at is null`, [token]);
   if (!calendar) return null;
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [calendar.agency_id]);
-  if (!agency || agency.status === 'suspended') return null;
+  if (!agency || agency.status === 'suspended' || !outsideRules(agency).ics.on) return null;
   const from = new Date(now().getTime() - 90 * 86_400_000);
   const rows = await query<EventRow>(
     `select t.* from ${TABLE} t where t.agency_id = $1 and t.calendar_id = $2 and t.deleted_at is null and t.status not in ('cancelled_by_member', 'cancelled_by_agency', 'rescheduled')
@@ -153,14 +154,20 @@ export async function importIcs(ctx: Ctx, calendar: CalendarRow, text: string, o
 const PRIVATE_V4 = [/^10\./, /^127\./, /^169\.254\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\./, /^0\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, /^22[4-9]\./, /^2[3-5]\d\./];
 const isPrivateAddress = (address: string) => (isIP(address) === 4 ? PRIVATE_V4.some((p) => p.test(address)) : /^(::1|::|fc|fd|fe80|::ffff:)/i.test(address));
 
+/** Refuses anything but a public https address, so an address typed by a person never reaches our own network. */
+export async function assertPublicAddress(url: string): Promise<void> {
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { throw badRequest('Enter an address that starts with https://'); }
+  if (parsed.protocol !== 'https:') throw badRequest('The outside calendar address must start with https://');
+  const addresses = isIP(parsed.hostname) ? [{ address: parsed.hostname }] : await lookup(parsed.hostname, { all: true }).catch(() => []);
+  if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) throw badRequest('That calendar address cannot be reached.');
+}
+
 /** Fetches an outside calendar file. Only public https addresses; never an address inside our own network. */
 export async function fetchIcs(url: string, fetchImpl: typeof fetch = fetch): Promise<string> {
   let current = url.replace(/^webcal:/i, 'https:');
   for (let hop = 0; hop < 4; hop++) {
-    const parsed = new URL(current);
-    if (parsed.protocol !== 'https:') throw badRequest('The outside calendar address must start with https://');
-    const addresses = isIP(parsed.hostname) ? [{ address: parsed.hostname }] : await lookup(parsed.hostname, { all: true }).catch(() => []);
-    if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) throw badRequest('That calendar address cannot be reached.');
+    await assertPublicAddress(current);
     const res = await fetchImpl(current, { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { Accept: 'text/calendar, text/plain;q=0.8', 'User-Agent': 'SupportSync-Calendar/1.0' } });
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) { current = new URL(res.headers.get('location')!, current).toString(); continue; }
     if (!res.ok) throw badRequest(`The outside calendar answered with an error (${res.status}).`);

@@ -24,6 +24,8 @@ import { Rail, useListedCalendars } from './Rail';
 import { ColorDot, StaffAvatar, StatusTag } from './shared';
 import { zoneLongName } from './time';
 import { addDays, dayOf, instantAt, isDay, isView, longDate, minuteOf, monthName, parseTypedDate, rangeTitle, shortDate, stepDate, timeRange, today as todayIn, viewRange, VIEW_LABELS, whenText } from './time';
+import { usePrintRecord } from './print';
+import { SignInBanner } from './OutsideCalendars';
 import type { CalEvent, Holiday, ViewKey } from './types';
 import { DataTable } from '../../platform/DataTable';
 
@@ -76,6 +78,7 @@ function Calendar() {
   const today = todayIn(tz);
   const view: ViewKey = isView(params.view) ? params.view : phone && settings.default_view === 'week' ? 'day' : settings.default_view;
   const date = isDay(params.date) ? params.date : today;
+  usePrintRecord('calendar', date);
   const go = useCallback((nextView: ViewKey, nextDate: string, replace = false) => navigate(`/calendar/${nextView}/${nextDate}${search.toString() ? `?${search}` : ''}`, { replace }), [navigate, search]);
   useEffect(() => { if (!isView(params.view) || !isDay(params.date)) go(view, date, true); }, [params.view, params.date, view, date, go]);
   // On a phone, Week and Custom show three days (as Google Calendar does); seven columns do not fit.
@@ -450,6 +453,7 @@ function Calendar() {
 
       {!online && <Alert type="warning" showIcon icon={<DisconnectOutlined />} className="cal-banner-alert" title="You are offline. Changes can’t be saved until you reconnect." />}
       {events.isError && <Alert type="error" showIcon className="cal-banner-alert" title="Could not update the calendar" description={errorText(events.error)} action={<Button size="small" onClick={() => void events.refetch()}>Retry</Button>} />}
+      <SignInBanner />
       {settings.time_zone === null && !filters.tz_prompt_dismissed && boot!.time_zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
         <Alert
           type="info" showIcon closable className="cal-banner-alert" onClose={() => void saveFilters({ tz_prompt_dismissed: Intl.DateTimeFormat().resolvedOptions().timeZone })}
@@ -568,21 +572,20 @@ function ShortcutsDialog({ open, onClose, enabled, onToggle }: { open: boolean; 
 function TrashDialog({ onClose, look }: { onClose: () => void; look: LookContext }) {
   const { message, modal } = App.useApp();
   const refresh = useRefreshCalendar();
-  const boot = useBootstrap().data;
-  const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'trash'], queryFn: () => cal<{ events: Array<CalEvent & { deleted_at: string }> }>('/api/calendar/trash') });
+  const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'trash'], queryFn: () => cal<{ events: Array<CalEvent & { deleted_at: string; can_purge: boolean }> }>('/api/calendar/trash') });
   const restore = async (e: CalEvent) => { try { await cal(`/api/calendar/trash/${e.id}/restore`, { method: 'POST', json: {} }); void message.success('Restored'); refresh(); void refetch(); } catch (err) { void message.error(errorText(err)); } };
   const purge = (e: CalEvent) => modal.confirm({
-    title: 'Delete permanently?', content: e.member_id ? 'The appointment stays in the member’s record history.' : 'This can’t be undone.', okText: 'Delete permanently', okButtonProps: { danger: true },
-    onOk: async () => { try { await cal(`/api/calendar/trash/${e.id}`, { method: 'DELETE' }); void refetch(); } catch (err) { void message.error(errorText(err)); } },
+    title: 'Delete permanently?', content: 'This can’t be undone.', okText: 'Delete permanently', okButtonProps: { danger: true },
+    onOk: async () => { try { await cal('/api/actions/delete_calendar_entry_forever', { json: { id: e.id } }); void refetch(); } catch (err) { void message.error(errorText(err)); } },
   });
   return (
     <Modal open onCancel={onClose} title="Trash" footer={<Button onClick={onClose}>Close</Button>} width={640} destroyOnHidden>
-      <Typography.Paragraph type="secondary">Deleted entries stay here for 30 days.</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">Deleted entries stay here for 30 days. Appointments and entries with a member are never deleted permanently.</Typography.Paragraph>
       {error ? <Alert type="error" showIcon title={errorText(error)} /> : (
         <List
           loading={isPending} dataSource={data?.events ?? []} locale={{ emptyText: 'No deleted entries' }}
           renderItem={(e) => (
-            <List.Item actions={[<Button key="r" size="small" onClick={() => void restore(e)}>Restore</Button>, boot?.permissions.calendar_event.delete ? <Button key="d" size="small" danger type="text" onClick={() => purge(e)}>Delete permanently</Button> : null].filter(Boolean)}>
+            <List.Item actions={[<Button key="r" size="small" onClick={() => void restore(e)}>Restore</Button>, e.can_purge ? <Button key="d" size="small" danger type="text" onClick={() => purge(e)}>Delete permanently</Button> : null].filter(Boolean)}>
               <List.Item.Meta title={e.title || '(No title)'} description={`${whenText(e, look.tz, look.format)} · Deleted ${shortDate(dayOf(e.deleted_at, look.tz))}`} />
             </List.Item>
           )}

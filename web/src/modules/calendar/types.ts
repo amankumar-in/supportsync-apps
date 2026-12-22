@@ -71,7 +71,7 @@ export interface SavedFilters {
 export interface CalSettings {
   default_view: ViewKey; custom_view: { unit: 'days' | 'weeks'; count: number }; week_start: 0 | 1 | 6; time_format: '12h' | '24h'; default_duration: number; default_reminders: Reminder[];
   time_zone: string | null; secondary_time_zone: string | null; show_weekends: boolean; show_declined: boolean; show_week_numbers: boolean; side_by_side_day?: boolean; density: 15 | 30 | 60;
-  selected_calendars: string[] | null; site_filter: string[]; keyboard_shortcuts: boolean; daily_agenda_email: boolean; daily_agenda_time: string; notify_on_arrival: boolean; saved_filters: SavedFilters;
+  selected_calendars: string[] | null; site_filter: string[]; keyboard_shortcuts: boolean; daily_agenda_email: boolean; daily_agenda_time: string; saved_filters: SavedFilters;
 }
 export interface AgencySchedulingSettings {
   late_cancel_hours: number; time_off_needs_approval: boolean; follow_up_task_on_no_show: boolean; follow_up_task_on_late_cancel: boolean; missing_note_days: number; locked_statuses?: string[]; room_double_booking?: 'block' | 'warn'; credential_rule?: 'off' | 'warn' | 'block'; note_without_appointment?: boolean;

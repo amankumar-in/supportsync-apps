@@ -166,7 +166,7 @@ Day-by-day list (default: your own day). `{ time_zone, days: [{ date, events, ta
 
 - `GET /api/calendar/requests` → `{ booking_requests: [], time_off: [] }` waiting for a decision.
 - `GET /api/calendar/missing-notes?staff_id=me|all|<id>` → `{ after_days, not_confirmed, events: [… + days_since] }`: completed appointments with no signed note.
-- `GET /api/calendar/trash` → `{ events: [… + deleted_at] }` (last 30 days). `POST /api/calendar/trash/:id/restore`. `DELETE /api/calendar/trash/:id` removes for good.
+- `GET /api/calendar/trash` → `{ events: [… + deleted_at, can_purge] }` (last 30 days; older entries are removed by a job, appointments and entries with a member never). `POST /api/calendar/trash/:id/restore`. The action `delete_calendar_entry_forever` removes one for good.
 - `GET /api/calendar/events/:id/messages` → `{ messages: [{ channel, kind, status, subject, send_after, created_at, sent_at, error, to_member }], reminders: [{ occurrence, reminder, recipient, outcome, created_at }] }` for the delivery status panel.
 - `GET /api/calendar/events/:id/ics` → the event as a calendar file.
 - History of one entry: `GET /api/o/calendar_event/:id/history` (standard record API).
@@ -468,7 +468,6 @@ Each POST answers with the same shape as the GET. Reminder texts and emails carr
 | `site_filter` | site ids | `[]` |
 | `keyboard_shortcuts` | boolean | true |
 | `daily_agenda_email`, `daily_agenda_time` | boolean, `HH:MM` | false, `07:00` |
-| `notify_on_arrival` | boolean | true |
 | `saved_filters` | anything the screen wants to remember | `{}` |
 
 Saving `default_reminders` also sets them on your personal calendar.
@@ -491,17 +490,21 @@ A job runs every minute (off when `DISABLE_JOBS` is set).
 - Each reminder is sent once (also across restarts). The outcome is in `GET /api/calendar/events/:id/messages`.
 - The daily agenda email goes to staff who turned it on.
 
-## 14. Google Calendar and Microsoft 365
+## 14. Outside calendars (Google, Microsoft 365, Apple and CalDAV)
 
-| Route | |
+Signing in uses two routes; everything else is a named action (`POST /api/actions/<name>`, `modules/scheduling/named-actions.ts`).
+
+| Route or action | |
 |---|---|
-| `GET /api/calendar/connections` | `{ providers: [{ provider, name, available }], connections: [{ id, provider, account_email, calendar_id, external_calendar_id, direction, push_details, status, last_synced_at, last_error }] }` |
-| `POST /api/calendar/connections/start` | `{ provider, redirect_uri }` → `{ url, state }`. Send the browser to `url`. `redirect_uri` must be a page of this site. |
-| `POST /api/calendar/connections/finish` | `{ state, code }` (from the provider's redirect) → `{ connection, calendars: [{ id, name, primary, canEdit }] }` |
-| `GET /api/calendar/connections/:id/calendars` | The person's outside calendars. |
-| `PATCH /api/calendar/connections/:id` | `{ external_calendar_id?, calendar_id?, direction?: "two_way"|"import_only"|"export_only", push_details?, status?: "active"|"paused" }`. Sync starts once both calendars are chosen. |
-| `POST /api/calendar/connections/:id/sync` | Sync now → `{ pulled, pushed, removed, skipped }`. Otherwise every 15 minutes. |
-| `DELETE /api/calendar/connections/:id?remove_imported=true` | |
+| `POST /api/calendar/connections/start` | `{ provider, redirect_uri }` → `{ url, state }`. Send the browser to `url`. The web page is `/settings/accounts`. |
+| `POST /api/calendar/connections/finish` | `{ state, code }` (from the provider's redirect) → `{ connection, calendars }`. The account's main calendar is chosen for the person. |
+| `list_outside_calendars` | Providers (available, allowed for this role) and the person's connections with `state`: `connected`, `choose_calendar`, `paused`, `sign_in`, `error`. |
+| `connect_caldav_calendar` | Apple iCloud or another CalDAV server, with an app password. Kept encrypted (`CALENDAR_TOKEN_KEY`). |
+| `list_calendars_in_account`, `change_outside_calendar` | Main calendar, more calendars to read, direction, details, pause. |
+| `sync_outside_calendar`, `disconnect_outside_calendar` | A job also syncs every 2 minutes. After a failure it waits longer each time. |
+| `list_outside_calendar_changes`, `answer_outside_calendar_change` | An appointment with a member moved or deleted outside waits here (Approvals › Scheduling requests › Changed outside). |
+| `list_agency_outside_calendars`, `set_outside_calendar_rule` | Which providers staff may use, by role, and who is connected (Admin › Scheduling rules). |
+| `snooze_calendar_reminder`, `record_calendar_print` | Used by the reminder pop-up and by the print record. |
 
 Behaviour to explain in the UI:
 

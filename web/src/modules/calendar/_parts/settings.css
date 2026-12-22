@@ -99,9 +99,6 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
 .cals-merge .ant-tag { margin-inline-end: 0; font-family: var(--ant-font-family-code); }
 
 /* ----- Connections ----- */
-.cals-provider { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--ant-color-border-secondary); }
-.cals-provider:first-child { border-top: 0; }
-.cals-provider-icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; font-size: 20px; background: var(--ant-color-fill-tertiary); color: var(--ant-color-text-secondary); }
 .cals-connection { padding: 14px 20px; border-top: 1px solid var(--ant-color-border-secondary); display: grid; gap: 8px; }
 .cals-connection-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
 .cals-connection-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; margin: 0; }
@@ -155,8 +152,6 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
   .cals-share-row .cals-share-level { grid-column: 1 / -1; grid-row: 2; }
   .cals-share-add { grid-template-columns: minmax(0, 1fr); }
   .cals-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cals-provider { grid-template-columns: 40px minmax(0, 1fr); padding: 14px; }
-  .cals-provider-action { grid-column: 1 / -1; }
   .cals-connection { padding: 14px; }
   .cals-connection-facts { grid-template-columns: minmax(0, 1fr); }
   .cals-feed-link { flex-wrap: wrap; }
@@ -165,4 +160,16 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
   .cals-schedule-fields-wide { grid-column: auto; }
   .cals-where.ant-select { width: 100%; }
   .cals-schedule-name.ant-input { max-width: none; }
+}
+
+/* ----- Outside calendars ----- */
+.cals-item-main > .cals-provider { flex: none; width: 24px; padding: 0; font-size: 20px; color: var(--ant-color-text-secondary); }
+.cals-stack-radio { display: grid; gap: 8px; }
+.cals-link-flush.ant-btn { padding-inline: 0; }
+.cals-rule { display: flex; align-items: center; gap: 12px; width: 100%; justify-content: flex-end; }
+.cals-rule > .ant-select { flex: 1 1 auto; min-width: 0; }
+.cals-rule > .ant-switch { flex: none; }
+@media (max-width: 640px) {
+  .cals-item-wrap { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .cals-item-wrap .cals-item-actions { justify-content: flex-start; padding-inline-start: 34px; }
 }

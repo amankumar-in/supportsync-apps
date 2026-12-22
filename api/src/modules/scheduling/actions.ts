@@ -23,6 +23,9 @@ export class ScheduleConflict extends Error {
   constructor(public warnings: ConflictWarning[]) { super('This time has scheduling warnings.'); }
 }
 
+/** What a screen or the AI gets back when a time has warnings: the list, and that a reason lets it through. */
+export const scheduleConflictBody = (error: ScheduleConflict) => ({ code: 'schedule_conflict', message: error.warnings.length === 1 ? error.warnings[0]!.message : `There are ${error.warnings.length} scheduling warnings for this time.`, warnings: error.warnings, can_override: true });
+
 export interface WriteOptions {
   /** For a repeating entry: change only this occurrence, this and the following ones, or all of them. */
   scope?: 'this' | 'following' | 'all';
@@ -685,7 +688,7 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
   await save(ctx, row.id, patch, input.note ?? undefined, input.version && row.id === id ? input.version : null);
   const extra: Record<string, unknown> = {};
   if (action === 'check_in' && row.staff_id && row.staff_id !== ctx.user.id) {
-    await notifyUsers(ctx.agency.id, [row.staff_id], { kind: 'arrival', title: 'Your appointment has arrived', body: `${row.title} · checked in at ${formatWhen(now(), ctx.agency.timezone).time}`, link: eventLink(row, ctx.agency.timezone) });
+    await notifyUsers(ctx.agency.id, [row.staff_id], { kind: 'arrival', title: 'Member arrived', body: `${row.title} · checked in at ${formatWhen(now(), ctx.agency.timezone).time}`, link: eventLink(row, ctx.agency.timezone) });
   }
   if (action === 'no_show') {
     const [type] = row.appointment_type_id ? await query<{ follow_up_on_no_show: boolean | null }>(`select follow_up_on_no_show from o_appointment_type where agency_id = $1 and id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];

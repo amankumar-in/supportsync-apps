@@ -10,12 +10,12 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
 import { ensurePersonalCalendar, publicBaseUrl, schedulingSettings } from './access.js';
 import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interval, type WeeklyHours } from './availability.js';
-import { busyFor, holidaysBetween, loadEventRow, TABLE, workingFor, type EventRow } from './events.js';
+import { busyFor, holidaysBetween, loadEventRow, loadSchedules, TABLE, workingFor, type EventRow } from './events.js';
 import { buildIcs } from './ics.js';
 import { formatWhen, eventLink, messageMember, notifyUsers, toIcsEvent } from './notify.js';
 import { tidyStops } from './message-language.js';
 import { ensureSchedulingTables, queueOutbox } from './tables.js';
-import { isValidTimeZone, localDate, startOfDay } from './tz.js';
+import { addDays, fromLocal, isValidTimeZone, localDate, parseDate, startOfDay, weekdayOf } from './tz.js';
 import { bookingLanguage, bookingLanguages, bookingWords, type BookingLanguage } from '../../lib/booking-language.js';
 import { answerValues, normalizeRouting, routeVisitor, type BookingQuestion } from './booking-routing.js';
 
@@ -36,7 +36,7 @@ interface PageRow {
   confirmation_message: string | null; cancel_cutoff_hours: number | null; allow_reschedule: boolean | null; allow_cancel: boolean | null; show_staff_names: boolean | null; languages: string[] | null;
   branding: Record<string, unknown> | null; translations: unknown; location_type: string | null; site_id: string | null; calendar_id: string | null; active: boolean | null;
 }
-interface TypeRow { id: string; name: string; description: string | null; color: string | null; default_duration: number; modalities: string[] | null; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; max_advance_days: number | null; slot_increment: number | null; default_location_type: string | null; service_code: string | null; place_of_service: string | null; intake_form: string | null; default_reminders: unknown }
+interface TypeRow { allowed_rooms?: string[] | null; id: string; name: string; description: string | null; color: string | null; default_duration: number; modalities: string[] | null; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; max_advance_days: number | null; slot_increment: number | null; default_location_type: string | null; service_code: string | null; place_of_service: string | null; intake_form: string | null; default_reminders: unknown }
 
 /**
  * A stand-in for "the system" when something happens without a signed-in person (an online booking,
@@ -90,7 +90,7 @@ export async function publicPage(agencySlug: string, pageSlug: string, linkToken
   };
 }
 
-interface SlotPlan { starts: number[]; byStart: Map<number, string[]>; durationMin: number; type: TypeRow; tz: string }
+interface SlotPlan { starts: number[]; byStart: Map<number, string[]>; roomAt: Map<number, string>; durationMin: number; type: TypeRow; tz: string }
 
 /** Open start times on a page for one appointment type, and which staff could take each. */
 async function planSlots(agency: AgencyRow, page: PageRow, type: TypeRow, from: Date, to: Date, ignoreEventId?: string): Promise<SlotPlan> {
@@ -100,7 +100,7 @@ async function planSlots(agency: AgencyRow, page: PageRow, type: TypeRow, from: 
   const start = new Date(Math.max(from.getTime(), at));
   const end = new Date(Math.min(to.getTime(), windowEnd));
   const durationMin = Number(type.default_duration);
-  const plan: SlotPlan = { starts: [], byStart: new Map(), durationMin, type, tz };
+  const plan: SlotPlan = { starts: [], byStart: new Map(), roomAt: new Map(), durationMin, type, tz };
   const staffIds = (page.staff_ids ?? []).filter(Boolean);
   if (!staffIds.length || end <= start) return plan;
   const pad = 6 * 3_600_000;
@@ -117,6 +117,7 @@ async function planSlots(agency: AgencyRow, page: PageRow, type: TypeRow, from: 
     ignoreEventId ? [agency.id, page.id, new Date(start.getTime() - 86_400_000), new Date(end.getTime() + 86_400_000), ignoreEventId] : [agency.id, page.id, new Date(start.getTime() - 86_400_000), new Date(end.getTime() + 86_400_000)]) : [];
   const want = { appointment_type_id: type.id, program_id: page.program_id, site_id: page.site_id, modality: null };
   const perStaff = new Map<string, Set<number>>();
+  const full = await overOwnLimit(agency, staffIds, start, end, ignoreEventId);
   for (const staff of staffIds) {
     let blocks: Array<Interval & { block: HoursBlock }>;
     if (hasHours(page.custom_hours)) blocks = workingBlocks([{ hours: page.custom_hours!, time_zone: tz }], {}, dayStart.getTime(), dayEnd.getTime(), tz);
@@ -137,7 +138,7 @@ async function planSlots(agency: AgencyRow, page: PageRow, type: TypeRow, from: 
       maxAdvanceDays: type.max_advance_days ? Math.min(Number(type.max_advance_days), Number(page.window_days ?? 60)) : Number(page.window_days ?? 60),
       maxPerDay: page.max_per_day, bookedPerDay,
     });
-    perStaff.set(staff, new Set(starts));
+    perStaff.set(staff, new Set(starts.filter((s) => !full(staff, s))));
   }
   const all = new Set<number>();
   if (page.assignment === 'collective') {
@@ -147,7 +148,42 @@ async function planSlots(agency: AgencyRow, page: PageRow, type: TypeRow, from: 
     for (const staff of pool) for (const s of perStaff.get(staff) ?? []) { all.add(s); plan.byStart.set(s, [...(plan.byStart.get(s) ?? []), staff]); }
   }
   plan.starts = [...all].sort((a, b) => a - b);
+  // An in-person visit whose type names its rooms is offered only when one of them is free.
+  const rooms = needsRoom(page, type) ? await roomsOf(agency.id, type, page.site_id) : null;
+  if (rooms && plan.starts.length) {
+    const taken = await busyFor(agency.id, agency.timezone, { resourceIds: rooms.map((r) => r.id) }, new Date(start.getTime() - pad), new Date(end.getTime() + pad), { excludeIds: ignoreEventId ? [ignoreEventId] : [] });
+    plan.starts = plan.starts.filter((s) => {
+      const room = rooms.find((r) => r.shared || !taken.some((b) => b.resource_ids.includes(r.id) && b.start < s + durationMin * 60000 && s < b.end));
+      if (room) plan.roomAt.set(s, room.id); else plan.byStart.delete(s);
+      return Boolean(room);
+    });
+  }
   return plan;
+}
+
+const needsRoom = (page: PageRow, type: TypeRow) => Array.isArray(type.allowed_rooms) && type.allowed_rooms.length > 0 && (page.location_type ?? type.default_location_type ?? 'site') === 'site';
+async function roomsOf(agencyId: string, type: TypeRow, siteId: string | null) {
+  return query<{ id: string; shared: boolean }>(`select id, coalesce(allow_double_booking, false) as shared from o_schedule_resource where agency_id = $1 and id::text = any($2::text[]) and deleted_at is null and coalesce(status, 'active') = 'active' and ($3::uuid is null or site_id is null or site_id = $3) order by name`, [agencyId, type.allowed_rooms, siteId]);
+}
+
+/** Whether a person's own daily or weekly limit is already reached on the day of a start time, counting all their appointments. */
+async function overOwnLimit(agency: AgencyRow, staffIds: string[], from: Date, to: Date, ignoreEventId?: string): Promise<(staff: string, start: number) => boolean> {
+  const tz = agency.timezone;
+  const schedules = await loadSchedules(agency.id, staffIds, tz);
+  const capped = staffIds.filter((id) => schedules.get(id)?.schedules.some((s) => s.max_per_day || s.max_per_week));
+  if (!capped.length) return () => false;
+  const week = 7 * 86_400_000;
+  const mine = (await busyFor(agency.id, tz, { staffIds: capped }, new Date(from.getTime() - week), new Date(to.getTime() + week), { excludeIds: ignoreEventId ? [ignoreEventId] : [] })).filter((b) => b.kind === 'appointment');
+  return (staff, start) => {
+    if (!capped.includes(staff)) return false;
+    const day = localDate(start, tz);
+    const s = schedules.get(staff)!.schedules.filter((x) => (!x.effective_from || x.effective_from <= day) && (!x.effective_to || x.effective_to >= day)).sort((a, b) => (b.effective_from ?? '').localeCompare(a.effective_from ?? ''))[0];
+    if (!s) return false;
+    const booked = mine.filter((b) => b.staff_ids.includes(staff));
+    if (s.max_per_day && booked.filter((b) => localDate(b.start, tz) === day).length >= s.max_per_day) return true;
+    const d = parseDate(day); const weekStart = fromLocal(addDays(d, -weekdayOf(d.y, d.m, d.d)), tz).getTime();
+    return Boolean(s.max_per_week) && booked.filter((b) => b.start >= weekStart && b.start < weekStart + week).length >= s.max_per_week!;
+  };
 }
 
 function range(fromDate: string | undefined, toDate: string | undefined, tz: string): { from: Date; to: Date } {
@@ -267,9 +303,8 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   }
   const tz = page.time_zone || agency.timezone;
 
-  // One booking at a time per page, so two people cannot take the same time.
   const result = await transaction(async (q) => {
-    await q(`select pg_advisory_xact_lock(hashtext($1))`, [`booking:${page.id}`]);
+    await lockStaff(q, agency.id, [...(page.staff_ids ?? []), ...(needsRoom(page, type) ? type.allowed_rooms! : [])]);
     const plan = await planSlots(agency, page, type, new Date(start.getTime() - 3_600_000), new Date(start.getTime() + plan0(type) + 3_600_000));
     const free = plan.byStart.get(start.getTime());
     if (!free?.length) throw conflict('That time was just taken. Please choose another.');
@@ -295,7 +330,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       status: page.mode === 'instant' ? 'scheduled' : 'requested', start_at: start.toISOString(), end_at: new Date(start.getTime() + plan.durationMin * 60000).toISOString(), time_zone: tz,
       staff_id: staffId, organizer_id: staffId, owner_id: staffId, attendees: others.map((id) => ({ type: 'staff', user_id: id })), member_id: link?.member_id ?? null, lead_id: leadId, program_id: page.program_id,
       location_type: page.location_type ?? type.default_location_type ?? null, site_id: page.site_id, service_code: type.service_code, place_of_service: type.place_of_service,
-      booking_page_id: page.id, booked_online: true, booking_answers: { answers, labelled: labelledAnswers(page, answers), ok_text: input.ok_text === true, time_zone: isValidTimeZone(input.time_zone) ? input.time_zone : null, language: bookingLanguage(input.language) ?? (clip(input.language, 20) || null), contact: link?.member_id ? null : { organization: clip(input.organization, 200) || null, first_name: firstName, last_name: lastName, email, phone, date_of_birth: dob || null, cin: cin || null, health_plan: healthPlan || null } },
+      ...(plan.roomAt.has(start.getTime()) ? { room_id: plan.roomAt.get(start.getTime()) } : {}), booking_page_id: page.id, booked_online: true, booking_answers: { answers, labelled: labelledAnswers(page, answers), ok_text: input.ok_text === true, time_zone: isValidTimeZone(input.time_zone) ? input.time_zone : null, language: bookingLanguage(input.language) ?? (clip(input.language, 20) || null), contact: link?.member_id ? null : { organization: clip(input.organization, 200) || null, first_name: firstName, last_name: lastName, email, phone, date_of_birth: dob || null, cin: cin || null, health_plan: healthPlan || null } },
     }, { system: true });
     if (link) await q(`update calendar_booking_link set used_at = $2 where token = $1`, [link.token, now()]);
     return { eventId: event.id, staffId, leadId };
@@ -341,6 +376,11 @@ async function readerLanguage(agencyId: string, booked: unknown, memberId: strin
   if (chosen || !memberId) return chosen ?? 'en';
   const [m] = await query<{ written_language: string | null }>(`select written_language from o_member where id = $1 and agency_id = $2`, [memberId, agencyId]);
   return bookingLanguage(m?.written_language) ?? 'en';
+}
+
+/** One booking at a time for a person or room, whichever page, link or offer it comes from, so neither is booked twice for the same time. */
+async function lockStaff(q: typeof query, agencyId: string, staffIds: string[]): Promise<void> {
+  for (const id of [...new Set(staffIds)].sort()) await q(`select pg_advisory_xact_lock(hashtext($1))`, [`staff:${agencyId}:${id}`]);
 }
 
 async function byToken(token: string): Promise<{ agency: AgencyRow; row: EventRow; page: PageRow | null; language: BookingLanguage }> {
@@ -437,11 +477,11 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
     const [type] = await query<TypeRow>(`select * from o_appointment_type where id = $1 and agency_id = $2`, [row.appointment_type_id, agency.id]);
     if (!type) throw conflict('This appointment can no longer be changed online. Please call us.');
     await transaction(async (q) => {
-      await q(`select pg_advisory_xact_lock(hashtext($1))`, [`booking:${page.id}`]);
+      await lockStaff(q, agency.id, [row.staff_id!, ...(needsRoom(page, type) ? type.allowed_rooms! : [])]);
       // Keep the same staff member: only times they have open count.
       const plan = await planSlots(agency, { ...page, staff_ids: [row.staff_id!], assignment: 'one' }, type, new Date(start.getTime() - 3_600_000), new Date(start.getTime() + plan0(type) + 3_600_000), row.id);
       if (!plan.byStart.has(start.getTime())) throw conflict('That time is not available. Please choose another.');
-      await updateRecord(ctx, 'calendar_event', row.id, { start_at: start.toISOString(), end_at: new Date(start.getTime() + plan.durationMin * 60000).toISOString(), status: page.mode === 'instant' ? 'scheduled' : 'requested', confirmation_status: 'not_requested', rescheduled_by: 'member' }, { system: true, reason: `Moved by the ${who} through their link` });
+      await updateRecord(ctx, 'calendar_event', row.id, { ...(plan.roomAt.has(start.getTime()) ? { room_id: plan.roomAt.get(start.getTime()) } : {}), start_at: start.toISOString(), end_at: new Date(start.getTime() + plan.durationMin * 60000).toISOString(), status: page.mode === 'instant' ? 'scheduled' : 'requested', confirmation_status: 'not_requested', rescheduled_by: 'member' }, { system: true, reason: `Moved by the ${who} through their link` });
     });
     await notifyUsers(agency.id, [row.staff_id], { title: `Appointment moved by the ${who}`, body: `${row.title} · now ${formatWhen(start, agency.timezone).text}`, link: eventLink({ id: row.id, start_at: start }, agency.timezone) });
   }
@@ -546,6 +586,7 @@ export async function publicAcceptOffer(token: string, ip: string) {
   if (offer.start_at <= now()) return offerView(offer, agency);
   const ctx = systemCtx(agency, 'Member (waitlist offer)', ip, offer.staff_id);
   const outcome = await transaction(async (q) => {
+    await lockStaff(q, agency.id, [offer.staff_id]);
     await q(`select pg_advisory_xact_lock(hashtext($1))`, [`offer:${offer.slot_key}`]);
     const [taken] = await query(`select 1 from calendar_slot_offer where agency_id = $1 and slot_key = $2 and status = 'accepted'`, [agency.id, offer.slot_key]);
     const busy = taken ? [] : await busyFor(agency.id, agency.timezone, { staffIds: [offer.staff_id], memberIds: [offer.member_id] }, offer.start_at, offer.end_at);

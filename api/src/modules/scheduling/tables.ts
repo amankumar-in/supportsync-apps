@@ -84,6 +84,33 @@ async function create(): Promise<void> {
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
   )`);
+  // More calendars to read, retry times and the sign-in state came with the connection screens.
+  await query(`alter table calendar_connection add column if not exists external_name text, add column if not exists read_calendars jsonb not null default '[]',
+    add column if not exists failures integer not null default 0, add column if not exists retry_at timestamptz, add column if not exists needs_sign_in boolean not null default false`);
+  // An appointment moved or deleted in someone's outside calendar: nothing changes here until a person answers.
+  await query(`create table if not exists calendar_outside_change (
+    id uuid primary key default gen_random_uuid(),
+    agency_id uuid not null references agency(id) on delete cascade,
+    connection_id uuid not null references calendar_connection(id) on delete cascade,
+    event_id uuid not null,
+    kind text not null,
+    occurrence text not null default '',
+    start_at timestamptz,
+    end_at timestamptz,
+    status text not null default 'open',
+    answered_by text,
+    answered_at timestamptz,
+    created_at timestamptz not null
+  )`);
+  await query(`create table if not exists calendar_snooze (
+    id uuid primary key default gen_random_uuid(),
+    agency_id uuid not null references agency(id) on delete cascade,
+    user_id text not null,
+    title text not null,
+    link text,
+    due_at timestamptz not null
+  )`);
+  await query(`create unique index if not exists calendar_outside_change_open_idx on calendar_outside_change (connection_id, event_id, occurrence) where status = 'open'`);
   await query(`create index if not exists calendar_connection_user_idx on calendar_connection (agency_id, user_id)`);
   await query(`create table if not exists calendar_oauth_state (
     state text primary key,

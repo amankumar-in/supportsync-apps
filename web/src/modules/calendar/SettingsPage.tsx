@@ -7,9 +7,10 @@ import { Alert, App, Button, Form, Input, List, Menu, Modal, Radio, Select, Spac
 import { useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
-import { cal, errorText, useBootstrap, useCalContext, useSaveSettings } from './api';
+import { cal, useBootstrap, useCalContext, useSaveSettings } from './api';
 import { ColorSwatches, RemindersEditor, StaffSelect, ZoneSelect, CalPage, ColorDot } from './shared';
 import { AGENCY_ACCESS_OPTIONS, CALENDAR_TYPE_LABELS, Failed, LEVEL_LABELS, Loading, Row, SavedBadge, SavedProvider, SaveOnBlurInput, SaveOnBlurNumber, Section, SwitchRow, usePatchCalendarLocally, useReloadBoot, useTrack } from './settings/common';
+import { AgencyOutsideCalendars, OutsideCalendars } from './OutsideCalendars';
 import { VIEW_LABELS, zoneCity } from './time';
 import type { AgencySchedulingSettings, CalendarInfo, Level, ViewKey } from './types';
 import './_parts/settings.css';
@@ -39,7 +40,7 @@ export function RegionPreferences() {
 
 /** Settings › Connected accounts. */
 export function ConnectedAccounts() {
-  return <SavedProvider><Booted>{() => <Connections />}</Booted></SavedProvider>;
+  return <SavedProvider><Booted>{() => <OutsideCalendars />}</Booted></SavedProvider>;
 }
 
 /** Admin › Scheduling rules. */
@@ -144,7 +145,7 @@ function RemindersSection() {
         <RemindersEditor value={s.default_reminders} onChange={(r) => save({ default_reminders: r })} channels={['in_app', 'email']} />
       </Section>
       <Section title="Notifications">
-        <SwitchRow label="Notify me when a member checks in" checked={s.notify_on_arrival} onChange={(on) => save({ notify_on_arrival: on })} />
+        <Row label="Reminders, arrivals and online bookings"><Link to="/settings/notifications">Choose in app, email or browser</Link></Row>
         <SwitchRow label="Email daily agenda" checked={s.daily_agenda_email} onChange={(on) => save({ daily_agenda_email: on })} />
         {s.daily_agenda_email && <Row label="Send at" htmlFor="set-agenda"><Input id="set-agenda" type="time" className="cals-number" value={s.daily_agenda_time} onChange={(e) => e.target.value && save({ daily_agenda_time: e.target.value })} /></Row>}
       </Section>
@@ -364,42 +365,10 @@ function AddCalendars({ onCreated }: { onCreated: (id: string) => void }) {
   );
 }
 
-function Connections() {
-  const { boot } = useCalContext();
-  const { message } = App.useApp();
-  const track = useTrack();
-  const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'connections'], queryFn: () => cal<{ providers: Array<{ provider: string; name: string; available: boolean }>; connections: Array<{ id: string; provider: string; account_email: string | null; calendar_id: string | null; external_calendar_id: string | null; direction: string; push_details: boolean; status: string; last_synced_at: string | null; last_error: string | null }> }>('/api/calendar/connections') });
-  const start = async (provider: string) => {
-    try { const r = await cal<{ url: string }>('/api/calendar/connections/start', { json: { provider, redirect_uri: `${window.location.origin}/settings/accounts` } }); location.assign(r.url); }
-    catch (e) { void message.error(errorText(e)); }
-  };
-  if (isPending) return <Loading />;
-  if (error) return <Failed error={error} retry={() => void refetch()} />;
-  return (
-    <Section title="Google Calendar and Outlook" description="Appointments go out as “Appointment” with no member name or notes unless you turn details on. Changes made outside never move an appointment here.">
-      {data!.providers.map((p) => (
-        <Row key={p.provider} label={p.name} help={p.available ? undefined : 'Not set up. An administrator must add the connection details.'}>
-          <Button disabled={!p.available} onClick={() => void start(p.provider)}>Connect {p.name}</Button>
-        </Row>
-      ))}
-      {data!.connections.length > 0 && (
-        <List className="ss-gap-top" dataSource={data!.connections} renderItem={(c) => (
-          <List.Item className="cals-connection" actions={[
-            <Button key="s" size="small" onClick={() => void track(cal(`/api/calendar/connections/${c.id}/sync`, { json: {} }), 'Synced').then(() => refetch())}>Sync</Button>,
-            <Button key="p" size="small" onClick={() => void track(cal(`/api/calendar/connections/${c.id}`, { method: 'PATCH', json: { status: c.status === 'active' ? 'paused' : 'active' } })).then(() => refetch())}>{c.status === 'active' ? 'Pause' : 'Resume'}</Button>,
-            <Button key="d" size="small" danger onClick={() => void track(cal(`/api/calendar/connections/${c.id}`, { method: 'DELETE' }), 'Disconnected').then(() => refetch())}>Disconnect</Button>,
-          ]}>
-            <List.Item.Meta title={`${c.provider === 'google' ? 'Google' : 'Outlook'} · ${c.account_email ?? ''}`} description={<span>{c.last_error ? <Typography.Text type="danger">{c.last_error}</Typography.Text> : c.last_synced_at ? `Last synced ${new Date(c.last_synced_at).toLocaleString('en-US')}` : 'Not synced'} · Calendar: {boot!.calendars.find((x) => x.id === c.calendar_id)?.name ?? 'None'}</span>} />
-          </List.Item>
-        )} />
-      )}
-    </Section>
-  );
-}
-
 function AgencyRules() {
+  const { picklist } = useMeta();
   const track = useTrack();
-  const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'agency-settings'], queryFn: () => cal<AgencySchedulingSettings & { merge_fields: string[]; lists: Array<{ key: string; label: string }> }>('/api/calendar/settings/agency') });
+  const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'agency-settings'], queryFn: () => cal<AgencySchedulingSettings & { merge_fields: string[]; lists: string[] }>('/api/calendar/settings/agency') });
   const save = async (patch: Partial<AgencySchedulingSettings>) => { await track(cal('/api/calendar/settings/agency', { method: 'PUT', json: patch })); void refetch(); };
   const [lang, setLang] = useState('en');
   const languages = useMemo(() => Object.keys(data?.reminder_templates ?? {}), [data]);
@@ -434,6 +403,7 @@ function AgencyRules() {
         <Row label="Agreement on record" help="Required before you can turn on the switch below." htmlFor="ag-outside" top stack><SaveOnBlurInput id="ag-outside" placeholder="Business associate agreement and date" maxLength={500} value={outside.agreement} onSave={(text) => void save({ outside_detail: { allowed: outside.allowed && Boolean(text.trim()), agreement: text.trim() || null } } as never)} /></Row>
         <SwitchRow label="Allow titles and details outside" help={outside.allowed && outside.by ? `Turned on · ${outside.by}${outside.at ? ` · ${new Date(outside.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}` : 'Changes are written to the audit log.'} checked={outside.allowed} disabled={!outside.agreement} onChange={(on) => void save({ outside_detail: { allowed: on, agreement: outside.agreement } } as never)} />
       </Section>
+      <AgencyOutsideCalendars />
       <Section title="Messages to members" description="Messages go only to members who agreed to that kind of contact, and wait during quiet hours.">
         <SwitchRow label="When an appointment is booked" checked={d.notify_member.created} onChange={(on) => void save({ notify_member: { ...d.notify_member, created: on } })} />
         <SwitchRow label="When it is changed" checked={d.notify_member.changed} onChange={(on) => void save({ notify_member: { ...d.notify_member, changed: on } })} />
@@ -446,7 +416,7 @@ function AgencyRules() {
         <Row label="Email subject" stack htmlFor="tpl-subj"><SaveOnBlurInput id="tpl-subj" value={tpl.email_subject} maxLength={160} onSave={(email_subject) => setTpl({ email_subject })} /></Row>
         <Row label="Email" stack htmlFor="tpl-body"><SaveOnBlurInput id="tpl-body" area rows={5} value={tpl.email_body} maxLength={4000} onSave={(email_body) => setTpl({ email_body })} /></Row>
       </Section>
-      {d.lists.length > 0 && <Section title="Lists used by scheduling" description={<span>{d.lists.map((l, i) => <span key={l.key}>{i ? ', ' : ''}<Link to={`/setup/lists?list=${l.key}`}>{l.label}</Link></span>)}</span>} />}
+      {d.lists.length > 0 && <Section title="Lists used by scheduling" description={<span>{d.lists.map((key, i) => <span key={key}>{i ? ', ' : ''}<Link to={`/setup/lists?list=${key}`}>{picklist(key)?.label ?? key}</Link></span>)}</span>} />}
     </>
   );
 }

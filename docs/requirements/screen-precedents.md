@@ -93,6 +93,9 @@ The research already specifies the most important screens, and the live app does
 | Consent forms (wording, translation, approval) | New | Docusign templates; Salesforce Translation Workbench | A list with the state of each language; the translation beside the English; approval recorded with a name | `web/src/modules/consents/` |
 | Member app: consents, my information, before a visit | New | MyChart | A card per consent with its copy and a way to stop it; a visit asks for its consent first | `web/src/portal/consents.tsx`, `profile.tsx` |
 | Booking page in Spanish | New | Calendly booking page languages | The Spanish words beside the English in the page editor; the visitor switches language | `web/src/modules/calendar/BookingSpanish.tsx` |
+| Settings: Outside calendars; Admin: allowed calendars | New | Calendly calendar connections; Google Workspace admin app access | A list of accounts with state and last sync; one dialog for the main calendar, direction and calendars to read; a switch and roles per provider for the agency | `web/src/modules/calendar/OutsideCalendars.tsx` |
+| Reminder and arrival pop-ups | New | Outlook reminder window | Open, Snooze for a chosen time, close | `web/src/shell/CalendarAlerts.tsx` |
+| Approvals: Changed outside | New | The other scheduling request tabs | One row per change with Accept and Decline | `web/src/modules/calendar/RequestsPage.tsx` |
 | Member app: records and grievances | New | MyChart record request, health plan member site grievance form | Same | `web/src/portal/rights.tsx` |
 
 ## Limits

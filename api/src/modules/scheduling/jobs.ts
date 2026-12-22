@@ -1,11 +1,12 @@
 // Background work for scheduling, once a minute: due reminders (in-app notifications for staff,
-// queued texts and emails for members), the opt-in daily agenda email, and every 15 minutes the
-// outside calendars (Google / Microsoft sync, subscribed iCal addresses).
+// queued texts and emails for members), snoozed reminders and the opt-in daily agenda email. Every 2 minutes the
+// connected outside calendars; every 15 minutes subscribed iCal addresses and old trash.
 // Not started when DISABLE_JOBS is set or under test.
 import { count } from '../../lib/words.js';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
+import { audit } from '../../platform/audit.js';
 import { loadCalendars, publicBaseUrl, schedulingSettings, type CalendarRow } from './access.js';
 import { systemCtx } from './booking.js';
 import type { Reminder } from './event-rules.js';
@@ -14,6 +15,9 @@ import { expandRows, loadRows, type EventRow, type Instance } from './events.js'
 import { runGuestMessagesFor } from './guests.js';
 import { refreshSubscription } from './interop.js';
 import { eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
+import { outsideRules } from './outside-rules.js';
+import { runSnoozed } from './snooze.js';
+import { emptyOldTrash } from './trash.js';
 import { syncAll } from './sync/engine.js';
 import { ensureSchedulingTables, queueOutbox } from './tables.js';
 import { localDate, startOfDay, toLocal } from './tz.js';
@@ -61,7 +65,7 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
           const { systemCtxFor } = await import('../workflow/store.js');
           await createTask(systemCtxFor(agency), { subject: `Remind the member by phone: the appointment on ${formatWhen(instance.start, agency.timezone, row.all_day === true).text}`, description: 'The automatic reminder was not sent because no time inside the member’s allowed contact hours is left before the appointment.', assignee_id: row.staff_id ?? row.organizer_id ?? null, member_id: row.member_id, episode_id: row.episode_id, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Calendar', source_key: `reminder_skipped:${row.id}:${occurrence}` }).catch(() => undefined);
         }
-        if (sent.queued) run.queued++; else { run.skipped++; await query(`update calendar_reminder_log set outcome = $5 where event_id = $1 and occurrence = $2 and reminder = $3 and recipient = $4`, [row.id, occurrence, tag, `member:${row.member_id}`, `skipped:${sent.reason}`]); }
+        if (sent.queued) { run.queued++; await audit({ agencyId: agency.id, userName: 'SupportSync', action: 'send', object: 'calendar_event', recordId: row.id, recordLabel: row.title, summary: `Reminder to the member by ${reminder.channel === 'sms' ? 'text' : 'email'}` }); } else { run.skipped++; await query(`update calendar_reminder_log set outcome = $5 where event_id = $1 and occurrence = $2 and reminder = $3 and recipient = $4`, [row.id, occurrence, tag, `member:${row.member_id}`, `skipped:${sent.reason}`]); }
         continue;
       }
       const staff = [...new Set([row.staff_id, row.organizer_id, ...(row.attendees ?? []).filter((a) => a.user_id && a.rsvp !== 'no').map((a) => a.user_id)].filter((id): id is string => Boolean(id) && id !== 'system'))];
@@ -123,6 +127,7 @@ export async function runMinuteJobs(at: Date = now()): Promise<void> {
     try { await runRemindersFor(agency, at); await runGuestMessagesFor(agency, at); await runAgendaEmailsFor(agency, at); }
     catch (error) { console.error('Scheduling reminders failed for agency', agency.id, error); }
   }
+  await runSnoozed(at).catch((error) => console.error('Snoozed reminders failed', error));
   await import('../crm/lead-response.js').then((m) => m.alertLateLeads(at)).catch((error) => console.error('Lead alerts failed', error));
   const [{ closeFinishedVisits }, { __rooms }] = await Promise.all([import('../visits/service.js'), import('../visits/hub.js')]);
   await closeFinishedVisits(at, (id) => (__rooms.get(id)?.conns.size ?? 0) > 0);
@@ -131,8 +136,9 @@ export async function runMinuteJobs(at: Date = now()): Promise<void> {
 
 export async function runOutsideCalendarJobs(): Promise<void> {
   await ensureSchedulingTables();
-  await syncAll();
+  await emptyOldTrash().catch((error) => console.error('Emptying the calendar trash failed', error));
   for (const agency of await activeAgencies()) {
+    if (!outsideRules(agency).ics.on) continue;
     const calendars = (await loadCalendars(agency.id)).filter((c) => c.type === 'external' && c.external_url && c.status !== 'inactive');
     for (const calendar of calendars) {
       if (calendar.external_synced_at && now().getTime() - calendar.external_synced_at.getTime() < 30 * 60000) continue;
@@ -156,5 +162,6 @@ export function startSchedulingJobs(log: { error: (o: object, m: string) => void
     } catch (error) { log.error({ err: String(error) }, 'Scheduling job failed'); }
   };
   setInterval(guarded(81501, () => runMinuteJobs()), 60_000).unref();
+  setInterval(guarded(81503, async () => { await ensureSchedulingTables(); await syncAll(); }), 2 * 60_000).unref();
   setInterval(guarded(81502, () => runOutsideCalendarJobs()), 15 * 60_000).unref();
 }

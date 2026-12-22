@@ -34,7 +34,7 @@ export interface ChangePage {
 }
 
 export interface CalendarAdapter {
-  provider: 'google' | 'microsoft';
+  provider: 'google' | 'microsoft' | 'caldav';
   /** False when the server has no OAuth client for this provider. */
   configured(): boolean;
   authUrl(state: string, redirectUri: string): string;
@@ -47,6 +47,12 @@ export interface CalendarAdapter {
   /** `etag` makes the change conditional, so an edit made on the other side meanwhile is not overwritten. */
   patch(tokens: Tokens, calendarId: string, id: string, event: Partial<ExternalEventInput>, etag?: string | null): Promise<ExternalEvent>;
   remove(tokens: Tokens, calendarId: string, id: string): Promise<void>;
+  /** The provider's name for one occurrence of a series, so it can be changed or removed on its own. Null when it is not there. */
+  occurrenceId?(tokens: Tokens, calendarId: string, seriesId: string, original: Date, allDay: boolean, zone: string): Promise<string | null>;
+  /** True when a series cannot carry its removed dates (Microsoft), so each one is removed as an occurrence. */
+  removedDatesApart?: boolean;
+  /** Tells the provider that our access ends. */
+  revoke?(tokens: Tokens): Promise<void>;
 }
 
 export class ProviderError extends Error {

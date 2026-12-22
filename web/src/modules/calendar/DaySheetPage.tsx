@@ -12,6 +12,7 @@ import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
 import { EventCard, EventTime, EventType, EventWho, isAppointment, isCancelled, minutesSince, RowActions, useEventActions, useNow, usePhone, useReschedule, useWhere, waitText } from './frontdesk/common';
 import { CalHost, useCalHost } from './host';
 import { CalPage, DayPicker, StaffAvatar, StatusTag } from './shared';
+import { usePrintRecord } from './print';
 import { StatLine } from '../clinical/shared';
 import { addDays, isDay, longDate, today as todayIn, type Day } from './time';
 import type { CalEvent, Holiday } from './types';
@@ -30,6 +31,7 @@ function DaySheet() {
   const [params, setParams] = useSearchParams();
   const today = todayIn(tz);
   const date: Day = isDay(params.get('date')) ? params.get('date')! : today;
+  usePrintRecord('day_sheet', date);
   const who = params.get('staff') ?? (boot?.me.is_scheduler ? 'all' : 'me');
   const [group, setGroup] = useState<'time' | 'staff'>('time');
   const [filter, setFilter] = useState<'all' | 'waiting' | 'not_arrived' | 'in_session' | 'done' | 'cancelled'>('all');

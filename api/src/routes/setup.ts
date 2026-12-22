@@ -364,7 +364,7 @@ export async function setupRoutes(app: FastifyInstance) {
   // ----- Notifications -----
   app.get('/api/notifications', async (request) => {
     const ctx = await requireMember(request);
-    const items = await query(`select id, kind, title, body, link, read_at, created_at from notification where agency_id = $1 and user_id = $2 order by created_at desc limit 100`, [ctx.agency.id, ctx.user.id]);
+    const items = await query(`select id, kind, title, body, link, read_at, created_at from notification where agency_id = $1 and user_id = $2 and archived_at is null and (snoozed_until is null or snoozed_until <= $3) order by created_at desc limit 100`, [ctx.agency.id, ctx.user.id, now()]);
     return { items, unread: items.filter((i) => !i.read_at).length };
   });
   app.post('/api/notifications/read', async (request) => {

@@ -423,6 +423,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     setNow(sunday.toISOString());
     const first = await jobs.runRemindersFor(ana.agency, clock.now());
     expect(first).toMatchObject({ queued: 1 });
+    expect((await db.query<{ summary: string }>(`select summary from audit_log where agency_id = $1 and action = 'send' and record_id = $2`, [ana.agency.id, seriesId])).map((a) => a.summary)).toEqual(['Reminder to the member by text']);
     const again = await jobs.runRemindersFor(ana.agency, clock.now());
     expect(again).toMatchObject({ queued: 0, in_app: 0 });
     const outbox = await db.query<{ channel: string; to: string; body: string; status: string; related_event_id: string; send_after: Date | null }>(`select channel, "to", body, status, related_event_id, send_after from outbox_message where agency_id = $1`, [ana.agency.id]);

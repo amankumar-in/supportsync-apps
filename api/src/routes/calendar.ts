@@ -1,6 +1,9 @@
 // Calendar and scheduling API. The contract for the web app is in docs/api/calendar.md.
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
+import '../modules/scheduling/named-actions.js';
+import { providerAllowed } from '../modules/scheduling/outside-rules.js';
+import { trashList } from '../modules/scheduling/trash.js';
 import { agencyToday } from '../lib/agency-date.js';
 import { count } from '../lib/words.js';
 import { approveClassPlan, classReminderPreview, classView, publicClassAnswer, publicClassInvite, registerForClass, saveClassPlan, sendClassReminders, setInviteAnswer } from '../modules/scheduling/classes.js';
@@ -14,7 +17,7 @@ import { badRequest, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { createRecord, deleteRecord, invalidateAgencySetup, updateRecord } from '../platform/engine.js';
 import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, eventAccess, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings } from '../modules/scheduling/access.js';
-import { acceptProposal, bulkReassign, cancelEvent, changeRoster, changeStatus, createEvent, decideTimeOff, deleteEvent, duplicateEvent, rescheduleEvent, rsvp, ScheduleConflict, startNote, STATUS_ACTIONS, undoAction, updateEvent, waitlistMatches, type WriteOptions } from '../modules/scheduling/actions.js';
+import { acceptProposal, bulkReassign, cancelEvent, changeRoster, changeStatus, createEvent, decideTimeOff, deleteEvent, duplicateEvent, rescheduleEvent, rsvp, ScheduleConflict, scheduleConflictBody, startNote, STATUS_ACTIONS, undoAction, updateEvent, waitlistMatches, type WriteOptions } from '../modules/scheduling/actions.js';
 import { validateBlock, validateHours } from '../modules/scheduling/availability.js';
 import { bookingAnalytics, bookingPageUrl, createBookingLink, offerSlot, publicAcceptOffer, publicAppointmentAction, publicAppointmentIcs, publicAppointmentView, publicBook, publicContactRequest, publicScreen, publicOffer, publicPage, publicRescheduleSlots, publicSlots, requestConfirmation } from '../modules/scheduling/booking.js';
 import { normalizeEvent, normalizeReminders } from '../modules/scheduling/event-rules.js';
@@ -40,9 +43,7 @@ const idList = z.array(z.string().min(1).max(64)).max(200);
 async function withWarnings<T>(reply: FastifyReply, run: () => Promise<T>): Promise<T | FastifyReply> {
   try { return await run(); }
   catch (error) {
-    if (error instanceof ScheduleConflict) {
-      return reply.code(409).send({ code: 'schedule_conflict', message: error.warnings.length === 1 ? error.warnings[0]!.message : `There are ${error.warnings.length} scheduling warnings for this time.`, warnings: error.warnings, can_override: true });
-    }
+    if (error instanceof ScheduleConflict) return reply.code(409).send(scheduleConflictBody(error));
     throw error;
   }
 }
@@ -68,7 +69,7 @@ function limit(request: FastifyRequest, bucket: string, max: number, windowMs: n
 const USER_DEFAULTS = {
   default_view: 'week', custom_view: { unit: 'days', count: 4 }, week_start: 0, time_format: '12h', default_duration: 60, default_reminders: [{ minutes: 10, channel: 'in_app' }],
   time_zone: null as string | null, secondary_time_zone: null as string | null, show_weekends: true, show_declined: true, show_week_numbers: false, side_by_side_day: true, density: 30,
-  selected_calendars: null as string[] | null, site_filter: [] as string[], keyboard_shortcuts: true, daily_agenda_email: false, daily_agenda_time: '07:00', notify_on_arrival: true, saved_filters: {} as Record<string, unknown>,
+  selected_calendars: null as string[] | null, site_filter: [] as string[], keyboard_shortcuts: true, daily_agenda_email: false, daily_agenda_time: '07:00', saved_filters: {} as Record<string, unknown>,
 };
 const timeZone = z.string().refine(isValidTimeZone, 'Choose a valid time zone.');
 const reminder = z.object({ minutes: z.number().min(0).max(40320), channel: z.enum(['in_app', 'email', 'sms']), audience: z.enum(['staff', 'member']).optional() });
@@ -77,7 +78,7 @@ const userSettings = z.object({
   week_start: z.union([z.literal(0), z.literal(1), z.literal(6)]), time_format: z.enum(['12h', '24h']), default_duration: z.number().int().min(5).max(480), default_reminders: z.array(reminder).max(10),
   time_zone: timeZone.nullable(), secondary_time_zone: timeZone.nullable(), show_weekends: z.boolean(), show_declined: z.boolean(), show_week_numbers: z.boolean(), side_by_side_day: z.boolean(), density: z.union([z.literal(15), z.literal(30), z.literal(60)]),
   selected_calendars: z.array(z.string()).max(500).nullable(), site_filter: z.array(z.string()).max(100), keyboard_shortcuts: z.boolean(), daily_agenda_email: z.boolean(), daily_agenda_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-  notify_on_arrival: z.boolean(), saved_filters: z.record(z.string(), z.unknown()),
+  saved_filters: z.record(z.string(), z.unknown()),
 }).partial();
 
 const userPrefs = (ctx: Ctx) => ({ ...USER_DEFAULTS, ...((ctx.membership.preferences.calendar ?? {}) as Partial<typeof USER_DEFAULTS>) });
@@ -126,7 +127,7 @@ export async function calendarRoutes(app: FastifyInstance) {
         ...(atLeast(c.level, 'manage') ? { agency_access: c.agency_access ?? 'details', shares: c.shares ?? [], feed_url: c.feed_token ? feedUrl(c.feed_token) : null, feed_include_details: c.feed_include_details === true } : {}) })),
       appointment_types: types, resources, staff, sites,
       permissions: Object.fromEntries(['calendar_event', 'calendar', 'appointment_type', 'schedule_resource', 'staff_availability', 'agency_holiday', 'waitlist_entry', 'booking_page', 'recall'].map((o) => [o, Object.fromEntries(['view', 'create', 'edit', 'delete'].map((a) => [a, ctx.can(`${o}.${a}`)]))])),
-      status_actions: STATUS_ACTIONS, sync_providers: providers(),
+      status_actions: STATUS_ACTIONS, sync_providers: providers(ctx),
     };
   });
 
@@ -189,6 +190,7 @@ export async function calendarRoutes(app: FastifyInstance) {
       resource_id: z.string().uuid().nullish(), program_id: z.string().uuid().nullish(), site_id: z.string().uuid().nullish(), team_id: z.string().uuid().nullish(), agency_access: z.enum(['none', 'free_busy', 'details', 'edit']).optional(),
       shares: z.array(z.object({ user_id: z.string().optional(), team_id: z.string().optional(), level: z.enum(['free_busy', 'details', 'edit', 'manage']) })).max(500).optional(), default_reminders: z.array(reminder).max(10).optional(), external_url: z.string().max(2000).nullish() }).parse(request.body);
     if (body.type === 'external' && !body.external_url) throw badRequest('Enter the address of the outside calendar.');
+    if (body.type === 'external' && !providerAllowed(ctx.agency, ctx.role.key, 'ics')) throw forbidden('Your agency does not allow subscribing to outside calendars.');
     // A subscription is the person's own; any other new calendar needs the permission to create calendars.
     if (body.type !== 'external') assertCan(ctx, 'calendar.create');
     const created = await createRecord(ctx, 'calendar', { ...body, agency_access: body.agency_access ?? (body.type === 'external' ? 'none' : 'details'), time_zone: body.time_zone ?? ctx.agency.timezone }, { system: true });
@@ -222,6 +224,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const body = z.object({ action: z.enum(['create', 'reset', 'remove']).default('create') }).parse(request.body ?? {});
     const calendar = await requireCalendar(ctx, request.params.id, 'manage');
+    if (body.action !== 'remove' && !providerAllowed(ctx.agency, ctx.role.key, 'ics')) throw forbidden('Your agency does not allow publishing calendar links.');
     if (body.action === 'create' && calendar.feed_token) return { feed_url: feedUrl(calendar.feed_token) };
     return resetFeedToken(ctx, calendar.id, body.action === 'remove');
   });
@@ -309,7 +312,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     if (!isUuid(request.params.id)) throw notFound('Member');
     return memberAppointments(ctx, request.params.id, Number((request.query as { limit?: string }).limit ?? 25));
   });
-  app.get('/api/calendar/trash', async (request) => ({ events: await trash(await requireMember(request)) }));
+  app.get('/api/calendar/trash', async (request) => ({ events: await trashList(await requireMember(request)) }));
   app.post<{ Params: { id: string } }>('/api/calendar/trash/:id/restore', async (request) => {
     const ctx = await requireMember(request);
     const listed = await trash(ctx);
@@ -317,16 +320,6 @@ export async function calendarRoutes(app: FastifyInstance) {
     await query(`update ${TABLE} set deleted_at = null, updated_at = $3, updated_by = $4 where agency_id = $1 and id = $2`, [ctx.agency.id, request.params.id, now(), ctx.user.id]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restore', object: 'calendar_event', recordId: request.params.id, ip: ctx.ip });
     return getEvent(ctx, request.params.id);
-  });
-  app.delete<{ Params: { id: string } }>('/api/calendar/trash/:id', async (request, reply) => {
-    const ctx = await requireMember(request);
-    assertCan(ctx, 'calendar_event.delete');
-    const listed = await trash(ctx);
-    const entry = listed.find((e) => e.id === request.params.id);
-    if (!entry) throw notFound('Deleted entry');
-    await query(`delete from ${TABLE} where agency_id = $1 and id = $2 and deleted_at is not null`, [ctx.agency.id, request.params.id]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: 'calendar_event', recordId: request.params.id, recordLabel: String(entry.title ?? ''), summary: 'Deleted for good from the calendar trash', ip: ctx.ip });
-    return reply.code(204).send();
   });
   app.get('/api/calendar/missing-notes', async (request) => {
     const ctx = await requireMember(request);
@@ -706,11 +699,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     return bookingAnalytics(ctx, request.params.id, Number((request.query as { days?: string }).days ?? 90));
   });
 
-  // ===== Google Calendar and Microsoft 365 =====
-  app.get('/api/calendar/connections', async (request) => {
-    const ctx = await requireMember(request);
-    return { providers: providers(), connections: await listConnections(ctx) };
-  });
+  // ===== Google Calendar and Microsoft 365: the sign-in round trip. Everything after it is a named action. =====
   app.post('/api/calendar/connections/start', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({ provider: z.enum(['google', 'microsoft']), redirect_uri: z.string().url() }).parse(request.body);
@@ -722,18 +711,6 @@ export async function calendarRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const body = z.object({ state: z.string().min(10).max(200), code: z.string().min(1).max(4000) }).parse(request.body);
     return finishConnect(ctx, body.state, body.code);
-  });
-  app.get<{ Params: { id: string } }>('/api/calendar/connections/:id/calendars', async (request) => ({ calendars: await externalCalendars(await requireMember(request), request.params.id) }));
-  app.patch<{ Params: { id: string } }>('/api/calendar/connections/:id', async (request) => {
-    const ctx = await requireMember(request);
-    const body = z.object({ external_calendar_id: z.string().max(1024).optional(), calendar_id: z.string().uuid().optional(), direction: z.enum(['two_way', 'import_only', 'export_only']).optional(), push_details: z.boolean().optional(), status: z.enum(['active', 'paused']).optional() }).parse(request.body);
-    return { connection: await configureConnection(ctx, request.params.id, body) };
-  });
-  app.post<{ Params: { id: string } }>('/api/calendar/connections/:id/sync', async (request) => syncNow(await requireMember(request), request.params.id));
-  app.delete<{ Params: { id: string } }>('/api/calendar/connections/:id', async (request, reply) => {
-    const ctx = await requireMember(request);
-    await disconnect(ctx, request.params.id, (request.query as { remove_imported?: string }).remove_imported === 'true');
-    return reply.code(204).send();
   });
 
   // ===== No sign-in needed =====

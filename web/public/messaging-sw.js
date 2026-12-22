@@ -3,10 +3,11 @@
 self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification('SupportSync', { body: 'You have a new notification.', tag: 'supportsync', renotify: true }));
 });
+// Opens the app at the newest unread notification's page; the app itself finds it, signed in.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil(self.clients.matchAll({ type: 'window' }).then((list) => {
-    for (const client of list) if ('focus' in client) { client.navigate('/notifications'); return client.focus(); }
-    return self.clients.openWindow('/notifications');
+    for (const client of list) if ('focus' in client) { client.navigate('/notifications?open=latest'); return client.focus(); }
+    return self.clients.openWindow('/notifications?open=latest');
   }));
 });
