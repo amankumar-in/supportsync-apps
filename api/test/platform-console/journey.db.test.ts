@@ -52,6 +52,24 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     expect((await one<{ n: number }>(`select count(*)::int as n from o_booking_page where agency_id = $1 and slug = 'demo' and deleted_at is null`, [companyId])).n).toBe(1);
   });
 
+  it('makes the first Operator from the server setting, with a place in the sales workspace and their other agencies untouched', async () => {
+    const { ensureFirstOperator } = await import('../../src/modules/platform-console/first-operator.js');
+    const id = `zztest-first-${tag}`; const email = `first@zz${tag}.test`;
+    await db.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1,'Zztest First',$2,true,now(),now())`, [id, email]);
+    // Someone is an Operator already, so the setting does nothing.
+    expect(await ensureFirstOperator(email)).toBe(false);
+    const kept = await db.query<{ user_id: string; role: string }>(`delete from platform_admin returning user_id, role`);
+    try {
+      expect(await ensureFirstOperator(email.toUpperCase())).toBe(true);
+      expect(await ensureFirstOperator(email)).toBe(false);
+      expect(await db.query(`select agency_id, status from membership where user_id = $1`, [id])).toEqual([{ agency_id: companyId, status: 'active' }]);
+    } finally {
+      await db.query(`delete from platform_admin where user_id = $1`, [id]);
+      for (const k of kept) await db.query(`insert into platform_admin (user_id, role) values ($1,$2) on conflict do nothing`, [k.user_id, k.role]);
+      await db.query(`delete from membership where user_id = $1`, [id]);
+    }
+  });
+
   it('sends someone looking for care to the contact form, and keeps them out of the demo calendar', async () => {
     expect(await booking.publicScreen('supportsync', 'demo', { answers: { c_visitor_kind: 'Member or family looking for care' } })).toMatchObject({ to: 'contact' });
     await booking.publicContactRequest('supportsync', 'demo', { ...visitor, email: `family@zz${tag}.test`, organization: 'None', answers: { c_visitor_kind: 'Member or family looking for care' } } as never, '');
