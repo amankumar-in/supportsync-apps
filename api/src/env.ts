@@ -30,6 +30,10 @@ const schema = z.object({
   SPEECH_TOKEN: z.string().min(16).optional(),
   /** The account that becomes the first SupportSync Operator. Read only while there is none. */
   PLATFORM_ADMIN_EMAIL: z.email().optional(),
+  /** The assistant (modules/assistant/provider.ts). Without a key, or with ASSISTANT_ON=false, it is off everywhere. */
+  DEEPSEEK_API_KEY: z.string().min(1).optional(), DEEPSEEK_BASE_URL: z.url().default('https://api.deepseek.com'), ASSISTANT_MODEL: z.string().default('deepseek-flash'), ASSISTANT_ON: z.stringbool().default(true),
+  /** True only when a signed agreement covers member data at the provider. Until then the assistant works for agencies with fictional records only. */
+  ASSISTANT_APPROVED_FOR_PHI: z.stringbool().default(false),
   DISABLE_JOBS: z.stringbool().optional(),
 });
 

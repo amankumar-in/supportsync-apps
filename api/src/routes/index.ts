@@ -14,7 +14,7 @@ installContactLog();
 export async function moduleRoutes(app: FastifyInstance) {
   await app.register(setupRoutes);
   await app.register(crmRoutes); await app.register((await import('./cards.js')).cardRoutes);
-  await app.register(eligibilityRoutes); await app.register((await import('./actions.js')).actionRoutes);
+  await app.register(eligibilityRoutes); await app.register((await import('./actions.js')).actionRoutes); await app.register((await import('./assistant.js')).assistantRoutes);
   await app.register((await import('./billing.js')).billingRoutes);
   await app.register((await import('./workflow.js')).workflowRoutes);
   await app.register((await import('./calendar.js')).calendarRoutes);

@@ -303,11 +303,11 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.get('/api/calendar/agenda', async (request, reply) => {
     const ctx = await requireMember(request);
     const q = request.query as Record<string, string | undefined>;
-    const result = await agenda(ctx, q.date ?? agencyToday(ctx), Number(q.days ?? 1), csvList(q.staff_ids ?? q.staff_id), csvList(q.calendar_ids));
+    const date = q.date ?? agencyToday(ctx); const result = await agenda(ctx, date, Number(q.days ?? 1), csvList(q.staff_ids ?? q.staff_id), csvList(q.calendar_ids));
     if (q.format !== 'csv') return result;
     assertCan(ctx, 'data.export');
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported the day sheet for ${q.date}`, ip: ctx.ip });
-    return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${q.date}.csv"`).send(daySheetCsv(result.days, result.time_zone, userPrefs(ctx).time_format === '24h'));
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported the day sheet for ${date}`, ip: ctx.ip });
+    return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${date}.csv"`).send(daySheetCsv(result.days, result.time_zone, userPrefs(ctx).time_format === '24h'));
   });
   // The search text can be a member's name, so it travels in the request body, never in the address (which servers log).
   app.post('/api/calendar/search', async (request) => {
@@ -691,7 +691,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const [entry] = await query<{ id: string; member_id: string; appointment_type_id: string | null; program_id: string | null; site_id: string | null }>(`select id, member_id, appointment_type_id, program_id, site_id from o_waitlist_entry where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
     if (!entry) throw notFound('Waitlist entry');
     return withWarnings(reply, async () => {
-      const result = await createEvent(ctx, { kind: 'appointment', member_id: entry.member_id, appointment_type_id: entry.appointment_type_id, program_id: entry.program_id, site_id: entry.site_id, ...body.event }, body);
+      const result = await createEvent(ctx, { appointment_type_id: entry.appointment_type_id, program_id: entry.program_id, site_id: entry.site_id, ...body.event, kind: 'appointment', member_id: entry.member_id }, body);
       await updateRecord(ctx, 'waitlist_entry', entry.id, { status: 'booked', booked_event_id: result.event?.id ?? null }, { system: true });
       reply.code(201);
       return result;

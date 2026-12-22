@@ -6,6 +6,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
 import { auth } from '../auth/auth.js';
 import { query } from '../db/client.js';
+import { assistantScope, CLOSED_TO_ASSISTANT } from '../modules/assistant/scope.js';
 import { now } from './clock.js';
 import { forbidden, HttpError, unauthenticated } from './errors.js';
 
@@ -65,7 +66,8 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
   }
   const agency = row.agency as AgencyRow;
   if (agency.status === 'suspended') throw new HttpError(403, 'agency_suspended', 'This agency’s access is paused. Contact SupportSync.');
-  const permissions = new Set(row.permissions as string[]);
+  // Work the assistant does for this person: their access without the restricted records, which never go to an AI provider.
+  const permissions = new Set((row.permissions as string[]).filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)));
   // Two-step verification required by the agency: until it is set up, only the screens needed to set it up work.
   const policy = policyOf(agency as unknown as { settings: Record<string, unknown> });
   const settingUp = TWO_STEP_OPEN.some((path) => request.url.startsWith(path));

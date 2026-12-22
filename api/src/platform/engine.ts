@@ -6,6 +6,7 @@ import { count } from '../lib/words.js';
 import { careTeamClause, emergencyClause } from './care-access.js';
 import { query, transaction } from '../db/client.js';
 import { now } from '../lib/clock.js';
+import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
 import { isUuid, personId } from '../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
@@ -316,7 +317,8 @@ const escapeLike = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
 /** Hides restricted rows (see ObjectDef.restrictedField) from people who may not see sensitive information. */
 export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknown) => string }): string | null {
   const parts: string[] = [];
-  if (def.restrictedField && !ctx.can('phi.sensitive')) parts.push(`(t."${def.restrictedField}" is not true or t.created_by = ${sql.p(ctx.user.id)})`);
+  if (def.restrictedField && assistantScope()) parts.push(`t."${def.restrictedField}" is not true`);
+  else if (def.restrictedField && !ctx.can('phi.sensitive')) parts.push(`(t."${def.restrictedField}" is not true or t.created_by = ${sql.p(ctx.user.id)})`);
   const custom = def.rowFilter?.(ctx, (value) => sql.p(value));
   if (custom) parts.push(`(${custom})`);
   return parts.length ? parts.join(' and ') : null;

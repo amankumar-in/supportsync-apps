@@ -10,6 +10,7 @@ import { MetaProvider, useMetaQuery } from './lib/meta';
 import { buildTheme } from './theme';
 import './console/staff';
 import './portal/staff';
+import './modules/assistant';
 
 import { IdleGuard } from './lib/IdleGuard';
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));

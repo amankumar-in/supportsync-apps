@@ -281,8 +281,9 @@ export async function platformRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     if (!isUuid(request.params.id)) throw notFound('Entry');
     const body = activitySchema.partial().parse(request.body);
-    const rows = await query<{ user_id: string }>(`select user_id from activity where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
+    const rows = await query<{ user_id: string; object: string; record_id: string }>(`select user_id, object, record_id from activity where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
     if (!rows[0]) throw notFound('Entry');
+    await getRecord(ctx, rows[0].object, rows[0].record_id, { deleted: true }); // Only for people who may open the record.
     const onlyPin = Object.keys(body).every((k) => k === 'pinned');
     if (!onlyPin && rows[0].user_id !== ctx.user.id) throw forbidden('Only the person who wrote this can change it.');
     await query(
@@ -295,8 +296,9 @@ export async function platformRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>('/api/activity/:id', async (request, reply) => {
     const ctx = await requireMember(request);
     if (!isUuid(request.params.id)) throw notFound('Entry');
-    const rows = await query<{ user_id: string }>(`select user_id from activity where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
+    const rows = await query<{ user_id: string; object: string; record_id: string }>(`select user_id, object, record_id from activity where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
     if (!rows[0]) throw notFound('Entry');
+    await getRecord(ctx, rows[0].object, rows[0].record_id, { deleted: true }); // Only for people who may open the record.
     if (rows[0].user_id !== ctx.user.id && !ctx.can('setup.users')) throw forbidden('Only the person who wrote this can delete it.');
     await query(`update activity set deleted_at = $3 where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id, now()]);
     return reply.code(204).send();

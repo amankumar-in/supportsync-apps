@@ -1,0 +1,15 @@
+// Assistant catalog: Closings: ending a case, from review to close (/api/closings).
+import { route, skip } from '../catalog.js';
+
+route('POST /api/closings/:id/decide', 'decide_case_closing_review', 'Decide to continue or end', 'final', 'Decides a graduation review: continue services or start ending them, with a reason. id: the case closing.');
+route('POST /api/closings/:id/reasons', 'set_case_closing_reasons', 'Set why services end', 'change', 'Saves the state\'s discontinuation reason and referral closure reason. id: the case closing.', { fields: { dhcsReason: 'state reason code', loopReason: 'referral closure reason code', detail: 'words when the reason is Other' } });
+route('POST /api/closings/:id/discussion', 'record_closing_discussion', 'Record the closing discussion', 'change', 'Records whether ending was discussed with the member, when and what, or why not. id: the case closing.');
+route('POST /api/closings/:id/handoff', 'save_closing_handoff', 'Save the closing handoff', 'change', 'Saves the receiving service, level of care, handoff note and end date. id: the case closing.');
+route('POST /api/closings/:id/tasks/:taskId', 'resolve_closing_task', 'Resolve a task before closing', 'change', 'Marks an open task done, reassigns or cancels it while closing a case. id: the case closing; taskId: the task.', { fields: { to: 'staff user id who takes it' } });
+route('POST /api/closings/:id/referrals/:referralId', 'resolve_closing_referral', 'Resolve a referral before closing', 'final', 'Closes a referral\'s loop or records who follows it after the case closes. id: the case closing; referralId: the referral.', { fields: { reason: 'referral closure reason code' } });
+route('POST /api/closings/:id/request-approval', 'request_closing_approval', 'Send closing for approval', 'final', 'Sends a finished closing to a second person for approval. id: the case closing.', { fields: { reviewerId: 'staff user id' } });
+route('POST /api/closings/:id/approval', 'decide_case_closing_approval', 'Approve or return a closing', 'final', 'Approves a waiting closing or returns it with a comment. Not by the person who asked. id: the case closing.');
+route('POST /api/closings/:id/plan-response', 'record_closing_plan_response', 'Record plan\'s response to closing', 'change', 'Records the health plan\'s answer to the discontinuation request, its date and source. id: the case closing.');
+route('POST /api/closings/:id/no-response', 'allow_closing_without_plan_response', 'Close without plan response', 'final', 'Records why the case closes although the health plan has not answered. id: the case closing.');
+route('POST /api/closings/:id/close', 'close_case', 'Close the case', 'final', 'Closes an approved closing: the case ends, open tasks are cancelled and it becomes read-only. id: the case closing.');
+route('POST /api/closings/:id/cancel', 'cancel_case_closing', 'Stop a case closing', 'final', 'Stops an open closing with a reason and returns the case to its earlier stage. id: the case closing.');

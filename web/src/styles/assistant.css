@@ -1,0 +1,9 @@
+/* The assistant. Tokens only. */
+.as-admin { max-width: 960px; }
+.as-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.as-limit { width: 220px; }
+.as-note.ant-typography { margin: 12px 0 0; }
+.as-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.as-filters .ant-select { width: 240px; }
+.as-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.as-steps li { display: flex; gap: 8px; align-items: center; }

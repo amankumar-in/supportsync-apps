@@ -9,7 +9,8 @@ import { z } from 'zod';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { requireMember, type Ctx } from '../lib/context.js';
-import { badRequest, forbidden } from '../lib/errors.js';
+import { query } from '../db/client.js';
+import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { discard, receive } from '../modules/documents/storage.js';
 import * as rights from '../modules/compliance/member-app.js';
 import { askRefill, health, newResults } from '../modules/portal/health.js';
@@ -190,13 +191,15 @@ export async function portalRoutes(app: FastifyInstance) {
     reply.code(201);
     return { ...made, url, emailed };
   });
-  app.post<{ Params: { id: string; invite: string } }>('/api/members/:id/portal/invites/:invite/revoke', async (request) => { await portal.revokeInvite(await staff(request, member(request), 'edit'), uuid.parse(request.params.invite)); return { ok: true }; });
+  // The invitation, grant or to-do named in the address must be this member's: access was checked for this member only.
+  const ofMember = async (request: { params: { id: string } }, table: 'portal_invite' | 'portal_grant' | 'portal_todo', value: string) => { const id = uuid.parse(value); if (!(await query(`select 1 from ${table} where id = $1 and member_id = $2`, [id, uuid.parse(request.params.id)])).length) throw notFound(table === 'portal_todo' ? 'To-do' : table === 'portal_grant' ? 'Grant' : 'Invitation'); return id; };
+  app.post<{ Params: { id: string; invite: string } }>('/api/members/:id/portal/invites/:invite/revoke', async (request) => { await portal.revokeInvite(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_invite', request.params.invite)); return { ok: true }; });
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/revoke', async (request) => portal.revokeAccess(await staff(request, member(request), 'edit'), member(request), z.object({ reason: z.string().min(1).max(500) }).parse(request.body).reason));
 
   const grant = z.object({ contact_id: uuid.optional(), scopes: z.array(z.string().max(40)).max(12).optional(), basis: z.string().max(60).optional(), starts_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() });
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/grants', async (request, reply) => { reply.code(201); return portal.saveGrant(await staff(request, member(request), 'edit'), member(request), null, grant.parse(request.body)); });
-  app.put<{ Params: { id: string; grant: string } }>('/api/members/:id/portal/grants/:grant', async (request) => portal.saveGrant(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.grant), grant.parse(request.body)));
-  app.post<{ Params: { id: string; grant: string } }>('/api/members/:id/portal/grants/:grant/revoke', async (request) => portal.revokeGrant(await staff(request, member(request), 'edit'), uuid.parse(request.params.grant), z.object({ reason: z.string().min(1).max(500) }).parse(request.body).reason));
+  app.put<{ Params: { id: string; grant: string } }>('/api/members/:id/portal/grants/:grant', async (request) => portal.saveGrant(await staff(request, member(request), 'edit'), member(request), await ofMember(request, 'portal_grant', request.params.grant), grant.parse(request.body)));
+  app.post<{ Params: { id: string; grant: string } }>('/api/members/:id/portal/grants/:grant/revoke', async (request) => portal.revokeGrant(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_grant', request.params.grant), z.object({ reason: z.string().min(1).max(500) }).parse(request.body).reason));
 
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/todos', async (request, reply) => {
     const body = z.object({ kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional() }).parse(request.body);
@@ -205,9 +208,9 @@ export async function portalRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/action', async (request) => {
     const body = z.object({ action: z.enum(['verify', 'return', 'cancel', 'reopen']), reason: z.string().max(500).nullable().optional() }).parse(request.body);
-    return portal.staffTodoAction(await staff(request, member(request), 'edit'), uuid.parse(request.params.todo), body.action, body.reason ?? null);
+    return portal.staffTodoAction(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_todo', request.params.todo), body.action, body.reason ?? null);
   });
-  app.post<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/answer', async (request) => portal.staffAnswerTodo(await staff(request, member(request), 'edit'), uuid.parse(request.params.todo),
+  app.post<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/answer', async (request) => portal.staffAnswerTodo(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_todo', request.params.todo),
     z.object({ text: z.string().max(4000).nullable().optional(), choice: z.string().max(200).nullable().optional() }).parse(request.body)));
 
   const thread = z.object({ thread: z.string().min(1).max(80).default('member') });

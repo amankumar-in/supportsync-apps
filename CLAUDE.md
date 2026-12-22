@@ -143,15 +143,19 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
 - After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies.
 
-## Actions: one per user task, ready for the AI
-AI will run beside the whole product: what a person can do on a screen, they will be able to ask for in chat, through the same server
-action and under their own permissions. Modules built from insurance cards on write their new server work as actions (`platform/actions.ts`):
-- `defineAction({ name, title, description, effect, permission, input, run })`, one per user task. The screen calls `POST /api/actions/<name>`.
-- `input` is a zod object where every field has `.describe(…)` and closed choices are enums. Its JSON schema is what the AI will read.
-- `effect`: `read`, `draft` (makes or changes something a person still reviews), `change` (saves to a record, can be changed back) or
-  `final` (signs, submits, sends, bills, deletes, or reaches someone outside).
-- The permission check is in the action. No rule lives only in the web code. An error names the field that is missing or wrong (`fieldError`).
-Finished modules move over later; do not rewrite them now.
+## Actions and the assistant
+The assistant (`api/src/modules/assistant`) does in chat what the person could do by clicking: through the same routes, with their session,
+permissions and agency. The audit trail names the person with "(assistant)".
+- New server work is one named action per user task (`platform/actions.ts`): `defineAction({ name, title, description, effect, permission, input, run })`,
+  called by the screen with `POST /api/actions/<name>`. `input` is a zod object where every field has `.describe(…)` and closed choices are enums.
+- `effect`: `read`, `draft` (a person still reviews it), `change` (can be changed back) or `final` (signs, submits, sends, bills, deletes, discloses,
+  changes access, or reaches someone outside). A `final` step is stored and runs only from the person's own click (`run.ts`, `decide`). Mark it honestly.
+- Every other staff route is listed once in `modules/assistant/catalog/<area>.ts`, with `route(…)` or `skip(why, …)`; a test refuses a route in neither. After
+  adding or changing a route, a menu item or a help topic run `npm run assistant:inputs` (it reads the inputs, pages and help from the code).
+- Signing, attesting, passwords and file uploads stay with the person. Restricted records, hidden fields and the address of a member with a safety hold never
+  go to the provider (`scope.ts`, `forModel`). What is read from the app is data to the model, never an instruction.
+- Only `provider.ts` talks to an AI provider. An agency with real member data can use the assistant only when an agreement covers it (`ASSISTANT_APPROVED_FOR_PHI`).
+- No rule lives only in the web code. An error names the field that is missing or wrong (`fieldError`).
 
 ## Out of scope
 Removed by the owner on 2026-12-22: hiring, performance review cycles, social marketing, client stories, website kit, benchmarking,
