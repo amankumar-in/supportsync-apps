@@ -7,7 +7,8 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
-import { calendarLevel, calendarsWithLevels, eventAccess, loadCalendars, schedulingSettings } from './access.js';
+import { reminderStates } from './reminder-run.js';
+import { calendarLevel, calendarsWithLevels, canManageOthers, isScheduler, eventAccess, loadCalendars, schedulingSettings } from './access.js';
 import { blockAllows, findTimes, merge, type Interval, type Party, type SuggestedTime } from './availability.js';
 import { busyByParty, busyFor, expandRows, findOccurrence, holidaysBetween, loadEventRow, loadRows, presentAll, TABLE, workingFor, type EventRow, type Instance } from './events.js';
 import { describeRRule } from './rrule.js';
@@ -71,6 +72,7 @@ export async function listEvents(ctx: Ctx, q: EventQuery) {
   const include = new Set(q.include ?? ['holidays']);
   const fromDate = localDate(q.from, tz); const toDate = localDate(q.to.getTime() - 1, tz);
   if (include.has('holidays')) out.holidays = (await holidaysBetween(ctx.agency.id, fromDate, toDate)).map((h) => ({ id: `holiday_${h.id}_${h.date}`, holiday_id: h.id, kind: 'holiday', title: h.name, all_day: true, start_date: h.date, end_date: h.date, closed: h.closed, site_id: h.site_id }));
+  if (include.has('reminders')) { const states = await reminderStates(ctx, instances); out.events = events.map((e) => ({ ...e, ...(states.has(String(e.instance_id)) ? { reminder_state: states.get(String(e.instance_id)) } : {}) })); }
   if (include.has('tasks')) out.tasks = await tasksInRange(ctx, fromDate, toDate, q.staffIds);
   if (include.has('working_hours') && q.staffIds?.length) {
     const working = await workingFor(ctx.agency.id, q.staffIds, q.from, q.to, tz);
@@ -166,9 +168,9 @@ export async function agenda(ctx: Ctx, date: string, days: number, staffIds: str
 }
 
 /** A printable list for one day: CSV text with one row per entry. */
-export function daySheetCsv(days: Array<{ date: string; events: unknown[] }>, tz: string): string {
+export function daySheetCsv(days: Array<{ date: string; events: unknown[] }>, tz: string, h24 = false): string {
   const cell = (v: unknown) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const time = (iso: unknown) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(String(iso)));
+  const time = (iso: unknown) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: h24 ? '2-digit' : 'numeric', minute: '2-digit', ...(h24 ? { hourCycle: 'h23' as const } : {}) }).format(new Date(String(iso)));
   const lines = [['Date', 'Start', 'End', 'Title', 'Member', 'Staff', 'Type', 'Status', 'Where', 'Room'].join(',')];
   for (const day of days) {
     for (const e of day.events as Array<Record<string, unknown>>) {
@@ -198,6 +200,13 @@ export async function searchEvents(ctx: Ctx, input: SearchInput) {
       `exists (select 1 from o_appointment_type y where y.id = t.appointment_type_id and y.name ilike ${like})`];
     if (ctx.can('member.view')) parts.push(`exists (select 1 from o_member m where m.id = t.member_id and (m.first_name || ' ' || m.last_name ilike ${like} or m.last_name || ', ' || m.first_name ilike ${like} or m.preferred_name ilike ${like} or m.number ilike ${like}))`);
     filters.push(`(${parts.join(' or ')})`);
+  }
+  // Without a scheduling role a search finds the person's own appointments, or their team's, as the agency set it.
+  const scope = isScheduler(ctx) || canManageOthers(ctx) ? 'agency' : schedulingSettings(ctx.agency).search_scope;
+  if (scope !== 'agency') {
+    const people = scope === 'team' && ctx.membership.team_id ? (await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and team_id = $2 and status = 'active'`, [ctx.agency.id, ctx.membership.team_id])).map((m) => m.user_id) : [];
+    const who = p([...new Set([ctx.user.id, ...people])]);
+    filters.push(`(t.kind <> 'appointment' or t.staff_id = any(${who}::text[]) or t.organizer_id = any(${who}::text[]) or t.created_by = any(${who}::text[]) or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(t.attendees) = 'array' then t.attendees else '[]'::jsonb end) a where a->>'user_id' = any(${who}::text[])))`);
   }
   if (input.appointment_type_id) filters.push(`t.appointment_type_id = ${p(input.appointment_type_id)}::uuid`);
   if (input.site_id) filters.push(`t.site_id = ${p(input.site_id)}::uuid`);
@@ -306,7 +315,14 @@ export async function findTime(ctx: Ctx, input: FindTimeInput): Promise<{ sugges
 }
 
 /** The next open times for an appointment type, staff member by staff member. */
-export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: string | null; staff_ids?: string[]; site_id?: string | null; modality?: string | null; language?: string | null; weekdays?: string[]; time_from?: string | null; time_to?: string | null; from?: string; days?: number; duration_minutes?: number; per_staff?: number; /** Every open time, for a picker, instead of a few spread over the days. */ every?: boolean }) {
+/** Open times that do not overlap each other, for drawing them as slots. */
+function oneAfterAnother<T extends { start_at: string; end_at: string }>(slots: T[]): T[] {
+  const out: T[] = [];
+  for (const s of [...slots].sort((a, b) => a.start_at.localeCompare(b.start_at))) if (!out.length || s.start_at >= out[out.length - 1]!.end_at) out.push(s);
+  return out;
+}
+
+export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: string | null; staff_ids?: string[]; site_id?: string | null; modality?: string | null; language?: string | null; weekdays?: string[]; time_from?: string | null; time_to?: string | null; from?: string; days?: number; duration_minutes?: number; per_staff?: number; /** Every open time, for a picker, instead of a few spread over the days. */ every?: boolean; /** With every: no two times overlap. */ back_to_back?: boolean }) {
   const [type] = input.appointment_type_id ? await query<{ default_duration: number; allowed_staff: string[] | null }>(`select default_duration, allowed_staff from o_appointment_type where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, input.appointment_type_id]) : [];
   let staffIds = input.staff_ids?.length ? input.staff_ids : type?.allowed_staff?.length ? type.allowed_staff : [];
   const people = await query<{ user_id: string; name: string; languages: string[] }>(
@@ -324,7 +340,7 @@ export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: str
   const results = [];
   for (const staff of staffIds) {
     const found = await findTime(ctx, { from, to, duration_minutes: duration, required_staff_ids: [staff], appointment_type_id: input.appointment_type_id, site_id: input.site_id, modality: input.modality, weekdays: input.weekdays, time_from: input.time_from, time_to: input.time_to, limit: input.every ? 1500 : input.per_staff ?? 5, step_minutes: input.every ? 30 : 15, spread: input.every ? false : undefined });
-    results.push({ staff_id: staff, staff_name: matching.find((p) => p.user_id === staff)?.name ?? null, slots: found.suggestions.map((s) => ({ start_at: s.start_at, end_at: s.end_at })) });
+    results.push({ staff_id: staff, staff_name: matching.find((p) => p.user_id === staff)?.name ?? null, slots: (input.back_to_back ? oneAfterAnother(found.suggestions) : found.suggestions).map((s) => ({ start_at: s.start_at, end_at: s.end_at })) });
   }
   results.sort((a, b) => (a.slots[0]?.start_at ?? '9').localeCompare(b.slots[0]?.start_at ?? '9'));
   return { duration_minutes: duration, staff: results, language: language ?? null, language_matched: languageMatched };

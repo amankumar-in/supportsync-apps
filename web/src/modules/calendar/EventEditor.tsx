@@ -1,13 +1,16 @@
 // The full editor for a calendar entry, with a "Find a time" tab. Everything typed in the quick box
 // is carried over. Closing with unsaved changes asks first; a failed save keeps the editor open with
 // everything still filled in. Ctrl+S (Cmd+S on a Mac) saves.
-import { BellOutlined, DollarOutlined, CalendarOutlined, ClockCircleOutlined, EnvironmentOutlined, ExclamationCircleOutlined, FileTextOutlined, GlobalOutlined, LockOutlined, PlusOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, CloseOutlined } from '@ant-design/icons';
+import { BellOutlined, DeleteOutlined, PaperClipOutlined, UploadOutlined, DollarOutlined, CalendarOutlined, ClockCircleOutlined, EnvironmentOutlined, ExclamationCircleOutlined, FileTextOutlined, GlobalOutlined, LockOutlined, PlusOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, CloseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Collapse, Drawer, Empty, Form, Grid, Input, InputNumber, List, Modal, Radio, Segmented, Select, Skeleton, Space, Switch, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, Drawer, Empty, Form, Grid, Input, InputNumber, List, Modal, Radio, Segmented, Select, Skeleton, Space, Switch, Tabs, Tag, Tooltip, Typography, Upload } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { RichTextEditor } from '../../lib/richtext';
-import { isRepeating, useCalActions } from './actions';
+import { uploadFile } from '../documents/api';
+import { act } from '../cards/data';
+import { isLocked, isRepeating, useCalActions } from './actions';
 import { calendarApi, errorText, fetchEvent, useCalContext, useFreeBusy } from './api';
 import { cv, cx } from './dyncss';
 import type { EditorTarget } from './host';
@@ -36,6 +39,7 @@ interface Values {
   color: string | null; visibility: 'default' | 'public' | 'private'; show_as: 'busy' | 'free';
   reminders: Reminder[]; use_default_reminders: boolean; description: string;
   auto_decline: boolean; out_of_office_message: string; time_off_type: string | null;
+  attachments: Array<{ name?: string; url?: string; document_id?: string }>;
   /** Billing fields and the agency's own fields, by field key. A field that was never set is left for the server to fill in. */
   more: Record<string, unknown>;
 }
@@ -69,7 +73,7 @@ function fromEvent(raw: Record<string, any>, tz: string, myCalendar: string | nu
     attendees: ((e.attendees as Attendee[] | null) ?? []), guest_permissions: { modify: false, invite: true, see_guests: true, ...((e.guest_permissions as object) ?? {}) },
     color: (e.color as string | null) ?? null, visibility: ((e.visibility as Values['visibility']) ?? 'default'), show_as: ((e.show_as as Values['show_as']) ?? (e.kind === 'out_of_office' ? 'busy' : 'busy')),
     reminders: (e.reminders as Reminder[] | null) ?? [], use_default_reminders: e.use_default_reminders !== false && !((e.reminders as Reminder[] | null)?.length),
-    description: String(e.description ?? ''), auto_decline: e.auto_decline !== false && e.kind === 'out_of_office', out_of_office_message: String(e.out_of_office_message ?? ''), time_off_type: (e.time_off_type as string | null) ?? null, more: Object.fromEntries(Object.entries(e).filter(([k, x]) => (BILLING_FIELDS.includes(k) || k.startsWith('c_')) && x !== null && x !== undefined)),
+    description: String(e.description ?? ''), auto_decline: e.auto_decline !== false && e.kind === 'out_of_office', out_of_office_message: String(e.out_of_office_message ?? ''), time_off_type: (e.time_off_type as string | null) ?? null, attachments: (e.attachments as Values['attachments'] | null) ?? [], more: Object.fromEntries(Object.entries(e).filter(([k, x]) => (BILLING_FIELDS.includes(k) || k.startsWith('c_')) && x !== null && x !== undefined)),
   };
 }
 
@@ -147,7 +151,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
       color: v.color, visibility: v.visibility, show_as: v.show_as, description: v.description || null,
       reminders: v.use_default_reminders ? [] : v.reminders, use_default_reminders: v.use_default_reminders,
       rrule: v.rrule, skip_holidays: v.rrule ? v.skip_holidays : false,
-      attendees: v.attendees, guest_permissions: v.guest_permissions, staff_id: v.staff_id,
+      attendees: v.attendees, guest_permissions: v.guest_permissions, staff_id: v.staff_id, attachments: v.attachments,
     };
     if (v.all_day) Object.assign(p, { start_date: v.start_day, end_date: v.end_day < v.start_day ? v.start_day : v.end_day, start_at: instantAt(v.start_day, 0, tz).toISOString(), end_at: instantAt(addDays(v.end_day < v.start_day ? v.start_day : v.end_day, 1), 0, tz).toISOString() });
     else Object.assign(p, { start_at: startAt.toISOString(), end_at: endAt.toISOString(), time_zone: v.time_zone, end_time_zone: v.end_time_zone });
@@ -233,6 +237,9 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
   };
   const repeatOptions = [{ value: '', label: 'Does not repeat' }, ...presets(v.start_day), ...(v.rrule && !presets(v.start_day).some((p) => p.value === v.rrule) ? [{ value: v.rrule, label: describe(v.rrule, v.start_day) }] : []), { value: '__custom', label: 'Custom…' }];
   const preview = useQuery({ queryKey: ['cal', 'rrule-preview', v.rrule, startAt.toISOString(), shownTz], queryFn: () => calendarApi.recurrencePreview(v.rrule!, startAt.toISOString(), shownTz, 6), enabled: Boolean(v.rrule), staleTime: 60_000 });
+  // How many visits the series makes, and how many the authorization covers.
+  const seriesInput = v.rrule && isAppt && !backwards ? { rrule: v.rrule, start_at: startAt.toISOString(), end_at: endAt.toISOString(), time_zone: shownTz, ...(v.authorization_id ? { authorization_id: v.authorization_id } : {}), ...(event ? { event_id: event.id } : {}), ...(typeof v.more.service_code === 'string' && v.more.service_code ? { service_code: v.more.service_code } : {}) } : null;
+  const seriesCheck = useQuery({ queryKey: ['cal', 'series-check', seriesInput], queryFn: () => act<{ skipped: string | null; fit: { visits: number; last_day: string | null; stopped_by: string | null; text: string } | null }>('check_series', seriesInput!), enabled: Boolean(seriesInput), staleTime: 30_000 });
   const listOpts = (name: string) => (picklist(name)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const types = (boot?.appointment_types ?? []).filter((t) => !t.allowed_staff?.length || !v.staff_id || t.allowed_staff.includes(v.staff_id) || t.id === v.appointment_type_id);
   const rooms = (boot?.resources ?? []).filter((r) => !v.site_id || !r.site_id || r.site_id === v.site_id);
@@ -270,6 +277,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
             />
           </Space>
           {backwards && <Typography.Text type="danger">End must be after start.</Typography.Text>}
+          {!v.all_day && clockNote(v.start_day, v.start_min, startAt, shownTz, format) && <Typography.Text type="warning" className="cal-note">{clockNote(v.start_day, v.start_min, startAt, shownTz, format)}</Typography.Text>}
           {zones && !v.all_day && (
             <div className="cal-editor-zones">
               <label className="cal-editor-zone"><span>Start time zone</span><ZoneSelect value={v.time_zone ?? tz} onChange={(z) => patch({ time_zone: z === tz ? null : z })} /></label>
@@ -280,6 +288,8 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
           {v.rrule && (
             <div className="cal-editor-repeat-preview">
               <Typography.Text type="secondary">{preview.data?.description ?? describe(v.rrule, v.start_day)}{preview.data?.occurrences?.length ? `. Next: ${preview.data.occurrences.slice(0, 4).map((o) => shortDate(dayOf(o.start_at, shownTz))).join(', ')}${preview.data.ends ? '' : '…'}` : ''}</Typography.Text>
+              {seriesCheck.data?.skipped && <Typography.Text type="secondary" className="cal-note">{seriesCheck.data.skipped}</Typography.Text>}
+              {seriesCheck.data?.fit && <Typography.Text type={seriesCheck.data.fit.stopped_by ? 'warning' : 'secondary'} className="cal-note">{seriesCheck.data.fit.text}{seriesCheck.data.fit.stopped_by && seriesCheck.data.fit.last_day ? <> <Button type="link" size="small" className="cal-link-button" onClick={() => { const r = parseRule(v.rrule); if (r) set('rrule', buildRule({ ...r, ends: 'until', until: seriesCheck.data!.fit!.last_day, count: null } as Rule)); }}>End on {shortDate(seriesCheck.data.fit.last_day, true)}</Button></> : null}</Typography.Text>}
               <Space wrap>
                 <Checkbox checked={v.skip_holidays} onChange={(e) => set('skip_holidays', e.target.checked)}>Skip agency holidays</Checkbox>
                 {isAppt && v.authorization_id && <Checkbox checked={v.cap_to_authorization} onChange={(e) => set('cap_to_authorization', e.target.checked)}>End when the authorization ends</Checkbox>}
@@ -398,6 +408,9 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
           <RichTextEditor value={v.description} onChange={(html) => set('description', html)} placeholder="Description" ariaLabel="Description" />
           {isAppt && <Typography.Text type="secondary" className="cal-note">Don’t enter clinical details here. Everyone who can see the entry’s details sees the description.</Typography.Text>}
         </Field>
+        <Field icon={<PaperClipOutlined />} label="Attachments">
+          <Attachments value={v.attachments} onChange={(list) => set('attachments', list)} memberId={v.member_id} />
+        </Field>
       </div>
 
       <div className="cal-editor-side">
@@ -464,6 +477,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
       <div className="cal-editor-head">
         <Button type="text" icon={<CloseOutlined />} aria-label="Close" onClick={close} />
         <Input ref={titleRef as never} variant="underlined" size="large" className="cal-editor-title" placeholder={isAppt ? `Title${type ? ` (defaults to ${type.name})` : ' (optional)'}` : 'Title'} value={v.title} onChange={(e) => set('title', e.target.value)} maxLength={200} aria-label="Title" />
+        {event && event.can_edit && !event.external_source && (boot?.permissions.calendar_event.delete || event.organizer_id === boot?.me.id) && <Tooltip title="Delete"><Button type="text" icon={<DeleteOutlined />} aria-label="Delete" disabled={isLocked(event)} onClick={() => { onClose(); void actions.deleteEvent(event); }} /></Tooltip>}
         <Button type="primary" onClick={() => void save()} loading={saving} disabled={backwards}>Save</Button>
       </div>
       <div className="cal-editor-kinds">
@@ -497,6 +511,37 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
       {customOpen && <CustomRepeat day={v.start_day} value={v.rrule} onClose={() => setCustomOpen(false)} onSave={(rule) => { set('rrule', rule); setCustomOpen(false); }} />}
       {!screens.md && <div className="cal-editor-mobile-save"><Button block type="primary" size="large" onClick={() => void save()} loading={saving}>Save</Button></div>}
       <Typography.Text className="ss-sr-only">Times are in {shownTz}. {longDate(v.start_day)}.</Typography.Text>
+    </div>
+  );
+}
+
+/** What daylight saving does to a chosen time: a time skipped that night, or one that comes twice. */
+function clockNote(day: Day, minutes: number, at: Date, tz: string, format: '12h' | '24h'): string | null {
+  if (minuteOf(at, tz) !== minutes % 1440) return `Clocks go forward that night, so ${clock(minutes, format)} doesn’t exist. ${clock(minuteOf(at, tz), format)} is used.`;
+  const later = new Date(at.getTime() + 3_600_000); const earlier = new Date(at.getTime() - 3_600_000);
+  if (minuteOf(later, tz) === minutes % 1440 && dayOf(later, tz) === day) return `Clocks go back that night, so ${clock(minutes, format)} comes twice. The first one is used (${zoneLabel(tz, at)}).`;
+  if (minuteOf(earlier, tz) === minutes % 1440 && dayOf(earlier, tz) === day) return `Clocks go back that night, so ${clock(minutes, format)} comes twice. The second one is used (${zoneLabel(tz, at)}).`;
+  return null;
+}
+
+/** Files on the entry. They are kept with the agency's documents, on the member when the entry has one. */
+function Attachments({ value, onChange, memberId }: { value: Values['attachments']; onChange: (list: Values['attachments']) => void; memberId: string | null }) {
+  const { can } = useMeta();
+  const { message } = App.useApp();
+  const [busy, setBusy] = useState(false);
+  const add = async (file: File) => {
+    setBusy(true);
+    try {
+      const out = await uploadFile('/api/documents/upload', file, { ...(memberId ? { object: 'member', record_id: memberId } : {}), on_duplicate: 'keep_both' }, () => undefined).done;
+      const made = out.results?.[0];
+      if (!made?.document) throw new Error(made?.message ?? 'The file could not be added.');
+      onChange([...value, { name: file.name, document_id: made.document.id }]);
+    } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div>
+      {value.map((a, i) => <div key={a.document_id ?? a.url ?? i} className="cal-attachment">{a.document_id ? <Link to={`/o/document/${a.document_id}`} target="_blank">{a.name ?? 'File'}</Link> : <a href={a.url} target="_blank" rel="noopener noreferrer">{a.name ?? a.url}</a>}<Button size="small" type="text" icon={<CloseOutlined />} aria-label={`Remove ${a.name ?? 'file'}`} onClick={() => onChange(value.filter((_, j) => j !== i))} /></div>)}
+      {can('document.create') && <Upload showUploadList={false} beforeUpload={(f) => { void add(f); return false; }}><Button icon={<UploadOutlined />} loading={busy}>Add file</Button></Upload>}
     </div>
   );
 }

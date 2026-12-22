@@ -3,7 +3,7 @@
 // edit anyone's hours and apply a saved template to several people at once.
 import { CalendarOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Collapse, DatePicker, Empty, Input, InputNumber, List, Modal, Popconfirm, Select, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, DatePicker, Empty, Input, InputNumber, List, Modal, Popconfirm, Space, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -12,6 +12,7 @@ import { CalHost, useCalHost } from './host';
 import { BlocksEditor, CalPage, DayPicker, HoursEditor, hoursProblem, StaffSelect, ZoneSelect } from './shared';
 import { hoursSummary, blocksText, Loading, Failed } from './settings/common';
 import { addDays, longDate, today as todayIn, whenText, instantAt, type Day } from './time';
+import { HoursTemplates } from './HoursTemplates';
 import { BlockLimits } from './BlockLimits';
 import type { AvailabilityResult, AvailabilitySchedule, CalEvent, HoursBlock, WeekHours } from './types';
 import { dateFormats } from '../../lib/dates-input';
@@ -50,7 +51,7 @@ function Availability() {
       title="Working hours and time off" subtitle={person ? (staffId === boot?.me.id ? 'Your hours' : `${person.name}'s hours`) : undefined}
       extra={<>
         {manager && <StaffSelect value={staffId} onChange={(v: never) => { const p = new URLSearchParams(params); p.set('staff', v); setParams(p, { replace: true }); }} allowClear={false} className="calf-staff-select" />}
-        {manager && (data.data?.templates?.length ?? 0) > 0 && <Button icon={<CopyOutlined />} onClick={() => setTemplateOpen(true)}>Apply template</Button>}
+        {manager && <Button icon={<CopyOutlined />} onClick={() => setTemplateOpen(true)}>Templates</Button>}
         <Button icon={<CalendarOutlined />} onClick={() => host.newEntry({ kind: 'out_of_office', all_day: true, staff_id: staffId, start_date: todayIn(tz), end_date: todayIn(tz), start_at: instantAt(todayIn(tz), 0, tz).toISOString(), end_at: instantAt(addDays(todayIn(tz), 1), 0, tz).toISOString() })}>Add time off</Button>
       </>}
     >
@@ -76,7 +77,7 @@ function Availability() {
           </>
         )}
       </div>
-      {templateOpen && <TemplateDialog templates={data.data?.templates ?? []} onClose={() => setTemplateOpen(false)} onApplied={() => { setTemplateOpen(false); void data.refetch(); }} />}
+      {templateOpen && <HoursTemplates templates={data.data?.templates ?? []} onClose={() => setTemplateOpen(false)} onChanged={() => void data.refetch()} />}
     </CalPage>
   );
 }
@@ -137,27 +138,5 @@ function Overrides({ result, format, onSave, onDelete, staffId }: { result: Avai
         </Space>
       </Modal>
     </Card>
-  );
-}
-
-function TemplateDialog({ templates, onClose, onApplied }: { templates: NonNullable<AvailabilityResult['templates']>; onClose: () => void; onApplied: () => void }) {
-  const { format } = useCalContext();
-  const { message } = App.useApp();
-  const [templateId, setTemplateId] = useState(templates[0]?.id);
-  const [staff, setStaff] = useState<string[]>([]);
-  const [from, setFrom] = useState<Day | null>(null);
-  const [replace, setReplace] = useState(true);
-  const t = templates.find((x) => x.id === templateId);
-  return (
-    <Modal open title="Apply template" okText="Apply" okButtonProps={{ disabled: !templateId || !staff.length }} onCancel={onClose} destroyOnHidden
-      onOk={async () => { try { await cal('/api/calendar/availability/apply-template', { json: { template_id: templateId, staff_ids: staff, effective_from: from, replace } }); void message.success('Template applied'); onApplied(); } catch (e) { void message.error(errorText(e)); } }}>
-      <Space orientation="vertical" className="ss-full">
-        <Select className="ss-full" value={templateId} onChange={setTemplateId} options={templates.map((x) => ({ value: x.id, label: x.name }))} aria-label="Template" />
-        {t && <Typography.Text type="secondary">{hoursSummary(t.hours, format)}</Typography.Text>}
-        <StaffSelect multiple value={staff} onChange={(v: never) => setStaff(v)} placeholder="Apply to" />
-        <DayPicker ariaLabel="Start date" allowClear placeholder="Starts now" value={from} onChange={setFrom} />
-        <Collapse ghost size="small" items={[{ key: 'r', label: 'Options', children: <Select value={replace ? 'replace' : 'add'} onChange={(v) => setReplace(v === 'replace')} options={[{ value: 'replace', label: 'Replace current hours from start date' }, { value: 'add', label: 'Add as new schedule' }]} className="ss-full" aria-label="How to apply" /> }]} />
-      </Space>
-    </Modal>
   );
 }

@@ -152,7 +152,9 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
     return { ok: false, reason: agreed ? 'no_contact_details' : 'no_permission' };
   }
   const at = now();
-  const sendAfter = quietUntil(member, at, agency.timezone);
+  // A member's own quiet hours, or outside the agency's contact hours when they set none.
+  const hours = schedulingSettings(agency);
+  const sendAfter = quietUntil(member.quiet_start && member.quiet_end ? member : { quiet_start: hours.contact_to, quiet_end: hours.contact_from }, at, agency.timezone);
   if (sendAfter && options.notAfter && sendAfter >= options.notAfter) return { ok: false, reason: 'quiet_hours' };
   const tz = agency.timezone;
   const start = options.start ?? row.start_at;

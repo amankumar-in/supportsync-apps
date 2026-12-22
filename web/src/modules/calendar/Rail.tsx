@@ -1,16 +1,17 @@
 // The calendar's side panel: Create, the small month, people's calendars, my and other calendars
 // (on/off, color, "display this only"), saved schedule sets and filters.
 import { CaretDownOutlined, CheckSquareOutlined, DownOutlined, EyeInvisibleOutlined, EyeOutlined, FilterOutlined, LeftOutlined, MoreOutlined, PlusOutlined, RightOutlined, SettingOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons';
-import { Button, Checkbox, Collapse, Divider, Dropdown, Input, Modal, Select, Space, Switch, Tooltip, Typography } from 'antd';
+import { Button, Checkbox, Collapse, Divider, Dropdown, Modal, Select, Space, Switch, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { useCalContext, useSaveFilters, useSaveSettings } from './api';
+import { SetDialog, SetList } from './ScheduleSets';
 import { calendarColor } from './grid/appearance';
 import { ColorDot, ColorSwatches, StaffSelect } from './shared';
 import { cx } from './dyncss';
 import { addDays, addMonths, daysFrom, dayNumber, monthName, startOfMonth, startOfWeek, today as todayIn, weekdayName, yearOf, type Day } from './time';
-import type { CalendarInfo, SavedFilters, ScheduleSet } from './types';
+import type { CalendarInfo, SavedFilters } from './types';
 import type { QuickKind } from './QuickCreate';
 
 export function MiniMonth({ value, rangeFirst, rangeLast, weekStart, tz, onPick, marked }: { value: Day; rangeFirst: Day; rangeLast: Day; weekStart: number; tz: string; onPick: (day: Day) => void; marked?: Set<Day> }) {
@@ -62,7 +63,6 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
   const filters: SavedFilters = boot?.settings.saved_filters ?? {};
   const [colorFor, setColorFor] = useState<CalendarInfo | null>(null);
   const [setOpen, setSetOpen] = useState(false);
-  const [setName, setSetName] = useState('');
   const me = boot?.me;
   const colorCtx = { calendarById: new Map(listed.map((c) => [c.id, c])), calendarColors: filters.calendar_colors ?? {} };
 
@@ -85,11 +85,10 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
     if (!visibleIds.has(calendar.id)) setSelected([...visibleIds, calendar.id]);
   };
 
-  const sets = filters.schedule_sets ?? [];
   const statusOptions = (picklist('appointment_status')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const typeOptions = (boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }));
   const siteOptions = (boot?.sites ?? []).map((s) => ({ value: s.id, label: s.name }));
-  const filterCount = (filters.statuses?.length ?? 0) + (filters.type_ids?.length ?? 0) + (boot?.settings.site_filter.length ?? 0) + (filters.booked_only ? 1 : 0);
+  const filterCount = (filters.statuses?.length ?? 0) + (filters.type_ids?.length ?? 0) + (boot?.settings.site_filter.length ?? 0) + (filters.booked_only ? 1 : 0) + (filters.reminders?.length ?? 0) + (filters.open_slots ? 1 : 0);
 
   const calendarRow = (c: CalendarInfo) => {
     const color = calendarColor(c.id, colorCtx);
@@ -142,21 +141,11 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
       <Collapse
         ghost size="small" className="cal-rail-sections" defaultActiveKey={['mine', 'other']} expandIcon={({ isActive }) => <DownOutlined rotate={isActive ? 0 : -90} />}
         items={[
-          ...(sets.length || boot?.me.is_scheduler ? [{
+          ...[{
             key: 'sets', label: <span className="cal-rail-head"><TeamOutlined /> Schedule sets</span>,
-            extra: <Tooltip title="Save schedule set"><Button type="text" size="small" icon={<PlusOutlined />} aria-label="Save schedule set" onClick={(e) => { e.stopPropagation(); setSetOpen(true); }} /></Tooltip>,
-            children: sets.length ? (
-              <div className="cal-rail-sets">
-                {sets.map((s, i) => (
-                  <div key={`${s.name}-${i}`} className="cal-rail-set">
-                    <Button type="link" className="cal-link-button" onClick={() => { void saveFilters({ staff_columns: s.staff_ids, room_columns: s.resource_ids }); navigate(`/calendar/${s.resource_ids.length && !s.staff_ids.length ? 'rooms' : 'staff'}/${date}`); }}>{s.name}</Button>
-                    <Typography.Text type="secondary" className="cal-rail-set-count">{s.staff_ids.length + s.resource_ids.length}</Typography.Text>
-                    <Button type="text" size="small" aria-label={`Remove ${s.name}`} onClick={() => void saveFilters({ schedule_sets: sets.filter((_, j) => j !== i) })}>×</Button>
-                  </div>
-                ))}
-              </div>
-            ) : <Typography.Text type="secondary" className="cal-note">No schedule sets</Typography.Text>,
-          }] : []),
+            extra: <Tooltip title="New schedule set"><Button type="text" size="small" icon={<PlusOutlined />} aria-label="New schedule set" onClick={(e) => { e.stopPropagation(); setSetOpen(true); }} /></Tooltip>,
+            children: <SetList date={date} />,
+          }],
           {
             key: 'mine', label: <span className="cal-rail-head">My calendars</span>,
             children: <div className="cal-rail-cals">{mine.map(calendarRow)}{mine.length === 0 && <Typography.Text type="secondary">None</Typography.Text>}</div>,
@@ -173,11 +162,13 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
                 <Select mode="multiple" allowClear placeholder="Any status" aria-label="Status" value={filters.statuses ?? []} onChange={(v) => void saveFilters({ statuses: v })} options={statusOptions} maxTagCount="responsive" className="ss-full" />
                 <Select mode="multiple" allowClear placeholder="Any appointment type" aria-label="Appointment type" value={filters.type_ids ?? []} onChange={(v) => void saveFilters({ type_ids: v })} options={typeOptions} maxTagCount="responsive" className="ss-full" />
                 {siteOptions.length > 0 && <Select mode="multiple" allowClear placeholder="Every site" aria-label="Site" value={boot?.settings.site_filter ?? []} onChange={(v) => void saveSettings({ site_filter: v })} options={siteOptions} maxTagCount="responsive" className="ss-full" />}
+                <Select mode="multiple" allowClear placeholder="Any reminder status" aria-label="Reminder status" value={filters.reminders ?? []} onChange={(v) => void saveFilters({ reminders: v })} options={REMINDER_STATES} maxTagCount="responsive" className="ss-full" />
                 <label className="cal-rail-switch"><Switch size="small" checked={filters.show_tasks !== false} onChange={(on) => void saveFilters({ show_tasks: on })} /> <CheckSquareOutlined /> Tasks</label>
                 <label className="cal-rail-switch"><Switch size="small" checked={filters.show_holidays !== false} onChange={(on) => void saveFilters({ show_holidays: on })} /> Holidays</label>
                 <label className="cal-rail-switch"><Switch size="small" checked={boot?.settings.show_declined !== false} onChange={(on) => void saveSettings({ show_declined: on })} /> Declined entries</label>
                 <label className="cal-rail-switch"><Switch size="small" checked={Boolean(filters.booked_only)} onChange={(on) => void saveFilters({ booked_only: on })} /> Appointments only</label>
-                {filterCount > 0 && <Button size="small" onClick={() => { void saveFilters({ statuses: [], type_ids: [], booked_only: false }); void saveSettings({ site_filter: [] }); }}>Clear filters</Button>}
+                <label className="cal-rail-switch"><Switch size="small" checked={Boolean(filters.open_slots)} onChange={(on) => void saveFilters({ open_slots: on })} /> Open slots</label>
+                {filterCount > 0 && <Button size="small" onClick={() => { void saveFilters({ statuses: [], type_ids: [], booked_only: false, reminders: [], open_slots: false }); void saveSettings({ site_filter: [] }); }}>Clear filters</Button>}
               </div>
             ),
           },
@@ -199,18 +190,7 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
           </>
         )}
       </Modal>
-      <Modal
-        open={setOpen} title="Save schedule set" okText="Save" onCancel={() => setSetOpen(false)} destroyOnHidden
-        onOk={() => {
-          const name = setName.trim();
-          if (!name) return;
-          const next: ScheduleSet = { name, staff_ids: filters.staff_columns ?? [], resource_ids: filters.room_columns ?? [] };
-          void saveFilters({ schedule_sets: [...sets.filter((s) => s.name !== name), next] });
-          setSetName(''); setSetOpen(false);
-        }}
-      >
-        <Input autoFocus aria-label="Name" placeholder="Name" value={setName} onChange={(e) => setSetName(e.target.value)} maxLength={60} />
-      </Modal>
+      {setOpen && <SetDialog set={null} onClose={() => setSetOpen(false)} />}
     </aside>
   );
 }
@@ -236,4 +216,6 @@ export function useListedCalendars() {
   }, [boot]);
 }
 
+/** What came of the reminder for an appointment (see the server's reminder states). */
+const REMINDER_STATES = [{ value: 'not_sent', label: 'Not reminded' }, { value: 'waiting', label: 'Waiting for an answer' }, { value: 'confirmed', label: 'Member confirmed' }, { value: 'declined', label: 'Member cancelled or declined' }, { value: 'failed', label: 'Not delivered' }];
 export const dayAfter = (day: Day) => addDays(day, 1);

@@ -1,15 +1,17 @@
 // Calendar preferences, laid out like Google Calendar's settings. They live in each person's Settings
 // (Settings › Calendar, Language and region, Connected accounts); the agency's scheduling rules live in
 // Admin › Scheduling rules. Every change saves as it is made.
-import { CopyOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
+import { CopyOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Form, Input, List, Menu, Modal, Radio, Select, Space, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Form, Input, List, Menu, Modal, Radio, Select, Space, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
+import { ImportExport } from './settings/ImportExport';
 import { StatusRules } from './settings/StatusRules';
+import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { cal, useBootstrap, useCalContext, useSaveSettings } from './api';
-import { ColorSwatches, RemindersEditor, StaffSelect, ZoneSelect, CalPage, ColorDot } from './shared';
+import { TimeSelect, ColorSwatches, RemindersEditor, StaffSelect, ZoneSelect, CalPage, ColorDot } from './shared';
 import { AGENCY_ACCESS_OPTIONS, CALENDAR_TYPE_LABELS, Failed, LEVEL_LABELS, Loading, Row, SavedBadge, SavedProvider, SaveOnBlurInput, SaveOnBlurNumber, Section, SwitchRow, usePatchCalendarLocally, useReloadBoot, useTrack } from './settings/common';
 import { AgencyOutsideCalendars, OutsideCalendars } from './OutsideCalendars';
 import { VIEW_LABELS, zoneCity } from './time';
@@ -269,10 +271,10 @@ function CalendarSettings({ id, onBack }: { id: string; onBack: () => void }) {
           ) : <Button icon={<LinkOutlined />} onClick={() => void feed('create')}>Create private address</Button>}
         </Section>
       )}
-      {manage && <ImportSection calendar={c} />}
+      <ImportExport calendar={c} canImport={manage || c.level === 'edit'} />
       {c.type === 'external' && (
         <Section title="Subscription" description={c.external_url ?? ''} extra={<Button icon={<ReloadOutlined />} onClick={() => void track(cal(`/api/calendar/calendars/${c.id}/refresh`, { json: {} }), 'Refreshed').then(() => reload())}>Refresh</Button>}>
-          {c.external_error ? <Alert type="error" showIcon title={`Could not refresh: ${c.external_error}`} /> : <Typography.Text type="secondary">Refreshes every 30 minutes</Typography.Text>}
+          {c.external_error ? <Alert type="error" showIcon title={`Could not refresh: ${c.external_error}`} description={c.external_synced_at ? `Showing the copy from ${formatDateTime(c.external_synced_at)}, which may be out of date.` : undefined} /> : <Typography.Text type="secondary">{c.external_synced_at ? `Last refreshed ${formatDateTime(c.external_synced_at)}` : 'Not refreshed yet'}</Typography.Text>}
         </Section>
       )}
       {manage && c.type !== 'personal' && (
@@ -281,24 +283,6 @@ function CalendarSettings({ id, onBack }: { id: string; onBack: () => void }) {
         </Section>
       )}
     </>
-  );
-}
-
-function ImportSection({ calendar }: { calendar: CalendarInfo }) {
-  const track = useTrack();
-  const [result, setResult] = useState<{ created: number; updated: number; skipped: number; removed: number; problems: string[] } | null>(null);
-  return (
-    <Section title="Import" description="Importing the same .ics file again updates entries instead of duplicating them.">
-      <Upload accept=".ics,text/calendar" showUploadList={false} beforeUpload={async (file) => {
-        const ics = await file.text();
-        const r = await track(cal<{ created: number; updated: number; skipped: number; removed: number; problems: string[] }>(`/api/calendar/calendars/${calendar.id}/import`, { json: { ics } }), 'Imported');
-        if (r) setResult(r);
-        return false;
-      }}>
-        <Button icon={<UploadOutlined />}>Select .ics file</Button>
-      </Upload>
-      {result && <Alert className="ss-gap-top" type={result.problems.length ? 'warning' : 'success'} showIcon title={`${result.created} added · ${result.updated} updated · ${result.skipped} skipped${result.removed ? ` · ${result.removed} removed` : ''}`} description={result.problems.length ? <ul>{result.problems.slice(0, 10).map((p, i) => <li key={i}>{p}</li>)}</ul> : undefined} />}
-    </Section>
   );
 }
 
@@ -366,6 +350,9 @@ function AddCalendars({ onCreated }: { onCreated: (id: string) => void }) {
   );
 }
 
+const hm = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const toHm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
 function AgencyRules() {
   const { picklist } = useMeta();
   const track = useTrack();
@@ -414,6 +401,14 @@ function AgencyRules() {
         <SwitchRow label="Allow titles and details outside" help={outside.allowed && outside.by ? `Turned on · ${outside.by}${outside.at ? ` · ${new Date(outside.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}` : 'Changes are written to the audit log.'} checked={outside.allowed} disabled={!outside.agreement} onChange={(on) => void save({ outside_detail: { allowed: on, agreement: outside.agreement } } as never)} />
       </Section>
       <StatusRules settings={d} save={save} />
+      <Section title="Display and defaults">
+        <Row label="First day of the week for new users" htmlFor="ag-week"><Select id="ag-week" className="ss-full" value={d.week_start ?? 0} onChange={(v) => void save({ week_start: v })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} /></Row>
+        <Row label="Appointment type color" htmlFor="ag-style"><Select id="ag-style" className="ss-full" value={d.type_color_style ?? 'fill'} onChange={(v) => void save({ type_color_style: v })} options={[{ value: 'fill', label: 'Background' }, { value: 'outline', label: 'Text and border' }]} /></Row>
+        <Row label="Refresh subscribed calendars every" htmlFor="ag-feed"><SaveOnBlurNumber id="ag-feed" value={d.feed_refresh_minutes ?? 30} min={15} max={1440} suffix="min" onSave={(v) => void save({ feed_refresh_minutes: v ?? 30 })} /></Row>
+        <Row label="Appointment search" help="For people without a scheduling role." htmlFor="ag-search"><Select id="ag-search" className="ss-full" value={d.search_scope ?? 'own'} onChange={(v) => void save({ search_scope: v })} options={[{ value: 'own', label: 'Own appointments' }, { value: 'team', label: 'Team appointments' }, { value: 'agency', label: 'Every calendar they can see' }]} /></Row>
+        <Row label={<span>Members can be messaged {unconfirmed('contact_from')}</span>} help="A member’s own quiet hours come first." htmlFor="ag-contact"><Space wrap><TimeSelect id="ag-contact" label="From" format="12h" value={hm(d.contact_from ?? '09:00')} onChange={(m) => void save({ contact_from: toHm(m) })} /><span>to</span><TimeSelect label="To" format="12h" value={hm(d.contact_to ?? '19:00')} onChange={(m) => void save({ contact_to: toHm(m) })} /></Space></Row>
+        <Row label="Waitlist offers expire after" help="Empty: when the time starts." htmlFor="ag-offer"><SaveOnBlurNumber id="ag-offer" allowEmpty value={d.offer_expires_hours} min={1} max={720} suffix="hours" onSave={(v) => void save({ offer_expires_hours: v })} /></Row>
+      </Section>
       <Section title="Maps">
         <SwitchRow label="Allow links to Google Maps" help="A link sends the address to Google when someone opens it." checked={d.map_links === true} onChange={(on) => void save({ map_links: on })} />
       </Section>

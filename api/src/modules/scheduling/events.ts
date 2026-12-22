@@ -420,20 +420,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   // Units count what is already used and what is already booked against the authorization, so it
   // cannot be overbooked. A visit's units follow the service code's unit rule (one per visit when none is set).
   let unitBudget: { rule: UnitRule; committed: number; booked: number } | null = null;
-  if (auth && auth.units_authorized !== null) {
-    const code = (first as { service_code?: string | null }).service_code ?? auth.service_code;
-    const [codeRow] = code ? await query<{ unit_rule: string | null }>(`select unit_rule from o_service_code where agency_id = $1 and code = $2 and deleted_at is null order by status = 'active' desc limit 1`, [agencyId, code]) : [];
-    const rule: UnitRule = isUnitRule(codeRow?.unit_rule) ? codeRow!.unit_rule as UnitRule : 'encounter';
-    const ids = list.map((c) => c.id).filter(Boolean) as string[];
-    // Every booked visit on the authorization, repeating ones expanded, within the authorization's dates.
-    const from = auth.start_date ? new Date(`${auth.start_date}T00:00:00Z`) : new Date(Date.now() - 400 * 86_400_000);
-    const to = auth.end_date ? new Date(new Date(`${auth.end_date}T00:00:00Z`).getTime() + 2 * 86_400_000) : new Date(Date.now() + 400 * 86_400_000);
-    const rows = (await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and kind = 'appointment' and authorization_id = $2 and not (id = any($3::uuid[]))`, [agencyId, first.authorization_id, ids]));
-    const { instances } = await expandRows(agencyId, rows, from, to, tz, { perSeriesLimit: 500 });
-    const open = instances.filter((i) => ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'].includes(String(i.row.status)));
-    const bookedUnits = open.reduce((sum, i) => sum + computeUnits(rule, Math.round((new Date(i.end).getTime() - new Date(i.start).getTime()) / 60000)).units, 0);
-    unitBudget = { rule, committed: Number(auth.units_used ?? 0) + bookedUnits, booked: bookedUnits };
-  }
+  if (auth && auth.units_authorized !== null) unitBudget = await unitsBooked(agencyId, first.authorization_id!, auth, (first as { service_code?: string | null }).service_code ?? null, list.map((c) => c.id).filter(Boolean) as string[], tz);
 
   const appointments = others.filter((o) => o.kind === 'appointment');
   const out: ConflictWarning[] = [];
@@ -557,3 +544,24 @@ export function busyByParty(events: BusyEvent[], ids: string[], pick: (e: BusyEv
   return Object.fromEntries(ids.map((id) => [id, merge(events.filter((e) => pick(e).includes(id)).map((e) => ({ start: e.start, end: e.end })))]));
 }
 
+type AuthRow = { status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; service_code: string | null };
+/** The unit rule of an authorization's code, and the units used and already booked against it, repeating visits expanded. */
+async function unitsBooked(agencyId: string, authorizationId: string, auth: AuthRow, serviceCode: string | null, excludeIds: string[], tz: string): Promise<{ rule: UnitRule; committed: number; booked: number }> {
+  const code = serviceCode ?? auth.service_code;
+  const [codeRow] = code ? await query<{ unit_rule: string | null }>(`select unit_rule from o_service_code where agency_id = $1 and code = $2 and deleted_at is null order by status = 'active' desc limit 1`, [agencyId, code]) : [];
+  const rule: UnitRule = isUnitRule(codeRow?.unit_rule) ? codeRow!.unit_rule as UnitRule : 'encounter';
+  const from = auth.start_date ? new Date(`${auth.start_date}T00:00:00Z`) : new Date(now().getTime() - 400 * 86_400_000);
+  const to = auth.end_date ? new Date(new Date(`${auth.end_date}T00:00:00Z`).getTime() + 2 * 86_400_000) : new Date(now().getTime() + 400 * 86_400_000);
+  const rows = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and kind = 'appointment' and authorization_id = $2 and not (id = any($3::uuid[]))`, [agencyId, authorizationId, excludeIds]);
+  const { instances } = await expandRows(agencyId, rows, from, to, tz, { perSeriesLimit: 500 });
+  const booked = instances.filter((i) => ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'].includes(String(i.row.status))).reduce((sum, i) => sum + computeUnits(rule, Math.round((new Date(i.end).getTime() - new Date(i.start).getTime()) / 60000)).units, 0);
+  return { rule, committed: Number(auth.units_used ?? 0) + booked, booked };
+}
+
+/** What is left on an authorization for visits of this length. */
+export async function authorizationRoom(ctx: Ctx, authorizationId: string, input: { serviceCode: string | null; minutes: number; excludeIds: string[] }): Promise<{ end_date: string | null; units_left: number | null; units_per_visit: number } | null> {
+  const [auth] = await query<AuthRow>(`select status, start_date::text, end_date::text, units_authorized, units_used, service_code from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, authorizationId]);
+  if (!auth) return null;
+  const budget = await unitsBooked(ctx.agency.id, authorizationId, auth, input.serviceCode, input.excludeIds, ctx.agency.timezone);
+  return { end_date: auth.end_date, units_left: auth.units_authorized === null ? null : Math.max(0, Number(auth.units_authorized) - budget.committed), units_per_visit: computeUnits(budget.rule, input.minutes).units };
+}

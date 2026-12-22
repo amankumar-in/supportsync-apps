@@ -13,7 +13,7 @@ import { createRecord, deleteRecord, updateRecord } from '../../platform/engine.
 import { audit } from '../../platform/audit.js';
 import { calendarLevel, eventAccess, loadCalendars, neutralTitle, outsideDetailAllowed, publicBaseUrl, requireCalendar, type CalendarRow } from './access.js';
 import { findOccurrence, loadEventRow, overrideKey, TABLE, type EventRow } from './events.js';
-import { buildIcs, parseIcs, type IcsEvent } from './ics.js';
+import { buildIcs, parseIcs, type IcsEvent, type ParsedIcsEvent } from './ics.js';
 import { toIcsEvent } from './notify.js';
 import { fromLocal, parseLocalKey } from './tz.js';
 
@@ -91,9 +91,14 @@ export async function feedIcs(token: string, ip?: string): Promise<string | null
 export interface ImportResult { created: number; updated: number; skipped: number; removed: number; problems: string[] }
 
 /** Adds the events of an .ics file to a calendar. An event that was imported before (same file ID) is updated instead of doubled. */
-export async function importIcs(ctx: Ctx, calendar: CalendarRow, text: string, options: { source?: string; removeMissing?: boolean; kind?: string } = {}): Promise<ImportResult> {
+export async function importIcs(ctx: Ctx, calendar: CalendarRow, text: string, options: ImportOptions = {}): Promise<ImportResult> {
   let parsed;
   try { parsed = parseIcs(text, calendar.time_zone ?? ctx.agency.timezone); } catch (error) { throw badRequest((error as Error).message); }
+  return importParsed(ctx, calendar, parsed, options);
+}
+interface ImportOptions { source?: string; removeMissing?: boolean; kind?: string }
+
+export async function importParsed(ctx: Ctx, calendar: CalendarRow, parsed: ParsedIcsEvent[], options: ImportOptions = {}): Promise<ImportResult> {
   if (parsed.length > 5000) throw badRequest('This file has more than 5,000 events. Split it into smaller files.');
   const result: ImportResult = { created: 0, updated: 0, skipped: 0, removed: 0, problems: [] };
   const existing = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null and ics_uid is not null`, [ctx.agency.id, calendar.id]);

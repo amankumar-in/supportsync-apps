@@ -163,6 +163,7 @@ function enforceWarnings(ctx: Ctx, warnings: ConflictWarning[], options: WriteOp
   if (warnings.some((w) => w.blocking)) throw new ScheduleConflict(warnings);
   const reason = options.override_reason?.trim();
   if (!reason) throw new ScheduleConflict(warnings);
+  if (warnings.some((w) => w.code === 'authorization') && !ctx.can('scheduling.override_authorization')) throw forbidden('Your role does not allow you to book past an authorization. Ask a supervisor.');
   if (!canOverrideConflicts(ctx)) throw forbidden('Your role does not allow scheduling over these warnings. Pick another time or ask a supervisor.');
 }
 
@@ -219,7 +220,9 @@ async function tellOthers(ctx: Ctx, row: EventRow, what: 'invited' | 'updated' |
   await emailGuests(ctx.agency, ctx.user, row, what, options.notify_note);
   const settings = schedulingSettings(ctx.agency).notify_member;
   const purpose = what === 'invited' ? 'created' : what === 'updated' ? 'changed' : 'cancelled';
-  if (row.kind === 'appointment' && row.member_id && settings[purpose]) await messageMember(ctx.agency, row, row.member_id, purpose);
+  const [type] = row.appointment_type_id ? await query<{ member_messages: string | null }>(`select member_messages from o_appointment_type where agency_id = $1 and id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];
+  const wanted = type?.member_messages === 'on' || (type?.member_messages !== 'off' && settings[purpose]);
+  if (row.kind === 'appointment' && row.member_id && wanted) await messageMember(ctx.agency, row, row.member_id, purpose);
 }
 
 /** People who are out of the office (with "decline automatically" on) are marked as declined when invited. */
@@ -540,6 +543,7 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
   if (['self_pay', 'copay', 'payer_id', 'payer_2_id', 'payer_3_id', 'member_id', 'start_at', 'program_id'].some((k) => k in patch)) await assertVisitBilling(ctx, merged(ctx, t.row, patch).row);
   // Once an appointment has reached a locked status it is not moved or given to someone else; its status is changed first.
   if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status)) && movesIt(t.row, patch)) throw badRequest(`This appointment is ${String(t.row.status).replace(/_/g, ' ')}. Change its status before moving it or giving it to someone else.`);
+  if (t.row.kind === 'appointment' && movesIt(t.row, patch) && !ctx.can('scheduling.reschedule')) throw forbidden('Your role does not allow you to move appointments.');
   const undo = new UndoLog(ctx);
   const scope = options.scope ?? (t.row.rrule ? (t.key ? 'this' : 'all') : 'this');
   let result: { row: EventRow; warnings: ConflictWarning[] };
@@ -731,6 +735,7 @@ export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string
   const undo = new UndoLog(ctx);
   const t = await target(ctx, id, input.occurrence);
   await assertCanEdit(ctx, t.row);
+  if (t.row.kind === 'appointment' && !ctx.can('scheduling.cancel')) throw forbidden('Your role does not allow you to cancel appointments.');
   const scope = input.scope ?? 'this';
   const at = now();
   const patch = (row: EventRow, start: Date) => ({
@@ -783,6 +788,7 @@ export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: s
   const undo = new UndoLog(ctx);
   const old = await single(ctx, id, input.occurrence, undo);
   await assertCanEdit(ctx, old);
+  if (!ctx.can('scheduling.reschedule')) throw forbidden('Your role does not allow you to move appointments.');
   if (['checked_in', 'in_session', 'completed'].includes(old.status)) throw conflict('An appointment that has been checked in cannot be rescheduled. Book a new one instead.');
   if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(old.status)) throw conflict('This appointment is already closed.');
   const start = new Date(input.start_at);
@@ -866,6 +872,25 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
 }
 
 // ---------- RSVP ----------
+
+/** A guest brings colleagues in, when the organizer left that open. People who can change the entry always can. */
+export async function inviteGuests(ctx: Ctx, instance: string, input: { user_ids: string[]; emails: string[] }): Promise<ActionResult> {
+  const { id, occurrence } = parseInstanceId(instance);
+  const undo = new UndoLog(ctx);
+  const t = await target(ctx, id, occurrence);
+  const row = t.row.rrule && t.key ? await materialize(ctx, t.row, t.key, undo) : t.row;
+  const isGuest = (row.attendees ?? []).some((a) => a.user_id === ctx.user.id);
+  if (!isGuest || row.guest_permissions?.invite === false) await assertCanEdit(ctx, row);
+  const had = row.attendees ?? [];
+  const more = [...input.user_ids.filter((u) => !had.some((a) => a.user_id === u)).map((u) => ({ type: 'staff', user_id: u })), ...input.emails.map((e) => e.toLowerCase()).filter((e) => !had.some((a) => a.email?.toLowerCase() === e)).map((e) => ({ type: 'guest', email: e }))];
+  if (!more.length) throw badRequest('Everyone you chose is already invited.');
+  await undo.touch(row.id);
+  await save(ctx, row.id, { attendees: await applyAutoDecline(ctx, normalizeAttendees([...had, ...more]), row.start_at, row.end_at) }, `Invited by ${ctx.user.name}`);
+  const fresh = (await loadEventRow(ctx.agency.id, row.id))!;
+  await notifyUsers(ctx.agency.id, input.user_ids.filter((u) => u !== ctx.user.id), { title: `${ctx.user.name} invited you to "${row.title}"`, body: formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text, link: eventLink(row, ctx.agency.timezone) });
+  if (input.emails.length) await emailGuests(ctx.agency, ctx.user, { ...fresh, attendees: (fresh.attendees ?? []).filter((a) => a.email && input.emails.some((e) => e.toLowerCase() === a.email!.toLowerCase())) }, 'invited');
+  return finish(ctx, undo, `Invited guests to "${row.title}"`, [row.id]);
+}
 
 export async function rsvp(ctx: Ctx, id: string, input: { response: 'yes' | 'no' | 'maybe'; note?: string | null; proposed_start?: string | null; proposed_end?: string | null; occurrence?: string | null; scope?: 'this' | 'all' }): Promise<ActionResult> {
   const undo = new UndoLog(ctx);

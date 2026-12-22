@@ -58,6 +58,16 @@ async function remindedBefore(ctx: Ctx, list: Instance[]): Promise<Map<string, R
   return out;
 }
 
+/** For the calendar's reminder filter: where each member appointment stands with its reminder. */
+export async function reminderStates(ctx: Ctx, list: Instance[]): Promise<Map<string, 'not_sent' | 'waiting' | 'confirmed' | 'declined' | 'failed'>> {
+  const visits = list.filter((i) => i.row.kind === 'appointment' && i.row.member_id);
+  const before = await remindedBefore(ctx, visits);
+  return new Map(visits.map((i) => {
+    const id = instanceId(i); const sent = before.get(id); const { answer } = answerOf(i.row, Boolean(sent));
+    return [id, answer === 'confirmed' ? 'confirmed' : answer === 'cancelled' || answer === 'cannot_come' ? 'declined' : ['failed', 'undelivered', 'bounced'].includes(String(sent?.status)) ? 'failed' : sent ? 'waiting' : 'not_sent'];
+  }));
+}
+
 function answerOf(row: Instance['row'], reminded: boolean): { answer: ReminderAnswer; at: Date | null } {
   if (row.status === 'cancelled_by_member') return { answer: 'cancelled', at: (row.cancelled_at as Date | null) ?? null };
   if (row.confirmation_status === 'declined') return { answer: 'cannot_come', at: null };

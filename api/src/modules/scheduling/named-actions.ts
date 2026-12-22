@@ -7,7 +7,9 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { invalidateAgencySetup } from '../../platform/engine.js';
 import './day-route.js';
+import './calendar-setup.js';
 import './front-desk.js';
+import './import-export.js';
 import './group-roll.js';
 import './requests.js';
 import './reminder-run.js';
@@ -163,6 +165,7 @@ defineAction({
     modality: z.string().max(40).optional().describe('How the visit happens, a value from the modality list.'), language: z.string().max(40).optional().describe('The language staff should speak, a value from the language list.'),
     weekdays: z.array(z.enum(WEEKDAYS as unknown as [string, ...string[]])).max(7).optional().describe('Only these days of the week.'),
     time_from: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM.').optional().describe('Not before this time of day, HH:MM.'), time_to: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM.').optional().describe('Not after this time of day, HH:MM.'),
+    back_to_back: z.boolean().default(false).describe('With every: true, only times that do not overlap each other.'),
     every: z.boolean().default(false).describe('True lists every open time. False gives a few for each staff member.'),
   }),
   run: (ctx, { from, ...i }) => {

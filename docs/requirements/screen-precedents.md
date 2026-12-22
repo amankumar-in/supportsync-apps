@@ -103,6 +103,9 @@ The research already specifies the most important screens, and the live app does
 | Approvals: Appointment requests | Changed | Epic MyChart and athenaOne appointment request inbox | One queue for booking pages and the member app: Accept, Propose another time, Decline | `web/src/modules/calendar/AppointmentRequests.tsx` |
 | Calendar: Recall list | New | athenaOne and eClinicalWorks recall worklist | By due date with attempts; Book, Log contact, Close with a reason | `web/src/modules/calendar/RecallsPage.tsx` |
 | Group roll call | Changed | Group attendance in behavioral health records | Topic and real start, one line per member, saved together; Book make-up for a missed session | `web/src/modules/calendar/RollCall.tsx` |
+| Calendar: schedule sets, open slots, arrow keys | New | athenaOne provider groups and open slots; Google Calendar keyboard use | Sets in the toolbar and side panel; free times drawn behind entries; a focused time box moved with the arrow keys | `web/src/modules/calendar/ScheduleSets.tsx`, `grid/TimeGrid.tsx` |
+| Calendar settings: import and export | Changed | Google Calendar import and export | Counts, first entries and problem rows before anything is saved; export is times only unless a reason is given | `web/src/modules/calendar/settings/ImportExport.tsx` |
+| Working hours: templates | Changed | Calendly schedules applied to a team | List, edit and apply in one dialog | `web/src/modules/calendar/HoursTemplates.tsx` |
 | Conflicts in a new series | Changed | Outlook series conflicts | One row per date with Skip or Keep | `web/src/modules/calendar/actions.tsx` |
 | Member app: records and grievances | New | MyChart record request, health plan member site grievance form | Same | `web/src/portal/rights.tsx` |
 

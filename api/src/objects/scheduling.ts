@@ -43,6 +43,8 @@ list('participation_evidence', 'Participation evidence', [c('signature', 'Signed
 list('schedule_contact_method', 'Contact method', ['Phone', 'Text message', 'Email', 'In person', 'Letter']);
 list('schedule_contact_outcome', 'Contact outcome', [c('reached', 'Reached', 'green'), c('left_message', 'Left a message', 'gold'), c('no_answer', 'No answer'), c('wrong_number', 'Wrong number', 'red'), c('declined', 'Declined', 'red')], true);
 list('recall_close_reason', 'Recall close reason', ['Member declined', 'Could not reach the member', 'No longer needed', 'Left the program', 'Other']);
+list('schedule_set_sharing', 'Shared with', [c('me', 'Only me'), c('team', 'My team'), c('agency', 'Everyone')], true);
+list('appointment_type_messages', 'Messages to members', [c('agency', 'Agency setting'), c('on', 'Always'), c('off', 'Never')], true);
 list('waitlist_status', 'Waitlist status', [c('waiting', 'Waiting', 'blue'), c('offered', 'Slot offered', 'gold'), c('booked', 'Booked', 'green', true), c('removed', 'Removed', 'default', true)], true);
 list('time_off_type', 'Time off type', ['Vacation', 'Sick', 'Training', 'Personal', 'Jury duty', 'Bereavement', 'Other']);
 list('time_off_approval', 'Approval', [c('not_needed', 'No approval needed'), c('pending', 'Pending approval', 'gold'), c('approved', 'Approved', 'green'), c('declined', 'Declined', 'red')], true);
@@ -135,13 +137,13 @@ defineObject({
     num('min_notice_minutes', 'Minimum notice (minutes)', { min: 0 }), num('max_advance_days', 'Maximum advance booking (days)', { min: 1 }), num('slot_increment', 'Slot interval (minutes)', { min: 5, max: 240 }),
     json('allowed_staff', 'Allowed staff', { listOf: 'user' }), json('allowed_programs', 'Allowed programs', { listOf: 'program' }), json('allowed_sites', 'Allowed sites', { listOf: 'site' }), json('allowed_rooms', 'Allowed rooms', { listOf: 'schedule_resource' }), tags('required_credentials', 'Required credentials'),
     bool('online_bookable', 'Online booking', { default: false }), json('default_reminders', 'Reminders', { help: remindersHelp }),
-    bool('follow_up_on_no_show', 'Follow-up task on no-show', { default: true }), pick('status', 'Status', 'active_status', { default: 'active' }), num('position', 'Order'),
+    bool('follow_up_on_no_show', 'Follow-up task on no-show', { default: true }), pick('member_messages', 'Booking, change and cancellation messages', 'appointment_type_messages', { default: 'agency' }), pick('status', 'Status', 'active_status', { default: 'active' }), num('position', 'Order'),
   ],
   sections: [
     { key: 'main', label: 'Appointment type', columns: 2, fields: ['name', 'color', 'default_duration', 'modalities', 'default_location_type', 'status', 'description'] },
     { key: 'rules', label: 'Booking rules', columns: 2, fields: ['buffer_before', 'buffer_after', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization', 'interpreter_task', 'ride_task'] },
     { key: 'who', label: 'Staff and location', columns: 2, fields: ['allowed_staff', 'allowed_programs', 'allowed_sites', 'allowed_rooms', 'required_credentials'] },
-    { key: 'docs', label: 'Documentation and billing', columns: 2, fields: ['service_code', 'place_of_service', 'note_type', 'note_template_id', 'intake_form', 'required_consents', 'required_forms', 'default_reminders', 'follow_up_on_no_show'] },
+    { key: 'docs', label: 'Documentation and billing', columns: 2, fields: ['service_code', 'place_of_service', 'note_type', 'note_template_id', 'intake_form', 'required_consents', 'required_forms', 'default_reminders', 'member_messages', 'follow_up_on_no_show'] },
   ],
   listColumns: ['name', 'default_duration', 'modalities', 'service_code', 'online_bookable', 'status'],
   defaultSort: { field: 'name', dir: 'asc' },
@@ -416,4 +418,18 @@ defineObject({
   sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'contacted_at', 'contacted_by', 'method', 'outcome', 'note'] }],
   listColumns: ['contacted_at', 'method', 'outcome', 'contacted_by', 'note'],
   defaultSort: { field: 'contacted_at', dir: 'desc' },
+});
+
+defineObject({
+  key: 'schedule_set', label: 'Schedule set', plural: 'Schedule sets', group: 'scheduling', icon: 'team', hidden: true, everyoneViews: true,
+  description: 'Staff and rooms shown side by side',
+  nameField: 'name',
+  fields: [
+    text('name', 'Name', { required: true, searchable: true, maxLength: 60 }), json('staff_ids', 'Staff', { listOf: 'user' }), json('resource_ids', 'Rooms and equipment', { listOf: 'schedule_resource' }),
+    pick('shared_with', 'Shared with', 'schedule_set_sharing', { required: true, default: 'me' }), text('team_id', 'Team', { readOnly: true, maxLength: 60 }),
+  ],
+  sections: [{ key: 'main', label: 'Schedule set', columns: 2, fields: ['name', 'shared_with', 'staff_ids', 'resource_ids'] }],
+  listColumns: ['name', 'shared_with', 'owner_id'],
+  defaultSort: { field: 'name', dir: 'asc' },
+  rowFilter: (ctx, param) => `t.owner_id = ${param(ctx.user.id)} or t.shared_with = 'agency' or (t.shared_with = 'team' and t.team_id = ${param(ctx.membership.team_id ?? '')})`,
 });

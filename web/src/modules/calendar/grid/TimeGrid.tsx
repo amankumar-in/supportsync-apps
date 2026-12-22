@@ -5,7 +5,7 @@
 // Pointer handling: a press on an empty slot starts "create"; a press on an entry starts "move" once
 // the pointer travels a few pixels (a plain click opens the entry); the bottom handle starts
 // "resize". On touch screens a long press arms the drag so normal scrolling keeps working.
-import { CalendarOutlined, CheckCircleFilled, LoginOutlined, PlayCircleFilled, CheckSquareOutlined, LockOutlined, RetweetOutlined, VideoCameraOutlined, PhoneOutlined, HomeOutlined, StopOutlined, ClockCircleOutlined } from '@ant-design/icons';
+import { CalendarOutlined, CheckOutlined, CheckCircleFilled, LoginOutlined, PlayCircleFilled, CheckSquareOutlined, LockOutlined, RetweetOutlined, VideoCameraOutlined, PhoneOutlined, HomeOutlined, StopOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { Popover, Typography } from 'antd';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { canDrag } from '../actions';
@@ -53,6 +53,8 @@ interface Props {
   /** Entry to keep focused after the grid redraws (keyboard use). */
   focusId?: string | null;
   onFocusEvent?: (event: CalEvent | null) => void;
+  /** Free times to draw behind the entries ("Open slots"). */
+  openSlots?: Array<{ staff_id: string; start_at: string; end_at: string }>;
   emptyHint?: ReactNode;
   columnHeaderExtra?: (column: GridColumn) => ReactNode;
 }
@@ -326,8 +328,54 @@ export function TimeGrid(props: Props) {
     const minute = snapDown(p.minute);
     begin(ev, { kind: 'create', col, anchor: minute, current: minute + 15, moved: false });
   };
-  // ----- Keyboard on entries -----
+  // ----- Keyboard -----
+  // Arrow keys: up and down between times, left and right between columns; on an entry, up and down go to the next entry of
+  // the column. Shift with an arrow moves the entry itself, as dragging does.
+  const [slot, setSlot] = useState<{ col: number; minute: number } | null>(null);
+  const slotStep = 60 / rowsPerHour >= 60 ? 60 : 30;
+  const slotRef = useRef<HTMLButtonElement>(null);
+  const goSlot = (col: number, minute: number) => { setSlot({ col: clamp(col, 0, columns.length - 1), minute: clamp(minute, 0, DAY - slotStep) }); window.setTimeout(() => { slotRef.current?.focus({ preventScroll: true }); slotRef.current?.scrollIntoView({ block: 'nearest' }); }, 0); };
+  const createAt = (col: number, minute: number) => {
+    const column = columns[col]!;
+    if (column.readOnly) return;
+    onCreate({ columnKey: column.key, all_day: false, start_at: instantAt(column.day, minute, tz).toISOString(), end_at: instantAt(column.day, minute, tz).toISOString(), staff_id: column.staffId ?? undefined, room_id: column.roomId ?? undefined, calendar_id: column.calendarId ?? undefined });
+  };
+  const onSlotKey = (ev: ReactKeyboardEvent) => {
+    if (!slot) return;
+    const to: Record<string, [number, number]> = { ArrowUp: [0, -slotStep], ArrowDown: [0, slotStep], ArrowLeft: [-1, 0], ArrowRight: [1, 0], PageUp: [0, -240], PageDown: [0, 240] };
+    if (to[ev.key]) { ev.preventDefault(); ev.stopPropagation(); goSlot(slot.col + to[ev.key]![0], slot.minute + to[ev.key]![1]); }
+    else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); createAt(slot.col, slot.minute); }
+    else if (ev.key === 'Escape') setSlot(null);
+  };
+  const nudge = (event: CalEvent, key: string) => {
+    if (!canDrag(event) || event.all_day) return;
+    const col = columns.findIndex((c) => inColumn(event, c, mode) && (mode !== 'days' || c.day === dayOf(event.start_at, tz)));
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      const shift = key === 'ArrowUp' ? -15 : 15; const length = minutesBetween(event.start_at, event.end_at);
+      const start = instantAt(dayOf(event.start_at, tz), minuteOf(event.start_at, tz) + shift, tz);
+      onMove(event, { start_at: start.toISOString(), end_at: new Date(start.getTime() + length * 60_000).toISOString() }, false);
+      return;
+    }
+    const to = columns[col + (key === 'ArrowLeft' ? -1 : 1)];
+    if (col < 0 || !to || to.readOnly) return;
+    if (mode === 'staff' && to.staffId) onMove(event, { staff_id: to.staffId }, false);
+    else if (mode === 'rooms' && to.roomId) onMove(event, { room_id: to.roomId }, false);
+    else if (mode === 'calendars' && to.calendarId) onMove(event, { calendar_id: to.calendarId, ...(to.calendar?.type === 'personal' && to.calendar.staff_id ? { staff_id: to.calendar.staff_id } : {}) }, false);
+    else if (mode === 'days') { const start = instantAt(to.day, minuteOf(event.start_at, tz), tz); onMove(event, { start_at: start.toISOString(), end_at: new Date(start.getTime() + minutesBetween(event.start_at, event.end_at) * 60_000).toISOString() }, false); }
+  };
   const onEventKey = (ev: ReactKeyboardEvent, event: CalEvent) => {
+    if (ev.key.startsWith('Arrow')) {
+      ev.preventDefault(); ev.stopPropagation();
+      if (ev.shiftKey) { nudge(event, ev.key); return; }
+      const here = (ev.currentTarget as HTMLElement).closest<HTMLElement>('[data-col]');
+      if (!here) return;
+      const col = Number(here.dataset.col);
+      if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { goSlot(col + (ev.key === 'ArrowLeft' ? -1 : 1), Math.floor(minuteOf(event.start_at, tz) / slotStep) * slotStep); return; }
+      const list = segments[col]!.placed.map((p) => ({ id: p.item.instance_id, start: p.start })).sort((a, b) => a.start - b.start);
+      const next = list[list.findIndex((x) => x.id === event.instance_id) + (ev.key === 'ArrowUp' ? -1 : 1)];
+      if (next) document.getElementById(`ev-${next.id}`)?.focus(); else goSlot(col, Math.floor(minuteOf(ev.key === 'ArrowUp' ? event.start_at : event.end_at, tz) / slotStep) * slotStep - (ev.key === 'ArrowUp' ? slotStep : 0));
+      return;
+    }
     if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onOpen(event); }
   };
 
@@ -349,7 +397,7 @@ export function TimeGrid(props: Props) {
         {blocks.filter((b) => new Date(b.start).getTime() < dayEnd && new Date(b.end).getTime() > dayStart).map((b, i) => {
           const s = Math.max(new Date(b.start).getTime(), dayStart); const e = Math.min(new Date(b.end).getTime(), dayEnd);
           const top = s === dayStart ? 0 : minuteOf(s, tz); const end = e === dayEnd ? DAY : minuteOf(e, tz);
-          return <div key={i} className={cx('cal-tg-work', cv.top(top), cv.dur(end - top))} aria-hidden title={b.location ?? undefined} />;
+          return <div key={i} className={cx('cal-tg-work', cv.top(top), cv.dur(end - top))} aria-hidden title={b.location ?? undefined}>{b.location ? <span className="cal-tg-worksite">{b.location}</span> : null}</div>;
         })}
       </>
     );
@@ -421,9 +469,7 @@ export function TimeGrid(props: Props) {
     if (e.location_type === 'phone') return <PhoneOutlined />;
     if (e.location_type === 'member_home') return <HomeOutlined />;
     if (e.status === 'requested' || e.approval_status === 'pending') return <ClockCircleOutlined />;
-    if (e.status === 'completed') return <CheckCircleFilled />;
-    if (e.status === 'in_session') return <PlayCircleFilled />;
-    if (e.status === 'checked_in') return <LoginOutlined />;
+    if (e.status === 'confirmed') return <CheckOutlined />;
     return null;
   };
 
@@ -501,7 +547,7 @@ export function TimeGrid(props: Props) {
               {Array.from({ length: 24 }, (_, h) => <div key={h} className="cal-tg-hour">{h > 0 ? clock(h * 60, format, true) : ''}</div>)}
             </div>
           </div>
-          <div ref={colsRef} className="cal-tg-cols">
+          <div ref={colsRef} className="cal-tg-cols" tabIndex={0} aria-label="Times. Use the arrow keys to choose one." onKeyDown={(ev) => { if (ev.target !== ev.currentTarget || !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(ev.key)) return; ev.preventDefault(); ev.stopPropagation(); const col = Math.max(0, columns.findIndex((c) => c.day === today)); goSlot(col, Math.max(0, Math.ceil(minuteOf(Date.now(), tz) / slotStep) * slotStep)); }}>
             {columns.map((column, colIndex) => {
               const isToday = column.day === today;
               return (
@@ -511,6 +557,11 @@ export function TimeGrid(props: Props) {
                   role="group" aria-label={`${mode === 'days' ? `${dayName(column.day)} ${column.day}` : column.title}. Press Enter on a time to add an entry.`}
                 >
                   {work(column)}
+                  {(props.openSlots ?? []).filter((o) => dayOf(o.start_at, tz) === column.day && o.staff_id === (mode === 'staff' ? column.staffId : mode === 'calendars' ? column.calendar?.staff_id : hoursFor)).map((o) => (
+                    <button type="button" key={o.start_at} tabIndex={-1} className={cx('cal-open-slot', cv.top(minuteOf(o.start_at, tz)), cv.dur(minutesBetween(o.start_at, o.end_at)))} aria-label={`Open, ${clock(minuteOf(o.start_at, tz), format)}`} onPointerDown={(ev) => ev.stopPropagation()}
+                      onClick={() => onCreate({ columnKey: column.key, all_day: false, start_at: o.start_at, end_at: o.end_at, staff_id: o.staff_id, calendar_id: column.calendarId ?? undefined })}><span>{clock(minuteOf(o.start_at, tz), format, true)}</span></button>
+                  ))}
+                  {slot?.col === colIndex && <button type="button" ref={slotRef} className={cx('cal-key-slot', cv.top(slot.minute), cv.dur(slotStep))} aria-label={`${mode === 'days' ? dayName(column.day) : column.title}, ${clock(slot.minute, format)}. Press Enter to create.`} onKeyDown={onSlotKey} onPointerDown={(ev) => ev.stopPropagation()} onClick={() => createAt(colIndex, slot.minute)} onBlur={() => setSlot(null)}><span>{clock(slot.minute, format, true)}</span></button>}
                   {segments[colIndex]!.placed.map((p) => {
                     const e = p.item;
                     const draggable = canDrag(e);

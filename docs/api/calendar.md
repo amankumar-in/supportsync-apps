@@ -527,6 +527,11 @@ Behaviour to explain in the UI:
 | `set_appointment_status` | One of the agency's own statuses (`agency_statuses`). Each stands on a fixed status, which decides steps, reports and billing. |
 | `list_missing_notes` | Completed visits with no signed note, by staff, program and site. |
 | `charge_missed_visit_fee` | Bills the agency's own fee for a no-show or late cancellation. Refused for a Medi-Cal member. |
+| `list_schedule_sets`, `save_schedule_set`, `delete_schedule_set` | Named groups of staff and rooms, for the person, the team or the agency. |
+| `preview_calendar_import`, `import_calendar_entries`, `export_calendar` | Calendar files and spreadsheets. The preview saves nothing. An export has times only, unless `details` with a `reason` and the right to export data. |
+| `save_hours_template`, `delete_hours_template` | Weeks of working hours applied with `POST /api/calendar/availability/apply-template`. Hours that start later end the current ones the day before. |
+| `check_series` | How a repeating visit reads, months it skips, and how many visits fit the authorization's end date and units. |
+| `invite_guests` | Adds guests. A guest may do it when `guest_permissions.invite` is not false. |
 | `show_day_route` | One person's in-person visits in order, with the drive between them. Screen: Calendar › Day route. |
 
 - Drive times need `GEOCODE_URL` (Nominatim search API) and `ROUTE_SERVICE_URL` (OSRM). Without them the screen says "Not connected" and uses the travel minutes entered on the appointments. Addresses are looked up once and kept for 180 days.

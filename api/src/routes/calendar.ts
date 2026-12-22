@@ -32,7 +32,7 @@ import { agenda, csvList, daySheetCsv, findTime, freeBusy, getEvent, listEvents,
 import { describeRRule, expand, parseRRule, RecurrenceError } from '../modules/scheduling/rrule.js';
 import { configureConnection, disconnect, externalCalendars, finishConnect, listConnections, providers, startConnect, syncNow } from '../modules/scheduling/sync/engine.js';
 import { ensureSchedulingTables } from '../modules/scheduling/tables.js';
-import { isValidTimeZone, toLocal } from '../modules/scheduling/tz.js';
+import { isValidTimeZone, toLocal, localDate, startOfDay } from '../modules/scheduling/tz.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
 const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'That occurrence could not be read.').nullish();
@@ -83,7 +83,7 @@ const userSettings = z.object({
   saved_filters: z.record(z.string(), z.unknown()),
 }).partial();
 
-const userPrefs = (ctx: Ctx) => ({ ...USER_DEFAULTS, ...((ctx.membership.preferences.calendar ?? {}) as Partial<typeof USER_DEFAULTS>) });
+const userPrefs = (ctx: Ctx) => ({ ...USER_DEFAULTS, week_start: schedulingSettings(ctx.agency).week_start as number, ...((ctx.membership.preferences.calendar ?? {}) as Partial<typeof USER_DEFAULTS>) });
 
 async function availabilityOf(ctx: Ctx, staffId: string) {
   const [schedules, overrides] = await Promise.all([
@@ -148,7 +148,7 @@ export async function calendarRoutes(app: FastifyInstance) {
       const mine = await ensurePersonalCalendar(ctx);
       await updateRecord(ctx, 'calendar', mine.id, { default_reminders: body.default_reminders }, { system: true });
     }
-    return { settings: { ...USER_DEFAULTS, ...next } };
+    return { settings: { ...USER_DEFAULTS, week_start: schedulingSettings(ctx.agency).week_start, ...next } };
   });
   app.get('/api/calendar/settings/agency', async (request) => {
     const ctx = await requireMember(request);
@@ -165,6 +165,8 @@ export async function calendarRoutes(app: FastifyInstance) {
       locked_statuses: z.array(z.enum(['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'])).max(5), room_double_booking: z.enum(['block', 'warn']), credential_rule: z.enum(['off', 'warn', 'block']), note_without_appointment: z.boolean(), map_links: z.boolean(),
       participation_evidence_required: z.boolean(), missed_alert_count: z.number().int().min(1).max(50).nullable(), missed_alert_days: z.number().int().min(1).max(730).nullable(), no_show_fee: z.number().min(0).max(1000).nullable(), late_cancel_fee: z.number().min(0).max(1000).nullable(),
       agency_statuses: z.array(z.object({ key: z.string().max(60).optional(), label: z.string().trim().min(1, 'Status name is required.').max(60), color: z.string().max(20).nullable().default(null), base: z.enum(STATUS_BASES), active: z.boolean().default(true) })).max(30),
+      week_start: z.union([z.literal(0), z.literal(1), z.literal(6)]), type_color_style: z.enum(['fill', 'outline']), offer_expires_hours: z.number().min(1).max(720).nullable(), feed_refresh_minutes: z.number().int().min(15).max(1440), search_scope: z.enum(['own', 'team', 'agency']),
+      contact_from: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), contact_to: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
       status_rules: z.record(z.string(), z.array(z.string()).max(10)), status_labels: z.array(z.object({ value: z.string().max(40), label: z.string().trim().min(1, 'Status name is required.').max(60), color: z.string().max(20).nullable().optional() })).max(12),
     }).partial().parse(request.body);
     // More than the neutral default may leave the product only with the agreement that covers it on record, with who recorded it and when.
@@ -303,7 +305,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     if (q.format !== 'csv') return result;
     assertCan(ctx, 'data.export');
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported the day sheet for ${q.date}`, ip: ctx.ip });
-    return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${q.date}.csv"`).send(daySheetCsv(result.days, result.time_zone));
+    return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${q.date}.csv"`).send(daySheetCsv(result.days, result.time_zone, userPrefs(ctx).time_format === '24h'));
   });
   // The search text can be a member's name, so it travels in the request body, never in the address (which servers log).
   app.post('/api/calendar/search', async (request) => {
@@ -656,7 +658,12 @@ export async function calendarRoutes(app: FastifyInstance) {
     const [template] = await query<{ name: string; time_zone: string | null; hours: unknown; max_per_day: number | null; max_per_week: number | null }>(`select name, time_zone, hours, max_per_day, max_per_week from o_staff_availability where id = $1 and agency_id = $2 and is_template is true and deleted_at is null`, [body.template_id, ctx.agency.id]);
     if (!template) throw notFound('Template');
     for (const staffId of body.staff_ids) {
-      if (body.replace) for (const old of await query<{ id: string }>(`select id from o_staff_availability where agency_id = $1 and staff_id = $2 and deleted_at is null and coalesce(is_template, false) = false`, [ctx.agency.id, staffId])) await deleteRecord(ctx, 'staff_availability', old.id, { system: true });
+      // Hours that start later replace the current ones from that day on; until then the person keeps what they have.
+      if (body.replace) for (const old of await query<{ id: string; effective_from: string | null; effective_to: string | null }>(`select id, effective_from::text, effective_to::text from o_staff_availability where agency_id = $1 and staff_id = $2 and deleted_at is null and coalesce(is_template, false) = false`, [ctx.agency.id, staffId])) {
+        const from = body.effective_from && body.effective_from > localDate(now(), ctx.agency.timezone) ? body.effective_from : null;
+        if (!from || (old.effective_from && old.effective_from >= from)) await deleteRecord(ctx, 'staff_availability', old.id, { system: true });
+        else if (!old.effective_to || old.effective_to >= from) await updateRecord(ctx, 'staff_availability', old.id, { effective_to: localDate(startOfDay(from, 'UTC').getTime() - 1, 'UTC') }, { system: true });
+      }
       await createRecord(ctx, 'staff_availability', { name: template.name, staff_id: staffId, owner_id: staffId, is_template: false, time_zone: template.time_zone ?? ctx.agency.timezone, hours: template.hours, max_per_day: template.max_per_day, max_per_week: template.max_per_week, effective_from: body.effective_from ?? null, effective_to: body.effective_to ?? null }, { system: true });
     }
     return { applied: body.staff_ids.length };

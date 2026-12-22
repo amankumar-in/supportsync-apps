@@ -11,6 +11,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { useCalActions } from './actions';
 import { hasFilters, runCalendarSearch, SearchFilterBar, SearchResults, type SearchFilters } from './CalendarSearch';
+import { act } from '../cards/data';
+import { SetSwitcher } from './ScheduleSets';
 import { FindOpenTime } from './FindOpenTime';
 import { BOOT_KEY, cal, errorText, fetchEvent, useBootstrap, useCalContext, useEvents, useRefreshCalendar, useSaveFilters, useSaveSettings, type EventsParams } from './api';
 import { cv, cx } from './dyncss';
@@ -25,7 +27,7 @@ import { QuickCreate, type QuickDraft, type QuickKind } from './QuickCreate';
 import { Rail, useListedCalendars } from './Rail';
 import { ColorDot, StaffAvatar } from './shared';
 import { zoneLongName } from './time';
-import { addDays, dayOf, instantAt, isDay, isView, longDate, minuteOf, monthName, parseTypedDate, rangeTitle, shortDate, stepDate, today as todayIn, viewRange, VIEW_LABELS, whenText } from './time';
+import { addDays, dayOf, diffDays, instantAt, isDay, isView, longDate, minuteOf, monthName, parseTypedDate, rangeTitle, shortDate, stepDate, today as todayIn, viewRange, VIEW_LABELS, whenText } from './time';
 import { usePrintRecord } from './print';
 import { SignInBanner } from './OutsideCalendars';
 import type { CalEvent, Holiday, ViewKey } from './types';
@@ -135,6 +137,7 @@ function Calendar() {
   }, [mode, staffColumns, roomColumns, staffById, resourceById, date, range.days, sideBySide]);
 
   // ----- Data -----
+  const canSchedule = boot!.permissions.calendar_event.create;
   const visibleIds = useMemo(() => [...visible], [visible]);
   const showTasks = filters.show_tasks !== false;
   const showHolidays = filters.show_holidays !== false;
@@ -143,9 +146,9 @@ function Calendar() {
     staff_ids: mode === 'staff' ? staffColumns : undefined,
     resource_ids: mode === 'rooms' ? roomColumns : undefined,
     site_ids: settings.site_filter.length ? settings.site_filter : undefined,
-    include: [...(showHolidays ? ['holidays'] : []), ...(showTasks && mode === 'days' ? ['tasks'] : []), ...(view !== 'month' && view !== 'year' && view !== 'schedule' ? ['working_hours'] : [])],
+    include: [...(showHolidays ? ['holidays'] : []), ...(showTasks && mode === 'days' ? ['tasks'] : []), ...(view !== 'month' && view !== 'year' && view !== 'schedule' ? ['working_hours'] : []), ...(filters.reminders?.length ? ['reminders'] : [])],
     hide_declined: settings.show_declined === false,
-  }), [mode, visibleIds, staffColumns, roomColumns, settings.site_filter, showHolidays, showTasks, view, settings.show_declined]);
+  }), [mode, visibleIds, staffColumns, roomColumns, settings.site_filter, showHolidays, showTasks, view, settings.show_declined, filters.reminders]);
   const calendarsView = mode === 'days' || mode === 'calendars';
   const hoursPeople = useMemo(() => (mode === 'staff' ? staffColumns : mode === 'calendars' ? [...new Set(sideBySide.filter((c) => c.type === 'personal' && c.staff_id).map((c) => c.staff_id!))] : [boot!.me.id]), [mode, staffColumns, sideBySide, boot]);
   const eventsParams: EventsParams | null = view === 'schedule' || (calendarsView && visibleIds.length === 0) ? null : {
@@ -166,10 +169,21 @@ function Calendar() {
   const filterEvents = useCallback((list: CalEvent[]) => list.filter((e) => {
     if (filters.statuses?.length && e.kind === 'appointment' && !filters.statuses.includes(e.status)) return false;
     if (filters.type_ids?.length && e.kind === 'appointment' && !filters.type_ids.includes(e.appointment_type_id ?? '')) return false;
+    if (filters.reminders?.length && e.kind === 'appointment' && !filters.reminders.includes(e.reminder_state ?? 'not_sent')) return false;
     if (filters.booked_only && e.kind !== 'appointment' && e.kind !== 'busy') return false;
     return true;
-  }), [filters.statuses, filters.type_ids, filters.booked_only]);
+  }), [filters.statuses, filters.type_ids, filters.booked_only, filters.reminders]);
   const shownEvents = useMemo(() => filterEvents(events.data?.events ?? []), [events.data, filterEvents]);
+  // Open slots, drawn in the free part of each person's column; a click starts an appointment there.
+  const slotPeople = useMemo(() => (filters.open_slots && canSchedule && range.kind !== 'month' && range.kind !== 'year' && range.kind !== 'schedule' && mode !== 'rooms' ? hoursPeople : []), [filters.open_slots, canSchedule, range.kind, mode, hoursPeople]);
+  const slotType = filters.type_ids?.length === 1 ? filters.type_ids[0] : undefined;
+  const open = useQuery({
+    queryKey: ['cal', 'events', 'open-slots', slotPeople, range.first, range.last, slotType, settings.default_duration], enabled: slotPeople.length > 0, staleTime: 60_000,
+    queryFn: () => act<{ staff: Array<{ staff_id: string; slots: Array<{ start_at: string; end_at: string }> }> }>('find_open_times', { staff_ids: slotPeople.slice(0, 40), from: range.first, days: Math.min(62, diffDays(range.first, range.last) + 1), every: true, back_to_back: true, ...(slotType ? { appointment_type_id: slotType } : { duration_minutes: settings.default_duration ?? 60 }) }),
+  });
+  // Someone with no working hours on file has no slots to offer, only an empty day.
+  const hoursOf = mode === 'staff' ? events.data?.working_hours : hours.data?.working_hours;
+  const openSlots = useMemo(() => (open.data?.staff ?? []).filter((x) => hoursOf?.[x.staff_id]).flatMap((x) => x.slots.map((slot) => ({ staff_id: x.staff_id, ...slot }))), [open.data, hoursOf]);
   const tasks = useMemo(() => (showTasks ? events.data?.tasks ?? [] : []), [events.data, showTasks]);
   const holidays = useMemo(() => (showHolidays ? events.data?.holidays ?? [] : []), [events.data, showHolidays]);
 
@@ -345,7 +359,7 @@ function Calendar() {
     return (
       <TimeGrid
         mode={mode} columns={columns} events={shownEvents} holidays={holidays} tasks={tasks}
-        workingHours={mode === 'staff' ? events.data?.working_hours : hours.data?.working_hours} hoursFor={boot!.me.id}
+        workingHours={mode === 'staff' ? events.data?.working_hours : hours.data?.working_hours} hoursFor={boot!.me.id} openSlots={openSlots}
         look={look} hourHeight={hourHeight} rowsPerHour={rowsPerHour} secondaryTz={settings.secondary_time_zone} showWeekNumbers={settings.show_week_numbers}
         quick={quick?.anchor ?? null} quickContent={quickBox} onQuickClose={closeQuick}
         onCreate={onCreate} onOpen={openEvent} onMove={onMove} onDayClick={(d) => go('day', d)} onHolidayOpen={setHoliday} onFocusEvent={setFocused}
@@ -388,7 +402,7 @@ function Calendar() {
   const rail = <Rail date={date} rangeFirst={range.days[0] ?? range.first} rangeLast={range.days[range.days.length - 1] ?? range.last} listed={listed} visibleIds={visible} onPick={(d) => { go(view === 'year' ? 'day' : view, d); setRailDrawer(false); }} onCreate={(k) => { setRailDrawer(false); createAt(k); }} onFindTime={() => { setRailDrawer(false); host.newEntry({ kind: 'event', start_at: instantAt(date, 9 * 60, tz).toISOString(), end_at: instantAt(date, 10 * 60, tz).toISOString(), _tab: 'find' } as never); }} />;
 
   return (
-    <div ref={pageRef} className={cx('cal-page', railOpen && !phone && 'rail-open', phone && 'is-phone')} onTouchStart={phone ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
+    <div ref={pageRef} className={cx('cal-page', railOpen && !phone && 'rail-open', phone && 'is-phone', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
       <header className="cal-toolbar">
         <Tooltip title={phone ? 'Calendars and filters' : railOpen ? 'Hide calendars and filters' : 'Show calendars and filters'}><Button type="text" icon={railOpen && !phone ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />} aria-label={railOpen && !phone ? 'Hide calendars and filters' : 'Show calendars and filters'} aria-expanded={phone ? railDrawer : railOpen} onClick={toggleRail} /></Tooltip>
         {!phone && <Typography.Title level={4} className="cal-brand"><CalendarOutlined /> Calendar</Typography.Title>}
@@ -424,6 +438,7 @@ function Calendar() {
             <Tooltip title="Legend"><Button type="text" icon={<BgColorsOutlined />} aria-label="Legend" /></Tooltip>
           </Popover>
         )}
+        {!phone && (mode === 'staff' || mode === 'rooms') && <SetSwitcher date={date} staff={mode === 'staff' ? staffColumns : []} rooms={mode === 'rooms' ? roomColumns : []} />}
         {(mode === 'staff' || mode === 'rooms') && <Button icon={<TeamOutlined />} onClick={() => setColumnsOpen(true)}>{phone ? '' : mode === 'staff' ? 'Staff' : 'Rooms'}</Button>}
         {range.kind === 'grid' || range.kind === 'columns' ? (
           !phone && (
@@ -551,8 +566,8 @@ const SHORTCUTS: Array<[string, string]> = [
   ['C', 'Create an entry'], ['E', 'Open the selected entry'], ['Delete', 'Delete the selected entry'], ['Right-click', 'Actions for an entry'],
   ['Shift+F', 'Confirm appointment'], ['Shift+I', 'Check in'], ['Shift+B', 'Start'], ['Shift+D', 'Complete'], ['Shift+N', 'No-show'], ['Z', 'Undo'],
   ['T', 'Go to today'], ['J or N', 'Next period'], ['K or P', 'Previous period'], ['G', 'Go to date'], ['/', 'Search'], ['S', 'Settings'], ['R', 'Refresh'],
-  ['1 or D', 'Day view'], ['2 or W', 'Week view'], ['3 or M', 'Month view'], ['4 or X', 'Custom view'], ['5 or A', 'Schedule view'], ['6 or Y', 'Year view'],
-  ['?', 'Show shortcuts'], ['Esc', 'Close or cancel'], ['Ctrl+S or Cmd+S', 'Save in the editor'], ['Alt while dragging', 'Copy instead of move'],
+  ['Arrow keys', 'Move between times and entries'], ['Enter', 'Open an entry or create one'], ['1 or D', 'Day view'], ['2 or W', 'Week view'], ['3 or M', 'Month view'], ['4 or X', 'Custom view'], ['5 or A', 'Schedule view'], ['6 or Y', 'Year view'],
+  ['Shift+Arrow keys', 'Move the selected entry'], ['?', 'Show shortcuts'], ['Esc', 'Close or cancel'], ['Ctrl+S or Cmd+S', 'Save in the editor'], ['Alt while dragging', 'Copy instead of move'],
 ];
 function ShortcutsDialog({ open, onClose, enabled, onToggle }: { open: boolean; onClose: () => void; enabled: boolean; onToggle: (on: boolean) => void }) {
   return (

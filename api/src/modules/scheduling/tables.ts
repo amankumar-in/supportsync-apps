@@ -1,4 +1,5 @@
 // Tables the scheduling module owns besides its record types. Created on first use, additive only.
+import { now } from '../../lib/clock.js';
 import { query } from '../../db/client.js';
 
 let ready: Promise<void> | null = null;
@@ -170,6 +171,14 @@ async function create(): Promise<void> {
       [agency.id, ['scheduling.override_conflicts', 'scheduling.manage_others'], ['agency_admin', 'supervisor', 'intake_coordinator']],
     );
     await query(`insert into calendar_startup_step (key, agency_id) values ('grant_scheduling_permissions', $1) on conflict do nothing`, [agency.id]);
+  }
+
+  // Moving and cancelling became rights of their own: every role that could change appointments keeps them, and every role
+  // that could book over warnings keeps the authorization ones. After this, each agency's own choices stand.
+  for (const agency of await query<{ id: string }>(`select a.id from agency a where not exists (select 1 from calendar_startup_step s where s.key = 'split_scheduling_permissions' and s.agency_id = a.id)`)) {
+    await query(`update role set permissions = (select array_agg(distinct p) from unnest(permissions || array['scheduling.reschedule', 'scheduling.cancel']) p), updated_at = $2 where agency_id = $1 and 'calendar_event.edit' = any(permissions)`, [agency.id, now()]);
+    await query(`update role set permissions = (select array_agg(distinct p) from unnest(permissions || array['scheduling.override_authorization']) p), updated_at = $2 where agency_id = $1 and 'scheduling.override_conflicts' = any(permissions)`, [agency.id, now()]);
+    await query(`insert into calendar_startup_step (key, agency_id) values ('split_scheduling_permissions', $1) on conflict do nothing`, [agency.id]);
   }
 
   // Indexes for range queries on the events table. The table itself is created by the record engine.

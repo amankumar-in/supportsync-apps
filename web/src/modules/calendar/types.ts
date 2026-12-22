@@ -40,6 +40,8 @@ export interface CalEvent {
   interpreter_needed?: boolean | null; language?: string | null; transportation_needed?: boolean | null; travel_minutes_before?: number | null; travel_minutes_after?: number | null;
   conflict_override_reason?: string | null; booking_page_id?: string | null; booked_online?: boolean | null; booking_answers?: Record<string, unknown> | null;
   external_source?: string | null; skip_holidays?: boolean | null; created_at?: string; created_by?: string | null; deleted_at?: string | null; days_since?: number;
+  /** Set when the calendar is filtered by reminder status. */
+  reminder_state?: 'not_sent' | 'waiting' | 'confirmed' | 'declined' | 'failed';
   _labels?: EventLabels;
   /** Set on the screen only: an entry that is waiting for the server to answer. */
   _pending?: boolean;
@@ -68,7 +70,7 @@ export interface ScheduleSet { name: string; staff_ids: string[]; resource_ids: 
 export interface SavedFilters {
   other_calendars?: string[]; staff_columns?: string[]; room_columns?: string[]; schedule_sets?: ScheduleSet[]; show_tasks?: boolean; show_holidays?: boolean;
   statuses?: string[]; type_ids?: string[]; kinds?: string[]; program_ids?: string[]; team_ids?: string[]; staff_ids?: string[]; calendar_colors?: Record<string, string>;
-  zoom?: number; rail_open?: boolean; tz_prompt_dismissed?: string; booked_only?: boolean; hidden_calendars?: string[];
+  zoom?: number; rail_open?: boolean; tz_prompt_dismissed?: string; booked_only?: boolean; reminders?: string[]; open_slots?: boolean; hidden_calendars?: string[];
 }
 export interface CalSettings {
   default_view: ViewKey; custom_view: { unit: 'days' | 'weeks'; count: number }; week_start: 0 | 1 | 6; time_format: '12h' | '24h'; default_duration: number; default_reminders: Reminder[];
@@ -79,6 +81,7 @@ export interface AgencyStatus { key: string; label: string; color: string | null
 export interface AgencySchedulingSettings {
   participation_evidence_required?: boolean; missed_alert_count?: number | null; missed_alert_days?: number | null; no_show_fee?: number | null; late_cancel_fee?: number | null;
   agency_statuses?: AgencyStatus[]; status_rules?: Record<string, string[]>; status_labels?: Array<{ value: string; label: string; color?: string | null }>;
+  week_start?: 0 | 1 | 6; type_color_style?: 'fill' | 'outline'; offer_expires_hours?: number | null; feed_refresh_minutes?: number; search_scope?: 'own' | 'team' | 'agency'; contact_from?: string; contact_to?: string;
   map_links?: boolean; late_cancel_hours: number; time_off_needs_approval: boolean; follow_up_task_on_no_show: boolean; follow_up_task_on_late_cancel: boolean; missing_note_days: number; locked_statuses?: string[]; room_double_booking?: 'block' | 'warn'; credential_rule?: 'off' | 'warn' | 'block'; note_without_appointment?: boolean;
   notify_member: { created: boolean; changed: boolean; cancelled: boolean }; member_reminders: Reminder[];
   reminder_templates: Record<string, { sms?: string; email_subject?: string; email_body?: string; confirm_sms?: string }>; not_confirmed: string[];

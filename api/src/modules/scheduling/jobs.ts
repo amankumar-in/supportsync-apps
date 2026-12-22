@@ -141,7 +141,7 @@ export async function runOutsideCalendarJobs(): Promise<void> {
     if (!outsideRules(agency).ics.on) continue;
     const calendars = (await loadCalendars(agency.id)).filter((c) => c.type === 'external' && c.external_url && c.status !== 'inactive');
     for (const calendar of calendars) {
-      if (calendar.external_synced_at && now().getTime() - calendar.external_synced_at.getTime() < 30 * 60000) continue;
+      if (calendar.external_synced_at && now().getTime() - calendar.external_synced_at.getTime() < schedulingSettings(agency).feed_refresh_minutes * 60000) continue;
       await refreshSubscription(systemCtx(agency, 'Calendar subscription', '', calendar.staff_id ?? calendar.owner_id ?? calendar.created_by), calendar).catch(() => undefined);
     }
   }

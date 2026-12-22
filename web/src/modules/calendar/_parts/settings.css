@@ -173,3 +173,5 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
   .cals-item-wrap { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .cals-item-wrap .cals-item-actions { justify-content: flex-start; padding-inline-start: 34px; }
 }
+.cals-schedule-fields .ant-select { min-width: 0; max-width: 100%; }
+.cals-schedule-fields .cals-field { overflow: hidden; padding: 2px; margin: -2px; }

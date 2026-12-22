@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Empty, Popover, Select, Skeleton, Space, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { useScheduleSets } from './ScheduleSets';
 import { useMeta } from '../../lib/meta';
 import { listRecords } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
@@ -50,7 +51,8 @@ function ReminderRun() {
   const list = useQuery({ queryKey: ['cal', 'reminder-run', criteria], queryFn: () => act<{ ready: number; lines: Line[] }>('list_reminder_run', criteria), refetchInterval: 60_000 });
   const templates = useQuery({ queryKey: ['records', 'message_template', 'reminder-run'], enabled: can('message_template.view'), queryFn: () => listRecords('message_template', { pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] }) });
   const usable = useMemo(() => (templates.data?.records ?? []).filter((t) => t.approved === true && t.active !== false && t.purpose === 'operational' && ['any', 'sms', 'email'].includes(String(t.channel))), [templates.data]);
-  const sets = (boot?.settings.saved_filters.schedule_sets ?? []).filter((x) => x.staff_ids.length > 0);
+  const shared = useScheduleSets();
+  const sets = (shared.data?.sets ?? []).filter((x) => x.staff_ids.length > 0);
   const lines = list.data?.lines ?? [];
   const ready = lines.filter((l) => l.state === 'ready').map((l) => l.instance_id);
   const picked = chosen === null ? ready : chosen.filter((id) => ready.includes(id));

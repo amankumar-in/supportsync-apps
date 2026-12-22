@@ -6,7 +6,7 @@ import {
   BellOutlined, ExclamationCircleOutlined, CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EnvironmentOutlined,
   FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, SafetyCertificateOutlined, DollarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Collapse, Divider, Dropdown, Input, Segmented, Space, Tag, Timeline, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Collapse, Divider, Dropdown, Form, Input, Modal, Segmented, Select, Space, Tag, Timeline, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { API_URL } from '../../config';
@@ -23,7 +23,7 @@ import { GroupRosterDrawer } from './GroupRoster';
 import { openVisitFor } from '../visits/api';
 import { notSentText } from './not-sent';
 import { useCalHost } from './host';
-import { reminderText, StaffAvatar, StatusTag } from './shared';
+import { reminderText, StaffAvatar, StaffSelect, StatusTag } from './shared';
 import { clock, dayOf, minuteOf, shortDate, timeRange, today as todayIn, whenText, zoneLabel } from './time';
 import { StartFormModal } from '../clinical/forms/StartForm';
 import { RecordForm } from '../../platform/RecordForm';
@@ -400,16 +400,40 @@ function MemberRow({ event, onClose }: { event: CalEvent; onClose: () => void })
   );
 }
 
+/** Bring a colleague or an outside guest in without opening the editor. */
+function InviteGuests({ event }: { event: CalEvent }) {
+  const actions = useCalActions();
+  const [open, setOpen] = useState(false);
+  const [staff, setStaff] = useState<string[]>([]);
+  const [emails, setEmails] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const invite = async () => { setBusy(true); const r = await actions.run({ request: () => act<ActionResult>('invite_guests', { event_id: event.instance_id, user_ids: staff, emails }), done: 'Invited' }); setBusy(false); if (r) { setOpen(false); setStaff([]); setEmails([]); } };
+  return (
+    <>
+      <Button size="small" className="cal-invite" onClick={() => setOpen(true)}>Invite</Button>
+      <Modal open={open} title="Invite guests" okText="Invite" okButtonProps={{ disabled: !staff.length && !emails.length, loading: busy }} onCancel={() => setOpen(false)} onOk={() => void invite()} width={440} zIndex={2200} destroyOnHidden>
+        <Form layout="vertical">
+          <Form.Item label="Staff" htmlFor="inv-staff"><StaffSelect id="inv-staff" multiple value={staff} onChange={(v: never) => setStaff(v)} exclude={(event.attendees ?? []).map((a) => a.user_id!).filter(Boolean)} /></Form.Item>
+          <Form.Item label="Outside guests" htmlFor="inv-mail"><Select id="inv-mail" mode="tags" value={emails} onChange={setEmails} tokenSeparators={[',', ' ', ';']} open={false} suffixIcon={null} placeholder="Email addresses" /></Form.Item>
+        </Form>
+      </Modal>
+    </>
+  );
+}
+
 function Guests({ event, isOrganizer }: { event: CalEvent; isOrganizer: boolean }) {
   const { tz, format, staffById } = useCalContext();
   const { option } = useMeta();
   const actions = useCalActions();
   const attendees = event.attendees ?? [];
+  const { boot } = useCalContext();
+  const canInvite = !event.external_source && (event.can_edit || (event.guest_permissions?.invite !== false && attendees.some((a) => a.user_id === boot?.me.id)));
   const count = (r: Attendee['rsvp']) => attendees.filter((a) => a.rsvp === r).length;
   const summary = [count('yes') && `${count('yes')} yes`, count('maybe') && `${count('maybe')} maybe`, count('no') && `${count('no')} no`, attendees.filter((a) => !a.rsvp).length && `${attendees.filter((a) => !a.rsvp).length} awaiting`].filter(Boolean).join(', ');
   return (
     <Row icon={<TeamOutlined />}>
       <div className="cal-guests">
+        {canInvite && <InviteGuests event={event} />}
         <Typography.Text>{attendees.length} {attendees.length === 1 ? 'guest' : 'guests'}</Typography.Text> <Typography.Text type="secondary">{summary}</Typography.Text>
         <ul className="cal-guest-list">
           {attendees.map((a, i) => {

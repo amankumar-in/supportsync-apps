@@ -576,10 +576,12 @@ async function offerByToken(token: string): Promise<{ offer: OfferRow; agency: A
   return { offer, agency: agency! };
 }
 
+/** When an offer stops being open: when the time starts, or sooner when the agency set a limit. */
+const offerEnds = (agency: AgencyRow, offer: { start_at: Date; created_at?: Date }) => { const hours = schedulingSettings(agency).offer_expires_hours; return hours && offer.created_at ? new Date(Math.min(offer.start_at.getTime(), offer.created_at.getTime() + hours * 3_600_000)) : offer.start_at; };
 const offerView = async (offer: OfferRow, agency: AgencyRow) => ({
   language: await readerLanguage(agency.id, null, offer.member_id),
   agency: { name: agency.name, phone: agency.phone, branding: agency.branding ?? {} }, start: offer.start_at.toISOString(), end: offer.end_at.toISOString(), time_zone: agency.timezone,
-  status: offer.status === 'offered' && offer.start_at <= now() ? 'expired' : offer.status,
+  status: offer.status === 'offered' && offerEnds(agency, offer) <= now() ? 'expired' : offer.status,
 });
 
 export async function publicOffer(token: string) {
