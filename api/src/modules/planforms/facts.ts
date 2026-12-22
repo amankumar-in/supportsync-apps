@@ -1,5 +1,6 @@
 // What a plan form may be prefilled with. A control is prefilled only from a record a person has verified; a fact that
 // is missing, unverified or in conflict stays blank and is listed with where to fix it. Nothing is inferred.
+import { agencyDay, agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -68,7 +69,7 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
   }
   if (!referral && episode?.referral_id) referral = await first<RecordRow>(`select * from o_referral where id = $1 and agency_id = $2 and deleted_at is null`, [episode.referral_id, A]);
 
-  const today = now().toISOString().slice(0, 10);
+  const today = agencyToday(ctx);
   let payerId = str(episode?.payer_id) ?? str(referral?.payer_id);
   if (!payerId && member) payerId = (await first<{ payer_id: string }>(`select payer_id from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active' order by rank nulls last, created_at limit 1`, [A, member.id]))?.payer_id ?? null;
   const payer = payerId ? await first<RecordRow>(`select * from o_payer where id = $1 and agency_id = $2`, [payerId, A]) : null;
@@ -76,7 +77,7 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
 
   const authorization = member && payer ? await first<RecordRow>(
     `select * from o_authorization where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and coalesce(type, 'initial') <> 'outreach' and status in ('approved', 'partial')
-       and ($4::uuid is null or episode_id is null or episode_id = $4) order by coalesce(decision_on, start_date, created_at::date) desc limit 1`, [A, member.id, payer.id, episode?.id ?? null]) : null;
+       and ($4::uuid is null or episode_id is null or episode_id = $4) order by coalesce(decision_on, start_date, agency_day(agency_id, created_at)) desc limit 1`, [A, member.id, payer.id, episode?.id ?? null]) : null;
 
   // Identity is verified by an active eligibility answer from this payer, or by a person confirming it on the referral.
   const recheck = Number(payer?.eligibility_recheck_days) > 0 ? Number(payer!.eligibility_recheck_days) : 30;
@@ -84,13 +85,13 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
     `select active, run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and run_at is not null order by run_at desc limit 1`, [A, member.id, payer.id]) : null;
   const eligFix: Fix | undefined = member ? { label: 'Check eligibility', path: `/eligibility?member=${member.id}` } : referral ? { label: 'Open the referral', path: `/referrals/${referral.id}` } : undefined;
   let identity: Subject['identity'];
-  if (check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= recheck * 86_400_000) identity = { ok: true, why: `Verified by the eligibility check of ${day(check.run_at)}.` };
-  else if (referral?.identity_confirmed_at) identity = { ok: true, why: `Confirmed on the referral on ${day(referral.identity_confirmed_at)}${referral.identity_confirmed_how ? ` (${String(referral.identity_confirmed_how)})` : ''}.` };
-  else if (check?.active === true) identity = { ok: false, why: `Coverage was last checked on ${day(check.run_at)}, more than ${count(recheck, 'day')} ago.`, fix: eligFix };
-  else if (check) identity = { ok: false, why: `The latest eligibility check (${day(check.run_at)}) did not show active coverage with ${String(payer?.name ?? 'this payer')}.`, fix: eligFix };
+  if (check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= recheck * 86_400_000) identity = { ok: true, why: `Verified by the eligibility check of ${agencyDay(ctx, check.run_at)}.` };
+  else if (referral?.identity_confirmed_at) identity = { ok: true, why: `Confirmed on the referral on ${agencyDay(ctx, referral.identity_confirmed_at)}${referral.identity_confirmed_how ? ` (${String(referral.identity_confirmed_how)})` : ''}.` };
+  else if (check?.active === true) identity = { ok: false, why: `Coverage was last checked on ${agencyDay(ctx, check.run_at)}, more than ${count(recheck, 'day')} ago.`, fix: eligFix };
+  else if (check) identity = { ok: false, why: `The latest eligibility check (${agencyDay(ctx, check.run_at)}) did not show active coverage with ${String(payer?.name ?? 'this payer')}.`, fix: eligFix };
   else identity = { ok: false, why: 'The member’s identity has not been verified: no eligibility answer is on file and nobody has confirmed the match on the referral.', fix: eligFix };
 
-  const referralDate = day(referral?.referral_date) ?? day(referral?.received_at) ?? today;
+  const referralDate = day(referral?.referral_date) ?? agencyDay(ctx, referral?.received_at) ?? today;
   const dob = day(member?.date_of_birth) ?? day(referral?.person_dob);
   const subject: Subject = { member, referral, episode, payer, authorization, set, sets: formSetsFor(payer as Row | null), today, referralDate, age: dob ? ageOn(dob, referralDate) : null, identity, facts: {} };
   subject.facts = await facts(ctx, subject);
@@ -178,7 +179,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
     const org = referral.source_organization_id ? await first<{ name: string; npi: string | null; phone: string | null }>(`select name, npi, phone from o_organization where id = $1 and agency_id = $2`, [referral.source_organization_id, A]) : null;
     const contact = referral.source_contact_id ? await first<{ first_name: string | null; last_name: string | null; job_title: string | null; phone: string | null; email: string | null }>(
       `select first_name, last_name, job_title, phone, email from o_contact where id = $1 and agency_id = $2`, [referral.source_contact_id, A]) : null;
-    r('referral.date', day(referral.referral_date) ?? day(referral.received_at), true);
+    r('referral.date', day(referral.referral_date) ?? agencyDay(ctx, referral.received_at), true);
     r('referral.type', referral.urgency, true);
     r('referral.comments', [str(referral.reason), str(referral.needs)].filter(Boolean).join(' ') || null);
     r('referrer.org', org?.name, true);

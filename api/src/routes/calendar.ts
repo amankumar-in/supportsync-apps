@@ -1,6 +1,7 @@
 // Calendar and scheduling API. The contract for the web app is in docs/api/calendar.md.
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
+import { agencyToday } from '../lib/agency-date.js';
 import { count } from '../lib/words.js';
 import { approveClassPlan, classReminderPreview, classView, publicClassAnswer, publicClassInvite, registerForClass, saveClassPlan, sendClassReminders, setInviteAnswer } from '../modules/scheduling/classes.js';
 import { clearMember, placeMember, roomBoard } from '../modules/scheduling/board.js';
@@ -84,7 +85,7 @@ const userPrefs = (ctx: Ctx) => ({ ...USER_DEFAULTS, ...((ctx.membership.prefere
 async function availabilityOf(ctx: Ctx, staffId: string) {
   const [schedules, overrides] = await Promise.all([
     query(`select id, name, staff_id, time_zone, effective_from, effective_to, hours, max_per_day, max_per_week, status, notes, updated_at from o_staff_availability where agency_id = $1 and deleted_at is null and coalesce(is_template, false) = false and staff_id = $2 order by effective_from nulls first, created_at`, [ctx.agency.id, staffId]),
-    query(`select id, staff_id, date, blocks, reason from o_availability_override where agency_id = $1 and deleted_at is null and staff_id = $2 and date >= ($3::date - 30) order by date`, [ctx.agency.id, staffId, now().toISOString().slice(0, 10)]),
+    query(`select id, staff_id, date, blocks, reason from o_availability_override where agency_id = $1 and deleted_at is null and staff_id = $2 and date >= ($3::date - 30) order by date`, [ctx.agency.id, staffId, agencyToday(ctx)]),
   ]);
   return { staff_id: staffId, schedules, overrides };
 }
@@ -285,7 +286,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.get('/api/calendar/agenda', async (request, reply) => {
     const ctx = await requireMember(request);
     const q = request.query as Record<string, string | undefined>;
-    const result = await agenda(ctx, q.date ?? now().toISOString().slice(0, 10), Number(q.days ?? 1), csvList(q.staff_ids ?? q.staff_id), csvList(q.calendar_ids));
+    const result = await agenda(ctx, q.date ?? agencyToday(ctx), Number(q.days ?? 1), csvList(q.staff_ids ?? q.staff_id), csvList(q.calendar_ids));
     if (q.format !== 'csv') return result;
     assertCan(ctx, 'data.export');
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported the day sheet for ${q.date}`, ip: ctx.ip });

@@ -14,15 +14,15 @@ export interface PlanFormView {
   plan: { name: string; accepted: boolean; acceptanceNote: string; retrieved: string; ackDays: number | null };
   member: { id: string; name: string; number: string } | null; referral: { id: string; number: string } | null; episode: { id: string; number: string } | null;
   identity: { ok: boolean; why: string; fix?: Fix }; refusal: string | null;
-  controls: ControlState[]; todo: Todo[]; limits: Record<string, { maxLength?: number; multiline?: boolean }>; attested: Record<string, { by: string; name: string; at: string }>;
+  controls: ControlState[]; progress: Array<{ page: number; questions: number; answered: number; first: string | null }>; todo: Todo[]; limits: Record<string, { maxLength?: number; multiline?: boolean }>; attested: Record<string, { by: string; name: string; at: string }>;
   final: { documentId: string; sha256: string; at: string; by: string | null; signedHow: string | null; statement: string | null } | null;
   sent: { at: string; by: string | null; via: string; reference: string | null; acknowledgeBy: string | null; late: boolean } | null;
   acknowledged: { at: string; by: string | null; reference: string | null } | null;
   correction: { of: string; reason: string | null } | null;
   versions: VersionRow[]; history: Array<{ id: number; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null }>;
   holds: Array<{ id: string; code: string; reason: string; clearsWhen: string; openedAt: string }>;
-  review: { status: 'pending' | 'approved' | 'returned' | null; by: string | null; requestedBy: string | null; at: string | null; comment: string | null } | null;
-  can: { edit: boolean; act: boolean; review: boolean };
+  review: { status: 'pending' | 'approved' | 'returned' | null; by: string | null; requestedBy: string | null; at: string | null; comment: string | null; unansweredReason: string | null } | null;
+  can: { edit: boolean; act: boolean; review: boolean; withdraw: boolean };
 }
 export interface FormOption {
   plan: string; statewide: boolean; set: string; url: string; blankKept: boolean; id: string; title: string; number: string; language: string; kind: string; phase: number; purpose: string; channel: string; pages: number; hasSignature: boolean;
@@ -44,7 +44,8 @@ export const getStatement = () => api<{ statement: string }>('/api/plan-forms/st
 export interface ConsentInput { signedOn: string; signers: string[]; signerName: string; signerRelationship?: string | null; legalRepAuthority?: boolean; byHand?: Record<string, string> }
 export const finalizeForm = (id: string, body: { statement: boolean; signedDocumentId?: string | null; signedHow?: string | null; acceptMissing?: boolean; consent?: ConsentInput | null }) => api<PlanFormView>(`/api/plan-forms/${id}/finalize`, { json: body });
 export const bringInCarePlan = (id: string) => api<{ placed: number; kept: number; left: Array<{ goal: string; why: string }>; plan: { id: string; number: string } | null; form: PlanFormView }>(`/api/plan-forms/${id}/bring-in-care-plan`, { json: {} });
-export const requestFormReview = (id: string, reviewerId?: string | null) => api<PlanFormView>(`/api/plan-forms/${id}/review/request`, { json: { reviewerId: reviewerId ?? null } });
+export const requestFormReview = (id: string, reviewerId?: string | null, unansweredReason?: string | null) => api<PlanFormView>(`/api/plan-forms/${id}/review/request`, { json: { reviewerId: reviewerId ?? null, unansweredReason: unansweredReason ?? null } });
+export const withdrawFormReview = (id: string) => api<PlanFormView>(`/api/plan-forms/${id}/review/withdraw`, { json: {} });
 export const decideFormReview = (id: string, decision: 'approved' | 'returned', comment?: string | null) => api<PlanFormView>(`/api/plan-forms/${id}/review/decide`, { json: { decision, comment: comment ?? null } });
 export interface AssessmentSource { source: 'plan' | 'agency'; planName: string | null; episodeId: string | null; forms: Array<{ id: string; title: string }>; done: { id: string; number: string } | null }
 export const getAssessmentSource = (subject: Subject) => api<AssessmentSource>(`/api/assessment-source?${new URLSearchParams(Object.entries(subject).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString()}`);

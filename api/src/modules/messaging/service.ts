@@ -1,6 +1,7 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { dayIn } from '../../lib/agency-date.js';
 import { createHmac } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
 import { env } from '../../env.js';
@@ -844,7 +845,7 @@ export async function applyKeyword(agency: AgencyRow, address: string, kind: 'st
     await queueSystemText(agency.id, address, reply, 'help_reply');
   }
   await query(`insert into msg_consent_log (agency_id, channel, address, action, keyword, people, honor_by, applied_at, source, created_by, created_at) values ($1,'sms',$2,$3,$4,$5,$6,$7,$8,$9,$7)`,
-    [agency.id, address, kind, keyword, JSON.stringify(people.map((p) => ({ object: p.object, id: p.id, name: p.name }))), kind === 'stop' ? businessDaysAfter(at, 10).toISOString().slice(0, 10) : null, at, source, by]);
+    [agency.id, address, kind, keyword, JSON.stringify(people.map((p) => ({ object: p.object, id: p.id, name: p.name }))), kind === 'stop' ? dayIn(agency.timezone, businessDaysAfter(at, 10)) : null, at, source, by]);
   return reply;
 }
 

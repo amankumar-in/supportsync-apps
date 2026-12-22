@@ -7,6 +7,15 @@ import type { HookContext } from '../../platform/types.js';
 type Q = HookContext['query'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 
+/** The first completed ECM service with the member that is not outreach: DHCS dates the benefit, and so enrollment, from it. */
+export async function firstEcmService(query: Q, agencyId: string, episodeId: string): Promise<{ number: string; service_date: string } | null> {
+  const [first] = await query<{ number: string; service_date: string }>(
+    `select number, to_char(service_date, 'YYYY-MM-DD') as service_date from o_note where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('signed','amended')
+        and coalesce(type, '') <> 'outreach' and billable is not false and member_present is not false and coalesce(contact_method, '') <> 'collateral'
+        and coalesce(encounter_status, 'completed') not in ('no_show','cancelled','failed','attempted') order by service_date, created_at limit 1`, [agencyId, episodeId]);
+  return first ?? null;
+}
+
 /** What still stands between an episode and Enrolled. Empty when it may be enrolled. */
 export async function enrollmentGaps(query: Q, agencyId: string, episode: Record<string, unknown>, on: string): Promise<string[]> {
   const gaps: string[] = [];
@@ -18,14 +27,18 @@ export async function enrollmentGaps(query: Q, agencyId: string, episode: Record
   const consent = await query<{ status: string }>(
     `select status from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and type like 'ascmi%' and status in ('active','expiring','declined') limit 1`, [agencyId, memberId]).catch(() => []);
   if (!consent.length) gaps.push('no ASCMI consent or recorded refusal is on file');
-  // Eligibility: an active answer within 30 days before the enrollment date, and no later answer that says inactive.
+  // Eligibility: the latest answer that speaks for the enrollment date. Medi-Cal coverage runs by the month, so a check
+  // made afterwards for that same month counts (a check run the evening after the visit, for example); otherwise the
+  // answer must be from the 30 days before. Days are the agency's own, so a check at 5 PM Pacific is today's check.
   const checks = await query<{ active: boolean | null; run_at: string }>(
-    `select active, to_char(run_at, 'YYYY-MM-DD') as run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and run_at::date <= $3::date order by run_at desc limit 1`,
+    `select active, to_char(agency_day(agency_id, run_at), 'YYYY-MM-DD') as run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and (agency_day(agency_id, run_at) <= $3::date or to_char(service_date, 'YYYY-MM') = to_char($3::date, 'YYYY-MM')) order by run_at desc limit 1`,
     [agencyId, memberId, on]).catch(() => []);
   const latest = checks[0];
   if (!latest) gaps.push('coverage has not been checked');
   else if (latest.active !== true) gaps.push(`the latest eligibility check (${latest.run_at}) says coverage is not active`);
   else if (new Date(`${on}T12:00:00Z`).getTime() - new Date(`${latest.run_at}T12:00:00Z`).getTime() > 30 * 86_400_000) gaps.push(`coverage was last checked on ${latest.run_at}, more than 30 days before`);
+  // DHCS starts the benefit at the first billable service, never at outreach or on the day someone moves the stage.
+  if (!episode.benefit_start) gaps.push('no ECM service is signed yet (the first one sets the enrollment date; if it was recorded in another system, enter the benefit start date)');
   // No authorization is asked for here. The flow enrolls on the first billable service (p4 d_enroll) and requests the
   // services authorization afterwards (p5); the plan's own form allows services for up to 30 days after engagement
   // before it. Charges for dates no authorization covers wait in billing, which is where that rule is kept.

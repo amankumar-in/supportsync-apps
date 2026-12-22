@@ -2,7 +2,7 @@
 // assigning it writes one grant per module onto agency.settings.entitlements. Buying something never makes it
 // ready (readiness is separate), and a small set of safety and legal functions is in every package and cannot be removed.
 // The word "plan" is never used for a package: a plan is always a health plan.
-import { now } from '../../lib/clock.js';
+import { dayIn } from '../../lib/agency-date.js';
 import { HttpError } from '../../lib/errors.js';
 
 export interface CatalogEntry { key: string; name: string; description: string; neverGated?: boolean; scope: 'tenant' | 'cell' | 'seat' }
@@ -53,7 +53,7 @@ export type EntitlementAnswer = { allowed: true; reason: 'never_gated' | 'grante
  * - An unknown key is refused and is an engineering error, never treated as allowed.
  * - An agency created before entitlements existed (no entitlements on its settings) keeps everything it had.
  */
-export function checkEntitlement(agency: AgencyLike, key: string, today: string = now().toISOString().slice(0, 10)): EntitlementAnswer {
+export function checkEntitlement(agency: AgencyLike, key: string, today: string = dayIn((agency as { timezone?: string | null }).timezone)): EntitlementAnswer {
   const entry = catalogEntry(key);
   if (!entry) return { allowed: false, reason: 'unknown_key' };
   if (entry.neverGated) return { allowed: true, reason: 'never_gated' };

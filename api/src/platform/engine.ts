@@ -1,6 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { addDays, dayIn } from '../lib/agency-date.js';
 import { count } from '../lib/words.js';
 import { careTeamClause } from './care-access.js';
 import { query, transaction } from '../db/client.js';
@@ -170,14 +171,7 @@ export function nameExpr(def: ObjectDef, alias = 't'): string {
   return `${alias}.id::text`;
 }
 
-function todayIn(timezone: string, at = now()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
-}
-const addDays = (date: string, days: number) => {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-};
+const todayIn = (timezone: string): string => dayIn(timezone);
 
 /** Turns "this_week", "last_30_days" and so on into a start and end date (inclusive) in the agency's time zone. */
 export function relativeRange(token: string, timezone: string): [string | null, string | null] {

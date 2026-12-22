@@ -2,6 +2,7 @@
 // status category (received, accepted, pending, paid, denied, not found) and, once paid, the amount and check number.
 // Until a clearinghouse connection is signed and set up, the answer comes from a simulator that replies from what the
 // payer would plausibly know (see simulate277). The request and the answer are always stored as they are.
+import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
@@ -61,7 +62,7 @@ export interface SimulatedClaim { claimNumber: string; status: string; payerClai
  * A claim sent long ago that the payer never acknowledged comes back "not found", which is what lost claims look like.
  */
 export function simulate277(request: string, claims: SimulatedClaim[]): string {
-  const dateNow = ymd(claims[0]?.today ?? new Date().toISOString().slice(0, 10));
+  const dateNow = ymd(claims[0]?.today ?? dayIn(DEFAULT_ZONE));
   const lines: string[] = [
     'ISA*00*          *00*          *ZZ*SIMULATOR      *ZZ*SUPPORTSYNC    *' + dateNow.slice(2) + '*1200*^*00501*000000001*0*T*:',
     `GS*HN*SIMULATOR*SUPPORTSYNC*${dateNow}*1200*1*X*005010X212`, 'ST*277*0001*005010X212', `BHT*0010*08*SIM${dateNow}*${dateNow}*1200*DG`,

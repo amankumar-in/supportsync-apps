@@ -1,6 +1,7 @@
 // Everything that changes the calendar: create, move, edit one / following / all of a repeating
 // entry, duplicate, cancel, reschedule, check-in to completion, notes, RSVP, bulk reassignment, undo.
 // Saves go through the record engine so validation, the audit trail and record events all apply.
+import { dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -236,7 +237,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   }
   // The visit is tied to the member's health plan on that day (their first active coverage), for billing and for hours kept for a plan.
   if (kind === 'appointment' && typeof data.member_id === 'string' && !data.payer_id && data.start_at) {
-    const day = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone || 'America/Los_Angeles' }).format(new Date(String(data.start_at)));
+    const day = dayIn(ctx.agency.timezone, new Date(String(data.start_at)));
     const [coverage] = await query<{ payer_id: string | null }>(
       `select c.payer_id from o_coverage c where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and c.payer_id is not null
           and (c.effective_date is null or c.effective_date <= $3::date) and (c.end_date is null or c.end_date >= $3::date) order by c.rank nulls last, c.created_at limit 1`, [ctx.agency.id, data.member_id, day]);

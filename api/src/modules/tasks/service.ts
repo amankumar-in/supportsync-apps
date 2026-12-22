@@ -1,6 +1,7 @@
 // Tasks beyond the generic record: notifications when a task is given to someone or someone is mentioned,
 // reminders at the time a person chose, a morning summary of what is due, repeating tasks, restoring a
 // task you deleted, comments with @mentions, and the supervisor's workload view.
+import { dayIn as dayInZone } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -27,9 +28,7 @@ const link = (id: string) => `/tasks?view=all&task=${id}`;
 const people = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
 
 /** The agency's calendar day for an instant. */
-export function dayIn(at: Date, tz: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
-}
+export const dayIn = (at: Date, tz: string): string => dayInZone(tz, at);
 
 let installed = false;
 export function installTaskEvents(): void {

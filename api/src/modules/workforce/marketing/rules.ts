@@ -1,6 +1,7 @@
 // Marketing rules with no database: the fixed-rule post checker, the colour contrast check and the approval rules.
 // The checker only ever points things out for a person. It never says a post is "compliant", and nothing here
 // publishes anything: a named person approves each post and posts it themselves.
+import { dayIn } from '../../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
 
 // ----- Audiences (exactly five; "prospective members" is not an audience and none can be built from member data) -----
@@ -204,13 +205,13 @@ export function contentHash(post: { title?: string | null; body: string; image_n
 
 /** Fields whose change clears an approval. Moving the time within the same day does not. */
 export const APPROVAL_FIELDS = ['title', 'body', 'image_name', 'image_alt', 'asset_id', 'channels', 'language', 'audience', 'is_client_story', 'shows_real_person', 'consent_id', 'uses_partner_logo', 'logo_permission_on_file'];
-export function editClearsApproval(existing: Record<string, unknown>, next: Record<string, unknown>): boolean {
+export function editClearsApproval(existing: Record<string, unknown>, next: Record<string, unknown>, zone?: string | null): boolean {
   const norm = (v: unknown) => (v === false || v === '' || v === undefined || (Array.isArray(v) && !v.length) ? null : Array.isArray(v) ? [...v].sort() : v);
   const same = (a: unknown, b: unknown) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
   if (APPROVAL_FIELDS.some((k) => next[k] !== undefined && !same(next[k], existing[k]))) return true;
   if (next.scheduled_at !== undefined) {
-    const before = existing.scheduled_at ? new Date(String(existing.scheduled_at)).toISOString().slice(0, 10) : null;
-    const after = next.scheduled_at ? new Date(String(next.scheduled_at)).toISOString().slice(0, 10) : null;
+    const before = existing.scheduled_at ? dayIn(zone, new Date(String(existing.scheduled_at))) : null;
+    const after = next.scheduled_at ? dayIn(zone, new Date(String(next.scheduled_at))) : null;
     if (before !== after) return true;
   }
   return false;

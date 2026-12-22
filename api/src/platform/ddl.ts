@@ -1,5 +1,6 @@
 // Creates and extends the tables behind record types. Only ever adds (tables, columns, indexes);
 // nothing is dropped or retyped here, so start-up can never lose data.
+import { AGENCY_DAY_SQL } from '../lib/agency-date.js';
 import { query } from '../db/client.js';
 import { allObjects } from './registry.js';
 import type { FieldDef, ObjectDef } from './types.js';
@@ -40,6 +41,7 @@ export function registerDdl(...statements: string[]): void {
 
 export async function syncObjectTables(): Promise<void> {
   await query(`create extension if not exists pg_trgm`);
+  await query(AGENCY_DAY_SQL);
   await query(`create table if not exists counter (agency_id uuid not null, key text not null, value bigint not null default 0, primary key (agency_id, key))`);
   for (const def of allObjects()) {
     const table = tableOf(def);

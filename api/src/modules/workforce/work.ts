@@ -1,6 +1,7 @@
 // What hangs off one staff member elsewhere in the product: the cases they lead, their open tasks, coming
 // appointments, recent video visits and notes. Shown on the staff profile, so a profile is the way in to a person's
 // work and each of these records links back to the person.
+import { agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -61,7 +62,7 @@ export async function assignable(ctx: Ctx, programId: string | null) {
   const { credentialGate, trainingGate } = await import('./checks.js');
   const [staff, loads] = await Promise.all([loadStaff(ctx.agency.id), caseloads(ctx.agency.id)]);
   const roles = new Set(['care_manager', 'clinician', 'trainee', 'supervisor']);
-  const today = now().toISOString().slice(0, 10);
+  const today = agencyToday(ctx);
   const away = await query<{ user_id: string; end_date: unknown }>(`select user_id, end_date from o_time_off_request where agency_id = $1 and deleted_at is null and status = 'approved' and start_date <= $2 and end_date >= $2`, [ctx.agency.id, today]).catch(() => []);
   const people = [];
   for (const p of staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_key))) {

@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages, choices and records requests.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
@@ -48,7 +49,7 @@ const notAvailable = () => new HttpError(403, 'not_available', NOT_AVAILABLE);
 export const EXPIRED_LINK = 'This link has expired. Please call us.';
 const expiredLink = () => new HttpError(410, 'link_expired', EXPIRED_LINK);
 
-export const todayIn = (timezone: string, at = now()) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone || 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+export const todayIn = dayIn;
 const hashToken = (token: string) => createHash('sha256').update(`portal:${token}`).digest('hex');
 const clip = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 
@@ -226,7 +227,7 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
 export async function flagOverdueTodos(): Promise<number> {
   const due = await query<{ id: string; agency_id: string; member_id: string; title: string; due_on: string }>(
     `select t.id, t.agency_id, t.member_id, t.title, t.due_on::text as due_on from portal_todo t join agency a on a.id = t.agency_id
-      where t.status in ('open', 'returned') and t.due_on is not null and t.overdue_task_id is null and t.due_on < (now() at time zone coalesce(a.timezone, 'America/Los_Angeles'))::date limit 500`);
+      where t.status in ('open', 'returned') and t.due_on is not null and t.overdue_task_id is null and t.due_on < agency_day(t.agency_id, $1::timestamptz) limit 500`, [now()]);
   let made = 0;
   for (const todo of due) {
     const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [todo.agency_id]);

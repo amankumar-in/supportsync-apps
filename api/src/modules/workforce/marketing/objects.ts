@@ -2,6 +2,7 @@
 // These records are kept strictly apart from member records: none of them links to a member, and a consent holds
 // only a request number, its status, where it may be used, its expiry and where the signed authorization is filed.
 // The product never creates, funds or reports on paid advertising.
+import { zoneOf } from '../../../lib/agency-date.js';
 import { badRequest } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { defineObject, definePicklist } from '../../../platform/registry.js';
@@ -71,10 +72,10 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       if (isSystemWrite(next)) return;
       await requirePermission(ctx, 'marketing.manage', MANAGE_MESSAGE);
-      if (existing && ['published', 'withdrawn'].includes(String(existing.status)) && editClearsApproval(existing, next)) throw badRequest('This post was published or withdrawn and is kept as it was. Copy it to make a new one.');
+      if (existing && ['published', 'withdrawn'].includes(String(existing.status)) && editClearsApproval(existing, next, await zoneOf(ctx.query, ctx.agencyId))) throw badRequest('This post was published or withdrawn and is kept as it was. Copy it to make a new one.');
       if (next.is_client_story === true || (next.is_client_story === undefined && existing?.is_client_story === true)) next.shows_real_person = true;
       // Any change to the words, the image or where it goes sends an approved or waiting post back to draft.
-      if (existing && ['approved', 'pending_approval', 'counsel_review'].includes(String(existing.status)) && editClearsApproval(existing, next)) {
+      if (existing && ['approved', 'pending_approval', 'counsel_review'].includes(String(existing.status)) && editClearsApproval(existing, next, await zoneOf(ctx.query, ctx.agencyId))) {
         next.status = 'draft'; next.approved_by = null; next.approved_at = null; next.approval_hash = null; next.submitted_by = null; next.submitted_at = null;
       }
     },

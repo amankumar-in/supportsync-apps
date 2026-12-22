@@ -1,6 +1,7 @@
 // Public booking pages, the confirm / cancel link members get, and open-slot offers to the
 // waitlist. Everything here runs without a signed-in person, so each function gives back only
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
+import { dayIn } from '../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -194,7 +195,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
     if (page.require_phone && phone.replace(/\D/g, '').length < 10) throw badRequest('Enter a phone number we can call you back on.');
   }
   const dob = clip(input.date_of_birth, 10); const cin = clip(input.cin, 20).toUpperCase(); const healthPlan = clip(input.health_plan, 120);
-  if (dob && (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || dob > now().toISOString().slice(0, 10) || dob < '1900-01-01')) throw badRequest('Check the date of birth.');
+  if (dob && (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || dob > dayIn(agency.timezone) || dob < '1900-01-01')) throw badRequest('Check the date of birth.');
   // Medi-Cal ID (CIN): eight digits and a letter. Checked for shape only; eligibility is checked by staff.
   if (cin && !/^\d{8}[A-Z]$/.test(cin)) throw badRequest('A Medi-Cal ID is 8 numbers followed by a letter, for example 91234567A.');
   const answers: Record<string, string | boolean> = {};

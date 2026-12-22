@@ -2,6 +2,7 @@
 // (documents), forms and the care plan (clinical). Each part is shown only when the agency has that module, and
 // every read and action passes the member app's own visibility check first. If a module's tables are not there,
 // the part is reported as not available and the app hides it.
+import { dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid } from '../../lib/context.js';
@@ -189,7 +190,7 @@ async function signerLines(view: View): Promise<SignerLine[]> {
 
 export async function listToSign(view: View) {
   if (!has(view, 'documents') || !allowed(view, { scope: 'todos' }).allow) return [];
-  return safely('signing', [], async () => (await signerLines(view)).map((l) => ({ id: l.id, source: 'sign' as const, title: l.title, due_on: l.expires_at ? l.expires_at.toISOString().slice(0, 10) : null, needs_staff: l.staff_explain_needed })));
+  return safely('signing', [], async () => (await signerLines(view)).map((l) => ({ id: l.id, source: 'sign' as const, title: l.title, due_on: l.expires_at ? dayIn(view.agency.timezone, l.expires_at) : null, needs_staff: l.staff_explain_needed })));
 }
 
 /** Opens the signing screen for the signed-in signer. The signing module still runs every one of its own checks. */
@@ -241,7 +242,7 @@ export async function listDocuments(view: View) {
   await assertAllowed(view, { scope: 'documents' }, 'documents');
   return safely('documents', { available: false, documents: [] as Array<Record<string, unknown>> }, async () => ({
     available: true,
-    documents: (await documentRows(view)).map((d) => ({ id: d.id, name: d.name, signed: d.kind === 'signed', date: d.document_date ?? d.created_at.toISOString().slice(0, 10), size: d.size, is_new: Boolean(d.shared_at) && !d.viewed_at, only_you: d.sensitive === true })),
+    documents: (await documentRows(view)).map((d) => ({ id: d.id, name: d.name, signed: d.kind === 'signed', date: d.document_date ?? dayIn(view.agency.timezone, d.created_at), size: d.size, is_new: Boolean(d.shared_at) && !d.viewed_at, only_you: d.sensitive === true })),
   }));
 }
 

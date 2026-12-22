@@ -3,6 +3,7 @@
 // route the onboarding evidence behind it. A real claim cannot go out, and a submission cannot be recorded, without an
 // approved route; the refusal names the entry that is missing. Test files do not need one. Nothing here stores a
 // sign-in name or a password, and the product never signs in to a payer's website.
+import { agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -104,7 +105,7 @@ export async function setOnboardingStep(ctx: Ctx, id: string, input: { key: stri
   if (!step) throw badRequest('That is not one of the onboarding steps.');
   if (input.done && !String(input.reference ?? '').trim()) throw badRequest('Say where the proof of this step is kept (the document, email or portal page and its date).');
   if (input.reference && SECRET.test(input.reference)) throw badRequest('Do not put a password here.');
-  const onboarding = { ...((route.onboarding ?? {}) as Onboarding), [step.key]: { done: input.done, on: input.done ? input.on ?? now().toISOString().slice(0, 10) : null, reference: input.done ? String(input.reference).trim().slice(0, 300) : null, by: input.done ? ctx.user.id : null } };
+  const onboarding = { ...((route.onboarding ?? {}) as Onboarding), [step.key]: { done: input.done, on: input.done ? input.on ?? agencyToday(ctx) : null, reference: input.done ? String(input.reference).trim().slice(0, 300) : null, by: input.done ? ctx.user.id : null } };
   const undone = !input.done && route.status === 'approved' && step.required;
   return view(await update(ctx, 'billing_route', id, { onboarding, prepared_by: ctx.user.id, ...(undone ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'An onboarding step was taken back.' } : {}) }, `Onboarding: ${step.label} ${input.done ? 'done' : 'taken back'}`));
 }
@@ -172,7 +173,7 @@ export async function billingReadiness(ctx: Ctx) {
     const [provider] = c.billing_provider_id ? await query<{ npi: string | null; tax_id: string | null; street: string | null }>(`select npi, tax_id, street from o_billing_provider where id = $1 and agency_id = $2 and deleted_at is null`, [c.billing_provider_id, ctx.agency.id])
       : await query<{ npi: string | null; tax_id: string | null; street: string | null }>(`select npi, tax_id, street from o_billing_provider where agency_id = $1 and deleted_at is null and is_default is true limit 1`, [ctx.agency.id]);
     need(provider?.npi && provider.tax_id && provider.street, 'Billing provider', provider ? 'The billing provider needs an NPI, a tax ID and a street address.' : 'No billing provider is set for this contract and there is no default one.', 'Billing providers');
-    const rates = await query<{ amount: number | null }>(`select amount from o_rate where agency_id = $1 and contract_id = $2 and deleted_at is null and (effective_to is null or effective_to >= current_date)`, [ctx.agency.id, c.id]);
+    const rates = await query<{ amount: number | null }>(`select amount from o_rate where agency_id = $1 and contract_id = $2 and deleted_at is null and (effective_to is null or effective_to >= $3::date)`, [ctx.agency.id, c.id, agencyToday(ctx)]);
     need(rates.length && rates.every((r) => Number(r.amount ?? 0) > 0), 'Rates', rates.length ? `${rates.filter((r) => !(Number(r.amount ?? 0) > 0)).length} of ${count(rates.length, 'rate')} have no amount.` : 'The contract has no rates.', 'Payer contracts and rates');
     const [codes] = c.program_type ? await query<{ n: number }>(`select count(*)::int as n from o_service_code where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' and (program_type = $2 or program_type is null)`, [ctx.agency.id, c.program_type]) : [{ n: 0 }];
     need((codes?.n ?? 0) > 0, 'Coding profile', 'No service codes are set up for this program.', 'Service codes');

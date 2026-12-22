@@ -299,7 +299,8 @@ export async function reviewsDue(ctx: Ctx, options: { withinDays?: number; mine?
       where e.agency_id = $1 and e.deleted_at is null and e.stage = 'enrolled' and e.care_plan_done is null and e.care_plan_due is not null and e.care_plan_due <= $2::date
         and not exists (select 1 from o_care_plan p where p.episode_id = e.id and p.deleted_at is null and p.status = 'active') ${options.mine ? `and e.care_manager_id = $3` : ''}
       order by e.care_plan_due asc limit 500`, params);
-  return { today, reviews: rows.map((r): Row & { overdue: boolean } => ({ ...r, overdue: String(r.review_due) < today })), plansDue: missing.map((r): Row & { overdue: boolean } => ({ ...r, overdue: String(r.care_plan_due) < today })) };
+  const undated = await (await import('../casework/due-dates.js')).undatedCases(ctx, 'care_plan_due', Boolean(options.mine));
+  return { today, undated, reviews: rows.map((r): Row & { overdue: boolean } => ({ ...r, overdue: String(r.review_due) < today })), plansDue: missing.map((r): Row & { overdue: boolean } => ({ ...r, overdue: String(r.care_plan_due) < today })) };
 }
 
 // ----- Library -----

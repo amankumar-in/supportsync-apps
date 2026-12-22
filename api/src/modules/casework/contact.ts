@@ -2,6 +2,7 @@
 // record, whichever screen it is logged from: quick capture, the Activity box on the member, or a text or email that
 // really went out from the Inbox. The record drives the outreach count, the clocks, the workflow and billing, so a
 // call is never written in one place and missing from another.
+import { addDays, agencyDay, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -13,7 +14,6 @@ import { openReview } from '../clinical/common.js';
 import { notify } from '../messaging/notify.js';
 import { onDelivered } from '../messaging/sender.js';
 import { systemCtx } from '../workflow/store.js';
-import { dayIn } from '../clinical/rules.js';
 
 const REACHED = ['reached', 'reached_helper', 'booked'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -56,7 +56,7 @@ export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: str
   const review = await openReview(ctx, {
     object: 'episode', record_id: String(episode.id), type: 'unable_to_reach', member_id: memberId, episode_id: String(episode.id),
     summary: `Unable to reach after ${count(attempts.length, 'attempt')}: ${note.trim()}`.slice(0, 480),
-    checklist: attempts.map((a) => ({ label: `${day(a.attempted_at)} ${a.method.replace(/_/g, ' ')}: ${a.outcome.replace(/_/g, ' ')}${a.contact_used ? ` (${a.contact_used})` : ''}`, done: true })),
+    checklist: attempts.map((a) => ({ label: `${agencyDay(ctx, a.attempted_at)} ${a.method.replace(/_/g, ' ')}: ${a.outcome.replace(/_/g, ' ')}${a.contact_used ? ` (${a.contact_used})` : ''}`, done: true })),
   });
   return { reviewId: review.id };
 }
@@ -85,7 +85,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
     },
     cautions, helpers,
     episode: episode ? { id: episode.id, number: episode.number, stage: episode.stage, attempts: Number(episode.outreach_attempts ?? 0), required: episode.outreach_attempts_required ?? null, in_person: Number(episode.outreach_in_person ?? 0), minimum_met: episode.outreach_minimum_met === true, started: day(episode.outreach_started_on), last_contact_on: day(episode.last_contact_on), engagement_status: episode.engagement_status ?? null } : null,
-    referralId, attempts, nextAttemptOn: next, unableToReach: await unableToReach(ctx.agency.id, episode), today: now().toISOString().slice(0, 10), canLog: ctx.can('outreach_attempt.create'),
+    referralId, attempts, nextAttemptOn: next, unableToReach: await unableToReach(ctx.agency.id, episode), today: agencyToday(ctx), canLog: ctx.can('outreach_attempt.create'),
   };
 }
 
@@ -102,7 +102,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   const member = await getRecord(ctx, 'member', memberId, { system: options.system });
   const at = input.attemptedAt ? new Date(input.attemptedAt) : now();
   if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 5 * 60_000) throw badRequest('The time of the attempt cannot be in the future.');
-  if (input.nextAttemptOn && input.nextAttemptOn < at.toISOString().slice(0, 10)) throw badRequest('The next attempt cannot be before this one.');
+  if (input.nextAttemptOn && input.nextAttemptOn < dayIn(ctx.agency.timezone, at)) throw badRequest('The next attempt cannot be before this one.');
   if (input.method === 'mass') throw badRequest('A mass mailing or bulk text is not an attempt to reach one member. Send it from Broadcasts.');
   if (input.outcome === 'left_message' && input.method === 'phone' && member.ok_voicemail !== true && !options.system) throw badRequest('The member has not agreed to voicemail. If a message was left anyway, say so in the comment and choose “No answer”, then tell your supervisor.');
   const { episode, referralId } = await openCase(ctx.agency.id, memberId);
@@ -142,7 +142,7 @@ export function installContactLog(): void {
       await (await import('./closing.js')).startDecided(ctx, String(record.episode_id), { from: 'The supervisor approved “unable to reach”', why: `Unable to reach after the plan’s minimum outreach.${record.comment ? ` ${String(record.comment)}` : ''}`, dhcsReason: '4' });
       if (who) await notify(ctx.agency.id, who, { event: 'outreach.unable_to_reach', kind: 'info', title: 'Unable to reach was approved', body: 'Closing has started on the case. Finish the closing steps.', link: `/closing/${String(record.episode_id)}` });
     } else if (record.status === 'returned' && who) {
-      await createRecord(ctx, 'task', { subject: 'More outreach asked for before “unable to reach”', description: String(record.comment ?? ''), assignee_id: who, member_id: record.member_id ?? null, episode_id: record.episode_id, due_date: new Date(now().getTime() + 2 * 86_400_000).toISOString().slice(0, 10), priority: 'high', status: 'open' }, { system: true });
+      await createRecord(ctx, 'task', { subject: 'More outreach asked for before “unable to reach”', description: String(record.comment ?? ''), assignee_id: who, member_id: record.member_id ?? null, episode_id: record.episode_id, due_date: addDays(agencyToday(ctx), 2), priority: 'high', status: 'open' }, { system: true });
     }
   });
   onDelivered(async (event) => {

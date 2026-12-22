@@ -3,6 +3,7 @@
 // recorded (episodes, outreach attempts, notes, referral status, closure reasons), checked against
 // DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
+import { dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { SAME_CONTACT } from '../billing/lines.js';
 import { query } from '../../db/client.js';
@@ -110,7 +111,7 @@ const EPISODE_SQL = (programType: string) => `
     from o_episode e join o_member m on m.id = e.member_id join o_program p on p.id = e.program_id
     left join o_referral r on r.id = e.referral_id left join "user" u on u.id = e.care_manager_id
    where e.agency_id = $1 and e.deleted_at is null and m.deleted_at is null and p.type = '${programType}' and e.payer_id = $2
-     and (e.closed_on is null or e.closed_on >= $3::date) and coalesce(e.assigned_on, e.created_at::date) <= $4::date
+     and (e.closed_on is null or e.closed_on >= $3::date) and coalesce(e.assigned_on, agency_day(e.agency_id, e.created_at)) <= $4::date
    order by m.last_name, m.first_name, e.created_at`;
 
 /** Members the plan assigned in its member files who have no ECM episode yet: DHCS wants a row for every assigned
@@ -119,7 +120,7 @@ const ASSIGNED_SQL = `
   with files as (
     select f.id, f.created_at, f.period_start, f.period_end, coalesce(f.scope, 'full') as scope from o_exchange_file f
      where f.agency_id = $1 and f.payer_id = $2 and f.kind = 'MIF' and f.direction = 'inbound' and f.status = 'applied' and f.deleted_at is null
-       and coalesce(f.period_start, f.created_at::date) <= $4::date),
+       and coalesce(f.period_start, agency_day(f.agency_id, f.created_at)) <= $4::date),
   -- The current roster: the latest full list, plus members added by additions files received after it.
   roster as (
     select * from files where created_at >= coalesce((select max(created_at) from files where scope = 'full'), '-infinity'::timestamptz)),
@@ -459,6 +460,32 @@ async function draftFile(ctx: Ctx, fileId: string, statuses: string[], verb: str
 const STATUS_TEXT: Record<string, string> = { draft: 'being prepared', awaiting_approval: 'waiting for approval', approved: 'approved', generated: 'made, not sent', sent: 'sent', acknowledged: 'confirmed by the plan', replaced: 'replaced', cancelled: 'cancelled' };
 const statusText = (status: string) => STATUS_TEXT[status] ?? status;
 
+/** The day the file was made changes every day by itself; it is not a change in the records. */
+const producedColumns = (kind: OutboundKind) => new Set(columnsOf(kind).filter((c) => /Production Date/i.test(c.label)).map((c) => c.id));
+
+export interface RecordChanges { added: string[]; removed: string[]; changed: string[] }
+/** What is different in the records since this file's rows were built. Rows are matched by member or attempt; values set by hand are not compared, only the record values under them. */
+export async function changesSinceBuilt(ctx: Ctx, file: RecordRow): Promise<RecordChanges> {
+  const kind = file.kind as OutboundKind;
+  const b = await buildContext(ctx, String(file.payer_id), await requireProfile(ctx, String(file.payer_id), String(file.profile_id)), day(file.period_start), day(file.period_end));
+  const skip = producedColumns(kind);
+  const facts = (values: Row) => JSON.stringify(Object.entries(values).filter(([k, v]) => v !== '' && v !== null && v !== undefined && !skip.has(k)).sort(([x], [y]) => (x < y ? -1 : 1)));
+  const stored = new Map((await query<StoredRow>(`select * from exchange_file_row where file_id = $1`, [file.id])).map((r) => [r.row_key ?? r.id, r]));
+  const out: RecordChanges = { added: [], removed: [], changed: [] };
+  for (const row of await builders[kind](b)) {
+    const before = stored.get(row.key);
+    if (!before) out.added.push(row.memberLabel);
+    else if (facts(before.values) !== facts(row.values)) out.changed.push(row.memberLabel);
+    stored.delete(row.key);
+  }
+  out.removed = [...stored.values()].map((r) => r.member_label ?? '');
+  return out;
+}
+export const changesText = (c: RecordChanges): string | null => {
+  const parts = [c.added.length ? `${count(c.added.length, 'row')} added` : '', c.changed.length ? `${count(c.changed.length, 'row')} changed` : '', c.removed.length ? `${count(c.removed.length, 'row')} removed` : ''].filter(Boolean);
+  return parts.length ? parts.join(', ') : null;
+};
+
 /** Rebuilds the rows from the records as they are now. Values changed by hand and rows set aside are kept. */
 export async function refreshOutbound(ctx: Ctx, fileId: string): Promise<RecordRow> {
   const file = await draftFile(ctx, fileId, ['draft'], 'rebuilt');
@@ -468,7 +495,7 @@ export async function refreshOutbound(ctx: Ctx, fileId: string): Promise<RecordR
   const keep = new Map(before.filter((r) => r.row_key).map((r) => [r.row_key!, { overrides: r.overrides ?? {}, excluded: r.excluded, excluded_reason: r.excluded_reason }]));
   const built = await builders[file.kind as OutboundKind](b);
   await storeRows(ctx, fileId, file.kind as OutboundKind, built, keep);
-  await logEvent(ctx, fileId, 'rebuilt', `Rebuilt from current records: ${built.length} row${built.length === 1 ? '' : 's'}.`);
+  await logEvent(ctx, fileId, 'rebuilt', `Updated from current records: ${built.length} row${built.length === 1 ? '' : 's'}.`);
   return saveCounts(ctx, fileId, { practice: b.profile.status !== 'confirmed' });
 }
 
@@ -506,7 +533,14 @@ export async function editRow(ctx: Ctx, rowId: string, input: { column?: string;
 
 /** Step 2: the preparer sends the checked rows for approval. Errors block; warnings must be acknowledged. */
 export async function submitOutbound(ctx: Ctx, fileId: string, input: { acknowledgeWarnings?: boolean }): Promise<RecordRow> {
-  await draftFile(ctx, fileId, ['draft'], 'sent for approval');
+  const file = await draftFile(ctx, fileId, ['draft'], 'sent for approval');
+  // The rows were built when the draft was started or last updated. Work recorded since then belongs in the file, so
+  // the rows are brought up to date and the preparer checks them before anyone is asked to approve.
+  const changes = changesText(await changesSinceBuilt(ctx, file));
+  if (changes) {
+    await refreshOutbound(ctx, fileId);
+    throw conflict(`Records changed after this file was prepared: ${changes}. The rows are now up to date. Review them, then submit again.`);
+  }
   const s = await outboundSummary(fileId);
   if (!s.included) throw badRequest('There are no rows to send for this period.');
   if (s.errors) throw badRequest(`${s.rowsWithErrors} row${s.rowsWithErrors === 1 ? ' has' : 's have'} problems that must be fixed first. Fix the record, set the value here, or leave the row out with a reason.`);
@@ -527,6 +561,8 @@ export async function decideOutbound(ctx: Ctx, fileId: string, input: { approve:
   }
   const settings = await getSettings(ctx.agency.id);
   if (settings.requireSecondApprover && file.prepared_by === ctx.user.id) throw forbidden('This agency requires a second person to approve a file. You prepared this one, so someone else must approve it.');
+  const changes = changesText(await changesSinceBuilt(ctx, file));
+  if (changes) throw conflict(`Records changed after this file was submitted: ${changes}. Return it to the preparer to update the rows.`);
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString() }, { system: true });
   await logEvent(ctx, fileId, 'approved', `Approved${input.note?.trim() ? `: ${input.note.trim()}` : ''}.`, { secondPersonRequired: settings.requireSecondApprover });
   return saved;
@@ -545,7 +581,7 @@ export async function generateOutbound(ctx: Ctx, fileId: string): Promise<Record
   const rows = await query<StoredRow>(`select * from exchange_file_row where file_id = $1 and excluded = false order by row_index`, [fileId]);
   if (rows.some((r) => r.problems.some((p) => p.level === 'error'))) throw badRequest('Some rows still have problems. Send the file back to the preparer.');
   const practice = profile.status !== 'confirmed';
-  const { buffer, contentType } = await writePlanFile(profile, kind, rows.map(effective), rows.map((r) => r.extras ?? {}));
+  const { buffer, contentType } = await writePlanFile(profile, kind, rows.map((r) => { const values = effective(r); for (const id of producedColumns(kind)) if (values[id] && !r.overrides?.[id]) values[id] = isoToStatewide(todayIn(ctx.agency.timezone)); return values; }), rows.map((r) => r.extras ?? {}));
   const kept = await keepFile(ctx.agency.id, buffer);
   const baseName = fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: day(file.period_start), producedAt: now(), timezone: ctx.agency.timezone });
   const fileName = `${practice ? 'PRACTICE_' : ''}${baseName}`;
@@ -558,7 +594,7 @@ export async function generateOutbound(ctx: Ctx, fileId: string): Promise<Record
 export async function deliverOutbound(ctx: Ctx, fileId: string, input: { route: 'sftp' | 'portal' | 'secure_email'; reference?: string | null }): Promise<RecordRow> {
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
   if (file.direction !== 'outbound') throw badRequest('This is not a file prepared for a plan.');
-  if (['sent', 'acknowledged', 'replaced'].includes(String(file.status))) throw conflict(`This file was already sent${file.delivered_at ? ` on ${day(file.delivered_at)}` : ''}. The same file is never sent twice. To send a change, start a corrected version.`);
+  if (['sent', 'acknowledged', 'replaced'].includes(String(file.status))) throw conflict(`This file was already sent${file.delivered_at ? ` on ${dayIn(ctx.agency.timezone, new Date(String(file.delivered_at)))}` : ''}. The same file is never sent twice. To send a change, start a corrected version.`);
   if (file.status !== 'generated') throw conflict('Make the file before sending it.');
   if (file.practice === true) throw badRequest(`${NOT_CONFIRMED_WARNING} This is a practice file: download it to compare with the plan’s template. Record the plan’s confirmation on its file setup, then make the file again to send it.`);
   let reference = input.reference?.trim() || null;

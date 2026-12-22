@@ -2,6 +2,7 @@
 // One place that says what the request needs before it is sent, records how and when it went, keeps the plan's
 // decision clock (5 business days, or 72 hours for an urgent request), records a request for more information and the
 // reply, and records the decision. The plan's published figures are the defaults; nothing here contacts the plan.
+import { agencyDay, agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -46,7 +47,7 @@ async function checklist(ctx: Ctx, memberId: string, episode: RecordRow, kind: '
   const formsPath = (kind: string) => `/plan-forms/for?episode=${String(episode.id)}&kind=${kind}`;
   const items: Array<{ key: string; label: string; done: boolean; optional?: boolean; detail?: string; fix?: { label: string; path: string }; state?: 'ready' | 'missing' | 'out_of_date' | 'to_confirm' }> = [
     { key: 'engaged', label: 'The member was reached and agreed to take part', done: episode.engagement_status === 'accepted', detail: episode.engagement_status === 'accepted' ? `Recorded ${day(episode.engagement_status_date) ?? ''}`.trim() : 'Engagement status is not “Accepted” yet.', fix: { label: 'Open the case', path: `/o/episode/${String(episode.id)}?edit=1` } },
-    { key: 'eligible', label: 'Coverage is active with this plan', done: check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= 30 * 86_400_000, detail: check ? `Last checked ${day(check.run_at)}${check.active === true ? '' : ': not active'}` : 'Never checked.', fix: { label: 'Check eligibility', path: `/eligibility?member=${memberId}` } },
+    { key: 'eligible', label: 'Coverage is active with this plan', done: check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= 30 * 86_400_000, detail: check ? `Last checked ${agencyDay(ctx, check.run_at)}${check.active === true ? '' : ': not active'}` : 'Never checked.', fix: { label: 'Check eligibility', path: `/eligibility?member=${memberId}` } },
     { key: 'pof', label: 'At least one Population of Focus is recorded', done: Array.isArray(episode.populations) && episode.populations.length > 0, fix: { label: 'Open the case', path: `/o/episode/${String(episode.id)}?edit=1` } },
   ];
   if (kind === 'initial' && referral?.origin !== 'plan_assignment_file') items.push({ key: 'referral_form', label: 'The plan’s ECM referral form was sent (the agency found this member)', done: sentForm('referral'), detail: sentForm('referral') ? undefined : finalForm('referral') ? 'Final, not yet recorded as sent.' : 'Not prepared yet.', fix: { label: 'Open the referral form', path: formsPath('referral,screening') } });
@@ -57,12 +58,12 @@ async function checklist(ctx: Ctx, memberId: string, episode: RecordRow, kind: '
       `select to_char(start_date, 'YYYY-MM-DD') as start_date, to_char(end_date, 'YYYY-MM-DD') as end_date from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('approved', 'partial') and coalesce(type, 'initial') <> 'outreach' order by end_date desc nulls last limit 1`, [A, memberId]);
     const since = current?.start_date ?? null;
     const [plan] = await query<{ id: string; number: string; reviewed: string | null; participated: boolean | null }>(
-      `select id, number, to_char(greatest(last_reviewed_on, approved_at::date, participation_date), 'YYYY-MM-DD') as reviewed, member_participated as participated from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('active', 'approved') order by version desc limit 1`, [A, episode.id]);
+      `select id, number, to_char(greatest(last_reviewed_on, agency_day(agency_id, approved_at), participation_date), 'YYYY-MM-DD') as reviewed, member_participated as participated from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('active', 'approved') order by version desc limit 1`, [A, episode.id]);
     const planFresh = Boolean(plan?.reviewed && (!since || plan.reviewed >= since));
     items.push({ key: 'plan_reviewed', label: 'The care plan was reviewed with the member during this authorization', done: planFresh, state: planFresh ? 'ready' : plan ? 'out_of_date' : 'missing',
       detail: plan ? (plan.reviewed ? `Last reviewed ${plan.reviewed}${planFresh ? '' : `, before this authorization began (${since}).`}` : 'No review is recorded.') : 'There is no approved care plan on this case.', fix: plan ? { label: `Open care plan ${plan.number}`, path: `/care-plans/${plan.id}` } : { label: 'Open the case', path: `/o/episode/${String(episode.id)}` } });
     const finals = await query<{ id: string; at: string | null }>(
-      `select id, to_char(coalesce(finalized_at, updated_at)::date, 'YYYY-MM-DD') as at from o_plan_form where agency_id = $1 and deleted_at is null and (episode_id = $2 or member_id = $3) and form_kind = 'care_plan' and status in ('finalized', 'sent', 'acknowledged') order by coalesce(finalized_at, updated_at) desc limit 1`, [A, episode.id, memberId]);
+      `select id, to_char(agency_day(agency_id, coalesce(finalized_at, updated_at)), 'YYYY-MM-DD') as at from o_plan_form where agency_id = $1 and deleted_at is null and (episode_id = $2 or member_id = $3) and form_kind = 'care_plan' and status in ('finalized', 'sent', 'acknowledged') order by coalesce(finalized_at, updated_at) desc limit 1`, [A, episode.id, memberId]);
     const formFresh = Boolean(finals[0]?.at && (!since || finals[0].at >= since));
     items.push({ key: 'care_plan', label: 'An updated care management plan (Form D) goes with the request', done: formFresh, state: formFresh ? 'ready' : finals[0] ? 'out_of_date' : 'missing',
       detail: finals[0] ? (formFresh ? `Final ${finals[0].at}.` : `The final Form D is dated ${finals[0].at}, before this authorization began (${since}). Start a new version.`) : forms.some((f) => f.form_kind === 'care_plan' && f.status === 'draft') ? 'A draft is started and not final yet.' : 'Not prepared yet.', fix: { label: 'Open the care plan form', path: formsPath('care_plan') } });
@@ -215,7 +216,7 @@ export async function decidePacketReview(ctx: Ctx, authorizationId: string, deci
   await updateRecord(ctx, 'authorization', authorizationId, { packet_review_status: decision, packet_reviewed_by: ctx.user.id, packet_reviewed_at: now().toISOString(), packet_review_comment: comment ?? null }, { system: true, reason: decision === 'approved' ? 'Renewal packet approved' : 'Renewal packet returned for changes' });
   const { closeReview } = await import('../clinical/common.js');
   await closeReview(ctx, 'authorization', authorizationId, 'reauthorization', decision, comment);
-  if (decision === 'returned') await createRecord(ctx, 'task', { subject: 'Renewal packet returned for changes', description: comment ?? null, assignee_id: String(a.packet_review_requested_by ?? a.created_by), member_id: a.member_id, episode_id: a.episode_id ?? null, type: 'review', priority: 'high', status: 'open', due_date: now().toISOString().slice(0, 10), source: 'Review', source_key: `renewal-returned:${authorizationId}:${Date.now()}` }, { system: true });
+  if (decision === 'returned') await createRecord(ctx, 'task', { subject: 'Renewal packet returned for changes', description: comment ?? null, assignee_id: String(a.packet_review_requested_by ?? a.created_by), member_id: a.member_id, episode_id: a.episode_id ?? null, type: 'review', priority: 'high', status: 'open', due_date: agencyToday(ctx), source: 'Review', source_key: `renewal-returned:${authorizationId}:${Date.now()}` }, { system: true });
   return { ok: true };
 }
 
@@ -318,11 +319,10 @@ export async function recordDecision(ctx: Ctx, authorizationId: string, input: D
 /** Tells the case's care manager, once, about each request the plan has not decided by its due date, and each
  *  request for more information that is past its reply date. Run daily. */
 export async function flagLateDecisions(): Promise<number> {
-  const today = now().toISOString().slice(0, 10);
   const late = await query<{ id: string; agency_id: string; number: string; status: string; owner: string | null }>(
     `select a.id, a.agency_id, a.number, a.status, coalesce(e.care_manager_id, a.owner_id) as owner from o_authorization a left join o_episode e on e.id = a.episode_id
       where a.deleted_at is null and a.decision_overdue_flagged_at is null
-        and ((a.status = 'submitted' and a.decision_due < $1::date) or (a.status = 'pended' and a.info_replied_on is null and a.info_due < $1::date))`, [today]);
+        and ((a.status = 'submitted' and a.decision_due < agency_day(a.agency_id, $1::timestamptz)) or (a.status = 'pended' and a.info_replied_on is null and a.info_due < agency_day(a.agency_id, $1::timestamptz)))`, [now()]);
   for (const a of late) {
     if (a.owner) await notify(a.agency_id, a.owner, a.status === 'submitted'
       ? { event: 'authorization.decision_late', kind: 'warning', title: `The plan’s decision on ${a.number} is overdue`, body: 'Check the plan’s portal and record the decision, or call the plan.', link: `/o/authorization/${a.id}` }
@@ -339,19 +339,18 @@ export async function flagLateDecisions(): Promise<number> {
  * authorization has lapsed. Run daily.
  */
 export async function flagExpiring(): Promise<number> {
-  const today = now().toISOString().slice(0, 10);
-  const rows = await query<{ id: string; agency_id: string; number: string; member_id: string; end_date: string; sent: number | null; owner: string | null; settings: { casework?: { authorizationAlertDays?: unknown } } | null }>(
-    `select a.id, a.agency_id, a.number, a.member_id, to_char(a.end_date, 'YYYY-MM-DD') as end_date, a.expiry_alert_days as sent, coalesce(e.care_manager_id, a.owner_id) as owner, g.settings
+  const rows = await query<{ id: string; agency_id: string; today: string; number: string; member_id: string; end_date: string; sent: number | null; owner: string | null; settings: { casework?: { authorizationAlertDays?: unknown } } | null }>(
+    `select a.id, a.agency_id, to_char(agency_day(a.agency_id, $1::timestamptz), 'YYYY-MM-DD') as today, a.number, a.member_id, to_char(a.end_date, 'YYYY-MM-DD') as end_date, a.expiry_alert_days as sent, coalesce(e.care_manager_id, a.owner_id) as owner, g.settings
        from o_authorization a join agency g on g.id = a.agency_id left join o_episode e on e.id = a.episode_id
-      where a.deleted_at is null and a.status in ('approved', 'partial') and coalesce(a.type, 'initial') <> 'outreach' and a.end_date is not null and a.end_date <= ($1::date + 180) and a.end_date >= ($1::date - 30)
+      where a.deleted_at is null and a.status in ('approved', 'partial') and coalesce(a.type, 'initial') <> 'outreach' and a.end_date is not null and a.end_date <= (agency_day(a.agency_id, $1::timestamptz) + 180) and a.end_date >= (agency_day(a.agency_id, $1::timestamptz) - 30)
         and (e.id is null or coalesce(e.stage, '') <> 'closed')
-        and not exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.deleted_at is null and n.status in ('approved', 'partial') and coalesce(n.type, 'initial') <> 'outreach' and n.end_date > a.end_date)`, [today]);
+        and not exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.deleted_at is null and n.status in ('approved', 'partial') and coalesce(n.type, 'initial') <> 'outreach' and n.end_date > a.end_date)`, [now()]);
   let told = 0;
   for (const a of rows) {
     const raw = a.settings?.casework?.authorizationAlertDays;
     const custom = Array.isArray(raw) ? raw.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 180) : [];
     const stages = (custom.length ? custom : [30, 14, 7]).sort((x, y) => y - x);
-    const left = Math.round((Date.parse(`${a.end_date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+    const left = Math.round((Date.parse(`${a.end_date}T00:00:00Z`) - Date.parse(`${a.today}T00:00:00Z`)) / 86_400_000);
     // The stage reached now: the smallest lead time the remaining days are within; 0 means the end date has passed.
     const stage = left < 0 ? 0 : stages.filter((d) => left <= d).pop();
     if (stage === undefined || (a.sent !== null && a.sent <= stage)) continue;

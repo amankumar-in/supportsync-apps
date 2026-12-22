@@ -7,11 +7,12 @@ import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useClinical, type FormRow } from '../api';
 import { CATEGORY_LABELS } from '../builder/defs';
-import { Loadable, MemberLink, PageHead, StatLine } from '../shared';
+import { Loadable, MemberLink, NoDueDate, PageHead, StatLine } from '../shared';
 import { StartFormModal } from './StartForm';
 import { DataTable } from '../../../platform/DataTable';
 
-interface DueItem { episode_id: string; member_id: string; member_name?: string; due_date: string; kind: string; overdue: boolean }
+interface DueItem { episode_id: string; member_id: string; first_name: string | null; last_name: string | null; due_date: string | null; kind: string; overdue: boolean; why?: string; authorization_id?: string | null }
+const memberName = (r: DueItem) => [r.last_name, r.first_name].filter(Boolean).join(', ');
 
 export function FormsPage() {
   const navigate = useNavigate();
@@ -24,21 +25,22 @@ export function FormsPage() {
   const forms = useClinical<{ forms: FormRow[] }>(['forms', 'startable'], '/forms?status=published');
   const library = useMemo(() => (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template' && (category === 'all' || f.category === category) && (!q || f.name.toLowerCase().includes(q.toLowerCase()))), [forms.data, category, q]);
   const items = due.data?.items ?? [];
+  const undated = items.filter((i) => !i.due_date).length;
   const overdue = items.filter((i) => i.overdue).length;
   return (
     <div className="ss-page">
       <PageHead title="Assessments and screenings"
         extra={<Space>{can('setup.customize') && <Button onClick={() => navigate('/setup/forms')}>Manage forms</Button>}<Button onClick={() => navigate('/forms/responses')}>Form responses</Button>{can('form_response.create') && <Button type="primary" icon={<FileAddOutlined />} onClick={() => setStart({})}>Start form</Button>}</Space>} />
-      <StatLine items={[{ label: 'due in 30 days', value: items.length }, { label: 'overdue', value: overdue, tone: overdue ? 'bad' : undefined }]} />
+      <StatLine items={[{ label: 'due in 30 days', value: items.length - undated }, { label: 'without a due date', value: undated, tone: undated ? 'warn' : undefined }, { label: 'overdue', value: overdue, tone: overdue ? 'bad' : undefined }]} />
       <Card size="small" title="Assessments due" className="ss-gap-bottom" extra={<Segmented size="small" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'mine', label: 'My members' }, { value: 'all', label: 'All' }]} />}>
         <Loadable query={due} isEmpty={(d) => d.items.length === 0} empty={<Typography.Text type="secondary">No assessments due</Typography.Text>}>
           {(d) => (
             <DataTable opens={null} size="small" rowKey={(r) => `${r.episode_id}-${r.kind}`} dataSource={d.items} pagination={{ pageSize: 10, hideOnSinglePage: true }}
               columns={[
-                { title: 'Member', key: 'm', render: (_, r: DueItem) => <MemberLink id={r.member_id} name={r.member_name} /> },
+                { title: 'Member', key: 'm', render: (_, r: DueItem) => <MemberLink id={r.member_id} name={memberName(r)} /> },
                 { title: 'Assessment', key: 'k', render: (_, r: DueItem) => r.kind.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()) },
-                { title: 'Due', key: 'd', render: (_, r: DueItem) => <Space>{formatDate(r.due_date)}{r.overdue && <Tag color="red" icon={<WarningOutlined />}>Overdue</Tag>}</Space>, sorter: (a: DueItem, b: DueItem) => a.due_date.localeCompare(b.due_date), defaultSortOrder: 'ascend' as const },
-                { title: '', key: 'a', width: 110, render: (_, r: DueItem) => <Button size="small" onClick={() => setStart({ memberId: r.member_id, memberName: r.member_name, episodeId: r.episode_id })}>Start</Button> },
+                { title: 'Due', key: 'd', render: (_, r: DueItem) => (r.due_date ? <Space>{formatDate(r.due_date)}{r.overdue && <Tag color="red" icon={<WarningOutlined />}>Overdue</Tag>}</Space> : <NoDueDate item={r} />), sorter: (a: DueItem, b: DueItem) => (a.due_date ?? '').localeCompare(b.due_date ?? ''), defaultSortOrder: 'ascend' as const },
+                { title: '', key: 'a', width: 110, render: (_, r: DueItem) => <Button size="small" onClick={() => setStart({ memberId: r.member_id, memberName: memberName(r), episodeId: r.episode_id })}>Start</Button> },
               ]} />
           )}
         </Loadable>

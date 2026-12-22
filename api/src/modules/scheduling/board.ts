@@ -4,6 +4,7 @@
 // room booked with the appointment, or the place chosen at check-in or on the board. Members who have arrived with no
 // place yet are listed beside the board so they can be placed. Moving and clearing are saved on the appointment with
 // who did it and when, so they show in its history.
+import { dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -17,7 +18,7 @@ export interface BoardLocation { id: string; name: string; type: string; site_id
 
 const dayBounds = (ctx: Ctx): [string, string] => {
   const tz = ctx.agency.timezone || 'America/Los_Angeles';
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(now());
+  const today = dayIn(tz);
   return [today, tz];
 };
 

@@ -5,6 +5,7 @@
 // referral given an outcome; a second person's approval; the plan's discontinuation request with its notice clock;
 // the plan's response, recorded by a named person; and the close itself, which sets the dates, closes the loop,
 // cancels the member's to-dos and leaves the record read-only. Nothing here tells a plan anything or prefills a reason.
+import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -105,7 +106,7 @@ async function formState(ctx: Ctx, row: ClosingRow | null, episode: RecordRow) {
   const offered = await options(ctx, { episodeId: String(episode.id), kind: 'discontinuation' }).then((o) => o.forms.length > 0).catch(() => false);
   const form = forms[0] ?? null;
   const tz = ctx.agency.timezone || 'America/Los_Angeles';
-  const sentOn = form?.sent_at ? new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(form.sent_at)) : null;
+  const sentOn = form?.sent_at ? dayIn(tz, new Date(form.sent_at)) : null;
   return { required: offered && payer?.form_set !== 'none', plan: payer?.name ?? null, form, sentOn, path: `/plan-forms/for?episode=${String(episode.id)}&kind=discontinuation`, _row: row };
 }
 
@@ -379,7 +380,7 @@ export async function makeGraduationReviews(): Promise<number> {
     `with base as (
        select e.id, e.agency_id, e.member_id, e.care_manager_id, e.number, e.enrolled_on,
               coalesce(nullif(a.settings->'casework'->>'graduationReviewMonths', '')::int, 6) as months,
-              (select max(c.decided_at)::date from case_closing c where c.episode_id = e.id and c.status = 'continued') as last_review,
+              (select agency_day(e.agency_id, max(c.decided_at)) from case_closing c where c.episode_id = e.id and c.status = 'continued') as last_review,
               (select count(*) from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id where p.episode_id = e.id and p.deleted_at is null and p.status = 'active' and g.deleted_at is null) as goals,
               (select count(*) from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id where p.episode_id = e.id and p.deleted_at is null and p.status = 'active' and g.deleted_at is null and g.status = 'met') as met,
               ($1::timestamptz at time zone coalesce(a.timezone, 'America/Los_Angeles'))::date as today
@@ -397,7 +398,7 @@ export async function makeGraduationReviews(): Promise<number> {
     const [has] = await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [e.agency_id, key]);
     if (has) continue;
     const ctx = await systemCtx(e.agency_id);
-    await createRecord(ctx, 'task', { subject: `Graduation review for ${e.number}: is the member ready to step down?`, description: `${e.why} Open the case, start the graduation review and record the result: continue with a reason, or discontinue. How often this review comes up is your agency’s setting; the state requires no fixed interval.`, assignee_id: e.care_manager_id, member_id: e.member_id, episode_id: e.id, type: 'review', priority: 'normal', status: 'open', due_date: new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone || 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now()), source: 'Case', source_key: key }, { system: true });
+    await createRecord(ctx, 'task', { subject: `Graduation review for ${e.number}: is the member ready to step down?`, description: `${e.why} Open the case, start the graduation review and record the result: continue with a reason, or discontinue. How often this review comes up is your agency’s setting; the state requires no fixed interval.`, assignee_id: e.care_manager_id, member_id: e.member_id, episode_id: e.id, type: 'review', priority: 'normal', status: 'open', due_date: agencyToday(ctx), source: 'Case', source_key: key }, { system: true });
     await notify(e.agency_id, e.care_manager_id, { title: `A graduation review is due for ${e.number}`, body: e.why, link: `/o/episode/${e.id}`, kind: 'action' });
     made += 1;
   }

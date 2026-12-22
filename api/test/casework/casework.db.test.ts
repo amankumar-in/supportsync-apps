@@ -141,8 +141,10 @@ describe.skipIf(!url)('case engine', () => {
     const referral = await engine.createRecord(admin, 'referral', { member_id: member.id, program_id: program.id, payer_id: payer.id, status: 'in_review', direction: 'in', received_at: '2027-03-01T17:00:00Z' }, { system: true });
     const episode = await engine.createRecord(admin, 'episode', { member_id: member.id });
     expect(episode).toMatchObject({ program_id: program.id, payer_id: payer.id, referral_id: referral.id });
+    // Without the plan's decision date a person cannot record the approval: the deadlines run from it, so it is never assumed.
+    await expect(engine.createRecord(admin, 'authorization', { member_id: member.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-08-31' })).rejects.toThrow(/date of the plan’s decision/);
     // An authorization started from the member finds the episode and takes member, payer and program from it.
-    const auth = await engine.createRecord(admin, 'authorization', { member_id: member.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-08-31', service_code: 'G9008', modifiers: 'U1', diagnosis_code: 'Z59.00' });
+    const auth = await engine.createRecord(admin, 'authorization', { member_id: member.id, status: 'approved', decision_on: '2027-02-26', start_date: '2027-03-01', end_date: '2027-08-31', service_code: 'G9008', modifiers: 'U1', diagnosis_code: 'Z59.00' });
     expect(auth).toMatchObject({ episode_id: episode.id, payer_id: payer.id, program_id: program.id });
     // A note takes the episode, program, authorization and codes.
     const note = await engine.createRecord(admin, 'note', { member_id: member.id, type: 'care_coordination', service_date: '2027-03-10', status: 'draft' }, { system: true });
@@ -153,5 +155,76 @@ describe.skipIf(!url)('case engine', () => {
     expect(story.entries.map((e) => e.object)).toEqual(expect.arrayContaining(['member', 'coverage', 'referral', 'episode', 'authorization', 'note']));
     expect(story.entries.find((e) => e.object === 'note')!.summary).toMatch(/Note created|→/);
     expect([...story.entries].sort((a, b) => b.at.localeCompare(a.at)).map((e) => e.id)).toEqual(story.entries.map((e) => e.id));
+  });
+
+  describe('in the evening and at the end of a month', () => {
+    const at = (iso: string) => clock.setClockOffset(new Date(iso).getTime() - Date.now());
+    let program: Record<string, unknown>; let payer: Record<string, unknown>;
+    afterAll(() => at('2027-03-01T18:00:00Z'));
+    beforeAll(async () => {
+      await (await import('../../src/modules/workflow/index.js')).initWorkflowModule();
+      program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM evening', type: 'ecm' }, { system: true });
+      payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Evening Plan', payer_id: 'ZZ7', type: 'medi_cal_mcp' }, { system: true });
+      const definitions = await import('../../src/modules/workflow/definitions.js'); const runtime = await import('../../src/modules/workflow/runtime.js');
+      await definitions.createDefinition(admin.agency.id, runtime.actorOf(admin), { name: 'ZZTEST ECM evening', subjectObject: 'episode', programId: String(program.id), payerId: String(payer.id), templateKey: 'cencal_ecm', publish: true });
+    });
+    /** A member who agreed and declined to share, with a case in outreach. */
+    const person = async (last: string) => {
+      const member = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: last, date_of_birth: '1980-02-02' }, { system: true });
+      const episode = await engine.createRecord(admin, 'episode', { member_id: member.id, program_id: program.id, payer_id: payer.id, stage: 'outreach', care_manager_id: admin.user.id }, { system: true });
+      await engine.updateRecord(admin, 'episode', episode.id, { engagement_status: 'accepted' });
+      await engine.createRecord(admin, 'consent', { member_id: member.id, type: 'ascmi_ab133', declined: true, declined_on: '2027-03-30' }, { system: true });
+      return { member, episodeId: String(episode.id) };
+    };
+    const check = (memberId: string, day: string) => engine.createRecord(admin, 'eligibility_check', { member_id: memberId, payer_id: payer.id, service_date: day, active: true, coverage_start: '2027-01-01', run_at: clock.now().toISOString() }, { system: true });
+    const visit = async (memberId: string, day: string) => { const n = await engine.createRecord(admin, 'note', { member_id: memberId, type: 'care_coordination', service_date: day, status: 'draft' }, { system: true }); await engine.updateRecord(admin, 'note', n.id, { status: 'signed' }, { system: true }); };
+    const approve = (memberId: string, episodeId: string, decision: string | null) => engine.createRecord(admin, 'authorization', { member_id: memberId, payer_id: payer.id, episode_id: episodeId, program_id: program.id, type: 'initial', status: 'approved', decision_on: decision, start_date: '2027-03-31', end_date: '2027-09-30' }, { system: true });
+
+    it('counts an eligibility check run at 5:30 PM Pacific on the last day of the month, and dates everything that day', async () => {
+      at('2027-04-01T00:30:00Z');
+      const { member, episodeId } = await person('Evening');
+      await check(member.id, '2027-03-31');
+      expect((await get('episode', episodeId)).eligibility_verified_on).toBe('2027-03-31');
+      await visit(member.id, '2027-03-31');
+      expect(await get('episode', episodeId)).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-31', benefit_start: '2027-03-31' });
+      // No decision yet: no date is made up, and the case is listed with the reason.
+      const { undatedCases } = await import('../../src/modules/casework/due-dates.js');
+      const why = async () => (await undatedCases(admin, 'assessment_due', false)).find((c) => c.episode_id === episodeId)?.why;
+      expect(await why()).toBe('No approved services authorization');
+      const auth = await approve(member.id, episodeId, null);
+      expect(await why()).toBe(`${String(auth.number)} has no decision date`);
+      await engine.updateRecord(admin, 'authorization', auth.id, { decision_on: '2027-03-31' }, { system: true });
+      expect(await get('episode', episodeId)).toMatchObject({ assessment_due: '2027-04-30', care_plan_due: '2027-05-30' });
+      expect(await why()).toBeUndefined();
+      // The plan corrected its decision date: both deadlines follow.
+      await engine.updateRecord(admin, 'authorization', auth.id, { decision_on: '2027-03-29' }, { system: true });
+      expect(await get('episode', episodeId)).toMatchObject({ assessment_due: '2027-04-28', care_plan_due: '2027-05-28' });
+    });
+
+    it('sets the same due dates whichever way the case is enrolled', async () => {
+      // The authorization is approved first, then the check is run the evening after the visit (the same coverage month).
+      at('2027-03-31T18:00:00Z');
+      const first = await person('Later');
+      await approve(first.member.id, first.episodeId, '2027-03-30');
+      await visit(first.member.id, '2027-03-29');
+      expect((await get('episode', first.episodeId)).stage).toBe('outreach');
+      at('2027-04-01T01:00:00Z');
+      await check(first.member.id, '2027-03-31');
+      expect(await get('episode', first.episodeId)).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-29', assessment_due: '2027-04-29', care_plan_due: '2027-05-29' });
+
+      // A person moves the stage by hand: refused while there is no service, then dated from the service.
+      const byHand = await person('Byhand');
+      await check(byHand.member.id, '2027-03-31');
+      await approve(byHand.member.id, byHand.episodeId, '2027-03-30');
+      await expect(engine.updateRecord(admin, 'episode', byHand.episodeId, { stage: 'enrolled' })).rejects.toThrow(/no ECM service is signed yet/);
+      await engine.updateRecord(admin, 'episode', byHand.episodeId, { stage: 'enrolled', benefit_start: '2027-03-31' });
+      expect(await get('episode', byHand.episodeId)).toMatchObject({ enrolled_on: '2027-03-31', assessment_due: '2027-04-29', care_plan_due: '2027-05-29' });
+
+      // The case arrives already enrolled (an import), with the authorization after it.
+      const { member } = await person('Import');
+      const imported = await engine.createRecord(admin, 'episode', { member_id: member.id, program_id: program.id, payer_id: payer.id, stage: 'enrolled', benefit_start: '2027-03-15', enrolled_on: '2027-03-15' }, { system: true });
+      await approve(member.id, String(imported.id), '2027-03-30');
+      expect(await get('episode', String(imported.id))).toMatchObject({ assessment_due: '2027-04-29', care_plan_due: '2027-05-29' });
+    });
   });
 });

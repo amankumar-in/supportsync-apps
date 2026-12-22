@@ -118,11 +118,7 @@ export function ageOn(dob: string, on: string): number {
   return years;
 }
 /** Today's date in a time zone. */
-export function dayIn(timezone: string, at: Date): string {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  return `${get('year')}-${get('month')}-${get('day')}`;
-}
+export { dayIn } from '../../lib/agency-date.js';
 /** The moment (UTC) of a local date and time in a time zone. */
 export function zonedTime(day: string, time: string, timezone: string): Date {
   const [h = 0, m = 0] = time.split(':').map(Number);

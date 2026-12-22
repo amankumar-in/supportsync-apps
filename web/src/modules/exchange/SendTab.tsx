@@ -239,7 +239,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
 
   const run = async (action: string, body: unknown, done: string) => {
     setBusy(action); setError(null);
-    try { await step(f.id, action, body); message.success(done); refresh(); return true; } catch (e) { setError(errorText(e)); return false; } finally { setBusy(null); }
+    try { await step(f.id, action, body); message.success(done); refresh(); return true; } catch (e) { setError(errorText(e)); setAck(false); refresh(); return false; } finally { setBusy(null); }
   };
   const askReason = (title: string, text: string, action: string, key: 'note' | 'reason', done: string) => {
     let value = '';
@@ -270,6 +270,9 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
         {view.versions.length > 1 && <Typography.Paragraph className="ss-tight">Versions: {view.versions.map((v, i) => <span key={v.id}>{i > 0 && ' · '}{v.id === f.id ? <strong>{v.number} (current)</strong> : <Button type="link" size="small" onClick={() => go({ file: v.id })}>{v.number}</Button>} <StatusTag status={v.status} /></span>)}</Typography.Paragraph>}
         {view.warning && <NotConfirmed text={`${view.warning} The file can be prepared, approved, and generated as a test file, but not sent.`} profileId={f.profile_id} />}
         {error && <Alert type="error" showIcon className="ss-gap-bottom" title="Action failed" description={error} closable={{ onClose: () => setError(null) }} />}
+        {view.outOfDate && <Alert type="warning" showIcon className="ss-gap-bottom" title={`Records changed since the rows were prepared: ${view.outOfDate}`}
+          description={draft ? undefined : 'Return the file to the preparer to update the rows.'}
+          action={draft && canWork ? <Button size="small" loading={busy === 'refresh'} onClick={() => void run('refresh', {}, 'Rows updated')}>Update from records</Button> : undefined} />}
         <div className="exch-tiles">
           <div className="exch-tile"><Statistic title="Rows included" value={s.included ?? f.row_count ?? 0} /><span className="exch-tile-hint">{plural(s.excluded ?? 0, 'row')} excluded</span></div>
           <div className="exch-tile"><Statistic title="Rows with errors" value={s.rowsWithErrors ?? 0} className={s.rowsWithErrors ? 'exch-tile-bad' : 'exch-tile-good'} /><span className="exch-tile-hint">{plural(s.errors ?? 0, 'error')}</span></div>
@@ -283,7 +286,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
           <div className="exch-panel">
             <div className="exch-card-head">
               <Typography.Title level={5}>Rows with errors</Typography.Title>
-              {canWork && <Button icon={<ReloadOutlined />} loading={busy === 'refresh'} onClick={() => void run('refresh', {}, 'Revalidated')}>Revalidate</Button>}
+              {canWork && <Button icon={<ReloadOutlined />} loading={busy === 'refresh'} onClick={() => void run('refresh', {}, 'Rows updated')}>Update from records</Button>}
             </div>
             <ProblemRows fileId={f.id} show="errors" editable={canWork} schemas={schemas} onChanged={() => refresh()} />
           </div>
@@ -315,7 +318,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
           {view.rules.requireSecondApprover && view.rules.youPrepared && <Alert type="info" showIcon className="ss-gap-bottom" title="A second person must approve this file" description="You prepared it." />}
           {canWork && (
             <div className="exch-actions">
-              <Button type="primary" loading={busy === 'approve'} disabled={view.rules.requireSecondApprover && view.rules.youPrepared} onClick={() => void run('approve', {}, 'Approved')}>Approve</Button>
+              <Button type="primary" loading={busy === 'approve'} disabled={Boolean(view.outOfDate) || (view.rules.requireSecondApprover && view.rules.youPrepared)} onClick={() => void run('approve', {}, 'Approved')}>Approve</Button>
               <Button onClick={() => askReason('Return to preparer', 'Enter what needs to change.', 'return', 'note', 'Returned to preparer')}>Return to preparer</Button>
             </div>
           )}

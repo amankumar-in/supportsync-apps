@@ -1,6 +1,7 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -83,11 +84,13 @@ async function caseRateCounted(ctx: Ctx, line: Row, contractId: string, basis: s
     );
     return found.length > 0;
   }
+  // Outreach is paid on its own terms (a one-time amount under an outreach authorization), so an outreach charge never
+  // uses up the month's payment for services, nor the other way round.
   const month = String(line.service_date).slice(0, 7);
   const found = await query(
     `select 1 from o_service_line t where t.agency_id = $1 and t.deleted_at is null and t.member_id = $2 and t.contract_id = $3 and to_char(t.service_date, 'YYYY-MM') = $4
-        and t.status <> 'non_billable' and coalesce(t.encounter_only, false) = false and coalesce(t.expected, 0) > 0 and ($5::uuid is null or t.id <> $5) limit 1`,
-    [ctx.agency.id, line.member_id, contractId, month, line.id ?? null],
+        and coalesce(t.is_outreach, false) = $6 and t.status <> 'non_billable' and coalesce(t.encounter_only, false) = false and coalesce(t.expected, 0) > 0 and ($5::uuid is null or t.id <> $5) limit 1`,
+    [ctx.agency.id, line.member_id, contractId, month, line.id ?? null, Boolean(line.is_outreach)],
   );
   return found.length > 0;
 }
@@ -602,7 +605,7 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
   // One encounter, one charge: a contact that reached the member and is written up in a signed service note is billed on the note.
   if (REACHED.includes(String(attempt.outcome))) {
     const at0 = attempt.attempted_at instanceof Date ? attempt.attempted_at : new Date(String(attempt.attempted_at));
-    const day0 = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at0);
+    const day0 = dayIn(ctx.agency.timezone, at0);
     const [note] = await query<{ number: string }>(`select number from o_note where agency_id = $1 and deleted_at is null and member_id = $2 and service_date = $3::date and coalesce(type, '') <> 'outreach' and status in ('signed','amended') and ($4::text is null or author_id = $4 or signed_by = $4) limit 1`,
       [ctx.agency.id, attempt.member_id, day0, attempt.staff_id ?? null]);
     if (note) return { created: false, reason: `This contact is billed on note ${note.number} (one encounter, one charge).` };
@@ -610,7 +613,7 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
   const settings = billingSettings(ctx);
   // The attempt's date in the agency's time zone, as the outreach tracker and every screen show it (not the UTC date).
   const at = attempt.attempted_at instanceof Date ? attempt.attempted_at : typeof attempt.attempted_at === 'string' ? new Date(attempt.attempted_at) : null;
-  const date = at && !Number.isNaN(at.getTime()) ? new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at) : today(ctx);
+  const date = at && !Number.isNaN(at.getTime()) ? dayIn(ctx.agency.timezone, at) : today(ctx);
   const episode = await find(ctx, 'episode', attempt.episode_id);
   const programId = (episode?.program_id as string) ?? null;
   const program = await find(ctx, 'program', programId);
@@ -813,4 +816,14 @@ export async function supervisorOfRecord(agencyId: string, userId: string | null
     `select supervisor_id from o_supervision_assignment where agency_id = $1 and supervisee_id = $2 and deleted_at is null and supervisor_id is not null and start_date <= $3 and (end_date is null or end_date >= $3)
       order by is_primary desc nulls last, start_date desc limit 1`, [agencyId, userId, date]).catch(() => []);
   return rows[0]?.supervisor_id ?? null;
+}
+
+// A finding's sentence is saved with the charge, and with the claim it is on. Those saved before the Staff area had its
+// name are reworded once, so the screens never send anyone to a menu that does not exist.
+const REWORDED: Array<[string, string]> = [
+  ['The staff type was set by hand; no license or certification is on file in Workforce to support it.', 'Staff classification was set manually. No license or certification is on file under Staff > Credentials to support it.'],
+  ['Verify the license in Workforce, under Credentials.', 'Verify the license under Staff > Credentials.'],
+];
+for (const [table, column] of [['o_service_line', 'check_results'], ['o_claim', 'scrub_results']] as const) for (const [before, after] of REWORDED) {
+  registerDdl(`update ${table} set ${column} = replace(${column}::text, '${before}', '${after}')::jsonb where ${column}::text like '%${before}%'`);
 }

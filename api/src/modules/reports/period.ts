@@ -3,6 +3,7 @@
 // The same rule exists twice on purpose: as SQL (for the database) and as plain functions (for
 // labels, dashboards and tests). The tests check that both agree.
 
+import { dayIn } from '../../lib/agency-date.js';
 export type Grain = 'day' | 'week' | 'month' | 'quarter' | 'year';
 export const GRAINS: Grain[] = ['day', 'week', 'month', 'quarter', 'year'];
 
@@ -90,9 +91,7 @@ export const addDays = (date: string, days: number) => {
 };
 
 /** Today's date in a time zone. */
-export function todayIn(timezone: string, at: Date): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
-}
+export const todayIn = dayIn;
 
 /**
  * Turns a named period into a start and end date (inclusive). Covers the periods a dashboard or a

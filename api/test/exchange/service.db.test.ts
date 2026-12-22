@@ -315,9 +315,33 @@ describe.skipIf(!url)('plan data files with a database', () => {
   });
 
   it('needs the warnings acknowledged, a second person to approve, and makes a practice file that cannot be sent', async () => {
+    // Work recorded after the draft was built belongs in the file: the rows are brought up to date and nobody is asked to approve the old ones.
+    const m4 = await memberId('90000004A');
+    const m4Episode = (await db.query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2`, [ctx.agency.id, m4]))[0]!.id;
+    const attempt = (day: string) => make('outreach_attempt', { member_id: m4, episode_id: m4Episode, attempted_at: `${day}T18:00:00Z`, method: 'in_person', outcome: 'not_home', staff_id: careManagerId });
+    const inPerson = async () => (await fileRows(rtfId)).find((r) => r.member_id === m4)!.values['ECM_RTF.T6.03'];
+    expect(await outbound.changesSinceBuilt(ctx, await engine.getRecord(ctx, 'exchange_file', rtfId))).toEqual({ added: [], removed: [], changed: [] });
+    expect(await inPerson()).toBe('1');
+    await attempt('2026-02-20');
+    await expect(outbound.submitOutbound(ctx, rtfId, { acknowledgeWarnings: true })).rejects.toThrow(/Records changed after this file was prepared: 1 row changed/);
+    expect(await inPerson()).toBe('2');
+    // What a person set by hand is still there.
+    expect((await outbound.outboundSummary(rtfId)).changedByHand).toBe(1);
     await expect(outbound.submitOutbound(ctx, rtfId, {})).rejects.toThrow(/warning/);
     expect((await outbound.submitOutbound(ctx, rtfId, { acknowledgeWarnings: true })).status).toBe('awaiting_approval');
     await expect(outbound.decideOutbound(ctx, rtfId, { approve: true })).rejects.toThrow(/second person/);
+    // The same after it was sent for approval: the approver cannot approve rows that no longer match the records.
+    await attempt('2026-02-21');
+    await expect(outbound.decideOutbound(other, rtfId, { approve: true })).rejects.toThrow(/Records changed after this file was submitted: 1 row changed/);
+    await outbound.decideOutbound(other, rtfId, { approve: false, note: 'Update the rows' });
+    await outbound.refreshOutbound(ctx, rtfId);
+    await outbound.submitOutbound(ctx, rtfId, { acknowledgeWarnings: true });
+    await db.query(`update o_outreach_attempt set deleted_at = now() where agency_id = $1 and attempted_at in ('2026-02-20T18:00:00Z', '2026-02-21T18:00:00Z')`, [ctx.agency.id]);
+    // Records removed since are caught the same way.
+    await expect(outbound.decideOutbound(other, rtfId, { approve: true })).rejects.toThrow(/1 row changed/);
+    await outbound.decideOutbound(other, rtfId, { approve: false, note: 'Update the rows' });
+    await outbound.refreshOutbound(ctx, rtfId);
+    await outbound.submitOutbound(ctx, rtfId, { acknowledgeWarnings: true });
     await expect(outbound.editRow(ctx, (await fileRows(rtfId))[0]!.id, { excluded: true, reason: 'x' })).rejects.toThrow(/cannot be changed/);
     expect((await outbound.decideOutbound(other, rtfId, { approve: true })).status).toBe('approved');
     const made = await outbound.generateOutbound(ctx, rtfId);

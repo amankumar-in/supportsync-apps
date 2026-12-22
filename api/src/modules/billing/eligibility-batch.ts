@@ -51,9 +51,9 @@ export async function runScheduledUnbilledEligibility(ctx: Ctx): Promise<boolean
 /** Members whose eligibility check in a billing batch got no answer, for the work queue. */
 export async function eligibilityNoAnswer(ctx: Ctx): Promise<{ count: number; oldest: string | null }> {
   const [row] = await query<{ count: number; oldest: string | null }>(
-    `select count(distinct (i->>'member_id'))::int as count, min(b.created_at)::date::text as oldest
+    `select count(distinct (i->>'member_id'))::int as count, agency_day($1, min(b.created_at))::text as oldest
        from o_eligibility_batch b, jsonb_array_elements(coalesce(b.items, '[]'::jsonb)) i
-      where b.agency_id = $1 and b.deleted_at is null and b.title like 'Billing:%' and i->>'state' = 'failed' and b.created_at > $2::date - 45`,
+      where b.agency_id = $1 and b.deleted_at is null and b.title like 'Billing:%' and i->>'state' = 'failed' and agency_day(b.agency_id, b.created_at) > $2::date - 45`,
     [ctx.agency.id, today(ctx)],
   );
   return row ?? { count: 0, oldest: null };

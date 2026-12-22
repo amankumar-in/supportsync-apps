@@ -158,3 +158,9 @@ export function Facts({ items, columns = 3 }: { items: Array<{ label: string; va
     </dl>
   );
 }
+
+export interface UndatedCase { episode_id: string; episode_number: string; member_id: string; first_name: string | null; last_name: string | null; why: string; authorization_id: string | null }
+/** A case that should have a due date and has none, with the reason and the record that would set it. */
+export function NoDueDate({ item }: { item: { episode_id: string | null; why?: string; authorization_id?: string | null } }) {
+  return <span><Tag color="gold" variant="outlined">No due date</Tag> {item.authorization_id ? <Link to={`/o/authorization/${item.authorization_id}`}>{item.why}</Link> : <Link to={`/o/episode/${item.episode_id}`}>{item.why}</Link>}</span>;
+}

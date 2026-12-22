@@ -6,6 +6,7 @@
 //   sent       recorded once, with how it was sent; a second send of the same version is refused
 //   acknowledged  the plan's confirmation is recorded; a form with none after the plan's window is flagged
 // A mistake found after finalizing is fixed by a correction: a new version, leaving the final copy untouched.
+import { addDays, agencyDay, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -57,6 +58,31 @@ function defsOf(record: RecordRow): { set: FormSet; form: FormDef } {
   if (!set || !form) throw conflict('This form’s field map is no longer part of the product.');
   return { set, form };
 }
+
+export interface PageProgress { page: number; questions: number; answered: number; first: string | null }
+/**
+ * How much of an assessment is answered, page by page. A question is a set of choices where the form expects one answer
+ * (Yes or No, Always to Never). Single boxes ("check all that apply") and "if yes, explain" lines may rightly stay
+ * empty, so they are not counted as unanswered.
+ */
+export function progressOf(form: FormDef, controls: ControlState[]): PageProgress[] {
+  if (form.kind !== 'assessment') return [];
+  const pages = new Map<number, PageProgress>();
+  const sets = new Map<string, ControlState[]>();
+  for (const c of controls) if (c.type === 'check' && c.mode !== 'never') sets.set(c.name, [...(sets.get(c.name) ?? []), c]);
+  for (const list of sets.values()) {
+    if (list.length < 2) continue;
+    const page = list[0]!.page;
+    const at = pages.get(page) ?? { page, questions: 0, answered: 0, first: null };
+    at.questions += 1;
+    if (list.some((c) => c.checked)) at.answered += 1; else at.first ??= list[0]!.key;
+    pages.set(page, at);
+  }
+  return [...pages.values()].sort((a, b) => a.page - b.page);
+}
+const unanswered = (pages: PageProgress[]) => pages.reduce((n, p) => n + p.questions - p.answered, 0);
+
+const PERMISSION: Record<string, string> = { HOUSING: 'Housing information', MENTAL_HEALTH: 'Mental health information', SUD_PART2: 'Substance use disorder treatment information', HIV: 'HIV test results', GENETIC: 'Genetic test results', IDD: 'Intellectual and developmental disability information', contact: 'Contact by text or phone call', contactHow: 'Text, phone call, or both' };
 
 /** What each control holds for this case: record facts where verified, what staff entered elsewhere. */
 export function compute(form: FormDef, subject: Subject, entries: Entries): { values: Values; controls: ControlState[]; todo: Todo[] } {
@@ -117,6 +143,14 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
     const fact = subject.facts[pathOf(head)]!;
     const required = list.some((c) => c.label.includes('*'));
     if (!fact.ok && fact.why && (required || fact.value !== null || fact.conflict)) todo.push({ control: keyOf(head), page: head.page, label: cleanLabel(head.label) || name, message: fact.why, fix: fact.fix, kind: fact.conflict ? 'conflict' : 'record' });
+  }
+  // A consent form asks the member for every permission: an answer nobody marked is missing, not a "no".
+  for (const [permission, at] of Object.entries(form.choices ?? {})) {
+    if (entries.checks[at.control]) continue;
+    const contact = form.choices?.contact;
+    if (permission === 'contactHow' && !(contact?.yes && entries.checks[contact.control] === contact.yes)) continue;
+    const control = form.controls.find((c) => c.name === at.control);
+    todo.push({ control: control ? keyOf(control) : at.control, page: control?.page ?? 1, label: PERMISSION[permission] ?? permission, message: 'Mark the member’s answer.', kind: 'entry' });
   }
   return { values, controls, todo };
 }
@@ -255,7 +289,7 @@ export async function view(ctx: Ctx, id: string) {
   const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[record.finalized_by, record.sent_by, record.acknowledged_by, record.created_by].filter(Boolean)])).map((u) => [u.id, u.name]));
   const reviewNames = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[record.reviewed_by, record.review_requested_by].filter(Boolean)])).map((u) => [u.id, u.name]));
   const ackDays = Number(subject.payer?.form_ack_days) > 0 ? Number(subject.payer!.form_ack_days) : null;
-  const today = now().toISOString().slice(0, 10);
+  const today = agencyToday(ctx);
   return {
     id: record.id, number: record.number, version: Number(record.version ?? 1), status: record.status,
     form: { id: form.id, title: form.title, number: form.number, language: form.language, pages: form.pages, purpose: form.purpose, channel: form.channel, kind: form.kind, hasSignature: needsSignedCopy(form), url: form.url, consent: form.kind === 'consent' ? { tied: form.tied?.permissions ?? [] } : null },
@@ -264,15 +298,15 @@ export async function view(ctx: Ctx, id: string) {
     referral: subject.referral ? { id: subject.referral.id, number: subject.referral.number } : null,
     episode: subject.episode ? { id: subject.episode.id, number: subject.episode.number } : null,
     identity: subject.identity, refusal: draft ? refusal(subject, form) : null,
-    controls: shown.controls, todo: live?.todo ?? [], limits: await limits(set, form), attested: entriesOf(record).attested,
+    controls: shown.controls, progress: progressOf(form, shown.controls), todo: live?.todo ?? [], limits: await limits(set, form), attested: entriesOf(record).attested,
     final: record.final_document_id ? { documentId: record.final_document_id, sha256: record.final_sha256, at: record.finalized_at, by: names.get(String(record.finalized_by)) ?? null, signedHow: record.signed_how, statement: record.attestation } : null,
     sent: record.sent_at ? { at: record.sent_at, by: names.get(String(record.sent_by)) ?? null, via: record.sent_via, reference: record.sent_reference, acknowledgeBy: record.acknowledge_by, late: !record.acknowledged_at && Boolean(record.acknowledge_by) && String(record.acknowledge_by).slice(0, 10) < today } : null,
     acknowledged: record.acknowledged_at ? { at: record.acknowledged_at, by: names.get(String(record.acknowledged_by)) ?? null, reference: record.ack_reference } : null,
-    review: needsReview(form) ? { status: (record.review_status as string | null) ?? null, by: reviewNames.get(String(record.reviewed_by)) ?? null, requestedBy: reviewNames.get(String(record.review_requested_by)) ?? null, at: record.reviewed_at ?? null, comment: record.review_comment ?? null } : null,
+    review: needsReview(form) ? { status: (record.review_status as string | null) ?? null, by: reviewNames.get(String(record.reviewed_by)) ?? null, requestedBy: reviewNames.get(String(record.review_requested_by)) ?? null, at: record.reviewed_at ?? null, comment: record.review_comment ?? null, unansweredReason: (record.unanswered_reason as string | null) ?? null } : null,
     holds: (await openHolds(String(record.id))).map((h) => ({ id: h.id, code: h.code, reason: h.reason, clearsWhen: h.clears_when, openedAt: h.opened_at })),
     correction: record.correction_of_id ? { of: record.correction_of_id, reason: record.correction_reason } : null,
     versions: versions.map(summary), history: story(await recordHistory(ctx, 'plan_form', id) as unknown as HistoryRow[]),
-    can: { edit: ctx.can('plan_form.edit') && draft && record.review_status !== 'pending', act: ctx.can('plan_form.edit'), review: ctx.can('notes.cosign') && record.review_status === 'pending' && record.review_requested_by !== ctx.user.id },
+    can: { edit: ctx.can('plan_form.edit') && draft && record.review_status !== 'pending', act: ctx.can('plan_form.edit'), review: ctx.can('notes.cosign') && record.review_status === 'pending' && record.review_requested_by !== ctx.user.id, withdraw: ctx.can('plan_form.edit') && draft && record.review_status === 'pending' && record.review_requested_by === ctx.user.id },
   };
 }
 
@@ -339,7 +373,7 @@ export async function bringInCarePlan(ctx: Ctx, id: string) {
 const needsReview = (form: FormDef) => form.kind === 'assessment';
 
 /** Sends a draft assessment form to a reviewer. It cannot be changed while it waits. */
-export async function requestReview(ctx: Ctx, id: string, reviewerId?: string | null) {
+export async function requestReview(ctx: Ctx, id: string, reviewerId?: string | null, unansweredReason?: string | null) {
   need(ctx, 'edit');
   const { record, form, subject } = await load(ctx, id);
   if (!needsReview(form)) throw badRequest('Only the assessment form is sent for review.');
@@ -347,10 +381,27 @@ export async function requestReview(ctx: Ctx, id: string, reviewerId?: string | 
   if (record.review_status === 'pending') throw conflict('This form is already waiting for its reviewer.');
   const no = refusal(subject, form);
   if (no) throw conflict(no);
-  const conflicts = compute(form, subject, entriesOf(record)).todo.filter((t) => t.kind === 'conflict');
+  const state = compute(form, subject, entriesOf(record));
+  const conflicts = state.todo.filter((t) => t.kind === 'conflict');
   if (conflicts.length) throw conflict(`Records disagree and the form is on hold: ${conflicts.map((t) => t.label).join(', ')}. Correct the records first.`);
+  // A reviewer cannot tell "asked and declined" from "never asked", so an empty assessment is refused and gaps are explained.
+  const pages = progressOf(form, state.controls); const open = unanswered(pages); const total = pages.reduce((n, p) => n + p.questions, 0);
+  if (total && open === total) throw badRequest('No question on this assessment is answered yet.');
+  const why = (unansweredReason ?? '').trim();
+  if (open && !why) throw badRequest(`${count(open, 'question is', 'questions are')} unanswered. Answer them, or say why they are left blank.`);
   await openReview(ctx, { type: 'assessment', object: 'plan_form', record_id: id, summary: `${form.title} ${String(record.number)}`, member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, reviewer_id: reviewerId });
-  await updateRecord(ctx, 'plan_form', id, internal({ review_status: 'pending', review_requested_by: ctx.user.id, reviewed_by: null, reviewed_at: null, review_comment: null, ...ties(subject, record) }), { reason: 'Sent for review' });
+  await updateRecord(ctx, 'plan_form', id, internal({ review_status: 'pending', review_requested_by: ctx.user.id, reviewed_by: null, reviewed_at: null, review_comment: null, unanswered_reason: open ? why : null, ...ties(subject, record) }), { reason: open ? `Sent for review with ${count(open, 'unanswered question')}: ${why}` : 'Sent for review' });
+  return view(ctx, id);
+}
+
+/** The person who sent a form for review takes it back to keep working on it. */
+export async function withdrawReview(ctx: Ctx, id: string) {
+  need(ctx, 'edit');
+  const { record } = await load(ctx, id);
+  if (record.review_status !== 'pending') throw badRequest('This form is not waiting for review.');
+  if (record.review_requested_by !== ctx.user.id) throw forbidden('Only the person who sent it for review can withdraw it. The reviewer can return it.');
+  await updateRecord(ctx, 'plan_form', id, internal({ review_status: null, review_requested_by: null, unanswered_reason: null }), { reason: 'Withdrawn from review' });
+  await closeReview(ctx, 'plan_form', id, 'assessment', 'cancelled');
   return view(ctx, id);
 }
 
@@ -546,7 +597,7 @@ export async function send(ctx: Ctx, id: string, input: { via: string; reference
   const { record, subject } = await load(ctx, id);
   if (record.status === 'draft') throw conflict('Finalize the form before sending it. Only a final copy is sent.');
   if (record.status === 'superseded' || record.status === 'cancelled') throw conflict('This version was replaced. Send the current version.');
-  if (record.sent_at) throw conflict(`This version was already recorded as sent on ${String(record.sent_at instanceof Date ? record.sent_at.toISOString() : record.sent_at).slice(0, 10)}. To send it again after a change, make a correction.`);
+  if (record.sent_at) throw conflict(`This version was already recorded as sent on ${agencyDay(ctx, record.sent_at)}. To send it again after a change, make a correction.`);
   let at = input.sentAt ? new Date(input.sentAt) : now();
   if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 60_000) throw badRequest('The time sent cannot be in the future.');
   if (record.finalized_at) {
@@ -554,7 +605,7 @@ export async function send(ctx: Ctx, id: string, input: { via: string; reference
     if (at.getTime() < finalized.getTime() - 60_000) {
       // A time from the person's own device can sit a little behind this server's clock. The same day is taken as
       // "right after it was finalized"; an earlier day is a real mistake.
-      const dayOf = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone || 'America/Los_Angeles' }).format(d);
+      const dayOf = (d: Date) => dayIn(ctx.agency.timezone, d);
       if (dayOf(at) < dayOf(finalized)) throw badRequest('The form cannot have been sent before it was finalized.');
       at = finalized;
     }
@@ -562,7 +613,7 @@ export async function send(ctx: Ctx, id: string, input: { via: string; reference
   const days = Number(subject.payer?.form_ack_days) > 0 ? Number(subject.payer!.form_ack_days) : null;
   await updateRecord(ctx, 'plan_form', id, internal({
     ...ties(subject, record), status: 'sent', sent_at: at.toISOString(), sent_by: ctx.user.id, sent_via: input.via, sent_reference: (input.reference ?? '').trim() || null,
-    acknowledge_by: days ? new Date(at.getTime() + days * 86_400_000).toISOString().slice(0, 10) : null,
+    acknowledge_by: days ? addDays(dayIn(ctx.agency.timezone, at), days) : null,
   }));
   return view(ctx, id);
 }
@@ -592,8 +643,8 @@ export async function cancel(ctx: Ctx, id: string, reason: string) {
 export async function flagMissingConfirmations(): Promise<number> {
   const late = await query<{ id: string; agency_id: string; sent_by: string | null; number: string; form_title: string }>(
     `select f.id, f.agency_id, f.sent_by, f.number, f.form_title from o_plan_form f
-      where f.deleted_at is null and f.status = 'sent' and f.acknowledged_at is null and f.acknowledge_by is not null and f.acknowledge_by < $1::date
-        and not exists (select 1 from audit_log a where a.agency_id = f.agency_id and a.object = 'plan_form' and a.record_id = f.id::text and a.action = 'flag')`, [now().toISOString().slice(0, 10)]);
+      where f.deleted_at is null and f.status = 'sent' and f.acknowledged_at is null and f.acknowledge_by is not null and f.acknowledge_by < agency_day(f.agency_id, $1::timestamptz)
+        and not exists (select 1 from audit_log a where a.agency_id = f.agency_id and a.object = 'plan_form' and a.record_id = f.id::text and a.action = 'flag')`, [now()]);
   for (const f of late) {
     if (f.sent_by) await notify(f.agency_id, f.sent_by, { event: 'plan_form.unconfirmed', kind: 'warning', title: `The plan has not confirmed ${f.form_title}`, body: `${f.number} was sent and its confirmation is overdue. Check the plan’s portal, then record the confirmation or send again.`, link: `/plan-forms/${f.id}` });
     await audit({ agencyId: f.agency_id, userName: 'SupportSync', action: 'flag', object: 'plan_form', recordId: f.id, recordLabel: f.number, summary: 'Confirmation from the plan is overdue' });

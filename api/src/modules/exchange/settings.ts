@@ -1,5 +1,6 @@
 // The agency's own choices for plan data files: who must approve, how sure a match must be, and how
 // its dropdown values line up with the statewide codes. Defaults come from schemas/crosswalks.json.
+import { dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -44,4 +45,4 @@ export async function logEvent(ctx: Ctx, fileId: string | null, action: string, 
   await query(`insert into exchange_event (agency_id, file_id, at, user_id, user_name, action, summary, detail) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [ctx.agency.id, fileId, now(), ctx.user.id, ctx.user.name, action, summary, JSON.stringify(detail)]);
 }
 
-export const todayIn = (timezone: string, at: Date = now()): string => new Intl.DateTimeFormat('en-CA', { timeZone: timezone || 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+export const todayIn = dayIn;

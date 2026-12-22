@@ -6,7 +6,7 @@ import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useClinical } from '../api';
-import { Blank, Loadable, MemberLink, PickTag } from '../shared';
+import { Blank, Loadable, MemberLink, NoDueDate, PickTag, type UndatedCase } from '../shared';
 import { DataTable } from '../../../platform/DataTable';
 
 const MissingNotes = lazy(() => import('../../calendar/RequestsPage').then((m) => ({ default: m.MissingNotes })));
@@ -14,8 +14,8 @@ const MissingNotes = lazy(() => import('../../calendar/RequestsPage').then((m) =
 interface Aging { bucket: string; hoursLeft: number; daysOverdue: number }
 interface UnsignedNote { id: string; number: string; type: string; status: string; service_date: string; member_id: string; first_name: string | null; last_name: string | null; author_id: string; author_name: string | null; late_entry: boolean | null; sign_due_at: string | null; cosigner_name: string | null; returned_at: string | null; return_comment: string | null; aging: Aging | null; days_waiting_for_cosign: number | null }
 interface UnsignedView { scope: string; signDueHours: number; counts: Record<string, number>; byAuthor: Array<{ author_id: string; author_name: string | null; drafts: number; overdue: number; pending_cosign: number }>; notes: UnsignedNote[] }
-interface DueItem { episode_id: string | null; episode_number: string | null; member_id: string; first_name: string | null; last_name: string | null; due_date: string | null; kind: string; overdue?: boolean; response_id?: string | null }
-interface ReviewsDue { today: string; reviews: Array<{ id: string; number: string; version: number; review_due: string; member_id: string; first_name: string | null; last_name: string | null; care_manager_name: string | null; overdue: boolean }>; plansDue: Array<{ episode_id: string; episode_number: string; member_id: string; first_name: string | null; last_name: string | null; care_plan_due: string; overdue: boolean }> }
+interface DueItem { episode_id: string | null; episode_number: string | null; member_id: string; first_name: string | null; last_name: string | null; due_date: string | null; kind: string; overdue?: boolean; response_id?: string | null; why?: string; authorization_id?: string | null }
+interface ReviewsDue { today: string; reviews: Array<{ id: string; number: string; version: number; review_due: string; member_id: string; first_name: string | null; last_name: string | null; care_manager_name: string | null; overdue: boolean }>; plansDue: Array<{ episode_id: string; episode_number: string; member_id: string; first_name: string | null; last_name: string | null; care_plan_due: string; overdue: boolean }>; undated: UndatedCase[] }
 
 const name = (r: { first_name: string | null; last_name: string | null }) => [r.last_name, r.first_name].filter(Boolean).join(', ');
 const BUCKETS: Array<{ key: string; label: string; tone?: 'good' | 'warn' | 'bad' }> = [
@@ -98,7 +98,7 @@ export function Documentation() {
                   { title: 'Member', key: 'member', render: (_, r) => <MemberLink id={r.member_id} name={name(r)} /> },
                   { title: 'Episode', dataIndex: 'episode_number' },
                   { title: 'Assessment', dataIndex: 'kind', render: (v: string, r) => (r.response_id ? <Link className="ss-row-link" to={`/forms/responses/${r.response_id}`}>{KIND[v] ?? v}</Link> : KIND[v] ?? v) },
-                  { title: 'Due', dataIndex: 'due_date', render: (v: string | null, r) => <span>{formatDate(v)} {r.overdue || (v && v.slice(0, 10) < data.today) ? <Tag color="red" variant="outlined">Overdue</Tag> : null}</span> },
+                  { title: 'Due', dataIndex: 'due_date', render: (v: string | null, r) => (v ? <span>{formatDate(v)} {r.overdue || v.slice(0, 10) < data.today ? <Tag color="red" variant="outlined">Overdue</Tag> : null}</span> : <NoDueDate item={r} />) },
                 ]}
               />
             )}
@@ -110,16 +110,17 @@ export function Documentation() {
           <Loadable query={reviews} rows={2}>
             {(data) => {
               const rows = [
-                ...data.reviews.map((r) => ({ key: `r-${r.id}`, member_id: r.member_id, member: name(r), what: <Link className="ss-row-link" to={`/care-plans/${r.id}`}>Review: {r.number} v{r.version}</Link>, to: `/care-plans/${r.id}`, due: r.review_due, overdue: r.overdue })),
-                ...data.plansDue.map((r) => ({ key: `p-${r.episode_id}`, member_id: r.member_id, member: name(r), what: <span>Initial care plan: {r.episode_number}</span>, to: null as string | null, due: r.care_plan_due, overdue: r.overdue })),
-              ].sort((a, b) => a.due.localeCompare(b.due));
+                ...data.reviews.map((r) => ({ key: `r-${r.id}`, member_id: r.member_id, member: name(r), what: <Link className="ss-row-link" to={`/care-plans/${r.id}`}>Review: {r.number} v{r.version}</Link>, to: `/care-plans/${r.id}`, due: r.review_due as string | null, overdue: r.overdue, undated: null as UndatedCase | null })),
+                ...data.plansDue.map((r) => ({ key: `p-${r.episode_id}`, member_id: r.member_id, member: name(r), what: <span>Initial care plan: {r.episode_number}</span>, to: null as string | null, due: r.care_plan_due, overdue: r.overdue, undated: null })),
+                ...data.undated.map((r) => ({ key: `u-${r.episode_id}`, member_id: r.member_id, member: name(r), what: <span>Initial care plan: {r.episode_number}</span>, to: null, due: null, overdue: false, undated: r })),
+              ].sort((a, b) => (a.due ?? '').localeCompare(b.due ?? ''));
               return (
                 <DataTable opens={{ to: (r) => r.to }}
                   rowKey="key" size="small" pagination={false} dataSource={rows} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No care plans due</Blank> }}
                   columns={[
                     { title: 'Member', key: 'member', render: (_, r) => <MemberLink id={r.member_id} name={r.member} /> },
                     { title: 'Care plan', dataIndex: 'what' },
-                    { title: 'Due', dataIndex: 'due', render: (v: string, r) => <span>{formatDate(v)} {r.overdue ? <Tag color="red" variant="outlined">Overdue</Tag> : null}</span> },
+                    { title: 'Due', dataIndex: 'due', render: (v: string | null, r) => r.undated ? <NoDueDate item={r.undated} /> : <span>{formatDate(v)} {r.overdue ? <Tag color="red" variant="outlined">Overdue</Tag> : null}</span> },
                   ]}
                 />
               );

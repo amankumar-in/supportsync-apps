@@ -1,5 +1,6 @@
 // Routes for files: browsing, upload, preview and download, versions, links to records, folders,
 // trash, bulk actions, the required-document checklist, storage use and settings.
+import { agencyToday } from '../../lib/agency-date.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -308,7 +309,7 @@ export async function fileRoutes(app: FastifyInstance) {
       await logAccess(ctx, doc, 'download', 'Downloaded in a zip file', body.reason?.trim());
     }
     const zip = buildZip(entries, now());
-    return reply.header('content-type', 'application/zip').header('content-disposition', disposition(`Documents ${now().toISOString().slice(0, 10)}.zip`, false)).send(zip);
+    return reply.header('content-type', 'application/zip').header('content-disposition', disposition(`Documents ${agencyToday(ctx)}.zip`, false)).send(zip);
   });
 
   // ----- Files on a record -----

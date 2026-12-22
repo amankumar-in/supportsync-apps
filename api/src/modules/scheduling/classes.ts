@@ -3,6 +3,7 @@
 // and the facilitator. Each person invited has an invitation status. A class holds a set number of people: registering
 // past it is refused and a review task is made. Before reminders go out, a preview shows exactly who gets what, by which
 // channel, in their language; every message is addressed to one person and names nobody else.
+import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -42,7 +43,7 @@ export async function classView(ctx: Ctx, id: string, occurrence?: string | null
   const ids = roster.map((e) => e.member_id);
   const seeNames = ctx.can('member.view');
   const members = ids.length ? await query<{ id: string; first_name: string | null; last_name: string | null }>(`select id, first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone || 'America/Los_Angeles' }).format(start);
+  const day = dayIn(ctx.agency.timezone, start);
   // "Authorized" means an approved authorization for the session's program covers the day. No program on the class: not judged.
   const programId = (row.program_id as string | null) ?? null;
   const authorized = programId && ids.length && ctx.can('authorization.view') ? await query<{ member_id: string }>(
@@ -126,7 +127,7 @@ export async function registerForClass(ctx: Ctx, id: string, occurrence: string 
     taskId = open?.id ?? (await createRecord(ctx, 'task', {
       subject: `Class is full: review ${refused.length === 1 ? 'a registration' : `${refused.length} registrations`} for "${row.title}"`.slice(0, 250), type: 'to_do', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id,
       description: `"${row.title}" on ${when} holds ${capacity} and is full. ${refused.length === 1 ? 'One more person was' : `${refused.length} more people were`} not registered. Decide whether to open another session, raise the limit (if the contract allows it) or offer a later date.`,
-      due_date: new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone || 'America/Los_Angeles' }).format(new Date(now().getTime() + 86_400_000)), source: 'Calendar', source_key: key,
+      due_date: addDays(agencyToday(ctx), 1), source: 'Calendar', source_key: key,
     }, { system: true })).id;
   }
   return { added, refused, capacity, task_id: taskId, view: await classView(ctx, row.id) };

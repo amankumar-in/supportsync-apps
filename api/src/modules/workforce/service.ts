@@ -1,6 +1,7 @@
 // Workforce work that touches the database: keeping one staff profile per person, the directory and
 // org chart, credential and screening overviews, training assignments and completions, supervision
 // hours, time off, checklists and productivity.
+import { dayOfValue } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -272,7 +273,7 @@ async function trainingData(agencyId: string): Promise<TrainingData> {
   return {
     settings, today: todayIn(settings.timezone), staff, courses, assignments,
     requirements: reqRows.filter((r) => activeCourses.has(String(r.course_id))).map((r) => ({ ...toRequirement(r), raw: r })),
-    completions: completions.map((c) => ({ ...toCompletion(c), raw: c })),
+    completions: completions.map((c) => ({ ...toCompletion(c, settings.timezone), raw: c })),
   };
 }
 
@@ -362,7 +363,7 @@ export async function syncAssignments(ctx: Ctx, onlyUserId?: string): Promise<{ 
         continue;
       }
       const last = mine.filter((c) => c.course_id === courseId && c.expires_on).sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1))[0];
-      const base = [person.start_date, dayOf(req.raw.created_at)].filter(Boolean).sort().pop() ?? data.today;
+      const base = [person.start_date, dayOfValue(data.settings.timezone, req.raw.created_at)].filter(Boolean).sort().pop() ?? data.today;
       const due = last?.expires_on ? last.expires_on : req.due_days != null ? addDays(base, req.due_days) : null;
       const rule = last?.expires_on ? 'When the last completion ran out' : req.raw.due_before_first_contact === true ? 'Before first member contact' : req.due_days != null ? `${count(req.due_days, 'day')} after ${base === person.start_date ? 'the start date' : 'the requirement was added'}` : 'No due date set';
       await createRecord(ctx, 'training_assignment', own({ user_id: person.user_id, course_id: courseId, requirement_id: req.id, label, due_date: due, due_rule: rule, assigned_on: data.today, assigned_by: ctx.user.id }), SYS);

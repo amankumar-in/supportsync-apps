@@ -1,6 +1,7 @@
 // Who may use the platform console, and the console's own append-only record of what they did.
 // Operators are SupportSync's staff. An Operator account is never an account inside an agency, and an Operator
 // has no standing access to any agency's member data (see support-access.ts for the time-limited exception).
+import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { query } from '../../db/client.js';
@@ -48,7 +49,7 @@ export async function requireOperator(request: FastifyRequest, key?: string): Pr
   const [row] = await query<{ role: string; title: string | null; keys: string[] | null; scope_agency_id: string | null; ends_on: string | null }>(
     `select a.role, o.title, o.keys, o.scope_agency_id, o.ends_on from platform_admin a left join pc_operator o on o.user_id = a.user_id where a.user_id = $1`, [user.id]);
   if (!row) throw forbidden('This area is for SupportSync staff.');
-  if (row.ends_on && row.ends_on < now().toISOString().slice(0, 10)) throw forbidden('This Operator account has reached its end date.');
+  if (row.ends_on && row.ends_on < dayIn(DEFAULT_ZONE)) throw forbidden('This Operator account has reached its end date.');
   const keys = new Set(row.role === 'admin' ? Object.keys(OPERATOR_KEYS) : row.keys ?? []);
   const operator: Operator = { user, role: row.role, title: row.title, keys, scopeAgencyId: row.scope_agency_id, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300), can: (k) => keys.has(k) };
   if (key && !keys.has(key)) throw forbidden(`Your Operator account does not have this permission: ${OPERATOR_KEYS[key] ?? key}.`);

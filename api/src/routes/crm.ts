@@ -1,6 +1,7 @@
 // Relationship management beyond plain records: finding and merging duplicates (with undo),
 // turning a lead into a member and referral or into a partner organization, keeping "last contact"
 // current from the timeline, and public lead capture forms.
+import { agencyToday, dayIn, zoneOf } from '../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -219,7 +220,7 @@ export async function crmRoutes(app: FastifyInstance) {
     assertCan(ctx, 'lead.edit');
     const lead = await getRecord(ctx, 'lead', request.params.id);
     if (lead.status === 'converted') throw badRequest('This lead was already converted.');
-    const today = now().toISOString().slice(0, 10);
+    const today = agencyToday(ctx);
     const result: Record<string, string> = {};
     const opt = (value: unknown) => (value === null || value === undefined || value === '' ? undefined : value);
 
@@ -353,7 +354,7 @@ export async function touchLastContact(agencyId: string, objectKey: string, reco
   if (!['call', 'email', 'sms', 'meeting', 'visit', 'letter'].includes(type)) return;
   const def = getObject(objectKey);
   if (!def) return;
-  const day = new Date(occurredAt).toISOString().slice(0, 10);
+  const day = dayIn(await zoneOf(query, agencyId), new Date(occurredAt));
   if (def.fields.some((f) => f.key === 'last_contact_date')) {
     await query(`update ${tableOf(def)} set last_contact_date = greatest(coalesce(last_contact_date, $3::date), $3::date) where id = $1 and agency_id = $2`, [recordId, agencyId, day]);
   }

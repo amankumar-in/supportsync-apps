@@ -379,7 +379,7 @@ export async function appealReport(ctx: Ctx, from: string, to: string) {
   const total = byPayer.reduce((t, r) => ({ sent: t.sent + r.sent, decided: t.decided + r.decided, overturned: t.overturned + r.overturned, upheld: t.upheld + r.upheld, waiting: t.waiting + r.waiting, amount: round2(t.amount + r.amount) }), { sent: 0, decided: 0, overturned: 0, upheld: 0, waiting: 0, amount: 0 });
   const causes = await query<{ cause: string | null; items: number; amount: number; recovered: number }>(
     `select close_cause as cause, count(*)::int as items, coalesce(sum(amount), 0)::float as amount, coalesce(sum(recovered), 0)::float as recovered from o_work_item
-      where agency_id = $1 and deleted_at is null and status in ('resolved', 'written_off') and close_cause is not null and resolved_at::date between $2::date and $3::date group by close_cause order by amount desc`, [ctx.agency.id, from, to]);
+      where agency_id = $1 and deleted_at is null and status in ('resolved', 'written_off') and close_cause is not null and agency_day(agency_id, resolved_at) between $2::date and $3::date group by close_cause order by amount desc`, [ctx.agency.id, from, to]);
   return { from, to, rows: byPayer, total, causes };
 }
 

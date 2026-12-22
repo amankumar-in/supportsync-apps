@@ -21,7 +21,7 @@ export interface FileRow {
 }
 export interface EventRow { id: string; at: string; user_name: string | null; action: string; summary: string | null }
 export interface FileView {
-  file: FileRow; events: EventRow[]; versions: Array<{ id: string; number: string; version: number; status: string; delivered_at: string | null }>; kindName: string; summary: Record<string, number>; warning: string | null;
+  file: FileRow; events: EventRow[]; versions: Array<{ id: string; number: string; version: number; status: string; delivered_at: string | null }>; kindName: string; summary: Record<string, number>; warning: string | null; outOfDate: string | null;
   rules: { requireSecondApprover: boolean; youPrepared: boolean }; connection: boolean; duplicate?: boolean; appliedNow?: number; nothingToDo?: boolean;
 }
 

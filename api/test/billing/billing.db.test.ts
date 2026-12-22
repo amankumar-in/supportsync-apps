@@ -210,6 +210,22 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(await supervisorOfRecord(ctx.agency.id, chwId, '2026-09-20')).toBeNull();
   });
 
+  it('pays the month\'s services once, whether or not the member was also reached by outreach that month', async () => {
+    const plan = await make('payer', { name: 'ZZTEST Monthly Plan', type: 'medi_cal_mcp', status: 'active', payer_id: 'ZZ077', claim_route: 'edi_837p' });
+    const monthly = await make('payer_contract', { name: 'ZZTEST monthly contract', payer_id: plan.id, program_id: program.id, billing_provider_id: provider.id, effective_from: '2026-01-01', unit_rule: 'per_15_any', auth_required: false, claim_form: '837p', terms_confirmed: true, filing_rule: 'months_after_service_month', filing_months: 6 });
+    const price = (m1: string, outreach: boolean, amount: number) => make('rate', { contract_id: monthly.id, service_code: 'G9008', modifier_1: m1, staff_classification: 'clinical', payment_basis: 'case_rate_month', amount, effective_from: '2026-01-01', telehealth: false, outreach, contract_clause: 'Fictional rate for tests' });
+    await price('U1', false, 400); await price('U8', true, 150);
+    const m = await make('member', { first_name: 'Alma', last_name: 'Zztestmonthly', date_of_birth: '1961-03-14', status: 'active', cin: '97700001A' });
+    await make('coverage', { member_id: m.id, payer_id: plan.id, member_number_text: '97700001A', effective_date: '2026-01-01', rank: 1, status: 'active' });
+    const on = async (date: string, over: Record<string, unknown> = {}) => (await signedNote(m.id, { service_date: date, ...over })).line!;
+    expect(await on('2026-10-30', { type: 'outreach' })).toMatchObject({ is_outreach: true, expected: 150, encounter_only: false });
+    // The last day of October: outreach that month does not use up the payment for services, and a second service adds nothing.
+    expect(await on('2026-10-31')).toMatchObject({ is_outreach: false, expected: 400, encounter_only: false });
+    expect(await on('2026-10-29')).toMatchObject({ is_outreach: false, expected: 0, encounter_only: true });
+    // A new month pays again.
+    expect(await on('2026-11-01')).toMatchObject({ is_outreach: false, expected: 400, encounter_only: false });
+  });
+
   it('codes a phone outreach attempt by non-clinical staff as G9012 U8 GQ and holds it while the rate is zero', async () => {
     const m = await member();
     const { line } = await signedNote(m.member.id, { type: 'outreach', contact_method: 'phone', author_id: chwId, signed_by: chwId, place_of_service: '02', duration_minutes: 7, start_time: null, end_time: null });

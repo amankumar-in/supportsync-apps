@@ -2,8 +2,8 @@
 // the order they act on it. The open episode's stage with what the next stage still needs (the same gates the record
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
+import { agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
-import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { getRecord, listRecords } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -19,7 +19,7 @@ const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => { try {
 
 export async function caseOverview(ctx: Ctx, memberId: string) {
   const member = await getRecord(ctx, 'member', memberId);
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now());
+  const today = agencyToday(ctx);
   const episodes = await safe(async () => (await listRecords(ctx, 'episode', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records, [] as RecordRow[]);
   const episode = episodes.find((e) => OPEN_STAGES.includes(String(e.stage ?? 'referral'))) ?? episodes[0] ?? null;
   const stage = episode ? String(episode.stage ?? 'referral') : null;
@@ -50,7 +50,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   const outreach = current((a) => String(a.type) === 'outreach');
 
   const coverage = await safe(async () => (await query<{ active: boolean | null; run_at: string; payer: string | null }>(
-    `select c.active, to_char(c.run_at, 'YYYY-MM-DD') as run_at, (select name from o_payer p where p.id = c.payer_id) as payer from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by c.run_at desc limit 1`, [ctx.agency.id, memberId]))[0] ?? null, null);
+    `select c.active, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as run_at, (select name from o_payer p where p.id = c.payer_id) as payer from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by c.run_at desc limit 1`, [ctx.agency.id, memberId]))[0] ?? null, null);
 
   // Last contacts: outreach attempts and signed notes together, newest first.
   const attempts = await safe(async () => (await listRecords(ctx, 'outreach_attempt', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'attempted_at', dir: 'desc' }], pageSize: 5 })).records, [] as RecordRow[]);

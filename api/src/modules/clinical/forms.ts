@@ -1,5 +1,6 @@
 // Forms: definitions with draft and published versions, the standard library, and responses
 // (start, save, complete, verify, sign, amend, review, member link).
+import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -486,7 +487,11 @@ export async function assessmentsDue(ctx: Ctx, options: { withinDays?: number; m
      order by due_date asc limit 500`,
     params,
   );
-  return { today, items: episodes.map((row): Record<string, unknown> & { overdue: boolean } => ({ ...row, overdue: String(row.due_date) < today })) };
+  const undated = await (await import('../casework/due-dates.js')).undatedCases(ctx, 'assessment_due', Boolean(options.mine));
+  return { today, items: [
+    ...undated.map((row): Record<string, unknown> & { overdue: boolean } => ({ ...row, due_date: null, kind: 'initial', response_id: null, overdue: false })),
+    ...episodes.map((row): Record<string, unknown> & { overdue: boolean } => ({ ...row, overdue: String(row.due_date) < today })),
+  ] };
 }
 
 /** Scores for one form over time, for a chart on the member's record. */
@@ -593,7 +598,7 @@ export async function publicSave(token: string, answers: Answers, submit: boolea
   // Age and record facts are needed for some rules; they are read here and never sent back.
   const members = await query<{ date_of_birth: string | null; sex_at_birth: string | null }>(`select date_of_birth, sex_at_birth from o_member where id = $1 and agency_id = $2`, [row.member_id, row.agency_id]);
   const agencies = await query<{ timezone: string }>(`select timezone from agency where id = $1`, [row.agency_id]);
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: agencies[0]?.timezone ?? 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+  const today = dayIn(agencies[0]?.timezone, at);
   const dob = members[0]?.date_of_birth ? String(members[0].date_of_birth).slice(0, 10) : null;
   let age: number | null = null;
   if (dob) { age = Number(today.slice(0, 4)) - Number(dob.slice(0, 4)); if (today.slice(5) < dob.slice(5)) age--; }

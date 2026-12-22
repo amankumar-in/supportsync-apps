@@ -1,5 +1,6 @@
 // Shared helpers for the billing services: settings, record access on the system's behalf,
 // control numbers and small conversions.
+import { agencyToday } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -125,7 +126,7 @@ export const modifiersOf = (row: Row): string[] => [row.modifier_1, row.modifier
 
 /** Today's date in the agency's time zone. */
 export function today(ctx: Ctx): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone || 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now());
+  return agencyToday(ctx);
 }
 export function clockTime(ctx: Ctx): string {
   return new Intl.DateTimeFormat('en-GB', { timeZone: ctx.agency.timezone || 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', hour12: false }).format(now()).replace(':', '').slice(0, 4);

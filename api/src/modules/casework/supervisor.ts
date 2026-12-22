@@ -3,12 +3,11 @@
 // pending referrals and unassigned cases, missed outreach, assessments and care plans due, authorization windows, open
 // transitions, items awaiting approval and holds (billing holds as counts), plus workload by staff member, clocks at
 // risk by source label and return-file readiness. Limited to the supervisor's team when they have one (TASK-239).
+import { addDays, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 
-const dayIn = (tz: string, at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
-const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 
 export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all') {
   const today = dayIn(ctx.agency.timezone, now());
@@ -23,8 +22,8 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all') {
     one(`select count(*)::int as n from o_referral r where r.agency_id = $1 and r.deleted_at is null and r.direction = 'in' and r.status in ('new','in_review','waiting')`),
     one(`select count(*)::int as n from ${open} and e.care_manager_id is null`),
     // In outreach, assigned more than 7 days ago, and no attempt in the last 7 days.
-    one(`select count(*)::int as n from ${open} and e.stage = 'outreach' and coalesce(e.assigned_on, e.created_at::date) < $2::date
-          and not exists (select 1 from o_outreach_attempt o where o.episode_id = e.id and o.deleted_at is null and o.attempted_at >= ($2::date)::timestamp)`, [A, addDays(today, -7)]),
+    one(`select count(*)::int as n from ${open} and e.stage = 'outreach' and coalesce(e.assigned_on, agency_day(e.agency_id, e.created_at)) < $2::date
+          and not exists (select 1 from o_outreach_attempt o where o.episode_id = e.id and o.deleted_at is null and agency_day(o.agency_id, o.attempted_at) >= $2::date)`, [A, addDays(today, -7)]),
     one(`select count(*)::int as n from ${open} and e.assessment_done is null and e.assessment_due is not null and e.assessment_due <= $2::date`, [A, addDays(today, 7)]),
     one(`select count(*)::int as n from ${open} and e.care_plan_done is null and e.care_plan_due is not null and e.care_plan_due <= $2::date`, [A, addDays(today, 7)]),
     one(`select count(*)::int as n from o_authorization a join ${open.replace('o_episode e where', 'o_episode e on e.id = a.episode_id where')} and a.deleted_at is null and a.status in ('approved','partial') and coalesce(a.type, 'initial') <> 'outreach' and a.end_date between $2::date and $3::date`, [A, today, addDays(today, 30)]),

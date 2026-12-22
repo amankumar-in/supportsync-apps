@@ -1,6 +1,7 @@
 // Members and the work done for them: referrals, program episodes, outreach, authorizations,
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
+import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import { enrollmentGaps } from '../modules/casework/gates.js';
 import { missingElements } from '../modules/intake/elements.js';
@@ -129,8 +130,8 @@ defineObject({
   ],
   defaultSort: { field: 'last_name', dir: 'asc' },
   hooks: {
-    beforeSave: (_ctx, next) => {
-      if (typeof next.date_of_birth === 'string' && next.date_of_birth > now().toISOString().slice(0, 10)) throw badRequest('Date of birth cannot be in the future.');
+    beforeSave: async (ctx, next) => {
+      if (typeof next.date_of_birth === 'string' && next.date_of_birth > (await todayAt(ctx.query, ctx.agencyId))) throw badRequest('Date of birth cannot be in the future.');
       if (typeof next.date_of_death === 'string' && typeof next.date_of_birth === 'string' && next.date_of_death < next.date_of_birth) throw badRequest('Date of death cannot be before the date of birth.');
     },
   },
@@ -265,7 +266,7 @@ defineObject({
         }
         if (!next.acknowledge_by && next.payer_id) {
           const [payer] = await ctx.query<{ days: number | null }>(`select ack_window_days as days from o_payer where id = $1`, [next.payer_id]);
-          if (payer?.days) next.acknowledge_by = new Date(at.getTime() + payer.days * 86_400_000).toISOString().slice(0, 10);
+          if (payer?.days) next.acknowledge_by = addDays(dayIn(await zoneOf(ctx.query, ctx.agencyId), at), payer.days);
         }
       }
       const status = next.status ?? existing?.status;
@@ -337,7 +338,7 @@ defineObject({
       const stage = (next.stage ?? existing?.stage) as string;
       const reason = next.closure_reason === undefined ? existing?.closure_reason : next.closure_reason;
       if (stage === 'closed' && !reason) throw badRequest('Choose the reason services ended before closing the episode.');
-      if (stage === 'closed' && !(next.closed_on ?? existing?.closed_on)) next.closed_on = now().toISOString().slice(0, 10);
+      if (stage === 'closed' && !(next.closed_on ?? existing?.closed_on)) next.closed_on = await todayAt(ctx.query, ctx.agencyId);
       if (existing?.stage === 'closed' && next.stage && next.stage !== 'closed') throw badRequest('A closed episode stays closed. Open a new episode linked to this one.');
       // The stage follows the work. A person cannot push a case backwards, and a case is closed from its closing
       // screen, where the reasons, the talk with the member and the handoff are recorded (docs/ehr-flow.md phase 14).
@@ -352,8 +353,11 @@ defineObject({
       // A case that was enrolled and whose closing is stopped goes back to Enrolled as it was; it earned that already.
       const backFromClosing = existing?.stage === 'closing' && Boolean(existing?.enrolled_on);
       if (stage === 'enrolled' && existing?.stage !== 'enrolled' && !backFromClosing && !(ctx.system && !existing)) {
-        const [agency] = await ctx.query<{ today: string }>(`select to_char((now() at time zone coalesce(timezone, 'America/Los_Angeles'))::date, 'YYYY-MM-DD') as today from agency where id = $1`, [ctx.agencyId]);
-        const on = String(next.enrolled_on ?? existing?.enrolled_on ?? agency?.today ?? now().toISOString().slice(0, 10)).slice(0, 10);
+        const { firstEcmService } = await import('../modules/casework/gates.js');
+        const first = existing ? await firstEcmService(ctx.query, ctx.agencyId, String(existing.id)) : null;
+        if (!(next.benefit_start ?? existing?.benefit_start) && first) next.benefit_start = first.service_date;
+        if (!(next.enrolled_on ?? existing?.enrolled_on)) next.enrolled_on = next.benefit_start ?? existing?.benefit_start ?? null;
+        const on = String(next.enrolled_on ?? existing?.enrolled_on ?? (await todayAt(ctx.query, ctx.agencyId))).slice(0, 10);
         const gaps = await enrollmentGaps(ctx.query, ctx.agencyId, { ...(existing ?? {}), ...next }, on);
         if (gaps.length) throw badRequest(`The episode cannot be Enrolled yet: ${gaps.join('; ')}.`);
       }
@@ -389,7 +393,7 @@ defineObject({
       if (existing) return;
       if (saved.episode_id && saved.method !== 'mass') {
         await ctx.query(`update o_episode set outreach_attempts = coalesce(outreach_attempts, 0) + 1, last_contact_on = case when $2 then $3::date else last_contact_on end, outreach_started_on = coalesce(outreach_started_on, $3::date) where id = $1`, [
-          saved.episode_id, ['reached', 'reached_helper', 'booked'].includes(String(saved.outcome)), String(saved.attempted_at instanceof Date ? saved.attempted_at.toISOString() : saved.attempted_at).slice(0, 10),
+          saved.episode_id, ['reached', 'reached_helper', 'booked'].includes(String(saved.outcome)), dayOfValue(await zoneOf(ctx.query, ctx.agencyId), saved.attempted_at),
         ]);
       }
     },
@@ -425,8 +429,9 @@ defineObject({
   listColumns: ['number', 'member_id', 'payer_id', 'type', 'status', 'plan_reference', 'start_date', 'end_date', 'units_authorized', 'units_used', 'renewal_due'],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
-      // A decision is dated the day it is recorded unless the plan's date is given: the assessment and care plan clocks run from it.
-      if (['approved', 'partial', 'denied'].includes(String(next.status ?? '')) && !(next.decision_on ?? existing?.decision_on)) next.decision_on = now().toISOString().slice(0, 10);
+      // The assessment and care plan deadlines run from the plan's decision date, so it is asked for and never assumed.
+      const decided = (r: Record<string, unknown> | null | undefined) => ['approved', 'partial', 'denied'].includes(String(r?.status ?? ''));
+      if (!ctx.system && decided(next) && !decided(existing) && !(next.decision_on ?? existing?.decision_on)) throw badRequest('Enter the date of the plan’s decision.');
       await fillAuthorization(ctx, next, existing);
       const start = (next.start_date ?? existing?.start_date) as string | undefined;
       const end = (next.end_date ?? existing?.end_date) as string | undefined;

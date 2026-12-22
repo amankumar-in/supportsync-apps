@@ -106,11 +106,12 @@ export async function caseloadSummary(ctx: Ctx, options: { userId?: string; deta
   const managers = new Map<string, Row & { stages: Record<string, number>; cases: Row[] }>();
   for (const row of cases) {
     const key = String(row.care_manager_id ?? 'unassigned');
-    const entry = managers.get(key) ?? { care_manager_id: row.care_manager_id ?? null, care_manager_name: row.care_manager_name ?? 'Not assigned', total: 0, stages: {}, assessments_overdue: 0, care_plans_overdue: 0, no_contact_this_month: 0, contact_overdue: 0, consents_expiring: 0, authorizations_ending: 0, cases: [] };
+    const entry = managers.get(key) ?? { care_manager_id: row.care_manager_id ?? null, care_manager_name: row.care_manager_name ?? 'Not assigned', total: 0, stages: {}, assessments_overdue: 0, care_plans_overdue: 0, no_contact_this_month: 0, contact_overdue: 0, no_due_date: 0, consents_expiring: 0, authorizations_ending: 0, cases: [] };
     entry.total = Number(entry.total) + 1;
     entry.stages[String(row.stage)] = (entry.stages[String(row.stage)] ?? 0) + 1;
     if (row.assessment_due && !row.assessment_done && String(row.assessment_due) < today) entry.assessments_overdue = Number(entry.assessments_overdue) + 1;
     if (row.care_plan_due && !row.care_plan_done && String(row.care_plan_due) < today) entry.care_plans_overdue = Number(entry.care_plans_overdue) + 1;
+    if (row.stage === 'enrolled' && ((!row.assessment_due && !row.assessment_done) || (!row.care_plan_due && !row.care_plan_done))) entry.no_due_date = Number(entry.no_due_date) + 1;
     const noContact = row.stage === 'enrolled' && (!row.last_contact_on || String(row.last_contact_on) < monthStart);
     if (noContact) entry.no_contact_this_month = Number(entry.no_contact_this_month) + 1;
     if (row.next_contact_due && String(row.next_contact_due) < today) entry.contact_overdue = Number(entry.contact_overdue) + 1;

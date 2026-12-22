@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { agencyToday } from '../lib/agency-date.js';
 import { count } from '../lib/words.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -110,7 +111,7 @@ export async function platformRoutes(app: FastifyInstance) {
       }).join(','),
     );
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: object.key, summary: `Exported ${records.length} ${object.plural.toLowerCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });
-    reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${object.key}-${now().toISOString().slice(0, 10)}.csv"`);
+    reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${object.key}-${agencyToday(ctx)}.csv"`);
     return `\uFEFF${header.join(',')}\n${lines.join('\n')}\n`;
   });
 

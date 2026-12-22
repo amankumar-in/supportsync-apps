@@ -3,6 +3,7 @@
 // referral with a received time, a primary owner and a backup owner. People claim, assign, ask for missing
 // information, mark duplicates, accept (which opens the case) or decline. A referral nobody opens within the
 // agency's time goes to the backup and the supervisors, with a message that names no member.
+import { agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -73,7 +74,7 @@ export async function inbox(ctx: Ctx, input: { view?: View; q?: string; programI
   const filters = [{ field: 'direction', op: 'ne' as const, value: 'out' }, ...(input.programId ? [{ field: 'program_id', op: 'eq' as const, value: input.programId }] : [])];
   const { records } = await listRecords(ctx, 'referral', { q: input.q, filters, pageSize: 5000, sort: [{ field: 'received_at', dir: 'desc' }] });
   const dupes = await duplicateMap(ctx, records);
-  const today = new Date(now().toLocaleString('en-US', { timeZone: ctx.agency.timezone || 'America/Los_Angeles' })).toISOString().slice(0, 10);
+  const today = agencyToday(ctx);
   const rows = records.map((r) => {
     const open = OPEN.includes(String(r.status));
     const ageHours = hoursSince(r.received_at);

@@ -2,6 +2,7 @@
 // A business day is a day of the agency's working week that is not on its holiday list. With no
 // holiday list only weekends are skipped (scope rule CM-R83), and callers say so to the user.
 
+import { dayIn } from '../../lib/agency-date.js';
 export interface BusinessCalendar {
   /** Days of the week the agency works, 0 = Sunday … 6 = Saturday. */
   workweek: number[];
@@ -95,9 +96,7 @@ export function calendarDaysBetween(from: string, to: string): number {
 }
 
 /** The calendar date of an instant in a time zone. */
-export function dateInZone(at: Date, timezone: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
-}
+export const dateInZone = (at: Date, timezone: string): string => dayIn(timezone, at);
 
 /** "HH:MM" of an instant in a time zone. */
 export function timeInZone(at: Date, timezone: string): string {

@@ -1,6 +1,7 @@
 // Documents and e-signature: files and folders, what each program requires, letter and form
 // templates, signature requests, and the ledger of everything sent outside the agency.
 // File contents, versions, signers and the signing trail live in the documents module's own tables.
+import { todayAt } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import { badRequest, conflict } from '../lib/errors.js';
 import { takeInternal } from '../modules/documents/internal.js';
@@ -298,7 +299,7 @@ defineObject({
       if ((status === 'rejected' || status === 'failed') && !String((next.outcome_reason === undefined ? existing.outcome_reason : next.outcome_reason) ?? '').trim()) throw badRequest('Say why it was rejected or did not go through.');
       if (next.ack_reference !== undefined && reference && reference !== String(existing.ack_reference ?? '')) {
         next.ack_recorded_by = ctx.userId;
-        if (next.ack_date === undefined && !existing.ack_date) next.ack_date = now().toISOString().slice(0, 10);
+        if (next.ack_date === undefined && !existing.ack_date) next.ack_date = await todayAt(ctx.query, ctx.agencyId);
         if (status === 'sent') next.status = 'acknowledged';
       }
     },

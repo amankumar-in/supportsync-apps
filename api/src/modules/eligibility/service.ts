@@ -1,6 +1,7 @@
 // Eligibility checks from end to end: find the member's coverage, build the 270, send it by the
 // payer's connection, read the 271, store both with who asked and when, update the coverage, and
 // tell the care manager when something changed. Also batches and the monthly re-check.
+import { dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -19,9 +20,7 @@ type Row = Record<string, unknown>;
 const str = (value: unknown) => (value == null ? '' : String(value).trim());
 const dateOnly = (value: unknown): string => (value instanceof Date ? value.toISOString().slice(0, 10) : str(value).slice(0, 10));
 
-export const todayIn = (timezone: string, at: Date = now()): string => {
-  try { return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at); } catch { return at.toISOString().slice(0, 10); }
-};
+export const todayIn = dayIn;
 /** A real calendar date written YYYY-MM-DD (31 February is not one). */
 export const isRealDate = (value: string): boolean => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

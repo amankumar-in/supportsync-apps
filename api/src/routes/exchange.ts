@@ -13,7 +13,7 @@ import type { RecordRow } from '../platform/types.js';
 import { addDays, cadenceText, expectedDates } from '../modules/exchange/calendar.js';
 import { dryRun, readForMapping, runExport, runImport, type Mapping } from '../modules/exchange/generic.js';
 import { applyInbound, isInboundKind, receiveInbound, resolveRow, setScope, summarizeInbound } from '../modules/exchange/inbound.js';
-import { recordEnteredByHand, acknowledgeOutbound, cancelOutbound, decideOutbound, deliverOutbound, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
+import { recordEnteredByHand, acknowledgeOutbound, cancelOutbound, changesSinceBuilt, changesText, decideOutbound, deliverOutbound, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
 import { checkProfile, EXTRA_SOURCES, headerSlots, QUESTIONS_FOR_PLAN, routeLabels, writePlanFile, fileNameFor, packagingOf, type Cadence, type Profile } from '../modules/exchange/packaging.js';
 import { confirmProfile, createProfile, ensureDefaults, NOT_CONFIRMED_WARNING, toProfile, unconfirmProfile, updateProfile } from '../modules/exchange/profiles.js';
 import { allFiles, codeLists, FILE_KINDS, FILE_NAMES, formats, isFileKind, nullSemantics, requirementLabel, SCHEMA_VERSION, schemaSummary, sourceIssues, type FileKind } from '../modules/exchange/schema.js';
@@ -64,6 +64,8 @@ async function fileView(ctx: Ctx, id: string) {
     summary: file.kind === 'CUSTOM' ? file.counts : inbound ? { ...((file.counts ?? {}) as object), ...(await summarizeInbound(id)) } : await outboundSummary(id),
     warning: file.practice === true ? NOT_CONFIRMED_WARNING : null,
     rules: { requireSecondApprover: settings.requireSecondApprover, youPrepared: file.prepared_by === ctx.user.id },
+    // Shown on a file still being prepared or approved, so nobody signs off on rows that no longer match the records.
+    outOfDate: file.kind !== 'CUSTOM' && !inbound && ['draft', 'awaiting_approval'].includes(String(file.status)) ? changesText(await changesSinceBuilt(ctx, file as RecordRow)) : null,
     connection: file.direction === 'outbound' && file.payer_id ? Boolean(await connectionFor(ctx, String(file.payer_id))) : false,
   };
 }

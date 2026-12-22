@@ -11,6 +11,7 @@
 //     Officer-approved requirement is not complete. Safety functions must never be put behind this gate.
 //
 // Both read only workforce tables, never throw for an unknown person (they answer "allowed"), and write nothing.
+import { dayOfValue } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { dayOf, evaluateCredentialGate, evaluateTrainingGate, type CompletionLike, type CredentialLike, type GateResult, type RequirementLike, type TrainingGateResult } from './logic.js';
 import { loadWorkforceSettings, todayIn } from './settings.js';
@@ -45,9 +46,9 @@ export function toRequirement(r: Record<string, unknown>): RequirementLike {
   };
 }
 
-export const toCompletion = (r: Record<string, unknown>): CompletionLike & { id: string; user_id: string } => ({
+export const toCompletion = (r: Record<string, unknown>, zone: string): CompletionLike & { id: string; user_id: string } => ({
   id: String(r.id), user_id: String(r.user_id), course_id: String(r.course_id ?? ''), completed_on: dayOf(r.completed_on) ?? '', status: r.status as string | null, expires_on: dayOf(r.expires_on),
-  passed: r.passed as boolean | null, created_at: r.created_at instanceof Date ? r.created_at.toISOString() : (r.created_at as string | null),
+  passed: r.passed as boolean | null, created_at: dayOfValue(zone, r.created_at),
 });
 
 export async function trainingGate(agencyId: string, userId: string, programId?: string | null): Promise<TrainingGateAnswer> {
@@ -62,7 +63,7 @@ export async function trainingGate(agencyId: string, userId: string, programId?:
     query<Record<string, unknown>>(`select * from o_training_completion where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId]),
   ]);
   const scope = { roleKey: person.role_key, programIds: Array.isArray(person.program_ids) ? (person.program_ids as string[]) : [] };
-  const result = evaluateTrainingGate(requirements, completions.map(toCompletion), scope, todayIn(settings.timezone), settings.pendingCertificateGraceDays, programId);
+  const result = evaluateTrainingGate(requirements, completions.map((c) => toCompletion(c, settings.timezone)), scope, todayIn(settings.timezone), settings.pendingCertificateGraceDays, programId);
   const ids = [...new Set(result.missing.map((m) => m.courseId))];
   const courses = ids.length ? await query<{ id: string; title: string; link: string | null }>(`select id, title, link from o_training_course where agency_id = $1 and id = any($2::uuid[])`, [agencyId, ids]) : [];
   const missingCourses = result.missing.map((m) => { const c = courses.find((x) => x.id === m.courseId); return { courseId: m.courseId, title: c?.title ?? 'Training', link: c?.link ?? null, reason: m.reason === 'pending_verification' ? 'Certificate pending verification' : 'Not completed' }; });

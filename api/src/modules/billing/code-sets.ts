@@ -3,6 +3,7 @@
 // with the date it takes effect; loading a new one never changes an earlier one, so a payment posted last year still
 // reads with the wording in force then. The lists built into the product are the starting edition. A code set that
 // needs a license (CPT) is loaded only after the license is recorded.
+import { DEFAULT_ZONE, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -58,7 +59,7 @@ export async function primeCodeSets(agencyId: string, force = false): Promise<vo
  * product. Returns null when the code is in neither. The agency's editions must have been primed.
  */
 export function codeMeaning(agencyId: string | null, setKey: string, code: string, on?: string | null): { description: string; edition: string; ended: boolean } | null {
-  const day = on ?? now().toISOString().slice(0, 10);
+  const day = on ?? dayIn(DEFAULT_ZONE);
   const edition = agencyId ? (cache.get(agencyId)?.get(setKey) ?? []).find((e) => e.effective_from <= day) : undefined;
   const row = edition?.rows.get(code);
   if (edition && row) return { description: row.description, edition: edition.edition, ended: Boolean(row.end && row.end < day) };
@@ -71,7 +72,7 @@ export function codeMeaning(agencyId: string | null, setKey: string, code: strin
  * (and has not ended) count, so a code a release dropped stops being accepted from that release's date.
  */
 export function codeInForce(agencyId: string, setKey: string, code: string, on?: string | null): boolean {
-  const day = on ?? now().toISOString().slice(0, 10);
+  const day = on ?? dayIn(DEFAULT_ZONE);
   const edition = (cache.get(agencyId)?.get(setKey) ?? []).find((e) => e.effective_from <= day);
   if (!edition) return Boolean(setOf(setKey).builtIn?.[code]);
   const row = edition.rows.get(code);
@@ -83,7 +84,7 @@ export async function listCodeSets(ctx: Ctx) {
   if (!(ctx.can('service_code.view') || ctx.can('payer_contract.view') || ctx.can('claim.view'))) throw forbidden('Your role does not include billing setup.');
   const editions = await query<{ id: string; code_set: string; edition: string; effective_from: string; source: string | null; license_reference: string | null; row_count: number; loaded_by_name: string | null; loaded_at: Date }>(
     `select id, code_set, edition, to_char(effective_from, 'YYYY-MM-DD') as effective_from, source, license_reference, row_count, loaded_by_name, loaded_at from code_set_edition where agency_id = $1 order by effective_from desc, loaded_at desc`, [ctx.agency.id]);
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone || 'America/Los_Angeles' }).format(now());
+  const today = agencyToday(ctx);
   return {
     can_load: ctx.can('service_code.create') || ctx.can('setup.agency'),
     sets: CODE_SETS.map((s) => {
@@ -171,7 +172,7 @@ export async function loadEdition(ctx: Ctx, input: EditionInput, options: { prev
 export async function searchCodes(ctx: Ctx, setKey: string, q: string | undefined, on?: string | null) {
   const set = setOf(setKey);
   await primeCodeSets(ctx.agency.id);
-  const day = on ?? new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone || 'America/Los_Angeles' }).format(now());
+  const day = on ?? agencyToday(ctx);
   const edition = (cache.get(ctx.agency.id)?.get(set.key) ?? []).find((e) => e.effective_from <= day);
   const all: Array<{ code: string; description: string; ended: boolean }> = edition ? [...edition.rows].map(([code, r]) => ({ code, description: r.description, ended: Boolean(r.end && r.end < day) })) : Object.entries(set.builtIn ?? {}).map(([code, description]) => ({ code, description, ended: false }));
   const needle = q?.trim().toLowerCase();

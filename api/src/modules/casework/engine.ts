@@ -15,11 +15,14 @@
 //   approved, the episode is Enrolled (enrolled on the authorization start) and the member becomes Active.
 // - An active eligibility answer updates the coverage dates and county, and the member's county when blank.
 // - A closed episode records its closing date; a member with no other open episode becomes Inactive.
+import { addDays, agencyDay, agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { dueDatePatch } from './due-dates.js';
+import { firstEcmService } from './gates.js';
 
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
 /** CenCal Health ECM FAQ (P-CS-ECMFAQ-0125 E, page 7): at least three attempts, one of them in person; at least four for
@@ -32,8 +35,7 @@ const COUNTY_BY_CODE: Record<string, string> = { '42': 'santa_barbara', '40': 's
 
 const SYS = { system: true } as const;
 const day = (v: unknown): string | null => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : v instanceof Date ? v.toISOString().slice(0, 10) : null);
-const todayIn = (ctx: Ctx) => new Intl.DateTimeFormat('en-CA', { timeZone: ctx.agency.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now());
-const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const todayIn = agencyToday;
 const maxDay = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
 
 async function openEpisodes(ctx: Ctx, memberId: string, programId?: string | null) {
@@ -91,9 +93,7 @@ async function retryEnrollment(ctx: Ctx, memberId: string) {
   for (const { id } of await openEpisodes(ctx, memberId)) {
     const episode = await getRecord(ctx, 'episode', id, SYS);
     if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || episode.engagement_status !== 'accepted') continue;
-    const [first] = await query<{ number: string; service_date: string }>(
-      `select number, to_char(service_date, 'YYYY-MM-DD') as service_date from o_note where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('signed','amended')
-          and coalesce(type, '') <> 'outreach' and coalesce(encounter_status, 'completed') not in ('no_show','cancelled','failed','attempted') order by service_date, created_at limit 1`, [ctx.agency.id, id]);
+    const first = await firstEcmService(query, ctx.agency.id, id);
     if (!first) continue;
     await enrollFromService(ctx, episode, first.service_date, first.number);
     // The waiting task is done once the enrollment went through.
@@ -148,7 +148,7 @@ export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<
 async function adoptIntakeWork(ctx: Ctx, episode: RecordRow, patch: Record<string, unknown>) {
   const auths = await query<{ id: string }>(
     `select id from o_authorization where agency_id = $1 and member_id = $2 and episode_id is null and deleted_at is null and status in ('approved','partial','pending','submitted')
-       and (program_id is null or program_id = $3) and (end_date is null or end_date >= current_date - 30)`, [ctx.agency.id, episode.member_id, episode.program_id ?? null]);
+       and (program_id is null or program_id = $3) and (end_date is null or end_date >= $4::date - 30)`, [ctx.agency.id, episode.member_id, episode.program_id ?? null, todayIn(ctx)]);
   for (const a of auths) await updateRecord(ctx, 'authorization', a.id, { episode_id: episode.id }, { ...SYS, reason: 'Joined the episode opened for this member' });
   const [check] = await query<{ run_at: string }>(
     `select to_char(coalesce(run_at, created_at) at time zone $3, 'YYYY-MM-DD') as run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and active is true
@@ -163,7 +163,10 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
     if (!episode.assigned_on) patch.assigned_on = todayIn(ctx);
     if (stage === 'referral') patch.stage = 'outreach';
   }
-  if (changes.stage?.to === 'enrolled' && !episode.enrolled_on) patch.enrolled_on = todayIn(ctx);
+  if ((created && stage === 'enrolled') || changes.stage?.to === 'enrolled') {
+    if (!episode.enrolled_on) patch.enrolled_on = todayIn(ctx);
+    Object.assign(patch, await dueDatePatch(ctx, episode));
+  }
   if (changes.stage?.to === 'closing' && !episode.closing_started_on) patch.closing_started_on = todayIn(ctx);
   if (changes.stage?.to === 'closed' && !episode.closed_on) patch.closed_on = todayIn(ctx);
   // Referral back-link: the referral knows which episode it opened.
@@ -204,7 +207,7 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   if (stats?.reached) patch.last_contact_on = maxDay(day(episode.last_contact_on), stats.reached);
   if (String(episode.stage ?? 'referral') === 'referral') patch.stage = 'outreach';
   if (!episode.engagement_status || episode.engagement_status === 'pending') patch.engagement_status = 'outreach_initiated';
-  if (attempt.outcome === 'declined') { patch.engagement_status = 'declined'; patch.engagement_status_date = day(attempt.attempted_at) ?? todayIn(ctx); }
+  if (attempt.outcome === 'declined') { patch.engagement_status = 'declined'; patch.engagement_status_date = agencyDay(ctx, attempt.attempted_at) ?? todayIn(ctx); }
   await patchEpisode(ctx, episode, patch, 'Outreach attempt recorded');
 }
 
@@ -221,18 +224,22 @@ export async function onNote(ctx: Ctx, note: RecordRow, changes: Record<string, 
   const withMember = note.member_present !== false && note.contact_method !== 'collateral';
   if (withMember) await patchEpisode(ctx, episode, { last_contact_on: last, next_contact_due: due, ...(String(episode.stage ?? 'referral') === 'referral' ? { stage: 'outreach' } : {}) }, 'Signed note recorded a contact');
   // A completed service that is not outreach, after the member agreed, is the first ECM service.
-  const service = withMember && note.type !== 'outreach' && !['no_show', 'cancelled', 'failed', 'attempted'].includes(String(note.encounter_status ?? 'completed'));
+  const service = withMember && note.type !== 'outreach' && note.billable !== false && !['no_show', 'cancelled', 'failed', 'attempted'].includes(String(note.encounter_status ?? 'completed'));
   if (service) await enrollFromService(ctx, await getRecord(ctx, 'episode', String(episode.id), SYS), served, String(note.number ?? 'the note'));
 }
 
 export async function onAuthorization(ctx: Ctx, auth: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
   if (!['approved', 'partial'].includes(String(auth.status))) return;
-  if (!changes.status && !changes.start_date && !changes.end_date && !changes.episode_id) return;
+  if (!changes.status && !changes.start_date && !changes.end_date && !changes.episode_id && !changes.decision_on) return;
   const episode = await episodeFor(ctx, auth);
   if (!episode) return;
   // The authorization joins the episode. Its dates are the authorized period, not the ECM benefit: the benefit starts
   // with the first ECM service after the member agrees (see onNote), so they are not copied to benefit start or end.
   if (!auth.episode_id) await updateRecord(ctx, 'authorization', String(auth.id), { episode_id: episode.id }, { ...SYS, reason: 'Linked to the member’s open episode' });
+  // The plan's decision starts the assessment and care plan clocks, however the case was enrolled.
+  if (['outreach', 'reauthorization', 'extension'].includes(String(auth.type ?? 'initial'))) return;
+  const patch = await dueDatePatch(ctx, episode, Boolean(changes.decision_on));
+  if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, `Due dates from the plan’s decision on ${String(auth.number ?? 'the authorization')}`);
 }
 
 export async function onEligibility(ctx: Ctx, check: RecordRow) {
@@ -253,7 +260,7 @@ export async function onEligibility(ctx: Ctx, check: RecordRow) {
   if (member && county && !member.county) await updateRecord(ctx, 'member', check.member_id, { county }, { ...SYS, reason: 'County from the eligibility answer' });
   for (const { id } of await openEpisodes(ctx, check.member_id)) {
     const episode = await getRecord(ctx, 'episode', id, SYS);
-    await patchEpisode(ctx, episode, { eligibility_verified_on: day(check.run_at) ?? todayIn(ctx) }, 'Eligibility verified');
+    await patchEpisode(ctx, episode, { eligibility_verified_on: agencyDay(ctx, check.run_at) ?? todayIn(ctx) }, 'Eligibility verified');
   }
   await retryEnrollment(ctx, check.member_id);
 }

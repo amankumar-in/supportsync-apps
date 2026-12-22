@@ -309,15 +309,31 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
 
     // The plan's form is the member's assessment, so a second person reviews it before it is signed.
     await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true })).rejects.toThrow(/Send it for review first/);
-    await expect(forms.requestReview(intake, id, intake.user.id)).rejects.toThrow(/cannot review your own work/);
-    expect((await forms.requestReview(intake, id, supervisor.user.id)).review).toMatchObject({ status: 'pending', requestedBy: 'Ida Intake' });
+    // An assessment nobody has answered is not complete: the form says so page by page, and it cannot be sent.
+    const blank = await forms.view(intake, id);
+    const asked = blank.progress.reduce((n, p) => n + p.questions, 0);
+    expect(asked).toBeGreaterThan(50);
+    expect(blank.progress.every((p) => p.answered === 0 && p.first)).toBe(true);
+    await expect(forms.requestReview(intake, id, supervisor.user.id)).rejects.toThrow(/No question on this assessment is answered yet/);
+    const answers = (from: number, to?: number) => Object.fromEntries([...maps.groups(maps.formDef('cencal_ecm', 'FORM-C-EN')!)].filter(([, set]) => set.length > 1 && set[0]!.fill !== 'never').slice(from, to).map(([name, set]) => [name, set[0]!.on!]));
+    const partly = await forms.save(intake, id, { checks: answers(0, 10) });
+    expect(partly.progress.reduce((n, p) => n + p.answered, 0)).toBe(10);
+    // Partly answered: the reviewer is told how much is blank and why.
+    await expect(forms.requestReview(intake, id, supervisor.user.id)).rejects.toThrow(new RegExp(`${asked - 10} questions are unanswered`));
+    await expect(forms.requestReview(intake, id, intake.user.id, 'The member asked to stop')).rejects.toThrow(/cannot review your own work/);
+    expect((await forms.requestReview(intake, id, supervisor.user.id, 'The member asked to stop')).review).toMatchObject({ status: 'pending', requestedBy: 'Ida Intake', unansweredReason: 'The member asked to stop' });
+    // Only the person who sent it can take it back.
+    await expect(forms.withdrawReview(supervisor, id)).rejects.toThrow(/Only the person who sent it/);
+    expect((await forms.withdrawReview(intake, id)).review).toMatchObject({ status: null });
+    await forms.save(intake, id, { checks: answers(10) });
+    expect((await forms.requestReview(intake, id, supervisor.user.id)).review).toMatchObject({ status: 'pending', requestedBy: 'Ida Intake', unansweredReason: null });
     await expect(forms.save(intake, id, { text: { Text623: 'Changed while waiting' } })).rejects.toThrow(/with its reviewer/);
     await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true })).rejects.toThrow(/waiting for its reviewer/);
     await expect(forms.decideReview(intake, id, 'approved')).rejects.toThrow(/cannot review your own work/);
     await expect(forms.decideReview(supervisor, id, 'returned', ' ')).rejects.toThrow(/Say what needs to change/);
     // Returned: the author gets a task, changes the form and sends it again; the same review item reopens.
     const supervision = await import('../../src/modules/clinical/supervision.js');
-    const [item] = await db.query<{ id: string }>(`select id from o_review_item where agency_id = $1 and object = 'plan_form' and record_id = $2`, [intake.agency.id, id]);
+    const [item] = await db.query<{ id: string }>(`select id from o_review_item where agency_id = $1 and object = 'plan_form' and record_id = $2 and status = 'pending'`, [intake.agency.id, id]);
     await supervision.decideReview(supervisor, item!.id, 'returned', 'Add the member’s strengths.');
     expect((await forms.view(intake, id)).review).toMatchObject({ status: 'returned', comment: 'Add the member’s strengths.', by: 'Sam Supervisor' });
     expect(await db.query(`select 1 from o_task where agency_id = $1 and source_key = $2 and assignee_id = $3`, [intake.agency.id, `review_return:plan_form:${id}`, intake.user.id])).toHaveLength(1);
@@ -461,7 +477,9 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     // The care plan waits for the plan's form, final.
     await expect(careplans.createCarePlan(manager, { episodeId: episode.id })).rejects.toThrow(/the assessment is CenCal Health’s own form/);
     const id = (await forms.start(intake, { formId: 'FORM-C-EN', episodeId: episode.id })).id;
-    await forms.requestReview(intake, id, supervisor.user.id);
+    const [question, choices] = [...maps.groups(maps.formDef('cencal_ecm', 'FORM-C-EN')!)].find(([, set]) => set.length > 1)!;
+    await forms.save(intake, id, { checks: { [question]: choices[0]!.on! } });
+    await forms.requestReview(intake, id, supervisor.user.id, 'Completed by hand on the signed copy');
     await forms.decideReview(supervisor, id, 'approved');
     await expect(careplans.createCarePlan(manager, { episodeId: episode.id })).rejects.toThrow(/own form/);
     const draft = await forms.pdf(intake, id);

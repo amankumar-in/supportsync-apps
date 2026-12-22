@@ -196,7 +196,7 @@ export async function referralGuide(ctx: Ctx, id: string): Promise<ReferralGuide
     else if (!(r.plan_tracked === true && !decided)) {
       // A contact with the member after the referral was sent points to "Outreach Initiated".
       const [contact] = history.some((h) => h.status !== 'pending') ? [] : await query<{ on: string }>(
-        `select to_char(attempted_at, 'YYYY-MM-DD') as on from o_outreach_attempt where agency_id = $1 and member_id = $2 and deleted_at is null and attempted_at::date >= $3::date order by attempted_at limit 1`, [ctx.agency.id, r.member_id, sent]).catch(() => []);
+        `select to_char(agency_day(agency_id, attempted_at), 'YYYY-MM-DD') as on from o_outreach_attempt where agency_id = $1 and member_id = $2 and deleted_at is null and agency_day(agency_id, attempted_at) >= $3::date order by attempted_at limit 1`, [ctx.agency.id, r.member_id, sent]).catch(() => []);
       if (contact && r.plan_tracked === true) suggestion = { status: 'outreach_initiated', why: `A contact with the member on ${contact.on} is in the contact log.` };
     }
     if (!history.some((h) => ['accepted', 'declined'].includes(h.status))) unknown.push('Whether the receiving organization accepted or declined the referral.');

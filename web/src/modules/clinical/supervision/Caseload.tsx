@@ -15,16 +15,17 @@ interface CaseRow {
   care_plan_due: string | null; care_plan_done: string | null; next_contact_due: string | null; last_contact_on: string | null; benefit_end: string | null; no_contact_this_month: boolean; days_since_contact: number | null; consent_expiring: boolean;
 }
 interface Manager {
-  care_manager_id: string | null; care_manager_name: string; total: number; stages: Record<string, number>; assessments_overdue: number; care_plans_overdue: number; no_contact_this_month: number; contact_overdue: number;
+  care_manager_id: string | null; care_manager_name: string; total: number; stages: Record<string, number>; assessments_overdue: number; care_plans_overdue: number; no_contact_this_month: number; contact_overdue: number; no_due_date: number;
   consents_expiring: number; authorizations_ending: number; overdue_tasks: number; unsigned_notes: number; unsigned_notes_overdue: number; notes_waiting_cosign: number; referrals_follow_up_overdue: number; transitions_follow_up_overdue: number; cases: CaseRow[];
 }
 interface CaseloadView { today: string; scope: string; managers: Manager[] }
-type CaseMetric = 'total' | 'assessments_overdue' | 'care_plans_overdue' | 'no_contact_this_month' | 'contact_overdue' | 'consents_expiring' | 'authorizations_ending' | `stage:${string}`;
+type CaseMetric = 'total' | 'assessments_overdue' | 'care_plans_overdue' | 'no_contact_this_month' | 'contact_overdue' | 'no_due_date' | 'consents_expiring' | 'authorizations_ending' | `stage:${string}`;
 type CountKey = Exclude<keyof Manager, 'care_manager_id' | 'care_manager_name' | 'stages' | 'cases'>;
 
 const CASE_METRICS: Array<{ key: Exclude<CaseMetric, `stage:${string}` | 'total'>; label: string; short: string }> = [
   { key: 'assessments_overdue', label: 'Assessments overdue', short: 'Assessments overdue' },
   { key: 'care_plans_overdue', label: 'Care plans overdue', short: 'Care plans overdue' },
+  { key: 'no_due_date', label: 'Enrolled without an assessment or care plan due date', short: 'No due date' },
   { key: 'no_contact_this_month', label: 'No contact this month', short: 'No contact this month' },
   { key: 'contact_overdue', label: 'Contact overdue', short: 'Contact overdue' },
   { key: 'consents_expiring', label: 'Consents ending within 30 days', short: 'Consents ending' },
@@ -35,12 +36,16 @@ const WORK_METRICS: Array<{ key: CountKey; label: string }> = [
   { key: 'notes_waiting_cosign', label: 'Notes pending co-signature' }, { key: 'referrals_follow_up_overdue', label: 'Overdue referral follow-ups' }, { key: 'transitions_follow_up_overdue', label: 'Overdue transition follow-ups' },
 ];
 
+const undated = (c: CaseRow, what: 'assessment' | 'care_plan') => c.stage === 'enrolled' && !c[`${what}_due`] && !c[`${what}_done`];
+const noDate = (c: CaseRow, what: 'assessment' | 'care_plan') => (undated(c, what) ? <Tag color="gold" variant="outlined">No due date</Tag> : <span className="ss-empty">—</span>);
+
 function matches(row: CaseRow, metric: CaseMetric, today: string): boolean {
   if (metric === 'total') return true;
   if (metric.startsWith('stage:')) return row.stage === metric.slice(6);
   switch (metric) {
     case 'assessments_overdue': return Boolean(row.assessment_due && !row.assessment_done && row.assessment_due.slice(0, 10) < today);
     case 'care_plans_overdue': return Boolean(row.care_plan_due && !row.care_plan_done && row.care_plan_due.slice(0, 10) < today);
+    case 'no_due_date': return undated(row, 'assessment') || undated(row, 'care_plan');
     case 'no_contact_this_month': return row.no_contact_this_month;
     case 'contact_overdue': return Boolean(row.next_contact_due && row.next_contact_due.slice(0, 10) < today);
     case 'consents_expiring': return row.consent_expiring;
@@ -82,8 +87,8 @@ export function Caseload() {
     { title: 'Stage', dataIndex: 'stage', render: (v: string) => <PickTag list="episode_stage" value={v} /> },
     { title: 'Last contact', dataIndex: 'last_contact_on', sorter: (a, b) => String(a.last_contact_on ?? '').localeCompare(String(b.last_contact_on ?? '')), render: (v: string | null, c) => (v ? <span>{formatDate(v)} <Typography.Text type="secondary">({c.days_since_contact} day{c.days_since_contact === 1 ? '' : 's'} ago)</Typography.Text></span> : <Tag color="gold" variant="outlined">No contact</Tag>) },
     { title: 'Next contact', dataIndex: 'next_contact_due', render: (v: string | null) => (v ? <span className={v.slice(0, 10) < today ? 'cls-bad' : undefined}>{formatDate(v)}</span> : <span className="ss-empty">—</span>) },
-    { title: 'Assessment', key: 'assessment', render: (_, c) => (c.assessment_done ? `Done ${formatDate(c.assessment_done)}` : c.assessment_due ? <span className={c.assessment_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.assessment_due)}</span> : <span className="ss-empty">—</span>) },
-    { title: 'Care plan', key: 'care_plan', render: (_, c) => (c.care_plan_done ? `Done ${formatDate(c.care_plan_done)}` : c.care_plan_due ? <span className={c.care_plan_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.care_plan_due)}</span> : <span className="ss-empty">—</span>) },
+    { title: 'Assessment', key: 'assessment', render: (_, c) => (c.assessment_done ? `Done ${formatDate(c.assessment_done)}` : c.assessment_due ? <span className={c.assessment_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.assessment_due)}</span> : noDate(c, 'assessment')) },
+    { title: 'Care plan', key: 'care_plan', render: (_, c) => (c.care_plan_done ? `Done ${formatDate(c.care_plan_done)}` : c.care_plan_due ? <span className={c.care_plan_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.care_plan_due)}</span> : noDate(c, 'care_plan')) },
     { title: 'Authorization ends', dataIndex: 'benefit_end', render: (v: string | null) => (v ? formatDate(v) : <span className="ss-empty">—</span>) },
   ];
 

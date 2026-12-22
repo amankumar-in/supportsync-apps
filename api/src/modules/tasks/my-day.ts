@@ -1,13 +1,14 @@
 // My day: one person's appointments, video visits and tasks for a day in one list, in time order. Follows Epic's
 // "My Schedule" beside the In Basket and Salesforce's Today's Events and Today's Tasks: the day is read in one place,
 // and each line opens the record it comes from.
+import { dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleIds } from '../../platform/engine.js';
 import { expandRows, loadRows } from '../scheduling/events.js';
 
 const CANCELLED = ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'];
-const dayOf = (d: Date, tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
+const dayOf = (d: Date, tz: string) => dayIn(tz, d);
 
 export async function myDay(ctx: Ctx, date?: string | null) {
   const tz = ctx.agency.timezone || 'America/Los_Angeles';

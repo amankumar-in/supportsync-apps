@@ -4,12 +4,11 @@
 // this month, consents expiring and authorizations ending, plus this week's appointments for the calendar strip.
 // Every list is limited to what the person may see (TASK-232): their caseload is the episodes they lead or back up
 // (or, for intake, the referrals they own or that nobody owns yet), read through the record engine's access rules.
+import { addDays, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 
-const dayIn = (tz: string, at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
-const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 
 /** Lead times (TASK-230): consents 30 days; authorizations 30 days (with 14 and 7 shown as more urgent); clocks 3 days. */
 const CONSENT_DAYS = 30;
@@ -42,12 +41,12 @@ export async function myWork(ctx: Ctx) {
           and (s.owner_id = $2 or e.id in (${caseload}))
         order by s.due_date limit 50`, [A, me, addDays(today, CLOCK_DAYS)]),
     query<Record<string, unknown>>(
-      `select r.id, r.number, r.person_first_name as first_name, r.person_last_name as last_name, to_char(r.acknowledge_by, 'YYYY-MM-DD') as acknowledge_by, r.origin, to_char(r.received_at, 'YYYY-MM-DD') as received_on, r.member_id, r.owner_id
+      `select r.id, r.number, r.person_first_name as first_name, r.person_last_name as last_name, to_char(r.acknowledge_by, 'YYYY-MM-DD') as acknowledge_by, r.origin, to_char(agency_day(r.agency_id, r.received_at), 'YYYY-MM-DD') as received_on, r.member_id, r.owner_id
          from o_referral r
         where r.agency_id = $1 and r.deleted_at is null and r.direction = 'in' and r.status in ('new','in_review') and (r.owner_id = $2 or ($3::boolean and r.owner_id is null))
         order by r.acknowledge_by nulls last, r.received_at limit 50`, [A, me, intake]),
     query<Record<string, unknown>>(
-      `select p.id, p.title, p.kind, to_char(p.responded_at, 'YYYY-MM-DD') as responded_on, p.responded_name, p.member_id, m.first_name, m.last_name
+      `select p.id, p.title, p.kind, to_char(agency_day(p.agency_id, p.responded_at), 'YYYY-MM-DD') as responded_on, p.responded_name, p.member_id, m.first_name, m.last_name
          from portal_todo p join o_member m on m.id = p.member_id
         where p.agency_id = $1 and p.responded_at is not null and p.verified_at is null and p.status not in ('cancelled','returned')
           and p.member_id in (select member_id from (${caseload}) c join o_episode e2 on e2.id = c.id)

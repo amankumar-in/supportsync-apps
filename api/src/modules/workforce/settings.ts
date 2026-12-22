@@ -1,6 +1,7 @@
 // The agency's own workforce settings (kept in agency.settings.workforce). Every lead time and rule here is
 // the agency's choice. Values proposed from research carry "confirmed: false" until a named person confirms
 // them with the source they relied on; nothing here is presented as a legal requirement.
+import { dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
@@ -62,6 +63,4 @@ export async function saveWorkforceSettings(agencyId: string, patch: Partial<Wor
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{workforce}', coalesce(settings->'workforce', '{}'::jsonb) || $2::jsonb), updated_at = $3 where id = $1`, [agencyId, JSON.stringify(patch), now()]);
 }
 
-export function todayIn(timezone: string, at: Date = now()): string {
-  try { return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at); } catch { return at.toISOString().slice(0, 10); }
-}
+export const todayIn = dayIn;

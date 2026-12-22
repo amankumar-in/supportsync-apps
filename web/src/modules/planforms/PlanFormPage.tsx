@@ -5,7 +5,7 @@
 // Precedent: fill-on-the-document form completion (Adobe Acrobat Fill & Sign, DocuSign prefilled forms).
 import { ArrowLeftOutlined, CheckCircleFilled, ExclamationCircleFilled, FileDoneOutlined, PrinterOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
+import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Progress, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -16,7 +16,7 @@ import { errorText, fetchBytes, saveBytes, uploadFile } from '../documents/api';
 import { PdfPages, type PageInfo } from '../documents/PdfPages';
 import '../../styles/documents.css';
 import '../../styles/planforms.css';
-import { acknowledgeForm, bringInCarePlan, cancelForm, clearFormHold, correctForm, decideFormReview, finalizeForm, requestFormReview, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
+import { acknowledgeForm, bringInCarePlan, cancelForm, clearFormHold, correctForm, decideFormReview, finalizeForm, requestFormReview, withdrawFormReview, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
 
 type Dialog = null | 'finalize' | 'send' | 'confirm' | 'correct' | 'cancel' | 'review' | 'return' | { hold: string };
 const clean = (label: string) => label.replace(/\*/g, '').replace(/:\s*$/, '').trim();
@@ -151,7 +151,11 @@ export function PlanFormPage() {
   const blockedByMissing = !v.form.hasSignature && v.todo.length > 0;
   // The plan's assessment form is reviewed by a second person before it is signed.
   const awaitingReview = Boolean(v.review) && v.review!.status !== 'approved' && v.review!.status !== 'pending';
-  const show = (t: Todo) => { setFocus(t.control); document.querySelector(`[data-control="${CSS.escape(t.control)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  const goTo = (control: string) => { setFocus(control); document.querySelector(`[data-control="${CSS.escape(control)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  const show = (t: Todo) => goTo(t.control);
+  const questions = v.progress.reduce((n, p) => n + p.questions, 0);
+  const answered = v.progress.reduce((n, p) => n + p.answered, 0);
+  const unanswered = questions - answered;
   const run = async (done: string, work: () => Promise<unknown>) => {
     setBusy(true); setProblem(null);
     try { const result = await work(); setDialog(null); form.resetFields(); setSigned(null); void message.success(done); return result; }
@@ -200,8 +204,9 @@ export function PlanFormPage() {
           {v.status === 'draft' && v.can.edit && v.form.kind === 'care_plan' && !/DII/.test(v.form.id) && <Button loading={busy} onClick={() => void bring()}>Import care plan goals</Button>}
           {v.status === 'draft' && v.can.review && <Button onClick={() => void open('return')}>Return</Button>}
           {v.status === 'draft' && v.can.review && <Button type="primary" icon={<CheckCircleFilled />} loading={busy} onClick={() => void run('Approved.', () => decideFormReview(id, 'approved').then(set))}>Approve</Button>}
+          {v.can.withdraw && <Button loading={busy} onClick={() => void run('Withdrawn from review.', () => withdrawFormReview(id).then(set))}>Withdraw from review</Button>}
           {v.status === 'draft' && v.can.edit && <Button danger onClick={() => void open('cancel')}>Cancel draft</Button>}
-          {v.status === 'draft' && v.can.edit && awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records conflict. Correct them first.' : '')}><Button type="primary" icon={<SendOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0} onClick={() => void open('review')}>{v.review?.status === 'returned' ? 'Resubmit for review' : 'Submit for review'}</Button></Tooltip>}
+          {v.status === 'draft' && v.can.edit && awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records conflict. Correct them first.' : questions > 0 && answered === 0 ? 'No question is answered yet.' : '')}><Button type="primary" icon={<SendOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0 || (questions > 0 && answered === 0)} onClick={() => void open('review')}>{v.review?.status === 'returned' ? 'Resubmit for review' : 'Submit for review'}</Button></Tooltip>}
           {v.status === 'draft' && v.can.edit && !awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records conflict. Correct them first.' : blockedByMissing ? `Complete the ${v.todo.length === 1 ? 'missing item' : `${v.todo.length} missing items`} first.` : '')}><Button type="primary" icon={<FileDoneOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0 || blockedByMissing} onClick={() => void open('finalize')}>Finalize</Button></Tooltip>}
           {v.status === 'finalized' && v.can.act && !onFile && <Button type="primary" icon={<SendOutlined />} onClick={() => void open('send')}>Record submission</Button>}
           {v.status === 'sent' && v.can.act && <Button type="primary" icon={<CheckCircleFilled />} onClick={() => void open('confirm')}>Record plan acknowledgment</Button>}
@@ -246,9 +251,24 @@ export function PlanFormPage() {
             {v.final && <Typography.Paragraph type="secondary" className="pf-hash">Final copy SHA-256: <Typography.Text code copyable>{v.final.sha256}</Typography.Text></Typography.Paragraph>}
           </section>
 
+          {questions > 0 && (
+            <section className="pf-card">
+              <Typography.Title level={5}>Questions answered</Typography.Title>
+              <Progress percent={Math.floor((answered / questions) * 100)} format={() => `${answered} of ${questions}`} status={unanswered ? 'normal' : 'success'} size="small" />
+              {v.review?.unansweredReason && unanswered > 0 && <Typography.Paragraph className="pf-reason"><strong>Left blank:</strong> {v.review.unansweredReason}</Typography.Paragraph>}
+              {unanswered > 0 && (
+                <ul className="pf-unanswered">
+                  {v.progress.filter((p) => p.answered < p.questions).map((p) => (
+                    <li key={p.page}><button type="button" className="pf-todo-go" onClick={() => p.first && goTo(p.first)}><strong>Page {p.page}</strong></button><Typography.Text type="secondary">{p.questions - p.answered} unanswered</Typography.Text></li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
           {v.status === 'draft' && (
             <section className="pf-card">
-              <Typography.Title level={5}>{v.todo.length ? `Missing (${v.todo.length})` : 'Nothing missing'}</Typography.Title>
+              <Typography.Title level={5}>{v.todo.length ? `Missing (${v.todo.length})` : 'Required items'}</Typography.Title>
               {!v.identity.ok && <Alert type="warning" showIcon title="Identity not verified" description={<>{v.identity.why} {v.identity.fix && <Link to={v.identity.fix.path}>{v.identity.fix.label}</Link>}</>} />}
               {v.todo.length === 0 ? <Typography.Text type="secondary"><CheckCircleFilled className="pf-ok" /> No missing items</Typography.Text> : (
                 <ul className="pf-todo">
@@ -380,10 +400,11 @@ export function PlanFormPage() {
       </Modal>
 
       <Modal open={dialog === 'review'} title="Submit for review" okText="Submit for review" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { reviewerId?: string | null }) => run('Submitted for review.', () => requestFormReview(id, values.reviewerId).then(set)))}>
+        onOk={() => void form.validateFields().then((values: { reviewerId?: string | null; unansweredReason?: string }) => run('Submitted for review.', () => requestFormReview(id, values.reviewerId, values.unansweredReason).then(set)))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
-                {v.todo.length > 0 && <Typography.Paragraph type="warning">{v.todo.length === 1 ? '1 item is' : `${v.todo.length} items are`} missing. The reviewer will see them.</Typography.Paragraph>}
+        {v.todo.length > 0 && <Typography.Paragraph type="warning">{v.todo.length === 1 ? '1 item is' : `${v.todo.length} items are`} missing. The reviewer will see them.</Typography.Paragraph>}
         <Form form={form} layout="vertical" requiredMark={false}>
+          {unanswered > 0 && <Form.Item name="unansweredReason" label={`Reason ${unanswered === 1 ? '1 question is' : `${unanswered} questions are`} unanswered`} rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={1000} showCount /></Form.Item>}
           <Form.Item name="reviewerId" label="Reviewer" extra="Defaults to your supervisor."><UserInput /></Form.Item>
         </Form>
       </Modal>

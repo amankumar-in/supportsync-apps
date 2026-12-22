@@ -46,6 +46,10 @@ input.pf-input { white-space: nowrap; }
 .pf-todo-go span { font-size: 12px; color: var(--ant-color-text-secondary); }
 .pf-attested li { display: grid; gap: 2px; font-size: 13px; }
 .pf-versions li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+.pf-unanswered { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.pf-unanswered li { display: flex; justify-content: space-between; gap: 8px; }
+.pf-reason.pf-reason { margin: 8px 0 0; font-size: 13px; }
 .pf-history { margin-top: 4px; }
 .pf-history .ant-timeline-item { padding-bottom: 12px; }
 .pf-wide { width: 100%; }

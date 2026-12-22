@@ -1,6 +1,7 @@
 // The care side of a video visit: what staff type during the call, the visit note prefilled from the visit and linked
 // both ways, the visit in the member's history, a follow-up task when the visit did not happen, and the list of all
 // sessions. Follows Epic's telehealth visit (documentation beside the video) and Doxy.me's visit history.
+import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -30,7 +31,7 @@ export async function saveStaffNotes(ctx: Ctx, id: string, text: string): Promis
 }
 
 const clock = (d: Date, tz: string) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
-const day = (d: Date, tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
+const day = (d: Date, tz: string) => dayIn(tz, d);
 
 /** When the member and a staff member were in the visit together, from the seats. */
 export function timeTogether(seats: SeatRow[], endedAt: Date | null, at: Date): { start: Date | null; end: Date | null; minutes: number } {
@@ -101,7 +102,7 @@ export async function followUpAfterOutcome(ctx: Ctx, visit: VisitRow, outcome: O
   const [have] = await query(`select 1 from o_task where agency_id = $1 and deleted_at is null and source_key = $2 limit 1`, [ctx.agency.id, key]);
   if (have) return;
   const { createRecord } = await import('../../platform/engine.js');
-  const due = new Date(now().getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
+  const due = addDays(agencyToday(ctx), 2);
   await createRecord(ctx, 'task', { subject: `Reschedule video visit: ${OUTCOMES[outcome].toLowerCase()}`, member_id: visit.member_id, episode_id: visit.episode_id ?? null, assignee_id: visit.host_id ?? ctx.user.id, due_date: due, priority: 'normal', status: 'open', source_key: key, description: `Video visit outcome: ${OUTCOMES[outcome]}. Contact the member and book a new time.` }, { system: true });
 }
 

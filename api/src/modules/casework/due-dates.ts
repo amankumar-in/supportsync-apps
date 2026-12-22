@@ -1,0 +1,75 @@
+// When the assessment and the care plan are due. The plan starts both clocks from its decision on the first services
+// authorization (CenCal Forms Outline: Form C within 30 days of the initial service authorization decision, Form D
+// within 60 days), so the dates belong to the authorization, not to the step a workflow happens to be on: whichever way
+// a case is enrolled, the dates follow as soon as an approved decision has a date. The number of days is read from the
+// plan's published workflow, where an agency can change it, and never assumed for a plan that has none.
+import { query } from '../../db/client.js';
+import type { Ctx } from '../../lib/context.js';
+import type { RecordRow } from '../../platform/types.js';
+
+export const CLOCK_KEYS = ['assessment_due', 'care_plan_due'] as const;
+type ClockKey = (typeof CLOCK_KEYS)[number];
+
+interface Decision { id: string; number: string; decision_on: string | null }
+/** The first services authorization the plan approved for this case. Outreach and renewals do not start these clocks. */
+async function firstDecision(agencyId: string, episode: RecordRow): Promise<Decision | null> {
+  const [row] = await query<Decision>(
+    `select id, number, to_char(decision_on, 'YYYY-MM-DD') as decision_on from o_authorization
+      where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('approved', 'partial', 'expired') and coalesce(type, 'initial') not in ('outreach', 'reauthorization', 'extension')
+        and (episode_id = $3 or (episode_id is null and (program_id is null or program_id = $4)))
+      order by (decision_on is null), decision_on, created_at limit 1`, [agencyId, episode.member_id, episode.id, episode.program_id ?? null]);
+  return row ?? null;
+}
+
+/** The two clocks from the workflow running on the case, or else from the published workflow for its program and plan. */
+async function clocksFor(agencyId: string, episode: RecordRow) {
+  const { loadVersion, matchingDefinitions } = await import('../workflow/runtime.js');
+  const versions = (await query<{ id: string }>(`select version_id as id from wf_instance where agency_id = $1 and subject_object = 'episode' and subject_id = $2 and status = 'active' order by started_at`, [agencyId, episode.id])).map((r) => r.id);
+  for (const d of await matchingDefinitions(agencyId, 'episode', episode)) {
+    const [v] = await query<{ id: string }>(`select id from wf_definition_version where definition_id = $1 and version = $2`, [d.id, d.published_version]);
+    if (v) versions.push(v.id);
+  }
+  for (const id of versions) {
+    const clocks = (await loadVersion(id)).body.clocks.filter((c) => (CLOCK_KEYS as readonly string[]).includes(c.key) && c.confirmed && c.amount !== null);
+    if (clocks.length) return clocks;
+  }
+  return [];
+}
+
+export interface DueDates { dates: Partial<Record<ClockKey, string>>; why: string | null; authorization: Decision | null }
+/** The dates, or why there are none yet. */
+export async function dueDatesFor(ctx: Ctx, episode: RecordRow): Promise<DueDates> {
+  const [authorization, clocks] = await Promise.all([firstDecision(ctx.agency.id, episode), clocksFor(ctx.agency.id, episode)]);
+  if (!clocks.length) return { dates: {}, why: 'The plan’s workflow has no deadline for this', authorization };
+  if (!authorization) return { dates: {}, why: 'No approved services authorization', authorization };
+  if (!authorization.decision_on) return { dates: {}, why: `${authorization.number} has no decision date`, authorization };
+  const [{ computeDeadline }, { agencySetup }] = await Promise.all([import('../workflow/deadlines.js'), import('../workflow/store.js')]);
+  const setup = await agencySetup(ctx.agency.id);
+  const dates: DueDates['dates'] = {};
+  for (const c of clocks) {
+    const due = computeDeadline({ amount: c.amount, unit: c.unit, direction: c.direction, roll: c.roll ?? 'none' }, authorization.decision_on, setup.calendar, ctx.agency.timezone);
+    if (due) dates[c.key as ClockKey] = due.date;
+  }
+  return { dates, why: null, authorization };
+}
+
+/** What to write on the case: a date that is missing, or both again when the decision date itself was corrected. Work already done keeps its date. */
+export async function dueDatePatch(ctx: Ctx, episode: RecordRow, decisionChanged = false): Promise<Record<string, unknown>> {
+  if (String(episode.stage) === 'closed') return {};
+  const wanted = ([['assessment_due', 'assessment_done'], ['care_plan_due', 'care_plan_done']] as const).filter(([due, done]) => !episode[done] && (decisionChanged || !episode[due]));
+  if (!wanted.length) return {};
+  const { dates } = await dueDatesFor(ctx, episode);
+  return Object.fromEntries(wanted.filter(([due]) => dates[due]).map(([due]) => [due, dates[due]]));
+}
+
+/** Enrolled cases whose assessment or care plan is not done and has no due date, each with the reason. Without this list they drop out of every due list. */
+export async function undatedCases(ctx: Ctx, which: ClockKey, mine: boolean) {
+  const done = which === 'assessment_due' ? 'assessment_done' : 'care_plan_done';
+  const rows = await query<RecordRow & { episode_id: string; episode_number: string; first_name: string | null; last_name: string | null }>(
+    `select e.*, e.id as episode_id, e.number as episode_number, m.first_name, m.last_name from o_episode e join o_member m on m.id = e.member_id
+      where e.agency_id = $1 and e.deleted_at is null and e.stage = 'enrolled' and e.${which} is null and e.${done} is null ${mine ? 'and e.care_manager_id = $2' : ''} order by e.enrolled_on nulls first limit 200`, mine ? [ctx.agency.id, ctx.user.id] : [ctx.agency.id]);
+  return Promise.all(rows.map(async (e) => {
+    const { why, authorization } = await dueDatesFor(ctx, e);
+    return { episode_id: e.episode_id, episode_number: e.episode_number, member_id: String(e.member_id), first_name: e.first_name, last_name: e.last_name, care_manager_id: (e.care_manager_id as string | null) ?? null, why: why ?? 'Not calculated yet', authorization_id: authorization?.id ?? null };
+  }));
+}

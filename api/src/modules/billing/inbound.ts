@@ -1,6 +1,7 @@
 // Files that come back from a payer or clearinghouse: the 999 (file readable or not), the 277CA
 // (each claim accepted for processing or rejected) and the 835 (payment). Every file is kept as
 // received; the same file is never applied twice.
+import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict } from '../../lib/errors.js';
@@ -142,7 +143,7 @@ export async function importEdi(ctx: Ctx, content: string, options: { fileName?:
   try { kind = detectKind(text); } catch (error) { throw badRequest((error as Error).message); }
   const hash = sha256(text);
   const dup = await rows(ctx, 'edi_file', 't.file_sha256 = $2', [hash], 'limit 1');
-  if (dup[0]) throw conflict(`This exact file was already imported as ${dup[0].number} on ${new Date(dup[0].received_at).toISOString().slice(0, 10)}. It was not applied again.`);
+  if (dup[0]) throw conflict(`This exact file was already imported as ${dup[0].number} on ${dayIn(ctx.agency.timezone, new Date(dup[0].received_at))}. It was not applied again.`);
   let summary: Row;
   let exceptions = 0;
   if (kind === '999') {

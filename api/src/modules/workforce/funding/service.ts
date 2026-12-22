@@ -1,5 +1,6 @@
 // What the funding screens do beyond plain records: grant status moves, deliverable tasks, linking services,
 // the possible-duplicate-funding check, budget figures and settings.
+import { dayIn } from '../../../lib/agency-date.js';
 import { query } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
@@ -17,7 +18,7 @@ export function assertFunding(ctx: Ctx, permission?: string): void {
   if (ctx.role.key === 'trainee') throw forbidden('Trainees can’t access funding.');
   if (permission && !ctx.can(permission)) throw forbidden();
 }
-export const todayIn = (timezone: string, at: Date = now()): string => new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+export const todayIn = dayIn;
 const today = (ctx: Ctx) => todayIn(ctx.agency.timezone);
 const sysUpdate = (ctx: Ctx, object: string, id: string, patch: Record<string, unknown>, reason?: string) => updateRecord(ctx, object, id, sys(patch), { system: true, reason });
 const sysCreate = (ctx: Ctx, object: string, input: Record<string, unknown>) => createRecord(ctx, object, sys(input), { system: true });

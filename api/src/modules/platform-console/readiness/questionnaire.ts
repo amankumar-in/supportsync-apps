@@ -1,5 +1,6 @@
 // The onboarding questionnaire of one agency: the questions (editable data), the answers with their full history,
 // the secure link an agency contact uses before anyone is invited, and what the answers switch on.
+import { DEFAULT_ZONE, dayIn } from '../../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
@@ -261,7 +262,7 @@ export async function recordLegalApproval(agencyId: string, templateKey: string,
   const template = LEGAL_TEMPLATES.find((t) => t.key === templateKey);
   if (!template) throw notFound('Template');
   if (!input.version.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(input.approvedOn)) throw badRequest('Record the version the lawyer approved and the date of approval.');
-  if (input.approvedOn > now().toISOString().slice(0, 10)) throw badRequest('The approval date cannot be in the future.');
+  if (input.approvedOn > dayIn(DEFAULT_ZONE)) throw badRequest('The approval date cannot be in the future.');
   await loadAgency(agencyId);
   await query(`insert into pc_legal_approval (agency_id, template_key, template_version, approved_on, lawyer_name, reference, recorded_by, recorded_by_name, recorded_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [agencyId, templateKey, input.version.trim(), input.approvedOn, input.lawyerName?.trim() || null, input.reference?.trim() || null, actor?.user.id ?? null, actor?.user.name ?? null, now()]);
   const summary = `The agency lawyer's approval of "${template.title}" (version ${input.version.trim()}, ${input.approvedOn}) was recorded.`;
