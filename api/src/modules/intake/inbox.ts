@@ -14,7 +14,8 @@ import type { RecordRow } from '../../platform/types.js';
 import { audit } from '../../platform/audit.js';
 import { notify } from '../messaging/notify.js';
 import { findDuplicates } from '../../routes/crm.js';
-import { missingElements } from './elements.js';
+import { assertAssignable } from '../workforce/checks.js';
+import { isMinor, missingElements } from './elements.js';
 export { missingElements };
 
 export type View = 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all';
@@ -171,19 +172,46 @@ export async function requestInformation(ctx: Ctx, id: string, input: { what: st
   return saved;
 }
 
+/** The member's most recent eligibility answer. */
+async function latestCheck(ctx: Ctx, memberId: string) {
+  const [c] = await query<{ id: string; active: boolean | null; checked_on: string; payer: string | null }>(
+    `select c.id, c.active, to_char(coalesce(c.run_at, c.created_at) at time zone $3, 'YYYY-MM-DD') as checked_on, p.name as payer from o_eligibility_check c left join o_payer p on p.id = c.payer_id
+      where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and c.active is not null order by coalesce(c.run_at, c.created_at) desc limit 1`, [ctx.agency.id, memberId, ctx.agency.timezone]);
+  return c ?? null;
+}
+
 /** Accepts the referral; the case engine opens the episode (and its workflow) for the member and program. */
-export async function accept(ctx: Ctx, id: string) {
+export interface AcceptInput {
+  /** Another program that duplicates ECM: no, yes (named), or to be screened on the case. */
+  otherProgram: 'no' | 'yes' | 'later'; otherProgramName?: string | null;
+  careManagerId?: string | null; backupCareManagerId?: string | null; eligibilityReason?: string | null;
+}
+export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   const r = await referralFor(ctx, id);
   if (!OPEN.includes(String(r.status))) throw badRequest('This referral is already decided.');
   const missing = missingElements(r);
   if (missing.length) throw badRequest(`Before accepting, record: ${missing.map((m) => m.label.toLowerCase()).join(', ')}. Or ask for the information.`);
+  if (input.otherProgram === 'yes' && !input.otherProgramName?.trim()) throw badRequest('Name the other program.');
+  if (input.careManagerId && input.careManagerId === input.backupCareManagerId) throw badRequest('The backup care manager must be a different person from the lead.');
+  const eligibility = r.member_id ? await latestCheck(ctx, String(r.member_id)) : null;
+  if (eligibility && eligibility.active === false && !input.eligibilityReason?.trim()) throw badRequest('The last eligibility check did not find active coverage. Check again, or say why the referral is accepted.');
+  if (input.careManagerId) await assertAssignable(ctx.agency.id, input.careManagerId, (r.program_id as string | null) ?? null);
   if (!r.member_id) {
     // Accepting finds or creates the member (flow b_ident): a person decides only when someone on file may be the same.
     await linkMember(ctx, id, { create: true });
   }
   if (!r.owner_id) await updateRecord(ctx, 'referral', id, { owner_id: ctx.user.id }, { reason: 'Owner set when accepted' });
-  await updateRecord(ctx, 'referral', id, { status: 'converted', acknowledged_at: r.acknowledged_at ?? now().toISOString() }, { reason: 'Accepted from the referral inbox' });
-  return getRecord(ctx, 'referral', id);
+  await updateRecord(ctx, 'referral', id, { status: 'converted', acknowledged_at: r.acknowledged_at ?? now().toISOString() }, { reason: ['Accepted from the referral inbox', input.eligibilityReason?.trim()].filter(Boolean).join(': ').slice(0, 250) });
+  const done = await getRecord(ctx, 'referral', id);
+  if (typeof done.episode_id === 'string') {
+    // The answers given on acceptance go on the case, so its steps do not ask again.
+    const patch: Record<string, unknown> = {
+      ...(input.otherProgram === 'later' ? {} : { exclusion_screened_on: agencyToday(ctx), duplicative_program: input.otherProgram === 'yes', duplicative_program_name: input.otherProgram === 'yes' ? input.otherProgramName!.trim() : null }),
+      ...(input.careManagerId ? { care_manager_id: input.careManagerId } : {}), ...(input.backupCareManagerId ? { backup_care_manager_id: input.backupCareManagerId } : {}),
+    };
+    if (Object.keys(patch).length) await updateRecord(ctx, 'episode', done.episode_id, patch, { system: true, reason: `Answered when referral ${String(done.number)} was accepted` });
+  }
+  return done;
 }
 
 export async function decline(ctx: Ctx, id: string, input: { reason: string }) {
@@ -285,6 +313,8 @@ export async function detail(ctx: Ctx, id: string) {
     referral: r, missing: missingElements(r), duplicates: dupes, matches: await memberMatches(ctx, r), member: member ? { id: member.id, number: member.number, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status } : null,
     source: source[0] ? { fileId: source[0].file_id, fileNumber: source[0].number, receivedAt: source[0].created_at, row: source[0].row_index + 1, raw: source[0].raw ?? {} } : null,
     planValues: Object.fromEntries(planValues.map((p) => [p.field, p.value])), conflicts, settings: intakeSettings(ctx),
+    eligibility: member && ctx.can('eligibility_check.view') ? await latestCheck(ctx, String(member.id)) : null, minor: isMinor(r.person_dob),
+    careTeam: member ? { care_manager_id: member.care_manager_id ?? null, backup_care_manager_id: member.backup_care_manager_id ?? null } : null,
   };
 }
 

@@ -126,7 +126,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
           {step === 0 && (
             <>
               {member ? <Form.Item label="Member"><Typography.Text strong>{member.name}</Typography.Text></Form.Item> : (
-                <Form.Item label="Member" required htmlFor="clc-ref-member"><LookupInput id="clc-ref-member" object="member" value={draft.member_id ?? undefined} onChange={(v) => set({ member_id: v, episode_id: null })} /></Form.Item>
+                <Form.Item label="Member" required htmlFor="clc-ref-member"><LookupInput id="clc-ref-member" object="member" value={draft.member_id ?? undefined} onPick={(name) => setMemberName(name ?? '')} onChange={(v) => set({ member_id: v, episode_id: null })} /></Form.Item>
               )}
               {(episodes.data?.length ?? 0) > 1 && (
                 <Form.Item label="Episode" htmlFor="clc-ref-episode"><Select id="clc-ref-episode" className="ss-full" value={episodeId ?? undefined} onChange={(v) => set({ episode_id: v })} options={(episodes.data ?? []).map((e) => ({ value: e.id, label: String(e._name ?? e.number ?? 'Episode') }))} /></Form.Item>

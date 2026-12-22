@@ -364,7 +364,9 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     const gate = await credentialGate(ctx.agency.id, String(line.rendering_user_id), 'sign', date);
     workforce = { credential: { blocks: gate.blocks, warnings: gate.warnings }, enrollment: payer ? await enrollmentActive(ctx.agency.id, String(line.rendering_user_id), String(payer.id), date) : null };
   }
+  const onCase = line.episode_id ? await find(ctx, 'episode', line.episode_id) : null;
   const facts: LineFacts = {
+    notEnrolled: program?.type === 'ecm' && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),
     cs, medicare, medicareFirst, workforce, monthly: await monthlyFacts(ctx, line),
     placeOfService: (line.place_of_service as string) ?? null,
     line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) ?? null, modifiers: coding, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
@@ -565,7 +567,7 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   // One encounter, one charge: an outreach attempt that reached the member the same day, by the same person, is this
   // contact, so its outreach charge stops (unless it is already on a claim).
   if (note.type !== 'outreach') {
-    const same = await sameEncounterAttempts(ctx, String(note.member_id), date.slice(0, 10), staffId);
+    const same = await sameEncounterAttempts(ctx, String(note.member_id), date.slice(0, 10), staffId, { start_time: note.start_time, end_time: note.end_time });
     for (const l of same) {
       await update(ctx, 'service_line', l.id, { status: 'non_billable', non_billable_reason: `${SAME_CONTACT} ${String(note.number)} (one encounter, one charge).` }, 'One encounter, one charge');
       await syncHoldTasks(ctx, await get(ctx, 'service_line', l.id), []);
@@ -587,11 +589,44 @@ const REACHED = ['reached', 'reached_helper', 'booked'];
 /** Outreach charges for attempts that reached the member on this day by this person, not yet on a claim. */
 /** How a charge says its outreach attempt and a signed note were one and the same contact. The plan's return file counts that contact once, the same way. */
 export const SAME_CONTACT = 'The same contact is billed on note';
-async function sameEncounterAttempts(ctx: Ctx, memberId: string, date: string, staffId: string | null): Promise<Array<{ id: string }>> {
-  return query<{ id: string }>(
-    `select l.id from o_service_line l join o_outreach_attempt a on a.id = l.outreach_attempt_id
+const minutesOf = (time: unknown): number | null => { const m = /^(\d{1,2}):(\d{2})/.exec(String(time ?? '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+/**
+ * Whether an attempt and a note written the same day by the same person are one contact: the attempt falls within the
+ * note's own times, with a quarter of an hour either side. A note with no start time cannot show they were apart, so the
+ * attempt is not billed a second time.
+ */
+export function sameContact(attemptTime: string | null, attemptMinutes: number | null, noteStart: unknown, noteEnd: unknown): boolean {
+  const at = minutesOf(attemptTime); const from = minutesOf(noteStart);
+  if (at === null || from === null) return true;
+  const to = Math.max(minutesOf(noteEnd) ?? from, from);
+  return at <= to + 15 && at + Math.max(attemptMinutes ?? 0, 0) >= from - 15;
+}
+const clockIn = (zone: string, at: Date) => at.toLocaleTimeString('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false });
+
+async function sameEncounterAttempts(ctx: Ctx, memberId: string, date: string, staffId: string | null, note: { start_time?: unknown; end_time?: unknown }): Promise<Array<{ id: string }>> {
+  const found = await query<{ id: string; attempted_at: Date; duration_minutes: number | null }>(
+    `select l.id, a.attempted_at, a.duration_minutes::int as duration_minutes from o_service_line l join o_outreach_attempt a on a.id = l.outreach_attempt_id
       where l.agency_id = $1 and l.deleted_at is null and l.member_id = $2 and l.service_date = $3::date and l.claim_id is null and l.status in ('ready','held','encounter_only')
         and a.outcome = any($4::text[]) and ($5::text is null or a.staff_id = $5)`, [ctx.agency.id, memberId, date, REACHED, staffId]);
+  return found.filter((l) => sameContact(clockIn(ctx.agency.timezone, new Date(l.attempted_at)), l.duration_minutes, note.start_time, note.end_time));
+}
+
+/** Outreach charges stopped as "the same contact" when only the day matched: any that the times show was its own contact is billable work again. */
+export async function restoreSeparateContacts(agencyId?: string): Promise<number> {
+  const stopped = await query<{ id: string; agency_id: string; attempted_at: Date; duration_minutes: number | null; start_time: string | null; end_time: string | null; timezone: string }>(
+    `select l.id, l.agency_id, a.attempted_at, a.duration_minutes::int as duration_minutes, n.start_time::text as start_time, n.end_time::text as end_time, g.timezone
+       from o_service_line l join o_outreach_attempt a on a.id = l.outreach_attempt_id join agency g on g.id = l.agency_id
+       join o_note n on n.agency_id = l.agency_id and l.non_billable_reason like $1 || ' ' || n.number || ' %'
+      where l.deleted_at is null and l.status = 'non_billable' and l.claim_id is null and l.voided_at is null ${agencyId ? 'and l.agency_id = $2' : ''}`, agencyId ? [SAME_CONTACT, agencyId] : [SAME_CONTACT]);
+  const apart = stopped.filter((l) => !sameContact(clockIn(l.timezone, new Date(l.attempted_at)), l.duration_minutes, l.start_time, l.end_time));
+  if (!apart.length) return 0;
+  const { systemCtx } = await import('../workflow/store.js');
+  for (const l of apart) {
+    const ctx = await systemCtx(l.agency_id);
+    await update(ctx, 'service_line', l.id, { status: 'held', non_billable_reason: null, hold_detail: 'Being checked.' }, 'The attempt and the note were separate contacts that day');
+    await recheckLine(ctx, l.id);
+  }
+  return apart.length;
 }
 
 export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<CaptureResult> {
@@ -606,8 +641,9 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
   if (REACHED.includes(String(attempt.outcome))) {
     const at0 = attempt.attempted_at instanceof Date ? attempt.attempted_at : new Date(String(attempt.attempted_at));
     const day0 = dayIn(ctx.agency.timezone, at0);
-    const [note] = await query<{ number: string }>(`select number from o_note where agency_id = $1 and deleted_at is null and member_id = $2 and service_date = $3::date and coalesce(type, '') <> 'outreach' and status in ('signed','amended') and ($4::text is null or author_id = $4 or signed_by = $4) limit 1`,
+    const notes = await query<{ number: string; start_time: string | null; end_time: string | null }>(`select number, start_time::text as start_time, end_time::text as end_time from o_note where agency_id = $1 and deleted_at is null and member_id = $2 and service_date = $3::date and coalesce(type, '') <> 'outreach' and status in ('signed','amended') and ($4::text is null or author_id = $4 or signed_by = $4) order by created_at`,
       [ctx.agency.id, attempt.member_id, day0, attempt.staff_id ?? null]);
+    const note = notes.find((x) => sameContact(clockIn(ctx.agency.timezone, at0), attempt.duration_minutes === null || attempt.duration_minutes === undefined ? null : Number(attempt.duration_minutes), x.start_time, x.end_time));
     if (note) return { created: false, reason: `This contact is billed on note ${note.number} (one encounter, one charge).` };
   }
   const settings = billingSettings(ctx);
@@ -779,6 +815,7 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
           await update(ctx, 'service_line', l.id, { is_outreach: false, service_code: null, modifier_1: null, modifier_2: null, modifier_3: null, modifier_4: null, rate_id: null }, 'The member had agreed by the date of service, so this is a service, not outreach');
           await recheckLine(ctx, l.id);
         }
+        if (changes.stage) await recheckWhere(ctx, `t.episode_id = $2 and not coalesce(t.is_outreach, false)`, [record.id]);
       }
       break;
     case 'coverage': case 'eligibility_check':

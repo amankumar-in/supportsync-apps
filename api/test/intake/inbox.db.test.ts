@@ -91,22 +91,33 @@ describe.skipIf(!url)('referral inbox', () => {
     expect(task!.subject).toMatch(/Medi-Cal ID/);
 
     // Not accepted while elements are missing or no member is linked.
-    await expect(intake.accept(intakeUser, r.id)).rejects.toThrow(/Before accepting/);
+    await expect(intake.accept(intakeUser, r.id, { otherProgram: 'later' })).rejects.toThrow(/Before accepting/);
     // The stage bar or any other route is held to the same checks.
     await expect(engine.updateRecord(intakeUser, 'referral', r.id, { status: 'converted' })).rejects.toThrow(/cannot be accepted yet/);
     await engine.updateRecord(intakeUser, 'referral', r.id, { person_cin: '91234567Z', person_language: 'spanish', referral_date: '2027-02-27', populations: ['homeless_adult'], member_aware: 'yes', referrer_phone: '8055550199' });
     // Accepting creates the member when nobody on file may be the same person.
-    const accepted = await intake.accept(intakeUser, r.id);
+    const accepted = await intake.accept(intakeUser, r.id, { otherProgram: 'yes', otherProgramName: 'Example Waiver', careManagerId: other.user.id, backupCareManagerId: supervisorId });
     expect(accepted.status).toBe('converted');
     expect(accepted.episode_id).toBeTruthy();
     const episode = await engine.getRecord(intakeUser, 'episode', String(accepted.episode_id));
     expect(episode).toMatchObject({ member_id: accepted.member_id, program_id: program.id, referral_id: r.id });
+    // The answers given on acceptance are on the case, and the care team is on the member record too.
+    expect(episode).toMatchObject({ duplicative_program: true, duplicative_program_name: 'Example Waiver', care_manager_id: other.user.id, backup_care_manager_id: supervisorId });
+    expect(episode.exclusion_screened_on).toBeTruthy();
+    expect(await engine.getRecord(intakeUser, 'member', String(accepted.member_id), { system: true })).toMatchObject({ care_manager_id: other.user.id, backup_care_manager_id: supervisorId });
     // What the referral held reached the member and opened the coverage the eligibility check needs.
     const made = await engine.getRecord(intakeUser, 'member', String(accepted.member_id));
     expect(made).toMatchObject({ cin: '91234567Z', spoken_language: 'spanish' });
     expect(String(made.phone)).toMatch(/8055550170/);
     expect(await db.query(`select member_number_text from o_coverage where member_id = $1 and payer_id = $2`, [accepted.member_id, payer.id])).toEqual([{ member_number_text: '91234567Z' }]);
     expect((await intake.inbox(intakeUser, { view: 'decided' })).rows.map((x) => x.id)).toContain(r.id);
+  });
+
+  it('asks who consents before a child’s referral becomes a case', async () => {
+    const child = await hospitalReferral({ person_first_name: 'Ana', person_last_name: 'Zztestnino', person_dob: '2016-05-05', person_cin: '95555555C', person_language: 'spanish', referral_date: '2027-02-27', populations: ['homeless_adult'], member_aware: 'yes', referrer_phone: '8055550177', person_phone: '8055550178' });
+    await expect(intake.accept(intakeUser, child.id, { otherProgram: 'no' })).rejects.toThrow(/guardian consent/);
+    await engine.updateRecord(intakeUser, 'referral', child.id, { guardian_consent: 'yes' });
+    expect((await intake.accept(intakeUser, child.id, { otherProgram: 'no' })).status).toBe('converted');
   });
 
   it('catches a second referral for the same person and records it as a duplicate', async () => {

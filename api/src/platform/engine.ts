@@ -123,7 +123,7 @@ export async function agencyPicklists(agencyId: string) {
   return allPicklists().map((list) => ({ key: list.key, label: list.label, locked: Boolean(list.locked), options: setup.picklists.get(list.key) ?? list.options }));
 }
 
-async function picklistOptions(agencyId: string, key: string): Promise<PicklistOption[]> {
+export async function picklistOptions(agencyId: string, key: string): Promise<PicklistOption[]> {
   return (await loadAgencySetup(agencyId)).picklists.get(key) ?? getPicklist(key)?.options ?? [];
 }
 
@@ -722,7 +722,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
     const next: Record<string, unknown> = { ...input };
     if (!existing) {
       for (const field of object.fields) {
-        if (next[field.key] === undefined && field.default !== undefined) next[field.key] = field.default === '$me' ? ctx.user.id : field.default === '$today' ? todayIn(ctx.agency.timezone) : field.default === '$now' ? now().toISOString() : field.default;
+        if (next[field.key] === undefined && field.default !== undefined && !(field.defaultForPeople && options.system)) next[field.key] = field.default === '$me' ? ctx.user.id : field.default === '$today' ? todayIn(ctx.agency.timezone) : field.default === '$now' ? now().toISOString() : field.default;
       }
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };

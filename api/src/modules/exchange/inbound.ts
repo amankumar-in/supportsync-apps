@@ -559,7 +559,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
     member_id: member.id, person_first_name: v(M('Member First Name')), person_last_name: v(M('Member Last Name')), person_dob: statewideToIso(v(M('Member Date of Birth (MM/DD/YYYY)'))),
     person_cin: SYSTEM_CIN.test(cin) ? cin : null, person_phone: member.phone ?? null, person_address: address.slice(0, 250) || null, populations,
     // Carried from the member record the same row just filled, so nobody retypes it.
-    person_language: member.spoken_language ?? null, member_aware: 'yes',
+    person_language: member.spoken_language ?? null,
     plan_reference: authNumber || null, acknowledge_by: acknowledgeBy, owner_id: typeof member.care_manager_id === 'string' ? member.care_manager_id : null,
     // The plan's file names the member by Medi-Cal ID, and the row was matched (or created) on it.
     ...(SYSTEM_CIN.test(cin) ? { identity_confirmed_at: now().toISOString(), identity_confirmed_how: `Matched on the Medi-Cal ID in ${fileNo}` } : {}),

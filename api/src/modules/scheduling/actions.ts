@@ -252,6 +252,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   let calendar: CalendarRow;
   if (data.calendar_id) calendar = (await calendarOf(ctx, String(data.calendar_id))).calendar;
   else calendar = await ensurePersonalCalendar(ctx, typeof data.staff_id === 'string' && data.staff_id ? data.staff_id : ctx.user.id);
+  calendar = (await staffCalendar(ctx, kind, data.staff_id, calendar)) ?? calendar;
   const level = calendarLevel(ctx, calendar);
   if (level === 'none') throw notFound('Calendar');
   if (!canWriteOn(ctx, calendar, level, kind)) throw forbidden(calendar.type === 'external' ? 'Entries cannot be added to a subscribed outside calendar.' : 'This calendar is shared with you to look at, not to change.');
@@ -359,8 +360,19 @@ async function affectedAppointments(ctx: Ctx, timeOff: EventRow): Promise<Array<
 
 // ---------- Update, move, resize ----------
 
+/** An appointment is on the calendar of the person who gives it. Another person's own calendar is never right for it; a shared or room calendar is left alone. */
+async function staffCalendar(ctx: Ctx, kind: string, staffId: unknown, on: CalendarRow | undefined): Promise<CalendarRow | null> {
+  if (kind !== 'appointment' || typeof staffId !== 'string' || !staffId || on?.type !== 'personal' || on.staff_id === staffId) return null;
+  return ensurePersonalCalendar(ctx, staffId);
+}
+
 async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknown>, options: WriteOptions, undo: UndoLog, conflictOptions: { seriesId?: string | null } = {}): Promise<{ row: EventRow; warnings: ConflictWarning[] }> {
   const data = { ...patch };
+  if (data.staff_id !== undefined || data.calendar_id !== undefined) {
+    const [on] = await loadCalendars(ctx.agency.id, [String(data.calendar_id ?? row.calendar_id)]);
+    const own = await staffCalendar(ctx, String(data.kind ?? row.kind), data.staff_id === undefined ? row.staff_id : data.staff_id, on);
+    if (own) data.calendar_id = own.id;
+  }
   if (data.calendar_id !== undefined && data.calendar_id !== row.calendar_id) {
     const { calendar, level } = await calendarOf(ctx, String(data.calendar_id));
     if (!canWriteOn(ctx, calendar, level, String(data.kind ?? row.kind))) throw forbidden('You cannot move entries to that calendar.');

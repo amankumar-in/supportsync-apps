@@ -45,7 +45,7 @@ function presetFilters(show: Show, warnDays: number): Filter[] {
   }
 }
 
-interface BuildResult { claims: Array<RecordRow & { number: string; status: string; scrub_passed: boolean | null; total_charge: number | null }>; skipped: Array<{ line: string; reason: string }> }
+interface BuildResult { claims: Array<RecordRow & { number: string; status: string; scrub_passed: boolean | null; scrub_results?: { warnings: unknown[] } | null; total_charge: number | null }>; skipped: Array<{ line: string; reason: string }> }
 
 /** Everything a held charge still needs, not only the first thing: two lines in the row, the rest one hover away. */
 function HoldNeeds({ messages, fallback }: { messages: string[]; fallback: string }) {
@@ -329,7 +329,7 @@ export function ChargesPage() {
               {built.claims.map((claim) => (
                 <li key={String(claim.id)} className="bl-row-spread">
                   <Link to={paths.claim(String(claim.id))} onClick={() => setBuilt(null)}>{claim.number}</Link>
-                  <span className="bl-row"><Money value={claim.total_charge} />{claim.scrub_passed ? <Typography.Text type="success">Passed scrub</Typography.Text> : <Typography.Text type="warning">Review needed</Typography.Text>}</span>
+                  <span className="bl-row"><Money value={claim.total_charge} />{claim.scrub_passed && claim.scrub_results?.warnings.length ? <Typography.Text type="warning">{count(claim.scrub_results.warnings.length, 'warning')}</Typography.Text> : claim.scrub_passed ? <Typography.Text type="success">Passed scrub</Typography.Text> : <Typography.Text type="warning">Review needed</Typography.Text>}</span>
                 </li>
               ))}
             </ul>

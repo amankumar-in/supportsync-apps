@@ -3,7 +3,7 @@
 // shown on every task row; some can require a member), Templates, Subjects, and team Queues.
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Form, Input, Modal, Result, Select, Skeleton, Switch, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Result, Select, Skeleton, Switch, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -13,7 +13,8 @@ import { DataTable } from '../../platform/DataTable';
 import '../../styles/tasks.css';
 
 interface Status { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
-interface Setup { statuses: Status[]; memberRequired: string[]; canEdit: boolean }
+type Priority = 'urgent' | 'high' | 'normal' | 'low';
+interface Setup { statuses: Status[]; memberRequired: string[]; dueDays: Record<Priority, number>; canEdit: boolean }
 const COLORS = [{ value: 'default', label: 'Gray' }, { value: 'blue', label: 'Blue' }, { value: 'cyan', label: 'Cyan' }, { value: 'green', label: 'Green' }, { value: 'gold', label: 'Gold' }, { value: 'orange', label: 'Orange' }, { value: 'red', label: 'Red' }, { value: 'magenta', label: 'Magenta' }, { value: 'purple', label: 'Purple' }];
 const CATEGORIES = [{ value: 'open', label: 'To do' }, { value: 'in_progress', label: 'In progress' }, { value: 'waiting', label: 'Waiting' }, { value: 'done', label: 'Done' }, { value: 'cancelled', label: 'Cancelled' }];
 const keyOf = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 's_$1').slice(0, 40);
@@ -35,6 +36,7 @@ export function TodoSetupPage() {
         { key: 'categories', label: 'Categories', children: <CategoriesTab /> },
         { key: 'templates', label: 'Templates', children: <ObjectListPage object="task_template" embedded /> },
         { key: 'subjects', label: 'Subjects', children: <SubjectsTab /> },
+        { key: 'due', label: 'Due dates', children: <DueDatesTab /> },
         { key: 'queues', label: 'Team queues', children: <QueuesTab /> },
       ]} />
     </div>
@@ -102,6 +104,34 @@ function CategoriesTab() {
             options={COLORS.map((c) => ({ value: c.value, label: <Tag color={c.value === 'default' ? undefined : c.value}>{c.label}</Tag> }))} /> },
           { title: 'Member required', key: 'm', render: (_, o) => <Checkbox checked={data.memberRequired.includes(o.value)} disabled={!data.canEdit} onChange={(e) => void toggle(o.value, e.target.checked)} aria-label={`${o.label} must be linked to a member`} /> },
         ]} />
+    </Card>
+  );
+}
+
+/** The agency's own targets for tasks the system creates when the work has no confirmed deadline. */
+function DueDatesTab() {
+  const { message } = App.useApp();
+  const { picklist } = useMeta();
+  const { data, isPending, refetch } = useSetup();
+  const [saving, setSaving] = useState(false);
+  if (isPending || !data) return <Skeleton active />;
+  const save = async (dueDays: Record<Priority, number>) => {
+    setSaving(true);
+    try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired: data.memberRequired, dueDays } }); await refetch(); void message.success('Due dates saved'); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(false); }
+  };
+  return (
+    <Card title="Default due dates for automatic tasks">
+      <Form layout="vertical" initialValues={data.dueDays} onFinish={(v: Record<Priority, number>) => void save(v)} disabled={!data.canEdit}>
+        <div className="todo-due">
+          {(['urgent', 'high', 'normal', 'low'] as const).map((key) => (
+            <Form.Item key={key} name={key} label={`${picklist('priority')?.options.find((o) => o.value === key)?.label ?? key} priority`} rules={[{ required: true, message: 'Enter a number.' }]}>
+              <InputNumber min={0} max={60} precision={0} suffix="business days" />
+            </Form.Item>
+          ))}
+        </div>
+        {data.canEdit && <Button type="primary" htmlType="submit" loading={saving}>Save</Button>}
+      </Form>
     </Card>
   );
 }

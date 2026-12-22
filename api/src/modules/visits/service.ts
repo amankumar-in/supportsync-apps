@@ -225,6 +225,7 @@ export async function staffSeat(ctx: Ctx, id: string, userAgent?: string | null)
   if (host && visit.status === 'not_started') {
     await query(`update video_visit set status = 'open', started_at = $2, host_id = coalesce(host_id, $3) where id = $1 and status = 'not_started'`, [visit.id, now(), ctx.user.id]);
     await writeLog(visit, { kind: 'visit_opened', seat });
+    await moveAppointment(ctx, visit, 'in_session');
   }
   return ticketOut(visit, seat);
 }
@@ -454,6 +455,60 @@ export async function logFallback(ctx: Ctx, id: string, input: { what: 'called_c
   return visitView(ctx, id);
 }
 
+/** The appointment on the calendar follows the visit, so the day sheet, the calendar and the member's chart agree. */
+async function moveAppointment(ctx: Ctx, visit: VisitRow, to: 'in_session' | 'completed' | 'no_show' | 'cancelled', why?: string): Promise<{ followUpTask: boolean }> {
+  try {
+    const { cancelEvent, changeStatus } = await import('../scheduling/actions.js');
+    // The person holds this visit, which is the right that counts here; the calendar's own edit rules are for changing times and people.
+    const as = { ...ctx, can: () => true } as Ctx;
+    const row = await loadEventRow(ctx.agency.id, visit.event_id, true);
+    if (!row || (to !== 'cancelled' ? row.status === to : row.status.startsWith('cancelled'))) return { followUpTask: false };
+    const from = { in_session: ['scheduled', 'confirmed', 'checked_in'], completed: ['scheduled', 'confirmed', 'checked_in', 'in_session'], no_show: ['scheduled', 'confirmed'], cancelled: ['scheduled', 'confirmed', 'checked_in', 'in_session'] }[to];
+    if (to === 'in_session' && !from.includes(row.status)) return { followUpTask: false };
+    let id = visit.event_id; let occurrence: string | null = visit.occurrence || null;
+    // One date of a repeating appointment becomes its own entry when its status changes; the visit goes with it.
+    const settle = async (result: { event: Record<string, unknown> | null }) => {
+      const made = result.event?.id ? String(result.event.id) : id;
+      if (made !== id) { await query(`update video_visit set event_id = $2, occurrence = '' where id = $1`, [visit.id, made]); id = made; occurrence = null; }
+      return result as Record<string, unknown>;
+    };
+    if (!from.includes(row.status)) await settle(await changeStatus(as, id, 'reopen', { occurrence }));
+    if (to === 'cancelled') { await settle(await cancelEvent(as, id, { reason: 'other', note: why ?? null, cancelled_by: 'agency', occurrence, scope: 'this', notify: false })); return { followUpTask: false }; }
+    const done = await settle(await changeStatus(as, id, { in_session: 'start', completed: 'complete', no_show: 'no_show' }[to], { occurrence }));
+    return { followUpTask: Boolean(done.follow_up_task_id) };
+  } catch (error) { console.error('Video visit: the appointment could not be updated', visit.id, error); return { followUpTask: false }; }
+}
+
+/**
+ * Closes visits left open after their time: everyone has gone and the scheduled end is a quarter of an hour past.
+ * It only closes the room. What happened is still the staff member's to record, and they are asked to.
+ */
+export async function closeFinishedVisits(at: Date = now(), occupied: (visitId: string) => boolean = () => false): Promise<number> {
+  const open = await query<VisitRow>(`select * from video_visit where status = 'open'`);
+  let closed = 0;
+  for (const visit of open) {
+    try {
+      if (occupied(visit.id)) continue;
+      const agency = await agencyOf(visit.agency_id);
+      if (!agency) continue;
+      const slot = await slotOfVisit(agency, visit);
+      if (at.getTime() < slot.end.getTime() + 15 * 60_000) continue;
+      const [last] = await query<{ at: Date | null }>(`select max(coalesce(left_at, last_seen_at)) as at from visit_seat where visit_id = $1`, [visit.id]);
+      if (last?.at && at.getTime() - new Date(last.at).getTime() < 15 * 60_000) continue;
+      const ended = await query(`update video_visit set status = 'ended', ended_at = $2 where id = $1 and status = 'open' returning id`, [visit.id, last?.at ?? slot.end]);
+      if (!ended.length) continue;
+      await query(`update visit_seat set state = 'left', left_at = coalesce(left_at, last_seen_at, $2) where visit_id = $1 and state in ('waiting', 'admitted')`, [visit.id, last?.at ?? slot.end]);
+      await writeLog(visit, { kind: 'closed_automatically', label: 'System' });
+      closed += 1;
+      if (visit.host_id && !visit.outcome) {
+        const { notifyUsers } = await import('../scheduling/notify.js');
+        await notifyUsers(visit.agency_id, [visit.host_id], { kind: 'visit', title: 'Video visit ended: set the outcome', body: slot.row.title, link: `/visits/${visit.id}` });
+      }
+    } catch (error) { console.error('Video visit could not be closed', visit.id, error); }
+  }
+  return closed;
+}
+
 /** One outcome, chosen by a person. It never creates a charge; a no-show or a failed visit can never be billed from here. */
 export async function setOutcome(ctx: Ctx, id: string, input: { outcome: Outcome; note?: string | null }) {
   const { visit } = await hostVisit(ctx, id);
@@ -464,7 +519,9 @@ export async function setOutcome(ctx: Ctx, id: string, input: { outcome: Outcome
   await query(`update video_visit set outcome = $2, outcome_by = $3, outcome_at = $4, outcome_note = $5, status = 'ended', ended_at = coalesce(ended_at, $4), ended_by = coalesce(ended_by, $3) where id = $1`, [visit.id, input.outcome, ctx.user.id, now(), note]);
   await writeLog(visit, { kind: visit.outcome ? 'outcome_changed' : 'outcome_set', label: ctx.user.name, userId: ctx.user.id, detail: { outcome: input.outcome, ...(visit.outcome ? { was: visit.outcome } : {}), note } });
   await auditAction(ctx, visit, 'outcome', `Outcome: ${OUTCOMES[input.outcome]}`);
-  await (await import('./care.js')).followUpAfterOutcome(ctx, visit, input.outcome);
+  const appointment = await moveAppointment(ctx, visit, { completed: 'completed', interrupted: 'completed', no_show: 'no_show', cancelled: 'cancelled', technical_failure: 'cancelled', abandoned: 'cancelled' }[input.outcome] as 'completed' | 'no_show' | 'cancelled', `Video visit: ${OUTCOMES[input.outcome].toLowerCase()}`);
+  // A missed appointment already makes the calendar's own follow-up task; one task is enough.
+  if (!appointment.followUpTask) await (await import('./care.js')).followUpAfterOutcome(ctx, visit, input.outcome);
   return visitView(ctx, id);
 }
 

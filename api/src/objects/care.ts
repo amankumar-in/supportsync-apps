@@ -6,9 +6,11 @@ import { now } from '../lib/clock.js';
 import { confirmPopulations, enrollmentGaps } from '../modules/casework/gates.js';
 import { missingElements } from '../modules/intake/elements.js';
 import { badRequest } from '../lib/errors.js';
+import { count } from '../lib/words.js';
 import { guardSetup } from './setup-guard.js';
 import { defineObject } from '../platform/registry.js';
 import { lateEntry, resolveClinicalSettings, signDueAt, toDay } from '../modules/clinical/rules.js';
+import { taskDefaults } from '../modules/tasks/defaults.js';
 import { parseRule } from '../modules/tasks/recurrence.js';
 import { fillAuthorization, fillCoverage, fillEpisode, fillNote } from '../modules/casework/defaults.js';
 import type { HookContext, RecordRow } from '../platform/types.js';
@@ -129,7 +131,19 @@ defineObject({
     { object: 'task', field: 'member_id' }, { object: 'member_contact', field: 'member_id', label: 'Family and helpers' }, { object: 'document', field: 'member_id', label: 'Documents' },
   ],
   defaultSort: { field: 'last_name', dir: 'asc' },
+  noClone: true,
   hooks: {
+    // The record of care and of money outlives a mistake on this screen. A member with either is made inactive instead.
+    beforeDelete: async (ctx, existing) => {
+      const [kept] = await ctx.query<Record<string, number>>(
+        `select (select count(*)::int from o_note where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('signed','amended','pending_cosign')) as "signed note",
+                (select count(*)::int from o_claim where agency_id = $1 and member_id = $2 and deleted_at is null and status not in ('draft','voided')) as claim,
+                (select count(*)::int from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null) as authorization,
+                (select count(*)::int from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null) as consent,
+                (select count(*)::int from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, 'referral') <> 'closed') as "open case"`, [ctx.agencyId, existing.id]);
+      const has = Object.entries(kept ?? {}).filter(([, n]) => n > 0).map(([what, n]) => count(n, what));
+      if (has.length) throw badRequest(`This member has ${has.length > 1 ? `${has.slice(0, -1).join(', ')} and ${has.at(-1)}` : has[0]} on record and cannot be deleted. Change the member’s status instead, or merge a duplicate.`);
+    },
     beforeSave: async (ctx, next) => {
       if (typeof next.date_of_birth === 'string' && next.date_of_birth > (await todayAt(ctx.query, ctx.agencyId))) throw badRequest('Date of birth cannot be in the future.');
       if (typeof next.date_of_death === 'string' && typeof next.date_of_birth === 'string' && next.date_of_death < next.date_of_birth) throw badRequest('Date of death cannot be before the date of birth.');
@@ -330,13 +344,8 @@ defineObject({
       // Workforce: a person whose essential credential has expired under a blocking rule, or who has not finished a
       // training the agency made a condition of member work, is not given a case. A person assigns; an import does not ask.
       if (!ctx.system && next.care_manager_id && next.care_manager_id !== existing?.care_manager_id) {
-        const { credentialGate, trainingGate } = await import('../modules/workforce/checks.js');
-        const { readableDay } = await import('../modules/workforce/logic.js');
-        const who = String(next.care_manager_id);
-        const credential = await credentialGate(ctx.agencyId, who, 'schedule');
-        if (!credential.allowed) throw badRequest(`This person cannot be assigned the case: ${credential.blocks.map((b) => `${b.name} expired on ${readableDay(b.expiredOn)}`).join('; ')}.`);
-        const training = await trainingGate(ctx.agencyId, who, (next.program_id ?? existing?.program_id ?? null) as string | null);
-        if (training.enforced && !training.allowed) throw badRequest(`This person cannot be assigned the case yet. ${training.message ?? ''}`.trim());
+        const { assertAssignable } = await import('../modules/workforce/checks.js');
+        await assertAssignable(ctx.agencyId, String(next.care_manager_id), (next.program_id ?? existing?.program_id ?? null) as string | null);
       }
       if (next.populations_confirmed !== undefined) await confirmPopulations(ctx, next, existing);
       const stage = (next.stage ?? existing?.stage) as string;
@@ -573,8 +582,8 @@ defineObject({
   nameField: 'subject',
   fields: [
     text('subject', 'Subject', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
-    date('due_date', 'Due date'), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Reminder date'),
-    user('assignee_id', 'Assigned to', { default: '$me' }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason'), text('status_detail', 'Detailed status', { }), pick('subject_code', 'Standard subject', 'task_subject'),
+    date('due_date', 'Due date'), text('due_date_basis', 'Due date basis', { readOnly: true }), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Reminder date'),
+    user('assignee_id', 'Assigned to', { default: '$me', defaultForPeople: true }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason'), text('status_detail', 'Detailed status', { }), pick('subject_code', 'Standard subject', 'task_subject'),
     ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'), ref('lead_id', 'Lead', 'lead'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),
     area('description', 'Details'), { key: 'checklist', label: 'Checklist', type: 'json' }, tags('labels', 'Labels'),
@@ -586,7 +595,7 @@ defineObject({
     { key: 'main', label: 'Task', columns: 2, fields: ['subject', 'type', 'status', 'status_detail', 'priority', 'assignee_id', 'backup_assignee_id', 'queue_id', 'due_date', 'due_time', 'start_date', 'remind_at', 'recurrence', 'estimate_minutes'] },
     { key: 'about', label: 'About', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id', 'parent_task_id', 'blocked_by_id'] },
     { key: 'detail', label: 'Details', columns: 1, fields: ['description', 'labels'] },
-    { key: 'done', label: 'Completion', columns: 2, fields: ['completed_at', 'completed_by', 'source'] },
+    { key: 'done', label: 'Completion', columns: 2, fields: ['completed_at', 'completed_by', 'source', 'due_date_basis'] },
   ],
   listColumns: ['subject', 'status', 'priority', 'due_date', 'assignee_id', 'member_id', 'type'],
   related: [{ object: 'task', field: 'parent_task_id', label: 'Subtasks' }],
@@ -610,6 +619,7 @@ defineObject({
       if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;
       // Every task says where it came from (TASK-004): a person, unless a workflow, rule or file set it.
       if (!existing && !next.source) next.source = 'person';
+      await taskDefaults(ctx, next, existing);
       // A task put in a team queue waits there for someone to take it: it is not given to whoever created it.
       if (!existing && typeof next.queue_id === 'string' && next.queue_id && next.assignee_id === ctx.userId) next.assignee_id = null;
       const closing = next.status && ['done'].includes(String(next.status)) && existing?.status !== 'done';

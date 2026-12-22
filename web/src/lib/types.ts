@@ -14,7 +14,7 @@ export interface RelatedDef { object: string; field: string; label?: string; col
 export interface ObjectDef {
   key: string; label: string; plural: string; description?: string; group: string; icon?: string; nameField?: string; nameTemplate?: string;
   fields: FieldDef[]; sections: SectionDef[]; listColumns: string[]; related?: RelatedDef[]; stageField?: string; dateField?: string;
-  numberPrefix?: string; phi?: boolean; hidden?: boolean; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
+  numberPrefix?: string; phi?: boolean; hidden?: boolean; noClone?: boolean; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
 }
 export interface PicklistOption { value: string; label: string; color?: string; active?: boolean; closed?: boolean }
 export interface Picklist { key: string; label: string; locked: boolean; options: PicklistOption[] }

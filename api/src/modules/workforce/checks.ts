@@ -12,8 +12,9 @@
 //
 // Both read only workforce tables, never throw for an unknown person (they answer "allowed"), and write nothing.
 import { dayOfValue } from '../../lib/agency-date.js';
+import { badRequest } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
-import { dayOf, evaluateCredentialGate, evaluateTrainingGate, type CompletionLike, type CredentialLike, type GateResult, type RequirementLike, type TrainingGateResult } from './logic.js';
+import { dayOf, evaluateCredentialGate, evaluateTrainingGate, readableDay, type CompletionLike, type CredentialLike, type GateResult, type RequirementLike, type TrainingGateResult } from './logic.js';
 import { loadWorkforceSettings, todayIn } from './settings.js';
 
 export async function credentialGate(agencyId: string, userId: string, action: 'schedule' | 'sign', onDate?: string): Promise<GateResult> {
@@ -68,4 +69,12 @@ export async function trainingGate(agencyId: string, userId: string, programId?:
   const courses = ids.length ? await query<{ id: string; title: string; link: string | null }>(`select id, title, link from o_training_course where agency_id = $1 and id = any($2::uuid[])`, [agencyId, ids]) : [];
   const missingCourses = result.missing.map((m) => { const c = courses.find((x) => x.id === m.courseId); return { courseId: m.courseId, title: c?.title ?? 'Training', link: c?.link ?? null, reason: m.reason === 'pending_verification' ? 'Certificate pending verification' : 'Not completed' }; });
   return { ...result, enforced: settings.trainingGateOn, missingCourses, message: result.allowed ? null : `Training to finish first: ${missingCourses.map((c) => c.title).join('; ')}.` };
+}
+
+/** Refuses a person who may not be given a case: an essential credential has expired under a blocking rule, or a training the agency requires first is not finished. */
+export async function assertAssignable(agencyId: string, userId: string, programId: string | null): Promise<void> {
+  const credential = await credentialGate(agencyId, userId, 'schedule');
+  if (!credential.allowed) throw badRequest(`This person cannot be assigned the case: ${credential.blocks.map((b) => `${b.name} expired on ${readableDay(b.expiredOn)}`).join('; ')}.`);
+  const training = await trainingGate(agencyId, userId, programId);
+  if (training.enforced && !training.allowed) throw badRequest(`This person cannot be assigned the case yet. ${training.message ?? ''}`.trim());
 }

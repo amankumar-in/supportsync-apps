@@ -224,3 +224,6 @@
   .tk-cal-option { display: none; }
   .tk-filterbar .tk-filter, .tk-filterbar .ant-segmented { display: none; }
 }
+
+.todo-due { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; max-width: 880px; }
+.todo-due .ant-input-number { width: 100%; }

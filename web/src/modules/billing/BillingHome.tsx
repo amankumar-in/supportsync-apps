@@ -67,7 +67,7 @@ export function BillingHome() {
   const [showEmpty, setShowEmpty] = useState(false);
   const canView = can('claim.view') || can('service_line.view');
   const canReports = can('reports.view');
-  const queues = useBilling<{ asOf: string; queues: Queue[] }>(['work-queues'], '/work-queues', { enabled: canView });
+  const queues = useBilling<{ asOf: string; atStake: number; queues: Queue[] }>(['work-queues'], '/work-queues', { enabled: canView });
   const dash = useBilling<Dashboard>(['dashboard', from, to], `/reports/dashboard?from=${from}&to=${to}`, { enabled: canView && canReports, keep: true });
   const aging = useReport<AgingReport>('ar-aging', 'by=payer', canView && canReports);
   if (!canView) return <BillingPage title="Work queues"><NoAccess what="see billing" /></BillingPage>;
@@ -82,7 +82,7 @@ export function BillingHome() {
   });
   const empty = all.filter((q) => q.count === 0).length;
   const open = all.filter((q) => q.count > 0);
-  const atStake = open.filter((q) => q.key !== 'ready').reduce((s, q) => s + q.amount, 0);
+  const atStake = queues.data?.atStake ?? 0;
 
   const columns: ColumnsType<QueueRow> = [
     { title: 'Work queue', key: 'label', render: (_, r) => (
@@ -104,7 +104,7 @@ export function BillingHome() {
   return (
     <BillingPage
       title="Work queues" wide tag={d ? <TestModeTag mode={d.ediMode} /> : null}
-      about={queues.data ? `${count(open.length, 'queue')} with work · ${usd(atStake)} at stake excluding ready to bill · As of ${queues.data.asOf}` : undefined}
+      about={queues.data ? `${count(open.length, 'queue')} with work · ${usd(atStake)} at stake · As of ${queues.data.asOf}` : undefined}
       actions={<Button icon={<ReloadOutlined />} onClick={() => { void queues.refetch(); void dash.refetch(); void aging.refetch(); }}>Refresh</Button>}
     >
       <div className="bl-toolbar">

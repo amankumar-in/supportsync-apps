@@ -59,3 +59,6 @@
 
 .ri-history .ant-collapse-header { padding-inline: 0 !important; }
 .ri-history .ant-collapse-content-box { padding-inline: 0 !important; }
+
+.ri-accept-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ri-accept-team { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }

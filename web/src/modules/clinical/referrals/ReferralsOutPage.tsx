@@ -3,7 +3,9 @@
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button, Input, Result, Segmented, Select, Switch, Typography } from 'antd';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useMeta } from '../../../lib/meta';
+import { useRecord } from '../../../lib/records';
 import { LoadError, PageHead } from '../shared';
 import { AGE_LABEL, fromRecord, fromWork, useClosedReferrals, useWorklist, type LoopStatus, type RefRow } from './data';
 import { NewReferralDrawer } from './NewReferral';
@@ -20,9 +22,13 @@ export function ReferralsOutPage() {
   const [mine, setMine] = useState(false);
   const [service, setService] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Links elsewhere open a referral (?open=) or start one for a member (?new=1&member=&episode=).
+  const [params, setParams] = useSearchParams();
+  const openId = params.get('open'); const creating = params.get('new') === '1'; const forMember = params.get('member');
+  const setOpenId = (id: string | null) => setParams(id ? { open: id } : {}, { replace: true });
+  const setCreating = (on: boolean) => setParams(on ? { new: '1' } : {}, { replace: true });
+  const member = useRecord('member', creating && forMember ? forMember : undefined);
   const [preset, setPreset] = useState<LoopStatus | null>(null);
-  const [creating, setCreating] = useState(false);
   const allowed = can('referral_out.view');
   const worklist = useWorklist({ mine });
   const closed = useClosedReferrals(allowed && (view === 'closed' || view === 'board'));
@@ -63,7 +69,8 @@ export function ReferralsOutPage() {
         </>
       )}
       <ReferralDrawer id={openId} onClose={() => { setOpenId(null); setPreset(null); }} onOpenOther={setOpenId} statusPreset={preset} onPresetUsed={() => setPreset(null)} />
-      <NewReferralDrawer open={creating} onClose={() => setCreating(false)} onCreated={(r) => setOpenId(r.id)} />
+      {(!forMember || member.data || member.error) && <NewReferralDrawer open={creating} onClose={() => setCreating(false)} onCreated={(r) => setOpenId(r.id)}
+        member={forMember && member.data ? { id: forMember, name: String(member.data._name ?? '') } : null} from={params.get('episode') ? { episodeId: params.get('episode') } : undefined} />}
     </div>
   );
 }

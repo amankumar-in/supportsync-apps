@@ -215,7 +215,7 @@
 
 /* ===================== Quick create ===================== */
 .cal-quick { width: min(420px, 88vw); display: grid; gap: 10px; }
-.cal-sheet .cal-quick { width: auto; }
+.cal-sheet .cal-quick, .cal-quick-modal .cal-quick { width: auto; min-width: 0; }
 .cal-quick-head { display: flex; align-items: center; gap: 4px; }
 .cal-quick-title.ant-input { font-size: 20px; }
 .cal-quick-kinds.ant-segmented { overflow-x: auto; max-width: 100%; }

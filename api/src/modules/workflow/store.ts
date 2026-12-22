@@ -153,6 +153,7 @@ export const defaultSettings = (): WorkflowSettings => ({
 export interface AgencySetup { calendar: BusinessCalendar; holidays: Array<{ date: string; name: string }>; ownHolidays: Array<{ date: string; name: string }>; workweek: number[]; settings: WorkflowSettings; hasHolidayList: boolean }
 
 const setupCache = new Map<string, { value: AgencySetup; at: number }>();
+export const clearSetupCache = () => setupCache.clear();
 export const invalidateWorkflowSetup = (agencyId: string) => setupCache.delete(agencyId);
 
 export async function agencySetup(agencyId: string): Promise<AgencySetup> {

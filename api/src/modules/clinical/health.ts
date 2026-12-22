@@ -27,8 +27,23 @@ export async function icd10Status(ctx: Ctx) {
   const imported = rows[0]?.count ?? 0;
   return {
     fullSetLoaded: imported > 0, importedCodes: imported, release: imported ? rows[0]!.release : icd10Release, importedAt: rows[0]?.imported_at ?? null, starterCodes: icd10Seed.length,
-    message: imported ? `The agency’s ICD-10-CM code set is loaded (${count(imported.toLocaleString('en-US'), 'code')}).` : 'Only a small starter list of ICD-10 codes is loaded. Import the current CMS ICD-10-CM order file to check every code.',
+    message: imported ? `The agency’s ICD-10-CM code set is loaded (${count(imported.toLocaleString('en-US'), 'code')}).` : 'ICD-10-CM codes come from the National Library of Medicine search.',
   };
+}
+
+/**
+ * The National Library of Medicine's public ICD-10-CM search (Clinical Table Search Service), which holds the whole
+ * current code set. Only the words typed in the diagnosis box are sent: no member, agency or user. Null when it cannot be reached.
+ */
+async function searchNlm(term: string, limit: number): Promise<Array<{ code: string; description: string; billable: boolean }> | null> {
+  if (process.env.NODE_ENV === 'test' || process.env.ICD10_ONLINE === 'false') return null;
+  try {
+    const url = `https://clinicaltables.nlm.nih.gov/api/icd10cm/v3/search?sf=code,name&df=code,name&maxList=${Math.min(limit, 100)}&terms=${encodeURIComponent(term.slice(0, 80))}`;
+    const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!response.ok) return null;
+    const body = await response.json() as [number, string[], unknown, Array<[string, string]>];
+    return Array.isArray(body?.[3]) ? body[3].filter((r) => Array.isArray(r) && r.length > 1).map(([code, description]) => ({ code: String(code), description: String(description), billable: true })) : null;
+  } catch { return null; }
 }
 
 export async function searchIcd10(ctx: Ctx, q: string, limit = 25) {
@@ -41,6 +56,8 @@ export async function searchIcd10(ctx: Ctx, q: string, limit = 25) {
     [ctx.agency.id, `${term.replace(/[\\%_]/g, '')}%`, like, Math.min(limit, 100)],
   );
   if (rows.length) return { results: rows, source: 'imported' };
+  const live = await searchNlm(term, limit);
+  if (live) return { results: live, source: 'nlm' };
   const lower = term.toLowerCase(); const compact = lower.replace('.', '');
   const results = icd10Seed.filter(([code, description]) => code.toLowerCase().replace('.', '').startsWith(compact) || description.toLowerCase().includes(lower)).slice(0, limit).map(([code, description]) => ({ code, description, billable: true }));
   return { results, source: 'starter' };
@@ -54,6 +71,8 @@ export async function checkIcd10(ctx: Ctx, code: string): Promise<{ code: string
   if (rows[0]) return { code: normal, known: true, billable: rows[0].billable, description: rows[0].description };
   const seed = icd10Seed.find(([c]) => c === normal);
   if (seed) return { code: normal, known: true, billable: true, description: seed[1] };
+  const online = (await searchNlm(normal, 20))?.find((r) => r.code.toUpperCase() === normal);
+  if (online) return { code: normal, known: true, billable: true, description: online.description };
   const loaded = await query(`select 1 from ref_icd10 where agency_id = $1 limit 1`, [ctx.agency.id]);
   return { code: normal, known: loaded.length ? false : null, billable: null, description: null };
 }

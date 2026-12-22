@@ -35,7 +35,7 @@ export function TimeInput({ value, onChange, id, disabled }: InputProps<string>)
   return <TimePicker id={id} disabled={disabled} className="ss-full" use12Hours format="h:mm A" minuteStep={5} needConfirm={false} value={value ? dayjs(value, 'HH:mm') : null} onChange={(time) => onChange?.(time ? time.format('HH:mm') : null)} />;
 }
 
-export function LookupInput({ value, onChange, id, disabled, object, initialLabel, filters, placeholder }: InputProps<string> & { object: string; initialLabel?: string; filters?: Filter[]; placeholder?: string }) {
+export function LookupInput({ value, onChange, id, disabled, object, initialLabel, filters, placeholder, onPick }: InputProps<string> & { object: string; onPick?: (name: string | null) => void; initialLabel?: string; filters?: Filter[]; placeholder?: string }) {
   const { object: getObject } = useMeta();
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<{ id: string; name: string } | null>(value && initialLabel ? { id: value, name: initialLabel } : null);
@@ -57,7 +57,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
       placeholder={placeholder ?? `Search ${getObject(object)?.plural.toLowerCase() ?? 'records'}`}
       loading={query.isFetching}
       value={value ?? undefined}
-      onChange={(next) => { setPicked(options.find((o) => o.id === next) ?? null); onChange?.(next ?? null); }}
+      onChange={(next) => { const hit = options.find((o) => o.id === next) ?? null; setPicked(hit); onPick?.(hit?.name ?? null); onChange?.(next ?? null); }}
       options={options.map((o) => ({ value: o.id, label: o.name }))}
       notFoundContent={query.isFetching ? 'Searching…' : 'No matches'}
     />

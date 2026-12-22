@@ -7,6 +7,7 @@
 //
 // Team queues follow Salesforce queues: the queue holds a task until a member takes it. To Do setup follows the
 // benchmark EHR's To Do Configuration (statuses mapped to fixed categories, colored categories, templates, subjects).
+import { dueDaysOf, type DueDays } from './defaults.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -188,20 +189,22 @@ export async function takeTasks(ctx: Ctx, taskIds: string[]): Promise<{ taken: n
 // ---------- To Do setup ----------
 
 export interface TodoStatus { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
-export interface TodoSettings { statuses: TodoStatus[]; memberRequired: string[]; dailyCapacity?: number }
+export interface TodoSettings { statuses: TodoStatus[]; memberRequired: string[]; dailyCapacity?: number; dueDays: DueDays }
 
 export function todoSettingsOf(settings: Record<string, unknown>): TodoSettings {
   const raw = (settings.todo ?? {}) as Partial<TodoSettings>;
-  return { statuses: Array.isArray(raw.statuses) ? raw.statuses : [], memberRequired: Array.isArray(raw.memberRequired) ? raw.memberRequired : [], dailyCapacity: typeof raw.dailyCapacity === 'number' ? raw.dailyCapacity : 6 };
+  return { statuses: Array.isArray(raw.statuses) ? raw.statuses : [], memberRequired: Array.isArray(raw.memberRequired) ? raw.memberRequired : [], dailyCapacity: typeof raw.dailyCapacity === 'number' ? raw.dailyCapacity : 6, dueDays: dueDaysOf(settings.todo) };
 }
 
-export async function saveTodoSettings(ctx: Ctx, input: TodoSettings): Promise<TodoSettings> {
+export async function saveTodoSettings(ctx: Ctx, input: Omit<TodoSettings, 'dueDays'> & { dueDays?: DueDays }): Promise<TodoSettings> {
   const keys = new Set<string>();
   for (const s of input.statuses) {
     if (!/^[a-z][a-z0-9_]{0,39}$/.test(s.key)) throw badRequest(`“${s.label}” needs a short key of lowercase letters, digits and underscores.`);
     if (keys.has(s.key)) throw badRequest(`Two statuses use the key “${s.key}”.`);
     keys.add(s.key);
   }
-  await query(`update agency set settings = jsonb_set(settings, '{todo}', $2::jsonb) where id = $1`, [ctx.agency.id, JSON.stringify(input)]);
-  return input;
+  // Each tab of the setup page saves its own part; the parts it does not send stay as they are.
+  const saved = { ...((ctx.agency.settings?.todo as object | undefined) ?? {}), ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) };
+  await query(`update agency set settings = jsonb_set(settings, '{todo}', $2::jsonb) where id = $1`, [ctx.agency.id, JSON.stringify(saved)]);
+  return todoSettingsOf({ todo: saved });
 }

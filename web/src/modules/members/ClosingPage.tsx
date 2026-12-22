@@ -26,7 +26,7 @@ interface Closing {
   closed_at: string | null; closed_by_name: string | null;
 }
 interface View {
-  episode: { id: string; number: string; stage: string; member_id: string; closed_on: string | null; closure_reason: string | null };
+  episode: { id: string; number: string; stage: string; member_id: string; closed_on: string | null; enrolled_on: string | null; closure_reason: string | null };
   closing: Closing | null; history: Array<{ id: string; status: string; decision: string | null; decision_reason: string | null; decided_by_name: string | null; decided_at: string | null }>;
   reasons: { dhcs: Array<{ code: string; label: string; safety?: boolean }>; dhcsSource: string; loop: Array<{ code: string; label: string }>; loopSource: string; loopOpen: boolean; suggestedLoop: string | null; formNote: string };
   goals: { total: number; met: number; list: Array<{ id: string; goal: string; status: string; progress_pct: number | null }> };
@@ -87,6 +87,9 @@ export function ClosingPage() {
   const referralsLeft = d.work.referrals.filter((r) => !c?.referral_outcomes[r.id]);
   const formSent = Boolean(d.form.form && ['sent', 'acknowledged'].includes(d.form.form.status));
   const memberName = member.data?._name ?? 'Member';
+  // Before enrollment there are no services to graduate from: the case is simply closed.
+  const enrolled = Boolean(d.episode.enrolled_on);
+  const reviewTitle = enrolled ? 'Graduation review' : 'Closing decision';
 
   return (
     <div className="ss-page cz">
@@ -100,9 +103,9 @@ export function ClosingPage() {
       {problem && !dialog && <Alert className="ss-gap-bottom" type="error" showIcon closable onClose={() => setProblem(null)} title={problem} />}
       {c?.status === 'closed' && <Alert className="ss-gap-bottom" type="success" showIcon title={`Closed ${formatDate(d.episode.closed_on)}: ${dhcsLabel(c.dhcs_reason)}`} description={`Closed by ${c.closed_by_name ?? 'Unknown'}${c.closed_at ? ` ${formatDateTime(c.closed_at)}` : ''}. Record is read-only.`} />}
 
-      <Step n={1} title="Graduation review" state={!c || c.status === 'review' ? 'todo' : c.status === 'continued' || c.status === 'cancelled' ? 'off' : 'done'}>
+      <Step n={1} title={reviewTitle} state={!c || c.status === 'review' ? 'todo' : c.status === 'continued' || c.status === 'cancelled' ? 'off' : 'done'}>
         <div className="cz-evidence">
-          <div>
+          {enrolled && <div>
             <Typography.Text strong>Goals</Typography.Text>
             {d.goals.total === 0 ? <Typography.Paragraph type="secondary">No approved care plan goals.</Typography.Paragraph> : (
               <>
@@ -110,17 +113,17 @@ export function ClosingPage() {
                 <ul className="cs-renew-goals">{d.goals.list.map((g) => <li key={g.id}><span className="cs-renew-goal">{g.goal}</span><Tag variant="filled" color={option('goal_status', g.status)?.color ?? 'default'}>{option('goal_status', g.status)?.label ?? g.status}</Tag><Progress className="cs-renew-bar" percent={Math.round(g.progress_pct ?? 0)} size="small" /></li>)}</ul>
               </>
             )}
-          </div>
+          </div>}
           <div>
             <Typography.Text strong>Outreach</Typography.Text>
             <Typography.Paragraph className="cs-auth-detail">{d.outreach ? `${d.outreach.attempts} outreach ${d.outreach.attempts === 1 ? 'attempt' : 'attempts'}${d.outreach.required ? ` (minimum ${d.outreach.required})` : ''}. Last contact ${d.outreach.last ? formatDate(d.outreach.last) : 'none'}.` : 'No outreach attempts.'}</Typography.Paragraph>
             <Link to={`/o/member/${d.episode.member_id}?contact=1`}>Log outreach attempt</Link>
           </div>
         </div>
-        {c && c.decision && <p className="cs-renew-said"><Tag variant="filled" color={c.decision === 'continue' ? 'green' : 'gold'}>{c.decision === 'continue' ? 'Continue ECM' : 'Discontinue'}</Tag> {c.decided_by_name}{c.decided_at ? `, ${formatDateTime(c.decided_at)}` : ''}. {c.decision_reason}</p>}
+        {c && c.decision && <p className="cs-renew-said"><Tag variant="filled" color={c.decision === 'continue' ? 'green' : 'gold'}>{c.decision === 'continue' ? (enrolled ? 'Continue ECM' : 'Keep open') : enrolled ? 'Discontinue' : 'Close case'}</Tag> {c.decided_by_name}{c.decided_at ? `, ${formatDateTime(c.decided_at)}` : ''}. {c.decision_reason}</p>}
         {c?.started_from && c.status === 'review' && <Typography.Paragraph type="secondary">Started from: {c.started_from}.</Typography.Paragraph>}
-        {d.can.edit && d.episode.stage !== 'closed' && (!c || ['continued', 'cancelled'].includes(c.status)) && <div className="cs-auth-actions"><Button type="primary" loading={busy === 'start'} onClick={() => void run('start', () => api(`/api/episodes/${episodeId}/closing`, { json: {} }), 'Review started')}>Start graduation review</Button></div>}
-        {d.can.edit && c?.status === 'review' && <div className="cs-auth-actions"><Button onClick={() => open({ kind: 'decide', decision: 'continue' })}>Continue ECM</Button><Button type="primary" onClick={() => open({ kind: 'decide', decision: 'discontinue' })}>Discontinue ECM</Button></div>}
+        {d.can.edit && d.episode.stage !== 'closed' && (!c || ['continued', 'cancelled'].includes(c.status)) && <div className="cs-auth-actions"><Button type="primary" loading={busy === 'start'} onClick={() => void run('start', () => api(`/api/episodes/${episodeId}/closing`, { json: {} }), 'Review started')}>{enrolled ? 'Start graduation review' : 'Start closing'}</Button></div>}
+        {d.can.edit && c?.status === 'review' && <div className="cs-auth-actions"><Button onClick={() => open({ kind: 'decide', decision: 'continue' })}>{enrolled ? 'Continue ECM' : 'Keep case open'}</Button><Button type="primary" onClick={() => open({ kind: 'decide', decision: 'discontinue' })}>{enrolled ? 'Discontinue ECM' : 'Close case'}</Button></div>}
         {d.history.length > 0 && <details className="cs-auth-history"><summary>Review history ({d.history.length})</summary><ul className="cs-auth-list">{d.history.map((h) => <li key={h.id}><span>{h.decision === 'continue' ? 'Continued' : h.status === 'cancelled' ? 'Stopped' : h.status === 'closed' ? 'Closed' : h.status}{h.decided_at ? ` · ${formatDate(h.decided_at)}` : ''}{h.decided_by_name ? ` · ${h.decided_by_name}` : ''}<Typography.Text type="secondary" className="cs-auth-detail">{h.decision_reason}</Typography.Text></span></li>)}</ul></details>}
       </Step>
 
@@ -158,10 +161,10 @@ export function ClosingPage() {
           </Step>
 
           <Step n={3} title="Member discussion" state={c.discussed === true || c.no_discussion_reason ? 'done' : 'todo'}>
-            <Form form={talkForm} layout="vertical" disabled={locked} initialValues={{ discussed: c.discussed === false ? false : true, on: c.discussed_on ? dayjs(c.discussed_on) : dayjs(agencyToday()), note: c.discussion_note ?? '', whyNot: c.no_discussion_reason ?? '' }}
+            <Form form={talkForm} layout="vertical" disabled={locked} initialValues={{ discussed: c.discussed ?? undefined, on: c.discussed_on ? dayjs(c.discussed_on) : undefined, note: c.discussion_note ?? '', whyNot: c.no_discussion_reason ?? '' }}
               onFinish={(v: { discussed: boolean; on?: dayjs.Dayjs; note?: string; whyNot?: string }) => void run('talk', () => api(at('discussion'), { json: { discussed: v.discussed, on: v.discussed && v.on ? v.on.format('YYYY-MM-DD') : null, note: v.note || null, whyNot: v.whyNot || null } }), 'Saved')}>
-              <Form.Item name="discussed"><Radio.Group options={[{ value: true, label: 'Discussed with member' }, { value: false, label: 'Not discussed' }]} /></Form.Item>
-              {talked !== false ? (
+              <Form.Item name="discussed" rules={[{ required: true, message: 'Select an answer.' }]}><Radio.Group options={[{ value: true, label: 'Discussed with member' }, { value: false, label: 'Not discussed' }]} /></Form.Item>
+              {talked === undefined ? null : talked ? (
                 <div className="cz-two">
                   <Form.Item name="on" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DatePicker className="cs-wide" format="MMM D, YYYY" disabledDate={(x) => x.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
                   <Form.Item name="note" label="Discussion notes" rules={[{ required: true, min: 10, message: 'Discussion notes are required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
@@ -277,8 +280,8 @@ export function ClosingPage() {
         </>
       )}
 
-      <Modal open={dialog?.kind === 'decide'} title={dialog?.kind === 'decide' && dialog.decision === 'continue' ? 'Continue ECM' : 'Discontinue ECM'} okText="Record" okButtonProps={{ disabled: text.trim().length < 10 }} confirmLoading={busy === 'decide'} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => dialog?.kind === 'decide' && void run('decide', () => api(at('decide'), { json: { decision: dialog.decision, reason: text } }), dialog.decision === 'continue' ? 'Recorded: ECM continues' : 'Closing started')}>
+      <Modal open={dialog?.kind === 'decide'} title={dialog?.kind === 'decide' && dialog.decision === 'continue' ? (enrolled ? 'Continue ECM' : 'Keep case open') : enrolled ? 'Discontinue ECM' : 'Close case'} okText="Record" okButtonProps={{ disabled: text.trim().length < 10 }} confirmLoading={busy === 'decide'} onCancel={() => setDialog(null)} destroyOnHidden
+        onOk={() => dialog?.kind === 'decide' && void run('decide', () => api(at('decide'), { json: { decision: dialog.decision, reason: text } }), dialog.decision === 'continue' ? (enrolled ? 'Recorded: ECM continues' : 'Recorded: case stays open') : 'Closing started')}>
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
         {dialog?.kind === 'decide' && dialog.decision === 'discontinue' && <Alert className="cs-auth-alert" type="info" showIcon title="Case moves to Closing" />}
         <Form layout="vertical"><Form.Item label="Reason" required><Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 3 }} maxLength={2000} /></Form.Item></Form>

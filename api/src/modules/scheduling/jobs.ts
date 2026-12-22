@@ -122,6 +122,8 @@ export async function runMinuteJobs(at: Date = now()): Promise<void> {
     try { await runRemindersFor(agency, at); await runAgendaEmailsFor(agency, at); }
     catch (error) { console.error('Scheduling reminders failed for agency', agency.id, error); }
   }
+  const [{ closeFinishedVisits }, { __rooms }] = await Promise.all([import('../visits/service.js'), import('../visits/hub.js')]);
+  await closeFinishedVisits(at, (id) => (__rooms.get(id)?.conns.size ?? 0) > 0);
   await query(`delete from calendar_undo where created_at < $1`, [new Date(at.getTime() - 2 * 86_400_000)]);
 }
 

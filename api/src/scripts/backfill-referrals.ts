@@ -25,7 +25,6 @@ for (const a of await query<{ id: string; name: string }>(`select id, name from 
     if (r.member_id) {
       const m = await getRecord(ctx, 'member', String(r.member_id), { system: true });
       if (!r.person_language && m.spoken_language) patch.person_language = m.spoken_language;
-      if (!r.member_aware && r.origin === 'plan_assignment_file') patch.member_aware = 'yes';
       await carryToMember(ctx, r, String(r.member_id));
       carried += 1;
     }

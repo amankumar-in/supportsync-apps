@@ -374,6 +374,40 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     }
     expect((await forms.start(intake, { formId: 'FORM-B', referralId: referral.id })).created).toBe(true);
   });
+  it('sends the state’s form for electronic signature and records the consent as electronic, only for the version that was signed', async () => {
+    const esign = await import('../../src/modules/documents/esign.js');
+    const { member, referral } = await adultCase({ member: { ok_text: true, written_language: 'spanish' } });
+    const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: cencal.id, referral_id: referral.id, stage: 'outreach', ab133_managed_care: false, ab133_bh_services: false, ab133_ji_prerelease: false }, { system: true });
+    const id = (await forms.start(intake, { formId: 'ASCMI-NON-AB133', episodeId: episode.id })).id;
+    expect((await forms.view(intake, id)).memberLanguage).toBe('Spanish');
+    await expect(forms.startSigning(intake, id)).rejects.toThrow(/Complete the form before asking for a signature/);
+    const set = maps.formSet('dhcs_ascmi')!.forms.find((f) => f.id === 'ASCMI-NON-AB133')!;
+    const checks: Record<string, string> = { [set.choices!.contact!.control]: set.choices!.contact!.yes!, [set.choices!.contactHow!.control]: 'Text only' };
+    for (const key of ['SUD_PART2', 'HOUSING', 'MENTAL_HEALTH', 'IDD', 'HIV', 'GENETIC']) checks[set.choices![key]!.control] = set.choices![key]!.no!;
+    await forms.save(intake, id, { checks });
+    const { requestId } = await forms.startSigning(intake, id);
+    // Asking again opens the same request.
+    expect((await forms.startSigning(intake, id)).requestId).toBe(requestId);
+    const fields = await db.query<{ id: string; type: string; page: number }>(`select id, type, page from sig_field where request_id = $1`, [requestId]);
+    expect(fields.map((f) => f.type).sort()).toEqual(['date', 'signature', 'text']);
+    expect(fields.every((f) => f.page === 10)).toBe(true);
+    await esign.sendRequest(intake, requestId);
+    const [signer] = await db.query<{ id: string }>(`select id from sig_signer where request_id = $1`, [requestId]);
+    const { token } = await esign.startInPerson(intake, requestId, signer!.id);
+    await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
+    const name = `Nora ${String(member.last_name)}`;
+    await esign.publicSign(token, { method: 'type', typed: name, values: { [fields.find((f) => f.type === 'text')!.id]: name } }, '', 'test');
+    const v = await forms.view(intake, id);
+    expect(v.signing).toMatchObject({ status: 'completed', current: true, signedOn: '2027-01-12' });
+    const finalize = { statement: true, acceptMissing: true, signedDocumentId: v.signing!.documentId, consent: { signedOn: '2027-01-12', signers: ['member'], signerName: name } };
+    // An answer changed after signing is not what the member signed.
+    await forms.save(intake, id, { checks: { [set.choices!.HIV!.control]: set.choices!.HIV!.yes! } });
+    await expect(forms.finalize(intake, id, finalize)).rejects.toThrow(/changed after it was signed/);
+    await forms.save(intake, id, { checks: { [set.choices!.HIV!.control]: set.choices!.HIV!.no! } });
+    expect((await forms.finalize(intake, id, finalize)).final!.signedHow).toBe(`Signed electronically by ${name}`);
+    const [consent] = await db.query<{ method: string; signature_request_id: string }>(`select method, signature_request_id from o_consent where member_id = $1`, [member.id]);
+    expect(consent).toEqual({ method: 'electronic', signature_request_id: requestId });
+  });
   it('turns the state’s signed ASCMI form into the consent record, with each answer as the member marked it', async () => {
     const { member, referral } = await adultCase({ member: { ok_text: true } });
     const listed = (await forms.options(intake, { referralId: referral.id, kind: 'consent' })).forms;

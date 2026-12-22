@@ -254,6 +254,34 @@ describe.skipIf(!url)('video visits', () => {
     expect(v.log.map((l) => l.kind)).toEqual(expect.arrayContaining(['identity_confirmed', 'callback_confirmed', 'modality_changed', 'fallback', 'outcome_set', 'outcome_changed']));
   });
 
+  it('moves the appointment with its visit, one occurrence at a time, and closes a room nobody ended', async () => {
+    const statusOf = async (eventId: string) => (await db.query<{ status: string }>(`select status from o_calendar_event where id = $1`, [eventId]))[0]!.status;
+    setNow('2027-06-01T17:00:00Z');
+    const missed = await video(ana, '2027-06-01T17:05:00Z');
+    await visits.setOutcome(ana, (await visits.openForEvent(ana, missed)).id, { outcome: 'no_show' });
+    expect(await statusOf(missed)).toBe('no_show');
+    // A weekly appointment: only the day that was held changes; the rest of the series stays scheduled.
+    const weekly = await video(ana, '2027-06-01T18:00:00Z', { rrule: 'RRULE:FREQ=WEEKLY;COUNT=4' });
+    setNow('2027-06-01T18:00:00Z');
+    const held = await visits.openForEvent(ana, `${weekly}_20270601T110000`);
+    await visits.setOutcome(ana, held.id, { outcome: 'completed' });
+    const rows = await db.query<{ status: string }>(`select status from o_calendar_event where agency_id = $1 and deleted_at is null and (id = $2 or series_id = $2)`, [ana.agency.id, weekly]);
+    expect(rows.map((r) => r.status).filter((x) => x === 'completed')).toHaveLength(1);
+    expect(await statusOf(weekly)).not.toBe('completed');
+    // Nobody pressed End: the room closes after the appointment, no outcome is invented, and the host is asked for one.
+    setNow('2027-06-01T20:00:00Z');
+    const left = await visits.openForEvent(ana, await video(ana, '2027-06-01T20:00:00Z'));
+    await db.query(`update video_visit set status = 'open', started_at = '2027-06-01T20:00:00Z' where id = $1`, [left.id]);
+    await visits.closeFinishedVisits(new Date('2027-06-01T20:40:00Z'));
+    expect((await visits.visitView(ana, left.id)).status).toBe('open');
+    await visits.closeFinishedVisits(new Date('2027-06-01T20:50:00Z'));
+    const v = await visits.visitView(ana, left.id);
+    expect(v.status).toBe('ended'); expect(v.outcome).toBeNull();
+    expect(await kinds(left.id)).toContain('closed_automatically');
+    const told = await db.query(`delete from notification where user_id = $1 and link = $2 returning id`, [ana.user.id, `/visits/${left.id}`]);
+    expect(told).toHaveLength(1);
+  });
+
   it('the care side: notes typed during the visit, one note filled from the visit and linked both ways, the follow-up task and the history', async () => {
     const care = await import('../../src/modules/visits/care.js');
     setNow('2027-04-12T17:00:00Z');

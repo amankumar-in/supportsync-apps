@@ -11,7 +11,8 @@ import { createRecord, getRecord, updateRecord } from '../../platform/engine.js'
 import type { RecordRow } from '../../platform/types.js';
 import { todayOf } from '../clinical/common.js';
 import { notify } from '../messaging/notify.js';
-import { addBusinessDays, addCalendarDays, makeCalendar, type BusinessCalendar } from '../workflow/calendar.js';
+import { addBusinessDays, addCalendarDays, type BusinessCalendar } from '../workflow/calendar.js';
+import { agencySetup } from '../workflow/store.js';
 
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 const OPEN = ['draft', 'submitted', 'pended'];
@@ -20,10 +21,7 @@ const OPEN = ['draft', 'submitted', 'pended'];
 const PRESUMPTIVE_DAYS = 30;
 const REQUEST_LEAD_WORKDAYS = 5;
 
-async function calendarFor(agencyId: string): Promise<BusinessCalendar> {
-  const holidays = await query<{ date: string }>(`select to_char(date, 'YYYY-MM-DD') as date from o_agency_holiday where agency_id = $1 and deleted_at is null`, [agencyId]).catch(() => []);
-  return makeCalendar({ holidays });
-}
+const calendarFor = async (agencyId: string): Promise<BusinessCalendar> => (await agencySetup(agencyId)).calendar;
 const subtractBusinessDays = (date: string, days: number, calendar: BusinessCalendar) => addBusinessDays(date, -days, calendar);
 
 async function caseOf(ctx: Ctx, memberId: string) {

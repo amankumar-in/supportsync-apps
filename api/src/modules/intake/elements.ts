@@ -1,5 +1,13 @@
 // The DHCS ECM referral elements (research CM-011): what a referral must carry before it is accepted.
+import { dayIn } from '../../lib/agency-date.js';
+import { now } from '../../lib/clock.js';
 import type { RecordRow } from '../../platform/types.js';
+
+/** Under 18 today. The program is California's, so the day is California's. */
+export function isMinor(dob: unknown, today = dayIn('America/Los_Angeles', now())): boolean {
+  const born = /^(\d{4})(-\d{2}-\d{2})/.exec(String(dob ?? ''));
+  return Boolean(born) && `${Number(born![1]) + 18}${born![2]}` > today;
+}
 
 /** The DHCS ECM referral elements a person must have before a decision; each says where on the form it goes. */
 export const ELEMENTS: Array<{ key: string; label: string; section: string; test: (r: RecordRow) => boolean }> = [
@@ -14,6 +22,8 @@ export const ELEMENTS: Array<{ key: string; label: string; section: string; test
   { key: 'referral_date', label: 'Date on the referral', section: 'source', test: (r) => Boolean(r.referral_date) },
   { key: 'populations', label: 'Population of Focus', section: 'eligibility', test: (r) => Array.isArray(r.populations) && r.populations.length > 0 },
   { key: 'member_aware', label: 'Member knows about the referral', section: 'eligibility', test: (r) => r.member_aware === 'yes' || r.origin === 'plan_assignment_file' },
+  // Research flow d_signer: for a minor a person records who may consent before the case opens.
+  { key: 'guardian_consent', label: 'Guardian consent (member is under 18)', section: 'member', test: (r) => !isMinor(r.person_dob) || Boolean(r.guardian_consent) },
 ];
 export const missingElements = (r: RecordRow) => ELEMENTS.filter((e) => !e.test(r)).map(({ key, label, section }) => ({ key, label, section }));
 

@@ -31,7 +31,7 @@ export async function runJobsOnce(agencyId?: string): Promise<TickResult> {
       const automation = await tickAutomation(agencyId);
       if (agencyId || Date.now() - lastFill > 3600_000) {
         lastFill = Date.now();
-        await (await import('../casework/due-dates.js')).fillMissingDates(agencyId);
+        await (await import('../casework/upkeep.js')).keepRecordsInStep(agencyId);
       }
       return { ran: true, workflows, automation };
     } finally {

@@ -3,7 +3,7 @@
 // and links to the record to fix; the rest are typed or ticked here. Signature lines are never filled. Beside the form:
 // what is still needed, then the steps to the plan's confirmation (finalize, send, confirm) and the version history.
 // Precedent: fill-on-the-document form completion (Adobe Acrobat Fill & Sign, DocuSign prefilled forms).
-import { ArrowLeftOutlined, CheckCircleFilled, ExclamationCircleFilled, FileDoneOutlined, PrinterOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CheckCircleFilled, ExclamationCircleFilled, FileDoneOutlined, PrinterOutlined, SendOutlined, SignatureOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Progress, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -16,7 +16,7 @@ import { errorText, fetchBytes, saveBytes, uploadFile } from '../documents/api';
 import { PdfPages, type PageInfo } from '../documents/PdfPages';
 import '../../styles/documents.css';
 import '../../styles/planforms.css';
-import { acknowledgeForm, bringInCarePlan, cancelForm, clearFormHold, correctForm, decideFormReview, finalizeForm, requestFormReview, withdrawFormReview, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
+import { acknowledgeForm, bringInCarePlan, startSigning, cancelForm, clearFormHold, correctForm, decideFormReview, finalizeForm, requestFormReview, withdrawFormReview, getForm, getStatement, ROUTES, saveEntries, sendForm, STATUS, type ControlState, type PlanFormView, type Todo } from './api';
 
 type Dialog = null | 'finalize' | 'send' | 'confirm' | 'correct' | 'cancel' | 'review' | 'return' | { hold: string };
 const clean = (label: string) => label.replace(/\*/g, '').replace(/:\s*$/, '').trim();
@@ -26,7 +26,7 @@ const STEP = { draft: 0, finalized: 1, sent: 2, acknowledged: 3, superseded: 1, 
 export function PlanFormPage() {
   const { id = '' } = useParams();
   const { message } = App.useApp();
-  const { picklist } = useMeta();
+  const { picklist, can } = useMeta();
   const relationships = (picklist('relationship')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -183,7 +183,18 @@ export function PlanFormPage() {
     } catch (e) { setProblem(errorText(e)); }
     finally { setBusy(false); }
   };
-  const open = async (next: Dialog) => { if (await flush()) { setProblem(null); setDialog(next); } };
+  const signedHere = v.signing?.status === 'completed' && v.signing.current && v.signing.documentId ? v.signing : null;
+  const open = async (next: Dialog) => {
+    if (!(await flush())) return;
+    setProblem(null);
+    if (next === 'finalize' && signedHere) setSigned({ id: signedHere.documentId!, name: signedHere.documentName ?? 'Signed copy' });
+    setDialog(next);
+  };
+  const sign = async () => {
+    if (!(await flush())) return;
+    setBusy(true); setProblem(null);
+    try { navigate(`/documents/signing/${(await startSigning(id)).requestId}`); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
+  };
 
   return (
     <div className="ss-page pf-page">
@@ -205,6 +216,7 @@ export function PlanFormPage() {
           {v.status === 'draft' && v.can.review && <Button onClick={() => void open('return')}>Return</Button>}
           {v.status === 'draft' && v.can.review && <Button type="primary" icon={<CheckCircleFilled />} loading={busy} onClick={() => void run('Approved.', () => decideFormReview(id, 'approved').then(set))}>Approve</Button>}
           {v.can.withdraw && <Button loading={busy} onClick={() => void run('Withdrawn from review.', () => withdrawFormReview(id).then(set))}>Withdraw from review</Button>}
+          {v.status === 'draft' && v.can.edit && v.form.hasSignature && !awaitingReview && !signedHere && can('signature_request.create') && <Button icon={<SignatureOutlined />} loading={busy} onClick={() => void sign()}>{v.signing && v.signing.status !== 'completed' ? 'Open signature request' : 'Send for signature'}</Button>}
           {v.status === 'draft' && v.can.edit && <Button danger onClick={() => void open('cancel')}>Cancel draft</Button>}
           {v.status === 'draft' && v.can.edit && awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records conflict. Correct them first.' : questions > 0 && answered === 0 ? 'No question is answered yet.' : '')}><Button type="primary" icon={<SendOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0 || (questions > 0 && answered === 0)} onClick={() => void open('review')}>{v.review?.status === 'returned' ? 'Resubmit for review' : 'Submit for review'}</Button></Tooltip>}
           {v.status === 'draft' && v.can.edit && !awaitingReview && <Tooltip title={v.refusal ?? (conflicts.length ? 'Records conflict. Correct them first.' : blockedByMissing ? `Complete the ${v.todo.length === 1 ? 'missing item' : `${v.todo.length} missing items`} first.` : '')}><Button type="primary" icon={<FileDoneOutlined />} disabled={Boolean(v.refusal) || conflicts.length > 0 || blockedByMissing} onClick={() => void open('finalize')}>Finalize</Button></Tooltip>}
@@ -213,6 +225,7 @@ export function PlanFormPage() {
           {['finalized', 'sent', 'acknowledged'].includes(v.status) && v.can.act && <Button onClick={() => void open('correct')}>Correct form</Button>}
         </Space>
       </header>
+      {v.memberLanguage && v.status === 'draft' && <Alert className="pf-alert" type="warning" showIcon title={`Member’s written language is ${v.memberLanguage}. This form is in ${v.form.language}.`} />}
 
       {problem && !dialog && <Alert className="pf-alert" type="error" showIcon closable onClose={() => setProblem(null)} title={problem} />}
       {v.refusal && <Alert className="pf-alert" type="error" showIcon title="Form no longer matches the case" description={v.refusal} />}
@@ -325,7 +338,7 @@ export function PlanFormPage() {
         <Form form={form} layout="vertical" requiredMark={false}>
           {v.form.hasSignature && (
             <>
-              <Alert className="pf-alert" type="info" showIcon title="Signature required" description="Print the form, collect the signature, and attach the signed copy." />
+              {signedHere ? <Alert className="pf-alert" type="success" showIcon title={`Signed electronically by ${signedHere.signers ?? 'the signer'}`} /> : <Alert className="pf-alert" type="info" showIcon title="Signature required" description="Send the form for signature, or print it, collect the signature, and attach the signed copy." />}
               <Form.Item label="Signed copy" required extra="PDF, PNG, JPEG, or TIFF">
                 <Upload accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff" maxCount={1} showUploadList={false} customRequest={({ file, onSuccess, onError }) => {
                   uploadFile('/api/documents/upload', file as File, { object: 'plan_form', record_id: id, on_duplicate: 'keep_both' }, () => undefined).done.then((r) => {
@@ -337,16 +350,16 @@ export function PlanFormPage() {
                   <Button icon={<UploadOutlined />}>{signed ? `Attached: ${signed.name}` : 'Attach signed copy'}</Button>
                 </Upload>
               </Form.Item>
-              <Form.Item name="signedHow" label="Signature method" initialValue="Signed on paper; scanned copy attached" rules={[{ required: true, message: 'Signature method is required.' }]}>
+              {signed?.id !== signedHere?.documentId && <Form.Item name="signedHow" label="Signature method" initialValue="Signed on paper; scanned copy attached" rules={[{ required: true, message: 'Signature method is required.' }]}>
                 <Select options={['Signed on paper; scanned copy attached', 'Signed electronically outside SupportSync; signed file attached'].map((value) => ({ value, label: value }))} />
-              </Form.Item>
+              </Form.Item>}
               {v.todo.length > 0 && !v.form.consent && <Form.Item name="acceptMissing" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error('Complete the missing items, or confirm they were completed by hand.'))) }]}><Checkbox>{v.todo.length} missing item{v.todo.length === 1 ? ' was' : 's were'} completed by hand on the signed copy.</Checkbox></Form.Item>}
             </>
           )}
           {v.form.consent && (
             <>
               <Alert className="pf-alert" type="info" showIcon title="Finalizing records the consent" description="The consent answers come from the boxes marked on this form. They must match the signed copy." />
-              <Form.Item name="signedOn" label="Date signed" rules={[{ required: true, message: 'Date signed is required.' }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
+              <Form.Item name="signedOn" label="Date signed" initialValue={signedHere?.signedOn ? dayjs(signedHere.signedOn) : undefined} rules={[{ required: true, message: 'Date signed is required.' }]}><DatePicker format="MMM D, YYYY" disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
               <Form.Item name="signers" label="Signed by" rules={[{ required: true, message: 'Signed by is required.' }]}><Checkbox.Group options={[{ value: 'member', label: 'The member' }, { value: 'representative', label: 'Parent, guardian, or legal representative' }]} /></Form.Item>
               <Form.Item name="signerName" label="Signer name" rules={[{ required: true, whitespace: true, message: 'Signer name is required.' }]}><Input maxLength={200} /></Form.Item>
               <Form.Item noStyle shouldUpdate={(a, b) => a.signers !== b.signers}>

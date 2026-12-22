@@ -918,7 +918,7 @@ describe.skipIf(!url)('billing with a database', () => {
     // A dispute is sent: the payer's acknowledgment and decision are due in business days.
     await expect(denials.recordStep(ctx, itemId, { kind: 'dispute', sentOn: cal.addCalendarDays(now, 1) })).rejects.toThrow('future');
     const sent = await denials.recordStep(ctx, itemId, { kind: 'dispute', sentOn: now, method: 'Provider portal', reference: 'ZZ-DSP-1' });
-    const calendar = cal.makeCalendar({ holidays: await sql<{ date: string }>(`select to_char(date, 'YYYY-MM-DD') as date from o_agency_holiday where agency_id = $1 and deleted_at is null`, [ctx.agency.id]) });
+    const { calendar } = await (await import('../../src/modules/workflow/store.js')).agencySetup(ctx.agency.id);
     expect(sent.step).toMatchObject({ kind: 'dispute', level: 1, sent_late: false, ack_due: cal.addBusinessDays(now, 15, calendar), decision_due: cal.addBusinessDays(now, 45, calendar) });
     expect(sent.item).toMatchObject({ status: 'appealed', appeal_reference: 'ZZ-DSP-1', deadline: null });
     await expect(denials.recordStep(ctx, itemId, { kind: 'appeal', sentOn: now })).rejects.toThrow('has not decided the last one');
@@ -1764,6 +1764,19 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(added.body).toMatchObject({ evidence_reference: 'ZZTEST IRS letter, page 1' });
     await app.close();
   }, 120_000);
+  it('holds an ECM charge until the member is enrolled, releases it then, and counts money at stake once', async () => {
+    const m = await member();
+    const episode = await make('episode', { member_id: m.member.id, program_id: program.id, payer_id: payer.id, stage: 'outreach', engagement_status: 'accepted', engagement_status_date: '2026-11-01' });
+    const { line } = await signedNote(m.member.id, { episode_id: episode.id });
+    expect(await read('service_line', line!.id)).toMatchObject({ status: 'held', hold_reason: 'member_not_enrolled' });
+    const total = (await reports.workQueues(ctx)).atStake;
+    // Near its filing deadline as well as on hold: two queues, one charge.
+    await sql(`update o_service_line set filing_deadline = service_date where id = $1`, [line!.id]);
+    expect((await reports.workQueues(ctx)).atStake).toBeCloseTo(total, 2);
+    await sql(`update o_episode set stage = 'enrolled', enrolled_on = '2026-11-01', benefit_start = '2026-11-01' where id = $1`, [episode.id]);
+    await (await import('../../src/modules/billing/lines.js')).recheckLine(ctx, line!.id);
+    expect((await read('service_line', line!.id)).hold_reason).not.toBe('member_not_enrolled');
+  });
   it('one encounter makes one charge: a reached attempt written up in a signed note is billed on the note, and holds become one fixes to-do per person', async () => {
     const m = await member();
     // The in-person attempt reached her, the same morning the clinician wrote the contact up.
@@ -1774,8 +1787,11 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(line!.status).not.toBe('non_billable');
     expect(await read('service_line', attemptLine!.id)).toMatchObject({ status: 'non_billable' });
     expect(String((await read('service_line', attemptLine!.id)).non_billable_reason)).toMatch(/billed on note/);
-    // A later reached attempt for the same written-up contact makes no charge at all.
-    const late = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-03T20:00:00Z', method: 'in_person', outcome: 'reached', staff_id: clinicianId, billable: true, place_of_service: '12' });
+    // A second contact later the same day is its own encounter.
+    const separate = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-03T22:00:00Z', method: 'in_person', outcome: 'reached', staff_id: clinicianId, billable: true, place_of_service: '12' });
+    expect(await sql(`select id from o_service_line where outreach_attempt_id = $1 and deleted_at is null`, [separate.id])).toHaveLength(1);
+    // An attempt logged afterwards for the same written-up contact makes no charge at all.
+    const late = await make('outreach_attempt', { member_id: m.member.id, attempted_at: '2026-11-03T17:05:00Z', method: 'in_person', outcome: 'reached', staff_id: clinicianId, billable: true, place_of_service: '12' });
     expect(await sql(`select id from o_service_line where outreach_attempt_id = $1`, [late.id])).toEqual([]);
     // Hold to-dos: one "Billing fixes" to-do per person, in words, never one per hold or a raw code.
     const fixes = await sql<{ subject: string }>(`select subject from o_task where agency_id = $1 and source = 'Billing' and status not in ('done','cancelled')`, [ctx.agency.id]);

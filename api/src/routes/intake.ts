@@ -25,7 +25,9 @@ export async function intakeRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/intake/referrals/:id/duplicate', async (request) => intake.markDuplicate(await requireMember(request), id.parse(request.params).id, z.object({ ofReferralId: uuid.nullable().optional(), memberId: uuid.nullable().optional(), note: z.string().max(1000).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/intake/referrals/:id/request-information', async (request) => intake.requestInformation(await requireMember(request), id.parse(request.params).id, z.object({ what: z.string().min(1).max(1000), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/intake/referrals/:id/member', async (request) => intake.linkMember(await requireMember(request), id.parse(request.params).id, z.object({ memberId: uuid.nullable().optional(), create: z.boolean().optional(), notSamePerson: z.boolean().optional(), reason: z.string().max(400).nullable().optional() }).parse(request.body)));
-  app.post<{ Params: { id: string } }>('/api/intake/referrals/:id/accept', async (request) => intake.accept(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/intake/referrals/:id/accept', async (request) => intake.accept(await requireMember(request), id.parse(request.params).id, z.object({
+    otherProgram: z.enum(['no', 'yes', 'later'], { error: 'Answer whether the member is in another care management program.' }), otherProgramName: z.string().max(250).nullish(), careManagerId: z.string().nullish(), backupCareManagerId: z.string().nullish(), eligibilityReason: z.string().max(200).nullish(),
+  }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/intake/referrals/:id/decline', async (request) => intake.decline(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().min(1).max(1000) }).parse(request.body)));
   app.post('/api/intake/referrals/bulk', async (request) => {
     const ctx = await requireMember(request);

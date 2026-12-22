@@ -242,7 +242,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
             trigger={['click']}
             menu={{
               items: [
-                ...(can(`${object}.create`) ? [{ key: 'clone', icon: <CopyOutlined />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
+                ...(can(`${object}.create`) && !def?.noClone ? [{ key: 'clone', icon: <CopyOutlined />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
                 ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ],
             }}

@@ -127,6 +127,8 @@ export interface LineFacts {
   otherUnitsSameMonth: number;
   filing: FilingStatus;
   placeOfService?: string | null;
+  /** The charge is an ECM service on a case that has not reached Enrolled. */
+  notEnrolled?: boolean;
   /** Unmet Medi-Cal share of cost for the month of service (0 when none). */
   shareOfCost?: number;
   /** Where the billed charge came from; 'fee_schedule_missing' when the agency bills its fee schedule and it has no row (BILL-013). */
@@ -240,6 +242,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
     if (f.coverage.otherCoverage) add('other_coverage', 'warning', 'other', 'The member has other health coverage. Check whether it must be billed first.', 'Billing specialist');
   }
 
+  if (f.notEnrolled) add('member_not_enrolled', 'hold', 'member_not_enrolled', 'The member is not enrolled yet. This charge waits until the case moves to Enrolled.', 'Lead care manager');
   if (!f.contract.found) add('no_contract', 'hold', 'rate_not_set', 'No contract with this payer covers this program on the date of service.', 'Agency administrator');
   else {
     if (!f.rate.found || !f.rate.amountSet) add('rate_not_set', 'hold', 'rate_not_set', f.rate.found ? 'The contract rate for this service is empty or zero. Enter the rate from the signed contract.' : 'The contract has no rate for this code and modifiers on the date of service.', 'Agency administrator');

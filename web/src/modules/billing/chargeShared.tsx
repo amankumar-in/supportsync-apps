@@ -17,7 +17,7 @@ import type { Charge, Finding } from './types';
 // ----- Words -----
 export const OPEN_STATUSES = ['ready', 'held', 'encounter_only'];
 const VERDICTS: Record<string, { label: string; color: string; about: string }> = {
-  accepted: { label: 'Passed', color: 'green', about: 'Passed scrub' },
+  accepted: { label: 'Passed', color: 'green', about: 'No errors or warnings' },
   warn: { label: 'Warnings', color: 'gold', about: 'Billable. Review warnings at claim approval.' },
   review: { label: 'Hold', color: 'orange', about: 'Held until the listed issues are fixed' },
   refused: { label: 'Blocked', color: 'red', about: 'Correct the charge or mark it not billable' },

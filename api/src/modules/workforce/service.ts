@@ -58,9 +58,10 @@ export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
 /** Current staff, including people who were added and have not signed in yet: they are screened and trained before day one. */
 export const isActive = (p: StaffRow) => p.account_status !== 'deactivated' && p.status !== 'former';
 
+/** Open cases each person leads: the same count Supervision and Caseloads show. */
 export async function caseloads(agencyId: string): Promise<Map<string, number>> {
-  if (!getObject('member')) return new Map();
-  const rows = await query<{ id: string; n: number }>(`select care_manager_id as id, count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and status = 'active' and care_manager_id is not null group by 1`, [agencyId]);
+  if (!getObject('episode')) return new Map();
+  const rows = await query<{ id: string; n: number }>(`select care_manager_id as id, count(*)::int as n from o_episode where agency_id = $1 and deleted_at is null and coalesce(stage, 'referral') <> 'closed' and care_manager_id is not null group by 1`, [agencyId]);
   return new Map(rows.map((r) => [r.id, r.n]));
 }
 
@@ -816,7 +817,7 @@ export async function departureWarnings(ctx: Ctx, userId: string): Promise<strin
   const reports = await count(`select count(*)::int as n from staff_account where agency_id = $1 and supervisor_user_id = $2 and status = 'active'`, [a, userId]);
   if (reports) out.push(`${reports} ${reports === 1 ? 'person reports' : 'people report'} to them.`);
   if (getObject('task')) { const n = await count(`select count(*)::int as n from o_task where agency_id = $1 and assignee_id = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [a, userId]); if (n) out.push(`${n} open ${n === 1 ? 'task' : 'tasks'} to reassign.`); }
-  if (getObject('member')) { const n = await count(`select count(*)::int as n from o_member where agency_id = $1 and care_manager_id = $2 and deleted_at is null and status = 'active'`, [a, userId]); if (n) out.push(`Lead care manager for ${n} active ${n === 1 ? 'member' : 'members'}.`); }
+  if (getObject('episode')) { const n = await count(`select count(*)::int as n from o_episode where agency_id = $1 and care_manager_id = $2 and deleted_at is null and coalesce(stage, 'referral') <> 'closed'`, [a, userId]); if (n) out.push(`Lead care manager on ${n} open ${n === 1 ? 'case' : 'cases'}.`); }
   if (getObject('note')) { const n = await count(`select count(*)::int as n from o_note where agency_id = $1 and author_id = $2 and deleted_at is null and status in ('draft', 'pending_cosign')`, [a, userId]); if (n) out.push(`${n} unsigned ${n === 1 ? 'note' : 'notes'}.`); }
   const enr = await count(`select count(*)::int as n from o_payer_enrollment where agency_id = $1 and user_id = $2 and deleted_at is null and status = 'approved' and (end_date is null or end_date >= $3::date)`, [a, userId, todayIn(ctx.agency.timezone)]);
   if (enr) out.push(`${enr} active payer ${enr === 1 ? 'enrollment' : 'enrollments'} to end.`);

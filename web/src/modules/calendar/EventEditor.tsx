@@ -130,6 +130,11 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
   const isAppt = v.kind === 'appointment';
   const writable = (boot?.calendars ?? []).filter((c) => (c.level === 'edit' || c.level === 'manage' || c.is_mine) && c.type !== 'external' && c.type !== 'holiday');
   const canSeeMembers = can('member.view');
+  // The entry moves to the calendar of the person it is for, unless it is on a shared or room calendar.
+  const forStaff = (id: string): Partial<Values> => {
+    const own = boot?.staff.find((p) => p.id === id)?.calendar_id;
+    return { staff_id: id, ...(own && (!v.calendar_id || calendarById.get(v.calendar_id)?.type === 'personal') ? { calendar_id: own } : {}) };
+  };
 
   // ----- What is sent -----
   const payload = useCallback((): Record<string, unknown> => {
@@ -282,7 +287,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
                 <RecordSelect object="member" value={v.member_id} label={v.member_id ? labels[v.member_id] : null} placeholder="Search members" onChange={(id: never) => {
                   patch({ member_id: id, authorization_id: null, episode_id: null });
                   // Start from the member's case: episode, program, authorization for the date and the lead care manager.
-                  if (id) void caseDefaults(id as string, v.start_day).then((d) => patch({ episode_id: d.episodeId, ...(d.programId && !v.program_id ? { program_id: d.programId } : {}), authorization_id: d.authorizationId, ...(d.careManagerId && v.staff_id === boot?.me.id && boot?.staff.some((p) => p.id === d.careManagerId) ? { staff_id: d.careManagerId } : {}) })).catch(() => undefined);
+                  if (id) void caseDefaults(id as string, v.start_day).then((d) => patch({ episode_id: d.episodeId, ...(d.programId && !v.program_id ? { program_id: d.programId } : {}), authorization_id: d.authorizationId, ...(d.careManagerId && v.staff_id === boot?.me.id && boot?.staff.some((p) => p.id === d.careManagerId) ? forStaff(d.careManagerId) : {}) })).catch(() => undefined);
                 }} onLabel={(id, name) => setLabels((l) => ({ ...l, [id]: name }))} />
                 {v.member_id && <MemberContext memberId={v.member_id} eventId={event?.id} day={v.start_day} />}
                 {(v.member_ids.length > 0 || v.member_id) && (
@@ -323,7 +328,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
 
         {(isAppt || v.kind === 'out_of_office' || v.kind === 'focus_time' || v.kind === 'blocked') && (boot?.me.is_scheduler || boot?.me.can_manage_others) && (
           <Field icon={<UserOutlined />} label="Staff">
-            <StaffSelect value={v.staff_id} onChange={(id: never) => set('staff_id', id)} allowClear={false} />
+            <StaffSelect value={v.staff_id} onChange={(id: never) => patch(forStaff(id))} allowClear={false} />
           </Field>
         )}
 
@@ -414,7 +419,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
         )}
 
         <Field icon={<CalendarOutlined />} label="Calendar" compact>
-          <Select className="ss-full" value={v.calendar_id ?? undefined} onChange={(id) => set('calendar_id', id)} options={writable.map((c) => ({ value: c.id, label: c.is_mine ? `${c.name} (mine)` : c.name }))} aria-label="Calendar" disabled={Boolean(event?.external_source)} />
+          <Select className="ss-full" value={v.calendar_id ?? undefined} onChange={(id) => set('calendar_id', id)} options={[...writable, ...(boot?.calendars ?? []).filter((c) => c.id === v.calendar_id && !writable.includes(c))].map((c) => ({ value: c.id, label: c.is_mine ? `${c.name} (mine)` : c.name }))} aria-label="Calendar" disabled={Boolean(event?.external_source)} />
           <ColorSwatches value={v.color} allowNone noneLabel={isAppt ? 'Default color' : 'Calendar color'} onChange={(c) => set('color', c)} />
         </Field>
         <Field icon={<LockOutlined />} label="Privacy" compact>

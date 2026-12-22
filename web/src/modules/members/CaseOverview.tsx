@@ -57,9 +57,9 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           {can('outreach_attempt.view') && <Button type={ep?.stage === 'outreach' ? 'primary' : 'default'} icon={<PhoneOutlined />} onClick={() => setContact(true)}>Log outreach attempt</Button>}
           <Link to={`/notes/new?member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button icon={<PlusOutlined />}>New note</Button></Link>
           {can('task.create') && <Button onClick={() => setForm({ object: 'task', defaults: { ...base, status: 'open' }, title: 'New task' })}>New task</Button>}
-          <Link to={`/referrals-out?new=1&member=${member.id}`}><Button>Refer out</Button></Link>
+          <Link to={`/referrals-out?new=1&member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button>Refer out</Button></Link>
           {can('transition_event.create') && <Button onClick={() => setForm({ object: 'transition_event', defaults: { member_id: member.id }, title: 'Record transition' })}>Record transition</Button>}
-          {ep && ['enrolled', 'outreach'].includes(ep.stage) && can('episode.edit') && <Link to={`/closing/${ep.id}`}><Button>Graduation review</Button></Link>}
+          {ep && ['enrolled', 'outreach'].includes(ep.stage) && can('episode.edit') && <Link to={`/closing/${ep.id}`}><Button>{ep.enrolled_on ? 'Graduation review' : 'Close case'}</Button></Link>}
           {ep && ['closing', 'closed'].includes(ep.stage) && <Link to={`/closing/${ep.id}`}><Button type={ep.stage === 'closing' ? 'primary' : 'default'}>{ep.stage === 'closing' ? 'Continue closing' : 'Closing summary'}</Button></Link>}
         </Space>
       </div>

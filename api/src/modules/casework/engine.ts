@@ -156,6 +156,20 @@ async function adoptIntakeWork(ctx: Ctx, episode: RecordRow, patch: Record<strin
   if (check && !episode.eligibility_verified_on) patch.eligibility_verified_on = check.run_at;
 }
 
+/** The care managers on the member's case are the member's care managers. A member with a second open case led by someone else keeps the first lead. */
+async function carryCareTeam(ctx: Ctx, episode: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
+  if (typeof episode.member_id !== 'string' || episode.stage === 'closed') return;
+  const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(() => null);
+  if (!member) return;
+  const others = (await openEpisodes(ctx, episode.member_id)).filter((e) => e.id !== episode.id);
+  const patch: Record<string, unknown> = {};
+  for (const key of ['care_manager_id', 'backup_care_manager_id'] as const) {
+    const now0 = member[key] ?? null; const next = episode[key] ?? null;
+    if (now0 !== next && next && (!now0 || now0 === (changes[key]?.from ?? null) || !others.length)) patch[key] = next;
+  }
+  if (Object.keys(patch).length) await updateRecord(ctx, 'member', episode.member_id, patch, { ...SYS, reason: `Care team set on case ${String(episode.number)}` });
+}
+
 export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<string, { from: unknown; to: unknown }>, created: boolean) {
   const patch: Record<string, unknown> = {};
   const stage = String(episode.stage ?? 'referral');
@@ -163,6 +177,7 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
     if (!episode.assigned_on) patch.assigned_on = todayIn(ctx);
     if (stage === 'referral') patch.stage = 'outreach';
   }
+  if (created || changes.care_manager_id || changes.backup_care_manager_id) await carryCareTeam(ctx, episode, changes);
   if ((created && stage === 'enrolled') || changes.stage?.to === 'enrolled') {
     if (!episode.enrolled_on) patch.enrolled_on = todayIn(ctx);
     Object.assign(patch, await dueDatePatch(ctx, episode));

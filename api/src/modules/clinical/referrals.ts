@@ -6,7 +6,8 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
-import { addBusinessDays, addCalendarDays, makeCalendar } from '../workflow/calendar.js';
+import { addBusinessDays, addCalendarDays } from '../workflow/calendar.js';
+import { agencySetup } from '../workflow/store.js';
 import { closeTask, createTask, settingsOf, sysUpdate, todayOf } from './common.js';
 import { canDiscloseMany, logDisclosure } from './consents.js';
 import { addDays, loopClosureReasons, loopEntryProblems, referralAging, toDay, type DisclosureCategory, type LoopEntry } from './rules.js';
@@ -176,8 +177,7 @@ export async function referralGuide(ctx: Ctx, id: string): Promise<ReferralGuide
   const closed = r.loop_status === 'loop_closed';
   const planDuties: PlanDuty[] = [];
   if (r.plan_tracked === true) {
-    const holidays = await query<{ date: string }>(`select to_char(date, 'YYYY-MM-DD') as date from o_agency_holiday where agency_id = $1 and deleted_at is null`, [ctx.agency.id]).catch(() => []);
-    const calendar = makeCalendar({ holidays });
+    const { calendar } = await agencySetup(ctx.agency.id);
     const state = (done: boolean, due: string): PlanDuty['state'] => (done ? 'done' : due < today ? 'late' : 'waiting');
     const decisionDue = addBusinessDays(sent, 5, calendar);
     planDuties.push({ key: 'decision', label: 'The plan decides on the authorization', due: decisionDue, state: state(Boolean(decided), decisionDue), note: decided ? `Decided ${decided}${r.plan_denied === true ? ' (denied)' : ''}.` : 'Within five business days of the referral.' });

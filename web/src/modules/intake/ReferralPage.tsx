@@ -19,6 +19,7 @@ import { FieldValue } from '../../platform/FieldValue';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import { DataTable } from '../../platform/DataTable';
+import { AcceptReferral } from './AcceptReferral';
 import '../../styles/intake.css';
 
 interface Match { id: string; number: string; name: string; date_of_birth: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null; score: number; reasons: string[]; strong: boolean; same: { name: boolean; dob: boolean; cin: boolean; phone: boolean } }
@@ -29,6 +30,8 @@ interface Detail {
   source: { fileId: string; fileNumber: string; receivedAt: string; row: number; raw: Record<string, string> } | null;
   planValues: Record<string, string>; conflicts: Array<{ field: string; memberField: string; label: string; referral: unknown; member: unknown }>;
   settings: { notOpenedHours: number | null };
+  eligibility: { id: string; active: boolean | null; checked_on: string; payer: string | null } | null; minor: boolean;
+  careTeam: { care_manager_id: string | null; backup_care_manager_id: string | null } | null;
 }
 
 // The research's sections for the referral form (CM-S04).
@@ -52,7 +55,7 @@ export function ReferralPage() {
   const [form] = Form.useForm();
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [dialog, setDialog] = useState<null | 'info' | 'duplicate' | 'decline' | 'member' | 'assign'>(null);
+  const [dialog, setDialog] = useState<null | 'info' | 'duplicate' | 'decline' | 'member' | 'assign' | 'accept'>(null);
   const [text, setText] = useState('');
   const [due, setDue] = useState<string | undefined>();
   const [dupeOf, setDupeOf] = useState<string | undefined>();
@@ -111,7 +114,7 @@ export function ReferralPage() {
           {editable && <Button icon={<ExclamationCircleOutlined />} onClick={() => { setText(d.missing.map((m) => m.label).join(', ')); setDialog('info'); }}>Request information</Button>}
           {editable && <Button icon={<CopyOutlined />} onClick={() => { setDupeOf(d.duplicates.find((x) => x.object === 'referral')?.id); setDialog('duplicate'); }}>Mark duplicate</Button>}
           {editable && <Button danger icon={<StopOutlined />} onClick={() => setDialog('decline')}>Decline</Button>}
-          {editable && <Tooltip title={acceptBlocked}><Button type="primary" icon={<CheckOutlined />} disabled={!canAccept} loading={busy} onClick={() => void act('Referral accepted.', () => api<RecordRow>(`/api/intake/referrals/${id}/accept`, { method: 'POST' }), (res) => { const ep = (res as RecordRow).episode_id; if (ep) navigate(`/o/episode/${String(ep)}`); })}>Accept referral</Button></Tooltip>}
+          {editable && <Tooltip title={acceptBlocked}><Button type="primary" icon={<CheckOutlined />} disabled={!canAccept} onClick={() => setDialog('accept')}>Accept referral</Button></Tooltip>}
           {Boolean(r.episode_id) && <Button type="primary" onClick={() => navigate(`/o/episode/${String(r.episode_id)}`)}>Open episode</Button>}
         </Space>
       </header>
@@ -134,7 +137,7 @@ export function ReferralPage() {
               <section key={s.key} className="ri-section" aria-label={s.label}>
                 <Typography.Title level={5}>{s.label} {gaps > 0 && <Badge count={`${gaps} missing`} className="ri-gap" />}</Typography.Title>
                 <div className="ri-grid">
-                  {s.fields.map((key) => {
+                  {s.fields.filter((key) => key !== 'guardian_consent' || d.minor || Boolean(r.guardian_consent)).map((key) => {
                     const f = field('referral', key);
                     if (!f) return null;
                     const planned = d.planValues[key];
@@ -273,6 +276,8 @@ export function ReferralPage() {
           </div>
         </div>
       </Modal>
+      <AcceptReferral open={dialog === 'accept'} referral={r} member={d.member} minor={d.minor} eligibility={d.eligibility} careTeam={d.careTeam} conflicts={d.conflicts.length} onClose={() => setDialog(null)} onChecked={() => void refresh()}
+        onAccepted={(ep) => { setDialog(null); void refresh(); if (ep) navigate(`/o/episode/${ep}`); }} />
       <Modal title="Assign referral" open={dialog === 'assign'} onCancel={() => setDialog(null)} okText="Assign" confirmLoading={busy} onOk={() => void act('Assigned', () => api(`/api/intake/referrals/${id}/assign`, { json: { ownerId: owner, backupOwnerId: backup } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">
           <label className="ri-field"><span>Owner</span><UserInput value={owner ?? undefined} onChange={(v) => setOwner((v as string) ?? null)} /></label>

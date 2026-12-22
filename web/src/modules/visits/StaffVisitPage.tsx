@@ -32,7 +32,7 @@ const LOG_WORDS: Record<string, string> = {
   locked: 'locked the visit', unlocked: 'unlocked the visit', passcode_set: 'set a passcode', passcode_removed: 'removed the passcode', guest_invited: 'created a guest link', invite_sent: 'sent the link', invite_refused: 'could not send the link',
   staff_invited: 'invited a provider', note_started: 'started the visit note', captions_on: 'turned on captions', recording_asked: 'asked to record the visit', recording_agreed: 'agreed to the recording', recording_declined: 'declined the recording', recording_started: 'started recording', recording_stopped: 'stopped recording', recording_saved: 'saved the recording', recording_deleted: 'deleted the recording', transcript_made: 'created the transcript',
   identity_confirmed: 'confirmed identity', location_confirmed: 'confirmed location', callback_confirmed: 'confirmed the callback number', consent_noted: 'noted consent',
-  modality_changed: 'changed the visit type', fallback: 'logged a fallback call', outcome_set: 'set the outcome', outcome_changed: 'changed the outcome', ended_for_everyone: 'ended the visit for everyone', correction: 'added a correction',
+  modality_changed: 'changed the visit type', fallback: 'logged a fallback call', outcome_set: 'set the outcome', outcome_changed: 'changed the outcome', ended_for_everyone: 'ended the visit for everyone', closed_automatically: 'closed the visit after its scheduled end', correction: 'added a correction',
 };
 const detailText = (e: LogEntry): string => {
   const d = e.detail ?? {};

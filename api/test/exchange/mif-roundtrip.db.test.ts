@@ -128,14 +128,15 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     expect((await recordsOf('o_member_contact', dario.id)).map((c) => [c.first_name, c.last_name, c.relationship, c.is_guardian, c.phone])).toEqual([['Gina', 'ZZFRESH', 'legal_guardian', true, '+18055550144']]);
   });
 
-  it('the person already referred by a hospital is linked, not referred twice; plan tasks go to the queue, not to whoever applied', async () => {
+  it('the person already referred by a hospital is linked, not referred twice; plan tasks go to the person who works the referral, not to whoever applied', async () => {
     const felix = await member('Felix');
     const referrals = await recordsOf('o_referral', felix.id);
     expect(referrals.map((r) => r.id)).toEqual([hospitalReferral.id]);
     expect(referrals[0]).toMatchObject({ payer_id: payer.id, person_cin: '91000006F' });
     const tasks = await db.query<{ assignee_id: string | null; owner_id: string | null }>(`select assignee_id, owner_id from o_task where agency_id = $1 and source = 'Plan data files'`, [admin.agency.id]);
     expect(tasks.length).toBeGreaterThan(0);
-    expect(tasks.every((t) => t.assignee_id === null)).toBe(true);
+    expect(tasks.filter((t) => t.assignee_id === admin.user.id)).toEqual([]);
+    expect(tasks.every((t) => t.assignee_id !== null)).toBe(true);
     const alma = await member('Alma');
     const [ref] = await recordsOf('o_referral', alma.id);
     // The referral itself gets an owner and a backup on arrival (flow a_inbox): an intake coordinator by workload.

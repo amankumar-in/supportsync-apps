@@ -27,6 +27,8 @@ export interface FieldDef {
   readOnly?: boolean;
   /** Changed from its own control (for example the stage path), so it is left out of the edit form. */
   ownControl?: boolean;
+  /** The default is only for a person entering the record, never for one the software makes on their behalf. */
+  defaultForPeople?: boolean;
   default?: unknown;
   unique?: boolean;
   searchable?: boolean;
@@ -123,6 +125,8 @@ export interface ObjectDef {
   phi?: boolean;
   /** Hide from the main navigation (reached from a parent record or a dedicated screen). */
   hidden?: boolean;
+  /** One record per real person or event: offering a copy would only make a duplicate. */
+  noClone?: boolean;
   /** Dedicated screen that replaces the generic list page, e.g. "/calendar". */
   route?: string;
   hooks?: ObjectHooks;

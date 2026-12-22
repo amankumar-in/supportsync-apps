@@ -11,7 +11,10 @@ import { getSettings, saveSettings } from './store.js';
 import type { BucketSpec, CalcSpec, ChartType, DashboardDefinition, GroupSpec, MeasureSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 4;
+export const LIBRARY_VERSION = 5;
+
+/** Claims the payer has: what accounts receivable counts. A draft, or one approved and not sent, is not owed yet. */
+const SENT = ['submitted', 'accepted', 'adjudicated'];
 
 export function normalizeDefinition(partial: Partial<ReportDefinition> & { object: string }): ReportDefinition {
   return {
@@ -116,7 +119,7 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     chart: chart('column', 'count'), dashboardFields: { date: 'service_from' },
   }),
   report('ar_aging', 'Accounts receivable aging', 'Billing', 'Open claim balances by age of the last service date and by payer.', {
-    object: 'claim', filters: [f('balance', 'gt', 0), f('status', 'not_in', ['draft', 'voided', 'superseded'])], calcs: [{ id: 'age', label: 'Days since service', formula: 'DATEDIFF(TODAY(), [service_to])', format: 'days' }],
+    object: 'claim', filters: [f('balance', 'gt', 0), f('status', 'in', SENT)], calcs: [{ id: 'age', label: 'Days since service', formula: 'DATEDIFF(TODAY(), [service_to])', format: 'days' }],
     buckets: [{ id: 'aging', label: 'Age', source: 'calc:age', other: 'Not known', ranges: [{ label: '0–30 days', to: 31 }, { label: '31–60 days', from: 31, to: 61 }, { label: '61–90 days', from: 61, to: 91 }, { label: '91–120 days', from: 91, to: 121 }, { label: 'Over 120 days', from: 121 }] }],
     rows: [g('payer_id')], cols: [g('bucket:aging')], measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance' }], chart: chart('stacked_bar', 'balance'),
     columns: cols('number', 'member_id', 'payer_id', 'service_to', 'calc:age', 'total_charge', 'balance', 'status'), showDetails: true, dashboardFields: { date: 'none' }, highlights: [{ target: 'balance', op: 'gt', value: 5000, color: 'red' }],
@@ -259,14 +262,14 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Charges ready to bill', 'service_line', [f('status', 'in', ['ready'])], noDate),
     metric('Charges on hold', 'service_line', [f('status', 'in', ['held'])], noDate),
     metric('Claims rejected', 'claim', [f('status', 'in', ['rejected'])], noDate),
-    metric('Open balance', 'claim', [f('balance', 'gt', 0), f('status', 'not_in', ['draft', 'voided', 'superseded', 'rejected'])], { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
+    metric('Open A/R', 'claim', [f('balance', 'gt', 0), f('status', 'in', SENT)], { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
     lib('claims_by_status'), lib('ar_aging'), lib('denial_rate'), lib('top_denial_reasons'), lib('unbilled_charges'), lib('days_to_payment'), tasks(),
   ], 'this_month'),
   dashboard('home_executive', 'Executive home', 'Enrollment, referrals, revenue and quality at a glance.', ['agency_admin', 'privacy_officer', 'auditor'], [
     metric('Members enrolled now', 'episode', [f('stage', 'in', ['enrolled'])], noDate),
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
     metric('Referrals received in period', 'referral', [], { dashboardFields: { date: 'received_at' } }, true),
-    metric('Open balance', 'claim', [f('balance', 'gt', 0), f('status', 'not_in', ['draft', 'voided', 'superseded', 'rejected'])], { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
+    metric('Open A/R', 'claim', [f('balance', 'gt', 0), f('status', 'in', SENT)], { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
     // Care first (CM-S19), then money (research revenue dashboard BL-S09: unbilled and held, aging, days to payment).
     lib('enrollment_trend'), lib('caseload_by_manager_stage'), lib('referrals_by_source'), lib('ecm_populations_mix'), lib('unbilled_charges'), lib('ar_aging'), lib('days_to_payment'), lib('closure_reasons'), tasks(),
   ], 'this_quarter'),

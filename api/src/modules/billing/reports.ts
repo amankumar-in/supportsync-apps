@@ -230,7 +230,7 @@ export interface WorkQueue {
  * (charges, claims, the payer's answer, payments, follow-up). Modelled on revenue-cycle work queues: one row per queue,
  * empty queues included so the screen can hide or show them.
  */
-export async function workQueues(ctx: Ctx): Promise<{ asOf: string; queues: WorkQueue[] }> {
+export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: number; queues: WorkQueue[] }> {
   const day = today(ctx);
   const s = billingSettings(ctx);
   const one = async (sql: string, params: unknown[] = []) => (await q<{ count: number; amount: number; oldest: string | null; due_soon?: number; overdue?: number }>(ctx, sql, params))[0]!;
@@ -258,10 +258,18 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; queues: Work
     one(`${base('balance')}, agency_day($1, min(adjudicated_at))::text as oldest from o_claim where agency_id = $1 and deleted_at is null and status = 'adjudicated' and balance > 0.005`),
   ]);
   const noElig = await eligibilityNoAnswer(ctx);
+  // One charge or claim can sit in several queues (on hold and near its deadline; denied and with money open). The total counts it once.
+  const [stake] = await q<{ total: number }>(ctx, `select (
+      (select coalesce(sum(coalesce(charge, expected, 0)), 0) from o_service_line where agency_id = $1 and deleted_at is null and claim_id is null
+          and (status = 'held' or (status in ('ready', 'encounter_only') and filing_deadline <= ($2::date + $3::int))))
+      + (select coalesce(sum(case when c.status in ('adjudicated', 'closed') then coalesce(c.balance, 0) else coalesce(c.total_charge, 0) end), 0) from o_claim c where c.agency_id = $1 and c.deleted_at is null
+          and (c.status in ('draft', 'approved', 'rejected') or (c.status in ('submitted', 'accepted') and c.submitted_at < $4::timestamptz) or (c.status = 'adjudicated' and c.balance > 0.005)
+            or exists (select 1 from o_work_item w where w.claim_id = c.id and w.deleted_at is null and w.status in ('open', 'working', 'resubmitted', 'appealed'))))
+    )::float as total`, [day, s.filingWarnDays, noAnswerBefore]);
   const row = (key: string, stage: WorkQueue['stage'], label: string, about: string, owner: string, r: { count: number; amount: number; oldest: string | null; due_soon?: number; overdue?: number }, extra: Partial<WorkQueue> = {}): WorkQueue =>
     ({ key, stage, label, about, owner, count: r.count, amount: round2(r.amount), oldest: r.oldest, dueSoon: r.due_soon ?? 0, overdue: r.overdue ?? 0, ...extra });
   return {
-    asOf: day,
+    asOf: day, atStake: round2(stake!.total),
     queues: [
       row('held', 'charges', 'Charges on hold', 'Stopped by a check. Most clear by themselves once the owner saves the fix.', 'Billing specialist and the hold’s owner', held, { children: holdKids.map((k) => ({ key: k.key, label: k.key, count: k.count, amount: round2(k.amount), oldest: k.oldest })) }),
       row('deadline', 'charges', 'Near the filing deadline', `Unbilled charges due within ${count(s.filingWarnDays, 'day')}. Oldest shows the earliest deadline.`, 'Billing specialist', deadline),

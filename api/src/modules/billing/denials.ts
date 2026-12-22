@@ -10,7 +10,8 @@ import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createTask } from '../clinical/common.js';
-import { addBusinessDays, addCalendarDays, addMonths, calendarDaysBetween, makeCalendar, type BusinessCalendar } from '../workflow/calendar.js';
+import { addBusinessDays, addCalendarDays, addMonths, calendarDaysBetween, type BusinessCalendar } from '../workflow/calendar.js';
+import { agencySetup } from '../workflow/store.js';
 import { notify, systemCtx } from '../workflow/store.js';
 import { billingSettings, create, get, isoDate, n, round2, rows, today, update, type Row } from './store.js';
 
@@ -55,8 +56,7 @@ const pos = (value: unknown) => (Number(value) > 0 ? Number(value) : null);
 const plain = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${date}T00:00:00Z`));
 
 async function calendarOf(ctx: Ctx): Promise<BusinessCalendar> {
-  const holidays = await query<{ date: string }>(`select to_char(date, 'YYYY-MM-DD') as date from o_agency_holiday where agency_id = $1 and deleted_at is null`, [ctx.agency.id]).catch(() => []);
-  return makeCalendar({ holidays });
+  return (await agencySetup(ctx.agency.id)).calendar;
 }
 
 /** The contract the claim was billed under: the claim's charge carries it. */

@@ -157,7 +157,7 @@ export async function closingView(ctx: Ctx, episodeId: string) {
   void _row;
   const active = row && OPEN.includes(row.status) ? row : null;
   return {
-    episode: { id: episode.id, number: episode.number, stage: episode.stage, member_id: episode.member_id, closed_on: episode.closed_on ?? null, closure_reason: episode.closure_reason ?? null, care_manager_id: episode.care_manager_id ?? null },
+    episode: { id: episode.id, number: episode.number, stage: episode.stage, member_id: episode.member_id, closed_on: episode.closed_on ?? null, enrolled_on: episode.enrolled_on ?? null, closure_reason: episode.closure_reason ?? null, care_manager_id: episode.care_manager_id ?? null },
     closing: row ?? null, history,
     reasons: { dhcs: DHCS_REASONS, dhcsSource: 'DHCS ECM Provider Return Transmission File: discontinuation reason codes.', loop: LOOP_REASONS, loopSource: 'DHCS closed-loop referral guidance: closure reasons a provider reports. “Authorization Denied” is the plan’s and is not offered.', loopOpen: work.loopOpen,
       suggestedLoop: row?.dhcs_reason ? DHCS_REASONS.find((r) => r.code === row.dhcs_reason)?.loop ?? null : null, formNote: 'The reasons on the plan’s own form are written on that form by a person. Nothing is carried onto it from here.' },
