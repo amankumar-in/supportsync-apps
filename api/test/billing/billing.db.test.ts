@@ -160,6 +160,28 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await sql(`select count(*)::int as n from o_service_code where agency_id = $1`, [ctx.agency.id]))[0]!.n).toBe(51);
   });
 
+  it('applies a payer\'s telehealth rule: modifier 93 and the place of service for audio only, 95 for video', async () => {
+    const m = await member();
+    // The rules are in force for two days only, so no other test's charges are touched.
+    const phone = await signedNote(m.member.id, { type: 'outreach', contact_method: 'phone', author_id: chwId, signed_by: chwId, place_of_service: '10', duration_minutes: 9, start_time: null, end_time: null, service_date: '2026-10-06' });
+    expect([phone.line!.modifier_1, phone.line!.modifier_2, phone.line!.modifier_3]).not.toContain('93');
+    const payerId = phone.line!.payer_id;
+    await make('payer_coding_rule', { payer_id: payerId, kind: 'telehealth_audio', place_of_service: '02', modifiers: '93', effective_from: '2026-10-06', effective_to: '2026-10-07', source: 'ZZTEST payer manual, telehealth section' });
+    await make('payer_coding_rule', { payer_id: payerId, kind: 'telehealth_video', place_of_service: '10', modifiers: '95', effective_from: '2026-10-06', effective_to: '2026-10-07', source: 'ZZTEST payer manual, telehealth section' });
+    const audio = await lines.recheckLine(ctx, phone.line!.id);
+    expect([audio.modifier_1, audio.modifier_2, audio.modifier_3]).toContain('93');
+    expect(audio.place_of_service).toBe('02');
+    expect(Number(audio.minutes)).toBe(9);
+    const video = await signedNote(m.member.id, { type: 'outreach', contact_method: 'video', author_id: chwId, signed_by: chwId, place_of_service: '02', duration_minutes: 12, start_time: null, end_time: null, service_date: '2026-10-07' });
+    const coded = await read('service_line', video.line!.id);
+    expect([coded.modifier_1, coded.modifier_2, coded.modifier_3]).toContain('95');
+    expect([coded.modifier_1, coded.modifier_2, coded.modifier_3]).not.toContain('93');
+    expect(coded.place_of_service).toBe('10');
+    // Outside the rule's dates nothing is added.
+    const later = await signedNote(m.member.id, { type: 'outreach', contact_method: 'phone', author_id: chwId, signed_by: chwId, place_of_service: '02', duration_minutes: 5, start_time: null, end_time: null, service_date: '2026-10-09' });
+    expect([later.line!.modifier_1, later.line!.modifier_2, later.line!.modifier_3]).not.toContain('93');
+  });
+
   it('codes a phone outreach attempt by non-clinical staff as G9012 U8 GQ and holds it while the rate is zero', async () => {
     const m = await member();
     const { line } = await signedNote(m.member.id, { type: 'outreach', contact_method: 'phone', author_id: chwId, signed_by: chwId, place_of_service: '02', duration_minutes: 7, start_time: null, end_time: null });
