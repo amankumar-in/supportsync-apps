@@ -31,13 +31,11 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   });
 
   await app.register(helmet, { crossOriginResourcePolicy: { policy: 'same-site' } });
+  // Connected apps call the FHIR service from their own sites with a token, never with a cookie, so any site may ask there.
   await app.register(cors, {
-    origin: env.WEB_ORIGINS,
-    credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-activity-at'],
-    exposedHeaders: ['Content-Disposition'],
-    maxAge: 86400,
+    delegator: (request, done) => done(null, (request.url ?? '').startsWith('/fhir/')
+      ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
+      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-activity-at', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition'], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
   // The live room of a video visit. Messages are small: they only help two devices find each other.

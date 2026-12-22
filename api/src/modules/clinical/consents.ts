@@ -2,7 +2,7 @@
 // disclosure, the disclosure log and reminders before a consent ends.
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
-import { assertCan } from '../../lib/context.js';
+import { assertCan, personId } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -161,7 +161,7 @@ export async function logDisclosure(ctx: Ctx, input: {
     out_of_state: input.outOfState ?? false, purpose: input.purpose, purpose_detail: input.purposeDetail ?? null, categories: input.categories, description: input.description, route: input.route ?? null,
     legal_basis: basis, consent_id: check.decisions.find((d) => d.consent_id)?.consent_id ?? null,
     basis_detail: lawful ? `Required by law: ${input.requiredByLaw!.trim()}` : check.decisions.map((d) => d.reason).filter((r, i, all) => all.indexOf(r) === i).join(' '),
-    check_result: check.decisions, document_ref: input.documentRef ?? null, referral_out_id: input.referralOutId ?? null, disclosed_by: ctx.user.id,
+    check_result: check.decisions, document_ref: input.documentRef ?? null, referral_out_id: input.referralOutId ?? null, disclosed_by: personId(ctx),
   }), { system: true });
   return { disclosure, decisions: check.decisions };
 }

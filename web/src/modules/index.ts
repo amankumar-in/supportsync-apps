@@ -10,6 +10,7 @@ import './billing';
 import './compliance'; import './workforce';
 import './foster';
 import './meds';
+import './health-exchange';
 import './clinical';
 import './calendar';
 import './visits';

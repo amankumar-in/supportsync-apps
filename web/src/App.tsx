@@ -26,6 +26,8 @@ const SignInVerifyPage = lazy(() => import('./pages/SignInVerifyPage').then((m) 
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
 const PublicFormPage = lazy(() => import('./modules/clinical/forms/PublicFormPage').then((m) => ({ default: m.PublicFormPage })));
 const OfferPublicPage = lazy(() => import('./modules/calendar/public/OfferPublicPage').then((m) => ({ default: m.OfferPublicPage })));
+const ConnectPage = lazy(() => import('./pages/ConnectPage').then((m) => ({ default: m.ConnectPage })));
+const SharedRecordPage = lazy(() => import('./pages/SharedRecordPage').then((m) => ({ default: m.SharedRecordPage })));
 const PayPage = lazy(() => import('./modules/billing/public/PayPage').then((m) => ({ default: m.PayPage })));
 const ClassInvitePublicPage = lazy(() => import('./modules/calendar/public/ClassInvitePublicPage').then((m) => ({ default: m.ClassInvitePublicPage })));
 const OnboardingPublicPage = lazy(() => import('./onboarding/OnboardingPublicPage').then((m) => ({ default: m.OnboardingPublicPage })));
@@ -113,6 +115,8 @@ export function App() {
             <Route path="/pay/:token" element={<PayPage />} />
             <Route path="/onboarding/:token" element={<OnboardingPublicPage />} />
             <Route path="/questionnaire/:token" element={<QuestionnairePublicPage />} />
+            <Route path="/connect/:id" element={<ConnectPage />} />
+            <Route path="/shared/:slug" element={<SharedRecordPage />} />
             <Route path="/form/:token" element={<PublicFormPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/sign-in/verify" element={<SignInVerifyPage />} />

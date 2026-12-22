@@ -65,7 +65,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 
 ## One name for one thing
 Member (never patient or client), Episode, Care manager, Referral (incoming), Outgoing referral, Outreach attempt,
-Placement request, Placement, Home (resource family), Medication order, Dose, Medication pass, Order (lab and other), Result, Authorization, Assessment, Care plan, Note, Consent, Charge, Claim, Remittance, Task, Appointment, Health plan (payer in
+Placement request, Placement, Home (resource family), Medication order, Dose, Medication pass, Order (lab and other), Result, Authorization, Assessment, Care plan, Note, Consent, Charge, Claim, Remittance, Task, Appointment, Outside record, Health summary, Connected app, Health plan (payer in
 billing), Staff. Agency is the customer; Operator is SupportSync's own staff, in the console only.
 Stored values never reach the screen: show the picklist label. Add new terms to the glossary in the text brief.
 
@@ -96,6 +96,14 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Notifications, emails, tab titles and addresses carry no member name and no health detail.
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.
 - Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`.
+
+## Records from and to other organizations
+- Every format (C-CDA, CCR, FHIR, HL7) is read into and written from one shape, `Summary` in `api/src/modules/health-exchange/model.ts`.
+  A new format adds a reader or writer there, never a second import path.
+- Nothing from outside enters the chart until staff choose it on the review page. What leaves goes through `canDisclose` and is logged.
+- `modules/exchange` is health plan data files; `modules/health-exchange` is members' health records.
+- Apps read records at `/fhir/<agency>`. A member's app gets what the member app shows, a staff app what that person's role shows,
+  a partner's system what consents allow. New clinical record types are added to `fhir.ts` and `collect.ts` together.
 
 ## One record leads to the next
 - **Tasks**: `createTask(ctx, { subject, assignee_id, due_date, member_id, episode_id, source, source_key })` in

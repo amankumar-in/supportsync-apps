@@ -111,7 +111,7 @@ export interface View {
   preview: boolean;
 }
 
-async function grantsForAccount(agencyId: string, accountId: string): Promise<Array<{ grant: GrantRow; contact: ContactRow | null; member: MemberRow | null }>> {
+export async function grantsForAccount(agencyId: string, accountId: string): Promise<Array<{ grant: GrantRow; contact: ContactRow | null; member: MemberRow | null }>> {
   const grants = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g where g.agency_id = $1 and g.account_id = $2 order by g.created_at`, [agencyId, accountId]);
   const out: Array<{ grant: GrantRow; contact: ContactRow | null; member: MemberRow | null }> = [];
   for (const grant of grants) {

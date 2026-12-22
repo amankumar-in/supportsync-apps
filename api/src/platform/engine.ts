@@ -7,7 +7,7 @@ import { careTeamClause } from './care-access.js';
 import { query, transaction } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import type { Ctx } from '../lib/context.js';
-import { isUuid } from '../lib/context.js';
+import { isUuid, personId } from '../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
@@ -723,7 +723,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
     const next: Record<string, unknown> = { ...input };
     if (!existing) {
       for (const field of object.fields) {
-        if (next[field.key] === undefined && field.default !== undefined && !(field.defaultForPeople && options.system)) next[field.key] = field.default === '$me' ? ctx.user.id : field.default === '$today' ? todayIn(ctx.agency.timezone) : field.default === '$now' ? now().toISOString() : field.default;
+        if (next[field.key] === undefined && field.default !== undefined && !(field.defaultForPeople && options.system)) next[field.key] = field.default === '$me' ? personId(ctx) : field.default === '$today' ? todayIn(ctx.agency.timezone) : field.default === '$now' ? now().toISOString() : field.default;
       }
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };

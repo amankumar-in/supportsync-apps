@@ -80,8 +80,10 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
 }
 
 export function assertCan(ctx: Ctx, permission: string): void {
-  if (!ctx.permissions.has(permission)) throw forbidden();
+  if (!ctx.can(permission)) throw forbidden();
 }
+/** The person doing this, or nobody when it is the system's own work. */
+export const personId = (ctx: Ctx): string | null => (['system', 'system-automation'].includes(ctx.user.id) ? null : ctx.user.id);
 
 export async function requirePlatformAdmin(request: FastifyRequest): Promise<SessionUser> {
   const user = await requireUser(request);

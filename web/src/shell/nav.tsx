@@ -44,7 +44,7 @@ const AREAS: AreaDef[] = [
   { key: 'clinical', label: 'Clinical', icon: <Icons.MedicineBoxOutlined />, pages: [
     { label: 'Notes', path: '/notes', object: 'note' }, { label: 'Assessments', path: '/forms' }, { label: 'Form responses', path: '/forms/responses' }, { label: 'Care plans', object: 'care_plan' },
     { label: 'Group sessions', object: 'group_session' }, { label: 'Transitions of care', path: '/clinical/hospital-follow-ups' }, { label: 'Supervision and review', path: '/supervision' },
-    { label: 'Consents', object: 'consent' }, { label: 'Medications', path: '/medications', permission: 'feature.medications', keywords: 'MAR eMAR medication pass administration doses controlled count' }, { label: 'Orders and results', path: '/orders', permission: 'clinical_order.view', keywords: 'lab imaging DME equipment results requisition' },
+    { label: 'Consents', object: 'consent' }, { label: 'Medications', path: '/medications', permission: 'feature.medications', keywords: 'MAR eMAR medication pass administration doses controlled count' }, { label: 'Orders and results', path: '/orders', permission: 'clinical_order.view', keywords: 'lab imaging DME equipment results requisition' }, { label: 'Outside records', path: '/clinical/outside-records', object: 'outside_record', keywords: 'C-CDA CCD FHIR HL7 import hospital health summary care everywhere reconcile' },
   ] },
   { key: 'billing', label: 'Billing', icon: <Icons.DollarOutlined />, pages: [
     { label: 'Billing home', path: '/billing' }, { label: 'Charges', path: '/billing/charges' }, { label: 'Claims', path: '/billing/claims' }, { label: 'Batches', path: '/billing/batches' },
@@ -93,7 +93,7 @@ const ADMIN: AdminGroupDef[] = [
     { label: 'Workflows', path: '/setup/workflows', keywords: 'processes pathways steps lifecycle' }, { label: 'Automation rules', path: '/setup/automation', keywords: 'rules triggers actions' }, { label: 'Approval processes', path: '/setup/approvals', keywords: 'co-sign sign-off supervisor approval' },
   ] },
   { key: 'data', label: 'Data', icon: <Icons.DatabaseOutlined />, description: 'Object manager, picklists, health plan file setup', pages: [
-    { label: 'Object manager', path: '/setup/objects', keywords: 'record types objects custom fields page layouts' }, { label: 'Picklists', path: '/setup/lists', keywords: 'dropdown lists values options' }, { label: 'Health plan file setup', path: '/exchange?tab=setup', object: 'exchange_profile', keywords: 'MIF 834 member file return file RTF exchange layouts CenCal' },
+    { label: 'Object manager', path: '/setup/objects', keywords: 'record types objects custom fields page layouts' }, { label: 'Picklists', path: '/setup/lists', keywords: 'dropdown lists values options' }, { label: 'Health plan file setup', path: '/exchange?tab=setup', object: 'exchange_profile', keywords: 'MIF 834 member file return file RTF exchange layouts CenCal' }, { label: 'Health record connections', path: '/admin/health-records', permission: 'setup.integrations', keywords: 'FHIR API connected apps SMART HL7 interoperability health information exchange client secret' },
   ] },
   { key: 'staff', label: 'Staff', icon: <Icons.IdcardOutlined />, description: 'Credential rules, training, supervision and time off settings', pages: [
     { label: 'Staff settings', path: '/workforce/settings', keywords: 'credential rules reminders exclusion checks training gate supervision hours time off approval confirm' },

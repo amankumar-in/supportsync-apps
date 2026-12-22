@@ -47,6 +47,7 @@ His verdict: nobody in the industry writes like this. Product UI copy must read 
 - Complaint → Grievance; asking again after its result → Appeal; event report → Incident report; data breach report → Privacy incident
 - Records of a member given to the member or someone else → Records request; the finished file → Records packet; the day it left → Date released
 - Foster home, caregiver home → Home (resource family in full titles); placement search → Placement request; county worker → Placement worker; county → Placement agency
+- CCD, C-CDA, transition of care document that someone sent us → Outside record; the file we make → Health summary; reconcile → Review; reject → Leave out; third-party or SMART app → Connected app
 - MAR, eMAR → Medication record (the month) and Medication pass (the day); medication given → Dose; PRN → As needed; narcotic count → Count; bottle or blister pack → Container; destroyed → Disposed
 - Lab request → Order; the form sent to the lab → Requisition; released to the member → Shared with the member
 - What happened → Outcome

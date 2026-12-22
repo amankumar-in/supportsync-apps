@@ -8,6 +8,7 @@ import { papi, type Health, type HealthMed } from './api';
 import { longDate, usePortal } from './context';
 import { Card } from './parts';
 import { say } from './say';
+import { SharingCards } from './sharing';
 
 function Medication({ med, onDone }: { med: HealthMed; onDone: () => void }) {
   const { t, lang } = usePortal(); const { message } = App.useApp();
@@ -61,6 +62,7 @@ export function HealthPage() {
       <Card title={t.vaccines}>
         {h.vaccines!.length ? <ul className="pt-list">{h.vaccines!.map((v) => <li key={v.id}><span className="pt-list-main"><strong>{v.vaccine}</strong><span className="pt-meta">{[v.given_on ? longDate(v.given_on, lang) : null, v.next_due ? t.nextDue(longDate(v.next_due, lang)) : null].filter(Boolean).join(' · ')}</span></span></li>)}</ul> : none(t.vaccinesNone)}
       </Card>
+      <SharingCards />
     </>
   );
 }

@@ -15,6 +15,7 @@ import { PortalContext, usePortal } from './context';
 import { HealthPage } from './health';
 import { AppointmentsPage, BillsPage, CarePlanPage, DocumentsPage, HomePage, MessagesPage, SettingsPage } from './pages';
 import { SignInPage, StartPage } from './setup';
+import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
 
 const PublicSignPage = lazy(() => import('../modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
@@ -104,6 +105,7 @@ export function PortalApp() {
         <Routes>
           <Route path="start/:token" element={<StartPage />} />
           <Route path="sign-in" element={<SignInPage />} />
+          <Route path="connect/:id" element={<ConnectAppPage />} />
           <Route path="sign/:token" element={<PublicSignPage />} />
           <Route path="*" element={<SignedIn />} />
         </Routes>

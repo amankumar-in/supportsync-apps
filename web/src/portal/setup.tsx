@@ -2,12 +2,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, Form, Input, Result, Select, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { papi, PortalError } from './api';
 import { usePortal } from './context';
 import type { Lang } from './strings';
 
-function Frame({ title, intro, children }: { title: string; intro?: string; children: React.ReactNode }) {
+export function Frame({ title, intro, children }: { title: string; intro?: string; children: React.ReactNode }) {
   const { lang, setLang, t } = usePortal();
   return (
     <div className="pt-gate">
@@ -54,12 +54,12 @@ export function StartPage() {
 
 export function SignInPage() {
   const { t } = usePortal();
-  const navigate = useNavigate();
+  const navigate = useNavigate(); const next = useSearchParams()[0].get('next') ?? ''; const after = next.startsWith('/my/') ? next : '/my';
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const submit = async (values: { email: string; password: string }) => {
     setBusy(true); setProblem(null);
-    try { await papi('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password } }); navigate('/my'); }
+    try { await papi('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password } }); navigate(after); }
     catch (e) { const error = e as PortalError; setProblem(error.status === 0 ? t.offline : t.wrongSignIn); }
     finally { setBusy(false); }
   };
