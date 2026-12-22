@@ -34,12 +34,28 @@ describe('speech work collected by the service', () => {
     const first = (await speech.nextJob(['live', 'final'], {}, 500))!;
     expect(first.kind).toBe('live');
     expect(await speech.nextJob(['live'], {}, 50)).toBeNull();
+    speech.finishJob(first.id, { text: 'Hi.' });
     const second = (await speech.nextJob(['live', 'final'], {}, 500))!;
     expect(second).toMatchObject({ kind: 'final', mime: 'audio/webm' });
-    speech.finishJob(first.id, { text: 'Hi.' });
     speech.finishJob(second.id, { segments: [{ start: 2.2, end: 3, text: 'Line.' }], text: 'Line.' });
     expect((await live)?.text).toBe('Hi.');
     expect(await final).toEqual([{ at: 2, speaker: '', text: 'Line.' }]);
+  });
+
+  it('gives the work again when the collector never received it, and skips a collector whose connection dropped', async () => {
+    void speech.nextJob([], {}, 10); await new Promise((r) => setTimeout(r, 30));
+    // A collector is waiting, but its connection is gone: the work must not be handed to it.
+    let dropped = false;
+    const dead = speech.nextJob(['live'], {}, 2000, () => dropped);
+    dropped = true;
+    const live = speech.transcribeLive(Buffer.alloc(32000), 'auto');
+    expect(await dead).toBeNull();
+    const first = (await speech.nextJob(['live'], {}, 500))!;
+    // The same collector asks again without having answered: it never got the work, so it gets it again.
+    const again = (await speech.nextJob(['live'], {}, 500))!;
+    expect(again.id).toBe(first.id);
+    speech.finishJob(again.id, { text: 'Recovered.' });
+    expect((await live)?.text).toBe('Recovered.');
   });
 
   it('passes on a failure the service reports', async () => {

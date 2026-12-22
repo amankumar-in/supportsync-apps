@@ -33,36 +33,56 @@ export const selfHostedConfigured = (): boolean => Boolean(env.SPEECH_TOKEN);
 // The machine with the GPU may not be reachable from this server (a different network, or a virtual machine cut off
 // from its host). Then the service connects out to this server instead: it asks for the next piece of sound, turns it
 // into words, and posts them back. Live captions are handed out before post-call transcripts.
-interface Job { id: string; kind: 'live' | 'final'; audio: Buffer; mime: string; language: string; taken: boolean; timer: NodeJS.Timeout; resolve: (answer: WhisperAnswer) => void; reject: (error: Error) => void }
+interface Job { id: string; kind: 'live' | 'final'; audio: Buffer; mime: string; language: string; holder: string | null; timer: NodeJS.Timeout; resolve: (answer: WhisperAnswer) => void; reject: (error: Error) => void }
+interface Waiter { holder: string; kinds: Set<string>; give: (job: Job | null) => void; timer: NodeJS.Timeout; gone: () => boolean }
 const jobs = new Map<string, Job>();
-const idle: Array<{ kinds: Set<string>; give: (job: Job | null) => void; timer: NodeJS.Timeout }> = [];
+const idle: Waiter[] = [];
 let worker: { seen: number; status: Record<string, unknown> } | null = null;
 const WORKER_FRESH_MS = 90_000;
 export const workerConnected = (): boolean => Boolean(worker && Date.now() - worker.seen < WORKER_FRESH_MS);
+
+/** Hands a job to a collector that is waiting and still connected. A collector whose connection dropped is skipped. */
+function offer(job: Job): void {
+  for (let at = 0; at < idle.length; at++) {
+    const w = idle[at]!;
+    if (!w.kinds.has(job.kind)) continue;
+    idle.splice(at, 1); at -= 1; clearTimeout(w.timer);
+    if (w.gone()) { w.give(null); continue; }
+    job.holder = w.holder; w.give(job);
+    return;
+  }
+}
 
 function enqueue(kind: 'live' | 'final', audio: Buffer, mime: string, language: string, timeoutMs: number): Promise<WhisperAnswer> {
   return new Promise<WhisperAnswer>((resolve, reject) => {
     const id = randomUUID();
     const timer = setTimeout(() => { jobs.delete(id); reject(kind === 'live' ? new SpeechBusy() : new Error('The speech service did not finish in time.')); }, timeoutMs);
     timer.unref();
-    const job: Job = { id, kind, audio, mime, language, taken: false, timer, resolve, reject };
+    const job: Job = { id, kind, audio, mime, language, holder: null, timer, resolve, reject };
     jobs.set(id, job);
-    const at = idle.findIndex((w) => w.kinds.has(kind));
-    if (at >= 0) { const [w] = idle.splice(at, 1); clearTimeout(w!.timer); job.taken = true; w!.give(job); }
+    offer(job);
   });
 }
 
-/** The service asks for work. Answers at once when something is waiting, otherwise after up to `waitMs` with nothing. */
-export function nextJob(kinds: string[], status: Record<string, unknown>, waitMs: number): Promise<{ id: string; kind: string; language: string; mime: string; audio: Buffer } | null> {
+/**
+ * The service asks for work. Answers at once when something is waiting, otherwise after up to `waitMs` with nothing.
+ * Each collector does one job at a time, so a collector that asks again while it still holds a job never received
+ * it (the connection dropped on the way): that job goes back to the front.
+ */
+export function nextJob(kinds: string[], status: Record<string, unknown>, waitMs: number, gone: () => boolean = () => false, onClose?: (stop: () => void) => void): Promise<{ id: string; kind: string; language: string; mime: string; audio: Buffer } | null> {
   worker = { seen: Date.now(), status };
   const want = new Set(kinds.length ? kinds : ['live', 'final']);
+  const holder = [...want].sort().join(',');
+  for (const job of jobs.values()) if (job.holder === holder) job.holder = null;
   const out = (job: Job | null) => (job ? { id: job.id, kind: job.kind, language: job.language, mime: job.mime, audio: job.audio } : null);
-  const waiting = [...jobs.values()].filter((j) => !j.taken && want.has(j.kind));
+  const waiting = [...jobs.values()].filter((j) => !j.holder && want.has(j.kind));
   const first = waiting.find((j) => j.kind === 'live') ?? waiting[0];
-  if (first) { first.taken = true; return Promise.resolve(out(first)); }
+  if (first) { first.holder = holder; return Promise.resolve(out(first)); }
   return new Promise((resolve) => {
-    const entry = { kinds: want, give: (job: Job | null) => resolve(out(job)), timer: setTimeout(() => { const i = idle.indexOf(entry); if (i >= 0) idle.splice(i, 1); worker = { seen: Date.now(), status }; resolve(null); }, waitMs) };
+    const leave = () => { const i = idle.indexOf(entry); if (i >= 0) { idle.splice(i, 1); clearTimeout(entry.timer); resolve(null); } };
+    const entry: Waiter = { holder, kinds: want, gone, give: (job) => resolve(out(job)), timer: setTimeout(() => { worker = { seen: Date.now(), status }; leave(); }, waitMs) };
     idle.push(entry);
+    onClose?.(leave);
   });
 }
 
@@ -112,7 +132,7 @@ export async function transcribeLive(pcm: Buffer, language: string): Promise<{ t
 export async function speechHealth(): Promise<{ configured: boolean; ok: boolean; detail: Record<string, unknown> | null; error: string | null }> {
   if (!selfHostedConfigured()) return { configured: false, ok: false, detail: null, error: null };
   if (!env.SPEECH_URL) {
-    return workerConnected() ? { configured: true, ok: true, detail: { ...worker!.status, waiting_here: [...jobs.values()].filter((j) => !j.taken).length }, error: null }
+    return workerConnected() ? { configured: true, ok: true, detail: { ...worker!.status, waiting_here: [...jobs.values()].filter((j) => !j.holder).length }, error: null }
       : { configured: true, ok: false, detail: null, error: worker ? 'The speech service has not asked for work in the last minute.' : 'The speech service has not connected.' };
   }
   try {

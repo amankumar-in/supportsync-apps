@@ -267,7 +267,7 @@ async def collect(kinds: str) -> None:
     import httpx
 
     headers = {"authorization": f"Bearer {TOKEN}", "user-agent": "supportsync-speech/1"}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(40.0, connect=10.0), headers=headers) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=10.0), headers=headers) as client:
         while True:
             try:
                 answer = await client.post(f"{API_URL}/api/speech/worker/next", params={"kinds": kinds}, json=await asyncio.to_thread(status))
